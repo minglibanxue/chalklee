@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { BookOpenText, BookX, Check, ListPlus, ShoppingBasket, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookOpenText, BookX, ListPlus, MoreHorizontal, ShoppingBasket, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { ChalkLeeObjectActions } from "./ChalkLeeObjectActions";
@@ -16,8 +16,6 @@ type Mark = { id: string; top: number; left: number } | null;
 const FRAME_X = 10, FRAME_Y = 4;
 /** How far into the left margin the pointer still counts as over a piece, as a question's handle strip does. */
 const MARGIN = 48;
-/** The tag's width before it has been drawn once. */
-const TAG_WIDTH = 56;
 
 /**
  * The fragments a piece of knowledge shows as on the paper, in the paper's own unscaled pixels: one per page and column
@@ -93,7 +91,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   const [hovered, setHovered] = useState<string | null>(null);
   const [caret, setCaret] = useState<{ id: string; whole: boolean } | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePreview, setDeletePreview] = useState(false);
   const [drawn, setDrawn] = useState<Drawn>(null);
   const [mark, setMark] = useState<Mark>(null);
   const shown = active && spans.length > 0;
@@ -157,10 +155,9 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
       setDrawn(framed && frames.length ? { id: framed.id, frames, whole: Boolean(caret?.whole) } : null);
       const tagFrames = tagged ? tagged === framed ? frames : framesOf(editor, tagged, paper, scale) : [];
       const top = tagFrames[0];
-      // Beside its first line, in the right margin; where the margin is too narrow for it, as with the paper as wide as
-      // the window, it keeps within the paper over the frame's edge rather than past the paper's.
-      const room = paper.offsetWidth - (tagRef.current?.offsetWidth ?? TAG_WIDTH) - 4;
-      setMark(tagged && top ? { id: tagged.id, top: top.top + FRAME_Y, left: Math.min(Math.max(...tagFrames.map(box => box.left + box.width)) + 6, room) } : null);
+      // Ride the top-left border of the knowledge frame, matching the question toolbar's placement and height.
+      const room = Math.max(4, paper.offsetWidth - (tagRef.current?.offsetWidth ?? 160) - 4);
+      setMark(tagged && top ? { id: tagged.id, top: Math.max(4, top.top - 26), left: Math.min(Math.max(4, top.left + 8), room) } : null);
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
     measure();
@@ -178,11 +175,12 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
 
   useEffect(() => {
     if (!menu) return;
-    const dismiss = (event: PointerEvent) => { if (!tagRef.current?.contains(event.target as Node)) { setMenu(null); setConfirmDelete(false); } };
+    const dismiss = (event: PointerEvent) => { if (!tagRef.current?.contains(event.target as Node)) setMenu(null); };
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
   }, [menu]);
   useEffect(() => { if (menu && !spans.some(span => span.id === menu)) setMenu(null); }, [menu, spans]);
+  useEffect(() => { if (!mark) setDeletePreview(false); }, [mark]);
 
   const span = mark ? spans.find(candidate => candidate.id === mark.id) ?? null : null;
   const select = (piece: ChalkLeeKnowledgePiece) => {
@@ -193,9 +191,9 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   const run = (action: (piece: ChalkLeeKnowledgePiece) => void) => (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    const piece = menu ? spansRef.current.find(candidate => candidate.id === menu) : undefined;
+    const piece = span ?? (menu ? spansRef.current.find(candidate => candidate.id === menu) : undefined);
     setMenu(null);
-    setConfirmDelete(false);
+    setDeletePreview(false);
     if (piece) action(piece);
     window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
   };
@@ -212,41 +210,51 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
     onNotice("已删除这段知识，可撤销");
   };
 
+  const held = Boolean(span && basket?.hasKnowledge(span.id));
   if (!shown) return null;
   return <div className="chalklee-knowledge-layer" aria-hidden={drawn || mark ? undefined : true}>
-    {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}`} style={box} />)}
+    {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}${deletePreview ? " is-delete-preview" : ""}`} style={box} />)}
     {mark && span ? <div ref={tagRef} className={`chalklee-knowledge-head${menu ? " menu-open" : ""}`} style={{ top: mark.top, left: mark.left }}
-      onKeyDown={(event) => { if (event.key === "Escape" && menu) { event.preventDefault(); setMenu(null); setConfirmDelete(false); editor.view.focus(); } }}>
-      <button type="button" className="chalklee-question-grip chalklee-knowledge-tag" aria-label="知识操作" aria-expanded={menu === span.id}
-        title={`知识：${span.title}`}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          select(span);
-          setConfirmDelete(false);
-          setMenu(current => current === span.id ? null : span.id);
-        }}><BookOpenText size={13} strokeWidth={2} aria-hidden="true" /><span>知识</span></button>
-      {menu === span.id ? <ChalkLeeObjectActions label="知识操作" onClose={() => { setMenu(null); setConfirmDelete(false); }}>
-        {onPair && !confirmDelete ? <button type="button" title="在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
-          onClick={run(onPair)}><ListPlus size={14} /><span>配题</span></button> : null}
-        {basket && !confirmDelete ? (() => {
-          const held = basket.hasKnowledge(span.id);
-          return <button type="button" title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"} aria-label={held ? "移出选题篮" : "加入选题篮"}
-            onClick={run(piece => {
-              void basket.toggleKnowledge(piece.id).then(() => onNotice(held ? "已移出选题篮" : `已把“${piece.title}”加入选题篮`), error => onNotice(`未能加入选题篮：${error instanceof Error ? error.message : String(error)}`));
-            })}><ShoppingBasket size={14} /><span>{held ? "移出选题篮" : "加入选题篮"}</span></button>;
-        })() : null}
+      onKeyDown={(event) => { if (event.key === "Escape" && menu) { event.preventDefault(); setMenu(null); editor.view.focus(); } }}>
+      <div className="chalklee-knowledge-bar" role="toolbar" aria-label="知识操作">
+        <button type="button" className="chalklee-knowledge-tag" aria-label={`选中知识：${span.title}`}
+          title={`知识：${span.title}`}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => { event.preventDefault(); event.stopPropagation(); select(span); editor.view.focus(); }}>
+          <BookOpenText size={13} strokeWidth={1.9} aria-hidden="true" /><span>知识</span>
+        </button>
+        <i className="chalklee-question-bar-divider" aria-hidden="true" />
+        {onPair ? <button type="button" title="配题：在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={run(onPair)}><ListPlus size={14} strokeWidth={1.9} /></button> : null}
+        {basket ? <button type="button" className={held ? "selected" : undefined}
+          title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
+          aria-label={held ? "移出选题篮" : "加入选题篮"} aria-pressed={held}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={run(piece => {
+            void basket.toggleKnowledge(piece.id).then(() => onNotice(held ? "已移出选题篮" : `已把“${piece.title}”加入选题篮`), error => onNotice(`未能加入选题篮：${error instanceof Error ? error.message : String(error)}`));
+          })}><ShoppingBasket size={14} strokeWidth={1.9} /></button> : null}
+        {editor.isEditable ? <button type="button" className="chalklee-knowledge-bar-delete"
+          title="删除这段知识的内容（可撤销）" aria-label="删除知识"
+          onMouseDown={(event) => event.preventDefault()}
+          onMouseEnter={() => setDeletePreview(true)}
+          onMouseLeave={() => setDeletePreview(false)}
+          onFocus={() => setDeletePreview(true)}
+          onBlur={() => setDeletePreview(false)}
+          onClick={run(remove)}><Trash2 size={14} strokeWidth={1.9} /></button> : null}
+        <button type="button" className="chalklee-knowledge-bar-more" aria-label="更多知识操作" aria-expanded={menu === span.id} title="更多操作"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            select(span);
+            setMenu(current => current === span.id ? null : span.id);
+          }}><MoreHorizontal size={15} strokeWidth={1.9} /></button>
+      </div>
+      {menu === span.id ? <ChalkLeeObjectActions label="知识操作" anchorSelector=".chalklee-knowledge-bar-more" onClose={() => setMenu(null)}>
         {properties.propertiesAvailable !== false && properties.shownTab !== "knowledge" ? <button type="button" title="知识属性" aria-label="知识属性"
           onClick={run(piece => { select(piece); properties.showProperties("knowledge"); })}><SlidersHorizontal size={14} /><span>属性</span></button> : null}
-        {confirmDelete ? <>
-          <button type="button" className="danger confirm" title="确认删除这段知识的内容" aria-label="确认删除这段知识的内容" onClick={run(remove)}><Check size={14} /><span>确认删除</span></button>
-          <button type="button" title="取消删除" aria-label="取消删除" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setConfirmDelete(false); }}><X size={14} /><span>取消</span></button>
-        </> : <>
-          <button type="button" title="不再算作知识，内容留在原处" aria-label="不是知识" onClick={run(onDismiss)}><BookX size={14} /><span>不是知识</span></button>
-          <button type="button" className="danger" title="删除这段知识的内容" aria-label="删除知识"
-            onClick={(event) => { event.preventDefault(); event.stopPropagation(); setConfirmDelete(true); }}><Trash2 size={14} /><span>删除</span></button>
-        </>}
+        <button type="button" title="不再算作知识，内容留在原处" aria-label="不是知识" onClick={run(onDismiss)}><BookX size={14} /><span>不是知识</span></button>
       </ChalkLeeObjectActions> : null}
     </div> : null}
   </div>;

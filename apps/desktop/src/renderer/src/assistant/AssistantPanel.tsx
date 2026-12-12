@@ -979,7 +979,7 @@ function UserBubble({ message }: { message: Extract<AssistantChatMessage, { role
   const items: Array<{ key: string; icon: LucideIcon; text: string }> = [
     ...context?.library !== undefined ? [{ key: "library", icon: List, text: `题库${context.library ? ` · ${context.library}` : ""}${context.question ? ` · ${context.question}` : ""}` }]
       : context?.document ? [{ key: "document", icon: FileText, text: `${context.document}${context.question ? ` · ${context.question}` : ""}` }] : [],
-    ...context?.picked ? [{ key: "picked", icon: SquareCheck, text: `已选 ${context.picked} 题` }] : [],
+    ...context?.picked ? [{ key: "picked", icon: SquareCheck, text: context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题` }] : [],
     ...context?.files?.length ? [{ key: "files", icon: FileText, text: context.files.join("、") }] : [],
     ...context?.images ? [{ key: "images", icon: ImageIcon, text: `${context.images} 张图片` }] : []
   ];
@@ -1249,16 +1249,21 @@ interface ComposerDraft {
 }
 interface ComposerInclude { document: boolean; question: boolean; picked: boolean }
 const NO_ATTACHMENTS: ComposerAttachments = { files: [], images: [] };
-/** The ticked questions by document, as the chip's tooltip: “《期中卷》第 3、5 题”. */
+/** The ticked questions or knowledge by document, as the chip's tooltip: “《期中卷》第 3、5 题”. */
 function pickedChipTitle(picked: readonly NonNullable<AssistantUiContext["pickedQuestions"]>[number][], total: number) {
   const byDocument = new Map<string, string[]>();
-  for (const item of picked) byDocument.set(item.document, [...byDocument.get(item.document) ?? [], assistantPickedLabel(item.label)]);
+  for (const item of picked) {
+    const label = item.kind === "knowledge" ? `“${item.label || "未命名知识"}”` : assistantPickedLabel(item.label);
+    byDocument.set(item.document, [...byDocument.get(item.document) ?? [], label]);
+  }
+  const hasKnowledge = picked.some(item => item.kind === "knowledge");
+  const hasQuestions = picked.some(item => item.kind !== "knowledge");
   // “第 1、2 题” where every one is numbered; otherwise each as it is read, “例1、第 3 题、题组”.
   const lines = [...byDocument].map(([document, labels]) => {
     const numbers = labels.map(label => /^第 (.+) 题$/.exec(label)?.[1]);
     return `《${document}》${numbers.every(Boolean) ? `第 ${numbers.join("、")} 题` : labels.join("、")}`;
   });
-  if (total > picked.length) lines.push(`另有 ${total - picked.length} 题`);
+  if (total > picked.length) lines.push(`另有 ${total - picked.length} ${hasKnowledge && !hasQuestions ? "条知识" : hasKnowledge ? "项" : "题"}`);
   return lines.join("\n");
 }
 const EMPTY_DRAFT: ComposerDraft = { text: "", attachments: NO_ATTACHMENTS };
@@ -1342,7 +1347,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
   const pointed = context.pointedAt?.kind === "box" ? `box\u0000${context.pointedAt.id}` : context.pointedAt?.kind;
   const questionId = library ? library.selected && `${library.selected.path}\u0000${library.selected.questionId}` : context.selectedQuestion?.id ?? pointed;
   const picked = context.pickedQuestions ?? [];
-  const pickedSignature = picked.length ? picked.map(item => `${item.path}\u0000${item.questionId}`).join("\u0001") : undefined;
+  const pickedSignature = picked.length ? picked.map(item => `${item.kind ?? "q"}\u0000${item.path}\u0000${item.questionId}`).join("\u0001") : undefined;
   const include: ComposerInclude = {
     document: !documentPath || draft.excludedDocument !== documentPath,
     question: !questionId || draft.excludedQuestion !== questionId,
@@ -1448,9 +1453,15 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
   const excludeDocument = () => { if (documentPath) onDraftChange(current => ({ ...current, excludedDocument: documentPath })); };
   const excludeQuestion = () => { if (questionId) onDraftChange(current => ({ ...current, excludedQuestion: questionId })); };
   const excludePicks = () => { if (pickedSignature) onDraftChange(current => ({ ...current, excludedPicks: pickedSignature })); };
+  const pickedKnowledgeCount = picked.filter(item => item.kind === "knowledge").length;
+  const pickedHasQuestions = picked.length > pickedKnowledgeCount;
+  const pickedChipLabel = pickedKnowledgeCount && !pickedHasQuestions ? `已选 ${pickedTotal} 条知识`
+    : pickedKnowledgeCount ? (pickedTotal === picked.length ? `已选 ${pickedKnowledgeCount} 条知识和 ${picked.length - pickedKnowledgeCount} 题` : `已选 ${pickedTotal} 项`)
+    : `已选 ${pickedTotal} 题`;
+  const pickedExcludeLabel = pickedKnowledgeCount && !pickedHasQuestions ? "不附带勾选的知识" : pickedKnowledgeCount ? "不附带勾选的内容" : "不附带勾选的题目";
   const pickedChip = pickedSignature && include.picked ? <span className="assistant-context-chip" title={pickedChipTitle(picked, pickedTotal)}>
-    <SquareCheck size={12} aria-hidden="true" /><span>已选 {pickedTotal} 题</span>
-    <button type="button" aria-label="不附带勾选的题目" title="不附带勾选的题目" onClick={excludePicks}><X size={11} /></button>
+    <SquareCheck size={12} aria-hidden="true" /><span>{pickedChipLabel}</span>
+    <button type="button" aria-label={pickedExcludeLabel} title={pickedExcludeLabel} onClick={excludePicks}><X size={11} /></button>
   </span> : null;
   return (
     <div className={`assistant-composer${disabled ? " disabled" : ""}`} onClick={event => { if (event.target === event.currentTarget) inputRef.current?.focus(); }}>

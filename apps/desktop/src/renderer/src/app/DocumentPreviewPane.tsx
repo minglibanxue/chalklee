@@ -64,7 +64,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   original?: boolean;
   banner?: ReactNode;
   sourceCompare?: { shown: boolean; onToggle(): void };
-  /** 本地搜索 beside the paper, from the toolbar. */
+  /** 分屏搜索 beside the paper, from the toolbar. */
   libraryBeside?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
   /** Whether the Markdown open here reads like a paper for students. */

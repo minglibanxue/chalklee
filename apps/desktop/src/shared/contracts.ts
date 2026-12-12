@@ -486,7 +486,7 @@ export interface ChalkLeeDesktopApi {
   /** Explanations under headings and in boxes of the saved ChalkLee documents, for the library's 知识. */
   searchKnowledge?(request: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse>;
   readKnowledgeSnapshot?(path: string, knowledgeId: string): Promise<KnowledgeSnapshot>;
-  dismissKnowledge?(path: string, knowledgeId: string): Promise<{ undoId: string | null }>;
+  dismissKnowledge?(path: string | ReadonlyArray<{ path: string; knowledgeId: string }>, knowledgeId?: string): Promise<{ undoId: string | null }>;
   /** Renames a piece of knowledge or gives it other knowledge points, in every document holding it; an empty name or none goes back to its own. */
   editKnowledge?(path: string, knowledgeId: string, patch: { title?: string | null; tags?: string[]; grade?: number | null }): Promise<{ undoId: string | null; papers: number }>;
   undoKnowledgeChange?(undoId: string): Promise<KnowledgeUndoResult>;

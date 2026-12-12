@@ -24,7 +24,7 @@ interface FolderRow {
   open: boolean;
 }
 
-/** Floating folder tree filter beside the library's search box, shared by 本地搜题 and the library beside a paper. */
+/** Floating folder tree filter beside the library's search box, shared by 本地搜索 and the library beside a paper. */
 export function QuestionFolderPicker({ library, active }: { library: QuestionLibrary; active: boolean }) {
   const id = useId();
   const rootRef = useRef<HTMLSpanElement>(null);

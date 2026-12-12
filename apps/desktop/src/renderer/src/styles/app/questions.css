@@ -13,32 +13,26 @@
   z-index: 4;
   top: var(--chalklee-question-padding-top);
   right: var(--chalklee-question-padding-right);
+  bottom: var(--chalklee-question-padding-bottom);
   left: var(--chalklee-question-padding-left);
-  min-height: 0;
-  height: 0;
   padding: 0;
   color: inherit;
   border: 0;
+  pointer-events: none;
   user-select: none;
 }
 
-/* On short questions the next grip can overlap this question's basket. Keep
-   inactive margin controls underneath the ones the teacher can already see. */
-.chalklee-editor-scroll .chalklee-question-object:not(:hover, :focus-within, .selected, .is-editing, .menu-open) > .chalklee-question-object-head {
+/* Layer only the floating heads above paper text, frames (z-index 2), and gap strips (z-index 3),
+   without putting the whole question body in a stacking context. */
+.chalklee-editor-scroll .chalklee-question-object:not(:hover, :focus-within, .selected, .is-editing, .is-replace-target, .menu-open) > .chalklee-question-object-head {
   z-index: 0;
 }
-
-/* The handle and basket sit in the margin, apart from the question. This transparent strip covers their column and
-   the gap to the question's edge, so moving from the text to a control never leaves the question and they stay shown. */
-.chalklee-question-object-head::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: calc(-40px - var(--chalklee-question-padding-left, 0px));
-  width: 40px;
-  height: 52px;
+.chalklee-question-object:is(.is-editing, .selected, .is-replace-target) > .chalklee-question-object-head {
+  z-index: 12;
 }
-#chalklee-print-root .chalklee-question-object-head::before { display: none; }
+.chalklee-question-object:hover:not(:has(.chalklee-question-object:hover)) > .chalklee-question-object-head {
+  z-index: 13;
+}
 
 .chalklee-question-object:hover > .chalklee-question-object-head,
 .chalklee-question-object.selected > .chalklee-question-object-head,
@@ -53,6 +47,7 @@
   font-size: 1em;
   font-weight: 400;
   line-height: inherit;
+  pointer-events: auto;
 }
 
 .chalklee-question-object-head > small {
@@ -69,12 +64,11 @@
 
 .chalklee-question-object[data-linked-placeholder="true"] { display: none; }
 
-.chalklee-question-grip,
-.chalklee-question-basket-mark {
+/* Shared grip button styling for boxes and knowledge spans in the margin. */
+.chalklee-question-grip {
   position: absolute;
   z-index: 10;
   top: 0;
-  /* These margin controls scale together with the paper. */
   left: -40px;
   width: 24px;
   height: 24px;
@@ -92,18 +86,17 @@
 }
 
 /* Reuse the same two Lucide drawings across the paper. The buttons provide their own names. */
-.chalklee-question-object-head > .chalklee-question-grip::before,
+.chalklee-question-bar .chalklee-question-grip::before,
 .chalklee-question-basket-mark::before {
   content: "";
-  width: 15px;
-  height: 15px;
+  flex: none;
+  width: 14px;
+  height: 14px;
   background-color: currentColor;
   mask: url("../../assets/lucide/grip-vertical.svg") center / contain no-repeat;
   forced-color-adjust: none;
 }
 .chalklee-question-basket-mark::before {
-  width: 13px;
-  height: 13px;
   mask-image: url("../../assets/lucide/shopping-basket.svg");
 }
 .chalklee-question-grip { cursor: grab; }
@@ -156,17 +149,112 @@
   box-shadow: 0 2px 7px rgb(var(--cm-theme-shadow-rgb) / .12);
 }
 
-.chalklee-question-object:hover > .chalklee-question-object-head > .chalklee-question-grip,
-.chalklee-question-object.selected > .chalklee-question-object-head > .chalklee-question-grip,
-.chalklee-question-object.is-editing > .chalklee-question-object-head > .chalklee-question-grip,
-.chalklee-question-object.menu-open > .chalklee-question-object-head > .chalklee-question-grip,
-.chalklee-question-object:focus-within > .chalklee-question-object-head > .chalklee-question-grip {
-  opacity: 1;
+/* Top-left whole-question icon bar riding the question's top border:
+   grip | replace · basket · delete · more. Compact ~135px width; leaves both paper margins empty.
+   Concentric radii: 8px bar = 5px button + 3px padding. */
+.chalklee-question-bar {
+  position: absolute;
+  z-index: 10;
+  left: -2px;
+  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 26px);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  color: var(--cm-ui-text);
+  font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-small);
+  line-height: 1;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 8px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease;
 }
 
-/* Parts the question can still get, in the right margin while it is edited or pointed at. The head spans
-   the question's text; the group starts past the question's edge and its editing frame, so it never sits
-   on a border and never takes up room on the page. Concentric radii: 8px group = 5px button + 3px inset. */
+/* Transparent bridge down to the question top so moving the pointer upward never drops :hover. */
+.chalklee-question-bar::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 10px;
+}
+
+.chalklee-question-object:hover:not(:has(.chalklee-question-object:hover)) > .chalklee-question-object-head > .chalklee-question-bar,
+.chalklee-question-object.selected > .chalklee-question-object-head > .chalklee-question-bar,
+.chalklee-question-object.is-editing > .chalklee-question-object-head > .chalklee-question-bar,
+.chalklee-question-object.is-replace-target > .chalklee-question-object-head > .chalklee-question-bar,
+.chalklee-question-object.menu-open > .chalklee-question-object-head > .chalklee-question-bar,
+.chalklee-question-bar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chalklee-question-bar-divider {
+  flex: none;
+  align-self: stretch;
+  width: 0.5px;
+  margin: 4px 1px;
+  background: var(--cm-ui-border);
+}
+
+.chalklee-question-bar .chalklee-question-grip,
+.chalklee-question-bar-replace,
+.chalklee-question-bar .chalklee-question-basket-mark,
+.chalklee-question-bar-delete,
+.chalklee-question-bar-more {
+  position: static;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--cm-ui-muted);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
+}
+.chalklee-question-bar .chalklee-question-grip { width: 22px; cursor: grab; }
+.chalklee-question-bar .chalklee-question-grip:active,
+.chalklee-question-bar .chalklee-question-grip[data-dragging="true"] { cursor: grabbing; }
+
+.chalklee-question-bar-replace.selected,
+.chalklee-question-bar-more[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+
+.chalklee-question-bar .chalklee-question-grip:hover,
+.chalklee-question-bar-replace:hover:not(.selected),
+.chalklee-question-bar .chalklee-question-basket-mark:hover:not(.selected):not(:disabled),
+.chalklee-question-bar-more:hover:not([aria-expanded="true"]) {
+  color: var(--cm-theme-hover-fg);
+  background: var(--cm-theme-hover-bg);
+  box-shadow: none;
+}
+
+.chalklee-question-bar-delete:hover,
+.chalklee-question-bar-delete:focus-visible {
+  color: var(--cm-ui-danger);
+  background: var(--cm-ui-danger-surface);
+}
+
+.chalklee-question-bar :is(button):focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
+  outline-offset: -1px;
+}
+
+/* Margin action pill (used by merge-question and knowledge range controls). */
 .chalklee-question-add {
   position: absolute;
   z-index: 10;
@@ -184,12 +272,26 @@
   pointer-events: auto;
 }
 
+/* Bottom-right part-adding bar while editing a question: stays clear of the next question's number and start.
+   Matches the top-left bar's height and concentric radii (8px = 5px button + 3px padding). */
+.chalklee-question-object-head > .chalklee-question-add {
+  top: calc(100% + var(--chalklee-question-spacing, 6pt) / 2 - 4px);
+  right: -2px;
+  left: auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+}
+
 .chalklee-question-add > button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 24px;
-  padding: 0 9px 0 6px;
+  padding: 0 8px 0 6px;
   color: var(--cm-ui-text);
   font-family: var(--cm-ui-font);
   font-size: var(--cm-font-size-small);
@@ -203,6 +305,19 @@
 
 .chalklee-question-add > button > svg { flex: none; color: var(--cm-ui-muted); }
 .chalklee-question-add > button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
+
+/* In multi-column layouts keep both bars strictly within their own column width. */
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-bar,
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object-head > .chalklee-question-add {
+  max-width: calc(100% + 4px);
+  flex-wrap: wrap;
+}
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object-head > .chalklee-question-add {
+  justify-content: flex-end;
+}
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object-head > .chalklee-question-add > button {
+  padding: 0 6px 0 5px;
+}
 
 /* 合成一道题, beside material and questions selected on the paper: the same look, placed by the editor in the margin. */
 .chalklee-question-merge { z-index: 24; }
@@ -224,6 +339,8 @@
 
 #chalklee-print-root .chalklee-question-add-preview { display: none !important; }
 #chalklee-print-root .chalklee-question-add { display: none !important; }
+#chalklee-print-root .chalklee-question-bar { display: none !important; }
+@media print { .chalklee-question-bar { display: none !important; } }
 
 .chalklee-question-object-actions {
   position: fixed;
@@ -256,13 +373,7 @@
 /* An open menu floats above following questions, whose own head would
    otherwise paint later in the same stacking context. */
 .chalklee-question-object.menu-open > .chalklee-question-object-head {
-  z-index: 12;
-}
-
-/* An editing question is its own stacking context; lift it whole so later
-   questions' margin controls stay under the open menu. */
-.chalklee-question-object.is-editing.menu-open {
-  z-index: 12;
+  z-index: 15;
 }
 
 .chalklee-question-object.menu-open > .chalklee-question-object-head .chalklee-question-object-actions {
@@ -563,8 +674,8 @@
 #chalklee-print-root .chalklee-question-note-remove { display: none !important; }
 @media print { .chalklee-question-note-remove { display: none !important; } }
 
-/* Knowledge on the paper: framed as a question is while the caret is in it, with a tag in the right margin naming it
-   and opening what can be done with it. Drawn over the paper in its own unscaled pixels; never printed. */
+/* Knowledge on the paper: framed as a question is while the caret is in it, with a unified top-left bar
+   riding its top border. Drawn over the paper in its own unscaled pixels; never printed. */
 .chalklee-knowledge-layer { position: absolute; top: 0; left: 0; z-index: 2; width: 0; height: 0; pointer-events: none; }
 .chalklee-knowledge-frame {
   position: absolute;
@@ -578,22 +689,77 @@
   border-color: rgb(var(--cm-theme-accent-rgb) / .68);
   box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
 }
-.chalklee-knowledge-head { position: absolute; z-index: 10; pointer-events: auto; }
-.chalklee-knowledge-head.menu-open { z-index: 12; }
-.chalklee-question-grip.chalklee-knowledge-tag {
-  position: static;
-  width: auto;
-  height: 24px;
+.chalklee-knowledge-frame.is-delete-preview {
+  border-color: var(--cm-ui-danger-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-ui-danger-solid) 10%, transparent);
+}
+.chalklee-knowledge-head { position: absolute; z-index: 13; pointer-events: auto; }
+.chalklee-knowledge-head.menu-open { z-index: 15; }
+.chalklee-knowledge-bar {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 7px 0 5px;
+  gap: 2px;
+  padding: 3px;
+  color: var(--cm-ui-text);
   font-family: var(--cm-ui-font);
   font-size: var(--cm-font-size-small);
   line-height: 1;
-  white-space: nowrap;
-  opacity: 1;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 8px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
+}
+.chalklee-knowledge-bar::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 10px;
+}
+.chalklee-knowledge-bar > button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--cm-ui-muted);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   cursor: pointer;
+  transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
+}
+.chalklee-knowledge-bar > .chalklee-knowledge-tag {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px 0 6px;
+  color: var(--cm-ui-text);
+  font: inherit;
+  white-space: nowrap;
+}
+.chalklee-knowledge-bar > .chalklee-knowledge-tag > svg { flex: none; color: var(--cm-ui-muted); }
+.chalklee-knowledge-bar > button:hover:not(.selected):not([aria-expanded="true"]):not(.chalklee-knowledge-bar-delete) {
+  color: var(--cm-theme-hover-fg);
+  background: var(--cm-theme-hover-bg);
+}
+.chalklee-knowledge-bar > button.selected,
+.chalklee-knowledge-bar > .chalklee-knowledge-bar-more[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-knowledge-bar > .chalklee-knowledge-bar-delete:hover,
+.chalklee-knowledge-bar > .chalklee-knowledge-bar-delete:focus-visible {
+  color: var(--cm-ui-danger);
+  background: var(--cm-ui-danger-surface);
+}
+.chalklee-knowledge-bar > button:focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
+  outline-offset: -1px;
 }
 .chalklee-knowledge-head.menu-open .chalklee-question-object-actions {
   opacity: 1;

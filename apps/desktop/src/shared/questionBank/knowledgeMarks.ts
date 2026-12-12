@@ -241,16 +241,22 @@ export function knowledgeMarksFor(items: readonly KnowledgeMarkItem[]): Knowledg
  * The marks once a piece of knowledge is taken off: in a document found by its headings, the rest are marked as they
  * were found, so taking one off changes nothing else. Null when there is no such piece.
  */
-export function withoutKnowledge(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): KnowledgeMarkState | null {
+export function withoutKnowledge(document: ChalkLeeDocument, relativePath: string, knowledgeId: string | readonly string[]): KnowledgeMarkState | null {
+  const gone = new Set(Array.isArray(knowledgeId) ? knowledgeId : [knowledgeId]);
+  if (!gone.size) return null;
   const state = knowledgeMarkState(document);
   if (state.marked) {
-    if (!state.marks[knowledgeId] || !knowledgeMarkOf((document.content.content as unknown as JsonNode[]).find(node => node.attrs?.id === knowledgeId) ?? {})) return null;
-    const { [knowledgeId]: _gone, ...marks } = state.marks;
+    const blocks = document.content.content as unknown as JsonNode[];
+    const present = [...gone].filter(id => state.marks[id] && knowledgeMarkOf(blocks.find(node => node.attrs?.id === id) ?? {}));
+    if (!present.length) return null;
+    const marks = { ...state.marks };
+    for (const id of present) delete marks[id];
     return { marked: true, marks };
   }
   const ranges = knowledgeRanges(document, relativePath);
-  if (!ranges.some(range => range.id === knowledgeId)) return null;
-  return knowledgeMarksFor(ranges.filter(range => range.id !== knowledgeId).map(range => ({ id: range.id, lastBlockId: range.lastId })));
+  const kept = ranges.filter(range => !gone.has(range.id));
+  if (kept.length === ranges.length) return null;
+  return knowledgeMarksFor(kept.map(range => ({ id: range.id, lastBlockId: range.lastId })));
 }
 
 /**

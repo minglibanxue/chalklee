@@ -4,7 +4,7 @@ import {
   QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
-import type { KnowledgeResult, KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
+import { isKnowledgeSort, type KnowledgeResult, type KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
 import {
   EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, closeLibrarySearches, createLibrarySearch, loadLibrarySearches, reorderLibrarySearch,
   saveLibrarySearches, showLibrarySearch, type LibraryDocumentCondition, type LibraryKind, type LibrarySearch, type LibrarySearchConditions, type LibrarySearchState, type QuestionLibraryFilters
@@ -16,7 +16,7 @@ export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
 
 const MATCH_KEY = "chalklee.question-library.match-all";
 const COLLAPSED_KEY = "chalklee.question-library.collapsed";
-/** Tag groups saved from one list reach the other open in the window: 本地搜题 and the library beside a paper. */
+/** Tag groups saved from one list reach the other open in the window: 本地搜索 and the library beside a paper. */
 const savedTrees = new EventTarget();
 interface SavedTree { root: string; tree: QuestionTagTree; from: object }
 const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
@@ -187,7 +187,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
       lastSearch.current = null;
       return;
     }
-    const controls = JSON.stringify([workspaceRoot, currentId, kind, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, treeSaves]);
+    const effectiveSort = kind === "knowledge" ? (isKnowledgeSort(sort) ? sort : "default") : sort;
+    const controls = JSON.stringify([workspaceRoot, currentId, kind, filtersKey, unitsKey, tagMatch, currentSelection.scope, effectiveSort, documentPath, foldersKey, treeSaves]);
     const responseKey = JSON.stringify([controls, query, limit]);
     const previous = lastSearch.current;
     lastSearch.current = { controls, query, limit };
@@ -201,7 +202,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
       setPending(true);
       const runKnowledge = () => {
         const request: KnowledgeSearchRequest = {
-          query, limit, tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
+          query, limit, sort: isKnowledgeSort(sort) ? sort : "default",
+          tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
           ...(documentPath ? { document: documentPath } : {}), ...(folders.length ? { folders } : {}),
           ...(filters.grade != null ? { grade: filters.grade } : {})
         };

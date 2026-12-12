@@ -4,7 +4,7 @@ import { estimateBlocksPaperSize } from "./paperSize";
 import { questionTypeFromHeading } from "./questionTypes";
 import {
   compareFolderPaths, createTagTreeCounter, cyrb53, isQuestionContextTag, nodeText, normalizeQuestionFolder, normalizeQuestionQuery, normalizeQuestionText,
-  questionFolderPaths, questionPaperContext, questionPaperTypeCourse, questionTagContext, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
+  QUESTION_BANK_SORTS, questionFolderPaths, questionPaperContext, questionPaperTypeCourse, questionTagContext, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankSort, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
 } from "./search";
 import type { QuestionTagTree } from "./tagTree";
 
@@ -60,6 +60,13 @@ export interface IndexedKnowledge extends KnowledgeEntry {
   search: { title: string; text: string; meta: string };
 }
 
+export type KnowledgeSort = Extract<QuestionBankSort, "default" | "recent" | "document">;
+
+export const isKnowledgeSort = (value: unknown): value is KnowledgeSort => value === "default" || value === "recent" || value === "document";
+
+export const KNOWLEDGE_SORTS: ReadonlyArray<{ value: KnowledgeSort; label: string; buttonLabel: string }> = QUESTION_BANK_SORTS
+  .filter((option): option is { value: KnowledgeSort; label: string; buttonLabel: string } => isKnowledgeSort(option.value));
+
 export interface KnowledgeSearchRequest {
   query: string;
   /** As for questions: an entry meets a unit when it carries any of its tags. */
@@ -71,6 +78,7 @@ export interface KnowledgeSearchRequest {
   folders?: string[] | null;
   /** Only knowledge for this grade, 1–12. */
   grade?: number | null;
+  sort?: KnowledgeSort;
   limit?: number;
 }
 
@@ -462,6 +470,7 @@ export function normalizeKnowledgeRequest(input: unknown): KnowledgeSearchReques
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
     ...(folders.length ? { folders } : {}),
     ...(Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? { grade: value.grade as number } : {}),
+    sort: isKnowledgeSort(value.sort) ? value.sort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
 }
@@ -486,9 +495,11 @@ const inFolder = (relativePath: string, folder: string) => relativePath.startsWi
 export function searchKnowledge(
   entries: readonly IndexedKnowledge[],
   request: KnowledgeSearchRequest,
-  context: { tagTree?: QuestionTagTree }
+  context: { tagTree?: QuestionTagTree; documentModifiedAt?: (path: string) => number }
 ): Pick<KnowledgeSearchResponse, "tokens" | "total" | "items" | "facets" | "knowledgeCount"> {
   const tokens = normalizeQuestionQuery(request.query);
+  const sort = request.sort ?? "default";
+  const documentModifiedAt = context.documentModifiedAt ?? (() => 0);
   const groups = new Map<string, IndexedKnowledge[]>();
   for (const entry of entries) {
     const group = groups.get(entry.core);
@@ -500,7 +511,7 @@ export function searchKnowledge(
   const folders = request.folders?.length ? request.folders : null;
   const grade = request.grade ?? null;
   const units = request.tagUnits?.length ? request.tagUnits.map(unit => new Set(unit)) : null;
-  const shown: Array<{ entry: IndexedKnowledge; score: number; copies: number }> = [];
+  const shown: Array<{ entry: IndexedKnowledge; score: number; copies: number; latestModifiedAt: number }> = [];
   for (const copies of groups.values()) {
     for (const copy of copies) {
       for (const folder of questionFolderPaths(copy.relativePath)) allFolders.add(folder);
@@ -527,11 +538,22 @@ export function searchKnowledge(
     counter?.add(topics);
     if (!tagsMet) continue;
     const best = inFolders.reduce((left, right) => right.score > left.score ? right : left);
-    shown.push({ entry: best.copy, score: best.score, copies: copies.length - 1 });
+    let latestModifiedAt = 0;
+    if (sort === "recent") {
+      latestModifiedAt = documentModifiedAt(copies[0].path);
+      for (let index = 1; index < copies.length; index++) latestModifiedAt = Math.max(latestModifiedAt, documentModifiedAt(copies[index].path));
+    }
+    shown.push({ entry: best.copy, score: best.score, copies: copies.length - 1, latestModifiedAt });
   }
-  shown.sort((left, right) => right.score - left.score
-    || collator.compare(left.entry.relativePath, right.entry.relativePath)
-    || left.entry.order - right.entry.order);
+  const compareDocument = (left: typeof shown[number], right: typeof shown[number]) =>
+    collator.compare(left.entry.relativePath, right.entry.relativePath) || left.entry.order - right.entry.order;
+  const compare = sort === "recent"
+    ? (left: typeof shown[number], right: typeof shown[number]) =>
+      right.latestModifiedAt - left.latestModifiedAt || compareDocument(left, right) || right.score - left.score
+    : sort === "document"
+      ? compareDocument
+      : (left: typeof shown[number], right: typeof shown[number]) => right.score - left.score || compareDocument(left, right);
+  shown.sort(compare);
   const limit = Math.trunc(Math.max(1, Math.min(500, request.limit ?? 200)));
   return {
     tokens,

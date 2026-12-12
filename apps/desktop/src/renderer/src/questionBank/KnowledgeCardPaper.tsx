@@ -72,6 +72,7 @@ export interface KnowledgeCardPaperProps {
   editing: boolean;
   /** The library is on screen; leaving it saves what was typed. */
   active: boolean;
+  foldLong?: boolean;
   /** Where the teacher double-clicked, for the caret. */
   caret: { x: number; y: number } | null;
   /** The place in the card's head for the editing toolbar. */
@@ -88,7 +89,7 @@ export function KnowledgeCardPaper(props: KnowledgeCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.knowledgeId}`} {...props} snapshot={shown.current} />;
 }
 
-function CardPaper({ snapshot, highlight, editing, active, caret, toolbarHost, onClose }: KnowledgeCardPaperProps) {
+function CardPaper({ snapshot, highlight, editing, active, foldLong = true, caret, toolbarHost, onClose }: KnowledgeCardPaperProps) {
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<KnowledgeForEdit | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +101,7 @@ function CardPaper({ snapshot, highlight, editing, active, caret, toolbarHost, o
   const paperRef = useRef<HTMLElement>(null);
   const look = useQuestionCardLook(snapshot.document, pageRef, paperRef, snapshot.paper.hasMath);
   const shownHeight = look.height * look.scale;
-  const foldable = questionCardFolds(shownHeight) && !loaded;
+  const foldable = foldLong && questionCardFolds(shownHeight) && !loaded;
   const folded = foldable && !expanded;
   const loadedRef = useRef<KnowledgeForEdit | null>(null);
   const initialRef = useRef<string | null>(null);
@@ -169,15 +170,16 @@ function CardPaper({ snapshot, highlight, editing, active, caret, toolbarHost, o
     editor.view.dispatch(marks ? editor.state.tr.setMeta(chalkLeeSearchHighlightKey, marks).setMeta("addToHistory", false) : chalkLeeSearchHighlightTransaction(editor.state, null));
   }, [editor, ready, editing, highlight, content]);
 
+  useEffect(() => { if (!foldLong) setExpanded(false); }, [foldLong]);
   // Folding again brings a card whose top had scrolled away back to its start.
   const wasExpanded = useRef(false);
   useLayoutEffect(() => {
-    const folding = wasExpanded.current && !expanded;
+    const folding = wasExpanded.current && !expanded && folded;
     wasExpanded.current = expanded;
     if (!folding) return;
     const card = shellRef.current?.closest(".knowledge-card"), list = card?.closest(".question-library-list");
     if (card && list && card.getBoundingClientRect().top < list.getBoundingClientRect().top) card.scrollIntoView({ block: "start" });
-  }, [expanded]);
+  }, [expanded, folded]);
 
   // Opening for editing starts from what the document holds now, unsaved edits included.
   useEffect(() => {

@@ -124,8 +124,20 @@ export function assistantContextLines(context: AssistantUiContext, relative: (fi
   const picked = context.pickedQuestions ?? [];
   if (picked.length) {
     const total = Math.max(picked.length, context.pickedTotal ?? 0);
-    lines.push(`已选题目：共 ${total} 道（老师勾选的，“这些题”“选中的题”指它们）${total > picked.length ? `，下面列出前 ${picked.length} 道` : ""}`);
-    for (const item of picked) lines.push(`- 《${item.document}》${assistantPickedLabel(item.label)}，${relative(item.path)}，id ${item.questionId}`);
+    const hasKnowledge = picked.some(item => item.kind === "knowledge");
+    const hasQuestions = picked.some(item => item.kind !== "knowledge");
+    if (hasKnowledge && !hasQuestions) {
+      lines.push(`已选知识：共 ${total} 条（老师勾选的，“这些知识”“选中的知识”指它们）${total > picked.length ? `，下面列出前 ${picked.length} 条` : ""}`);
+    } else if (hasKnowledge) {
+      lines.push(`已选内容：共 ${total} 项（老师勾选的，“这些”“选中的”指它们）${total > picked.length ? `，下面列出前 ${picked.length} 项` : ""}`);
+    } else {
+      lines.push(`已选题目：共 ${total} 道（老师勾选的，“这些题”“选中的题”指它们）${total > picked.length ? `，下面列出前 ${picked.length} 道` : ""}`);
+    }
+    for (const item of picked) {
+      lines.push(item.kind === "knowledge"
+        ? `- 《${item.document}》知识“${item.label || "未命名"}”，${relative(item.path)}，knowledgeId ${item.questionId}`
+        : `- 《${item.document}》${assistantPickedLabel(item.label)}，${relative(item.path)}，id ${item.questionId}`);
+    }
   }
   for (const file of context.attachedFiles ?? []) lines.push(`附带文件：${relative(file.path)}`);
   if (images) lines.push(`附带图片：${images} 张（${Array.from({ length: images }, (_, index) => `图片 ${firstImage + index}`).join("、")}，随消息发送，不在工作区中；插入试卷时 attachment 用这个编号）`);
@@ -156,14 +168,15 @@ export const CONVERSATION_TITLE_PROMPT = `你为老师和 ChalkLee AI 的一段�
 - 老师只是打招呼、闲聊或问你能做什么，还没说要做什么事时，只回答“无”。
 只回答标题本身。`;
 
-type TitleContext = { document?: string; library?: string; question?: string; picked?: number; files?: string[]; images?: number };
+type TitleContext = { document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed"; files?: string[]; images?: number };
 
 /** What a title is made from: what the teacher asked, what went along with the first message, and how the latest reply began. */
 export function conversationTitleInput(asks: readonly string[], context: TitleContext | undefined, reply: string): string {
   const clip = (text: string, length: number) => text.length > length ? `${text.slice(0, length)}…` : text;
   const along = [
     context?.library !== undefined ? `题库${context.library ? `（${context.library}）` : ""}` : context?.document ? `《${context.document}》` : "",
-    context?.question ?? "", context?.picked ? `已选 ${context.picked} 题` : "",
+    context?.question ?? "",
+    context?.picked ? (context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题`) : "",
     context?.files?.length ? `附带文件 ${context.files.join("、")}` : "", context?.images ? `${context.images} 张图片` : ""
   ].filter(Boolean);
   return [

@@ -377,6 +377,7 @@
   #chalklee-print-root .chalklee-page-repeat-header,
   #chalklee-print-root .chalklee-question-object-actions,
   #chalklee-print-root .chalklee-question-outside-gap-target,
+  #chalklee-print-root .chalklee-question-bar,
   #chalklee-print-root .chalklee-question-grip,
   #chalklee-print-root .chalklee-question-settings,
   #chalklee-print-root .chalklee-image-tools,
@@ -562,7 +563,7 @@
     [data-chalklee-page-break], .chalklee-cover-field[data-empty="true"],
     .chalklee-toc-empty, .chalklee-image-tools, .chalklee-image-working, .chalklee-image-resize-controls,
     .chalklee-question-actions, .chalklee-question-object-actions, .chalklee-question-outside-gap-target,
-    .chalklee-question-grip, .chalklee-question-settings, .chalklee-table-tools-anchor,
+    .chalklee-question-bar, .chalklee-question-grip, .chalklee-question-settings, .chalklee-table-tools-anchor,
     .chalklee-table-tools, .chalklee-table-select-all, .chalklee-table-column-selector-layer,
     .chalklee-table-row-selector-layer, .chalklee-table-row-resize-layer,
     .chalklee-table-column-resize-layer, .ProseMirror-gapcursor

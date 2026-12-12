@@ -90,8 +90,8 @@ export function IconTooltipLayer() {
       if (target.closest(".app-titlebar, .window-controls, .complete-topbar, .sidebar-pane-header")) {
         return { label, left: rect.left + rect.width / 2, top: rect.bottom + 8, placement: "bottom", variant };
       }
-      // Question controls sit in the paper margin beside the number; their tips stay in the margin.
-      if (target.closest(".workspace-inspector, .chalklee-question-grip, .chalklee-question-basket-mark")) {
+      // Inspector rows keep left placement; paper floating toolbars keep top placement.
+      if (target.closest(".workspace-inspector")) {
         return { label, left: rect.left - 8, top: rect.top + rect.height / 2, placement: "left", variant };
       }
       return { label, left: rect.left + rect.width / 2, top: rect.top - 8, placement: "top", variant };

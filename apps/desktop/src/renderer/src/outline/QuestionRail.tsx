@@ -21,8 +21,8 @@ const RAIL_INSET_PX = 24;
 const HEADING_WEIGHT = 1.6;
 /** A 2px line and a 2px gap: tighter, a long document's lines read as a grey band rather than a structure. */
 const MIN_STEP = 4;
-/** Controls a question puts in the paper's right margin while it is being edited; the rail gives way to them. */
-const MARGIN_CONTROLS = ".chalklee-question-add";
+/** Controls a question puts near the paper's right edge while active; the rail gives way if they overlap. */
+const MARGIN_CONTROLS = ".chalklee-question-add, .chalklee-question-object:is(.is-editing, .selected, .menu-open) > .chalklee-question-object-head > .chalklee-question-bar";
 const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
 
 interface RailMeasurement {

@@ -15,14 +15,18 @@
 
 /* Specific enough to beat the editor's non-editable and shell-button resets. */
 .ProseMirror .chalklee-math-node > .chalklee-math-edit-trigger {
-  position: absolute; right: 0; bottom: calc(100% + 5px);
-  height: 23px; padding: 0 7px; white-space: nowrap;
-  color: var(--cm-ui-muted);
-  border: 1px solid var(--cm-ui-border);
-  border-radius: 5px; background: var(--cm-ui-surface-raised);
+  position: absolute; right: 0; bottom: calc(100% + 6px);
+  height: 26px; padding: 0 9px; white-space: nowrap;
+  color: var(--cm-ui-text);
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 7px; background: var(--cm-ui-surface-raised);
   font: 500 var(--cm-font-size-small)/1 var(--cm-ui-font);
-  box-shadow: 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .08);
+  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
   cursor: pointer;
+}
+.ProseMirror .chalklee-math-node > .chalklee-math-edit-trigger:hover {
+  color: var(--cm-theme-hover-fg);
+  background: var(--cm-theme-hover-bg);
 }
 
 .chalklee-math-editor {
@@ -185,26 +189,28 @@
   .chalklee-question-object.is-editing [data-chalklee-answer-lines][data-style="blank"] { outline: 0.5px dashed var(--cm-ui-border); outline-offset: 0; }
   [data-chalklee-answer-lines][data-style="blank"]:hover,
   .chalklee-editor-content.ProseMirror-focused [data-chalklee-answer-lines][data-style="blank"][data-caret] { outline: 0.5px dashed var(--cm-ui-border-strong); outline-offset: 0; }
+  [data-chalklee-answer-lines].is-delete-preview { outline: 2px solid var(--cm-ui-danger-border); outline-offset: 2px; border-radius: 4px; }
 }
 /* With 作答区 off, rows nobody wrote on take no room, and a room without words is gone; words printed on a line stay. */
 .chalklee-paper.hide-answer-space .chalklee-answer-line:empty,
 .chalklee-paper.hide-answer-space .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child) { display: none; }
 .chalklee-paper.hide-answer-space [data-chalklee-answer-lines] { padding-block: 0; }
 .chalklee-answer-lines-controls {
-  position: absolute; z-index: 8; top: -14px; right: 0; display: none; align-items: center; gap: 2px; padding: 2px;
-  color: var(--cm-ui-text); font-family: var(--cm-ui-font); font-size: var(--cm-font-size-small);
-  border: 0.5px solid var(--cm-ui-border); border-radius: 7px; background: var(--cm-ui-surface-raised);
-  box-shadow: 0 4px 12px rgb(var(--cm-theme-shadow-rgb) / .12);
+  position: absolute; z-index: 12; top: -18px; right: 0; display: none; align-items: center; gap: 2px; padding: 3px;
+  color: var(--cm-ui-text); font-family: var(--cm-ui-font); font-size: var(--cm-font-size-small); line-height: 1;
+  border: 0.5px solid var(--cm-ui-border); border-radius: 8px; background: var(--cm-ui-surface-raised);
+  box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1), 0 0.5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .06);
 }
 .chalklee-answer-lines-controls > span { padding: 0 4px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chalklee-answer-lines-controls button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: inherit; background: transparent; cursor: pointer; }
+.chalklee-answer-lines-controls button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: var(--cm-ui-muted); background: transparent; cursor: pointer; transition: color .12s ease, background-color .12s ease, box-shadow .12s ease; }
 .chalklee-answer-lines-controls button:disabled { color: var(--cm-ui-muted); opacity: .45; cursor: default; }
 .chalklee-answer-lines-controls .chalklee-answer-lines-delete { color: var(--cm-ui-muted); }
-.chalklee-answer-lines-controls .chalklee-answer-lines-delete:hover { color: var(--cm-ui-danger); background: var(--cm-ui-danger-surface); }
+.chalklee-answer-lines-controls .chalklee-answer-lines-delete:hover,
+.chalklee-answer-lines-controls .chalklee-answer-lines-delete:focus-visible { color: var(--cm-ui-danger); background: var(--cm-ui-danger-surface); }
 .chalklee-answer-lines-styles { display: inline-flex; gap: 2px; }
-.chalklee-answer-lines-styles > button { width: auto; padding: 0 6px; white-space: nowrap; }
+.chalklee-answer-lines-styles > button { width: auto; padding: 0 7px; color: var(--cm-ui-text); white-space: nowrap; }
 .chalklee-answer-lines-styles > button[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-.chalklee-answer-lines-controls > i { align-self: stretch; width: 0.5px; margin: 4px 2px; background: var(--cm-ui-border); }
+.chalklee-answer-lines-controls > i { align-self: stretch; width: 0.5px; margin: 4px 1px; background: var(--cm-ui-border); }
 [data-chalklee-answer-lines]:hover > .chalklee-answer-lines-controls,
 .chalklee-editor-content.ProseMirror-focused [data-chalklee-answer-lines][data-caret] > .chalklee-answer-lines-controls { display: flex; }
 @media print { .chalklee-answer-lines-controls { display: none !important; } }

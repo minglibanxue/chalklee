@@ -65,8 +65,8 @@ export const ASSISTANT_SOURCE_FRAME_LIMIT = 60;
 /** As many places as one message has read, a picture each. */
 export const ASSISTANT_SOURCE_FRAME_PLACES = 8;
 
-/** A question the teacher ticked: its document, its id there and its number as shown (“3” or “第 3 题”). */
-export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string }
+/** A question or piece of knowledge the teacher ticked: its document, its id there and its printed number or title. */
+export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string; kind?: "knowledge" }
 /** As many as one message names; more are still counted. */
 export const ASSISTANT_PICKED_LIMIT = 100;
 
@@ -111,7 +111,7 @@ export type AssistantContentPart =
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 
 export type AssistantChatMessage =
-  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; picked?: number; files?: string[]; images?: number }; timestamp: number }
+  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed"; files?: string[]; images?: number }; timestamp: number }
   | {
     role: "assistant"; id: string; content: AssistantContentPart[]; stopReason?: string; errorMessage?: string; timestamp: number;
     /** When the message ended, and for the first reply after a retry, when the retry asked again. */
@@ -293,7 +293,9 @@ const library = (value: unknown): AssistantLibraryContext | null => {
 const pickedQuestion = (value: unknown): AssistantPickedQuestion | null => {
   const item = value && typeof value === "object" ? value as Record<string, unknown> : null;
   const file = text(item?.path, 4096), questionId = text(item?.questionId, 200), document = text(item?.document, 400);
-  return file && questionId && document !== null ? { path: file, questionId, label: text(item?.label, 80), document } : null;
+  return file && questionId && document !== null
+    ? { path: file, questionId, label: text(item?.label, 80), document, ...(item?.kind === "knowledge" ? { kind: "knowledge" as const } : {}) }
+    : null;
 };
 
 const BLOCK_KINDS = new Set<AssistantBlockKind>(["paragraph", "heading", "image", "graphic", "formula", "table", "answerLines"]);

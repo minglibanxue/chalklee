@@ -1,6 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, ImageIcon, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
@@ -48,6 +48,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const inline = node.type.name === "imageInline";
   const layout: ChalkLeeImageLayout = inline ? "inline" : node.attrs.layout ?? "auto";
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [deletePreview, setDeletePreview] = useState(false);
   const slotRef = useRef<HTMLElement | null>(null);
   const [, refreshLayout] = useState(0);
   const drag = useChalkLeeImageDrag(editor, String(node.attrs.id));
@@ -366,7 +367,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         <button type="button" className="primary" title="完成（Enter），可撤销" onClick={() => applyCrop(crop)}>完成</button>
       </span> : null}
       {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
-        <button type="button" className="icon" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
+        <button type="button" className="icon grip" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
           if (!(event.key in arrows)) return;
           event.preventDefault(); event.stopPropagation();
           const transaction = chalkLeeNudgeImageTransaction(editor.state, String(node.attrs.id), arrows[event.key as keyof typeof arrows]);
@@ -376,8 +377,8 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           editor.view.focus();
           editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr));
           focusMoveHandle(editor, String(node.attrs.id));
-        }}><GripVertical size={13} /></button>
-        <ImageIcon size={13} />
+        }}><GripVertical size={14} strokeWidth={1.9} /></button>
+        <i className="chalklee-image-tools-divider" aria-hidden="true" />
         <AppSelect label="图片排版" value={slot?.closest("[data-image-pair]") ? "paired" : role === "figure" ? "block" : layout.startsWith("wrap-") ? "wrap" : layout} menuWidth={180} onChange={value => applyLayout(value as ChalkLeeImageLayout | "wrap")} options={[
           { value: "auto", label: "自动排列", title: "同一题目区域内的连续图片，在空间足够时并排" },
           { value: "block", label: "单独一行" }, { value: "inline", label: "嵌入文字", title: "像一个文字一样，随段落换行" },
@@ -396,27 +397,31 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {(layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
             const Icon = alignIcons[value];
             const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
-            return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={12} /></button>;
+            return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={14} strokeWidth={1.9} /></button>;
           })}
         </span> : null}
         {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
         </>}
-        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={12} />裁剪</button> : null}
+        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={13} strokeWidth={1.9} />裁剪</button> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
         {loaded && assetId && picturesEditable ? redraws && redraw
-          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={12} />对照修改</button>
-          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={12} />核对重画图</button>
-          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={12} />换回重画图</button>
+          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={13} strokeWidth={1.9} />对照修改</button>
+          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={13} strokeWidth={1.9} />核对重画图</button>
+          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={13} strokeWidth={1.9} />换回重画图</button>
           : redraws && !redraw ? <button type="button" disabled={working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {
             // The button is disabled while it draws; the paper keeps the focus, so the picture's tools stay, with "仍然重画" if the model would not draw it.
             editor.view.focus();
             void redraws.redraw(imageId);
-          }}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
+          }}><Sparkles size={13} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
-        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
-        <button type="button" className="icon danger" title="删除图片" aria-label="删除图片" onClick={deleteNode}><Trash2 size={12} /></button>
+        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={13} strokeWidth={1.9} />识别题目</button> : null}
+        <i className="chalklee-image-tools-divider" aria-hidden="true" />
+        <button type="button" className="icon danger" title="删除图片（可撤销）" aria-label="删除图片"
+          onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
+          onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
+          onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
       </span> : null}
   </>;
   const style: CSSProperties = {
@@ -425,7 +430,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     marginTop: node.attrs.spaceBeforePt == null ? undefined : `${node.attrs.spaceBeforePt}pt`,
     marginBottom: node.attrs.spaceAfterPt == null ? undefined : `${node.attrs.spaceAfterPt}pt`
   };
-  const className = `chalklee-image-node${editable ? " selected" : ""}`;
+  const className = `chalklee-image-node${editable ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`;
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />

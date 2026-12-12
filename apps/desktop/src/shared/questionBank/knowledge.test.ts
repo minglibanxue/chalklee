@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
-import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, knowledgeTitleWords, searchKnowledge, type IndexedKnowledge } from "./knowledge";
+import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, knowledgeTitleWords, normalizeKnowledgeRequest, searchKnowledge, type IndexedKnowledge } from "./knowledge";
 import { prepareKnowledgeInsertion } from "./questionCopy";
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -126,6 +126,26 @@ describe("knowledge search", () => {
     const inFolder = searchKnowledge(entries, { query: "", folders: ["物理/复习"] }, {});
     expect(inFolder.items.map(item => [item.knowledgeId, item.relativePath])).toEqual([["k1", "物理/复习/第03讲 副本.chalklee"]]);
     expect(inFolder.facets.folders).toEqual(expect.arrayContaining([{ value: "物理", count: 2 }, { value: "物理/复习", count: 1 }]));
+  });
+
+  it("sorts knowledge by relevance, recent updates and document order, ignoring question-only sorts", () => {
+    expect(normalizeKnowledgeRequest({ query: "", sort: "recent" }).sort).toBe("recent");
+    expect(normalizeKnowledgeRequest({ query: "", sort: "document" }).sort).toBe("document");
+    expect(normalizeKnowledgeRequest({ query: "", sort: "difficulty-asc" }).sort).toBe("default");
+    const modifiedAt: Record<string, number> = {
+      "/w/物理/第03讲.chalklee": 1000,
+      "/w/物理/复习/第03讲 副本.chalklee": 5000,
+      "/w/物理/欧姆定律.chalklee": 3000
+    };
+    const run = (query: string, sort: "default" | "recent" | "document") =>
+      searchKnowledge(entries, { query, sort }, { documentModifiedAt: filePath => modifiedAt[filePath] ?? 0 }).items.map(item => item.knowledgeId);
+    // Title match ("欧姆定律") leads in default sort; document order keeps path order even with a query.
+    expect(run("欧姆定律", "default")).toEqual(["m", "k1"]);
+    expect(run("欧姆定律", "document")).toEqual(["k1", "m"]);
+    // Duplicate group uses its most recently modified copy (5000 > 3000).
+    expect(run("", "recent")).toEqual(["k1", "m"]);
+    modifiedAt["/w/物理/欧姆定律.chalklee"] = 9000;
+    expect(run("", "recent")).toEqual(["m", "k1"]);
   });
 });
 

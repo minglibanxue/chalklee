@@ -296,10 +296,10 @@ describe("independent browser document view", () => {
     expect(rail("ChalkLee AI").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector('[data-testid=assistant]')).toBe(assistant);
 
-    await click("本地搜题");
+    await click("本地搜索");
     await click("收起左侧栏");
     await click("展开左侧栏");
-    expect(rail("本地搜题").getAttribute("aria-current")).toBe("page");
+    expect(rail("本地搜索").getAttribute("aria-current")).toBe("page");
     expect(document.querySelector('[data-testid=tag-tree]')).not.toBeNull();
     expect(document.querySelector('[data-editor-path]')).toBe(editor);
   });
@@ -324,7 +324,7 @@ describe("independent browser document view", () => {
 
     await click(rail("转换任务")!);
     expect(shown("[data-testid=conversion-tasks]")).toBe(true);
-    await click(rail("本地搜题")!);
+    await click(rail("本地搜索")!);
     expect([shown("[data-testid=library]"), shown("[data-testid=tag-tree]"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, true, false]);
     // The library has no floating view controls; each card opens its own answers and analysis.
     expect(document.querySelector(".question-library-frame .workspace-view-controls")).toBeNull();
@@ -344,7 +344,7 @@ describe("independent browser document view", () => {
     expect(rail("ChalkLee AI")!.getAttribute("aria-pressed")).toBe("true");
     expect(rail("ChalkLee AI")!.getAttribute("title")).toBe("ChalkLee AI");
     expect(rail("题目属性")!.getAttribute("aria-pressed")).toBe("false");
-    expect(rail("本地搜题")!.getAttribute("aria-current")).toBe("page");
+    expect(rail("本地搜索")!.getAttribute("aria-current")).toBe("page");
     expect(document.querySelector("[data-testid=assistant]")?.getAttribute("data-place")).toBe("library");
 
     // A document link brings the paper and its file tree back without closing the conversation.
@@ -428,7 +428,7 @@ describe("independent browser document view", () => {
     await click("收起右侧栏");
     await click("展开右侧栏");
     checkWidth(".assistant-sidebar", 200);
-    await click("本地搜题");
+    await click("本地搜索");
     await click("题目属性");
     checkWidth('[data-testid=library-inspector]', 200);
     expect(JSON.parse(storage.get("chalklee.sidebar-widths")!).right).toBe(200);

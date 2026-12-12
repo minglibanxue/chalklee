@@ -8,11 +8,12 @@ const MIN_MENU_WIDTH = 118;
  * Opens the six-dot action menu in the top layer so page-gap clip paths, paper scaling,
  * and multi-column fragmentation never slice or split the menu.
  */
-export function ChalkLeeObjectActions({ label, children, propertiesAction, onClose }: {
+export function ChalkLeeObjectActions({ label, children, propertiesAction, onClose, anchorSelector = ".chalklee-question-grip" }: {
   label: string;
   children: ReactNode;
   propertiesAction?: (properties: ReturnType<typeof useChalkLeePropertiesToggle>) => ReactNode;
   onClose?(): void;
+  anchorSelector?: string;
 }) {
   const properties = useChalkLeePropertiesToggle();
   const ref = useRef<HTMLDivElement>(null);
@@ -22,7 +23,8 @@ export function ChalkLeeObjectActions({ label, children, propertiesAction, onClo
   useLayoutEffect(() => {
     const toolbar = ref.current;
     if (!toolbar) return;
-    const anchor = toolbar.parentElement?.querySelector<HTMLElement>(".chalklee-question-grip");
+    const anchor = toolbar.parentElement?.querySelector<HTMLElement>(anchorSelector)
+      ?? toolbar.parentElement?.querySelector<HTMLElement>(".chalklee-question-grip");
     const hasPopover = typeof toolbar.showPopover === "function";
     if (hasPopover) {
       toolbar.popover = "manual";
@@ -74,7 +76,7 @@ export function ChalkLeeObjectActions({ label, children, propertiesAction, onClo
       paper?.removeEventListener("chalklee:viewport-change", position);
       if (hasPopover && toolbar.matches(":popover-open")) toolbar.hidePopover();
     };
-  }, []);
+  }, [anchorSelector]);
 
   // An item can go while the menu is open: selecting a question or box turns the properties to its page, and
   // 属性／样式 leave the menu. Focus would fall to the page, where Backspace and the arrow keys do nothing.

@@ -260,6 +260,18 @@ describe("knowledge changed by hand", () => {
     const exercise = withKnowledgeMarks(narrowed, withKnowledgeRange(narrowed, file.relativePath, "exp", "exp")!);
     expect(pieces(exercise).map(([id]) => id)).toEqual(["k1", "m1", "k2", "exp"]);
     expect(chalkLeeSchemaErrors(exercise)).toEqual([]);
+
+    // Batch dismiss takes out several pieces in one document pass without disturbing the rest.
+    const batch = withKnowledgeMarks(exercise, withoutKnowledge(exercise, file.relativePath, ["m1", "exp"])!);
+    expect(pieces(batch).map(([id]) => id)).toEqual(["k1", "k2"]);
+    // Same in an unmarked document: only the named pieces are left out while the remaining ones become marked.
+    const unmarked = documentWith([
+      heading("a", 2, "考点一 欧姆定律"), paragraph("ap", LONG),
+      heading("b", 2, "考点二 电功率"), paragraph("bp", LONG),
+      heading("c", 2, "考点三 焦耳定律"), paragraph("cp", LONG)
+    ]);
+    const reduced = withKnowledgeMarks(unmarked, withoutKnowledge(unmarked, file.relativePath, ["a", "c"])!);
+    expect(pieces(reduced).map(([id]) => id)).toEqual(["b"]);
   });
 });
 

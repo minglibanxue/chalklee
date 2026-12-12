@@ -5,7 +5,7 @@ import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
 import type { Decoration } from "@tiptap/pm/view";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
+import { useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
@@ -322,6 +322,7 @@ const answerLinesCaret = (decorations: readonly Decoration[]) =>
   decorations.some(decoration => (decoration.spec as { chalkLeeAnswerLinesCaret?: boolean }).chalkLeeAnswerLinesCaret === true);
 
 function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decorations }: NodeViewProps) {
+  const [deletePreview, setDeletePreview] = useState(false);
   const spacing = answerLineSpacing(node.attrs.spacingPt);
   const blank = answerLinesBlank(node.attrs.style);
   const caret = answerLinesCaret(decorations);
@@ -355,7 +356,7 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
   };
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
-    <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
+    <NodeViewWrapper as="div" className={deletePreview ? "is-delete-preview" : undefined} data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
       data-style={blank ? "blank" : undefined} data-caret={caret || undefined} style={answerLineStyle(spacing)}
       aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${rowCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
@@ -366,15 +367,18 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
             <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => restyle("blank")}>空白</button>
           </span>
           <i aria-hidden="true" />
-          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} /></button>
+          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} strokeWidth={1.9} /></button>
           <span>{rowCount} 行</span>
-          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={14} /></button>
+          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={14} strokeWidth={1.9} /></button>
           <i aria-hidden="true" />
-          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} /></button>
+          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} strokeWidth={1.9} /></button>
           <span title={`行距 ${spacing} 磅`}>行距 {spacing}</span>
-          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} /></button>
+          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} strokeWidth={1.9} /></button>
           <i aria-hidden="true" />
-          <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区" onMouseDown={keep} onClick={removeLines}><Trash2 size={13} /></button>
+          <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区（可撤销）" onMouseDown={keep}
+            onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
+            onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
+            onClick={() => { setDeletePreview(false); removeLines(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
         </span>
       ) : null}
     </NodeViewWrapper>

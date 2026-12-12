@@ -22,9 +22,25 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
   const add = (icon: LucideIcon, text: string) => { if (list.length < LIMIT) list.push({ icon, text }); };
   const basket = context.basketCount;
 
-  // Ticked questions are what the teacher pointed at most deliberately, wherever they came from.
-  const picked = Math.max(context.pickedQuestions?.length ?? 0, context.pickedTotal ?? 0);
+  // Ticked questions or knowledge are what the teacher pointed at most deliberately, wherever they came from.
+  const pickedItems = context.pickedQuestions ?? [];
+  const picked = Math.max(pickedItems.length, context.pickedTotal ?? 0);
   if (picked) {
+    const hasKnowledge = pickedItems.some(item => item.kind === "knowledge");
+    const hasQuestions = pickedItems.some(item => item.kind !== "knowledge");
+    if (hasKnowledge && !hasQuestions) {
+      const these = picked === 1 ? "这条知识" : `这 ${picked} 条知识`;
+      add(Tags, `给${these}补上标签和年级`);
+      add(ListPlus, `为${these}各配 2 道巩固练习`);
+      add(FilePlus2, `把${these}整理成一份知识清单`);
+      return list;
+    }
+    if (hasKnowledge) {
+      add(FilePlus2, `把这 ${picked} 项整理成一份讲义`);
+      add(Tags, `给这 ${picked} 项补上标签`);
+      add(Lightbulb, "看看这些知识和题目搭不搭配，缺什么题");
+      return list;
+    }
     const these = picked === 1 ? "这道题" : `这 ${picked} 道题`;
     add(ListChecks, `给${these}写答案与解析，已有的先核对`);
     add(Tags, `给${these}标上难度和标签`);

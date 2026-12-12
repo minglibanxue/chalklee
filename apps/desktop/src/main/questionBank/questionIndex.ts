@@ -391,7 +391,15 @@ export class QuestionBankIndex {
   searchKnowledge(input: unknown): KnowledgeSearchResponse {
     const request = normalizeKnowledgeRequest(input);
     const pending = this.knowledgeToOrganize({ folders: request.folders, document: request.document }).documents.length;
-    return { revision: this.revision, ...searchKnowledge(this.knowledge, request, { tagTree: this.tagTree }), pending, status: this.status };
+    return {
+      revision: this.revision,
+      ...searchKnowledge(this.knowledge, request, {
+        tagTree: this.tagTree,
+        documentModifiedAt: filePath => this.documents.get(filePath)?.modifiedAt ?? 0
+      }),
+      pending,
+      status: this.status
+    };
   }
 
   /**

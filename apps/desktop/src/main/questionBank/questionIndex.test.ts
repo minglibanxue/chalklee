@@ -159,11 +159,17 @@ describe("workspace question bank index", () => {
       { type: "heading", attrs: { id: "m1", level: 2, knowledge: { title: "一次函数的性质", lastBlockId: "m1p" } }, content: [text("方法提炼")] },
       paragraph("m1p", text("k>0 时 y 随 x 的增大而增大，k<0 时 y 随 x 的增大而减小，b 决定与 y 轴交点的位置。"))
     ], [], undefined, true);
+    const olderTime = new Date(Date.UTC(2026, 0, 1));
+    const newerTime = new Date(Date.UTC(2026, 0, 2));
+    await utimes(lecture, olderTime, olderTime);
+    await utimes(path.join(root, "初三", "已整理.chalklee"), newerTime, newerTime);
     await writePaper(path.join(root, "初三", "期中.chalklee"), [question("t1", "一次函数的图象"), question("t2", "勾股定理")]);
     const index = await openIndex();
     const found = index.searchKnowledge({ query: "双曲线" });
     expect(found.items).toMatchObject([{ knowledgeId: "h1", title: "考点一 反比例函数的图象", tags: ["反比例函数"], imageCount: 1 }]);
     expect(found.pending).toBe(1);
+    expect(index.searchKnowledge({ query: "", sort: "document" }).items.map(item => item.knowledgeId)).toEqual(["h1", "m1"]);
+    expect(index.searchKnowledge({ query: "", sort: "recent" }).items.map(item => item.knowledgeId)).toEqual(["m1", "h1"]);
     expect(index.knowledgeToOrganize({ folders: ["初三"] })).toEqual({ documents: [{ path: lecture, relativePath: "初三/函数讲义.chalklee" }], marked: 1 });
     expect(index.knowledgeToOrganize({ folders: ["初二"] }).documents).toEqual([]);
     expect(index.searchKnowledge({ query: "一次函数" }).items).toMatchObject([{ knowledgeId: "m1", title: "一次函数的性质", marked: true }]);

@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -160,7 +160,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
   const [editing, setEditing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePreview, setDeletePreview] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const wrapper = controlsRef.current?.parentElement?.parentElement;
@@ -168,7 +168,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   }, [editor, getPos]);
   const questionDrag = useChalkLeeQuestionDrag(editor, String(node.attrs.id), currentPosition, (targetId, after) => {
     setActionsOpen(false);
-    setConfirmDelete(false);
     const transaction = chalkLeeQuestionReorderTransaction(editor.state, String(node.attrs.id), targetId, after);
     if (!transaction) return;
     editor.view.dispatch(transaction);
@@ -181,7 +180,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     const dismiss = (event: PointerEvent) => {
       if (controlsRef.current?.contains(event.target as globalThis.Node)) return;
       setActionsOpen(false);
-      setConfirmDelete(false);
     };
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
@@ -213,6 +211,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
   useEffect(() => { if (!offering) setAddPreview(null); }, [offering]);
+  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
   const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "answerSpace") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       (part === "questionAnswer" || part === "questionAnalysis") && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
@@ -250,7 +249,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     event.stopPropagation();
     if (dismiss) {
       setActionsOpen(false);
-      setConfirmDelete(false);
     }
     action();
     if (focusEditor) window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
@@ -259,7 +257,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   return (
     <NodeViewWrapper
       as="section"
-      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}`}
+      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-node-id={node.attrs.id}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
@@ -293,7 +291,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           event.preventDefault();
           event.stopPropagation();
           setActionsOpen(false);
-          setConfirmDelete(false);
           editor.view.focus();
           return;
         }
@@ -305,7 +302,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           event.preventDefault();
           event.stopPropagation();
           setActionsOpen(false);
-          setConfirmDelete(false);
           withPosition(value => {
             deleteQuestion(editor, value);
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
@@ -337,30 +333,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           }}
         >{showsHeadNumber ? <span className="chalklee-question-number" data-chalklee-question-number="" /> : null}</span>
         {node.attrs.score != null ? <small>{node.attrs.score} 分</small> : null}
-        <button
-          type="button"
-          className="chalklee-question-grip"
-          draggable={false}
-          onPointerDown={questionDrag.onPointerDown}
-          onDragStart={(event) => event.preventDefault()}
-          aria-label={`${questionLabel}操作，可拖动排序`}
-          aria-expanded={actionsOpen}
-          title={pickable ? `拖动排序，点击打开操作，${pickModifierLabel()} 点击多选` : "拖动排序，点击打开操作"}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (questionDrag.suppressClick.current) return;
-            if (pickable && (isPickModifier(event) || picking && event.shiftKey)) {
-              picks!.toggle(String(node.attrs.id), event.shiftKey);
-              return;
-            }
-            selectWholeQuestion();
-            const nextOpen = !actionsOpen;
-            setActionsOpen(nextOpen);
-            setConfirmDelete(false);
-            if (!nextOpen) editor.view.focus();
-          }}
-        />
         {picking ? <button
           type="button"
           className={`chalklee-question-pick${picked ? " selected" : ""}`}
@@ -371,40 +343,110 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
-        {basketAvailable && !picking ? <button
-          type="button"
-          className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
-          title={inBasket ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
-          aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"}
-          aria-pressed={inBasket}
-          disabled={basketBusy}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
-        /> : null}
-        {missingParts.length || aiToCheck || spaceOffered || noteOffered ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
+        <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
+          {!picking ? <>
+            <button
+              type="button"
+              className="chalklee-question-grip"
+              draggable={false}
+              onPointerDown={questionDrag.onPointerDown}
+              onDragStart={(event) => event.preventDefault()}
+              aria-label={`拖动排序${questionLabel}`}
+              title={pickable ? `拖动排序，点击选中整题，${pickModifierLabel()} 点击多选` : "拖动排序，点击选中整题"}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (questionDrag.suppressClick.current) return;
+                if (pickable && (isPickModifier(event) || picking && event.shiftKey)) {
+                  picks!.toggle(String(node.attrs.id), event.shiftKey);
+                  return;
+                }
+                if (selectWholeQuestion()) editor.view.focus();
+              }}
+            />
+            <i className="chalklee-question-bar-divider" aria-hidden="true" />
+          </> : null}
+          {replaceable ? <button
+            type="button"
+            className={`chalklee-question-bar-replace${replaceTarget ? " selected" : ""}`}
+            title="搜题替换：在旁边打开题库挑一道题替换它"
+            aria-label="搜题替换"
+            aria-pressed={replaceTarget}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => {
+              const request = chalkLeeQuestionReplaceRequest(editor.state, String(node.attrs.id));
+              if (request) replace!.open(request);
+            }, true, false)}
+          ><Replace size={14} strokeWidth={1.9} /></button> : null}
+          {basketAvailable && !picking ? <button
+            type="button"
+            className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
+            title={inBasket ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
+            aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"}
+            aria-pressed={inBasket}
+            disabled={basketBusy}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
+          /> : null}
+          {editor.isEditable ? <button
+            type="button"
+            className="chalklee-question-bar-delete"
+            title="删除整道题（可撤销）"
+            aria-label={`删除${questionLabel}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => setDeletePreview(true)}
+            onMouseLeave={() => setDeletePreview(false)}
+            onFocus={() => setDeletePreview(true)}
+            onBlur={() => setDeletePreview(false)}
+            onClick={run(() => {
+              setDeletePreview(false);
+              withPosition(value => {
+                deleteQuestion(editor, value);
+                dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
+              });
+            }, true)}
+          ><Trash2 size={14} strokeWidth={1.9} /></button> : null}
+          <button
+            type="button"
+            className="chalklee-question-bar-more"
+            aria-label={`${questionLabel}更多操作`}
+            aria-expanded={actionsOpen}
+            title="更多操作"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              selectWholeQuestion();
+              const nextOpen = !actionsOpen;
+              setActionsOpen(nextOpen);
+              if (!nextOpen) editor.view.focus();
+            }}
+          ><MoreHorizontal size={15} strokeWidth={1.9} /></button>
+        </div>
+        {hasAddItems ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (
             <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
-              onClick={run(() => addPart(part))}><Plus size={13} strokeWidth={2.2} /><span>{addLabel(part, label)}</span></button>
+              onClick={run(() => addPart(part))}><Plus size={13} strokeWidth={2} /><span>{addLabel(part, label)}</span></button>
           ))}
-          {spaceOffered ? <button type="button" aria-label="添加作答区"
+          {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加作答区"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("answerSpace")} onFocus={() => previewAdd("answerSpace")} onBlur={() => setAddPreview(null)}
-            onClick={run(addSpace)}><Plus size={13} strokeWidth={2.2} /><span>作答区</span></button> : null}
-          {noteOffered ? <button type="button" className="chalklee-question-add-note" aria-label="添加备注"
+            onClick={run(addSpace)}><Plus size={13} strokeWidth={2} /><span>作答区</span></button> : null}
+          {noteOffered ? <button type="button" className="chalklee-question-add-note chalklee-question-add-extra" aria-label="添加备注"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
-            onClick={run(addNote)}><Plus size={13} strokeWidth={2.2} /><span>备注</span></button> : null}
+            onClick={run(addNote)}><Plus size={13} strokeWidth={2} /><span>备注</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
               const transaction = chalkLeeConfirmAiSolutionsTransaction(editor.state, String(node.attrs.id));
               if (transaction) editor.view.dispatch(transaction);
-            })}><Check size={13} strokeWidth={2.2} /><span>核对无误</span></button> : null}
+            })}><Check size={13} strokeWidth={2} /><span>核对无误</span></button> : null}
         </div> : null}
-        {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} onClose={() => { setActionsOpen(false); setConfirmDelete(false); }}
+        {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}
           propertiesAction={inspector => inspector.propertiesAvailable !== false && inspector.shownTab !== "question" ? <button
             type="button" title="题目属性" aria-label="题目属性"
             onClick={run(() => inspector.showProperties("question"), true)}><Settings2 size={14} /><span>属性</span></button> : null}>
@@ -424,18 +466,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
-          {replaceable || canPutInBox || inBox || (openWhiteboard && wholeQuestion) || (removable && !confirmDelete)
+          {canPutInBox || inBox || (openWhiteboard && wholeQuestion) || removable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
-          {replaceable ? (
-            <button type="button" title="在旁边打开题库，挑一道题替换它" aria-label="搜题替换"
-              onClick={run(() => {
-                const request = chalkLeeQuestionReplaceRequest(editor.state, String(node.attrs.id));
-                if (request) replace!.open(request);
-              }, true, false)}>
-              <Replace size={14} /><span>搜题替换</span>
-            </button>
-          ) : null}
-          {canPutInBox ?<button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
+          {canPutInBox ? <button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
             const transaction = chalkLeePutQuestionInBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
           }), true)}><PanelTop size={14} /><span>放进盒子</span></button> : null}
@@ -448,7 +481,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               <Presentation size={14} /><span>讲解白板</span>
             </button>
           ) : null}
-          {removable && !confirmDelete ? (
+          {removable ? (
             <button type="button" title={removedFromLibrary ? "放回题库，搜题时又能找到" : "移出题库，文档里的题不变"} aria-label={removedFromLibrary ? "放回题库" : "移出题库"}
               onClick={run(() => {
                 const auto = numberMode === "auto" ? controlsRef.current?.closest("[data-chalklee-auto-number]")?.getAttribute("data-chalklee-auto-number") : null;
@@ -458,17 +491,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               {removedFromLibrary ? <ArchiveRestore size={14} /> : <ArchiveX size={14} />}<span>{removedFromLibrary ? "放回题库" : "移出题库"}</span>
             </button>
           ) : null}
-          {confirmDelete ? (
-            <>
-              <button type="button" className="danger confirm" title="确认删除题目" aria-label="确认删除题目" onClick={run(() => {
-                setConfirmDelete(false);
-                setActionsOpen(false);
-                withPosition(value => deleteQuestion(editor, value));
-              }, true)}><Check size={14} /><span>确认删除</span></button>
-              <button type="button" title="取消删除" aria-label="取消删除" onClick={run(() => setConfirmDelete(false))}><X size={14} /><span>取消</span></button>
-            </>
-          ) : <button type="button" className="danger" title="删除题目" aria-label="删除题目" onClick={run(() => setConfirmDelete(true))}><Trash2 size={14} /><span>删除题目</span></button>}
-          {askAssistant && !confirmDelete ? (
+          {askAssistant ? (
             <div className="chalklee-question-assistant-actions" role="group" aria-label="ChalkLee AI">
               <small>ChalkLee AI</small>
               {([

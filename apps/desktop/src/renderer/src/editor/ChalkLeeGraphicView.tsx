@@ -1,6 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Shapes, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, chalkLeeStaticGraphicSvg } from "@chalklee/format";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
@@ -25,6 +25,7 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
   const align: Align = node.attrs.textAlign === "left" || node.attrs.textAlign === "right" ? node.attrs.textAlign : "center";
   const percent = Number(node.attrs.widthPercent ?? 100);
   const [preview, setPreview] = useState<number | null>(null);
+  const [deletePreview, setDeletePreview] = useState(false);
   const figureRef = useRef<HTMLElement>(null);
   const editable = selected && editor.isEditable;
   const change = (attrs: Record<string, unknown>) => {
@@ -52,7 +53,7 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
     handle.addEventListener("pointercancel", end);
   };
   const shown = preview ?? percent;
-  return <NodeViewWrapper as="figure" ref={figureRef} className={`chalklee-graphic-node${editable ? " selected" : ""}`}
+  return <NodeViewWrapper as="figure" ref={figureRef} className={`chalklee-graphic-node${editable ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`}
     data-chalklee-graphic="" data-node-id={node.attrs.id} contentEditable={false}
     style={{ width: `${shown}%`, marginLeft: align === "left" ? 0 : "auto", marginRight: align === "right" ? 0 : "auto" }}>
     <span className="chalklee-graphic-surface">
@@ -65,10 +66,13 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
     </span>
     <ChalkLeeCaption as="figcaption" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
     {editable && preview === null ? <span className="chalklee-image-tools" role="toolbar" aria-label="图形设置" contentEditable={false}>
-      <Shapes size={13} />
       {alignments.map(([value, label, Icon]) => <button key={value} type="button" className={align === value ? "icon active" : "icon"} aria-pressed={align === value}
-        title={`图形${label}`} aria-label={`图形${label}`} onClick={() => change({ textAlign: value })}><Icon size={12} /></button>)}
-      <button type="button" className="icon danger" title="删除图形" aria-label="删除图形" onClick={deleteNode}><Trash2 size={12} /></button>
+        title={`图形${label}`} aria-label={`图形${label}`} onClick={() => change({ textAlign: value })}><Icon size={14} strokeWidth={1.9} /></button>)}
+      <i className="chalklee-image-tools-divider" aria-hidden="true" />
+      <button type="button" className="icon danger" title="删除图形（可撤销）" aria-label="删除图形"
+        onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
+        onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
+        onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
     </span> : null}
   </NodeViewWrapper>;
 }

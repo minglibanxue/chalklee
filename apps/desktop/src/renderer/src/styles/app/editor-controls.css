@@ -121,8 +121,9 @@
 [data-chalklee-page-break][data-output]::before,
 [data-chalklee-page-break][data-output]::after,
 [data-chalklee-page-break][data-output] > span { display: none; }
-.chalklee-image-tools .app-select { width: 112px; flex: none; }
-.chalklee-image-tools .app-select > .app-select-trigger { height: 26px; padding: 0 5px; border: 0; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
+.chalklee-image-tools .app-select { width: 108px; flex: none; }
+.chalklee-image-tools .app-select > .app-select-trigger { height: 24px; padding: 0 5px 0 6px; border: 0; border-radius: 5px; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
+.chalklee-image-tools .app-select > .app-select-trigger[aria-expanded="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 @media print { .app-select-menu { display: none !important; } }
 
 .chalklee-font-settings-menu,

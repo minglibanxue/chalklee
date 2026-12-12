@@ -7,7 +7,7 @@ import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, Workspac
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
-import { ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
+import { DatabaseSearch, ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { EMPTY_LIBRARY_FILTERS, knowledgeItemKey, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
 import type { LibrarySearchConditions } from "../questionBank/librarySearches";
@@ -16,7 +16,7 @@ import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionRepl
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
-import { QuestionPickContext, addPicked, pickKey, removePicked, togglePicked, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
+import { QuestionPickContext, addPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
@@ -419,7 +419,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
   // The library beside a paper, opened from a question's 替换 to put another question in its place.
   const [bankBeside, setBankBeside] = useState<BankBeside | null>(null);
-  // The card brought from 本地搜题, pinned at the top of the beside list until the search changes.
+  // The card brought from 本地搜索, pinned at the top of the beside list until the search changes.
   const [bankPinned, setBankPinned] = useState<{ searchId: string; conditionsKey: string; item: QuestionBankResult } | null>(null);
   // Questions placed onto a paper from the beside library in this session (questionId -> source cardKey), so their cards
   // immediately reflect "就是这道题" / "已在本文档" even before the paper is saved and re-indexed.
@@ -445,7 +445,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // Framing ended, a place to check framed then is not framed again when it starts anew.
   useEffect(() => { if (!sourceCaptureActive) setFollowUpFrame(null); }, [sourceCaptureActive]);
   const [questionRevealRequest, setQuestionRevealRequest] = useState<{ fileId: string; questionId: string; terms?: QuestionBankHighlight } | null>(null);
-  // A heading or box to go to once its document is open, as for a piece of knowledge from 本地搜题.
+  // A heading or box to go to once its document is open, as for a piece of knowledge from 本地搜索.
   const [blockRevealRequest, setBlockRevealRequest] = useState<{ fileId: string; nodeId: string } | null>(null);
   // The library beside the paper listing questions for knowledge just put in, while it keeps that search.
   const [knowledgeBeside, setKnowledgeBeside] = useState<{ searchId: string; title: string; placed: readonly string[] } | null>(null);
@@ -606,7 +606,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const bankLibrary = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: bankShown, notify, persist: false });
   const [libraryMounted, setLibraryMounted] = useState(false);
   if (libraryPlace && !libraryMounted) setLibraryMounted(true);
-  // The strip holds the papers in 文档 and the searches in 本地搜题; each place reorders its own tabs.
+  // The strip holds the papers in 文档 and the searches in 本地搜索; each place reorders its own tabs.
   const tabReorder = useTabReorder(tabStripRef, libraryPlace ? library.searches.map(search => search.id) : tabs.map(tab => tab.viewId), (id, beforeId) => {
     if (libraryPlace) { library.reorderSearch(id, beforeId); return; }
     setTabs(current => {
@@ -654,11 +654,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const questionBasketControls = useMemo(() => basketWorkspaceRoot
     ? createQuestionBasketControls(basketWorkspaceRoot, questionBasket, toggleDocumentQuestionRef, toggleDocumentKnowledgeRef, basketDropAcceptsRef, insertBasketQuestionsRef)
     : null, [basketWorkspaceRoot, questionBasket]);
-  // 多选: questions ticked on papers and in the library, kept for this workspace and session only.
-  const [questionPicks, setQuestionPicks] = useState<PickedQuestion[]>([]);
+  // 多选: questions and knowledge ticked on papers and in the library, kept for this workspace and session only.
+  const [questionPicks, setQuestionPicks] = useState<PickedItem[]>([]);
+  const [libraryNotice, setLibraryNotice] = useState<{ id: number; text: string; undo?: () => void; error?: boolean } | null>(null);
   const [pickBusy, setPickBusy] = useState(false);
   useEffect(() => { setQuestionPicks([]); }, [basketWorkspaceRoot]);
-  const pickedKeys = useMemo(() => new Set(questionPicks.map(item => pickKey(item.path, item.questionId))), [questionPicks]);
+  const pickedKeys = useMemo(() => new Set(questionPicks.map(pickItemKey)), [questionPicks]);
+  const pickedKnowledgeHashes = useMemo(() => new Set(questionPicks.flatMap(item => item.kind === "knowledge" && "wordsHash" in item && item.wordsHash ? [item.wordsHash] : [])), [questionPicks]);
+  const pickedKnowledgeCount = useMemo(() => questionPicks.filter(item => item.kind === "knowledge").length, [questionPicks]);
+  const pickedDocumentCount = useMemo(() => new Set(questionPicks.map(item => item.path)).size, [questionPicks]);
   // Esc with nothing in particular focused (after the bar's own button went away, say) clears the ticks too; the
   // paper, the cards and the bar handle Esc where they hold the focus.
   const hasPicks = questionPicks.length > 0;
@@ -675,6 +679,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const pickedIdsByPath = useMemo(() => {
     const byPath = new Map<string, Set<string>>();
     for (const item of questionPicks) {
+      if (item.kind === "knowledge") continue;
       const ids = byPath.get(item.path) ?? new Set<string>();
       ids.add(item.questionId);
       byPath.set(item.path, ids);
@@ -2065,7 +2070,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     followUpPlaceRef.current = place;
   }, []);
 
-  // 本地搜索 on the toolbar of a ChalkLee being edited; not on a template's sample page.
+  // 分屏搜索 on the toolbar of a ChalkLee being edited; not on a template's sample page.
   const libraryBesideOffered = Boolean(activeTab && !documentOnly && activeTab.file.extension === "chalklee" && !activeTab.layoutSample);
   const activeLibraryBeside = useMemo(() => libraryBesideOffered ? { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() } : undefined, [libraryBesideOffered, bankShown]);
   const activeSourceCompare = useMemo(() => {
@@ -2107,15 +2112,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /**
    * 替换 on a question: the library opens beside its paper, listing questions with the same topics and of the same type,
    * any of which takes its place. Asked again from another question, the list starts over from that one.
-   * From a card in 本地搜题 it opens beside the paper open in 文档 with that search, the card pinned at the top and selected.
+   * From a card in 本地搜索 it opens beside the paper open in 文档 with that search, the card pinned at the top and selected.
    */
   function openBankBeside(
     path: string,
     start: { request: QuestionReplaceRequest } | { knowledge: { id: string; title: string; tags: readonly string[] } }
-      | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars }
+      | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars; mode?: "search" | "replace" }
   ): string | undefined {
     const owner = activeTab;
     if (documentOnly || !owner || owner.file.path !== path || (("request" in start || "knowledge" in start) && place !== "documents")) return;
+    const mode: "search" | "replace" = "request" in start || "knowledge" in start ? "replace" : (start.mode ?? "replace");
     let searchId: string | undefined;
     if ("request" in start) {
       listLike(path, start.request);
@@ -2130,7 +2136,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
       } else setBankPinned(null);
     }
-    if (bankShown) return searchId;
+    if (bankShown) {
+      setBankBeside(current => current && current.mode !== mode ? { ...current, mode } : current);
+      return searchId;
+    }
     if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
       notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
       return;
@@ -2141,6 +2150,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const sidebars = "sidebars" in start ? start.sidebars : undefined;
     setBankBeside({
       ownerId: owner.file.fileId,
+      mode,
       restoreLeft: fromOriginal ? fromOriginal.restoreLeft : sidebars ? sidebars.restoreLeft : sidebarVisible,
       restoreRight: fromOriginal ? fromOriginal.restoreRight : sidebars ? sidebars.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
     });
@@ -2155,17 +2165,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const openBankBesideRef = useRef(openBankBeside);
   openBankBesideRef.current = openBankBeside;
   /**
-   * 本地搜索 on the toolbar: the library beside the paper, listing what is like the question or piece of knowledge the
-   * caret is in, ready to take its place, as 替换 on it does; elsewhere, a fresh search of what it listed last.
+   * 分屏搜索 on the toolbar: opens an independent split search beside the paper to browse and insert questions or
+   * knowledge without locking onto or refiltering by the selected question (questions have their own 搜题替换 button).
    */
   function toggleLibraryBeside() {
     const tab = activeTab;
     if (bankShown) { closeBankBeside(); return; }
     if (!tab) return;
-    const request = questionReplaceTarget ? viewerController?.questionReplaceRequest?.(questionReplaceTarget.id) ?? null : null;
-    const piece = !request && knowledgeReplaceTarget ? viewerController?.knowledgeReplaceRequest?.(knowledgeReplaceTarget.id) ?? null : null;
     setKnowledgeBeside(null);
-    openBankBeside(tab.file.path, request ? { request } : piece ? { knowledge: piece } : {
+    openBankBeside(tab.file.path, {
+      mode: "search",
       conditions: { kind: bankLibrary.kind, query: "", selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, matchAll: false }
     });
   }
@@ -2249,7 +2258,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     else auto.widening = false;
   }, [bankShown, bankLibrary.response, bankLibrary.pending, bankLibrary.currentSearchId]);
 
-  /** 本地搜题's card for the paper open in 文档: back to the paper, with the same search beside it and the card pinned at top. */
+  /** 本地搜索's card for the paper open in 文档: back to the paper, with the same search beside it and the card pinned at top. */
   function replaceFromLibrary(item: QuestionBankResult) {
     const paper = activeTab;
     if (!paper || !questionInsertTarget.title) return;
@@ -2281,7 +2290,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /**
-   * 插入 on a piece of knowledge in 本地搜题: it goes into the paper open in 文档 where the caret is, and the library opens
+   * 插入 on a piece of knowledge in 本地搜索: it goes into the paper open in 文档 where the caret is, and the library opens
    * beside the paper with questions on its knowledge points (or about its title, untagged), to put in after it.
    */
   async function insertKnowledgeFromLibrary(item: KnowledgeResult, into?: { fileId: string; path: string }) {
@@ -2325,6 +2334,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const tagged = own.length ? await window.chalkLee.searchQuestionBank({ query: "", tagUnits: own.map(tag => [tag]), tagMatch: "any", limit: 1 }).then(found => found.total > 0, () => true) : false;
     const tags = tagged ? own : [];
     const searchId = (options.opener ?? openBankBesideRef.current)(path, {
+      mode: "search",
       conditions: {
         query: tags.length ? "" : knowledgeTitleWords(title),
         selection: tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
@@ -3097,7 +3107,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const libraryCopyKeys = (item: QuestionBankResult) => [questionLocationOf(item), ...item.duplicates].map(copy => pickKey(copy.path, copy.questionId));
   function toggleLibraryPick(item: QuestionBankResult, range: readonly QuestionBankResult[] | null) {
     setQuestionPicks(current => {
-      const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
+      const ticked = new Set(current.map(pickItemKey));
       const unticked = (candidate: QuestionBankResult) => !libraryCopyKeys(candidate).some(key => ticked.has(key));
       if (range?.length) return addPicked(current, range.filter(unticked).map(libraryPick));
       return unticked(item) ? [...current, libraryPick(item)] : removePicked(current, new Set(libraryCopyKeys(item)));
@@ -3105,8 +3115,33 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   function pickLibraryQuestions(items: readonly QuestionBankResult[]) {
     setQuestionPicks(current => {
-      const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
+      const ticked = new Set(current.map(pickItemKey));
       return addPicked(current, items.filter(item => !libraryCopyKeys(item).some(key => ticked.has(key))).map(libraryPick));
+    });
+  }
+  const libraryKnowledgePick = (item: KnowledgeResult): PickedKnowledge => ({
+    kind: "knowledge", path: item.path, relativePath: item.relativePath, questionId: item.knowledgeId,
+    label: item.title, document: item.documentTitle, contentHash: item.contentHash, wordsHash: item.wordsHash, knowledge: item
+  });
+  const isKnowledgePicked = (item: Pick<KnowledgeResult, "path" | "knowledgeId" | "wordsHash">) =>
+    pickedKeys.has(knowledgePickKey(item.path, item.knowledgeId)) || Boolean(item.wordsHash && pickedKnowledgeHashes.has(item.wordsHash));
+  function toggleLibraryKnowledgePick(item: KnowledgeResult, range: readonly KnowledgeResult[] | null) {
+    setQuestionPicks(current => {
+      const ticked = new Set(current.map(pickItemKey));
+      const hashes = new Set(current.flatMap(pick => pick.kind === "knowledge" && "wordsHash" in pick && pick.wordsHash ? [pick.wordsHash] : []));
+      const unticked = (candidate: KnowledgeResult) => !ticked.has(knowledgePickKey(candidate.path, candidate.knowledgeId)) && !(candidate.wordsHash && hashes.has(candidate.wordsHash));
+      if (range?.length) return addPicked(current, range.filter(unticked).map(libraryKnowledgePick));
+      if (unticked(item)) return [...current, libraryKnowledgePick(item)];
+      const key = knowledgePickKey(item.path, item.knowledgeId);
+      return current.filter(pick => pickItemKey(pick) !== key && !(pick.kind === "knowledge" && item.wordsHash && "wordsHash" in pick && pick.wordsHash === item.wordsHash));
+    });
+  }
+  function pickLibraryKnowledge(items: readonly KnowledgeResult[]) {
+    setQuestionPicks(current => {
+      const ticked = new Set(current.map(pickItemKey));
+      const hashes = new Set(current.flatMap(pick => pick.kind === "knowledge" && "wordsHash" in pick && pick.wordsHash ? [pick.wordsHash] : []));
+      const unticked = (candidate: KnowledgeResult) => !ticked.has(knowledgePickKey(candidate.path, candidate.knowledgeId)) && !(candidate.wordsHash && hashes.has(candidate.wordsHash));
+      return addPicked(current, items.filter(unticked).map(libraryKnowledgePick));
     });
   }
 
@@ -3123,21 +3158,45 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       releases.reverse().forEach(release => release());
     }
   }
-  const unreadable = (count: number) => count ? `，${count} 道已删除或无法读取，已跳过` : "";
+  /** The ticked questions and knowledge as saved, in picked order: open papers with edits save first. */
+  async function readPickedParts(picks: readonly PickedItem[]): Promise<BasketInsertionPart[]> {
+    const releases: Array<() => void> = [];
+    try {
+      for (const path of new Set(picks.map(item => item.path))) {
+        if (workspaceEditorDirty(path, false)) releases.push(await prepareWorkspaceEditors(path, true));
+      }
+      const results = await Promise.allSettled(picks.map(async (item): Promise<BasketInsertionPart> => {
+        if (item.kind === "knowledge") {
+          const read = window.chalkLee.readKnowledgeSnapshot;
+          if (!read) throw new Error("这个版本还不能读取知识。");
+          return { kind: "knowledge", snapshot: await read(item.path, item.questionId) };
+        }
+        return { kind: "question", snapshot: await window.chalkLee.readQuestionSnapshot(item.path, item.questionId) };
+      }));
+      return results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    } finally {
+      releases.reverse().forEach(release => release());
+    }
+  }
+  const unreadable = (count: number, unit: "道" | "条" | "项" = "道") => count ? `，${count} ${unit}已删除或无法读取，已跳过` : "";
 
   async function composePickedPaper() {
     const picks = questionPicks;
     if (!picks.length || pickBusy || insertingQuestions || creatingEntryRef.current) return;
     setPickBusy(true);
     try {
-      const snapshots = await readPickedSnapshots(picks);
-      if (!snapshots.length) { notify("选择的题目都已删除或无法读取"); return; }
-      const created = await createComposedPaper(snapshots.map(snapshot => ({ kind: "question" as const, snapshot })));
+      const parts = await readPickedParts(picks);
+      const onlyKnowledge = picks.every(item => item.kind === "knowledge");
+      const hasKnowledge = picks.some(item => item.kind === "knowledge");
+      if (!parts.length) { notify(onlyKnowledge ? "选择的知识都已删除或无法读取" : hasKnowledge ? "选择的内容都已删除或无法读取" : "选择的题目都已删除或无法读取"); return; }
+      const created = await createComposedPaper(parts);
       if (!created) return;
       setQuestionPicks([]);
-      notify(`已新建《${created.name}》，放入 ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
+      const knowledge = parts.filter(part => part.kind === "knowledge").length;
+      const missing = picks.length - parts.length;
+      notify(`已新建《${created.name}》，放入 ${basketCountWords(knowledge, parts.length - knowledge)}${unreadable(missing, onlyKnowledge ? "条" : hasKnowledge ? "项" : "道")}`);
     } catch (error) {
-      notify(`未能组卷：${errorMessage(error)}`);
+      notify(`未能组成新文档：${errorMessage(error)}`);
     } finally {
       setPickBusy(false);
     }
@@ -3148,14 +3207,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!picks.length || !tab || !controller?.insertQuestions || pickBusy || insertingQuestions) return;
     setPickBusy(true);
     try {
-      const snapshots = await readPickedSnapshots(picks);
-      if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，未插入题目"); return; }
-      if (!snapshots.length) { notify("选择的题目都已删除或无法读取"); return; }
-      controller.insertQuestions(snapshots);
+      const parts = await readPickedParts(picks);
+      if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，未插入"); return; }
+      const onlyKnowledge = picks.every(item => item.kind === "knowledge");
+      const hasKnowledge = picks.some(item => item.kind === "knowledge");
+      if (!parts.length) { notify(onlyKnowledge ? "选择的知识都已删除或无法读取" : hasKnowledge ? "选择的内容都已删除或无法读取" : "选择的题目都已删除或无法读取"); return; }
+      const withKnowledge = parts.some(part => part.kind === "knowledge");
+      if (withKnowledge && !controller.insertBasket) { notify("这份文档不能插入知识"); return; }
+      if (withKnowledge) controller.insertBasket!(parts);
+      else controller.insertQuestions(parts.map(part => part.snapshot as QuestionSnapshot));
       showPlaceRef.current("documents");
       setQuestionPicks([]);
-      // The paper reports the insertion itself; only questions left out need a word here.
-      if (snapshots.length < picks.length) notify(`已插入 ${snapshots.length} 道题${unreadable(picks.length - snapshots.length)}`);
+      // The paper reports the insertion itself; only items left out need a word here.
+      if (parts.length < picks.length) {
+        const knowledge = parts.filter(part => part.kind === "knowledge").length;
+        notify(`已插入 ${basketCountWords(knowledge, parts.length - knowledge)}${unreadable(picks.length - parts.length, onlyKnowledge ? "条" : hasKnowledge ? "项" : "道")}`);
+      }
     } catch (error) {
       notify(`未能插入：${errorMessage(error)}`);
     } finally {
@@ -3231,27 +3298,53 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setPickBusy(true);
     try {
       const releases: Array<() => void> = [];
-      let entries: Awaited<ReturnType<typeof window.chalkLee.readQuestionBankEntry>>[] = [];
-      const already = new Set(questionBasketRef.current.map(item => pickKey(basketItemPath(root, item), item.questionId)));
-      const fresh = picks.filter(item => !already.has(pickKey(item.path, item.questionId)));
+      const initialBasket = questionBasketRef.current;
+      const alreadyQuestions = new Set(initialBasket.filter(item => !item.knowledgeId).map(item => pickKey(basketItemPath(root, item), item.questionId)));
+      const fresh = picks.filter(item => item.kind === "knowledge"
+        ? !knowledgeBasketItems(initialBasket, { relativePath: "relativePath" in item ? item.relativePath : workspaceRelativePath(root, item.path), knowledgeId: item.questionId, wordsHash: "wordsHash" in item ? item.wordsHash : undefined }).length
+        : !alreadyQuestions.has(pickKey(item.path, item.questionId)));
+      const freshQuestions = fresh.filter(item => item.kind !== "knowledge");
+      const entryByKey = new Map<string, Awaited<ReturnType<typeof window.chalkLee.readQuestionBankEntry>>>();
       try {
-        for (const path of new Set(fresh.map(item => item.path))) {
+        for (const path of new Set(freshQuestions.map(item => item.path))) {
           if (workspaceEditorDirty(path, false)) releases.push(await prepareWorkspaceEditors(path, true));
         }
-        entries = (await Promise.allSettled(fresh.map(item => window.chalkLee.readQuestionBankEntry(item.path, item.questionId))))
+        const entries = (await Promise.allSettled(freshQuestions.map(item => window.chalkLee.readQuestionBankEntry(item.path, item.questionId))))
           .map(result => result.status === "fulfilled" ? result.value : null);
+        freshQuestions.forEach((item, index) => entryByKey.set(pickKey(item.path, item.questionId), entries[index]));
       } finally {
         releases.reverse().forEach(release => release());
       }
       if (workspaceRootRef.current !== root) return;
       const current = questionBasketRef.current;
-      const additions: QuestionBasketItem[] = entries.flatMap((entry, index) => entry && !current.some(item => item.relativePath === entry.relativePath && item.questionId === fresh[index].questionId)
-        ? [{ relativePath: entry.relativePath, questionId: fresh[index].questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready" as const, entry }] : []);
+      const additions: QuestionBasketItem[] = [];
+      for (const item of fresh) {
+        if (item.kind === "knowledge") {
+          const relativePath = "relativePath" in item ? item.relativePath : workspaceRelativePath(root, item.path);
+          const wordsHash = "wordsHash" in item ? item.wordsHash : undefined;
+          if (knowledgeBasketItems(current, { relativePath, knowledgeId: item.questionId, wordsHash }).length) continue;
+          const knowledge = "knowledge" in item ? item.knowledge ?? null : null;
+          additions.push({
+            relativePath, questionId: "", knowledgeId: item.questionId, contentHash: "contentHash" in item ? item.contentHash : "",
+            addedAt: Date.now(), insertedInto: [], status: knowledge ? "ready" : "pending", entry: null, knowledge
+          });
+        } else {
+          const entry = entryByKey.get(pickKey(item.path, item.questionId));
+          if (!entry || current.some(existing => !existing.knowledgeId && existing.relativePath === entry.relativePath && existing.questionId === item.questionId)) continue;
+          additions.push({ relativePath: entry.relativePath, questionId: item.questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready", entry });
+        }
+      }
       if (additions.length) persistQuestionBasket([...current, ...additions]);
       setQuestionPicks([]);
+      const onlyKnowledge = picks.every(item => item.kind === "knowledge");
+      const hasKnowledge = picks.some(item => item.kind === "knowledge");
+      const addedKnowledge = additions.filter(item => item.knowledgeId).length;
       const kept = picks.length - fresh.length, missing = fresh.length - additions.length;
-      notify(additions.length ? `已加入选题篮 ${additions.length} 道题${kept ? `，${kept} 道原本就在篮中` : ""}${unreadable(missing)}`
-        : kept ? "这些题都已在选题篮中" : "选择的题目都已删除或无法读取");
+      const unit = onlyKnowledge ? "条" : hasKnowledge ? "项" : "道";
+      notify(additions.length
+        ? `已加入选题篮 ${basketCountWords(addedKnowledge, additions.length - addedKnowledge)}${kept ? `，${kept} ${unit}原本就在篮中` : ""}${unreadable(missing, unit)}`
+        : kept ? (onlyKnowledge ? "这些知识都已在选题篮中" : hasKnowledge ? "这些内容都已在选题篮中" : "这些题都已在选题篮中")
+        : (onlyKnowledge ? "选择的知识都已删除或无法读取" : hasKnowledge ? "选择的内容都已删除或无法读取" : "选择的题目都已删除或无法读取"));
     } catch (error) {
       notify(`未能加入选题篮：${errorMessage(error)}`);
     } finally {
@@ -3648,25 +3741,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     return map;
   }, [bankShown, activeTab?.file.path, bankPlacedCards, besideQuestionIds]);
-  // While the library is open beside the paper, the question it replaces is marked there.
-  const replaceTargetPath = bankShown ? questionReplaceTarget?.path ?? null : null, replaceTargetId = bankShown ? questionReplaceTarget?.id ?? null : null;
+  // Only replace-mode split view links to the selected question on the paper; toolbar 分屏搜索 stays independent.
+  const bankReplacing = bankShown && bankBeside?.mode === "replace";
+  const replaceTargetPath = bankReplacing ? questionReplaceTarget?.path ?? null : null, replaceTargetId = bankReplacing ? questionReplaceTarget?.id ?? null : null;
   // The caret gone to another question, the list follows it while it is still the one it was opened with; not to a
   // question just put there from the list, so the teacher can try one after another in the same place.
   useEffect(() => {
     const auto = bankAutoRef.current, target = questionReplaceTarget;
-    if (!bankShown || !auto || !target || target.path !== auto.path || target.id === auto.request.id || auto.placed.has(target.id)) return;
+    if (!bankReplacing || !auto || !target || target.path !== auto.path || target.id === auto.request.id || auto.placed.has(target.id)) return;
     if (auto.widening || bankLibrary.currentSearchId !== auto.searchId || !auto.conditions.has(bankConditionsKey)) return;
     const request = viewerController?.questionReplaceRequest?.(target.id);
     if (request) listLike(target.path, request);
-  }, [bankShown, questionReplaceTarget?.id]);
+  }, [bankReplacing, questionReplaceTarget?.id]);
   // The caret gone to another piece of knowledge, the list follows it as it does for questions.
   useEffect(() => {
     const auto = bankAutoKnowledgeRef.current, target = knowledgeReplaceTarget;
-    if (!bankShown || !auto || !target || target.path !== auto.path || target.id === auto.id || auto.placed.has(target.id)) return;
+    if (!bankReplacing || !auto || !target || target.path !== auto.path || target.id === auto.id || auto.placed.has(target.id)) return;
     if (auto.widening || bankLibrary.currentSearchId !== auto.searchId || !auto.conditions.has(bankConditionsKey)) return;
     const piece = viewerController?.knowledgeReplaceRequest?.(target.id);
     if (piece) listLikeKnowledge(target.path, piece);
-  }, [bankShown, knowledgeReplaceTarget?.id]);
+  }, [bankReplacing, knowledgeReplaceTarget?.id]);
   const listingForKnowledge = Boolean(
     bankShown && bankAutoKnowledgeRef.current && knowledgeReplaceTarget
     && bankAutoKnowledgeRef.current.path === knowledgeReplaceTarget.path
@@ -3725,33 +3819,83 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       conditions: libraryConditions, total: libraryTotal, solution: library.filters.solution,
       selected: librarySelected ? { path: librarySelected.path, questionId: librarySelected.questionId, number: librarySelected.number, document: librarySelected.documentTitle } : null
     } : null,
-    pickedQuestions: questionPicks.slice(0, ASSISTANT_PICKS_SENT),
+    pickedQuestions: questionPicks.slice(0, ASSISTANT_PICKS_SENT).map(({ path, questionId, label, document, kind }) => ({
+      path, questionId, label, document, ...(kind === "knowledge" ? { kind } : {})
+    })),
     pickedTotal: questionPicks.length > ASSISTANT_PICKS_SENT ? questionPicks.length : undefined
   }), [workspace?.root.path, activeTab, inspectorTarget?.questionId, inspectorTarget?.questionLabel, inspectorTarget?.pointedAt, previewState.pageCount, tabs, questionBasket.length,
     libraryConditions?.join("\u0000"), libraryTotal, library.filters.solution, librarySelected, paperInView, questionPicks]);
   // The bar over the middle: what is ticked, “全选” for what is listed or on the paper, and where it can all go.
   const picksShown = questionPicks.length > 0 && !documentOnly;
   const libraryItems = library.response?.items;
+  const libraryKnowledgeItems = library.knowledge?.items;
   const paperPickable = useMemo(() => picksShown && documentsSection && activeTab?.file.extension === "chalklee" && viewerOwnerId === activeTab.file.fileId
     ? viewerController?.pickableQuestions?.() ?? [] : [],
   // The outline changes whenever questions are added, removed or renumbered.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [picksShown, documentsSection, activeTab?.file.fileId, viewerOwnerId, viewerController, outline]);
   const pickAll = !picksShown ? null : libraryPlace
-    ? (() => {
-      const rest = (libraryItems ?? []).filter(item => !libraryCopyKeys(item).some(key => pickedKeys.has(key)));
-      return rest.length ? { count: rest.length, title: `选择列出的全部 ${libraryItems!.length} 题` } : null;
-    })()
+    ? library.kind === "knowledge"
+      ? (() => {
+        const rest = (libraryKnowledgeItems ?? []).filter(item => !isKnowledgePicked(item));
+        return rest.length ? { count: rest.length, title: `选择列出的全部 ${libraryKnowledgeItems!.length} 条知识` } : null;
+      })()
+      : (() => {
+        const rest = (libraryItems ?? []).filter(item => !libraryCopyKeys(item).some(key => pickedKeys.has(key)));
+        return rest.length ? { count: rest.length, title: `选择列出的全部 ${libraryItems!.length} 题` } : null;
+      })()
     : (() => {
       const rest = paperPickable.filter(question => !pickedKeys.has(pickKey(activeTab!.file.path, question.id)));
       return rest.length ? { count: rest.length, title: `选择本文档的全部 ${paperPickable.length} 题` } : null;
     })();
-  const pickInsertInto = questionInsertTarget.title && activeTab && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
+  const pickInsertInto = questionInsertTarget.title && activeTab
+    && (!pickedKnowledgeCount || Boolean(viewerController?.insertBasket))
+    && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
   // Where the questions taken out are listed, the bar puts them back; everywhere else it takes them out.
+  // When only knowledge is ticked, the bar offers “不是知识” instead; mixed picks leave that action out.
   const pickRestores = libraryPlace && library.selection.scope === "removed";
+  const pickRemoval: "remove" | "restore" | "dismiss-knowledge" | null = pickedKnowledgeCount === 0
+    ? (questionRemovals ? pickRestores ? "restore" : "remove" : null)
+    : pickedKnowledgeCount === questionPicks.length && window.chalkLee.dismissKnowledge ? "dismiss-knowledge" : null;
   async function setPickedRemoved() {
     const picks = questionPicks;
-    if (!picks.length || !questionRemovals || pickBusy) return;
+    if (!picks.length || pickBusy) return;
+    if (pickRemoval === "dismiss-knowledge") {
+      if (!window.chalkLee.dismissKnowledge) return;
+      setPickBusy(true);
+      try {
+        const { undoId } = await window.chalkLee.dismissKnowledge(picks.map(item => ({ path: item.path, knowledgeId: item.questionId })));
+        setQuestionPicks([]);
+        const count = picks.length;
+        const text = count === 1 && picks[0].label ? `已从知识中去掉“${picks[0].label}”` : `已从知识中去掉 ${count} 条`;
+        if (libraryPlaceRef.current) {
+          setLibraryNotice(current => ({
+            id: (current?.id ?? 0) + 1,
+            text,
+            ...(undoId ? {
+              undo: () => {
+                setLibraryNotice(prev => ({ id: (prev?.id ?? 0) + 1, text: "正在撤销…" }));
+                window.chalkLee.undoKnowledgeChange!(undoId)
+                  .then(result => setLibraryNotice(prev => ({
+                    id: (prev?.id ?? 0) + 1,
+                    text: result.kept.length ? `未能撤销：${result.kept.join("、")}之后又改过知识` : `已放回 ${count} 条知识`,
+                    error: Boolean(result.kept.length)
+                  })))
+                  .catch(reason => setLibraryNotice(prev => ({ id: (prev?.id ?? 0) + 1, text: `未能撤销：${errorMessage(reason)}`, error: true })));
+              }
+            } : {})
+          }));
+        } else {
+          notify(text);
+        }
+      } catch (error) {
+        const text = `未能去掉：${errorMessage(error)}`;
+        if (libraryPlaceRef.current) setLibraryNotice(current => ({ id: (current?.id ?? 0) + 1, text, error: true }));
+        else notify(text, true);
+      } finally { setPickBusy(false); }
+      return;
+    }
+    if (!questionRemovals) return;
     setPickBusy(true);
     try {
       if (await questionRemovals.set(picks, !pickRestores)) setQuestionPicks([]);
@@ -3760,14 +3904,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const pickBar = picksShown ? (
     <QuestionPickBar
       count={questionPicks.length}
-      documents={pickedIdsByPath.size}
+      knowledgeCount={pickedKnowledgeCount}
+      documents={pickedDocumentCount}
       pickAll={pickAll}
       insertInto={pickInsertInto}
-      removal={questionRemovals ? pickRestores ? "restore" : "remove" : null}
+      removal={pickRemoval}
       busy={pickBusy || insertingQuestions}
       onPickAll={() => {
-        if (libraryPlace) pickLibraryQuestions(libraryItems ?? []);
-        else if (activeTab) {
+        if (libraryPlace) {
+          if (library.kind === "knowledge") pickLibraryKnowledge(libraryKnowledgeItems ?? []);
+          else pickLibraryQuestions(libraryItems ?? []);
+        } else if (activeTab) {
           const path = activeTab.file.path, document = withoutDocumentExtension(activeTab.file.name);
           setQuestionPicks(current => addPicked(current, paperPickable.map(question => ({ path, questionId: question.id, label: question.label, document }))));
         }
@@ -4054,7 +4201,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         <div className={`app-titlebar-left${sidebarVisible ? " is-open" : ""}`} style={sidebarVisible ? { width: sidebarWidths.left } : undefined}>
           <nav className="titlebar-places" aria-label="主要区域">
             <button type="button" className={`workspace-pane-toggle${place === "documents" ? " active" : ""}`} title="文档目录" aria-label="文档目录" aria-current={place === "documents" ? "page" : undefined} onClick={() => selectPlace("documents")}><RailSectionIcon section="documents" size={17} /></button>
-            <button type="button" className={`workspace-pane-toggle${place === "library" ? " active" : ""}`} title="本地搜题" aria-label="本地搜题" aria-current={place === "library" ? "page" : undefined} onClick={() => selectPlace("library")}><RailSectionIcon section="library" size={17} /></button>
+            <button type="button" className={`workspace-pane-toggle${place === "library" ? " active" : ""}`} title="本地搜索" aria-label="本地搜索" aria-current={place === "library" ? "page" : undefined} onClick={() => selectPlace("library")}><RailSectionIcon section="library" size={17} /></button>
             <button type="button" className={`workspace-pane-toggle${place === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={place === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
           </nav>
           {/* The sidebar footer hides with the sidebar, so settings stays reachable up here. */}
@@ -4086,7 +4233,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             }}
           >
             <div ref={tabStripRef} className="unified-tabs-scroll" role="tablist" aria-label={libraryPlace ? "打开的搜题" : "打开的文档"}>
-              {/* In 本地搜题 the strip holds the searches; the papers wait behind the library with their tabs. */}
+              {/* In 本地搜索 the strip holds the searches; the papers wait behind the library with their tabs. */}
               {pluginsPlace ? null : libraryPlace ? library.searches.map(search => {
                 const current = search.id === library.currentSearchId;
                 const title = library.titleOf(search);
@@ -4408,6 +4555,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onToggleTagSidebar={() => { if (sidebarVisible) setSidebarOpen(false); else { setSidebarOpen(true); if (inspectorNarrow) setInspectorOpen(false); } }}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
                 pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
+                isKnowledgePicked={isKnowledgePicked} onToggleKnowledgePick={toggleLibraryKnowledgePick} onPickManyKnowledge={pickLibraryKnowledge} externalNotice={libraryNotice}
                 onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
                 replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
                 knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item),
@@ -4681,6 +4829,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               {knowledgeBesideTitle ? <>
                 <ListPlus size={15} aria-hidden="true" />
                 <strong title={`插入的题接在“${knowledgeBesideTitle}”后面`}>为“{knowledgeBesideTitle}”配题</strong>
+              </> : !bankReplacing ? <>
+                <DatabaseSearch size={15} aria-hidden="true" />
+                <strong>分屏搜索</strong>
               </> : bankLibrary.kind === "knowledge" ? <>
                 <Replace size={15} aria-hidden="true" />
                 <strong title={knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : undefined}>{knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : "替换知识"}</strong>
@@ -4705,7 +4856,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 ) : null}
               </>}
               <span className="sidebar-pane-actions">
-                <button type="button" title="在本地搜题中打开" aria-label="在本地搜题中打开" onClick={() => {
+                <button type="button" title="在本地搜索中打开" aria-label="在本地搜索中打开" onClick={() => {
                   library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
                   selectPlace("library");
                 }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
@@ -4719,20 +4870,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   documentPath: activeTab.file.path,
                   documentQuestionIds: besideQuestionIds,
                   placedByCard: besidePlacedByCard,
-                  target: questionReplaceTarget,
+                  target: bankReplacing ? questionReplaceTarget : null,
                   busy: insertingQuestions || !questionInsertTarget.title,
                   onReplace: item => void putBesideQuestion(item, "replace"),
                   onInsert: item => void putBesideQuestion(item, "insert"),
                   pinned: activeBankPinned,
                   pairing: Boolean(knowledgeBesideTitle),
+                  insertOnly: !bankReplacing || Boolean(knowledgeBesideTitle),
                   knowledge: {
-                    target: knowledgeReplaceTarget,
+                    target: bankReplacing ? knowledgeReplaceTarget : null,
                     busy: insertingKnowledge || !questionInsertTarget.title,
                     placedByCard: besidePlacedKnowledge,
                     onReplace: item => void putBesideKnowledge(item, "replace"),
                     onInsert: item => void putBesideKnowledge(item, "insert"),
                     onOpen: openKnowledge,
-                    onToggleBasket: toggleKnowledgeInBasket
+                    onToggleBasket: toggleKnowledgeInBasket,
+                    insertOnly: !bankReplacing
                   }
                 }} />
             </Suspense>
@@ -4909,6 +5062,8 @@ interface BesideSidebars {
 interface BankBeside extends BesideSidebars {
   /** The document it was opened from. */
   ownerId: string;
+  /** "search" (toolbar 分屏搜索): independent browse & insert; "replace": linked to the paper's target. */
+  mode: "search" | "replace";
 }
 
 interface SourceBeside {

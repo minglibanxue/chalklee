@@ -1,7 +1,7 @@
 import { ListX, PanelTopClose, Search, X } from "lucide-react";
 import type { LibrarySearch } from "../questionBank/librarySearches";
 
-/** The tab menu in 本地搜题: the open searches, and closing them in bulk. */
+/** The tab menu in 本地搜索: the open searches, and closing them in bulk. */
 export function SearchTabMenu({ searches, currentId, titleOf, onActivate, onClose, onCloseOthers, onCloseAll }: {
   searches: LibrarySearch[];
   currentId: string;

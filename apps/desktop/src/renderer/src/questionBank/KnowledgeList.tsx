@@ -6,6 +6,7 @@ import { QuestionBankText } from "./QuestionBankContent";
 import { KnowledgeCardPaper, type KnowledgeContentSaveResult } from "./KnowledgeCardPaper";
 import { contentEditText, flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_HEIGHT } from "./questionCardFold";
+import { isPickModifier, pickModifierLabel, pickRange } from "./questionPicks";
 import type { QuestionBankHighlight } from "./questionPresentation";
 import { knowledgeItemKey, type QuestionLibrary } from "./useQuestionLibrary";
 
@@ -47,6 +48,16 @@ export interface KnowledgeListProps {
   /** Whether it, or a copy of it, is in the question basket. */
   inBasket?(item: KnowledgeResult): boolean;
   onToggleBasket?(item: KnowledgeResult): void;
+  /** Whether a piece, or a copy of it, is ticked. */
+  isPicked?(item: KnowledgeResult): boolean;
+  /** Something is ticked somewhere: Shift-click ticks a run. */
+  picking?: boolean;
+  /** Ticks or unticks a card; `range` (Shift) ticks every card from the last one ticked here instead. */
+  onTogglePick?(item: KnowledgeResult, range: readonly KnowledgeResult[] | null): void;
+  /** ⌘A: ticks every listed card. */
+  onPickMany?(items: readonly KnowledgeResult[]): void;
+  onClearPicks?(): void;
+  onFocusSearch?(): void;
   /** Beside a paper: each card takes the place of the piece the caret is in, or goes in past it. */
   beside?: KnowledgeListBeside;
 }
@@ -59,16 +70,26 @@ export interface KnowledgeListBeside {
   placedByCard: ReadonlyMap<string, readonly string[]>;
   onReplace(item: KnowledgeResult): void;
   onInsert(item: KnowledgeResult): void;
+  insertOnly?: boolean;
 }
 
 /**
- * 知识 in 本地搜题: each card is an explanation from a saved document, drawn and edited as on its page, as a question's
+ * 知识 in 本地搜索: each card is an explanation from a saved document, drawn and edited as on its page, as a question's
  * card is. It goes into the document open in 文档 where the caret is, and its questions are a click away.
  */
-export function KnowledgeList({ library, highlight, active, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket, beside }: KnowledgeListProps) {
-  const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection } = library;
+export function KnowledgeList({ library, highlight, active, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket, isPicked, picking = false, onTogglePick, onPickMany, onClearPicks, onFocusSearch, beside }: KnowledgeListProps) {
+  const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection, expandLong, cardStripes } = library;
   const items = knowledge?.items ?? [];
   const selectedKey = selectedKnowledge ? knowledgeItemKey(selectedKnowledge) : null;
+  // Shift ticks the run from the card ticked last in this list, as for questions.
+  const pickAnchor = useRef<string | null>(null);
+  const togglePick = (item: KnowledgeResult, range: boolean) => {
+    if (!onTogglePick) return;
+    const key = knowledgeItemKey(item);
+    const run = range && !(isPicked?.(item) ?? false) ? pickRange(items, knowledgeItemKey, pickAnchor.current, key) : null;
+    pickAnchor.current = key;
+    onTogglePick(item, run);
+  };
   // One card is edited at a time, as with questions; what its last edit did stays on it, with the undo.
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editCaret, setEditCaret] = useState<{ x: number; y: number } | null>(null);
@@ -116,11 +137,34 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
     }
   };
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
-    if (event.target !== event.currentTarget) return;
-    // Beside a paper Enter puts the card in place of the piece the caret is in, as for questions; in 本地搜题 it edits.
+    // Esc and ⌘A also work from the card's tick box, which keeps the focus after a click.
+    const fromPick = event.target instanceof Element && event.target.matches(".question-card-pick") && (event.key === "Escape" || event.key.toLowerCase() === "a");
+    if (event.target !== event.currentTarget && !fromPick) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (picking && onClearPicks) onClearPicks();
+      else onFocusSearch?.();
+      return;
+    }
+    if (event.key.toLowerCase() === "a" && isPickModifier(event) && !event.shiftKey && !event.altKey && onPickMany) {
+      event.preventDefault();
+      onPickMany(items);
+      return;
+    }
+    if (event.key === " " && onToggleBasket) {
+      event.preventDefault();
+      onToggleBasket(items[index]);
+      return;
+    }
+    // Beside a paper Enter puts the card in place of the piece the caret is in, as for questions; in 本地搜索 it edits.
     if (event.key === "Enter" && beside) {
       event.preventDefault();
-      const item = items[index], key = knowledgeItemKey(item), target = beside.target;
+      const item = items[index];
+      if (beside.insertOnly) {
+        if (!busy) beside.onInsert(item);
+        return;
+      }
+      const key = knowledgeItemKey(item), target = beside.target;
       const isTarget = Boolean(target) && ((item.path === beside.documentPath && item.knowledgeId === target!.id) || (beside.placedByCard.get(key)?.includes(target!.id) ?? false));
       if (target && !busy && !isTarget) beside.onReplace(item);
       return;
@@ -130,7 +174,10 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
     if (!step) return;
     event.preventDefault();
     const next = items[index + step];
-    if (!next) return;
+    if (!next) {
+      if (step < 0) onFocusSearch?.();
+      return;
+    }
     selectKnowledge(next);
     const list = event.currentTarget.parentElement;
     (list?.querySelectorAll<HTMLElement>(".knowledge-card")[index + step])?.focus();
@@ -143,8 +190,13 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
           key={key}
           item={item}
           selected={selectedKey === key}
+          picked={isPicked?.(item) ?? false}
+          picking={picking}
+          onPick={onTogglePick && !beside ? range => togglePick(item, range) : undefined}
           highlight={highlight}
           active={active}
+          foldLong={!expandLong}
+          striped={cardStripes && index % 2 === 1}
           insertInto={insertInto}
           busy={busy}
           editing={editingKey === key}
@@ -162,7 +214,8 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
             isTarget: Boolean(beside.target) && ((item.path === beside.documentPath && item.knowledgeId === beside.target!.id) || (beside.placedByCard.get(key)?.includes(beside.target!.id) ?? false)),
             inDocument: item.path === beside.documentPath,
             onReplace: () => beside.onReplace(item),
-            onInsert: () => beside.onInsert(item)
+            onInsert: () => beside.onInsert(item),
+            insertOnly: Boolean(beside.insertOnly)
           } : undefined}
           onEditClose={result => finishEditing(item, result)}
           onUndoEdit={undoId => undoEdit(key, undoId)}
@@ -177,11 +230,17 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
   </>;
 }
 
-function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, editing, editCaret, editNote, onSelect, onInsert, onStart, onOpen, onDismiss, onEdit, onEditClose, onUndoEdit, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown, besideCard }: {
+function KnowledgeCard({ item, selected, picked, picking, onPick, highlight, active, foldLong, striped, insertInto, busy, editing, editCaret, editNote, onSelect, onInsert, onStart, onOpen, onDismiss, onEdit, onEditClose, onUndoEdit, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown, besideCard }: {
   item: KnowledgeResult;
   selected: boolean;
+  picked: boolean;
+  picking: boolean;
+  onPick?(range: boolean): void;
   highlight: QuestionBankHighlight;
   active: boolean;
+  foldLong: boolean;
+  /** Every second card shaded, when the teacher has the library alternate them. */
+  striped: boolean;
   insertInto: string | null;
   busy: boolean;
   editing: boolean;
@@ -200,7 +259,7 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
   onFindQuestions(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
-  besideCard?: { target: { id: string; label: string } | null; isTarget: boolean; inDocument: boolean; onReplace(): void; onInsert(): void };
+  besideCard?: { target: { id: string; label: string } | null; isTarget: boolean; inDocument: boolean; onReplace(): void; onInsert(): void; insertOnly: boolean };
 }) {
   const ref = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
@@ -225,12 +284,22 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
   const trail = firstLine !== null && !firstLine.includes(item.title) ? [...item.trail, item.title] : item.trail;
   const paper = item.paper;
   const style = paper ? { "--question-card-column": `${paper.widthPx + CARD_COLUMN_SLACK}px`,
-    "--question-card-block": `${Math.min(paper.heightPx, QUESTION_CARD_FOLD_HEIGHT) + CARD_CHROME}px` } as CSSProperties : undefined;
+    "--question-card-block": `${(foldLong ? Math.min(paper.heightPx, QUESTION_CARD_FOLD_HEIGHT) : paper.heightPx) + CARD_CHROME}px` } as CSSProperties : undefined;
   const insertTitle = insertInto ? `插入到《${insertInto}》的光标处，接着为它配题，可撤销` : "";
   return (
-    <article ref={ref} className={`question-card knowledge-card${selected ? " selected" : ""}${editing ? " editing" : ""}`} role="option" aria-selected={selected}
+    <article ref={ref} className={`question-card knowledge-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${striped ? " striped" : ""}`} role="option" aria-selected={selected}
       aria-label={`${item.title}，${item.documentTitle}`} tabIndex={0} data-knowledge-key={knowledgeItemKey(item)} style={style}
-      onClick={event => { if (!(event.target as HTMLElement).closest("button")) onSelect(); }}
+      onMouseDown={event => {
+        if (onPick && !editing && event.shiftKey && (isPickModifier(event) || picking)) event.preventDefault();
+      }}
+      onClick={event => {
+        if ((event.target as HTMLElement).closest("button")) return;
+        if (onPick && !editing && (isPickModifier(event) || event.shiftKey && picking)) {
+          onPick(event.shiftKey);
+          return;
+        }
+        onSelect();
+      }}
       onFocus={event => { if (event.target === event.currentTarget && !selected) onSelect(); }}
       onDoubleClick={event => {
         if (!onEdit || editing || (event.target as HTMLElement).closest("button, header, footer")) return;
@@ -241,11 +310,19 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
       {/* The document's name sits over the middle of the piece, which is centred at its paper's width; where it is in
           its document keeps to the left and the actions to the right, as on a question's card. */}
       <header className="question-card-head">
-        {editing ? <div ref={setToolbarHost} className="question-card-head-start question-card-tools" /> : (
-          <div className="question-card-head-start knowledge-card-trail" title={[...item.trail, item.title].join(" › ")}>
-            <span>{trail.join(" › ")}</span>
-          </div>
-        )}
+        <div className={`question-card-head-start${editing ? "" : " knowledge-card-trail"}`}>
+          {onPick ? (
+            <button type="button" className={`question-card-pick${picked ? " selected" : ""}`} role="checkbox" aria-checked={picked}
+              aria-label={picked ? "取消选择这条知识" : "选择这条知识"} title={picked ? "取消选择，Shift 点击连选" : `选择这条知识，Shift 点击连选；也可以 ${pickModifierLabel()} 点击卡片`}
+              onMouseDown={event => { if (event.shiftKey) event.preventDefault(); }}
+              onClick={event => onPick(event.shiftKey)}>
+              {picked ? <Check size={11} strokeWidth={3.2} aria-hidden="true" /> : null}
+            </button>
+          ) : null}
+          {editing ? <div ref={setToolbarHost} className="question-card-tools" /> : (
+            <span title={[...item.trail, item.title].join(" › ")}>{trail.join(" › ")}</span>
+          )}
+        </div>
         <button type="button" className="question-card-source" title={`打开文档并定位到这里\n${item.relativePath}`} onClick={onOpen}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
         </button>
@@ -254,18 +331,26 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
           {besideCard ? (
             <div className="question-card-actions">
               {besideCard.isTarget ? <span className="question-card-here">就是这条</span> : besideCard.inDocument ? <span className="question-card-here" title="这条知识来自这份文档">已在本文档</span> : null}
-              <button type="button" className="question-card-insert" disabled={busy}
-                title={besideCard.target ? `插在“${besideCard.target.label}”和它的例题后面，接着为它配题，可撤销` : "插到光标处，接着为它配题，可撤销"}
-                aria-label={besideCard.target ? `插在“${besideCard.target.label}”后面` : "插到光标处"} onClick={besideCard.onInsert}>
-                <CornerDownLeft size={14} />
-              </button>
+              {besideCard.insertOnly ? null : (
+                <button type="button" className="question-card-insert" disabled={busy}
+                  title={besideCard.target ? `插在“${besideCard.target.label}”和它的例题后面，接着为它配题，可撤销` : "插到光标处，接着为它配题，可撤销"}
+                  aria-label={besideCard.target ? `插在“${besideCard.target.label}”后面` : "插到光标处"} onClick={besideCard.onInsert}>
+                  <CornerDownLeft size={14} />
+                </button>
+              )}
               {onToggleBasket ? (
                 <button type="button" className={`question-card-basket${inBasket ? " selected" : " is-quiet"}`} aria-pressed={inBasket}
                   title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
                   <ShoppingBasket size={15} />
                 </button>
               ) : null}
-              {!besideCard.isTarget ? (
+              {besideCard.insertOnly ? (
+                <button type="button" className="question-card-confirm question-card-pair" disabled={busy}
+                  title="插到光标处，接着为它配题，可撤销"
+                  aria-label="插到光标处" onClick={besideCard.onInsert}>
+                  <CornerDownLeft size={13} strokeWidth={2.2} aria-hidden="true" /><span>插入</span>
+                </button>
+              ) : !besideCard.isTarget ? (
                 <button type="button" className="question-card-confirm question-card-replace" disabled={busy || !besideCard.target}
                   title={besideCard.target ? `替换“${besideCard.target.label}”，后面的例题保留，可撤销` : "先在文档里点一下要替换的知识"}
                   aria-label={besideCard.target ? `替换“${besideCard.target.label}”` : "替换"} onClick={besideCard.onReplace}>
@@ -306,7 +391,7 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
       </header>
       <div className="question-card-body shows-text">
         {snapshot && !(snapshot instanceof Error) ? (
-          <KnowledgeCardPaper snapshot={snapshot} highlight={highlight} editing={editing} active={active} caret={editCaret} toolbarHost={editing ? toolbarHost : null} onClose={onEditClose} />
+          <KnowledgeCardPaper snapshot={snapshot} highlight={highlight} editing={editing} active={active} foldLong={foldLong} caret={editCaret} toolbarHost={editing ? toolbarHost : null} onClose={onEditClose} />
         ) : snapshot instanceof Error ? <p className="question-card-edit-note is-error" role="alert"><span>{snapshot.message}</span></p>
           : <KnowledgeText item={item} highlight={highlight} />}
       </div>

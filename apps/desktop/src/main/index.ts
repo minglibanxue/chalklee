@@ -1574,21 +1574,36 @@ function registerIpc(): void {
     while (knowledgeUndo.size > 20) knowledgeUndo.delete(knowledgeUndo.keys().next().value!);
     return undoId;
   };
-  // The teacher taking a piece off the library's knowledge: every copy the card stands for, in one step to undo.
-  handleDesktop("question-bank:dismiss-knowledge", (_event, filePath: unknown, knowledgeId: unknown) => queueLibraryEdit(async () => {
+  // The teacher taking one or more pieces off the library's knowledge: every copy each card stands for, in one step to undo.
+  handleDesktop("question-bank:dismiss-knowledge", (_event, target: unknown, knowledgeId?: unknown) => queueLibraryEdit(async () => {
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");
-    if (typeof filePath !== "string" || typeof knowledgeId !== "string") throw new Error("请选择知识。");
-    const copies = await questionBank.knowledgeCopies(filePath, knowledgeId);
+    const targets: Array<{ path: string; knowledgeId: string }> = Array.isArray(target)
+      ? target.flatMap(item => item && typeof item === "object" && typeof (item as Record<string, unknown>).path === "string" && typeof (item as Record<string, unknown>).knowledgeId === "string"
+        ? [{ path: (item as Record<string, string>).path, knowledgeId: (item as Record<string, string>).knowledgeId }] : []).slice(0, 500)
+      : typeof target === "string" && typeof knowledgeId === "string" ? [{ path: target, knowledgeId }] : [];
+    if (!targets.length) throw new Error("请选择知识。");
+    // Group every copy by document so a paper holding several dismissed pieces is written and versioned once.
+    const byDocument = new Map<string, { relativePath: string; ids: Set<string> }>();
+    const addCopy = (copy: { path: string; relativePath: string; knowledgeId: string }) => {
+      const entry = byDocument.get(copy.path) ?? { relativePath: copy.relativePath, ids: new Set<string>() };
+      entry.ids.add(copy.knowledgeId);
+      byDocument.set(copy.path, entry);
+    };
+    for (const item of targets) {
+      const copies = await questionBank.knowledgeCopies(item.path, item.knowledgeId);
+      if (copies.length) copies.forEach(addCopy);
+      else addCopy({ path: item.path, relativePath: path.relative(root, item.path).split(path.sep).join("/"), knowledgeId: item.knowledgeId });
+    }
     const library = libraryDocuments(root);
     const changes: KnowledgeMarkChange[] = [];
     try {
-      for (const copy of copies.length ? copies : [{ path: filePath, relativePath: path.relative(root, filePath).split(path.sep).join("/"), knowledgeId }]) {
-        const change = await library.changeKnowledgeMarks(copy.path, document => withoutKnowledge(document, copy.relativePath, copy.knowledgeId), "已从知识中去掉，可撤销");
+      for (const [docPath, { relativePath, ids }] of byDocument) {
+        const change = await library.changeKnowledgeMarks(docPath, document => withoutKnowledge(document, relativePath, [...ids]), "已从知识中去掉，可撤销");
         if (change) changes.push(change);
       }
     } finally { await reindex(changes.map(change => change.path)); }
-    if (!changes.length) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
+    if (!changes.length) throw new Error(targets.length > 1 ? "选择的知识都已不存在，可能已被修改或删除，请重新搜索。" : "这段知识已不存在，可能已被修改或删除，请重新搜索。");
     return { undoId: rememberKnowledgeChanges(changes) };
   }));
   handleDesktop("question-bank:edit-knowledge", (_event, filePath: unknown, knowledgeId: unknown, input: unknown) => queueLibraryEdit(async () => {

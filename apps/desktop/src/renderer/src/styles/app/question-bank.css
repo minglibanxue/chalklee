@@ -257,9 +257,7 @@
 .app-shell .question-library-frame { background: var(--cm-ui-surface-bright); }
 .question-library { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--cm-ui-text); font-size: var(--cm-font-size-small); }
 .question-library-controls { flex: none; display: grid; gap: 10px; padding: 14px 20px 12px; background: var(--cm-ui-surface-bright); border-bottom: 0.5px solid var(--cm-ui-divider); position: relative; z-index: 1; }
-/* Boxes line up with boxes and words with words: the search row's controls reach the cards' edges, and the words in
-   the switch start where the filters' names and the cards' words do. */
-.question-library-search-row { display: flex; align-items: center; gap: 10px; margin-inline: -10px; }
+.question-library-search-row { display: flex; align-items: center; gap: 10px; }
 .question-library-search { flex: 1 1 auto; min-width: 0; }
 .question-library-search-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .question-library-sort-select,
@@ -330,7 +328,7 @@
 .question-library-option:disabled > em { color: inherit; }
 .question-library-filter-hint { display: inline-flex; align-items: center; min-height: 26px; margin-left: 6px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1.4; }
 .question-library-conditions {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 0; margin-left: -10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 0;
 }
 .question-library-condition-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .question-library-joint { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
@@ -354,7 +352,7 @@
   border-radius: 8px; background: var(--cm-neutral-step-4);
 }
 .question-library-kind > button {
-  padding: 0 8px; border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
+  padding: 0 10px; border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
 .question-library-kind > button[aria-checked="true"] {
   color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); font-weight: 600;
@@ -522,14 +520,14 @@
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child):not(:first-child):last-child { display: none; }
 /* The card's header carries the number, so a single question needs no column for it. */
 .question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group) { --chalklee-number-slot: 0pt; }
-.question-card-paper .chalklee-question-grip, .question-card-paper .chalklee-question-basket-mark, .question-card-paper .chalklee-question-object-actions, .question-card-paper .chalklee-question-add-preview, .question-card-paper .chalklee-question-outside-gap-target, .question-card-paper .ProseMirror-gapcursor { display: none; }
-/* The paper offers missing parts in its margin; a card has none, so they sit in a row under the question. */
+.question-card-paper .chalklee-question-bar, .question-card-paper .chalklee-question-grip, .question-card-paper .chalklee-question-basket-mark, .question-card-paper .chalklee-question-object-actions, .question-card-paper .chalklee-question-add-preview, .question-card-paper .chalklee-question-outside-gap-target, .question-card-paper .ProseMirror-gapcursor { display: none; }
+/* The paper places add actions at bottom-right; a card places them bottom-left under the question. */
 .question-card-paper .chalklee-question-object-head { position: static; }
 .question-card-paper .chalklee-question-object.is-editing:has(> .chalklee-question-object-head .chalklee-question-add > button:not(.chalklee-question-add-note)) { padding-bottom: 30px; }
 /* A note belongs to the question's copy in its document; a card edits what the question says, so it offers none. */
 .question-card-paper .chalklee-question-add-note,
 .question-card-paper .chalklee-question-add:not(:has(> button:not(.chalklee-question-add-note))) { display: none; }
-.question-card-paper .chalklee-question-add { top: auto; bottom: 0; left: 0; flex-direction: row; padding: 1px; border-radius: 6px; box-shadow: none; }
+.question-card-paper .chalklee-question-object-head > .chalklee-question-add { top: auto; bottom: 0; left: 0; right: auto; padding: 1px; border-radius: 6px; box-shadow: none; }
 /* The card's own selected border already marks what is being edited. */
 .question-card-paper .chalklee-question-object, .question-card-paper .chalklee-question-object.is-editing, .question-card-paper .chalklee-question-object.selected { outline: none; box-shadow: none; }
 .question-card-paper .chalklee-question-object.is-editing::before, .question-card-paper .chalklee-question-object.is-editing::after { display: none; }
@@ -786,20 +784,11 @@ button.question-basket-filter { cursor: pointer; }
   .app-shell .app-titlebar .activity-rail-assistant.is-working > svg { animation: none; }
 }
 
-/* Paper margin: the basket toggle sits under the grip with the same frame; the shared selected look once collected. Screen only. */
-.chalklee-question-basket-mark {
-  top: 28px;
-  cursor: pointer;
-}
-.chalklee-question-object:hover > .chalklee-question-object-head > .chalklee-question-basket-mark,
-.chalklee-question-object.selected > .chalklee-question-object-head > .chalklee-question-basket-mark,
-.chalklee-question-object.is-editing > .chalklee-question-object-head > .chalklee-question-basket-mark,
-.chalklee-question-object:focus-within > .chalklee-question-object-head > .chalklee-question-basket-mark { opacity: 1; }
+/* Basket toggle in the question top bar: shared selected look once collected. Screen only. */
 .chalklee-question-basket-mark.selected {
   color: var(--cm-ui-selected-fg); border-color: transparent;
   background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
-.chalklee-question-object.menu-open > .chalklee-question-object-head > .chalklee-question-basket-mark { opacity: 0; pointer-events: none; }
 #chalklee-print-root .chalklee-question-basket-mark { display: none !important; }
 @media print { .chalklee-question-basket-mark { display: none !important; } }
 

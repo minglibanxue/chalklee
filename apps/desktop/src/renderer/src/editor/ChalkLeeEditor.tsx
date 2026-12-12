@@ -232,7 +232,7 @@ interface ChalkLeeEditorProps {
   /** A layout's sample paper: saving puts its look back into the layout, and nothing is written to a file. */
   layoutSample?: ChalkLeeLayoutSample;
   sourceCompare?: { shown: boolean; onToggle(): void };
-  /** 本地搜索 at the right end of the toolbar, beside the paper: to replace what the caret is in or put things in. */
+  /** 分屏搜索 at the right end of the toolbar, beside the paper: to replace what the caret is in or put things in. */
   libraryBeside?: { shown: boolean; onToggle(): void };
   onController(controller: PreviewController | null): void;
   onState(state: Partial<PreviewState>): void;
@@ -4953,32 +4953,34 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {sourceCompare || libraryBeside ? (
           <div className="chalklee-toolbar-group chalklee-toolbar-source-group">
             <i className="chalklee-toolbar-separator" aria-hidden="true" />
-            {libraryBeside ? (
-              <button
-                type="button"
-                className={`chalklee-toolbar-source-trigger${libraryBeside.shown ? " active" : ""}`}
-                aria-pressed={libraryBeside.shown}
-                title={libraryBeside.shown ? "关闭文档旁的本地搜索（Esc）" : "在文档旁打开本地搜索，替换光标所在的题或知识"}
-                onMouseDown={event => event.preventDefault()}
-                onClick={libraryBeside.onToggle}
-              >
-                <DatabaseSearch size={15} aria-hidden="true" />
-                <span>本地搜索</span>
-              </button>
-            ) : null}
-            {sourceCompare ? (
-              <button
-                type="button"
-                className={`chalklee-toolbar-source-trigger${sourceCompare.shown ? " active" : ""}`}
-                aria-pressed={sourceCompare.shown}
-                title={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
-                onMouseDown={event => event.preventDefault()}
-                onClick={sourceCompare.onToggle}
-              >
-                <Columns2 size={15} aria-hidden="true" />
-                <span>对比原稿</span>
-              </button>
-            ) : null}
+            <div className={`chalklee-toolbar-split-tray${libraryBeside && sourceCompare ? "" : " is-single"}`}>
+              {libraryBeside ? (
+                <button
+                  type="button"
+                  className={`chalklee-toolbar-source-trigger${libraryBeside.shown ? " active" : ""}`}
+                  aria-label={libraryBeside.shown ? "关闭分屏搜索" : "分屏搜索"}
+                  aria-pressed={libraryBeside.shown}
+                  title={libraryBeside.shown ? "关闭分屏搜索（Esc）" : "分屏搜索：在文档旁查找并插入题目与知识"}
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={libraryBeside.onToggle}
+                >
+                  <DatabaseSearch size={15} aria-hidden="true" />
+                </button>
+              ) : null}
+              {sourceCompare ? (
+                <button
+                  type="button"
+                  className={`chalklee-toolbar-source-trigger${sourceCompare.shown ? " active" : ""}`}
+                  aria-label={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
+                  aria-pressed={sourceCompare.shown}
+                  title={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={sourceCompare.onToggle}
+                >
+                  <Columns2 size={15} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
         </div>
