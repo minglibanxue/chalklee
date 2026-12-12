@@ -13,6 +13,15 @@ export const CHALKLEE_CROP_IMAGE_EVENT = "chalklee:crop-image";
 
 type ImageSlotBinding = { id: string; receive(slot: HTMLElement | null): void };
 const imageSlotTrackers = new WeakMap<HTMLElement, ReturnType<typeof trackImageSlots>>();
+const automaticRows = new WeakMap<HTMLElement, { end: () => number | undefined; size: number }>();
+
+/** A widget moves with its images when text is inserted above it. Read its
+ * current position for both pagination and drop targets, even after undo. */
+export function chalkLeeImageRowRange(row: HTMLElement) {
+  const binding = automaticRows.get(row);
+  const to = binding?.end();
+  return binding && to != null ? { from: to - binding.size, to } : undefined;
+}
 
 /** Read the editor's current slots together, once per layout frame. */
 export function observeChalkLeeImageSlot(content: HTMLElement, id: string, receive: ImageSlotBinding["receive"]) {
@@ -94,11 +103,11 @@ export function chalkLeeImagePairPlugin() {
             }
             return row;
           }, { side: -10, key: `${pair.id}:${pair.from}:${pair.rowAt}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
-          for (const group of chalkLeeAutomaticImageRows(state.doc)) decorations.push(Decoration.widget(group.to, () => {
+          for (const group of chalkLeeAutomaticImageRows(state.doc)) decorations.push(Decoration.widget(group.to, (_view, getPos) => {
             const row = document.createElement("div");
             row.className = "chalklee-auto-image-row";
             row.dataset.automaticImageRow = group.id;
-            row.dataset.rowFrom = String(group.from); row.dataset.rowTo = String(group.to);
+            automaticRows.set(row, { end: getPos, size: group.to - group.from });
             row.contentEditable = "false";
             for (const image of group.images) {
               const slot = document.createElement("div");
@@ -108,7 +117,11 @@ export function chalkLeeImagePairPlugin() {
               row.append(slot);
             }
             return row;
-          }, { side: -10, key: `auto:${group.id}:${group.from}:${group.to}:${group.images.map(image => image.widthPt).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
+          }, {
+            side: -10,
+            key: "auto:" + JSON.stringify(group.images.map(({ node, widthPt }) => [node.attrs.id, widthPt, node.nodeSize])),
+            ignoreSelection: true, stopEvent: () => true
+          }));
           const result = DecorationSet.create(state.doc, decorations);
           decorationsByDocument.set(state.doc, result);
           return result;

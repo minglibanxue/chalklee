@@ -1,4 +1,5 @@
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
+import { chalkLeeImageRowRange } from "./imagePairs";
 import { chalkLeeFlowTextPositions } from "./flowTextPositions";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { Editor } from "@tiptap/core";
@@ -1098,7 +1099,9 @@ function collectChalkLeeFlowItems(
   for (const row of content.querySelectorAll<HTMLElement>(".chalklee-auto-image-row")) {
     if (row.closest("[data-pagination-keep-together='true']") || !row.getClientRects().length
       || row.querySelectorAll("[data-chalklee-image]").length !== row.children.length) continue;
-    const from = Number(row.dataset.rowFrom), to = Number(row.dataset.rowTo);
+    const range = chalkLeeImageRowRange(row);
+    if (!range) continue;
+    const { from, to } = range;
     const rect = row.getBoundingClientRect();
     for (let i = items.length - 1; i >= 0; i--) if (items[i].pos >= from && items[i].pos < to) items.splice(i, 1);
     items.push({ pos: from, image: true, top: (rect.top - contentTop - gapHeightAbove(rect.top)) / scale,
@@ -1118,7 +1121,7 @@ function collectChalkLeeFlowItems(
     if (bottom - top > contentHeight * .65) continue;
     if (figure.closest("[data-pagination-keep-together='true']")) continue;
     const from = chalkLeeNodeStartPosition(editor, previous);
-    const figurePos = figure.matches(".chalklee-auto-image-row") ? Number(figure.dataset.rowFrom) : chalkLeeNodeStartPosition(editor, figure);
+    const figurePos = figure.matches(".chalklee-auto-image-row") ? chalkLeeImageRowRange(figure)?.from : chalkLeeNodeStartPosition(editor, figure);
     if (from == null || figurePos == null) continue;
     for (let index = items.length - 1; index >= 0; index--) if (items[index].pos >= from && items[index].pos <= figurePos) items.splice(index, 1);
     items.push({ pos: from, image: true, top, bottom });

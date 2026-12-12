@@ -6,6 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, type PointerEvent } from "react";
 import { chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
 import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeImageRowRange } from "./imagePairs";
 
 type Box = { left: number; top: number; width: number; height: number };
 export type ChalkLeeImageDropPreview = { drop: ChalkLeeImageDrop; hint: { kind: "line" | "caret" | "box"; box: Box; label?: string } };
@@ -167,9 +168,11 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   if (target?.closest("[data-image-pair]")) return null;
   const automatic = target?.closest<HTMLElement>("[data-automatic-image-row]");
   if (automatic) {
+    const range = chalkLeeImageRowRange(automatic);
+    if (!range) return null;
     const r = automatic.getBoundingClientRect(), before = y < r.top + r.height / 2;
     const inset = (parseFloat(getComputedStyle(automatic).paddingLeft) || 0) * chalkLeeElementScale(automatic);
-    return atLine(Number(before ? automatic.dataset.rowFrom : automatic.dataset.rowTo),
+    return atLine(before ? range.from : range.to,
       () => ({ left: r.left + inset, top: (before ? r.top - 4 : r.bottom + 4) - 1, width: r.width - inset, height: 2 }));
   }
   const $source = state.doc.resolve(source.pos);

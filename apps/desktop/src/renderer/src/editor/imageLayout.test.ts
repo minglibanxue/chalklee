@@ -4,13 +4,14 @@ import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { DOMParser, DOMSerializer } from "@tiptap/pm/model";
 import { parseHTML } from "linkedom";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
 import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
-import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, observeChalkLeeImageSlot } from "./imagePairs";
+import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
@@ -54,6 +55,44 @@ it("follows current pairing slots after suspension, replacement and unmount", ()
 });
 
 describe("image flow and ownership", () => {
+  it("preserves mounted pictures and follows their drop boundaries through earlier edits and undo", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const stem = schema.nodes.questionStem.create({ id: "stem" }, [p("Body"), img("a"), img("b")]);
+    const state = stateFor(p("Title", "title"), schema.nodes.question.create({ id: "q" }, stem));
+    let editor: EditorView | undefined;
+    try {
+      const view = editor = new EditorView(document.querySelector("main"), { state });
+      const row = () => view.dom.querySelector<HTMLElement>("[data-automatic-image-row]")!;
+      const slot = row().firstElementChild!;
+      const check = () => {
+        const range = chalkLeeImageRowRange(row())!;
+        expect(view.state.doc.slice(range.from, range.to).content.content.map(node => node.attrs.id)).toEqual(["a", "b"]);
+        expect(row().firstElementChild).toBe(slot);
+        return range.from;
+      };
+      const start = check();
+      view.dispatch(view.state.tr.insertText("new ", 1));
+      expect(check()).toBe(start + 4);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(check()).toBe(start);
+      const previous = row();
+      view.dispatch(view.state.tr.setNodeAttribute(start, "widthPt", 85));
+      expect((row().firstElementChild as HTMLElement).style.width).toBe("85pt");
+      expect(chalkLeeImageRowRange(previous)).toBeUndefined();
+      view.dispatch(chalkLeeNudgeImageTransaction(view.state, "a", "right")!);
+      expect([...row().children].map(cell => cell.getAttribute("data-chalklee-image-slot"))).toEqual(["b", "a"]);
+    } finally {
+      editor?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("embeds into preceding text, moves between characters, splits back preserving text/format/metadata and undo", () => {
     let state = stateFor(p("甲乙丙"), img());
     const original = state.doc;
