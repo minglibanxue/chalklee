@@ -342,6 +342,11 @@ export function switchConversionForBalance(from: string, skip: readonly string[]
 }
 
 /** Chosen in settings: whether a conversion goes on with another model when the balance of its own runs out. */
+/** Whether the teacher lets ChalkLee go on with another model or OCR when the balance of one runs out. */
+export async function balanceFallbackAllowed(): Promise<boolean> {
+  return (await readSettings()).conversionFallback === true;
+}
+
 export function setConversionFallback(enabled: boolean): Promise<AiServicesView> {
   return serialized(async () => {
     const { conversionFallback: _fallback, ...settings } = await readSettings();

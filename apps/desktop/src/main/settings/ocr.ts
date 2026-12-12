@@ -185,15 +185,38 @@ export async function conversionOcr(): Promise<ConversionOcr | undefined> {
   }
 }
 
+/** An OCR added in settings, to read with. */
+export interface ChosenOcr { id: string; name: string; ocr: ConversionOcr }
+
 /** The OCR external AI applications may read scanned pages with, and its name. */
-export async function externalOcr(): Promise<{ name: string; ocr: ConversionOcr } | undefined> {
+export async function externalOcr(): Promise<ChosenOcr | undefined> {
   try {
     const settings = await readSettings();
     const config = settings.configs.find(item => item.id === externalChoice(settings));
-    return config ? { name: config.name, ocr: savedConnection(config) } : undefined;
+    return config ? { id: config.id, name: config.name, ocr: savedConnection(config) } : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The balance of the OCR external AI applications read with (`from`) ran out: another one added becomes their choice,
+ * as choosing it on the 外部连接 page does, ChalkLee AI's own first, then in the order added; never one whose balance
+ * ran out already (`skip`). When another was chosen since, it goes on with that one; none when there is no other.
+ */
+export function switchExternalOcrForBalance(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined> {
+  return serialized(async () => {
+    const settings = await readSettings();
+    const current = externalChoice(settings), own = ownChoice(settings);
+    const ready = (config: StoredOcrConfig | undefined): ChosenOcr | undefined => {
+      if (!config || config.id === from || skip.includes(config.id)) return undefined;
+      try { return { id: config.id, name: config.name, ocr: savedConnection(config) }; } catch { return undefined; }
+    };
+    if (current !== from) return ready(settings.configs.find(item => item.id === current));
+    const next = [settings.configs.find(item => item.id === own), ...settings.configs].map(ready).find(Boolean);
+    if (next) await save({ ...settings, external: next.id });
+    return next;
+  });
 }
 
 // A synthetic 320×160 PNG that reads “123”. Testing a provider never sends the user's document.

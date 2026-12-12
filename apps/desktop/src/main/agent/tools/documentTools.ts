@@ -560,7 +560,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     execute: async ({ path: candidate, pages }, host, signal) => {
       const result = await host.documents.recognizeSource(candidate, pages, signal);
       signal?.throwIfAborted();
-      return output({ path: relative(host.root, result.path), service: result.service, pageCount: result.pageCount, pages: result.pages }, { documents: [documentRef(result.path)] });
+      return output({ path: relative(host.root, result.path), service: result.service, ...(result.note ? { note: result.note } : {}), pageCount: result.pageCount, pages: result.pages }, { documents: [documentRef(result.path)] });
     }
   }),
   defineTool({

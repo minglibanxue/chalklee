@@ -54,7 +54,7 @@ import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
-import { OCR_NONE } from "../../../shared/settings/ocr";
+import { OCR_NONE, ocrSwitchedText } from "../../../shared/settings/ocr";
 import { balanceFallback, type AiServicesView } from "../../../shared/settings/aiProviders";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import { sourceFocus, type SourceBox } from "../editor/sourceLinks";
@@ -404,6 +404,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     notify(conversionSwitchedText(switched[0].switched!));
     setAiSettingsRevision(value => value + 1);
   });
+  // The OCR external AI reads with ran out of balance, and another the teacher added went on.
+  useEffect(() => window.chalkLee.onExternalOcrSwitched(switched => notify(ocrSwitchedText(switched, "外部 AI "))), []);
   // Originals the empty task list offers to convert in one go.
   const workspaceConvertible = useMemo(() => workspace ? conversionTargets(workspace.root, conversionTasks).start.length : 0, [workspace, conversionTasks]);
   const convertingTreePaths = useConvertingTreePaths(workspace?.root, conversionTasks);

@@ -1,3 +1,5 @@
+import { textWithName } from "./aiProviders";
+
 /** OCR models, each added with its own keys. */
 export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "somark" | "doc2x" | "paddleocr-vl-local" | "glm-ocr-local" | "mineru-local";
 export type OcrKeyField = "apiKey" | "secretKey";
@@ -131,3 +133,10 @@ export interface OcrConfigDraft {
   baseUrl?: string;
 }
 export interface OcrConnectionTest { latencyMs: number }
+
+/**
+ * Says the balance of one OCR ran out and which went on, by the names the teacher gave them, as “DeepSeek OCR 余额不足，
+ * 已改用百度智能云识别”; `who`, as 外部 AI, says what reads with it.
+ */
+export const ocrSwitchedText = ({ from, to }: { from: string; to: string }, who = "") =>
+  `${textWithName("", from, "余额不足，")}${textWithName(`${who}已改用`, to, "识别")}`;

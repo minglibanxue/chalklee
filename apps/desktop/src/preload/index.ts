@@ -92,6 +92,11 @@ const api: ChalkLeeDesktopApi = {
   getOcrSettings: () => ipcRenderer.invoke("ocr:settings"),
   chooseOcr: choice => ipcRenderer.invoke("ocr:choose", choice),
   chooseExternalOcr: choice => ipcRenderer.invoke("ocr:choose-external", choice),
+  onExternalOcrSwitched: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, switched: { from: string; to: string }) => listener(switched);
+    ipcRenderer.on("ocr:external-switched", handler);
+    return () => ipcRenderer.removeListener("ocr:external-switched", handler);
+  },
   saveOcrConfig: draft => ipcRenderer.invoke("ocr:save", draft),
   deleteOcrConfig: id => ipcRenderer.invoke("ocr:delete", id),
   revealOcrKey: (id, field) => ipcRenderer.invoke("ocr:reveal-key", id, field),

@@ -21,7 +21,8 @@ import { conversionStorageDirectory, conversionStorageNames, openConversionStora
 import { autonomousIssueId } from "./autonomous/state";
 import { ImportPreviewHost, type PreviewView } from "./previewHost";
 import { readSourcePages, recognizeSourcePages, type SourceOcrOptions } from "./sourceOcr";
-import { externalOcr } from "../settings/ocr";
+import { ocrSwitchedText } from "../../shared/settings/ocr";
+import { externalOcr, type ChosenOcr } from "../settings/ocr";
 import { isIgnoredName, resolveWorkspaceEntry } from "../workspace/files";
 import { ownDocumentGaps } from "./ownDocumentGaps";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
@@ -34,7 +35,7 @@ import { cropImportFigure } from "./sharpFigures";
 import { fitFigure, type PageWords } from "./cropFit";
 import { pageInkShapes, sparseTypeHeight, type PageSize } from "./pageInk";
 import type { OcrBox, OcrReference, PageRecognizer } from "./ocrReference";
-import type { ConversionOcr } from "./pageOcr";
+import { ocrServiceName, type ConversionOcr } from "./pageOcr";
 import { ocrPageTranscript } from "./ocrTranscript";
 import { pdfTranscriptReferences } from "./pdfReferenceSource";
 import { delimitBareFormulas, type ImportBox } from "./transcript";
@@ -77,6 +78,11 @@ export interface ExternalImportOptions {
   startRoot?: string;
   /** How a scan's pages are read for its starting document: the OCR chosen for external AI and the pages as sent to it; tests stand in for them. */
   scanReading?: { ocr(): Promise<ConversionOcr | undefined>; recognizer?: PageRecognizer; render?: SourceOcrOptions["render"]; ms?: number };
+  /**
+   * The OCR to go on with once the balance of the one external AI applications read with (`from`) ran out, where the
+   * teacher allows it in settings; never one whose balance ran out already (`skip`).
+   */
+  ocrFallback?(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined>;
 }
 
 interface ExternalClient { connectionId?: string; agent?: string; signal?: AbortSignal }
@@ -269,14 +275,33 @@ export class ExternalImportService {
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
       recognizeSource: async (pdf, pages, root, signal) => {
-        const result = await recognizeSourcePages({ pdf, pages, root, ocr: (await externalOcr())?.ocr, signal,
+        const chosen = await externalOcr(), going = this.goingOn(chosen);
+        const result = await recognizeSourcePages({ pdf, pages, root, ocr: chosen?.ocr, name: chosen?.name, fallback: going?.fallback, signal,
           render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) });
-        this.noteOcr(createHash("sha256").update(pdf).digest("hex"), result.service, result.pages.flatMap(page => "error" in page ? [] : [page.page]));
+        const hash = createHash("sha256").update(pdf).digest("hex");
+        for (const [page, service] of result.readBy) this.noteOcr(hash, service, [page]);
+        if (going && result.readBy.size) this.ocrSpent.delete(going.current());
         return result;
       },
       history: async file => readImportHistory(await options.workspace(), file),
       agentName: () => "外部 Agent"
     });
+  }
+  /** OCR found out of balance while the app runs, which is not gone on with again until it reads a page once more. */
+  private ocrSpent = new Set<string>();
+  /** Goes on from the chosen OCR to another each time the balance of the one reading runs out; tests stand in for the service. */
+  private goingOn(chosen: { id: string } | undefined, recognizer?: PageRecognizer) {
+    const next = this.options.ocrFallback;
+    if (!chosen?.id || !next) return undefined;
+    let current = chosen.id;
+    const fallback = async () => {
+      this.ocrSpent.add(current);
+      const found = await next(current, [...this.ocrSpent]).catch(() => undefined);
+      if (!found) return undefined;
+      current = found.id;
+      return { name: found.name, ocr: found.ocr, ...(recognizer ? { recognizer } : {}) };
+    };
+    return { fallback, current: () => current };
   }
   private noteOcr(sourceHash: string, service: string, pages: number[]) {
     if (!pages.length) return;
@@ -415,7 +440,7 @@ export class ExternalImportService {
   private async start(session: ExternalSession, title: string, signal: AbortSignal, startIn?: string): Promise<{ start: ExternalStart } | { startNote: string }> {
     const folder = await this.startFolder(session, title, startIn);
     const scans = await this.readScans(session, signal);
-    if (scans.service) this.noteOcr(session.input.sourceHash, scans.service, scans.pages);
+    for (const [page, service] of scans.readBy) this.noteOcr(session.input.sourceHash, service, [page]);
     let made: Awaited<ReturnType<typeof ruleStartDocument>>;
     try { made = await ruleStartDocument(session.root, session.input, session.template.provenance!.sources[0].relativePath!, title, signal, scans.units); }
     catch (error) {
@@ -450,6 +475,7 @@ export class ExternalImportService {
         `ChalkLee 按原稿${scans.pages.length ? "文字层（扫描页用文字识别）" : "文字层"}和题号、选项、答案的写法整理的底稿，没有经过 AI：文字照原稿，题目怎么分、答案归属和题图位置要核对。`,
         ...pdf ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
         ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：识别没有经过核对，文字、公式和数字要对照原稿逐处检查，题图范围也要看。"] : [],
+        ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
         ...scans.left.length ? [`第 ${pageRuns(scans.left)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
         "imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。",
         "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
@@ -505,23 +531,33 @@ export class ExternalImportService {
    * rules organizes, as the text layer's pages are. Only as many pages as there is time for: the rest stay as their image,
    * and what was being read is still read to the end and kept for document_ocr.
    */
-  private async readScans(session: ExternalSession, signal: AbortSignal): Promise<{ units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string }> {
+  private async readScans(session: ExternalSession, signal: AbortSignal): Promise<{
+    units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
+    readBy: Map<number, string>; switched?: { from: string; to: string };
+  }> {
     const unread = unreadUnits(session.input), units = new Map<string, ImportUnit>(), done = new Set<number>(), unsure: RuleStartPlace[] = [];
-    if (!unread.length) return { units, pages: [], left: [], unsure, ocr: false };
+    const readBy = new Map<number, string>();
+    if (!unread.length) return { units, pages: [], left: [], unsure, ocr: false, readBy };
     const reading = this.options.scanReading;
-    const ocr = await (reading?.ocr ?? (async () => (await externalOcr())?.ocr))().catch(() => undefined);
-    if (!ocr) return { units, pages: [], left: [], unsure, ocr: false };
+    const chosen: ChosenOcr | undefined = await (reading?.ocr ? reading.ocr().then(ocr => ocr && { id: "", name: ocrServiceName(ocr), ocr }) : externalOcr()).catch(() => undefined);
+    if (!chosen) return { units, pages: [], left: [], unsure, ocr: false, readBy };
+    const going = this.goingOn(chosen, reading?.recognizer);
+    let { ocr, name } = chosen;
     const pages = [...new Set(unread.map(unit => unit.page!))].sort((a, b) => a - b), readings = new Map<number, OcrReference>();
     const until = Date.now() + (reading?.ms ?? START_OCR_MS);
-    let service: string | undefined, error: string | undefined;
+    let service: string | undefined, error: string | undefined, switched: { from: string; to: string } | undefined;
     try {
       const pdf = new Uint8Array((await readConversionSource(session.root, session.input.sourceSnapshotPath ?? session.input.sourcePath, session.input.sourceHash)).bytes.data);
       const render: SourceOcrOptions["render"] = reading?.render ?? ((bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true));
       for (let at = 0; at < pages.length && Date.now() < until; at += START_OCR_BATCH) {
-        const found = await readSourcePages({ pdf, root: session.root, ocr, render, signal, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
-        service = found.service;
+        const found = await readSourcePages({ pdf, root: session.root, ocr, name, render, signal, fallback: going?.fallback, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
+        service = found.service; ocr = found.ocr;
+        // The next pages are read with the one that went on.
+        if (found.switched) { switched = { from: switched?.from ?? found.switched.from, to: found.switched.to }; name = found.switched.to; }
         for (const [page, value] of found.readings) readings.set(page, value);
+        for (const [page, by] of found.readBy) readBy.set(page, by);
       }
+      if (going && readings.size) this.ocrSpent.delete(going.current());
     } catch (problem) {
       signal.throwIfAborted();
       error = problem instanceof Error ? problem.message : String(problem);
@@ -536,7 +572,9 @@ export class ExternalImportService {
         unsure.push(...transcript.uncertainties.map(item => ({ page: unit.page!, reason: `文字识别没把握：${item.reason}` })));
       } catch (problem) { console.warn("[conversion:external-start]", unit.label, problem instanceof Error ? problem.message : problem); }
     }
-    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unsure, ocr: true, ...(service ? { service } : {}), ...(error ? { error } : {}) };
+    for (const page of readBy.keys()) if (!done.has(page)) readBy.delete(page);
+    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unsure, ocr: true, readBy,
+      ...(service ? { service } : {}), ...(error ? { error } : {}), ...(switched ? { switched } : {}) };
   }
   /**
    * Cuts the pictures a delivered folder names by their place in the original, as ChalkLee's own conversion cuts one: the
