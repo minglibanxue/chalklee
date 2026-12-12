@@ -256,6 +256,11 @@ export class ExternalImportService {
   /** Sessions still preparing their original, which the teacher can stop without waiting for the preparation to end. */
   private preparing = new Map<string, AbortController>();
   private controller = new AbortController();
+  /**
+   * Pages of each original read with OCR for external AI since ChalkLee started, by the original's hash and service: for
+   * its starting document and by document_ocr, which the agent may call before opening a session or apart from it.
+   */
+  private ocrRead = new Map<string, Map<string, Set<number>>>();
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
@@ -263,11 +268,22 @@ export class ExternalImportService {
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
-      recognizeSource: async (pdf, pages, root, signal) => recognizeSourcePages({ pdf, pages, root, ocr: (await externalOcr())?.ocr, signal,
-        render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) }),
+      recognizeSource: async (pdf, pages, root, signal) => {
+        const result = await recognizeSourcePages({ pdf, pages, root, ocr: (await externalOcr())?.ocr, signal,
+          render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) });
+        this.noteOcr(createHash("sha256").update(pdf).digest("hex"), result.service, result.pages.flatMap(page => "error" in page ? [] : [page.page]));
+        return result;
+      },
       history: async file => readImportHistory(await options.workspace(), file),
       agentName: () => "外部 Agent"
     });
+  }
+  private noteOcr(sourceHash: string, service: string, pages: number[]) {
+    if (!pages.length) return;
+    const services = this.ocrRead.get(sourceHash) ?? new Map<string, Set<number>>();
+    const read = services.get(service) ?? new Set<number>();
+    for (const page of pages) read.add(page);
+    services.set(service, read); this.ocrRead.set(sourceHash, services);
   }
   private run<T>(task: () => Promise<T>): Promise<T> {
     const next = this.pending.then(() => {
@@ -399,6 +415,7 @@ export class ExternalImportService {
   private async start(session: ExternalSession, title: string, signal: AbortSignal, startIn?: string): Promise<{ start: ExternalStart } | { startNote: string }> {
     const folder = await this.startFolder(session, title, startIn);
     const scans = await this.readScans(session, signal);
+    if (scans.service) this.noteOcr(session.input.sourceHash, scans.service, scans.pages);
     let made: Awaited<ReturnType<typeof ruleStartDocument>>;
     try { made = await ruleStartDocument(session.root, session.input, session.template.provenance!.sources[0].relativePath!, title, signal, scans.units); }
     catch (error) {
@@ -674,7 +691,9 @@ export class ExternalImportService {
   /** Saves a delivery as the session's conversion. Once one was delivered whole, the next is its proofread and goes into that document in place. */
   private async deliver(session: ExternalSession, agentName: string, delivery: Delivery, revision: string, draft: boolean, tags?: ExternalConversionTags) {
     const id = session.id, title = session.sourceName.replace(/\.(pdf|docx?|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
-    const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0 });
+    const ocrPages = [...this.ocrRead.get(session.input.sourceHash) ?? []].map(([service, pages]) => ({ service, pages: [...pages].sort((a, b) => a - b) }));
+    const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0,
+      ...(ocrPages.length ? { ocrPages } : {}) });
     if (session.result && proofreadable(session)) {
       const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, delivery.document, delivery.assets, delivery.notices, { ...record("converted"), proofread: "done" });
       const updated = await applyProofread({ root: session.root, file: session.result.file, by: agentName, editors: this.options.editors, changed: this.options.changed }, proofread);

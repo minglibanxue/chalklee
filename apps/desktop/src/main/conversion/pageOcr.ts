@@ -10,6 +10,7 @@ import type { PageRecognizer } from "./ocrReference";
 import { SoMarkPageRecognizer, type SoMarkConnection } from "./somarkOcr";
 
 export { OcrError } from "./ocrReference";
+import { OCR_PROVIDERS } from "../../shared/settings/ocr";
 
 /** The OCR chosen for a conversion, with what it needs to connect. */
 export type ConversionOcr =
@@ -22,6 +23,11 @@ export type ConversionOcr =
   | ({ provider: "glm-ocr-local" } & GlmLocalConnection)
   | ({ provider: "somark" } & SoMarkConnection)
   | ({ provider: "doc2x" } & Doc2xConnection);
+
+/** The service's name among the providers, as the teacher picked it in settings. */
+export function ocrServiceName(ocr: ConversionOcr): string {
+  return OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider;
+}
 
 export function pageRecognizer(ocr: ConversionOcr): PageRecognizer {
   switch (ocr.provider) {

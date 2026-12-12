@@ -8,6 +8,7 @@ import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, is
 import { importAppearance } from "../../shared/conversion/importDocument";
 import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { modelPdfText } from "../../shared/conversion/types";
+import { OCR_READ_NOTE } from "../../shared/conversion/tasks";
 import { checkPdfNativeText } from "./pdfNativeText";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { checkPdfTranscriptText, closestPrintedLine, pdfChangedDigits, pdfMissingBlankLines, pdfMissingPrintedLines, pdfMissingWords, restorePrintedCharacters } from "./pdfTextFidelity";
@@ -44,7 +45,7 @@ import { readWritingLines } from "./writingLines";
 import { unreadDrawings, withDrawings } from "./unreadDrawings";
 import { blocksAstray, drawnInLines, MOST_ASTRAY, placeInlineDrawings } from "./inlineDrawings";
 import { usePdfDrawings } from "./pdfDrawingFigures";
-import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
+import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import { ocrPageTranscript } from "./ocrTranscript";
 import { importCropRect, uncoveredPageInk, type PixelRect } from "./crop";
 import type { OcrBox, OcrLayout, OcrReference } from "./ocrReference";
@@ -90,7 +91,7 @@ const LEAST_PRINT = 20;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export interface PdfReferences {
   input: PreparedImport; calls: ImportModelCall[]; cachedUnits: number;
-  units: { id: string; recognition: "native-text" | "visual"; recognitionReason: string }[];
+  units: { id: string; recognition: "native-text" | "visual"; recognitionReason: string; ocr?: string }[];
   failure: string;
   /** Pages that stay as images until the conversion continues. */
   failedUnits: string[];
@@ -165,6 +166,7 @@ export async function preparePdfReferences(options: {
   // What a service says may quote the Key; diagnosis files and repair requests never carry it.
   const hidden = (text: string) => credentials.apiKey ? text.split(credentials.apiKey).join("[已隐藏]") : text;
   const recognizer = options.ocr && !options.cachedOnly ? pageRecognizer(options.ocr) : undefined;
+  const ocrService = options.ocr && ocrServiceName(options.ocr);
   const scans = input.units.filter(unit => unit.page && unit.scanned && unit.images.some(image => image.id === unit.id));
   const bookRecognizer = recognizer instanceof DeepSeekPageRecognizer && scans.length > BOOK_PAGES && scans.length >= input.units.length * .8 ? recognizer : undefined;
   const bookPages = new Set(bookRecognizer ? scans.map(unit => unit.id) : []);
@@ -231,14 +233,14 @@ export async function preparePdfReferences(options: {
     const fingerprint = hash([VERSION, original.id, modelPdfText(original.pdfText), original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image),
       ...original.drawings?.length ? [original.drawings.map(({ dataUrl: _pixels, ...image }) => image)] : []]);
     const file = path.join(cacheDirectory, `${original.id}-${fingerprint}-references.json`);
-    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"] } | undefined;
+    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; ocr?: string; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"] } | undefined;
     try {
       if ((await lstat(file)).isSymbolicLink()) throw new Error("原稿识别缓存不能是符号链接。");
       const value = JSON.parse(await readFile(file, "utf8"));
       const now = new Date(0).toISOString();
       if (value.fingerprint !== fingerprint || !Array.isArray(value.blocks) || !value.blocks.length || !Array.isArray(value.images)
         || !Array.isArray(value.warnings) || value.warnings.some((item: unknown) => typeof item !== "string")
-        || !["native-text", "visual"].includes(value.recognition) || typeof value.recognitionReason !== "string"
+        || !["native-text", "visual"].includes(value.recognition) || typeof value.recognitionReason !== "string" || value.ocr !== undefined && typeof value.ocr !== "string"
         || value.figureDoubts !== undefined && (!Array.isArray(value.figureDoubts) || value.figureDoubts.some((doubt: any) => typeof doubt?.assetId !== "string" || typeof doubt.issue !== "string"))
         || value.textDoubts !== undefined && (!Array.isArray(value.textDoubts) || value.textDoubts.some((doubt: any) => typeof doubt?.ref !== "string" || typeof doubt.issue !== "string" || doubt.missing !== undefined && doubt.missing !== true || doubt.unsettled !== undefined && doubt.unsettled !== true || doubt.note !== undefined && typeof doubt.note !== "string"))
         || value.images.some((image: any) => typeof image.id !== "string" || !/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image.dataUrl))) throw new SyntaxError("原稿识别缓存不完整。");
@@ -764,7 +766,8 @@ export async function preparePdfReferences(options: {
           if (halves) textDoubts = [...textDoubts, ...halfDoubts(unit.blocks, halfDisagreements(unit.blocks.map(wordSourceText).join("\n"), halves))];
         }
         saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
-          recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；已用 OCR 模型识别` : correctedOcr ? `${decision.reason}；已用 OCR 模型识别，转换模型对照原页修正` : decision.reason,
+          recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；${OCR_READ_NOTE}` : correctedOcr ? `${decision.reason}；${OCR_READ_NOTE}，转换模型对照原页修正` : decision.reason,
+          ...(recognizedByOcr || correctedOcr) && ocrService ? { ocr: ocrService } : {},
           ...(figureDoubts?.length ? { figureDoubts } : {}), ...(textDoubts?.length ? { textDoubts } : {}) };
         // OCR's places are fitted to the page's rows of print; a text layer's are exact. Read by a model from the page's
         // picture, a page with a text layer still has it where its words are printed, though not all of them (its formulas,
@@ -815,7 +818,7 @@ export async function preparePdfReferences(options: {
       ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}), ...(saved.textDoubts?.length ? { textDoubts: saved.textDoubts } : {}) };
     settle(index, units[index]);
     warnings.push(...saved.warnings);
-    reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason };
+    reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason, ...(saved.ocr ? { ocr: saved.ocr } : {}) };
     completed++;
     progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message: failedUnits.includes(original.id) ? `${original.label}未转好，已保留原稿` : `${original.label}内容已准备` });
   };

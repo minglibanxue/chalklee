@@ -230,6 +230,9 @@ describe("external-agent conversion sessions", () => {
     // Read once: the page is kept, and opening again does not ask the service for it.
     await service.openDocument(input.sourcePath);
     expect(recognize).toHaveBeenCalledTimes(1);
+    // The conversion's record names the service and the pages it read.
+    const delivered: any = await service.finishOwn(opened.sessionId, "Codex", { document: opened.start.folder }, false, { tags: {} });
+    expect(delivered.record.conversion.ocrPages).toEqual([{ service: "paddleocr-vl", pages: [1] }]);
     // With no time to read a page not read before there is no starting document, and the agent is told why.
     await service.close();
     service = new ExternalImportService(options(scanReading(0)));

@@ -1,12 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { OCR_PROVIDERS } from "../../shared/settings/ocr";
 import { externalOcr } from "../settings/ocr";
 import { openConversionStorage } from "./cacheStorage";
 import type { OcrBox, OcrReference, PageRecognizer } from "./ocrReference";
 import { ocrPageTranscript } from "./ocrTranscript";
-import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
+import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import type { SourcePages } from "./previewHost";
 import type { ImportBox } from "./transcript";
 
@@ -40,7 +39,7 @@ export interface SourceOcrOptions {
 /** The service external AI applications may read with, chosen on the 外部连接 page, when there is one. */
 export async function chosenOcrService(): Promise<string | undefined> {
   const chosen = await externalOcr();
-  return chosen && (OCR_PROVIDERS.find(provider => provider.id === chosen.ocr.provider)?.label ?? chosen.ocr.provider);
+  return chosen && ocrServiceName(chosen.ocr);
 }
 
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -108,7 +107,7 @@ export interface SourceReadings { service: string; pageCount: number; wanted: nu
 export async function readSourcePages(options: SourceOcrOptions & { ocr: ConversionOcr }, pages: number[], explicit: boolean, until = Infinity): Promise<SourceReadings> {
   const { ocr, signal } = options;
   let wanted = [...new Set(pages)].sort((a, b) => a - b);
-  const service = OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider;
+  const service = ocrServiceName(ocr);
   const directory = await openConversionStorage(options.root, "import-cache", sha256(`source-ocr\n${VERSION}\n${sha256(options.pdf)}\n${serviceOf(ocr)}`));
   const fileOf = (page: number) => path.join(directory, `ocr-page-${page}.json`);
   const readings = new Map<number, OcrReference>();

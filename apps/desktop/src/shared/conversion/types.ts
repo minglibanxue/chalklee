@@ -218,6 +218,8 @@ export interface ImportRecord {
     requirements?: { changed: number; notDone: Array<{ requirement: string; reason: string }>; rejected: number };
     /** Places in a mathematics paper where plain typed letters and expressions were written as formulas, or units set upright. */
     plainMath?: number;
+    /** Pages external AI read with OCR while converting, by service: its starting document's and those it asked for. */
+    ocrPages?: { service: string; pages: number[] }[];
     timing?: ImportTiming };
 }
 
@@ -261,6 +263,8 @@ export interface ImportUnitResult {
   nodeId?: string;
   recognition?: "native-text" | "visual";
   recognitionReason?: string;
+  /** The OCR service the page's text was read with, by its name among the providers. */
+  ocr?: string;
 }
 
 export interface ImportAnswerReport {

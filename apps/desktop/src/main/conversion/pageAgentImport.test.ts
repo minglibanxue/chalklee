@@ -109,8 +109,11 @@ describe("an illustrated scan converted page by page", () => {
       return unit.id === "page_3" ? undefined : prepared;
     });
     vi.mocked(runPageAgent).mockImplementation(async ({ unit, observe }) => { observe?.({ stage: "page-agent" } as ImportModelCall); return laidOut(unit.id); });
-    expect(saved((await run(pages(4), { ocr: true })).save).record.status).toBe("converted");
+    const { record } = saved((await run(pages(4), { ocr: true })).save);
+    expect(record.status).toBe("converted");
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => [options.unit.id, options.prepared]).sort()).toEqual([["page_1", prepared], ["page_2", undefined], ["page_3", undefined], ["page_4", prepared]]);
+    // The record names the service on the pages it read.
+    expect(record.units.map((unit: { ocr?: string }) => unit.ocr ?? null)).toEqual(["DeepSeek OCR", null, null, "DeepSeek OCR"]);
     // Each call is kept with its page.
     expect(calls.map(call => call.unit).sort()).toEqual(["page_1", "page_2", "page_3", "page_4"]);
   });

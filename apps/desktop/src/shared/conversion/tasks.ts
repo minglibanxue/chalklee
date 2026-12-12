@@ -1,4 +1,4 @@
-import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportResult, PreparedImport } from "./types";
+import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportRecord, ImportResult, PreparedImport } from "./types";
 import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
 import { conversionFailureText, conversionServiceProblem } from "./failure";
@@ -274,6 +274,21 @@ export function conversionIdleText(task: Pick<ConversionTask, "updatedAt">, now 
 /** Teacher-facing label for the model recorded on a conversion. */
 export const conversionModelLabel = (model?: string): string =>
   !model ? "" : model.startsWith("external:") ? "外部 AI" : model === "rules" ? "按规则转换" : model;
+/** How a conversion was made, as its record tells the teacher. */
+export const conversionMethodText = (model?: string): string =>
+  !model ? "" : model.startsWith("external:") ? "用外部 AI 应用转换" : model === "rules" ? "按规则转换" : `用 ChalkLee AI 转换，模型 ${model}`;
+/** What a page read with OCR says of how it was read; records made before they named the service tell it by this alone. */
+export const OCR_READ_NOTE = "已用 OCR 模型识别";
+/** The OCR services a conversion read pages of its original with, and how many pages each; an older record names none. */
+export function conversionOcrUse(conversion: ImportRecord["conversion"]): { service?: string; pages: number }[] {
+  const pages = new Map<string | undefined, number>();
+  for (const unit of conversion?.units ?? []) {
+    const service = unit.ocr ?? (unit.recognitionReason?.includes(OCR_READ_NOTE) ? "" : undefined);
+    if (service !== undefined) pages.set(service || undefined, (pages.get(service || undefined) ?? 0) + 1);
+  }
+  for (const { service, pages: read } of conversion?.ocrPages ?? []) if (read.length) pages.set(service, (pages.get(service) ?? 0) + read.length);
+  return [...pages].map(([service, count]) => ({ ...(service ? { service } : {}), pages: count }));
+}
 /**
  * Text a person pastes into their own agent; the agent resolves the workspace-relative path through ChalkLee MCP.
  * The leading "./" keeps a file at the workspace root from reading as a bare name to search for.

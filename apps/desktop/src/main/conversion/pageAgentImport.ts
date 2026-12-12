@@ -17,7 +17,7 @@ import { pageAgentDocumentBlocks, pageBlockIssues, PAGE_AGENT_VERSION, runPageAg
 import { cropImportFigure } from "./sharpFigures";
 import { preserveImportPage } from "./draft";
 import { preparePage, type PreparedPage } from "./pageFigures";
-import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
+import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import { ImportPreviewHost } from "./previewHost";
 import type { saveImportDocument } from "./documentImport";
 
@@ -104,7 +104,9 @@ export function pagePreviewTemplate(template: ChalkLeeDocument, unit: Pick<Impor
 
 const UNFINISHED = "没有在限定轮数内整理完";
 
-interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; rounds?: string[]; note?: string; doubts?: PageDoubt[] }
+interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; rounds?: string[]; note?: string; doubts?: PageDoubt[];
+  /** The OCR service the page was read with before it was laid out. */
+  ocr?: string }
 
 /**
  * Places in the assembled questions worth the teacher's look, found without a model: a question that points at a figure
@@ -210,7 +212,7 @@ export async function importIllustratedPages(options: {
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push({ ...call, unit: unit.id }), preview: preview(unit), progress: report, written, ...(prepared ? { prepared } : {}) });
       if (!result.finished) throw new Error(UNFINISHED);
       const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.rounds ? { rounds: result.rounds } : {}),
-        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}) };
+        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}), ...(prepared && options.ocr ? { ocr: ocrServiceName(options.ocr) } : {}) };
       records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
     } catch (error) {
@@ -327,6 +329,7 @@ export async function importIllustratedPages(options: {
     timing: { prepareMs, assembleMs: Date.now() - assembling },
     units: input.units.map(unit => ({ id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), recognition: "visual" as const,
       recognitionReason: "图文混排的扫描页，由 ChalkLee AI 逐页看图整理",
+      ...(typeof records.get(unit.id)?.ocr === "string" ? { ocr: records.get(unit.id)!.ocr } : {}),
       ...(records.has(unit.id) ? { status: "converted" as const } : { status: "source-preserved" as const, stage: "agent" as const, reason: failed.get(unit.id) ?? "识别未完成" }) }))
   }, signal, options.progress);
 }

@@ -45,6 +45,26 @@ describe("conversion review presentation", () => {
     expect(document.querySelector(".ai-import-timeline")!.textContent).toContain("外部 AI");
     expect(document.querySelector(".ai-import-timeline")!.textContent).not.toContain("executor-mcp");
   });
+  it("says how the document was converted and which OCR read how many pages", () => {
+    const value = history();
+    const shown = (record: Partial<ImportHistory["record"]>, requests: number) => {
+      act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={{ ...value, record: { ...value.record, ...record } }} recordRequests={requests} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+      return Array.from(document.querySelectorAll(".ai-import-timeline li:last-child span")).slice(1).map(item => item.textContent);
+    };
+    // The record opens on a request made after the document did.
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    const conversion = (more: object) => ({ strategy: "autonomous-v1", status: "converted", structureModel: "deepseek-flash", calls: [], cachedUnits: 0, ...more }) as NonNullable<ImportHistory["record"]["conversion"]>;
+    // A page another way after OCR failed names no service; a record from before services were named says only OCR.
+    expect(shown({ model: "deepseek-flash", conversion: conversion({ units: [
+      { id: "page_1", label: "第 1 页", page: 1, status: "converted", ocr: "PaddleOCR-VL 本地部署" },
+      { id: "page_2", label: "第 2 页", page: 2, status: "converted", ocr: "PaddleOCR-VL 本地部署" },
+      { id: "page_3", label: "第 3 页", page: 3, status: "converted", recognitionReason: "文字层不足，使用视觉识别" }
+    ] }) }, 1)).toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash", "用 PaddleOCR-VL 本地部署识别了 2 页"]);
+    expect(shown({ model: "deepseek-flash", conversion: conversion({ units: [{ id: "page_1", label: "第 1 页", page: 1, status: "converted", recognitionReason: "文字层不足，使用视觉识别；已用 OCR 模型识别" }] }) }, 2))
+      .toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash", "用 OCR 识别了 1 页"]);
+    expect(shown({ model: "external:WorkBuddy", conversion: conversion({ ocrPages: [{ service: "GLM-OCR 本地部署", pages: [1, 2, 3] }] }) }, 3)).toEqual(["用外部 AI 应用转换", "用 GLM-OCR 本地部署识别了 3 页"]);
+    expect(shown({ model: "rules" }, 4)).toEqual(["按规则转换"]);
+  });
   it("keeps an unfinished conversion's record in sight, and shows no record for a request made before the document opened", () => {
     const value = history();
     const draft: ImportHistory = { ...value, record: { ...value.record, conversion: { status: "draft", strategy: "autonomous-v1", calls: [] } as unknown as NonNullable<ImportHistory["record"]["conversion"]> } };

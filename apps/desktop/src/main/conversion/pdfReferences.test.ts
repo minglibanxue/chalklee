@@ -806,8 +806,11 @@ describe("PDF content references", () => {
     expect(ocr.recognize).toHaveBeenCalledWith("cGFnZQ==", "page_1.png", expect.anything());
     expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
     expect(result.input.units[0].images.map(image => image.id)).toEqual(["page_1", "page_1_figure_1"]);
-    expect(result.units[0]).toMatchObject({ recognition: "visual", recognitionReason: expect.stringContaining("OCR") });
-    expect((await prepare([unit(1)], true, undefined, true))!.cachedUnits).toBe(1);
+    // The record names the service that read the page, also when the page is read back from the cache.
+    expect(result.units[0]).toMatchObject({ recognition: "visual", recognitionReason: expect.stringContaining("OCR"), ocr: "百度智能云 PaddleOCR-VL" });
+    const cached = (await prepare([unit(1)], true, undefined, true))!;
+    expect(cached.cachedUnits).toBe(1);
+    expect(cached.units[0].ocr).toBe("百度智能云 PaddleOCR-VL");
     expect(ocr.recognize).toHaveBeenCalledOnce();
   });
 
@@ -818,6 +821,7 @@ describe("PDF content references", () => {
     expect(single.failure).toBe("");
     expect(importText({ content: single.input.units[0].blocks })).toContain("由转换模型识别");
     expect(single.input.warnings).toContain("第1页的 OCR 识别未完成（百度智能云识别超时。），已改用转换模型识别。");
+    expect(single.units[0].ocr).toBeUndefined();
 
     await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
     ocr.recognize.mockReset().mockRejectedValue(new BaiduOcrError("API Key 不正确，请从百度智能云的应用列表重新复制。", true));
@@ -845,6 +849,7 @@ describe("PDF content references", () => {
     expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
     expect(result.input.warnings.join("")).not.toContain("OCR 识别未完成");
     expect(result.units[0].recognitionReason).toContain("转换模型对照原页修正");
+    expect(result.units[0].ocr).toBe("百度智能云 PaddleOCR-VL");
   });
 
   it("puts a figure found to be the question's own above the choices without reading the page again", async () => {
