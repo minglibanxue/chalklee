@@ -232,6 +232,19 @@ describe("organizing what the agent left", () => {
     expect(assessAutonomousDraft(input, title as any, compileAutonomousDraft(input, base, title as any)).join("\n")).not.toContain("留在了题外");
   });
 
+  it("notices a question left outside in a book that numbers each section afresh, by the questions printed around it", () => {
+    const input = prepared(["考向1 列代数式", "1.(2025 湖南)第一节第一题（ ）", "2. 第一节第二题", "3. 第一节第三题", "考向2 倍分问题", "1.(2026 湖南)某品牌三角尺的售价是每副 3 元（ ）", "2. 第二节第二题", "3. 第二节第三题", "4. 第二节第四题", "说明", "1. 变化一"]), base = template(input);
+    const fragment = (key: string, order: number, block: unknown) => ({ key, order, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [block] });
+    const question = (at: number, number: string) => fragment(`q${at}`, at, { type: "question", number, kind: "free-response", stem: [{ ref: `source_${at}`, stripPrefix: `${number}.` }] });
+    const loose = (at: number, as: string) => fragment(`p${at}`, at, { ref: `source_${at}`, as, ...(as === "heading" ? { level: 2 } : {}) });
+    const draft = (six: string, eight: string) => ({ ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [loose(1, "heading"), question(2, "1"), question(3, "2"), question(4, "3"), loose(5, "heading"),
+      six === "question" ? question(6, "1") : loose(6, six), question(7, "2"), eight === "question" ? question(8, "3") : loose(8, eight), question(9, "4"), loose(10, "paragraph"), loose(11, "paragraph")] });
+    const found = (six: string, eight: string) => assessAutonomousDraft(input, draft(six, eight) as any, compileAutonomousDraft(input, base, draft(six, eight) as any)).filter(issue => issue.includes("留在了题外"));
+    // Every number is in the first section, yet the first and third of the second are left out; the commentary is not.
+    expect(found("heading", "paragraph")).toEqual([expect.stringContaining("第1题留在了题外：source_6"), expect.stringContaining("第3题留在了题外：source_8")]);
+    expect(found("question", "question")).toEqual([]);
+  });
+
   it("builds a cloze question whose number is printed on its first option", () => {
     const input = prepared(["阅读短文，选择最佳选项。", "41. A. fantasy", "B. prejudice", "C. realization", "D. expectation", "42. A. only", "B. even", "C. still", "D. just"]), base = template(input);
     const filled = organizeRemainingReferences(input, base, newAutonomousDraft());

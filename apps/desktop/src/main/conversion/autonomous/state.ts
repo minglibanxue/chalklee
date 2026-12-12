@@ -333,15 +333,43 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
   const strandedNumbers = new Set<string>(), organizedNumbers = new Set(actualNumbers);
   // A question with parts is a numbered group: it counts as the question before the stranded one, or as this one.
   walkAutonomous(compiled.document.content, node => { if (node.type === "questionGroup" && node.attrs.number?.label) organizedNumbers.add(node.attrs.number.label); });
-  for (const unit of input.units.filter(unit => unit.nativeReferences)) for (const entry of wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers)) {
-    // The printed number, not the program's guess: a number printed twice (the paper, then a commentary reprinting
-    // its questions) leaves the guess empty.
-    const printed = importPunctuatedQuestionStart(entry.text);
-    // A bold question line can be read as a title; one the agent really keeps as a title is not among these references.
-    if (!topLevelRefs.has(entry.ref) || !["body", "heading"].includes(entry.role) || !printed || organizedNumbers.has(printed) || !organizedNumbers.has(String(Number(printed) - 1)) || strandedNumbers.has(printed)) continue;
+  // In a book numbered afresh in every section, every number is somewhere in it: there the questions printed around a
+  // line say it is one left out, as "1.(2026 湖南)…" kept as a title right before its section's question 2. Numbers
+  // that run on from a question, one after another, to the line count; a commentary's "1. 变化一" after question 22
+  // does not.
+  const looseRefs = new Set(draft.fragments.flatMap(fragment => autonomousFragmentBlocks(fragment)).filter((block: any) => typeof block?.ref === "string").map((block: any) => block.ref as string));
+  const inQuestions = new Set<string>();
+  const collectInside = (value: any, inside: boolean): void => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) { value.forEach(child => collectInside(child, inside)); return; }
+    const within = inside || value.type === "question" || value.type === "questionGroup";
+    if (within && typeof value.ref === "string") inQuestions.add(value.ref);
+    Object.values(value).forEach(child => collectInside(child, within));
+  };
+  draft.fragments.forEach(fragment => collectInside(autonomousFragmentBlocks(fragment), false));
+  // The printed number, not the program's guess: a number printed twice (the paper, then a commentary reprinting
+  // its questions) leaves the guess empty.
+  const numbered = input.units.filter(unit => unit.nativeReferences).flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers))
+    .filter(entry => ["body", "heading"].includes(entry.role)).flatMap(entry => {
+      const printed = importPunctuatedQuestionStart(entry.text);
+      return printed ? [{ entry, printed, inside: inQuestions.has(entry.ref) }] : [];
+    });
+  const runsOn = (at: number, step: 1 | -1) => {
+    for (let other = at + step; other >= 0 && other < numbered.length; other += step) {
+      if (Number(numbered[other].printed) !== Number(numbered[at].printed) + (other - at)) return false;
+      if (numbered[other].inside) return true;
+    }
+    return false;
+  };
+  numbered.forEach(({ entry, printed, inside }, at) => {
+    if (inside || !looseRefs.has(entry.ref)) return;
+    // A bold question line can be read as a title; one the agent really keeps as a title is left out only when the
+    // question after it takes the next number.
+    const amongQuestions = (topLevelRefs.has(entry.ref) && runsOn(at, -1)) || runsOn(at, 1);
+    if (!amongQuestions && (!topLevelRefs.has(entry.ref) || organizedNumbers.has(printed) || !organizedNumbers.has(String(Number(printed) - 1)) || strandedNumbers.has(printed))) return;
     strandedNumbers.add(printed);
     issues.push(`第${printed}题留在了题外：${entry.ref}（“${entry.text.slice(0, 24)}”）印着题号，却不在任何题目里。整理成第${printed}题，有共用材料或小问时整理为题组；确属原稿说明时保持原样再次 finish。`);
-  }
+  });
   // A printed question put into the material of the questions after it ("11. 请写出……" before the passage of 12–13): a
   // group's material is no question, so it is as left out as a loose line, only harder to see.
   const materialRefs = new Set<string>();
