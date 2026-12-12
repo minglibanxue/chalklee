@@ -129,29 +129,18 @@ export function editedQuestionNode(current: QuestionContentNode, after: Question
 }
 
 /**
- * The same edit on another document's copy, or null when that copy reads differently from what
- * was edited. Stem, options and subquestions change only on a copy where they all read the same;
- * an answer or analysis only where that part read the same. Parts that stay keep the copy's own
- * ids, alignment and fonts, and `partial` says some part was left as it was. `pictures` are the
- * edited question's pictures the copy's document does not have yet (by their id in the edited
- * document, and the id they take in the copy's): they must be added to it with the copy.
+ * Carries an edit onto another document's copy: a part found in `targets` by its id in the edit keeps the copy's own
+ * id, alignment and fonts and takes the new content; a new part takes a new id. Pictures map to the copy's own by what
+ * they show; `added` collects those the copy's document does not have yet (by their id in the edited document, and the
+ * id they take in the copy's).
  */
-export function questionCopyWithEdit(
-  before: QuestionContentNode,
-  after: QuestionContentNode,
-  copy: QuestionContentNode,
-  sourceHashes: QuestionAssetHashes,
-  copyHashes: QuestionAssetHashes,
-  createId: () => string = () => `node_${crypto.randomUUID()}`
-): { node: QuestionContentNode; partial: boolean; pictures: Array<{ source: string; id: string }> } | null {
-  if (questionFaceKey(before, sourceHashes) !== questionFaceKey(copy, copyHashes)) return null;
+function editCarrier(before: QuestionContentNode, sourceHashes: QuestionAssetHashes, copyHashes: QuestionAssetHashes, createId: () => string) {
   const assetsByHash = new Map([...copyHashes].map(([id, hash]) => [hash, id]));
   const originals = new Map<string, QuestionContentNode>();
   const remember = (node: QuestionContentNode) => { if (node.attrs?.id) originals.set(String(node.attrs.id), node); node.content?.forEach(remember); };
   remember(before);
-  let partial = false;
   const added = new Map<string, string>();
-
+  /** The copy's parts by the id of the same part in what was edited, where the two read alike part for part. */
   const pairIds = (left: QuestionContentNode | undefined, right: QuestionContentNode | undefined, pairs = new Map<string, QuestionContentNode>()) => {
     if (!left || !right) return pairs;
     if (left.attrs?.id && right.attrs?.id) pairs.set(String(left.attrs.id), right);
@@ -200,6 +189,28 @@ export function questionCopyWithEdit(
     if (node.content) next.content = node.content.map(child => carry(child, targets));
     return next;
   };
+  return { pairIds, carry, pictures: () => [...added].map(([source, id]) => ({ source, id })) };
+}
+
+/**
+ * The same edit on another document's copy, or null when that copy reads differently from what
+ * was edited. Stem, options and subquestions change only on a copy where they all read the same;
+ * an answer or analysis only where that part read the same. Parts that stay keep the copy's own
+ * ids, alignment and fonts, and `partial` says some part was left as it was. `pictures` are the
+ * edited question's pictures the copy's document does not have yet (by their id in the edited
+ * document, and the id they take in the copy's): they must be added to it with the copy.
+ */
+export function questionCopyWithEdit(
+  before: QuestionContentNode,
+  after: QuestionContentNode,
+  copy: QuestionContentNode,
+  sourceHashes: QuestionAssetHashes,
+  copyHashes: QuestionAssetHashes,
+  createId: () => string = () => `node_${crypto.randomUUID()}`
+): { node: QuestionContentNode; partial: boolean; pictures: Array<{ source: string; id: string }> } | null {
+  if (questionFaceKey(before, sourceHashes) !== questionFaceKey(copy, copyHashes)) return null;
+  const { pairIds, carry, pictures } = editCarrier(before, sourceHashes, copyHashes, createId);
+  let partial = false;
   const merge = (left: QuestionContentNode, edited: QuestionContentNode, target: QuestionContentNode): QuestionContentNode => ({
     ...target,
     content: REGION_ORDER.flatMap(type => {
@@ -220,7 +231,31 @@ export function questionCopyWithEdit(
   });
 
   const node = merge(before, after, copy);
-  return { node, partial, pictures: [...added].map(([source, id]) => ({ source, id })) };
+  return { node, partial, pictures: pictures() };
+}
+
+/** What a run of top-level blocks says, as {@link questionContentKey} reads a question: ids, look and spacing aside. */
+export function blocksContentKey(blocks: readonly QuestionContentNode[], hashes: QuestionAssetHashes): string {
+  return JSON.stringify(blocks.filter(hasContent).map(block => contentShape(block, hashes, true)));
+}
+
+/**
+ * The same edit of a run of blocks, as a piece of knowledge, on another document's copy that reads the same; null when
+ * it reads differently. Blocks that stay keep the copy's ids and look; `pictures` as for {@link questionCopyWithEdit}.
+ */
+export function blocksCopyWithEdit(
+  before: readonly QuestionContentNode[],
+  after: readonly QuestionContentNode[],
+  copy: readonly QuestionContentNode[],
+  sourceHashes: QuestionAssetHashes,
+  copyHashes: QuestionAssetHashes,
+  createId: () => string = () => `node_${crypto.randomUUID()}`
+): { blocks: QuestionContentNode[]; pictures: Array<{ source: string; id: string }> } | null {
+  if (blocksContentKey(before, sourceHashes) !== blocksContentKey(copy, copyHashes)) return null;
+  const wrap = (content: readonly QuestionContentNode[]): QuestionContentNode => ({ type: "doc", content: [...content] });
+  const { pairIds, carry, pictures } = editCarrier(wrap(before), sourceHashes, copyHashes, createId);
+  const blocks = carry(wrap(after), pairIds(wrap(before), wrap(copy))).content ?? [];
+  return { blocks, pictures: pictures() };
 }
 
 /**

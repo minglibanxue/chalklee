@@ -20,7 +20,7 @@ import type { QuestionContentSaveResult } from "../../../shared/questionBank/con
 import { questionPaperColumnPx } from "../../../shared/questionBank/paperSize";
 import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
-import { flushQuestionCardEdit } from "./questionCardEdits";
+import { contentEditText, flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight, questionPaperHeightKey } from "./questionCardFold";
 import { insertAfterQuestionLabel, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
@@ -661,7 +661,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               : knowledgeMode ? !knowledge ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取知识…</span></div>
                 : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
                 : <>
-                  <KnowledgeList library={library} highlight={highlight} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
+                  <KnowledgeList library={library} highlight={highlight} active={active} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
                     onInsert={knowledgeActions?.onInsert} onStart={knowledgeActions?.onStart} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined}
                     inBasket={item => knowledgeBasketItems(basket, item).length > 0} onToggleBasket={knowledgeActions?.onToggleBasket} />
                   {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
@@ -869,14 +869,6 @@ function BesideTagPicker({ library, active, count }: { library: QuestionLibrary;
   );
 }
 
-function contentEditText(result: QuestionContentSaveResult) {
-  const names = (list: readonly string[]) => list.map(name => `《${name}》`).join("、");
-  return [
-    !result.papers ? (result.failed.length ? "" : "内容没有变化") : result.papers > 1 ? `已保存到 ${result.papers} 份文档` : "已保存",
-    result.different.length ? `另有 ${result.different.length} 份文字不同，未修改` : "",
-    result.failed.length ? `${names(result.failed)}未能同步：${result.error ?? ""}` : ""
-  ].filter(Boolean).join("，");
-}
 
 function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
   item: QuestionBankResult;

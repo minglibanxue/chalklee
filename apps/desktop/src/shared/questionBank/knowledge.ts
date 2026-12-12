@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { documentNote } from "../document/note";
+import { estimateBlocksPaperSize } from "./paperSize";
 import { questionTypeFromHeading } from "./questionTypes";
 import {
   compareFolderPaths, createTagTreeCounter, cyrb53, isQuestionContextTag, nodeText, normalizeQuestionFolder, normalizeQuestionQuery, normalizeQuestionText,
@@ -46,6 +47,8 @@ export interface KnowledgeEntry {
   order: number;
   /** Marked by ChalkLee AI or the teacher, not found by the headings. */
   marked?: true;
+  /** Its document's column width and about how tall it is there, so its card sits as a question's does. */
+  paper: { widthPx: number; heightPx: number };
 }
 
 export interface IndexedKnowledge extends KnowledgeEntry {
@@ -361,7 +364,8 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
     contentHash: cyrb53(JSON.stringify(run.blocks)),
     wordsHash: knowledgeWordsHash(run.blocks),
     order: run.order,
-    ...(marked ? { marked: true as const } : {})
+    ...(marked ? { marked: true as const } : {}),
+    paper: estimateBlocksPaperSize(run.blocks, document.appearance)
   })).filter(entry => entry.knowledgeId);
 }
 

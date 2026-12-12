@@ -1110,8 +1110,8 @@ export class QuestionBankIndex {
       if (typeof cached?.relativePath !== "string" || (!Array.isArray(cached.entries) && !Array.isArray(cached.pages))) throw new Error("Invalid cached paper");
       const relativePath = cached.relativePath;
       const file = byPath.get(relativePath);
-      // Knowledge cached before it had grades is read again from its document; other documents stay as cached.
-      const knowledgeCurrent = (cached.knowledge ?? []).every(entry => Array.isArray(entry?.autoGrades));
+      // Knowledge cached before it had grades or its paper's size is read again from its document; other documents stay as cached.
+      const knowledgeCurrent = (cached.knowledge ?? []).every(entry => Array.isArray(entry?.autoGrades) && typeof entry?.paper?.widthPx === "number");
       if (file && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt && knowledgeCurrent) {
         const note = documentNote(cached.note) ?? undefined;
         const location = { path: file.path, relativePath, ...(note ? { documentNote: note } : {}) };

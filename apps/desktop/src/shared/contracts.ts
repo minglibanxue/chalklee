@@ -13,6 +13,7 @@ import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from 
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
 import type { KnowledgeOrganizeProgress, KnowledgeOrganizeResult, KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
+import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
 import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
@@ -485,6 +486,14 @@ export interface ChalkLeeDesktopApi {
   /** Renames a piece of knowledge or gives it other knowledge points, in every document holding it; an empty name or none goes back to its own. */
   editKnowledge?(path: string, knowledgeId: string, patch: { title?: string | null; tags?: string[]; grade?: number | null }): Promise<{ undoId: string | null; papers: number }>;
   undoKnowledgeChange?(undoId: string): Promise<KnowledgeUndoResult>;
+  /** A piece of knowledge as its document holds it now, unsaved edits included, for editing on its library card. */
+  readKnowledgeForEdit?(path: string, knowledgeId: string): Promise<KnowledgeForEdit>;
+  /**
+   * Saves a card's edit of a piece of knowledge to its document and to the copies that read the same; `key` is what it
+   * said when opened. `pictures` are the ones made on the card. Says the piece's first block, which an edit can change.
+   */
+  saveKnowledgeContent?(path: string, knowledgeId: string, key: string, after: QuestionContentNode[], pictures?: QuestionCardPicture[]): Promise<QuestionContentSaveResult & { knowledgeId: string }>;
+  undoKnowledgeContent?(undoId: string): Promise<KnowledgeUndoResult>;
   onKnowledgeProgress?(listener: (progress: KnowledgeOrganizeProgress) => void): () => void;
   /** The question's first figure (stem first), for compact basket rows; null when it has none. */
   readQuestionThumbnail(path: string, questionId: string): Promise<QuestionThumbnail | null>;

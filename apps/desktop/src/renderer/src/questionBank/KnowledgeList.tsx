@@ -1,17 +1,11 @@
-import { useEditor, EditorContent } from "@tiptap/react";
-import { ArrowUpRight, BookX, ChevronDown, ChevronUp, CornerDownLeft, FilePlus2, ShoppingBasket, Tag, TextSearch } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { ArrowUpRight, BookX, Check, ChevronRight, CornerDownLeft, FilePlus2, PenLine, ShoppingBasket, Tag } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { nodeText } from "../../../shared/questionBank/search";
-import { chalkLeeQuestionNumberPaperAttributes } from "../editor/autoNumbers";
-import { prepareEditorContent } from "../editor/editorContent";
-import { chalkLeeExtensions } from "../editor/editorSchema";
-import { ChalkLeeImageDisplayContext, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
-import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
-import { chalkLeeSearchDecorations, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "../editor/searchHighlight";
 import { QuestionBankText } from "./QuestionBankContent";
-import { QUESTION_CARD_FOLD_HEIGHT, questionCardFolds } from "./questionCardFold";
-import { useQuestionCardLook } from "./questionCardLook";
+import { KnowledgeCardPaper, type KnowledgeContentSaveResult } from "./KnowledgeCardPaper";
+import { contentEditText, flushQuestionCardEdit } from "./questionCardEdits";
+import { QUESTION_CARD_FOLD_HEIGHT } from "./questionCardFold";
 import type { QuestionBankHighlight } from "./questionPresentation";
 import { knowledgeItemKey, type QuestionLibrary } from "./useQuestionLibrary";
 
@@ -30,9 +24,16 @@ function readSnapshot(item: KnowledgeEntry): Promise<KnowledgeSnapshot> {
   return found;
 }
 
+/** A piece's card holds its paper's column, as a question's does, so cards from one document share a left edge. */
+const CARD_COLUMN_SLACK = 4;
+/** Head, foot and gaps around the paper, for the room a card holds before it is drawn. */
+const CARD_CHROME = 84;
+
 export interface KnowledgeListProps {
   library: QuestionLibrary;
   highlight: QuestionBankHighlight;
+  /** The library is on screen; leaving it saves a card being edited. */
+  active: boolean;
   /** The document open in 文档 that a card can go into; null when there is none. */
   insertInto: string | null;
   busy: boolean;
@@ -49,13 +50,45 @@ export interface KnowledgeListProps {
 }
 
 /**
- * 知识 in 本地搜题: each card is an explanation from a saved document, drawn as on its page. It goes into the document
- * open in 文档 where the caret is, and its questions are a click away, listed by its knowledge points.
+ * 知识 in 本地搜题: each card is an explanation from a saved document, drawn and edited as on its page, as a question's
+ * card is. It goes into the document open in 文档 where the caret is, and its questions are a click away.
  */
-export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket }: KnowledgeListProps) {
+export function KnowledgeList({ library, highlight, active, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket }: KnowledgeListProps) {
   const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection } = library;
   const items = knowledge?.items ?? [];
   const selectedKey = selectedKnowledge ? knowledgeItemKey(selectedKnowledge) : null;
+  // One card is edited at a time, as with questions; what its last edit did stays on it, with the undo.
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editCaret, setEditCaret] = useState<{ x: number; y: number } | null>(null);
+  const [editOutcome, setEditOutcome] = useState<{ key: string; text: string; undoId: string | null } | null>(null);
+  const startEditing = (item: KnowledgeResult, caret: { x: number; y: number } | null) => {
+    const key = knowledgeItemKey(item);
+    if (editingKey === key) return;
+    void flushQuestionCardEdit().then(saved => {
+      if (!saved) return;
+      setEditOutcome(null);
+      setEditCaret(caret);
+      setEditingKey(key);
+      selectKnowledge(item);
+    });
+  };
+  const finishEditing = (item: KnowledgeResult, result: KnowledgeContentSaveResult | null) => {
+    const key = knowledgeItemKey(item);
+    setEditingKey(current => current === key ? null : current);
+    // An edit that took out its first block leaves the piece starting at the next one.
+    const now = result ? knowledgeItemKey({ path: item.path, knowledgeId: result.knowledgeId }) : key;
+    if (result) setEditOutcome({ key: now, text: contentEditText(result), undoId: result.undoId });
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`.question-library .knowledge-card[data-knowledge-key="${CSS.escape(now)}"]`)?.focus({ preventScroll: true }));
+  };
+  const undoEdit = (key: string, undoId: string) => {
+    const undo = window.chalkLee.undoKnowledgeContent;
+    if (!undo) return;
+    setEditOutcome({ key, text: "正在撤销…", undoId: null });
+    undo(undoId)
+      .then(result => setEditOutcome({ key, undoId: null, text: !result.kept.length ? "已撤销这次修改"
+        : `${result.restored ? "已撤销，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` }))
+      .catch(reason => setEditOutcome({ key, undoId: null, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
+  };
   const findQuestions = (item: KnowledgeResult) => {
     // Its knowledge points, any of them; without any, the words of its title.
     setKind("questions");
@@ -72,6 +105,7 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
   };
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
     if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" && window.chalkLee.readKnowledgeForEdit) { event.preventDefault(); startEditing(items[index], null); return; }
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     event.preventDefault();
@@ -82,40 +116,57 @@ export function KnowledgeList({ library, highlight, insertInto, busy, onInsert, 
     (list?.querySelectorAll<HTMLElement>(".knowledge-card")[index + step])?.focus();
   };
   return <>
-    {items.map((item, index) => (
-      <KnowledgeCard
-        key={knowledgeItemKey(item)}
-        item={item}
-        selected={selectedKey === knowledgeItemKey(item)}
-        highlight={highlight}
-        insertInto={insertInto}
-        busy={busy}
-        onSelect={() => selectKnowledge(item)}
-        onInsert={onInsert ? () => onInsert(item) : undefined}
-        onStart={onStart ? () => onStart(item) : undefined}
-        onOpen={() => onOpen(item)}
-        onDismiss={onDismiss ? () => onDismiss(item) : undefined}
-        inBasket={inBasket?.(item) ?? false}
-        onToggleBasket={onToggleBasket ? () => onToggleBasket(item) : undefined}
-        onFindQuestions={() => findQuestions(item)}
-        onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
-        onKeyDown={event => onCardKeyDown(event, index)}
-      />
-    ))}
+    {items.map((item, index) => {
+      const key = knowledgeItemKey(item);
+      return (
+        <KnowledgeCard
+          key={key}
+          item={item}
+          selected={selectedKey === key}
+          highlight={highlight}
+          active={active}
+          insertInto={insertInto}
+          busy={busy}
+          editing={editingKey === key}
+          editCaret={editCaret}
+          editNote={editOutcome?.key === key ? editOutcome : null}
+          onSelect={() => selectKnowledge(item)}
+          onInsert={onInsert ? () => onInsert(item) : undefined}
+          onStart={onStart ? () => onStart(item) : undefined}
+          onOpen={() => onOpen(item)}
+          onDismiss={onDismiss ? () => onDismiss(item) : undefined}
+          onEdit={window.chalkLee.readKnowledgeForEdit ? caret => startEditing(item, caret) : undefined}
+          onEditClose={result => finishEditing(item, result)}
+          onUndoEdit={undoId => undoEdit(key, undoId)}
+          inBasket={inBasket?.(item) ?? false}
+          onToggleBasket={onToggleBasket ? () => onToggleBasket(item) : undefined}
+          onFindQuestions={() => findQuestions(item)}
+          onPickTag={tag => setSelection({ scope: "tags", nodes: [{ kind: "tag", name: tag }] })}
+          onKeyDown={event => onCardKeyDown(event, index)}
+        />
+      );
+    })}
   </>;
 }
 
-function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown }: {
+function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, editing, editCaret, editNote, onSelect, onInsert, onStart, onOpen, onDismiss, onEdit, onEditClose, onUndoEdit, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown }: {
   item: KnowledgeResult;
   selected: boolean;
   highlight: QuestionBankHighlight;
+  active: boolean;
   insertInto: string | null;
   busy: boolean;
+  editing: boolean;
+  editCaret: { x: number; y: number } | null;
+  editNote: { text: string; undoId: string | null } | null;
   onSelect(): void;
   onInsert?(): void;
   onStart?(): void;
   onOpen(): void;
   onDismiss?(): void;
+  onEdit?(caret: { x: number; y: number } | null): void;
+  onEditClose(result: KnowledgeContentSaveResult | null): void;
+  onUndoEdit(undoId: string): void;
   inBasket: boolean;
   onToggleBasket?(): void;
   onFindQuestions(): void;
@@ -125,6 +176,7 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
   const ref = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   const [snapshot, setSnapshot] = useState<KnowledgeSnapshot | Error | null>(null);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     const element = ref.current;
     if (!element || near) return;
@@ -134,72 +186,96 @@ function KnowledgeCard({ item, selected, highlight, insertInto, busy, onSelect, 
     return () => observer.disconnect();
   }, [near]);
   useEffect(() => {
-    if (!near) return;
+    if (!near && !editing) return;
     let cancelled = false;
     readSnapshot(item).then(found => { if (!cancelled) setSnapshot(found); }, reason => { if (!cancelled) setSnapshot(reason instanceof Error ? reason : new Error(String(reason))); });
     return () => { cancelled = true; };
-  }, [near, item.path, item.knowledgeId, item.contentHash]);
-  const insertTitle = insertInto ? `插入到“${insertInto}”的光标处，可撤销` : "先在“文档”中打开要插入的 ChalkLee 文档";
+  }, [near, editing, item.path, item.knowledgeId, item.contentHash]);
   // A name ChalkLee AI gave it, where its own first line does not say it, heads the card after the headings it is under.
   const firstLine = snapshot && !(snapshot instanceof Error) ? knowledgeFirstLine(snapshot.nodes[0]) : null;
   const trail = firstLine !== null && !firstLine.includes(item.title) ? [...item.trail, item.title] : item.trail;
+  const paper = item.paper;
+  const style = paper ? { "--question-card-column": `${paper.widthPx + CARD_COLUMN_SLACK}px`,
+    "--question-card-block": `${Math.min(paper.heightPx, QUESTION_CARD_FOLD_HEIGHT) + CARD_CHROME}px` } as CSSProperties : undefined;
+  const insertTitle = insertInto ? `插入到《${insertInto}》的光标处，接着为它配题，可撤销` : "";
   return (
-    <article ref={ref} className={`question-card knowledge-card${selected ? " selected" : ""}`} role="option" aria-selected={selected}
-      aria-label={`${item.title}，${item.documentTitle}`} tabIndex={0}
+    <article ref={ref} className={`question-card knowledge-card${selected ? " selected" : ""}${editing ? " editing" : ""}`} role="option" aria-selected={selected}
+      aria-label={`${item.title}，${item.documentTitle}`} tabIndex={0} data-knowledge-key={knowledgeItemKey(item)} style={style}
       onClick={event => { if (!(event.target as HTMLElement).closest("button")) onSelect(); }}
       onFocus={event => { if (event.target === event.currentTarget && !selected) onSelect(); }}
+      onDoubleClick={event => {
+        if (!onEdit || editing || (event.target as HTMLElement).closest("button, header, footer")) return;
+        window.getSelection()?.removeAllRanges();
+        onEdit({ x: event.clientX, y: event.clientY });
+      }}
       onKeyDown={onKeyDown}>
+      {/* The document's name sits over the middle of the piece, which is centred at its paper's width; where it is in
+          its document keeps to the left and the actions to the right, as on a question's card. */}
       <header className="question-card-head">
-        {/* Its own heading opens the content below; the head says which part of the document it is in. */}
-        <div className="question-card-head-start knowledge-card-trail" title={[...item.trail, item.title].join(" › ")}>
-          <span>{trail.join(" › ")}</span>
-        </div>
+        {editing ? <div ref={setToolbarHost} className="question-card-head-start question-card-tools" /> : (
+          <div className="question-card-head-start knowledge-card-trail" title={[...item.trail, item.title].join(" › ")}>
+            <span>{trail.join(" › ")}</span>
+          </div>
+        )}
         <button type="button" className="question-card-source" title={`打开文档并定位到这里\n${item.relativePath}`} onClick={onOpen}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
         </button>
         <div className="question-card-head-end">
-          {item.copies ? <span className="question-card-copies" title={`另有 ${item.copies} 份文档包含同样的内容`}>另 {item.copies} 份</span> : null}
+          {item.copies && !editing ? <span className="question-card-copies" title={`另有 ${item.copies} 份文档包含同样的内容`}>另 {item.copies} 份</span> : null}
           <div className="question-card-actions">
-            {onDismiss ? (
-              <button type="button" className="question-card-remove" title="不是知识，从知识中去掉，文档内容不变" aria-label="不是知识" onClick={onDismiss}>
-                <BookX size={14} />
-              </button>
-            ) : null}
-            <button type="button" className="question-card-similar knowledge-card-find" title={item.tags.length ? `找带有“${item.tags.join("”“")}”的题` : `搜索“${knowledgeTitleWords(item.title)}”相关的题`}
-              aria-label="找相关的题" onClick={onFindQuestions}>
-              <TextSearch size={14} />
-            </button>
-            {/* With no document open to go into, it starts one rather than waiting for one. */}
-            {!insertInto && onStart ? (
-              <button type="button" className="question-card-confirm knowledge-card-insert" disabled={busy} title="用它新建一份文档，接着在旁边配题" aria-label="用它新建文档" onClick={onStart}>
-                <FilePlus2 size={13} strokeWidth={2.2} aria-hidden="true" /><span>新建文档</span>
-              </button>
-            ) : onInsert ? (
-              <button type="button" className="question-card-confirm knowledge-card-insert" disabled={busy || !insertInto} title={insertTitle} aria-label={insertTitle} onClick={onInsert}>
-                <CornerDownLeft size={13} strokeWidth={2.2} aria-hidden="true" /><span>插入</span>
-              </button>
-            ) : null}
-            {onToggleBasket ? (
-              <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
-                title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
-                <ShoppingBasket size={15} />
-              </button>
-            ) : null}
+            {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button> : <>
+              {onDismiss ? (
+                <button type="button" className="question-card-remove" title="不是知识：从知识中去掉，文档内容不变" aria-label="不是知识" onClick={onDismiss}>
+                  <BookX size={14} />
+                </button>
+              ) : null}
+              {insertInto && onInsert ? (
+                <button type="button" className="question-card-insert" disabled={busy} title={insertTitle} aria-label={`插入到《${insertInto}》`} onClick={onInsert}>
+                  <CornerDownLeft size={14} />
+                </button>
+              ) : !insertInto && onStart ? (
+                <button type="button" className="question-card-insert" disabled={busy} title="用它新建文档，接着为它配题" aria-label="用它新建文档" onClick={onStart}>
+                  <FilePlus2 size={14} />
+                </button>
+              ) : null}
+              {onEdit ? (
+                <button type="button" className="question-card-edit" title="编辑" aria-label="编辑这段知识" onClick={() => onEdit(null)}>
+                  <PenLine size={14} />
+                </button>
+              ) : null}
+              {onToggleBasket ? (
+                <button type="button" className={`question-card-basket${inBasket ? " selected" : ""}`} aria-pressed={inBasket}
+                  title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
+                  <ShoppingBasket size={15} />
+                </button>
+              ) : null}
+            </>}
           </div>
         </div>
       </header>
       <div className="question-card-body shows-text">
-        {snapshot && !(snapshot instanceof Error) ? <KnowledgePaper snapshot={snapshot} highlight={highlight} />
-          : snapshot instanceof Error ? <p className="question-card-edit-note is-error" role="alert"><span>{snapshot.message}</span></p>
+        {snapshot && !(snapshot instanceof Error) ? (
+          <KnowledgeCardPaper snapshot={snapshot} highlight={highlight} editing={editing} active={active} caret={editCaret} toolbarHost={editing ? toolbarHost : null} onClose={onEditClose} />
+        ) : snapshot instanceof Error ? <p className="question-card-edit-note is-error" role="alert"><span>{snapshot.message}</span></p>
           : <KnowledgeText item={item} highlight={highlight} />}
       </div>
-      {item.tags.length ? (
+      {editNote && !editing ? (
+        <p className="question-card-edit-note" aria-live="polite">
+          <span>{editNote.text}</span>
+          {editNote.undoId ? <button type="button" onClick={() => onUndoEdit(editNote.undoId!)}>撤销</button> : null}
+        </p>
+      ) : null}
+      {editing ? null : (
         <footer className="question-card-foot">
           {item.tags.map(tag => (
             <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{tag}</button>
           ))}
+          <button type="button" className="question-card-solutions knowledge-card-find" onClick={onFindQuestions}
+            title={item.tags.length ? `找带有“${item.tags.join("”“")}”的题` : `搜索“${knowledgeTitleWords(item.title)}”相关的题`}>
+            找相关的题<ChevronRight size={13} aria-hidden="true" />
+          </button>
         </footer>
-      ) : null}
+      )}
     </article>
   );
 }
@@ -216,7 +292,7 @@ export function KnowledgePreview({ entry }: { entry: KnowledgeEntry }) {
   }, [entry.path, entry.knowledgeId, entry.contentHash]);
   return (
     <div className="question-bank-preview knowledge-preview">
-      {snapshot && !(snapshot instanceof Error) ? <KnowledgePaper snapshot={snapshot} highlight={NO_HIGHLIGHT} />
+      {snapshot && !(snapshot instanceof Error) ? <KnowledgeCardPaper snapshot={snapshot} highlight={NO_HIGHLIGHT} editing={false} active caret={null} toolbarHost={null} onClose={() => {}} />
         : snapshot instanceof Error ? <p className="question-basket-note warning">{snapshot.message}</p>
         : <KnowledgeText item={entry} highlight={NO_HIGHLIGHT} />}
     </div>
@@ -230,70 +306,6 @@ function KnowledgeText({ item, highlight }: { item: KnowledgeEntry; highlight: Q
     <div className="question-bank-rich knowledge-card-text">
       <p><strong><QuestionBankText text={item.title} highlight={highlight} formatFormulas /></strong></p>
       {lines.map((line, index) => <p key={index}><QuestionBankText text={line} highlight={highlight} formatFormulas /></p>)}
-    </div>
-  );
-}
-
-/** The explanation drawn by the paper's own editor, read-only, at its page's width and scaled to the card. */
-function KnowledgePaper({ snapshot, highlight }: { snapshot: KnowledgeSnapshot; highlight: QuestionBankHighlight }) {
-  const pageRef = useRef<HTMLDivElement>(null);
-  const paperRef = useRef<HTMLElement>(null);
-  const look = useQuestionCardLook(snapshot.document, pageRef, paperRef, snapshot.paper.hasMath);
-  const [expanded, setExpanded] = useState(false);
-  const [assets] = useState(() => new Map(snapshot.assets.map(asset => [asset.id, { mediaType: asset.mediaType, data: new Uint8Array(asset.data) }])));
-  const readAsset = useCallback((id: string) => assets.get(id), [assets]);
-  const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
-  const content = useMemo(() => prepareEditorContent(snapshot.document), [snapshot]);
-  const editor = useEditor({
-    injectCSS: false,
-    immediatelyRender: false,
-    editable: false,
-    extensions: chalkLeeExtensions,
-    content,
-    onDestroy: () => displayUrls.clear(),
-    editorProps: {
-      attributes: { class: "chalklee-editor-content", "aria-label": "知识内容" },
-      handleDOMEvents: { mousedown: view => !view.editable }
-    }
-  });
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    const marks = highlight.words.length || highlight.tokens.length ? chalkLeeSearchDecorations(editor.state.doc, null, highlight) : null;
-    editor.view.dispatch(marks ? editor.state.tr.setMeta(chalkLeeSearchHighlightKey, marks).setMeta("addToHistory", false) : chalkLeeSearchHighlightTransaction(editor.state, null));
-  }, [editor, highlight]);
-  const numbering = useMemo(() => chalkLeeQuestionNumberPaperAttributes(chalkLeeEditorLayout(snapshot.document).questionNumbering), [snapshot]);
-  const shownHeight = look.height * look.scale;
-  const foldable = questionCardFolds(shownHeight);
-  const folded = foldable && !expanded;
-  // Folding again brings a card whose top had scrolled away back to its start.
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const wasExpanded = useRef(false);
-  useLayoutEffect(() => {
-    const folding = wasExpanded.current && !expanded;
-    wasExpanded.current = expanded;
-    if (!folding) return;
-    const card = sheetRef.current?.closest(".knowledge-card"), list = card?.closest(".question-library-list");
-    if (card && list && card.getBoundingClientRect().top < list.getBoundingClientRect().top) card.scrollIntoView({ block: "start" });
-  }, [expanded]);
-  return (
-    <div ref={sheetRef} className="question-card-sheet">
-      <div ref={pageRef} className="question-card-page" data-ready={editor ? "true" : "false"}>
-        <div className="question-card-window" data-fold={folded ? "bottom" : undefined} style={folded ? { height: QUESTION_CARD_FOLD_HEIGHT } : undefined}>
-          <article ref={paperRef} {...numbering.attributes} data-chalklee-design={look.scope} data-zoom={look.scale}
-            style={{ ...look.style, ...numbering.style } as CSSProperties}
-            className="chalklee-paper question-card-paper hide-answer-space">
-            {look.labelCss ? <style data-chalklee-design-layout="">{look.labelCss}</style> : null}
-            <ChalkLeeImageDisplayContext.Provider value={displayUrls}>
-              <EditorContent className="chalklee-editor-surface" editor={editor} />
-            </ChalkLeeImageDisplayContext.Provider>
-          </article>
-        </div>
-      </div>
-      {foldable ? (
-        <button type="button" className="question-card-unfold" aria-expanded={!folded} onClick={() => setExpanded(!expanded)}>
-          {folded ? <>展开全部<ChevronDown size={13} aria-hidden="true" /></> : <>收起<ChevronUp size={13} aria-hidden="true" /></>}
-        </button>
-      ) : null}
     </div>
   );
 }

@@ -59,7 +59,7 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
         <div className="inspector-section-content">
           <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
             {knowledge.item ? <KnowledgeProperties item={knowledge.item} onOpen={knowledge.onOpen} />
-              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择知识"><p>在中间点选一条知识，查看它的标签和来源。</p></PanelEmptyNote>}
+              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择知识"><p>在中间点选一条知识，查看和修改它的属性。</p></PanelEmptyNote>}
           </SidebarOverlayScrollArea>
         </div>
       </section>

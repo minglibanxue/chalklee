@@ -81,6 +81,7 @@ import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResul
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
 import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
+import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { findDocumentKnowledge, type KnowledgeAsk } from "./questionBank/knowledgeAi";
 import { tagTreeLookup } from "../shared/questionBank/tagTree";
 import { knowledgeMarksFor, knowledgeOrganizeInstruction, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
@@ -1759,6 +1760,56 @@ function registerIpc(): void {
       }
       return { papers: saved.changes.length, undoId, different: saved.different, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
+  }));
+  // A piece of knowledge edited on its card: the same way as a question, reaching the copies that read the same.
+  const knowledgeContentUndo = new Map<string, KnowledgeContentChange[]>();
+  const knowledgeEditTarget = (filePath: unknown, knowledgeId: unknown) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    if (typeof filePath !== "string" || typeof knowledgeId !== "string") throw new Error("请选择知识。");
+    return { root: workspaceRoot, filePath, knowledgeId };
+  };
+  handleDesktop("question-bank:knowledge-for-edit", async (_event, filePath: unknown, knowledgeId: unknown) => {
+    const target = knowledgeEditTarget(filePath, knowledgeId);
+    const copies = await questionBank.knowledgeCopies(target.filePath, target.knowledgeId);
+    return libraryDocuments(target.root).readKnowledgeForEdit(target.filePath, target.knowledgeId, copies);
+  });
+  handleDesktop("question-bank:update-knowledge-content", (_event, filePath: unknown, knowledgeId: unknown, key: unknown, after: unknown, pictures: unknown) => queueLibraryEdit(async () => {
+    const target = knowledgeEditTarget(filePath, knowledgeId);
+    const blocks = Array.isArray(after) && after.length <= 5000 && after.every(block => Boolean(block) && typeof block === "object" && typeof (block as { type?: unknown }).type === "string") ? after as QuestionContentNode[] : null;
+    if (typeof key !== "string" || !blocks) throw new Error("知识内容无效，请重新打开编辑。");
+    const added = questionCardPictures(pictures);
+    const copies = await questionBank.knowledgeCopies(target.filePath, target.knowledgeId);
+    const written = new Set<string>();
+    try {
+      const saved = await libraryDocuments(target.root).saveKnowledgeContent({ path: target.filePath, knowledgeId: target.knowledgeId, key, after: blocks }, copies, added);
+      saved.changes.forEach(change => written.add(change.path));
+      let undoId: string | null = null;
+      if (saved.changes.length) {
+        undoId = randomUUID();
+        knowledgeContentUndo.set(undoId, saved.changes);
+        while (knowledgeContentUndo.size > 20) knowledgeContentUndo.delete(knowledgeContentUndo.keys().next().value!);
+      }
+      return { papers: saved.changes.length, undoId, different: saved.different, failed: saved.failed, error: saved.error, knowledgeId: saved.knowledgeId };
+    } finally { await reindex(written); }
+  }));
+  handleDesktop("question-bank:undo-knowledge-content", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<KnowledgeUndoResult> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    const changes = typeof undoId === "string" ? knowledgeContentUndo.get(undoId) : undefined;
+    if (!changes) throw new Error("这次修改已无法撤销。");
+    knowledgeContentUndo.delete(undoId as string);
+    const documents = libraryDocuments(root);
+    const kept: string[] = [], written = new Set<string>();
+    try {
+      for (const change of [...changes].reverse()) {
+        try {
+          const result = await documents.restoreKnowledgeContent(change);
+          if (result.kept) kept.push(questionPaperName(change.path));
+          else if (result.saved) written.add(change.path);
+        } catch { kept.push(questionPaperName(change.path)); }
+      }
+    } finally { await reindex(written); }
+    return { restored: written.size, kept };
   }));
   handleDesktop("question-bank:undo-content-edit", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeUndoResult> => {
     const root = workspaceRoot;
