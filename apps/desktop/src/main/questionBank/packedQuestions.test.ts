@@ -13,7 +13,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
     options: i % 4 ? [] : [{ label: "A", text: "面积" }], subQuestions: [], subQuestionCount: 0,
     answer: "A", analysis: i % 2 ? "圆锥" : "", imageCount: 0, score: 2, difficulty: null,
     tags: i % 2 ? ["立体几何"] : [], years: [2026], grades: [8], order: i,
-    contentHash: "content" + i, renderHash: "render" + i, paper: { widthPx: 300, heightPx: 100, solutionsPx: 15 },
+    contentHash: ["0", "0000001", "1fffffffffffff", "20000000000000", "aba4", "AB1", "1x"][i] ?? "content" + i, renderHash: "render" + i, paper: { widthPx: 300, heightPx: 100, solutionsPx: 15 },
     copiedFrom: null, figures: []
   }));
   const storage = new DocumentQuestionStorage();
@@ -48,6 +48,9 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   const location = { path: "/新位置/测试.chalklee", relativePath: "新目录/测试.chalklee", documentNote: "新文档备注" };
   const warm = new DocumentQuestionStorage().restore(pages, { path: singleEntries[0].path, relativePath: singleEntries[0].relativePath }, searchData);
   expect(warm.map(publicQuestionBankEntry)).toEqual(singleEntries);
+  for (const questions of [singles, warm]) {
+    expect(questions.map(q => q.contentHash)).toEqual(singleEntries.map(q => q.contentHash));
+  }
   expect(prepareQuestionBankSearch(warm, { query: "圆锥" }, context).page(100))
     .toEqual(prepareQuestionBankSearch(plain, { query: "圆锥" }, context).page(100));
   const restored = new DocumentQuestionStorage().restore(pages, location, searchData);

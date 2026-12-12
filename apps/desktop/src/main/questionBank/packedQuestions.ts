@@ -186,16 +186,20 @@ class PackedQuestion implements IndexedQuestion {
   private comparedCore?: IndexedQuestion["core"];
   readonly duplicateBucket: number;
   readonly copiedFrom: QuestionBankEntry["copiedFrom"];
-  readonly contentHash: string;
+  private readonly hash: number | string;
 
   constructor(private readonly page: QuestionPage, private readonly row: number, private readonly attrs: QuestionAttributes, q: RowFields, bucket: number) {
     this.questionId = q.questionId;
     this.order = q.order;
     this.duplicateBucket = bucket;
     this.copiedFrom = q.copiedFrom;
-    this.contentHash = q.contentHash;
+    // The 53-bit change identifier is read only for a copy or a card.
+    // Keep noncanonical hashes verbatim, including legacy leading zeros.
+    const hash = Number.parseInt(q.contentHash, 16);
+    this.hash = Number.isSafeInteger(hash) && hash.toString(16) === q.contentHash ? hash : q.contentHash;
   }
 
+  get contentHash() { return typeof this.hash === "number" ? this.hash.toString(16) : this.hash; }
   get core() { return this.comparedCore ??= this.page.core(this.row); }
   get key() { return this.identity ??= questionBankKey(this.path, this.questionId); }
   get duplicateGroup() { return this.duplicate ?? this.key; }

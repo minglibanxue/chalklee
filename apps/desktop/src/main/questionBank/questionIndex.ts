@@ -53,6 +53,7 @@ import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
 import { standaloneQuestion, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
 import { workspacePapers, type WorkspacePaper } from "./workspacePapers";
+import { DuplicatePartitions } from "./duplicatePartitions";
 import { DocumentQuestionStorage, type CachedSearchData } from "./packedQuestions";
 import { readQuestionCache, writeQuestionCache } from "./cacheFile";
 import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
@@ -141,9 +142,7 @@ export class QuestionBankIndex {
   private generation = 0;
   private opening: Promise<void> = Promise.resolve();
   private documents = new Map<string, IndexedDocument>();
-  // Duplicate edges never cross partitions. A common unique numeric/formula
-  // signature needs only one map entry rather than three temporary buckets.
-  private partitions = new Map<number, IndexedQuestion | Set<IndexedQuestion>>();
+  private readonly partitions = new DuplicatePartitions();
   private readonly candidates = new WeakSet<IndexedQuestion>();
   private dirtyPartitions = new Set<number>();
   private waitingFigurePartitions = new Set<number>();
@@ -222,6 +221,9 @@ export class QuestionBankIndex {
     this.cacheState = state;
     this.figurePrints = figures;
     this.figureAspects = aspects;
+    let cachedRows = 0;
+    for (const document of cache.values()) cachedRows += document?.questions.length ?? 0;
+    this.partitions.reserve(cachedRows);
     const pending: WorkspacePaper[] = [];
     for (const file of files) {
       const relativePath = this.relative(file.path);
@@ -934,27 +936,16 @@ export class QuestionBankIndex {
     if (before) this.appendFrom = undefined;
     if (dirty) this.cacheState.dirtyDocuments.add(document?.relativePath ?? before?.relativePath ?? this.relative(filePath));
     for (const question of before?.questions ?? []) {
-      const key = questionDuplicateBucket(question), partition = this.partitions.get(key);
-      if (partition instanceof Set) {
-        this.dirtyPartitions.add(key);
-        partition.delete(question);
-        if (partition.size === 1) this.partitions.set(key, partition.values().next().value!);
-        else if (!partition.size) this.partitions.delete(key);
-      } else {
-        this.partitions.delete(key);
-        this.dirtyPartitions.delete(key);
-      }
+      const key = questionDuplicateBucket(question);
+      if (this.partitions.remove(question)) this.dirtyPartitions.add(key);
+      else this.dirtyPartitions.delete(key);
     }
     if (!document) { this.documents.delete(filePath); return; }
     document.repeatedQuestionIds = new Set(document.questions.map(question => question.questionId)).size !== document.questions.length;
     this.documents.set(filePath, document);
     for (const question of document.questions) {
-      const key = questionDuplicateBucket(question), partition = this.partitions.get(key);
-      // A new question with no candidate already has its own group id. No
-      // need to enqueue all the unique questions during a warm open.
-      if (partition) this.dirtyPartitions.add(key);
-      if (partition instanceof Set) partition.add(question);
-      else this.partitions.set(key, partition ? new Set([partition, question]) : question);
+      const changed = this.partitions.add(question);
+      if (changed !== undefined) this.dirtyPartitions.add(changed);
     }
   }
 
