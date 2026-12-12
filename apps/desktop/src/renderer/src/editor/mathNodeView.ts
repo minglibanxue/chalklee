@@ -1,14 +1,14 @@
 import type { NodeViewRendererProps } from "@tiptap/core";
 import type { NodeView } from "@tiptap/pm/view";
 import { requestChalkLeeMathEdit } from "./mathEditing";
-import { renderChalkLeeMathMarkup } from "./mathMarkup";
+import { drawPaperFormula } from "./paperFormulas";
 
 /** The formula is static on the paper. The editing panel opens only on request. */
 export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererProps): NodeView {
   if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) {
     return { dom: document.createElement(node.type.name === "mathInline" ? "span" : "div") };
   }
-  return mathView(node, () => {
+  return mathView(node, editor, () => {
     const position = getPos();
     if (typeof position !== "number") return;
     editor.commands.setNodeSelection(position);
@@ -20,7 +20,7 @@ export function readOnlyMathView(node: NodeViewRendererProps["node"]): NodeView 
   return mathView(node);
 }
 
-function mathView(node: NodeViewRendererProps["node"], edit?: () => void): NodeView {
+function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRendererProps["editor"], edit?: () => void): NodeView {
   const inline = node.type.name === "mathInline";
   const tag = inline ? "span" : "div";
   const dom = document.createElement(tag);
@@ -47,9 +47,7 @@ function mathView(node: NodeViewRendererProps["node"], edit?: () => void): NodeV
     const label = latex || "空公式";
     formula.setAttribute("aria-label", `公式：${label}`);
     render.setAttribute("aria-label", label);
-    render.innerHTML = latex.trim() ? renderChalkLeeMathMarkup(latex) : "空公式";
-    // The math label already exposes the source. Its layout spans only draw glyphs.
-    for (const child of render.children) child.setAttribute("aria-hidden", "true");
+    drawPaperFormula(editor, render, node, latex);
   };
   updateLayout();
   updateFormula();

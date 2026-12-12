@@ -1,0 +1,81 @@
+import { Editor, type Content } from "@tiptap/core";
+import type { createContentComponent } from "@tiptap/react";
+import type { Node } from "@tiptap/pm/model";
+import { EditorState } from "@tiptap/pm/state";
+import { yieldToEditorInput } from "./editing";
+import { trackMeasurementImages } from "./imageDisplayUrls";
+import { collectPaperFormulas } from "./paperFormulas";
+import { chalkLeeLayoutAssetsLoading, syncChalkLeeMatchingPaginationLayout } from "./pagination";
+import { fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
+import { chooseChalkLeeOptionColumns } from "./extensions/optionNodeViews";
+
+type PaperEditor = Editor & { contentComponent?: ReturnType<typeof createContentComponent> };
+
+/** Use the paper's width, styles and node view providers, without changing
+ * its document, DOM selection or active composition. */
+export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
+  const surface = editor.view.dom.closest<HTMLElement>(".chalklee-editor-surface");
+  if (!surface || !editor.contentComponent) throw new Error("Paper is not mounted");
+  const host = surface.cloneNode(false) as HTMLElement;
+  Object.assign(host.style, {
+    position: "absolute", left: "0", right: "0", top: "0", opacity: "0",
+    pointerEvents: "none", height: "1px", overflow: "clip", clipPath: "none"
+  });
+  host.setAttribute("aria-hidden", "true");
+  host.inert = true;
+  surface.appendChild(host);
+  let measure: PaperEditor;
+  try {
+    measure = new Editor({
+      element: host, injectCSS: false, extensions: editor.options.extensions,
+      editorProps: { attributes: editor.options.editorProps.attributes },
+      // Tiptap's createDocument accepts a ProseMirror node directly, though
+      // EditorOptions narrows it to Content. JSON would lose the range origin.
+      content: initial as unknown as Content,
+      onBeforeCreate: ({ editor: next }: { editor: PaperEditor }) => {
+        next.contentComponent = editor.contentComponent;
+        trackMeasurementImages(next);
+      }
+    });
+  } catch (error) {
+    host.remove();
+    throw error;
+  }
+  const content = measure.view.dom;
+  content.style.position = "relative";
+  const destroy = () => {
+    editor.off("destroy", destroy);
+    try { if (!measure.isDestroyed) measure.destroy(); }
+    finally { host.remove(); }
+  };
+  editor.on("destroy", destroy);
+  return {
+    measure, content, destroy,
+    async readRange(doc: Node, scale: number, height: number, current: () => boolean) {
+      const stale = () => !host.isConnected || measure.isDestroyed || !current();
+      if (stale()) return false;
+      if (measure.state.doc !== doc) {
+        let slice = performance.now();
+        const tasks = collectPaperFormulas(measure, () => {
+          measure.view.updateState(EditorState.create({ doc, plugins: measure.state.plugins }));
+        });
+        for (const draw of tasks) {
+          draw();
+          if (performance.now() - slice < 4) continue;
+          await yieldToEditorInput();
+          if (stale()) return false;
+          slice = performance.now();
+        }
+      }
+      await new Promise(requestAnimationFrame);
+      if (stale()) return false;
+      await chalkLeeLayoutAssetsLoading(content);
+      if (stale()) return false;
+      chooseChalkLeeOptionColumns(Array.from(content.querySelectorAll('[data-chalklee-options][data-layout="auto"]')));
+      fitChalkLeeWideFormulas(content, scale);
+      syncChalkLeeMatchingPaginationLayout(content, scale, height);
+      syncQuestionPaginationLayout(content, scale, height);
+      return true;
+    }
+  };
+}

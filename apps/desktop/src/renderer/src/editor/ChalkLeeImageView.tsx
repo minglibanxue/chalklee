@@ -106,13 +106,18 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const assetId: string | null = node.attrs.assetId;
   const redraw: ChalkLeeImageRedraw | null = node.attrs.redraw;
   const redrawn = useMemo(() => redraw ? chalkLeeGraphicPicture(redraw.svg) : null, [redraw?.svg]);
+  const releaseMeasurement = useRef<(() => void) | undefined>();
   const attachImage = useCallback((image: HTMLImageElement | null) => {
+    releaseMeasurement.current?.();
+    releaseMeasurement.current = undefined;
     imageRef.current = image;
     if (!image) return;
-    const url = redrawn ?? (source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined);
+    const measured = !redrawn && !source && assetId ? displayUrls?.measureAsset(editor, assetId, getPos) : undefined;
+    releaseMeasurement.current = measured?.release;
+    const url = measured?.url ?? redrawn ?? (source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined);
     if (url) image.src = url;
     else image.removeAttribute("src");
-  }, [redrawn, source, assetId, displayUrls]);
+  }, [editor, getPos, redrawn, source, assetId, displayUrls]);
   const toolsRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const width = chalkLeeImageWidthPreset(node.attrs.widthPt);

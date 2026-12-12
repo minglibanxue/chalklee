@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import { Extension } from "@tiptap/core";
+import { Extension, type Editor } from "@tiptap/core";
 import { DOMSerializer, type Fragment, type Schema } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 
@@ -11,6 +11,19 @@ export const ChalkLeeImagePictureEditingContext = createContext(true);
 
 export type ChalkLeeImageAsset = { mediaType: string; data: Uint8Array };
 type ReadImageAsset = (id: string) => ChalkLeeImageAsset | undefined;
+
+// Measurement views share the paper's React tree. Keep their short-lived
+// object URLs separate from images used by the editor, printing and redraws.
+const measuring = new WeakMap<Editor, Set<string>>();
+
+export function trackMeasurementImages(editor: Editor) {
+  const urls = new Set<string>();
+  measuring.set(editor, urls);
+  editor.on("destroy", () => {
+    for (const url of urls) URL.revokeObjectURL(url);
+    urls.clear();
+  });
+}
 
 export function imageAssetDataUrl(asset: ChalkLeeImageAsset) {
   return `data:${asset.mediaType};base64,${base64(asset.data)}`;
@@ -31,14 +44,29 @@ export function base64(data: Uint8Array) {
 export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
   const urls = new Map<string, string>();
   const assets = new Map<string, string>();
+  function open(id: string) {
+    const asset = readAsset?.(id);
+    return asset && URL.createObjectURL(new Blob([asset.data as BlobPart], { type: asset.mediaType }));
+  }
   return {
+    measureAsset(editor: Editor, id: string, position: () => number | undefined) {
+      const pending = measuring.get(editor);
+      if (!pending || assets.has(id)) return;
+      // A repeated header clones its images and can outlive this batch.
+      const pos = position();
+      if (pos == null || pos < 0 || pos >= editor.state.doc.content.size) return;
+      const at = editor.state.doc.resolve(pos);
+      for (let depth = at.depth; depth > 0; depth--) if (at.node(depth).type.name === "table") return;
+      const url = open(id);
+      if (!url) return;
+      pending.add(url);
+      return { url, release() { if (pending.delete(url)) URL.revokeObjectURL(url); } };
+    },
     getAsset(id: string) {
       const cached = assets.get(id);
       if (cached) return cached;
-      const asset = readAsset?.(id);
-      if (!asset) return undefined;
-      const url = URL.createObjectURL(new Blob([asset.data as BlobPart], { type: asset.mediaType }));
-      assets.set(id, url);
+      const url = open(id);
+      if (url) assets.set(id, url);
       return url;
     },
     get(source: string) {

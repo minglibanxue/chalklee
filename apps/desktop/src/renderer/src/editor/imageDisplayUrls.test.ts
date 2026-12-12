@@ -1,9 +1,33 @@
 import { Fragment, Schema } from "@tiptap/pm/model";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
-import { createChalkLeeImageClipboardSerializer, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
+import type { Editor } from "@tiptap/core";
+import { createChalkLeeImageClipboardSerializer, createChalkLeeImageDisplayUrls, trackMeasurementImages } from "./imageDisplayUrls";
 
 describe("image display URLs", () => {
+  it("releases pictures with a measured range without invalidating the foreground or another view", async () => {
+    const images = createChalkLeeImageDisplayUrls(() => ({ data: Uint8Array.of(1), mediaType: "image/png" }));
+    let close!: () => void;
+    const schema = new Schema({ nodes: { doc: { content: "text* table" }, text: {}, table: { inline: true, content: "text*" } } });
+    const doc = schema.nodes.doc.create(null, [schema.text("a"), schema.nodes.table.create(null, schema.text("b"))]);
+    const view = { state: { doc }, on: (_: string, destroy: () => void) => { close = destroy; } } as unknown as Editor;
+    trackMeasurementImages(view);
+    expect(images.measureAsset(view, "header", () => 2)).toBeUndefined();
+    const first = images.measureAsset(view, "figure", () => 0)!;
+    const second = images.measureAsset(view, "figure", () => 0)!;
+    const foreground = images.getAsset("figure")!;
+    try {
+      first.release();
+      await expect(fetch(first.url)).rejects.toThrow();
+      expect((await fetch(second.url)).ok).toBe(true);
+      expect(images.measureAsset(view, "figure", () => 0)).toBeUndefined();
+      close();
+      second.release();
+      await expect(fetch(second.url)).rejects.toThrow();
+      expect((await fetch(foreground)).ok).toBe(true);
+    } finally { images.clear(); }
+  });
+
   it("shares the original image bytes and releases the URL with the editor", async () => {
     const images = createChalkLeeImageDisplayUrls();
     const source = "data:image/png;base64,AQID";

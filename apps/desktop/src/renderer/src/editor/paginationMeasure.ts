@@ -1366,7 +1366,7 @@ function chalkLeeStringSignature(source: string) {
   return (hash >>> 0).toString(36);
 }
 
-function syncQuestionPaginationLayout(content: HTMLElement, scale: number, contentHeight: number) {
+export function syncQuestionPaginationLayout(content: HTMLElement, scale: number, contentHeight: number) {
   const questions = content.querySelectorAll<HTMLElement>(".chalklee-question-object, .chalklee-group-solution, .chalklee-box");
   if (!questions.length) return;
   const safeScale = Math.max(.01, scale);
