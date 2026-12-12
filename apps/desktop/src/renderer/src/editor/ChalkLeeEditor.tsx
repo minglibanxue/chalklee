@@ -26,6 +26,7 @@ import { keepReplacedQuestionPlace, prepareBasketInsertion, prepareQuestionInser
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
+import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { chalkLeeElementScale } from "./viewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
@@ -595,7 +596,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useEffect(() => { modifiedAtRef.current = modifiedAt; }, [modifiedAt]);
 
   const reportOutline = useCallback((editor: Editor) => {
-    onOutline(buildChalkLeeOutline(editor.state.doc));
+    onOutline(buildChalkLeeOutline(paperSnapshot(editor)));
   }, [onOutline]);
   useEffect(() => () => window.clearTimeout(textUiTimerRef.current), []);
 
@@ -1754,7 +1755,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const savingArchive = archiveRef.current;
     try {
       const now = new Date().toISOString();
-      const snapshot = editor.state.doc;
+      const snapshot = paperSnapshot(editor);
       const sample = sampleTargetRef.current;
       const nextContent = await snapshotChalkLeeEditorContent(snapshot) as ChalkLeeRootNode;
       // Deleted or undone nodes take their source anchors with them.
@@ -4278,8 +4279,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       away?.scrollIntoView({ block: "start", behavior: "smooth" });
       return true;
     },
-    goToOutline: (target) => {
+    goToOutline: async (target) => {
       if (typeof target !== "string") return;
+      const pending = editor && prepareOutlineTarget(editor, target);
+      if (pending && !(await pending)) return;
       if (editor && findChalkLeeQuestionContext(editor.state.doc, target)) {
         flushChalkLeePendingEditorDrafts(editor);
         const question = findChalkLeeQuestionContext(editor.state.doc, target);

@@ -1,11 +1,13 @@
-import { getSchema } from "@tiptap/core";
+import { getSchema, type Editor } from "@tiptap/core";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeStableIdExtension, chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
 import { PaperWindow, paperRange } from "./paperWindow";
+import { bindPaperWindow, paperSnapshot, prepareOutlineTarget } from "./paperSession";
+import { snapshotChalkLeeEditorContent } from "./editing";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
 import { closeHistory } from "@tiptap/pm/history";
 import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
@@ -32,6 +34,54 @@ function edit(paper: PaperWindow, state: EditorState, transaction: Transaction) 
 }
 
 describe("paper editing ranges", () => {
+  it("saves one whole revision and refuses detached, stale or failed views", async () => {
+    const paper = new PaperWindow(original, 1, 3);
+    let state = view(paper);
+    let apply!: (event: { transaction: Transaction; appendedTransactions: Transaction[] }) => void;
+    const editor = {
+      get state() { return state; },
+      on(_name: string, listener: typeof apply) { apply = listener; }
+    } as unknown as Editor;
+    expect(() => paperSnapshot(editor)).toThrow("不同步");
+    bindPaperWindow(editor, paper, async () => {});
+    const snapshot = paperSnapshot(editor);
+    const { transactions, state: next } = state.applyTransaction(state.tr.insertText("改", 3));
+    state = next;
+    expect(() => paperSnapshot(editor)).toThrow("不同步");
+    const event = { transaction: transactions[0], appendedTransactions: transactions.slice(1) };
+    apply(event);
+    expect(await snapshotChalkLeeEditorContent(snapshot)).toEqual(await snapshotChalkLeeEditorContent(original));
+    const latest = paperSnapshot(editor);
+    expect(latest.firstChild).toBe(original.firstChild);
+    expect(latest.child(1).textContent).toBe("改a-body");
+    expect(latest.lastChild).toBe(original.lastChild);
+    expect(() => apply(event)).toThrow(RangeError);
+    expect(() => paperSnapshot(editor)).toThrow("不同步");
+  });
+
+  it("ignores late outline jumps after another click or a document change", async () => {
+    const paper = new PaperWindow(original, 0, 1);
+    const state = view(paper);
+    const mounted = vi.fn(() => false);
+    const editor = { state, view: { dom: { querySelector: mounted } }, on() {} } as unknown as Editor;
+    const mount = vi.fn(async () => {});
+    bindPaperWindow(editor, paper, mount);
+    vi.stubGlobal("CSS", { escape: (s: string) => s });
+    try {
+      const first = prepareOutlineTarget(editor, "a");
+      const next = prepareOutlineTarget(editor, "b");
+      expect(mount).toHaveBeenLastCalledWith(original, original.child(0).nodeSize + original.child(1).nodeSize, expect.any(Function));
+      mounted.mockReturnValue(true);
+      expect(await first).toBe(false);
+      expect(await next).toBe(true);
+      expect(prepareOutlineTarget(editor, "b")).toBeUndefined();
+      mounted.mockReturnValue(false);
+      const pending = prepareOutlineTarget(editor, "a");
+      paper.apply(state.tr.insertText("改", 1));
+      expect(await pending).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps a single undo history across distant edits and restores the right selection", () => {
     const paper = new PaperWindow(original, 0, 1);
     let state = view(paper);
