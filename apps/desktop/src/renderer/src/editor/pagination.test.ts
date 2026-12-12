@@ -427,6 +427,13 @@ describe("ChalkLee pagination", () => {
     const paragraph = (text: string, align = "left") => schema.nodes.paragraph.create({ align }, schema.text(text));
     const paper = (second: string, align = "left") => schema.nodes.doc.create(null, [paragraph("one"), paragraph(second, align)]);
     const before = paper("two");
+    const state = EditorState.create({ doc: before });
+    const edit = state.tr.insertText("!", before.child(0).nodeSize + 2);
+    const typed = state.apply(edit);
+    const restored = typed.apply(typed.tr.step(edit.steps[0].invert(before)));
+    expect(restored.doc.eq(before)).toBe(true);
+    expect(chalkLeeEditedTopLevelText(before, restored.doc)).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelText(before, paper("two"))).toBeNull();
     expect(chalkLeeEditedTopLevelText(before, paper("two more"))).toBe(before.child(0).nodeSize);
     expect(chalkLeeEditedTopLevelText(before, paper("two", "right"))).toBeNull();
     expect(chalkLeeEditedTopLevelText(before, paper(" "))).toBeNull();

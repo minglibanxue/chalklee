@@ -3022,7 +3022,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
     const previous = paginatedDocRef.current;
-    if (onlyEdits && ordinaryFlow && editor.isFocused && paginationReadyRef.current && previous && intactBlocksRef.current
+    // Focus may have moved to the sidebar during the typing pause. A single
+    // text line can still be checked against the geometry on the paper.
+    if (onlyEdits && ordinaryFlow && (editor.isFocused || editor.state.selection.$from.depth === 1)
+      && paginationReadyRef.current && previous && intactBlocksRef.current
       && intactBlockEditKeepsPagination(editor, content, scale, previous, intactBlocksRef.current)) {
       paginatedDocRef.current = editor.state.doc;
       return;

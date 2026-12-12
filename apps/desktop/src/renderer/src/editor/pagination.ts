@@ -292,7 +292,20 @@ export function isChalkLeePlainParagraph(node: ProseMirrorNode) {
 export function chalkLeeEditedTopLevelText(previous: ProseMirrorNode, doc: ProseMirrorNode) {
   if (!previous.sameMarkup(doc) || doc.attrs.runtimeLayout?.tableOfContents || doc.attrs.runtimeLayout?.cover) return null;
   const start = previous.content.findDiffStart(doc.content);
-  if (start == null) return null;
+  if (start == null) {
+    // Typing and undo before the next layout can leave a new paragraph
+    // with exactly the measured text. Its DOM geometry still needs checking.
+    let restored: number | null = null, offset = 0;
+    for (let i = 0; i < doc.childCount; i++) {
+      const block = doc.child(i);
+      if (block !== previous.child(i)) {
+        if (restored !== null || (block.type.name !== "heading" && !isChalkLeePlainParagraph(block))) return null;
+        restored = offset;
+      }
+      offset += block.nodeSize;
+    }
+    return restored;
+  }
   const before = previous.resolve(start), after = doc.resolve(start);
   if (before.depth !== 1 || after.depth !== 1 || !before.parent.sameMarkup(after.parent)) return null;
   if (after.parent.type.name !== "heading" && !(isChalkLeePlainParagraph(before.parent) && isChalkLeePlainParagraph(after.parent))) return null;
