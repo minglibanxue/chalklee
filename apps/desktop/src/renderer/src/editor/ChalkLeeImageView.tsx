@@ -293,6 +293,23 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     // On a library card the list is the area the card scrolls in.
     const scroller = figure.closest<HTMLElement>(".chalklee-editor-scroll, .question-library-list");
     const paper = figure.closest<HTMLElement>(".chalklee-paper");
+    // The question's own whole-question bars sit at its edges in the same layer as this toolbar and are drawn over it.
+    // One the toolbar lands on steps aside while the picture is selected.
+    let covered: HTMLElement[] = [];
+    const coverQuestionBars = () => {
+      const area = toolbar.getBoundingClientRect();
+      const next: HTMLElement[] = [];
+      for (let question = figure.closest<HTMLElement>(".chalklee-question-object"); question;
+        question = question.parentElement?.closest<HTMLElement>(".chalklee-question-object") ?? null) {
+        for (const bar of question.querySelectorAll<HTMLElement>(":scope > .chalklee-question-object-head > :is(.chalklee-question-bar, .chalklee-question-add)")) {
+          const rect = bar.getBoundingClientRect();
+          if (rect.left < area.right && rect.right > area.left && rect.top < area.bottom && rect.bottom > area.top) next.push(bar);
+        }
+      }
+      for (const bar of covered) if (!next.includes(bar)) delete bar.dataset.underImageTools;
+      for (const bar of next) bar.dataset.underImageTools = "true";
+      covered = next;
+    };
     const refresh = () => {
       if (figure.classList.contains("is-resizing")) return;
       const figureRect = figure.getBoundingClientRect();
@@ -311,6 +328,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       const roomAbove = figureRect.top - toolbar.getBoundingClientRect().height - 10 >= (bounds?.top ?? 0);
       const roomBelow = figureRect.bottom + toolbar.getBoundingClientRect().height + 10 <= (bounds?.bottom ?? window.innerHeight);
       toolbar.dataset.below = String(!roomAbove || (Boolean(figure.closest("[data-chalklee-option]")) && roomBelow));
+      coverQuestionBars();
     };
     refresh();
     const observer = new ResizeObserver(refresh);
@@ -320,7 +338,10 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     window.addEventListener("resize", refresh);
     paper?.addEventListener("chalklee:viewport-change", refresh);
     scroller?.addEventListener("scroll", refresh, { passive: true });
-    return () => { observer.disconnect(); window.removeEventListener("resize", refresh); paper?.removeEventListener("chalklee:viewport-change", refresh); scroller?.removeEventListener("scroll", refresh); };
+    return () => {
+      observer.disconnect(); window.removeEventListener("resize", refresh); paper?.removeEventListener("chalklee:viewport-change", refresh); scroller?.removeEventListener("scroll", refresh);
+      for (const bar of covered) delete bar.dataset.underImageTools;
+    };
   }, [editable, crop !== null, node.attrs.textAlign, slot, layout]);
 
   const content = <>

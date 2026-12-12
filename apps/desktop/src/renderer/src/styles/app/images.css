@@ -12,6 +12,9 @@
    so lift the question above their margin controls and the gap strip under each, which would show their caret line
    through the toolbar and take its clicks. */
 .chalklee-question-object.is-editing:has(.chalklee-image-node.selected) { z-index: 14; }
+/* Its own question's bars are in the same layer and would cover the toolbar: one it lands on steps aside. */
+.chalklee-question-object-head > [data-under-image-tools] { visibility: hidden; }
+.chalklee-paper:not(:focus-within) .chalklee-question-object-head > [data-under-image-tools] { visibility: visible; }
 
 .chalklee-image-node.selected .chalklee-image-surface {
   border-radius: 3px;
