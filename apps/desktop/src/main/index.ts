@@ -65,6 +65,7 @@ import type { AgentEditorReply } from "../shared/agent/editing";
 import { readWorkspaceTaggingPreferences, readWorkspaceTagTree, updateWorkspaceTaggingPreferences, writeWorkspaceTagTree } from "./questionBank/questionIndex";
 import { DEFAULT_TAGGING_PREFERENCES } from "../shared/questionBank/taggingScope";
 import { QuestionBankService } from "./questionBank/service";
+import paperWorker from "./questionBank/paperWorker?modulePath";
 import createQuestionBankWorker from "./questionBank/worker?nodeWorker";
 import createArchiveValidationWorker from "./workspace/archiveValidationWorker?nodeWorker";
 import createVersionWorker from "./workspace/versionWorker?nodeWorker";
@@ -246,7 +247,7 @@ app.on("second-instance", (_event, commandLine, workingDirectory) => {
 });
 if (process.platform !== "darwin" || process.defaultApp) systemDocuments.enqueue(systemDocumentPaths(process.argv, process.cwd(), process.defaultApp));
 const agentEditors = new AgentEditorBridge();
-const questionBank = new QuestionBankService(() => createQuestionBankWorker({}), change => {
+const questionBank = new QuestionBankService(() => createQuestionBankWorker({ workerData: { paperWorker } }), change => {
   if (quitting) return;
   mainWindow?.webContents.send("question-bank:changed", change);
   localAgentServer?.publish("question-bank:changed", change);

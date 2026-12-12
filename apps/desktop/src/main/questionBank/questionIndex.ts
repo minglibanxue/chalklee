@@ -9,7 +9,6 @@ import { chalkLeeContentHasMath } from "../../shared/document/bodyFonts";
 import {
   assignDuplicateGroups,
   extractDraftQuestionEntry,
-  extractQuestionBankEntries,
   isQuestionCollectionPath,
   joinWorkspacePath,
   normalizeQuestionBankRequest,
@@ -42,12 +41,11 @@ import {
   type QuestionThumbnail,
   normalizeQuestionFolder
 } from "../../shared/questionBank/search";
-import { figuresWithoutHeight, imageFileAspect } from "../../shared/questionBank/paperSize";
+import { paperIndexData, type PaperReader } from "./paperIndexData";
 import {
-  extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
+  indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
   type IndexedKnowledge, type KnowledgeEntry, type KnowledgeSearchResponse, type KnowledgeSnapshot
 } from "../../shared/questionBank/knowledge";
-import { mayHoldKnowledge } from "./knowledgeAi";
 import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
@@ -177,7 +175,7 @@ export class QuestionBankIndex {
   private figureAspects = new Map<string, number | null>();
   private printing: Promise<void> | null = null;
 
-  constructor(private readonly options: { changed?(change: QuestionBankChange): void; rebuildDelayMs?: number; persistDelayMs?: number } = {}) {}
+  constructor(private readonly options: { largePaperReader?: PaperReader; changed?(change: QuestionBankChange): void; rebuildDelayMs?: number; persistDelayMs?: number } = {}) {}
 
   /** Start indexing a newly opened workspace; resolves once every document has been read. */
   open(root: string, workspace: WorkspaceDirectoryNode | WorkspacePaper[], validationCacheDirectory?: string): Promise<void> {
@@ -860,29 +858,16 @@ export class QuestionBankIndex {
       const fingerprint = `${fileStats.dev}:${fileStats.ino}:${fileStats.size}:${fileStats.mtimeMs}:${fileStats.ctimeMs}`;
       if (this.documents.get(filePath)?.fingerprint === fingerprint) return false;
       createdAt = fileStats.birthtimeMs;
-      const archive = await openChalkLeeArchiveForReading(await readFile(canonicalFile));
-      if (!current()) return false;
-      const { document, manifest } = archive;
-      const assetHashes = new Map(manifest.assets.map(asset => [asset.id, asset.sha256]));
-      const assetAspects = new Map<string, number>();
-      for (const id of figuresWithoutHeight(document.content.content as never)) {
-        const sha256 = assetHashes.get(id);
-        if (!sha256) continue;
-        // A picture that cannot be read only makes its card's reserved height a guess.
-        if (!this.figureAspects.has(sha256)) {
-          const aspect = await archive.readAsset(id).then(imageFileAspect, () => null);
-          if (!current()) return false;
-          this.figureAspects.set(sha256, aspect);
-          this.cacheState.dirtyAspects.add(sha256);
-        }
-        const aspect = this.figureAspects.get(sha256);
-        if (aspect) assetAspects.set(id, aspect);
+      const location = { path: filePath, relativePath, documentTitle: documentTitle(filePath) };
+      const reader = fileStats.size >= 16 * 1024 * 1024 ? this.options.largePaperReader : undefined;
+      const data = reader ? await reader.read(root, location, this.figureAspects, current)
+        : await paperIndexData({ bytes: await readFile(canonicalFile), location }, this.figureAspects, current);
+      if (!data || !current()) return false;
+      const { entries, knowledge, knowledgeState, note } = data;
+      for (const [hash, aspect] of data.added) {
+        this.figureAspects.set(hash, aspect);
+        this.cacheState.dirtyAspects.add(hash);
       }
-      const entries = extractQuestionBankEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes, assetAspects });
-      const knowledge = extractKnowledgeEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath) });
-      const knowledgeState: KnowledgeState | undefined = document.metadata.knowledgeMarked === true ? "marked" : knowledge.length || mayHoldKnowledge(document) ? "open" : undefined;
-      if (!current()) return false;
-      const note = documentNote(document.metadata.note) ?? undefined;
       this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
         ...(note ? { note } : {}), questions: this.questionStorage.index(entries), knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}) });
     } catch (error) {

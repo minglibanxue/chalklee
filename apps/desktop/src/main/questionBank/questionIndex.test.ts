@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, pruneChalkLeeProvenance, validateChalkLeeSemantics, type ChalkLeeDocument, mergeChalkLeeTextRuns } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { QuestionBankIndex } from "./questionIndex";
+import { PaperReader } from "./paperIndexData";
 import { scanWorkspace } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { encodePng, renderDrawing, ring, triangle } from "../../test-fixtures/png";
@@ -56,6 +59,55 @@ async function openIndex(options: ConstructorParameters<typeof QuestionBankIndex
 }
 
 describe("workspace question bank index", () => {
+  it("indexes and updates large illustrated papers without retaining the reader or losing their notes", async () => {
+    const file = path.join(root, "图文.chalklee");
+    const document = createEmptyChalkLeeDocument("图文");
+    document.metadata.note = "配图练习";
+    const figure = encodePng(renderDrawing(ring, 150, 90, 6));
+    const assets = [figure, new Uint8Array(16 * 1024 * 1024)].map((data, i) =>
+      ({ id: "img" + i, mediaType: "image/png", path: `assets/img${i}.png`, data }));
+    const save = async (stem: string) => {
+      document.content.content = [question("diagram", stem, "img0")] as ChalkLeeDocument["content"]["content"];
+      await writeFile(file, await createChalkLeeArchive(document, assets, { storeCompressedImages: true }));
+    };
+    const workerPath = fileURLToPath(new URL("./paperWorker.ts", import.meta.url));
+    const results: number[] = [];
+    const exited = vi.fn();
+    const largePaperReader = new PaperReader(job => {
+      const worker = new Worker(`require("tsx/cjs"); require(${JSON.stringify(workerPath)})`, {
+        eval: true, workerData: job, transferList: [job.bytes.buffer]
+      });
+      worker.on("message", reply => { if (reply.result) results.push(reply.result.added.size); });
+      return worker.once("exit", exited);
+    });
+    await save("求图中圆环面积");
+    const index = await openIndex({ largePaperReader });
+    expect(index.search({ query: "圆环" }).items).toMatchObject([{ questionId: "diagram", documentNote: "配图练习" }]);
+    await save("求图中阴影面积");
+    await index.update(file);
+    await index.flush();
+    expect(index.search({ query: "圆环" }).total).toBe(0);
+    expect(index.search({ query: "阴影" }).total).toBe(1);
+    expect(results).toEqual([1, 0]);
+    expect(exited).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers a transferred paper on worker failure and discards queued reads after switching workspaces", async () => {
+    const location = { path: path.join(root, "高三", "数列卷.chalklee"), relativePath: "高三/数列卷.chalklee", documentTitle: "数列卷" };
+    const start = vi.fn(() => new Worker("process.exit(1)", { eval: true }));
+    const reader = new PaperReader(job => {
+      structuredClone(job.bytes, { transfer: [job.bytes.buffer] });
+      return start();
+    });
+    const first = reader.read(root, location, new Map(), () => true);
+    let current = true;
+    const queued = reader.read(root, location, new Map(), () => current);
+    current = false;
+    expect((await first)?.entries).toMatchObject([{ questionId: "q3" }]);
+    expect(await queued).toBeUndefined();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("lists knowledge from saved lectures, keeps it in the cache and reads it back with its pictures", async () => {
     const lecture = path.join(root, "初三", "函数讲义.chalklee");
     await writePaper(lecture, [
