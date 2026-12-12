@@ -9,7 +9,7 @@ import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapF
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
-import { chalkLeeEditedTopLevelHeading, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
+import { chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
 const PAGINATION_TEXT_EXCLUSIONS = [
   ".chalklee-page-gap",
@@ -72,7 +72,7 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
   return changes.length > 0;
 }
 
-// Page breaks map through edits in an unbroken question or a one-line heading when
+// Page breaks map through edits in an unbroken question or a single line of text when
 // the edit preserves its geometry. Other blocks use measured pagination.
 type IntactBlockGeometry = { top: number; left: number; width: number; height: number; bodyHeight: number; lineTop?: number };
 export type IntactBlockMeasurements = {
@@ -101,14 +101,13 @@ function intactQuestionGeometry(host: HTMLElement, contentRect: DOMRect, scale: 
     width: bounds.width / scale, height: bounds.height / scale, bodyHeight };
 }
 
-// A one-line heading can change width within its line without changing where any page
+// A paragraph or heading can change width within one line without changing where any page
 // starts. Keep the vertical glyph bounds as well as the block, since fallback fonts differ.
-function singleLineHeadingGeometry(host: HTMLElement, contentRect: DOMRect, scale: number): IntactBlockGeometry | undefined {
-  if (!host.matches("h1,h2,h3,h4,h5,h6") || host.childNodes.length !== 1) return;
+function singleLineTextGeometry(host: HTMLElement, contentRect: DOMRect, scale: number, range: Range): IntactBlockGeometry | undefined {
+  if (host.childNodes.length !== 1) return;
   const body = host.firstElementChild?.matches(".chalklee-heading-text") ? host.firstElementChild : host;
   const text = body.firstChild;
   if (body.childNodes.length !== 1 || text?.nodeType !== Node.TEXT_NODE || !text.textContent?.trim()) return;
-  const range = host.ownerDocument.createRange();
   range.selectNodeContents(text);
   const lines = range.getClientRects();
   if (lines.length !== 1 || !lines[0].height || !lines[0].width) return;
@@ -122,9 +121,11 @@ export function rememberIntactBlocks(content: HTMLElement, scale: number): Intac
   if (fonts.status !== "loaded" || content.querySelector("[data-image-layout^='wrap-'], .chalklee-image-pair-row")) return;
   const rect = content.getBoundingClientRect();
   const blocks = new WeakMap<HTMLElement, IntactBlockGeometry>();
+  const range = content.ownerDocument.createRange();
   for (const host of content.children) {
     if (!(host instanceof HTMLElement)) continue;
-    const geometry = singleLineHeadingGeometry(host, rect, scale) ?? intactQuestionGeometry(host, rect, scale);
+    const geometry = host.matches("p,h1,h2,h3,h4,h5,h6")
+      ? singleLineTextGeometry(host, rect, scale, range) : intactQuestionGeometry(host, rect, scale);
     if (geometry) blocks.set(host, geometry);
   }
   return { blocks, width: rect.width / scale, fontsReady: fonts.ready };
@@ -136,7 +137,7 @@ export function intactBlockEditKeepsPagination(editor: Editor, content: HTMLElem
   const fonts = content.ownerDocument.fonts;
   if (fonts.status !== "loaded" || fonts.ready !== measured.fontsReady) return false;
   const state = editor.state;
-  const pos = state.selection.$from.parent.type.name === "heading" ? chalkLeeEditedTopLevelHeading(previous, state.doc)
+  const pos = state.selection.$from.depth === 1 ? chalkLeeEditedTopLevelText(previous, state.doc)
     : chalkLeeEditedTopLevelStem(previous, state.doc) ?? chalkLeeEditedInlineImageStem(previous, state.doc);
   if (pos === null) return false;
   const host = editor.view.nodeDOM(pos);
@@ -148,7 +149,8 @@ export function intactBlockEditKeepsPagination(editor: Editor, content: HTMLElem
   // tolerating only floating-point noise from a transform or scroll offset.
   const unchanged = (a: number, b: number) => Math.abs(a - b) < .01;
   if (!unchanged(rect.width / scale, measured.width)) return false;
-  const after = before.lineTop === undefined ? intactQuestionGeometry(host, rect, scale) : singleLineHeadingGeometry(host, rect, scale);
+  const after = before.lineTop === undefined ? intactQuestionGeometry(host, rect, scale)
+    : singleLineTextGeometry(host, rect, scale, content.ownerDocument.createRange());
   return Boolean(after && unchanged(before.top, after.top) && unchanged(before.left, after.left)
     && unchanged(before.width, after.width) && unchanged(before.height, after.height) && unchanged(before.bodyHeight, after.bodyHeight)
     && unchanged(before.lineTop ?? 0, after.lineTop ?? 0));
@@ -810,11 +812,25 @@ function checkChalkLeePageFit(
   const byBlock = new Map<HTMLElement, ChalkLeePaginationFlowItem[]>();
   const replacements = new Map<ChalkLeePaginationFlowItem, ChalkLeePaginationFlowItem>();
   for (const item of check) {
-    const block = saved.blocks[editor.state.doc.resolve(item.pos).index(0)];
+    const index = editor.state.doc.resolve(item.pos).index(0);
+    const block = saved.blocks[index];
     if (!block || item.forced) return;
     let lines = byBlock.get(block.host);
     if (!lines) {
       const flow = collectChalkLeeFlowItems(editor, block.host, scale, contentHeight, origin, () => 0);
+      // A top-level heading and the first line after it share a single break candidate.
+      // The descendant walk doesn't see a heading when the heading itself is the root.
+      if (block.node.type.name === "heading") {
+        const next = saved.blocks[index + 1];
+        if (!next) return;
+        const following = collectChalkLeeFlowItems(editor, next.host, scale, contentHeight, origin, () => 0);
+        flow.headings.push({ from: block.pos, to: next.pos }, ...following.headings);
+        flow.items.push(...following.items);
+        flow.openings.push(...following.openings);
+        flow.notes.push(...following.notes);
+        flow.frames.push(...following.frames);
+        flow.questionStarts.push(...following.questionStarts);
+      }
       lines = joinChalkLeeFlow(flow, contentHeight);
       byBlock.set(block.host, lines);
     }

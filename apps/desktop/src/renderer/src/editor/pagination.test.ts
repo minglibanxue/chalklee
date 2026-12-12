@@ -6,7 +6,7 @@ import { parseHTML } from "linkedom";
 import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination } from "./paginationMeasure";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeePaginationGapsExtension, chalkLeePaginationGapsKey, setChalkLeeColumnPageBreaks, setChalkLeePageGaps } from "./extensions/pageGaps";
-import { chalkLeeEditedTopLevelHeading, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
+import { chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 import { keepChalkLeeFrameEdges } from "./pagination";
 import { chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, currentChalkLeeViewportPage, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, tableRowBreakAvailability, type ChalkLeePaginationFlowItem } from "./pagination";
 
@@ -261,13 +261,28 @@ describe("ChalkLee pagination", () => {
     const paper = (first: string, second: string, level = 1, layout: object | null = null) =>
       schema.nodes.doc.create({ runtimeLayout: layout }, [heading(first, level), heading(second)]);
     const before = paper("title", "chapter");
-    expect(chalkLeeEditedTopLevelHeading(before, paper("a title", "chapter"))).toBe(0);
-    expect(chalkLeeEditedTopLevelHeading(before, paper("title", "chap"))).toBe(before.child(0).nodeSize);
-    expect(chalkLeeEditedTopLevelHeading(before, paper("a title", "other"))).toBeNull();
-    expect(chalkLeeEditedTopLevelHeading(before, paper("title", "chapter", 2))).toBeNull();
+    expect(chalkLeeEditedTopLevelText(before, paper("a title", "chapter"))).toBe(0);
+    expect(chalkLeeEditedTopLevelText(before, paper("title", "chap"))).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelText(before, paper("a title", "other"))).toBeNull();
+    expect(chalkLeeEditedTopLevelText(before, paper("title", "chapter", 2))).toBeNull();
     for (const layout of [{ cover: {} }, { tableOfContents: {} }]) {
-      expect(chalkLeeEditedTopLevelHeading(paper("title", "chapter", 1, layout), paper("renamed", "chapter", 1, layout))).toBeNull();
+      expect(chalkLeeEditedTopLevelText(paper("title", "chapter", 1, layout), paper("renamed", "chapter", 1, layout))).toBeNull();
     }
+  });
+
+  it("accepts edits inside a single top-level paragraph but remeasures splits, joins and new alignment", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "paragraph+" },
+      paragraph: { content: "text*", attrs: { align: { default: "left" } } }, text: {}
+    } });
+    const paragraph = (text: string, align = "left") => schema.nodes.paragraph.create({ align }, schema.text(text));
+    const paper = (second: string, align = "left") => schema.nodes.doc.create(null, [paragraph("one"), paragraph(second, align)]);
+    const before = paper("two");
+    expect(chalkLeeEditedTopLevelText(before, paper("two more"))).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelText(before, paper("two", "right"))).toBeNull();
+    const joined = schema.nodes.doc.create(null, paragraph("onetwo"));
+    expect(chalkLeeEditedTopLevelText(before, joined)).toBeNull();
+    expect(chalkLeeEditedTopLevelText(joined, before)).toBeNull();
   });
 
   it("keeps a calibrated spacer at its mapped anchor when an earlier page is added and removed", () => {
