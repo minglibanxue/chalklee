@@ -371,6 +371,16 @@
   line-height: 20px;
 }
 .question-rail-heading > svg { flex: none; color: var(--cm-theme-accent-ink); }
+.question-rail-heading > [role="status"] {
+  margin-left: auto;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  font-weight: 400;
+}
+.question-rail-card .outline-rows { position: relative; width: 100%; }
+.question-rail-card .outline-row { position: absolute; inset-inline: 0; display: flex; gap: 4px; }
+.app-shell .question-rail-card .outline-row .outline-entry.heading-entry { width: 100%; }
+.app-shell .question-rail-card .outline-row .outline-entry.question-entry { flex-shrink: 1; }
 /* The card is as tall as its outline, up to the paper's height, then scrolls. */
 .question-rail-card > .sidebar-overlay-scroll-shell { flex: 1 1 auto; display: flex; flex-direction: column; }
 .question-rail-card > .sidebar-overlay-scroll-shell > .sidebar-overlay-scroll-area { position: relative !important; inset: auto; flex: 1 1 auto; min-height: 0; }

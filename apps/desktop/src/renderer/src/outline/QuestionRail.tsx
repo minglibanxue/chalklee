@@ -1,3 +1,4 @@
+import { OutlineRows } from "./OutlineRows";
 import { List } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +12,7 @@ interface QuestionRailProps {
   /** Questions of the open file that sit in the basket; the outline marks their numbers. */
   basketQuestionIds?: ReadonlySet<string>;
   currentQuestionId: string | null;
-  onOutline(item: OutlineItem): void;
+  onOutline(item: OutlineItem): void | Promise<void>;
 }
 
 const OPEN_DELAY_MS = 90;
@@ -42,7 +43,29 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const [open, setOpen] = useState(false);
   const [openedPapers] = useState(() => new WeakSet<HTMLElement>());
   // Changing tabs moves the portal. Build the outline list the first time it opens on that paper.
-  const showEntries = open || Boolean(scroller && openedPapers.has(scroller));
+  const windowed = outline.length > 300;
+  const showEntries = open || (!windowed && Boolean(scroller && openedPapers.has(scroller)));
+  const [status, setStatus] = useState("");
+  const navigation = useRef(0);
+  useEffect(() => {
+    setStatus("");
+    return () => { navigation.current++; };
+  }, [scroller, open]);
+  const navigate = async (item: OutlineItem) => {
+    const request = ++navigation.current;
+    setStatus("");
+    const timer = window.setTimeout(() => {
+      if (request === navigation.current) setStatus("正在定位…");
+    }, 150);
+    try {
+      await onOutline(item);
+      if (request === navigation.current) setStatus("");
+    } catch {
+      if (request === navigation.current) setStatus("暂时无法定位，请重试");
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
   useLayoutEffect(() => {
     if (open && scroller) openedPapers.add(scroller);
   }, [open, openedPapers, scroller]);
@@ -52,7 +75,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const measurementRef = useRef<RailMeasurement | null>(null);
   const scheduleRef = useRef<(() => void) | null>(null);
   const hasOutline = outline.length > 0;
-  const marks = useMemo(() => railMarks(outline, available / MIN_STEP), [outline, available]);
+  const marks = useMemo(() => railMarks(outline, available / MIN_STEP || (windowed ? 1 : 0)), [outline, available]);
   const marksRef = useRef(marks);
   const step = railStep(available, marks.reduce((sum, mark) => sum + (mark.heading ? HEADING_WEIGHT : 1), 0));
   const openTimer = useRef<number | null>(null);
@@ -161,9 +184,37 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
 
   const isCurrent = (item: OutlineItem) => Boolean(item.kind === "question" && currentQuestionId
     && (item.id === currentQuestionId || item.groupId === currentQuestionId || item.childQuestionIds?.includes(currentQuestionId)));
+  const inView = measurementRef.current?.inView ?? EMPTY_OUTLINE_IDS;
+  const initial = open && windowed ? outline.find(item => inView.has(item.id) && isCurrent(item))
+    ?? outline.find(item => item.kind === "question" && inView.has(item.id))
+    ?? outline.findLast(item => inView.has(item.id)) : undefined;
+  const entry = (item: OutlineItem) => {
+    const question = item.kind === "question" ? questionOutlinePresentation(item.label, item.number) : null;
+    const level = Math.min(3, Math.max(1, item.level || 1));
+    const inBasket = Boolean(question && (basketQuestionIds?.has(item.id) || item.groupId && basketQuestionIds?.has(item.groupId) || item.childQuestionIds?.some(id => basketQuestionIds?.has(id))));
+    const tooltip = [item.label, inBasket ? "已在选题篮" : null].filter(Boolean).join("\n");
+    return (
+      <button
+        type="button"
+        key={item.id}
+        className={`outline-entry level-${level}${question ? " question-entry" : " heading-entry"}${question?.unnumbered ? " is-unnumbered" : ""}${inBasket ? " in-basket" : ""}`}
+        data-outline-kind={item.kind ?? "heading"}
+        data-outline-id={item.id}
+        title={tooltip}
+        aria-label={question ? tooltip : undefined}
+        aria-current={isCurrent(item) ? "true" : undefined}
+        data-in-view={question && measurementRef.current?.inView.has(item.id) ? "" : undefined}
+        onClick={() => void navigate(item)}
+      >
+        {question ? <span className="outline-index">{question.index}</span> : null}
+        {inBasket ? <i className="outline-basket-dot" aria-hidden="true" /> : null}
+        <span className="outline-label">{question ? question.text : item.label}</span>
+      </button>
+    );
+  };
   const focusEntry = () => {
     const card = cardRef.current;
-    (card?.querySelector<HTMLElement>('.outline-entry[aria-current="true"]') ?? card?.querySelector<HTMLElement>(".outline-entry"))?.focus();
+    (card?.querySelector<HTMLElement>('.outline-entry[aria-current="true"]') ?? card?.querySelector<HTMLElement>(".outline-entry[data-in-view]") ?? card?.querySelector<HTMLElement>(".outline-entry"))?.focus();
   };
   const onCardKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -184,31 +235,9 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
       <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label="章节目录"
         onMouseEnter={() => enter(0)} onMouseLeave={leave} onKeyDown={onCardKeyDown}
         onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
-        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span></h2>
+        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span>{status && <span role="status">{status}</span>}</h2>
         {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel="当前文档目录">
-          {outline.map(item => {
-            const question = item.kind === "question" ? questionOutlinePresentation(item.label, item.number) : null;
-            const level = Math.min(3, Math.max(1, item.level || 1));
-            const inBasket = Boolean(question && (basketQuestionIds?.has(item.id) || item.groupId && basketQuestionIds?.has(item.groupId) || item.childQuestionIds?.some(id => basketQuestionIds?.has(id))));
-            const tooltip = [item.label, inBasket ? "已在选题篮" : null].filter(Boolean).join("\n");
-            return (
-              <button
-                type="button"
-                key={item.id}
-                className={`outline-entry level-${level}${question ? " question-entry" : " heading-entry"}${question?.unnumbered ? " is-unnumbered" : ""}${inBasket ? " in-basket" : ""}`}
-                data-outline-kind={item.kind ?? "heading"}
-                data-outline-id={item.id}
-                title={tooltip}
-                aria-label={question ? tooltip : undefined}
-                aria-current={isCurrent(item) ? "true" : undefined}
-                onClick={() => onOutline(item)}
-              >
-                {question ? <span className="outline-index">{question.index}</span> : null}
-                {inBasket ? <i className="outline-basket-dot" aria-hidden="true" /> : null}
-                <span className="outline-label">{question ? question.text : item.label}</span>
-              </button>
-            );
-          })}
+          {windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry)}
         </SidebarOverlayScrollArea> : null}
       </div>
     </div>,
