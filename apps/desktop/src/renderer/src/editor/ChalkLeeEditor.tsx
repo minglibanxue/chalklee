@@ -2972,8 +2972,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return;
     }
     intactBlocksRef.current = undefined;
-    const formulasChanged = fitChalkLeeWideFormulas(content, scale);
-    if (content.querySelector(".chalklee-image-pair-row")
+    const imagePair = content.querySelector(".chalklee-image-pair-row");
+    const fitWithQuestion = onlyEdits && ordinaryFlow && editor.isFocused && paginationReadyRef.current
+      && !imagePair && editor.state.doc.childCount >= 128;
+    const formulasChanged = !fitWithQuestion && fitChalkLeeWideFormulas(content, scale);
+    if (imagePair
       && measureWithoutChalkLeePageGaps(content, () => syncChalkLeeImagePairPagination(content, scale, pageContentHeightPx(layoutDocument)))) {
       requestAnimationFrame(() => paginationSchedulerRef.current?.schedule());
       return;
@@ -2997,7 +3000,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const flowMeasurement = !designSource && !designRef.current?.css
         ? editor.isFocused && onlyEdits && !formulasChanged ? "edit" : "full"
         : undefined;
-      const pagination = measureChalkLeePagination(editor, content, layoutDocument, scale, flowMeasurement);
+      const pagination = measureChalkLeePagination(editor, content, layoutDocument, scale, flowMeasurement, fitWithQuestion);
       if (settlePaginationRef.current([editor.state.doc, layoutDocument, paper.className, content.clientWidth, scale], chalkLeePageGapSignature(pagination.gaps))) {
         applyChalkLeeMeasuredGaps(editor, content, pagination.gaps);
         appliedPageCountRef.current = pagination.pageCount;

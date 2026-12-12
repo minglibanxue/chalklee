@@ -321,7 +321,8 @@ export function measureChalkLeePagination(
   content: HTMLElement,
   document: ChalkLeeDocument,
   scale: number,
-  measurement?: "edit" | "full"
+  measurement?: "edit" | "full",
+  fitWithQuestion = false
 ): { gaps: ChalkLeePageGapSpec[]; pageCount: number } {
   const safeScale = Math.max(.01, scale);
   const contentHeight = pageContentHeightPx(document);
@@ -331,7 +332,12 @@ export function measureChalkLeePagination(
   const marginLeftPx = margins.left * 4 / 3;
   const marginRightPx = margins.right * 4 / 3;
   const cache = prepareChalkLeeFlowMeasurements(content, safeScale, measurement);
-  const local = measurement === "edit" && cache && updateChalkLeeDisplayedQuestion(editor, content, safeScale, contentHeight, cache);
+  const local = measurement === "edit" && cache
+    && updateChalkLeeDisplayedQuestion(editor, content, safeScale, contentHeight, cache, fitWithQuestion);
+  if (!local && fitWithQuestion) {
+    const changed = fitChalkLeeWideFormulas(content, safeScale);
+    if (changed && cache) cache.blocks = new WeakMap();
+  }
   const items = local || measureWithoutChalkLeePageGaps(content, () => chalkLeeFlowItems(editor, content, safeScale, contentHeight, cache));
   // A cover and contents take whole pages before the body; the body is broken from the last of them on.
   const front = Number(content.querySelector<HTMLElement>(":scope > [data-chalklee-front-spacer]")?.dataset.pages) || 0;
@@ -789,7 +795,7 @@ export function rememberChalkLeeDisplayedFlow(content: HTMLElement) {
 }
 
 function updateChalkLeeDisplayedQuestion(
-  editor: Editor, content: HTMLElement, scale: number, contentHeight: number, cache: ChalkLeeFlowMeasurements
+  editor: Editor, content: HTMLElement, scale: number, contentHeight: number, cache: ChalkLeeFlowMeasurements, fitWithQuestion: boolean
 ) {
   invalidateChalkLeeFlowBlocks(content, cache, cache.observer.takeRecords());
   const saved = cache.flow, displayed = saved?.displayed;
@@ -811,6 +817,12 @@ function updateChalkLeeDisplayedQuestion(
     || current.host.previousElementSibling?.matches(".chalklee-page-gap")
     || current.host.nextElementSibling?.matches(".chalklee-page-gap")) return;
 
+  // Other questions must retain their content, geometry and clean measurements below.
+  // Fitting a formula here changes the layout we just read, so measure the paper again.
+  if (fitWithQuestion && fitChalkLeeWideFormulas(current.host, scale)) {
+    cache.blocks = new WeakMap();
+    return;
+  }
   syncQuestionPaginationLayout(current.host, scale, contentHeight);
   current.bounds = current.host.getBoundingClientRect();
   const top = content.getBoundingClientRect().top;
