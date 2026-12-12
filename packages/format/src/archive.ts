@@ -60,11 +60,14 @@ export interface EditableChalkLeeArchive {
 }
 
 /**
- * Keep a private copy of the packed archive so later text edits can reuse verified asset entries. A file with node
+ * Keep private packed bytes so later text edits can reuse verified asset entries. Callers that own a whole
+ * ArrayBuffer may transfer it, detaching the original even if validation subsequently fails. A file with node
  * or mark types this version does not define is refused: the editor would leave them out and save the file without them.
  */
-export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Array): Promise<EditableChalkLeeArchive> {
-  const bytes = input instanceof ArrayBuffer ? new Uint8Array(input.slice(0)) : Uint8Array.from(input);
+export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Array, options?: { transfer?: boolean }): Promise<EditableChalkLeeArchive> {
+  const bytes = input instanceof ArrayBuffer
+    ? new Uint8Array(options?.transfer ? structuredClone(input, { transfer: [input] }) : input.slice(0))
+    : Uint8Array.from(input);
   const zip = await JSZip.loadAsync(bytes);
   const reader = await archiveReader(zip);
   if (chalkLeeUnknownTypes(reader.document.content).length) throw new Error(NEEDS_LATER_VERSION);

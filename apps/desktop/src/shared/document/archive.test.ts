@@ -129,6 +129,23 @@ describe("saving an editable ChalkLee archive", () => {
     expect(zip.file("extra.txt")).toBeNull();
   });
 
+  it("takes ownership only when requested and keeps the transferred images through repeated saves", async () => {
+    const paper = createEmptyChalkLeeDocument("试卷");
+    const figure = image("figure", [1, 2, 3]);
+    const bytes = await createChalkLeeArchive(paper, [figure]);
+    const input = Uint8Array.from(bytes).buffer;
+    await openChalkLeeArchiveForEditing(input);
+    expect(input.byteLength).toBe(bytes.length);
+    const opened = await openChalkLeeArchiveForEditing(input, { transfer: true });
+    expect(input.byteLength).toBe(0);
+    for (const title of ["修订", "定稿"]) {
+      const { data } = await opened.prepareSave({ ...paper, metadata: { ...paper.metadata, title } }, [figure]);
+      const saved = await readChalkLeeArchive(data);
+      expect(saved.assets.figure).toEqual(figure.data);
+      expect(saved.document.metadata.title).toBe(title);
+    }
+  });
+
   it("keeps its packed source independent of buffers handed to other callers", async () => {
     const document = createEmptyChalkLeeDocument("试卷");
     const figure = image("figure", [1, 2, 3]);

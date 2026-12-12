@@ -751,7 +751,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const [{ data, size, modifiedAt, identity }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), size: file.size, modifiedAt: file.modifiedAt, identity: file.identity }
         : window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
       // Keep the editable archive, so the original file buffer can be released.
-      const content: TabContent = { value: file.extension === "chalklee" ? { archive: await openChalkLeeArchiveForEditing(data) } : { bytes: data } };
+      const content: TabContent = { value: file.extension === "chalklee" ? { archive: await openChalkLeeArchiveForEditing(data, { transfer: true }) } : { bytes: data } };
       setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
         ? {
             ...tab,
