@@ -38,7 +38,7 @@ import { ChalkLeeEditorSurface, installNodeViewPortals } from "./nodeViewPortals
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
-import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
+import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, yieldToEditorInput, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT } from "./answerSpaceInsert";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -1768,7 +1768,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         },
         content: nextContent
       });
-      const issues = validateChalkLeeSemantics(normalizeChalkLeeDocument(nextDocument), savingArchive.manifest);
+      const pause = snapshot.content.size >= 32_768 || savingArchive.manifest.assets.length >= 128 ? yieldToEditorInput : undefined;
+      const normalized = normalizeChalkLeeDocument(nextDocument);
+      if (pause) await pause();
+      const issues = validateChalkLeeSemantics(normalized, savingArchive.manifest);
       if (issues.length) throw new Error(`文档结构校验失败：${issues[0].message}`);
       if (sample) {
         const keywordsById = (snapshot.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.templateBoxKeywords;
@@ -1793,12 +1796,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           : followed ? `已保存“${target.name}”，${followed}已换上新样子` : `已保存“${target.name}”，用过它的文档在模板里再点一下就换上新样子`);
         return;
       }
+      if (pause) await pause();
       const { data, canonical } = await editableArchive.prepareSave(nextDocument, chalkLeeUsedAssets(nextDocument, savingArchive.manifest.assets).map((asset) => ({
         id: asset.id,
         path: asset.path,
         mediaType: asset.mediaType,
         data: savingArchive.assets[asset.id]
-      })), compressLargeDocumentEntry);
+      })), compressLargeDocumentEntry, pause);
+      if (pause) await pause();
       const result = await window.chalkLee.writeDocument(filePath, data, modifiedAtRef.current);
       modifiedAtRef.current = result.modifiedAt;
       const hasNewerChanges = editRevisionRef.current !== savingRevision || pendingEditorDraftsRef.current.size > 0;

@@ -3,7 +3,7 @@ import type { MarkType, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument } from "@chalklee/format";
-import { withUnknownAttrs } from "./unknownAttrs";
+import { UNKNOWN_ATTRS, withUnknownAttrs } from "./unknownAttrs";
 import { liftLeadingCitations } from "../../../shared/document/citation";
 
 export type ChalkLeeQuestionTemplate = "choice" | "single-choice" | "multiple-choice" | "true-false" | "fill-blank" | "free-response";
@@ -317,12 +317,18 @@ const savedEditorChild = (type: string | undefined, attrs?: Record<string, unkno
 
 const chalkLeeEmptyContentContainers = new Set(["optionGroup", "questionAnswer", "questionAnalysis"]);
 
+// Most nodes have only the schema's null placeholder. The filters below
+// already discard it, so only copy attributes when there is data to restore.
+function savedAttributes(attrs: Record<string, unknown>) {
+  return attrs[UNKNOWN_ATTRS] == null ? attrs : withUnknownAttrs(attrs);
+}
+
 export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
   const visit = (node: JSONContent): JSONContent => {
     const next: JSONContent = { type: node.type };
     if (node.text !== undefined) next.text = node.text;
     if (node.attrs) {
-      const attrs = Object.fromEntries(Object.entries(withUnknownAttrs(node.attrs))
+      const attrs = Object.fromEntries(Object.entries(savedAttributes(node.attrs))
         .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "runtimeAuto", "src"].includes(key)
           && item !== null && item !== undefined
           // A question's note and citation are kept only with words in them.
@@ -331,7 +337,7 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
     }
     if (node.marks?.length) next.marks = node.marks.flatMap((mark) => {
       if (!mark.type) return [];
-      const attrs = mark.attrs ? Object.fromEntries(Object.entries(withUnknownAttrs(mark.attrs))
+      const attrs = mark.attrs ? Object.fromEntries(Object.entries(savedAttributes(mark.attrs))
         .filter(([, item]) => item !== null && item !== undefined)) : undefined;
       return [{ type: mark.type, ...(attrs && Object.keys(attrs).length ? { attrs } : {}) }];
     });
@@ -345,20 +351,27 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
   return visit(restoreChalkLeeGroupSolutions(value));
 }
 
+export function yieldToEditorInput(): Promise<void> {
+  // A chain of scheduler.yield() continuations can outrank rendering and
+  // menu clicks for the entire save. Resume with ordinary background work.
+  const scheduler = (globalThis as typeof globalThis & {
+    scheduler?: { postTask(fn: () => void, options: { priority: "background" }): Promise<void> }
+  }).scheduler;
+  return scheduler?.postTask?.(() => {}, { priority: "background" }) ?? new Promise(resolve => setTimeout(resolve, 0));
+}
+
 /** Snapshot one immutable editor revision. Each top-level block owns its grouped solutions,
  * so a long paper can yield to input between blocks without mixing edits from another revision. */
 export async function snapshotChalkLeeEditorContent(doc: ProseMirrorNode): Promise<JSONContent> {
   if (doc.content.size < 32_768 || doc.childCount < 2) return sanitizeChalkLeeEditorJson(doc.toJSON());
   const result = sanitizeChalkLeeEditorJson(doc.copy().toJSON());
   const content: JSONContent[] = [];
-  const scheduler = (globalThis as typeof globalThis & { scheduler?: { yield(): Promise<void> } }).scheduler;
   let start = performance.now();
   for (let index = 0; index < doc.childCount; index++) {
     const child = doc.child(index);
     if (savedEditorChild(child.type.name, child.attrs)) content.push(sanitizeChalkLeeEditorJson(child.toJSON()));
     if (performance.now() - start >= 4) {
-      if (scheduler) await scheduler.yield();
-      else await new Promise<void>(resolve => setTimeout(resolve, 0));
+      await yieldToEditorInput();
       start = performance.now();
     }
   }

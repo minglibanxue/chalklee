@@ -163,6 +163,44 @@ describe("saving an editable ChalkLee archive", () => {
     }
   });
 
+  it("can retry after an interrupted save and replace a previously reused picture at the same path", async () => {
+    const paper = createEmptyChalkLeeDocument("试卷");
+    const figure = image("figure", [1, 2, 3]);
+    const opened = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, [figure]));
+    const first = await opened.prepareSave(paper, [figure]);
+    const edited = { ...paper, metadata: { ...paper.metadata, title: "重试" } };
+    const replacement = image("figure", [3, 2, 1]);
+    await expect(opened.prepareSave(edited, [replacement], async () => {
+      throw new Error("interrupted");
+    })).rejects.toThrow("interrupted");
+    const retry = await opened.prepareSave(edited, [replacement], undefined, async () => {});
+    expect((await readChalkLeeArchive(first.data)).assets.figure).toEqual(figure.data);
+    const next = await readChalkLeeArchive(retry.data);
+    expect(next).toEqual(retry.canonical);
+    expect(next.document.metadata.title).toBe("重试");
+    expect(next.assets.figure).toEqual(replacement.data);
+    await JSZip.loadAsync(retry.data, { checkCRC32: true });
+  });
+
+  it("keeps all long-paper blocks and only the current pictures through deletion and undo", async () => {
+    const paper = createEmptyChalkLeeDocument("图文卷");
+    const blocks = Array.from({ length: 1050 }, (_, i) => ({
+      type: "paragraph" as const, attrs: { id: "p" + i }, content: [{ type: "text" as const, text: "题目 " + i }]
+    }));
+    paper.content.content.push(...blocks);
+    const figures = Array.from({ length: 130 }, (_, i) => image("fig" + i, [i, 2, 3]));
+    const editor = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, figures));
+    for (const assets of [figures.slice(1), figures.slice(1), figures]) {
+      const { data, canonical } = await editor.prepareSave(paper, assets, undefined, async () => {});
+      const saved = await readChalkLeeArchive(data);
+      expect(saved).toEqual(canonical);
+      expect(saved.document.content).toEqual(paper.content);
+      expect(saved.assets).toEqual(Object.fromEntries(assets.map(a => [a.id, a.data])));
+      const zip = await JSZip.loadAsync(data, { checkCRC32: true });
+      expect(Boolean(zip.file(figures[0].path))).toBe(assets === figures);
+    }
+  });
+
   it("rejects an archive with invalid image bytes before making it editable", async () => {
     const document = createEmptyChalkLeeDocument("试卷");
     const figure = image("figure", [1, 2]);

@@ -43,7 +43,8 @@ interface ChalkLeeArchiveCreationOptions {
 interface PackedArchive {
   loadZip(): Promise<JSZip>;
   assetHashes: ReadonlyMap<string, string>;
-  hasInputAssets: boolean;
+  assetBytes: number;
+  hasStoredInput: boolean;
 }
 
 type PackedZipEntry = JSZip.JSZipObject & { _data?: { compression?: { magic: string }; compressedContent?: Uint8Array } };
@@ -53,7 +54,9 @@ type PrepareDocumentEntry = (path: string, text: string, date: Date) => Promise<
 
 export interface EditableChalkLeeArchive {
   archive: ChalkLeeArchive;
-  prepareSave(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], prepareEntry?: PrepareDocumentEntry): Promise<{ data: ArrayBuffer; canonical: ChalkLeeArchive }>;
+  /** An interactive caller can give input a turn between CPU-heavy stages of a large save. */
+  prepareSave(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], prepareEntry?: PrepareDocumentEntry,
+    yieldToInput?: () => Promise<void>): Promise<{ data: ArrayBuffer; canonical: ChalkLeeArchive }>;
 }
 
 /**
@@ -69,14 +72,19 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
   let packed = packedArchive(zip, archive.manifest);
   return {
     archive,
-    async prepareSave(document, assets, prepareEntry) {
-      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry });
-      const metadata = parseArchiveMetadata(parseJson<ChalkLeeManifest>(manifestJson, MANIFEST_PATH), documentJson);
+    async prepareSave(document, assets, prepareEntry, yieldToInput) {
+      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry, yieldToInput });
+      if (yieldToInput) await yieldToInput();
+      const stored = parseJson<StoredDocument>(documentJson, DOCUMENT_PATH);
+      if (yieldToInput) await yieldToInput();
+      const metadata = archiveMetadata(parseJson<ChalkLeeManifest>(manifestJson, MANIFEST_PATH), stored);
       // These are the same bytes that were just written or matched by digest.
       const canonical = { ...metadata, assets: Object.fromEntries(assets.map(asset => [asset.id, asset.data])) };
-      // Text edits keep using the already indexed compressed entries.
+      // Removing a small illustration need not re-index the whole archive.
+      // Limit the total of discarded assets retained since the last index.
       const descriptors = canonical.manifest.assets;
-      const reusePackedAssets = !packed.hasInputAssets && descriptors.length === packed.assetHashes.size
+      const remainingBytes = descriptors.reduce((sum, asset) => sum + asset.byteLength, 0);
+      const reusePackedAssets = !packed.hasStoredInput && packed.assetBytes - remainingBytes <= 1024 * 1024
         && descriptors.every(asset => packed.assetHashes.get(asset.path) === asset.sha256);
       if (!reusePackedAssets) {
         // Index the new packed entries on demand, once another save needs them.
@@ -95,7 +103,11 @@ function packedArchive(source: JSZip | Uint8Array, manifest: ChalkLeeManifest): 
   return {
     loadZip: () => zip ??= source instanceof Uint8Array ? JSZip.loadAsync(source) : Promise.resolve(source),
     assetHashes: new Map(manifest.assets.map(asset => [asset.path, asset.sha256])),
-    hasInputAssets: !(source instanceof Uint8Array) && manifest.assets.length > 0
+    assetBytes: manifest.assets.reduce((sum, asset) => sum + asset.byteLength, 0),
+    // Only STORE entries from the input need their CRC rebuilt on the first
+    // save. A paper with only DEFLATE assets can keep its original ZIP index.
+    hasStoredInput: !(source instanceof Uint8Array) && manifest.assets.some(asset =>
+      (source.file(asset.path) as PackedZipEntry | null)?._data?.compression?.magic === ZIP_STORE_METHOD)
   };
 }
 
@@ -111,7 +123,7 @@ async function packChalkLeeArchive(
   document: ChalkLeeDocument,
   assets: ChalkLeeArchiveAssetInput[],
   previous?: PackedArchive,
-  options?: ChalkLeeArchiveCreationOptions & { prepareEntry?: PrepareDocumentEntry }
+  options?: ChalkLeeArchiveCreationOptions & { prepareEntry?: PrepareDocumentEntry; yieldToInput?: () => Promise<void> }
 ) {
   if (document.appearance.design) validateChalkLeeDesign(document.appearance.design.css);
   validateBoxStyles(document);
@@ -121,7 +133,28 @@ async function packChalkLeeArchive(
 
   const sortedAssets = [...assets].sort((left, right) => left.path.localeCompare(right.path));
   assertArchiveAssetInputs(sortedAssets);
+  const pause = options?.yieldToInput;
+  if (pause) await pause();
 
+  // Web Crypto takes a copy before returning a promise. Bound that work and
+  // the number of simultaneous copies when saving an illustrated paper.
+  const descriptors: ChalkLeeManifest["assets"] = [];
+  for (let start = 0; start < sortedAssets.length;) {
+    let end = start, bytes = 0;
+    while (end < sortedAssets.length && (!pause || (end - start < 128 && bytes < 4 * 1024 * 1024))) {
+      bytes += sortedAssets[end++].data.byteLength;
+    }
+    const batch = await Promise.all(sortedAssets.slice(start, end).map(async asset => ({
+      id: asset.id,
+      path: asset.path,
+      mediaType: asset.mediaType,
+      byteLength: asset.data.byteLength,
+      sha256: await sha256Hex(asset.data)
+    })));
+    for (const entry of batch) descriptors.push(entry);
+    start = end;
+    if (pause) await pause();
+  }
   const manifest: ChalkLeeManifest = {
     format: "chalklee",
     formatVersion: CHALKLEE_FORMAT_VERSION,
@@ -130,20 +163,18 @@ async function packChalkLeeArchive(
     documentId: document.id,
     createdAt: document.metadata.createdAt,
     updatedAt: document.metadata.updatedAt,
-    assets: await Promise.all(sortedAssets.map(async (asset) => ({
-      id: asset.id,
-      path: asset.path,
-      mediaType: asset.mediaType,
-      byteLength: asset.data.byteLength,
-      sha256: await sha256Hex(asset.data)
-    })))
+    assets: descriptors
   };
 
   const archiveDate = validArchiveDate(document.metadata.updatedAt);
   const packed = previous && manifest.assets.some(asset => previous.assetHashes.get(asset.path) === asset.sha256)
     ? await previous.loadZip() : null;
   const manifestJson = stableJson(manifest);
-  const documentJson = stableJson(storedDocument(normalizeChalkLeeDocument(document)));
+  const stored = storedDocument(normalizeChalkLeeDocument(document));
+  if (pause) await pause();
+  // On long papers indentation alone can be larger than all the content.
+  const documentJson = stored.content.content.length >= 1024 ? JSON.stringify(stored) + "\n" : stableJson(stored);
+  if (pause) await pause();
   const zip = new JSZip();
   zip.file(MIMETYPE_PATH, CHALKLEE_MEDIA_TYPE, { compression: "STORE", date: archiveDate });
   zip.file(MANIFEST_PATH, manifestJson, { date: archiveDate });
@@ -164,7 +195,7 @@ async function packChalkLeeArchive(
     const packedData = (entry as PackedZipEntry | null | undefined)?._data;
     const storedBytes = packedData?.compression?.magic === ZIP_STORE_METHOD ? packedData.compressedContent : undefined;
     // Rebuild the CRC for STORE entries from the input using the digest-verified bytes.
-    if (entry && !(storedBytes && previous?.hasInputAssets)) {
+    if (entry && !(storedBytes && previous?.hasStoredInput)) {
       // Share the compressed bytes, but keep each save's entry metadata private.
       zip.files[asset.path] = Object.assign(Object.create(Object.getPrototypeOf(entry)), entry, {
         date: archiveDate, comment: "", unixPermissions: null, dosPermissions: null,
@@ -235,7 +266,7 @@ async function readArchiveMetadata(zip: JSZip): Promise<Pick<ChalkLeeArchive, "m
 
   const manifest = parseJson<ChalkLeeManifest>(await requiredFile(zip, MANIFEST_PATH).async("text"), MANIFEST_PATH);
   const documentJson = await requiredFile(zip, DOCUMENT_PATH).async("text");
-  const metadata = parseArchiveMetadata(manifest, documentJson);
+  const metadata = archiveMetadata(manifest, parseJson<StoredDocument>(documentJson, DOCUMENT_PATH));
   for (const descriptor of manifest.assets) requiredFile(zip, descriptor.path);
   return metadata;
 }
@@ -251,8 +282,8 @@ export function setChalkLeeDocumentUpgrade(upgrade: ((document: ChalkLeeDocument
   documentUpgrade = upgrade;
 }
 
-function parseArchiveMetadata(manifest: ChalkLeeManifest, documentJson: string) {
-  const normalized = normalizeChalkLeeDocument(openedDocument(parseJson<StoredDocument>(documentJson, DOCUMENT_PATH)));
+function archiveMetadata(manifest: ChalkLeeManifest, stored: StoredDocument) {
+  const normalized = normalizeChalkLeeDocument(openedDocument(stored));
   const document = documentUpgrade ? documentUpgrade(normalized) : normalized;
   assertManifestHeader(manifest, document);
   if (document.appearance.design) validateChalkLeeDesign(document.appearance.design.css);
