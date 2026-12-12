@@ -60,4 +60,21 @@ describe("ChalkLee node view content attachment", () => {
     expect(f.captureSelection).not.toHaveBeenCalled();
     expect(f.target.textContent).toBe("题干");
   });
+
+  it("keeps a composing cell attached when typing changes the size of a table with a colgroup", () => {
+    const { document } = parseHTML('<table><colgroup></colgroup><tbody data-node-view-content-react><tr><td>试</td></tr></tbody></table>');
+    const table = document.querySelector("table")! as unknown as HTMLElement;
+    const body = table.lastElementChild!;
+    const { owner } = fixture(15);
+    const append = vi.spyOn(table, "appendChild");
+    const attach = (element: HTMLElement | null) => {
+      if (element && element.firstChild !== body) element.appendChild(body);
+    };
+    mountChalkLeeNodeViewContent(null, owner, attach);
+    mountChalkLeeNodeViewContent(table, { ...owner, nodeSize: 21 }, attach);
+    expect(append).not.toHaveBeenCalled();
+    const replacement = table.ownerDocument.createElement("table");
+    mountChalkLeeNodeViewContent(replacement, owner, attach);
+    expect(replacement.firstChild).toBe(body);
+  });
 });

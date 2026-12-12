@@ -7,7 +7,7 @@ type ContentOwner = Pick<NodeViewProps, "editor" | "getPos"> & { nodeSize: numbe
  * React attaches it. Reading the browser selection for every such move forces
  * layout after every preceding DOM insertion. Only a selection inside this
  * content can need Tiptap's selection preservation; use the model to check it.
- * Existing/remounted content always follows Tiptap's normal attachment path.
+ * Content moving between elements follows Tiptap's normal attachment path.
  */
 export function mountChalkLeeNodeViewContent(
   element: HTMLElement | null,
@@ -27,6 +27,10 @@ export function mountChalkLeeNodeViewContent(
       element.appendChild(content);
     }
   }
+  // A colgroup precedes the tbody. Tiptap checks firstChild and would move
+  // the same tbody on every edit, interrupting the browser's IME composition.
+  if (!content && element?.localName === "table"
+    && element.querySelector(":scope > tbody[data-node-view-content-react]")) return;
   attach?.(element);
 }
 
