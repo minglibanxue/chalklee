@@ -166,32 +166,44 @@ function partsAfterFigures(pieces: Piece[], figureOf: Map<Piece, TranscriptFigur
 
 /**
  * Pictures printed in a row with a letter under each, and choices under them that say no more than their letter,
- * "A. A  B. B  C. C  D. D": each picture goes to its choice, as it is what the choice says.
+ * "A. A  B. B  C. C  D. D": each picture goes to its choice, as it is what the choice says. With no choices printed
+ * after them before the next question, the letters are the choices' own, as a book prints picture choices; choices in
+ * words after them ("A. 甲  B. 乙") leave the letters naming the pictures. A page may have several such rows.
  */
 function placeLetteredFigures(pieces: Piece[], figureOf: Map<Piece, TranscriptFigure>) {
-  const found = new Map<string, { letter: Piece; picture: Piece }>();
+  // Letters A, B, C… in reading order, each under a picture of its own: one row of choices.
+  const rows: { label: string; letter: Piece; picture: Piece }[][] = [];
+  let row: { label: string; letter: Piece; picture: Piece }[] = [];
   for (const letter of pieces) {
     const label = /^[（(]?([A-H])[)）]?$/.exec(letter.text)?.[1], [left, top, width] = letter.layout.box, middle = left + width / 2;
     if (!label || figureOf.has(letter)) continue;
     const picture = pieces.filter(piece => figureOf.has(piece)).map(piece => ({ piece, box: piece.layout.box, gap: top - (piece.layout.box[1] + piece.layout.box[3]) }))
       .filter(({ box, gap }) => middle >= box[0] - 10 && middle <= box[0] + box[2] + 10 && gap >= -20 && gap <= 35).sort((a, b) => a.gap - b.gap)[0]?.piece;
-    // A letter used twice, or two under one picture, are no choices' letters.
-    if (!picture || found.has(label) || [...found.values()].some(item => item.picture === picture)) return;
-    found.set(label, { letter, picture });
+    // A letter out of turn, or two under one picture, are no choices' letters.
+    if (picture && label === "ABCDEFGH"[row.length] && !row.some(item => item.picture === picture)) { row.push({ label, letter, picture }); continue; }
+    rows.push(row);
+    row = picture && label === "A" ? [{ label, letter, picture }] : [];
   }
-  const labels = [...found.keys()].sort();
-  if (labels.length < 3 || labels.some((label, at) => label !== "ABCDEFGH"[at])) return;
-  const says = (text: string) => text.replace(/[\s.．、]/g, ""), last = Math.max(...[...found.values()].map(({ letter }) => letter.layout.box[1]));
-  const choices = pieces.filter(piece => piece.layout.box[1] > last && !figureOf.has(piece) && /^A[\s.．、]|^[B-H]\s*[.．、]/.test(piece.text) && /^(?:([A-H])\1)+$/.test(says(piece.text)));
-  if (choices.map(piece => says(piece.text)).join("") !== labels.map(label => label + label).join("")) return;
-  const lines = labels.map((label): Piece => {
-    const figure = figureOf.get(found.get(label)!.picture)!;
-    figure.optionLabel = label;
-    return { layout: choices[0].layout, text: `${label}. [[${figure.id}]] ${label}`, choiceFigures: [figure], alone: true };
-  });
-  pieces.splice(pieces.indexOf(choices[0]), 0, ...lines);
-  const gone = new Set([...choices, ...[...found.values()].flatMap(({ letter, picture }) => [letter, picture])]);
-  for (let at = pieces.length - 1; at >= 0; at--) if (gone.has(pieces[at])) pieces.splice(at, 1);
+  rows.push(row);
+  const says = (text: string) => text.replace(/[\s.．、]/g, "");
+  for (const found of rows.filter(found => found.length >= 3)) {
+    const marks = found.flatMap(({ letter, picture }) => [letter, picture]), places = marks.map(piece => pieces.indexOf(piece));
+    const after = pieces.slice(Math.max(...places) + 1), next = after.findIndex(piece => QUESTION_START.test(piece.text));
+    const words = after.slice(0, next < 0 ? after.length : next).filter(piece => !figureOf.has(piece));
+    const choices = words.filter(piece => /^A[\s.．、]|^[B-H]\s*[.．、]/.test(piece.text) && /^(?:([A-H])\1)+$/.test(says(piece.text)));
+    if (choices.length ? choices.map(piece => says(piece.text)).join("") !== found.map(({ label }) => label + label).join("")
+      : words.some(piece => /^[（(]?A[)）]?\s*[.．、]/.test(piece.text))) continue;
+    const lines = found.map(({ label, letter, picture }): Piece => {
+      const figure = figureOf.get(picture)!;
+      // The letter printed under it says whose it is, as words around a picture in a line do.
+      figure.optionLabel = label; figure.placed = true;
+      // Placed where the words it stands for are: the letter, or the choice that says it again.
+      return { layout: (choices[0] ?? letter).layout, text: `${label}. [[${figure.id}]]${choices.length ? ` ${label}` : ""}`, choiceFigures: [figure], alone: true };
+    });
+    pieces.splice(choices.length ? pieces.indexOf(choices[0]) : Math.min(...places), 0, ...lines);
+    const gone = new Set([...choices, ...marks]);
+    for (let at = pieces.length - 1; at >= 0; at--) if (gone.has(pieces[at])) pieces.splice(at, 1);
+  }
 }
 
 /** Turns one recognized page into the same transcript a model returns, so text-layer checks and source refs stay shared. */

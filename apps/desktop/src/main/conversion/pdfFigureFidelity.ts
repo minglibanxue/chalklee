@@ -578,12 +578,13 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     ])).digest("hex");
   };
   // Nothing of the figure is cut through or left beside its crop, as far as the page's words are known. Which choice a
-  // picture is, and what a repair did to it, are for the thorough check: only a page's first round can be quick.
+  // picture is, unless the page says so where it is printed, and what a repair did to it, are for the thorough check:
+  // only a page's first round can be quick.
   const looked = `looked:${unit.id}`, firstRound = !audited.has(looked);
   audited.add(looked);
   const clear = (id: string) => {
     const figure = transcript.figures.find(figure => figure.id === id);
-    if (!transcript.wordBoxes || !figure?.crop || figure.optionLabel || figure.prefixMask || figure.eraseInk || !firstRound || cutEdges.some(issue => issue.id === id)) return false;
+    if (!transcript.wordBoxes || !figure?.crop || figure.optionLabel && !figure.placed || figure.prefixMask || figure.eraseInk || !firstRound || cutEdges.some(issue => issue.id === id)) return false;
     // In a line of words, what is beside the crop is in the line's box, as the "l" of a "Cl" cut off.
     const [x, y, w, h] = figure.crop;
     if (transcript.wordBoxes.some(([wx, wy, ww, wh]) => Math.max(0, Math.min(x + w, wx + ww) - Math.max(x, wx)) * Math.max(0, Math.min(y + h, wy + wh) - Math.max(y, wy)) > w * h * .05)) return false;
