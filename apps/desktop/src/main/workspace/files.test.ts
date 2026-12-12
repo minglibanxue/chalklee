@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkspaceFileNode } from "../../shared/contracts";
-import { createWorkspaceChalkLee, createWorkspaceDirectory, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "./files";
+import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "./files";
 import { WorkspaceTreeService } from "./treeService";
 
 const temporaryRoots: string[] = [];
@@ -17,6 +17,27 @@ afterEach(async () => {
 });
 
 describe("workspace scanning", () => {
+  it("recognizes a replaced open paper even at the same length and modification time", async () => {
+    const root = await createTemporaryRoot();
+    const file = path.join(root, "讲义.chalklee"), newer = path.join(root, "新.chalklee");
+    const date = new Date(2026, 0, 2);
+    await writeFile(file, Buffer.alloc(8 * 1024 * 1024, 1));
+    await fs.utimes(file, date, date);
+    const original = await readWorkspaceDocument(root, file);
+    expect(original.fingerprint).toBe(documentFingerprint(await fs.stat(file)));
+    await writeFile(newer, Buffer.alloc(original.size, 2));
+    await fs.utimes(newer, date, date);
+    await fs.rename(newer, file);
+    const replaced = await fs.stat(file);
+    expect([replaced.size, replaced.mtimeMs]).toEqual([original.size, original.modifiedAt]);
+    expect(documentFingerprint(replaced)).not.toBe(original.fingerprint);
+    expect(new Uint8Array(original.data)[0]).toBe(1);
+    const saved = await writeWorkspaceDocument(root, file, original.data, replaced.mtimeMs);
+    expect(saved.fingerprint).toBe(documentFingerprint(await fs.stat(file)));
+    expect(saved.fingerprint).not.toBe(original.fingerprint);
+    expect((await readFile(file))[0]).toBe(1);
+  });
+
   it("mirrors folders while exposing only supported visible documents", async () => {
     const root = await createTemporaryRoot();
     await mkdir(path.join(root, "七年级", "期中"), { recursive: true });

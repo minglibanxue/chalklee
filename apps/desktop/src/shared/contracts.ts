@@ -142,6 +142,8 @@ export interface RecentWorkspace {
 }
 
 export interface DocumentBytes {
+  /** Present when a large paper was unchanged throughout its read. */
+  fingerprint?: string;
   data: ArrayBuffer;
   modifiedAt: number;
   size: number;
@@ -149,6 +151,8 @@ export interface DocumentBytes {
 }
 
 export interface WriteDocumentResult {
+  /** Identifies the saved bytes for a preview of a large paper. */
+  fingerprint?: string;
   modifiedAt: number;
   size: number;
   /** A save replaces the file, so its identity changes with it. */
@@ -432,6 +436,7 @@ export interface ChalkLeeDesktopApi {
   /** The disk path of a dropped file; empty for content that is not a file on disk. */
   pathForFile(file: File): string;
   readDocument(path: string): Promise<DocumentBytes>;
+  matchesOpenPaper?(path: string, fingerprint: string): Promise<boolean>;
   /** A picture a Markdown note shows from its folder, by its address in the note; null when the workspace has no such picture. */
   readMarkdownImage(path: string, src: string): Promise<{ data: ArrayBuffer; mediaType: string } | null>;
   /** Where the desktop app serves a workspace HTML page; null where pages run from their bytes instead. */

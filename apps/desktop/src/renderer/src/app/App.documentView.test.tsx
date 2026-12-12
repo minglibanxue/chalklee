@@ -6,7 +6,7 @@ import type { DesktopDocumentOpenRequest, WorkspaceChange, WorkspaceDirectoryNod
 import type { EditableChalkLeeArchive } from "@chalklee/format";
 import { App } from "./App";
 import * as preview from "./DocumentPreviewPane";
-import { createTab } from "./tabs";
+import { createTab, type TabContent } from "./tabs";
 import { registerWorkspaceEditor } from "../workspace/editorSessions";
 import { useChalkLeeInspector } from "../editor/inspectorContext";
 
@@ -16,9 +16,10 @@ vi.mock("@chalklee/format", async importOriginal => ({
   openChalkLeeArchiveForEditing: openArchive
 }));
 
+let reportSaved: Parameters<typeof import("../editor/ChalkLeeEditor").LoadedChalkLeeEditor>[0]["onSaved"];
 vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
   const inspector = useChalkLeeInspector();
-  useEffect(() => { if (active) { reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
+  useEffect(() => { if (active) { reportSaved = onSaved; reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
   useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
   return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button></div>;
 } }));
@@ -117,6 +118,24 @@ function pointer(target: EventTarget, type: string, x: number, y = 20, button = 
   Object.assign(event, { clientX: x, clientY: y, pointerId: 1, button });
   act(() => { target.dispatchEvent(event); });
 }
+
+it("previews only the last saved revision when typing continues and drops it on a save without assets", async () => {
+  const archive = await openArchive() as EditableChalkLeeArchive;
+  const value: NonNullable<TabContent["value"]> = { archive, preview: { fingerprint: "old", archive: archive.archive } };
+  const tab = { ...createTab(target), content: { value } };
+  const dirty = vi.fn();
+  await act(async () => root.render(
+    <preview.DocumentPreviewPane tab={tab} active showToolbar onActiveRuntime={vi.fn()}
+      onRetry={vi.fn()} onDirtyChange={dirty} onSaved={vi.fn()} />
+  ));
+  const saved = { ...archive.archive, document: { ...archive.archive.document, id: "saved" } };
+  act(() => reportSaved({ size: 100, modifiedAt: 2, fingerprint: "new" }, true, saved.document, saved));
+  act(() => document.querySelector('[data-editor-path] button')!.dispatchEvent(new window.Event("click", { bubbles: true })));
+  expect(dirty).toHaveBeenCalledWith(target.fileId, true);
+  expect(value.preview).toEqual({ fingerprint: "new", archive: saved });
+  act(() => reportSaved({ size: 100, modifiedAt: 3 }, true, { ...saved.document, id: "replacement" }));
+  expect(value.preview).toBeUndefined();
+});
 
 it("stops using a closed preview even when its toolbar commands are retained", async () => {
   const onActiveRuntime = vi.fn<Parameters<typeof preview.DocumentPreviewPane>[0]["onActiveRuntime"]>();

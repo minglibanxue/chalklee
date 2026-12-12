@@ -1,5 +1,5 @@
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeArchive, ChalkLeeDocument } from "@chalklee/format";
 import { isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DocumentKind, WorkspaceFileNode, WriteDocumentResult } from "../../../shared/contracts";
@@ -108,11 +108,14 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     docxViewAnchorRef.current = anchor;
   }, []);
   const handleDirtyChange = useCallback((dirty: boolean) => onDirtyChange(tab.file.fileId, dirty), [onDirtyChange, tab.file.fileId]);
-  const handleSaved = useCallback((result: WriteDocumentResult, automatic: boolean, document?: ChalkLeeDocument) => {
+  const handleSaved = useCallback((result: WriteDocumentResult, automatic: boolean, document?: ChalkLeeDocument, savedArchive?: ChalkLeeArchive) => {
     // Keep the exact saved revision for conversion warnings. The live editor
     // may already contain newer changes while a save finishes.
     const value = tab.content?.value;
-    if (document && value && "archive" in value) value.savedDocument = document;
+    if (document && value && "archive" in value) {
+      value.savedDocument = document;
+      value.preview = result.fingerprint && savedArchive ? { fingerprint: result.fingerprint, archive: savedArchive } : undefined;
+    }
     onSaved(tab.file.fileId, result, automatic);
   }, [onSaved, tab.file.fileId, tab.content]);
   const handleFigureActivity = useCallback((activity: FigureActivity) => onFigureActivity?.(tab.file.fileId, activity), [onFigureActivity, tab.file.fileId]);

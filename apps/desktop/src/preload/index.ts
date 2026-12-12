@@ -178,7 +178,12 @@ const api: ChalkLeeDesktopApi = {
   mergeWorkspaceEntries: (paths, name) => ipcRenderer.invoke("workspace:merge-entries", paths, name),
   splitWorkspaceEntry: (entryPath, parts) => ipcRenderer.invoke("workspace:split-entry", entryPath, parts),
   pathForFile: file => webUtils.getPathForFile(file),
-  readDocument: (path) => ipcRenderer.invoke("document:read", path),
+  readDocument: async path => {
+    const { receipt, ...file } = await ipcRenderer.invoke("document:read", path);
+    if (receipt) ipcRenderer.send("document:received", receipt);
+    return file;
+  },
+  matchesOpenPaper: (path, fingerprint) => ipcRenderer.invoke("document:matches-open-paper", path, fingerprint),
   readMarkdownImage: (path, src) => ipcRenderer.invoke("document:read-image", path, src),
   htmlPageUrl: path => ipcRenderer.invoke("document:html-page-url", path),
   openDocumentInApp: request => ipcRenderer.invoke("document:open-in-app", request),

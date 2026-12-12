@@ -178,6 +178,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+  const openPaperForPreview = useCallback(async (path: string) => {
+    const tab = tabsRef.current.find(item => item.file.path === path);
+    const value = tab?.content?.value;
+    if (!tab || tab.loading || tab.stale || tab.missing || !value || !("archive" in value) || !value.preview) return;
+    // The disk revision can advance while the file check is in flight.
+    const preview = value.preview;
+    if (!await window.chalkLee.matchesOpenPaper?.(path, preview.fingerprint)) return;
+    if (tab.content?.value === value && value.preview === preview && tabsRef.current.includes(tab)) return preview.archive;
+  }, []);
   const openTabContents = useRef<Set<TabContent>>();
   useEffect(() => {
     const contents = new Set<TabContent>();
@@ -756,10 +765,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       : tab));
     try {
       // Its tab only says it cannot be read, so its bytes are not loaded.
-      const [{ data, size, modifiedAt, identity }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), size: file.size, modifiedAt: file.modifiedAt, identity: file.identity }
+      const [{ data, size, modifiedAt, identity, fingerprint }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), fingerprint: undefined, size: file.size, modifiedAt: file.modifiedAt, identity: file.identity }
         : window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
       // Keep the editable archive, so the original file buffer can be released.
-      const content: TabContent = { value: file.extension === "chalklee" ? { archive: await openChalkLeeArchiveForEditing(data, { transfer: true }) } : { bytes: data } };
+      const archive = file.extension === "chalklee" ? await openChalkLeeArchiveForEditing(data, { transfer: true }) : undefined;
+      const content: TabContent = { value: archive ? {
+        archive, preview: fingerprint ? { fingerprint, archive: archive.archive } : undefined
+      } : { bytes: data } };
       setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
         ? {
             ...tab,
@@ -4570,7 +4582,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         {libraryMounted ? (
           <section className="unified-document-frame question-library-frame" style={{ display: libraryPlace ? undefined : "none" }}>
             <Suspense fallback={<LoadingState label="正在打开题库…" />}>
-              <QuestionLibraryView library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
+              <QuestionLibraryView openPaper={openPaperForPreview} library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
                 tagSidebarVisible={sidebarVisible}
                 onToggleTagSidebar={() => { if (sidebarVisible) setSidebarOpen(false); else { setSidebarOpen(true); if (inspectorNarrow) setInspectorOpen(false); } }}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
@@ -4890,7 +4902,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               </span>
             </header>
             <Suspense fallback={<LoadingState label="正在打开题库…" />}>
-              <QuestionLibraryView library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
+              <QuestionLibraryView openPaper={openPaperForPreview} library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
                 onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
                 beside={{
                   documentPath: activeTab.file.path,

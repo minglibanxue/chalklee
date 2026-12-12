@@ -20,7 +20,7 @@ import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
 import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../shared/document/kinds";
 import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
-import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, inspectWorkspaceDocument, openPaperHistoryId, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
+import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, documentKind, inspectWorkspaceDocument, openPaperHistoryId, PREVIEW_PAPER_BYTES, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
@@ -1301,9 +1301,30 @@ function registerIpc(): void {
     await clipboard.writeText(relative ? entry.relativePath : entry.path);
   });
 
-  handleDesktop("document:read", async (_event, filePath: string) => {
+  // IPC copies a file into the renderer. Release the private source only
+  // after receipt. A closed window or a failed delivery must not pin it.
+  const deliveries = new Map<string, { sender: number; source: WeakRef<ArrayBuffer> }>();
+  handleDesktop("document:read", async (event, filePath: string) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    return readWorkspaceDocument(workspaceRoot, filePath);
+    const file = await readWorkspaceDocument(workspaceRoot, filePath);
+    if (file.data.byteLength < PREVIEW_PAPER_BYTES || !event.senderFrame) return file;
+    const receipt = randomUUID();
+    if (deliveries.size >= 16) deliveries.delete(deliveries.keys().next().value!);
+    deliveries.set(receipt, { sender: event.sender.id, source: new WeakRef(file.data) });
+    return { ...file, receipt };
+  });
+  ipcMain.on("document:received", (event, receipt: string) => {
+    const delivery = deliveries.get(receipt);
+    if (!delivery || delivery.sender !== event.sender.id) return;
+    deliveries.delete(receipt);
+    const data = delivery.source.deref() as (ArrayBuffer & { transfer?(size: number): ArrayBuffer }) | undefined;
+    if (data?.byteLength) data.transfer?.(0);
+  });
+  ipcMain.handle("document:matches-open-paper", async (_event, filePath: string, fingerprint: string) => {
+    const root = workspaceRoot;
+    if (!root) return false;
+    const { fileStats } = await inspectWorkspaceDocument(root, filePath);
+    return workspaceRoot === root && fingerprint === documentFingerprint(fileStats);
   });
   handleDesktop("document:read-image", async (_event, filePath: string, src: string) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");

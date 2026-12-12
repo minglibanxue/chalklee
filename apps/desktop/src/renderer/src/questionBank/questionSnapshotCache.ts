@@ -1,5 +1,7 @@
 import { chalkLeeUnknownTypes } from "@chalklee/format";
-import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import type { ChalkLeeArchive } from "@chalklee/format";
+import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
+import type { QuestionBankLocation, QuestionSnapshot } from "../../../shared/questionBank/search";
 
 /**
  * A question with content a later version added is not drawn by this version's editor, which would leave that
@@ -10,7 +12,22 @@ export function editableQuestionSnapshot(snapshot: QuestionSnapshot): QuestionSn
   return snapshot;
 }
 
-type SnapshotKey = { path: string; questionId: string; renderHash: string };
+type SnapshotKey = QuestionBankLocation & { renderHash: string };
+export type OpenPaper = (path: string) => Promise<ChalkLeeArchive | undefined>;
+
+export async function readCardSnapshot(item: SnapshotKey, openPaper?: OpenPaper) {
+  const archive = await openPaper?.(item.path);
+  if (archive) {
+    const snapshot = await snapshotFromArchive({
+      document: archive.document, manifest: archive.manifest, readAsset: async id => archive.assets[id]
+    }, item);
+    // The card can become editable. Isolate its metadata and appearance
+    // just as the worker boundary does for an unopened paper.
+    return editableQuestionSnapshot(structuredClone(snapshot));
+  }
+  return editableQuestionSnapshot(await window.chalkLee.readQuestionSnapshot(item.path, item.questionId));
+}
+
 type Value = QuestionSnapshot | Error;
 
 const keyOf = (item: SnapshotKey) => `${item.path}\u0000${item.questionId}\u0000${item.renderHash}`;
@@ -19,7 +36,7 @@ const keyOf = (item: SnapshotKey) => `${item.path}\u0000${item.questionId}\u0000
  * Count image bytes, not just questions (one scan can be several megabytes).
  * The item limit also bounds the non-image document and listener overhead. */
 export function createQuestionSnapshotLoader(
-  read: (path: string, questionId: string) => Promise<QuestionSnapshot>,
+  read: (item: SnapshotKey) => Promise<QuestionSnapshot>,
   { capacity = 100, byteBudget = 32 * 1024 * 1024, concurrency = 3 } = {}
 ) {
   const cache = new Map<string, { value: Value; bytes: number }>();
@@ -64,7 +81,7 @@ export function createQuestionSnapshotLoader(
         trim();
         notify(key);
       };
-      void read(job.path, job.questionId).then(save, reason => save(reason instanceof Error ? reason : new Error(String(reason)))).finally(() => {
+      void read(job).then(save, reason => save(reason instanceof Error ? reason : new Error(String(reason)))).finally(() => {
         running--;
         if (epoch === generation) requested.delete(key);
         pump();

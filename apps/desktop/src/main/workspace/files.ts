@@ -172,6 +172,14 @@ export async function openPaperHistoryId(root: string, filePath: string, paper: 
   return paper.documentId;
 }
 
+/** Use the same change discriminator as the question bank preview cache.
+ * Size and modification time alone can survive a replacement. */
+export function documentFingerprint(stats: Stats) {
+  return [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(":");
+}
+
+export const PREVIEW_PAPER_BYTES = 4 * 1024 * 1024;
+
 export async function readWorkspaceDocument(rootPath: string, filePath: string): Promise<DocumentBytes> {
   const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
   const buffer = await readFile(canonicalFile);
@@ -179,7 +187,9 @@ export async function readWorkspaceDocument(rootPath: string, filePath: string):
   // the backing store could expose bytes outside the file to the renderer.
   const data = buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
     ? buffer.buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
-  return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size, identity: fileIdentity(fileStats) };
+  const fingerprint = data.byteLength >= PREVIEW_PAPER_BYTES && documentKind(canonicalFile) === "chalklee"
+    && documentFingerprint(fileStats) === documentFingerprint(await lstat(canonicalFile)) ? documentFingerprint(fileStats) : undefined;
+  return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size, identity: fileIdentity(fileStats), fingerprint };
 }
 
 /** Resolve menu targets against the current workspace before handing them to the OS. */
@@ -242,8 +252,10 @@ export async function writeWorkspaceDocument(
   } else await recordDocumentVersion(canonicalRoot, canonicalFile, () => readFile(canonicalFile), version.reason, { by: version.by, label: version.label });
 
   const temporary = path.join(path.dirname(canonicalFile), `.${path.basename(canonicalFile)}.${process.pid}.${randomUUID()}.next`);
+  let previewSource: Stats | undefined;
   try {
     await writeFile(temporary, new Uint8Array(data), { mode: sourceStats.mode });
+    if (!markdown && data.byteLength >= PREVIEW_PAPER_BYTES) previewSource = await lstat(temporary);
     assertUnchanged(await lstat(canonicalFile));
     await rename(temporary, canonicalFile);
   } catch (error) {
@@ -255,7 +267,9 @@ export async function writeWorkspaceDocument(
   // The window skips its own saves when rescanning, so a skill's new use travels with the result.
   const skill = await isWorkspaceSkill(canonicalRoot, canonicalFile) ? { skill: { description: markdown ? skillDescription(readMarkdownSource(data))
     : await readChalkLeeArchiveMetadata(data).then(({ document }) => chalkLeeSkillDescription(document), () => "") } } : {};
-  return { modifiedAt: savedStats.mtimeMs, size: savedStats.size, identity: fileIdentity(savedStats), ...skill };
+  const fingerprint = previewSource && fileIdentity(previewSource) === fileIdentity(savedStats)
+    && previewSource.mtimeMs === savedStats.mtimeMs && data.byteLength === savedStats.size ? documentFingerprint(savedStats) : undefined;
+  return { modifiedAt: savedStats.mtimeMs, size: savedStats.size, identity: fileIdentity(savedStats), fingerprint, ...skill };
 }
 
 export async function createWorkspaceChalkLee(

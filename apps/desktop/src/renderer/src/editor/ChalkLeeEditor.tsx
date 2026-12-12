@@ -247,7 +247,7 @@ interface ChalkLeeEditorProps {
   onOutline(items: OutlineItem[]): void;
   onError(message: string): void;
   onDirtyChange(dirty: boolean): void;
-  onSaved(result: WriteDocumentResult, automatic: boolean, document: ChalkLeeDocument): void;
+  onSaved(result: WriteDocumentResult, automatic: boolean, document: ChalkLeeDocument, savedArchive?: ChalkLeeArchive): void;
   /** How many pictures are being redrawn and how many drawings wait to be checked, for the document's tab. */
   onFigureActivity?(activity: FigureActivity): void;
   /** Opens the ChalkLee AI settings, from a notice that asks for a model. */
@@ -1842,7 +1842,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setSaveMessage(hasNewerChanges
         ? autoSaveEnabledRef.current ? "有新更改，等待自动保存…" : "有未保存更改"
         : source === "auto" ? "已自动保存" : "已保存");
-      onSaved(result, source !== "manual", canonical.document);
+      onSaved(result, source !== "manual", canonical.document, canonical);
       onDirtyChange(hasNewerChanges);
     } catch (error) {
       setSaveFailed(true);

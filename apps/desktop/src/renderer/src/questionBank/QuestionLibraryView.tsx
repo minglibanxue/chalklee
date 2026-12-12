@@ -33,7 +33,7 @@ import { KNOWLEDGE_SORTS, isKnowledgeSort, type KnowledgeResult } from "../../..
 import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
-import { createQuestionSnapshotLoader, editableQuestionSnapshot, type QuestionSnapshotLoader } from "./questionSnapshotCache";
+import { createQuestionSnapshotLoader, readCardSnapshot, type OpenPaper, type QuestionSnapshotLoader } from "./questionSnapshotCache";
 import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
 import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
 import {
@@ -42,6 +42,7 @@ import {
 } from "./useQuestionLibrary";
 
 export interface QuestionLibraryViewProps {
+  openPaper?: OpenPaper;
   library: QuestionLibrary;
   active: boolean;
   /** Increment to focus the search box when the library is opened. */
@@ -157,7 +158,7 @@ const ROOM_UPDATE_DELAY_MS = 160;
 const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders, kind, setKind, knowledge } = library;
   // Beside a paper knowledge is listed where the paper can take it.
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
@@ -169,7 +170,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const scrollbarYRef = useRef<HTMLDivElement>(null);
   const composingRef = useRef(false);
   const handledFocus = useRef(0);
-  const snapshots = useMemo(() => createQuestionSnapshotLoader((path, id) => window.chalkLee.readQuestionSnapshot(path, id).then(editableQuestionSnapshot)), [library.workspaceRoot]);
+  const snapshots = useMemo(() => createQuestionSnapshotLoader(item => readCardSnapshot(item, openPaper)), [library.workspaceRoot, openPaper]);
   useEffect(() => () => snapshots.clear(), [snapshots]);
   const { observe, observeNear, revealVisible } = useQuestionCardViewport();
   const [papers] = useState(() => createQuestionPaperQueue(() => listRef.current));

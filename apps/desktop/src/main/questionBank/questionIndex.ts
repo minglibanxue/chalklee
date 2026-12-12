@@ -17,7 +17,6 @@ import {
   storedQuestionBankEntry,
   QUESTION_COLLECTION_FOLDER,
   questionCollectionDocumentName,
-  questionContentHash,
   questionCopies,
   questionDuplicatePartition,
   questionDuplicateBucket,
@@ -47,11 +46,11 @@ import {
   indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
   type IndexedKnowledge, type KnowledgeEntry, type KnowledgeSearchResponse, type KnowledgeSnapshot
 } from "../../shared/questionBank/knowledge";
-import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
+import { documentFingerprint, documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
-import { standaloneQuestion, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
+import { collectAssetIds, findQuestionNode, snapshotFromArchive } from "../../shared/questionBank/snapshot";
 import { workspacePapers, type WorkspacePaper } from "./workspacePapers";
 import { DuplicatePartitions } from "./duplicatePartitions";
 import { DocumentQuestionStorage, type CachedSearchData } from "./packedQuestions";
@@ -505,35 +504,8 @@ export class QuestionBankIndex {
     const root = this.requireRoot();
     if (documentKind(filePath) !== "chalklee") throw new Error("只能从 ChalkLee 中读取题目。");
     const archive = await this.readArchive(root, filePath);
-    const node = findQuestionNode(archive.document.content.content as JsonNode[], questionId);
-    if (!node) throw new Error("题目已不存在，可能已被删除，请重新搜索。");
     const number = this.findEntry(filePath, questionId)?.number ?? "";
-    const contentHash = questionContentHash(node);
-    const location = { path: filePath, relativePath: this.relative(filePath), documentTitle: documentTitle(filePath), questionId, number, contentHash };
-    const assetIds = new Set<string>();
-    const visibleAssetIds = includeSolutionAssets ? undefined : new Set<string>();
-    collectAssetIds(node, assetIds, visibleAssetIds);
-    const assets: QuestionSnapshot["assets"] = [];
-    const deferredAssetIds: string[] = [];
-    for (const asset of archive.manifest.assets) {
-      if (!assetIds.has(asset.id)) continue;
-      if (visibleAssetIds && !visibleAssetIds.has(asset.id)) { deferredAssetIds.push(asset.id); continue; }
-      const data = await archive.readAsset(asset.id);
-      assets.push({ id: asset.id, path: asset.path, mediaType: asset.mediaType, sha256: asset.sha256, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
-    }
-    // A copy keeps the type its section heading gave it, wherever it is inserted.
-    const copy = (standaloneQuestion(archive.document, location.relativePath, questionId) ?? structuredClone(node)) as QuestionSnapshot["node"];
-    const { provenance: _provenance, ...shell } = archive.document;
-    return {
-      location,
-      contentHash,
-      node: copy,
-      assets,
-      document: { ...shell, content: { ...shell.content, content: [copy] } } as ChalkLeeDocument,
-      paper: { fontFamilies: archive.document.appearance.body.fontFamilies, fontSizePt: archive.document.appearance.body.fontSizePt, hasMath: chalkLeeContentHasMath(archive.document.content) },
-      typeGiven: toldQuestionTypes(archive.document, location.relativePath).has(questionId),
-      ...(deferredAssetIds.length ? { deferredAssetIds } : {})
-    };
+    return snapshotFromArchive(archive, { path: filePath, relativePath: this.relative(filePath), documentTitle: documentTitle(filePath), questionId, number }, includeSolutionAssets);
   }
 
   /** The question's first figure, stem first, for compact basket rows; null when it has none. */
@@ -830,8 +802,8 @@ export class QuestionBankIndex {
   private async readArchive(root: string, filePath: string) {
     const verifiedArchives = this.verifiedArchives;
     const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
-    const { dev, ino, size, mtimeMs, ctimeMs } = fileStats;
-    const fingerprint = `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+    const { size } = fileStats;
+    const fingerprint = documentFingerprint(fileStats);
     const cached = this.archives.get(canonicalFile);
     if (cached?.fingerprint === fingerprint) {
       this.archives.delete(canonicalFile);
@@ -881,7 +853,7 @@ export class QuestionBankIndex {
       // Basket reads recheck the same file identity and change time after a
       // restart. Keep device/inode numbers out of the portable workspace.
       const fingerprint = createHash("sha256")
-        .update(`${fileStats.dev}:${fileStats.ino}:${fileStats.size}:${fileStats.mtimeMs}:${fileStats.ctimeMs}`).digest("hex");
+        .update(documentFingerprint(fileStats)).digest("hex");
       if (this.documents.get(filePath)?.fingerprint === fingerprint) return false;
       createdAt = fileStats.birthtimeMs;
       const location = { path: filePath, relativePath, documentTitle: documentTitle(filePath) };
@@ -1340,26 +1312,6 @@ function isInternalPath(root: string, filePath: string) {
 }
 
 const documentTitle = (filePath: string) => path.basename(filePath).replace(/\.chalklee$/i, "");
-
-function findQuestionNode(nodes: JsonNode[], questionId: string): JsonNode | null {
-  for (const node of nodes) {
-    if ((node.type === "question" || node.type === "questionGroup") && node.attrs?.id === questionId) return node;
-    if (node.content) {
-      const found = findQuestionNode(node.content, questionId);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-function collectAssetIds(node: JsonNode, ids: Set<string>, visibleIds?: Set<string>) {
-  if ((node.type === "image" || node.type === "imageInline") && typeof node.attrs?.assetId === "string") {
-    ids.add(node.attrs.assetId);
-    visibleIds?.add(node.attrs.assetId);
-  }
-  const childVisibleIds = node.type === "questionAnswer" || node.type === "questionAnalysis" ? undefined : visibleIds;
-  node.content?.forEach(child => collectAssetIds(child, ids, childVisibleIds));
-}
 
 function findImage(node: JsonNode | undefined): ChalkLeeImageAttrs | null {
   if (!node) return null;
