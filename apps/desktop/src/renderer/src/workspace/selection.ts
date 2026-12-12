@@ -13,17 +13,40 @@ export function visibleTreeEntries(
   expanded: ReadonlySet<string>,
   forceExpanded: boolean,
   listChildren: (children: WorkspaceNode[]) => WorkspaceNode[]
-): { rows: WorkspaceNode[]; byPath: Map<string, VisibleTreeEntry> } {
-  const rows: WorkspaceNode[] = [], byPath = new Map<string, VisibleTreeEntry>();
+): { rows: WorkspaceNode[]; byPath: Pick<Map<string, VisibleTreeEntry>, "get" | "has"> } {
+  const rows: WorkspaceNode[] = [], entries = new Map<string, VisibleTreeEntry>();
+  // Folder clicks need only the directory positions. Delay the file index
+  // until a file is selected, dragged or used as a drop target.
+  const files: { start: number; end: number; parentPath: string }[] = [];
   function visit(children: readonly WorkspaceNode[], parentPath: string) {
+    let start = -1;
     for (const node of children) {
-      byPath.set(node.path, { node, parentPath, index: rows.length });
+      if (node.kind === "file") {
+        if (start < 0) start = rows.length;
+        rows.push(node);
+        continue;
+      }
+      if (start >= 0) { files.push({ start, end: rows.length, parentPath }); start = -1; }
+      entries.set(node.path, { node, parentPath, index: rows.length });
       rows.push(node);
-      if (node.kind === "directory" && (forceExpanded || expanded.has(node.path))) visit(listChildren(node.children), node.path);
+      if (forceExpanded || expanded.has(node.path)) visit(listChildren(node.children), node.path);
     }
+    if (start >= 0) files.push({ start, end: rows.length, parentPath });
   }
   visit(nodes, rootPath);
-  return { rows, byPath };
+  function get(path: string) {
+    if (files.length && !entries.has(path)) {
+      for (const { start, end, parentPath } of files) {
+        for (let index = start; index < end; index++) {
+          const node = rows[index];
+          entries.set(node.path, { node, index, parentPath });
+        }
+      }
+      files.length = 0;
+    }
+    return entries.get(path);
+  }
+  return { rows, byPath: { get, has: path => get(path) !== undefined } };
 }
 
 /** A selected folder brings its contents along, so entries inside another selected folder are left out. */

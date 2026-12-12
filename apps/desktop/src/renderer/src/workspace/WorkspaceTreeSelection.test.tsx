@@ -65,7 +65,7 @@ function dispatch(target: Element, type: string, values = {}) {
 }
 const click = (path: string, keys = {}) => dispatch(row(path), "click", { button: 0, ...keys });
 
-it("locates a distant file and selects the whole range across unmounted rows", () => {
+it.each([1200, 5150])("locates a distant file and selects across %i rows including unmounted files", count => {
   const groups: Element[] = [];
   let show: (element: Element) => void;
   vi.stubGlobal("IntersectionObserver", class {
@@ -75,7 +75,7 @@ it("locates a distant file and selects the whole range across unmounted rows", (
     observe(group: Element) { groups.push(group); }
     unobserve() {}
   });
-  const files = Array.from({ length: 1200 }, (_, i) => file("/workspace", `练习${String(i).padStart(4, "0")}.pdf`));
+  const files = Array.from({ length: count }, (_, i) => file("/workspace", `练习${String(i).padStart(4, "0")}.pdf`));
   const { render, conversion } = mount({ rootNode: folder("/workspace", files), expanded: [] });
   act(() => show(groups[0]));
   click(files[0].path, { metaKey: true });
