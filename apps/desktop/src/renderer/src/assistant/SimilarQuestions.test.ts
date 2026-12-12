@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assistantTurns } from "./assistantTurns";
 import {
   buildSimilarQuestionPrompt, createDefaultSimilarConfig, parseSimilarQuestionPrompt, rememberSimilarConfig, rememberedSimilarConfig,
-  resizeSimilarConfig, similarConfigFromPlan, similarSlots
+  resizeSimilarConfig, similarConfigFromPlan, similarQuestionExternalText, similarSlots
 } from "./SimilarQuestions";
 
 describe("similar question config", () => {
@@ -45,6 +45,18 @@ describe("similar question config", () => {
     });
     expect(similarConfigFromPlan(plan)).toEqual(config);
     expect(parseSimilarQuestionPrompt("把第 3 题出 2 道相似题")).toBeNull();
+  });
+
+  it("asks an app outside ChalkLee for the same questions, to choose from in its own conversation", () => {
+    const config = { count: 2, directions: [{ kind: "pitfall" as const, custom: "" }, { kind: "custom" as const, custom: "结合化学浓度计算" }], note: "数据尽量用整数" };
+    const text = similarQuestionExternalText(config, { filePath: "/w/数学/期中.chalklee", documentTitle: "期中", questionId: "q3", label: "第 3 题" }, "数学/期中.chalklee");
+    expect(text.split("\n")).toEqual([
+      "请通过已连接的 ChalkLee MCP，以 ChalkLee 当前工作区「./数学/期中.chalklee」中的第 3 题（题目 id q3）为母题，出 2 道相似题：",
+      "1. 易错专练", "2. 结合化学浓度计算", "补充要求：数据尽量用整数",
+      "先在对话里给我挑选，不改动原卷；我选定后再存进题库或放进我说的文档。"
+    ]);
+    // Not the panel's own request, so it never reads back as a similar-question tab.
+    expect(parseSimilarQuestionPrompt(text)).toBeNull();
   });
 
   it("names a question without a number by its document", () => {

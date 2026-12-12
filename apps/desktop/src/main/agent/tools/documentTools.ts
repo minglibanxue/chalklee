@@ -8,7 +8,7 @@ import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH } from "@chalkle
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import type { AssistantUiContext } from "../../../shared/agent/assistant";
-import { assistantContextLines } from "../assistant/prompt";
+import { assistantContextLines } from "../../../shared/agent/contextLines";
 import { AGENT_DESIGN_GUIDE, agentDesignInternalSelectors, type AgentDesignPatch } from "../../../shared/agent/design";
 import { AGENT_OPTION_LAYOUTS } from "../../../shared/agent/editing";
 import { AGENT_CONTENT_FORMAT, AGENT_DIFFICULTY } from "../content";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversionActivity, conversionBatchEndedText, conversionBatchSummary, conversionDurationText, conversionInstruction, conversionNextStep, conversionOpenTarget, conversionStatusText, conversionUnfinished, draftOpening, newlyEndedConversions, proofreadPending, type ConversionTask } from "./tasks";
+import { conversionActivity, conversionBatchEndedText, conversionBatchSummary, conversionBatchInstruction, conversionDurationText, conversionInstruction, conversionNextStep, conversionOpenTarget, conversionStatusText, conversionUnfinished, draftOpening, newlyEndedConversions, proofreadPending, type ConversionTask } from "./tasks";
 import type { ImportUnitResult } from "./types";
 
 describe("conversionInstruction", () => {
@@ -11,6 +11,15 @@ describe("conversionInstruction", () => {
     expect(resumed).toContain("conversion_deliver");
     expect(resumed).toContain("conversion_open");
     expect(conversionInstruction("数学/期中卷.pdf", true)).toContain("conversion_tasks");
+  });
+
+  it("hands several originals over in one message, each with its answer file", () => {
+    expect(conversionBatchInstruction([{ path: "数学/期中卷.pdf" }])).toBe(conversionInstruction("数学/期中卷.pdf"));
+    expect(conversionBatchInstruction([{ path: "数学/期中卷.pdf", answers: "数学/期中卷答案.pdf" }, { path: "数学/月考.docx" }]).split("\n")).toEqual([
+      "请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的这 2 份原稿逐份转换为 ChalkLee，转完一份再转下一份：",
+      "- 「./数学/期中卷.pdf」，答案在「./数学/期中卷答案.pdf」，写进这份的题目里",
+      "- 「./数学/月考.docx」"
+    ]);
   });
 });
 

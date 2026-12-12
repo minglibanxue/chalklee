@@ -1,13 +1,16 @@
+import type { AssistantUiContext } from "../../../shared/agent/assistant";
+import { assistantContextLines } from "../../../shared/agent/contextLines";
 import type { AssistantTurn } from "./assistantTurns";
 
 const STEPS_LISTED = 8;
 
 /**
- * What the teacher pastes into an AI app outside ChalkLee when ChalkLee AI's balance ran out partway through a request:
- * the request in their own words, where they were in ChalkLee, and what ChalkLee AI already did, so it is not done twice.
- * The app reads through ChalkLee MCP what the teacher is looking at now.
+ * What the teacher pastes into an AI app outside ChalkLee when ChalkLee AI stopped partway through a request because its
+ * model could not go on (`reason`, such as the balance running out): the request in their own words, where they were in
+ * ChalkLee, and what ChalkLee AI already did, so it is not done twice. The app reads through ChalkLee MCP what the teacher
+ * is looking at now.
  */
-export function assistantHandOffText(turn: AssistantTurn): string | undefined {
+export function assistantHandOffText(turn: AssistantTurn, reason = "模型余额或额度不足"): string | undefined {
   const user = turn.user;
   if (!user?.text.trim()) return undefined;
   const context = user.context;
@@ -17,10 +20,26 @@ export function assistantHandOffText(turn: AssistantTurn): string | undefined {
   const done = turn.blocks.flatMap(block => block.kind === "steps" || block.kind === "similarQuestions" ? block.steps : block.kind === "organize" ? [block.step] : [])
     .filter(step => step.status === "done").map(step => step.label);
   return [
-    `请通过已连接的 ChalkLee MCP，接着完成我在 ChalkLee 里交给 ChalkLee AI 的事，它因模型余额或额度不足没做完：「${user.text.trim()}」。`,
+    `请通过已连接的 ChalkLee MCP，接着完成我在 ChalkLee 里交给 ChalkLee AI 的事，它因${reason}没做完：「${user.text.trim()}」。`,
     where ? `${where}。` : "",
     context?.images ? `我当时附了 ${context.images} 张图片，需要的话我再发给你。` : "",
     done.length ? `ChalkLee AI 已经做了：${done.slice(0, STEPS_LISTED).join("；")}${done.length > STEPS_LISTED ? " 等" : ""}，不要重复做。` : "",
     "先用 workspace_list 看我现在在 ChalkLee 中看什么（inView），再接着做。"
   ].join("");
+}
+
+/**
+ * What the teacher pastes into an AI app outside ChalkLee for a request ChalkLee AI has no model to take: their words, and
+ * what went along with them, written as ChalkLee AI would have received it (the same lines), so the app finds the same
+ * document, question or picture by its path and id. Pictures cannot go along on the clipboard.
+ */
+export function externalRequestText(text: string, context: AssistantUiContext, relative: (file: string) => string, images = 0): string {
+  // Other open papers and framed places are for ChalkLee AI's own conversation; the frames hand themselves over.
+  const seen = assistantContextLines({ ...context, openDocuments: [], sourceFrames: null }, relative)
+    .filter(line => context.activeDocument || context.place === "library" || line !== "当前没有打开文档");
+  return [
+    `请通过已连接的 ChalkLee MCP，在 ChalkLee 当前工作区中帮我做这件事：「${text.trim()}」`,
+    ...seen.length ? ["我在 ChalkLee 中看的是（路径相对于工作区）：", ...seen] : [],
+    ...images ? [`我还附了 ${images} 张图片，复制不过来，需要的话我再发给你。`] : []
+  ].join("\n");
 }

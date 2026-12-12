@@ -424,6 +424,7 @@
   cursor: pointer;
 }
 .settings-inline-link:hover, .settings-inline-button:hover { text-decoration: underline; }
+.settings-page-header .settings-inline-error { color: var(--cm-ui-danger); }
 
 .settings-switch {
   position: relative;

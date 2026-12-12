@@ -10,6 +10,12 @@ export const EXTERNAL = "外部 AI 应用";
 export type ExternalConnection = "ready" | "off" | "failed";
 export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "error">): ExternalConnection => !view.enabled ? "off" : view.error ? "failed" : "ready";
 
+/** Checking and turning on the window's MCP connection, the same for every hand-off; the copying and its settings page vary. */
+export const windowConnectionActions = {
+  onCheckConnection: async () => externalConnectionOf(await window.chalkLee.getMcpSettings()),
+  onEnableConnection: async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true))
+} satisfies Pick<ExternalHandOffActions, "onCheckConnection" | "onEnableConnection">;
+
 /** What handing a conversion to an AI app outside ChalkLee needs from the window. */
 export interface ExternalHandOffActions {
   /** Whether an outside AI app could reach ChalkLee now; asked before copying. */
@@ -65,10 +71,12 @@ export function useExternalHandOff(actions: ExternalHandOffActions, onError: (me
 }
 
 /** The button that copies the instruction: a copy symbol, a check once copied. */
-export function ExternalHandOffButton({ handOff, label = `交给${EXTERNAL}`, title, primary = false, disabled = false, iconSize = 14 }: {
+export function ExternalHandOffButton({ handOff, label = `交给${EXTERNAL}`, title, primary = false, disabled = false, iconSize = 14, className }: {
   handOff: ReturnType<typeof useExternalHandOff>; label?: string; title: string; primary?: boolean; disabled?: boolean; iconSize?: number;
+  /** In place of the plain "primary" look, where the button keeps the styles of the place it stands in. */
+  className?: string;
 }) {
-  return <button ref={handOff.ref} type="button" className={primary ? "primary" : undefined} disabled={disabled} aria-haspopup="dialog" aria-expanded={handOff.asking ? true : undefined}
+  return <button ref={handOff.ref} type="button" className={className ?? (primary ? "primary" : undefined)} disabled={disabled} aria-haspopup="dialog" aria-expanded={handOff.asking ? true : undefined}
     title={title} onClick={() => void handOff.handOff()}>{handOff.copied ? <Check size={iconSize} aria-hidden="true" /> : <Copy size={iconSize} aria-hidden="true" />}{label}</button>;
 }
 
@@ -93,7 +101,9 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     const place = () => {
       const rect = target.getBoundingClientRect();
       const left = Math.max(8, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
-      Object.assign(panel.style, { left: `${left}px`, top: `${rect.bottom + 6}px` });
+      // Under the button, or above it where the button sits at the bottom of the window, as the message box does.
+      const below = rect.bottom + 6 + panel.offsetHeight <= window.innerHeight - 8 || rect.top - 6 - panel.offsetHeight < 8;
+      Object.assign(panel.style, { left: `${left}px`, top: `${below ? rect.bottom + 6 : rect.top - 6 - panel.offsetHeight}px` });
     };
     place();
     panel.querySelector<HTMLElement>(".primary")?.focus({ preventScroll: true });
@@ -116,7 +126,7 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
     {/* One sentence per line, so lines break at the punctuation rather than mid-phrase. */}
     <p id="source-conversion-prompt-text">{off
-      ? <>连接已在设置中关闭，指令发过去也无法转换。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>
+      ? <>连接已在设置中关闭，打开后它才能在 ChalkLee 里做事。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>
       : <>ChalkLee 的连接服务没有启动，<br />WorkBuddy 等外部 AI 应用暂时连不上。</>}</p>
     {error ? <p className="source-conversion-prompt-error" role="alert">{error}</p> : null}
     <footer>

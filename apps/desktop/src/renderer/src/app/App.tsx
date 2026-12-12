@@ -79,7 +79,7 @@ import { DocumentVersionsControls } from "../workspace/DocumentVersions";
 import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
@@ -348,7 +348,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const ocrReturnRef = useRef<string>();
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   /** What was waiting for a model when settings opened to set one up, carried on once one can convert; absent, settings stay open as usual. */
-  const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run(displayName?: string): void } | null>(null);
+  // What setting up a model was for, done once it is ready; or handed to an AI app outside ChalkLee from the same page
+  // (`handOff` copies the instruction), after which setting up no longer starts it.
+  const [settingsAfterSetup, setSettingsAfterSetup] = useState<{ run?(displayName?: string): void; handOff?(): Promise<void> } | null>(null);
   const documentLatinFont = useChalkLeeLatinFont(), documentChineseFont = useChalkLeeChineseFont();
   // Word that ChalkLee AI or an external AI exports without the window takes the same default faces.
   useEffect(() => {
@@ -1582,10 +1584,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [workspace?.root.path]);
 
   /** Opens ChalkLee AI settings to set up a model; once one can convert, settings close and `after` carries on. */
-  function setUpModel(after: (displayName?: string) => void, conversion = true) {
+  function setUpModel(after: (displayName?: string) => void, conversion = true, handOff?: () => Promise<void>) {
     setSettingsConversionGuide(conversion);
-    setSettingsAfterSetup({ run: after });
+    setSettingsAfterSetup({ run: after, ...(handOff ? { handOff } : {}) });
     setSettingsPage("ai");
+  }
+
+  /** The originals a conversion waiting for a model was to convert, handed to an AI app outside ChalkLee instead. */
+  function conversionHandOff(items: ReadonlyArray<{ path: string; answers?: string }>) {
+    const root = workspaceRootRef.current;
+    if (!root || !items.length) return undefined;
+    if (items.length === 1 && !items[0].answers) return () => window.chalkLee.copyConversionInstruction(items[0].path, false);
+    const relative = (file: string) => workspaceRelativePath(root, file);
+    return () => window.chalkLee.copyText(conversionBatchInstruction(items.map(item => ({ path: relative(item.path), ...(item.answers ? { answers: relative(item.answers) } : {}) }))));
   }
 
   function closeSettings() {
@@ -1606,7 +1617,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     // Converting by rules asks no model.
     if (request.method !== "rules") {
       const settings = await window.chalkLee.getAiSettings();
-      if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error)))); return; }
+      // An outside app converts an original whole: not a part of one. The rest of an original nothing was converted of yet is all of it.
+      const whole = !request.into && (request.part === undefined
+        || request.part === "rest" && !conversionTasks.some(task => task.source.path === request.sourcePath && task.part));
+      if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error))), true, whole ? conversionHandOff([{ path: request.sourcePath }]) : undefined); return; }
     }
     await window.chalkLee.startConversion(withAnswerFile(request));
   }
@@ -1731,7 +1745,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   async function resumeConversion(id: string) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setUpModel(() => void resumeConversion(id).catch(error => notify(errorMessage(error)))); return; }
+    const task = conversionTasks.find(item => item.id === id);
+    if (!settings.ready) { setUpModel(() => void resumeConversion(id).catch(error => notify(errorMessage(error))), true, task && !task.part ? conversionHandOff([{ path: task.source.path }]) : undefined); return; }
     await window.chalkLee.resumeConversion(id);
   }
 
@@ -3659,14 +3674,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function openBatchConversion(targets: ConversionTargets) {
     try {
       const settings = await window.chalkLee.getAiSettings();
-      if (!settings.ready) { setUpModel(() => void openBatchConversion(targets)); return; }
+      if (!settings.ready) { setUpModel(() => void openBatchConversion(targets), true, conversionHandOff(targets.start.map(file => ({ path: file.path })))); return; }
       setBatchConversion({ targets, model: settings.serviceName ? `${settings.serviceName} · ${settings.model}` : settings.model });
     } catch (error) { notify(errorMessage(error)); }
   }
 
   async function startBatchConversion(items: ConversionItem[]) {
     const settings = await window.chalkLee.getAiSettings();
-    if (!settings.ready) { setBatchConversion(null); setUpModel(() => void startBatchConversion(items).catch(error => notify(errorMessage(error)))); return; }
+    if (!settings.ready) {
+      setBatchConversion(null);
+      setUpModel(() => void startBatchConversion(items).catch(error => notify(errorMessage(error))), true,
+        conversionHandOff(items.map(({ file, joined }) => ({ path: file.path, ...(joined ? { answers: joined.path } : {}) }))));
+      return;
+    }
     const batch = crypto.randomUUID();
     let started = 0;
     const failed: string[] = [];
@@ -5019,7 +5039,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onMode: mode => setThemePreference(current => ({ ...current, mode })),
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
-        onReady={settingsAfterSetup ? displayName => { closeSettings(); settingsAfterSetup.run(displayName); } : undefined}
+        onReady={settingsAfterSetup?.run ? displayName => { closeSettings(); settingsAfterSetup.run?.(displayName); } : undefined}
+        conversionHandOff={settingsAfterSetup?.handOff ? async () => {
+          const handOff = settingsAfterSetup.handOff!;
+          await handOff();
+          // Handed over: a model set up now does not convert the same originals a second time.
+          setSettingsAfterSetup({ handOff });
+        } : undefined}
         tips={documentOnly ? undefined : { label: tips.again, onStart: () => { closeSettings(); tips.resume(); } }}
         onClose={closeSettings} /> : null}
       <FirstRunTip step={tip && tip !== "done" ? tip : null} onSeen={tips.see} onSkip={tips.stop} />

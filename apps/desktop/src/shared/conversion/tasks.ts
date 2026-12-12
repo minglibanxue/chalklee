@@ -319,6 +319,15 @@ export function conversionInstruction(relativePath: string, resume = false, sess
     : `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。`;
 }
 /**
+ * Several originals at once for an AI app outside ChalkLee, one after another as ChalkLee AI converts a batch; an answer
+ * file that goes with a paper is read into the paper's document, as ChalkLee AI does.
+ */
+export function conversionBatchInstruction(items: ReadonlyArray<{ path: string; answers?: string }>): string {
+  if (items.length === 1 && !items[0].answers) return conversionInstruction(items[0].path);
+  return [`请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的这 ${items.length} 份原稿逐份转换为 ChalkLee，转完一份再转下一份：`,
+    ...items.map(item => `- 「./${item.path}」${item.answers ? `，答案在「./${item.answers}」，写进这份的题目里` : ""}`)].join("\n");
+}
+/**
  * What ChalkLee AI's own conversion left undone, when it stopped short and saved a document: stopped by the model (its
  * balance, its Key or the model itself), not finished, or with pages still kept as their image. An AI app outside ChalkLee
  * goes on from that document rather than convert the original anew. `pages` leaves out a run that stopped as a whole,

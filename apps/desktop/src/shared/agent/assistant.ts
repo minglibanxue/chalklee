@@ -74,8 +74,8 @@ export const ASSISTANT_PICKED_LIMIT = 100;
 export interface AssistantImage { data: string; mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" }
 export const ASSISTANT_IMAGE_LIMIT = 4;
 
-/** The selected question as the teacher reads it: editors give "第 3 题" or "题组", others a bare number. */
-export const assistantQuestionLabel = (label: string) => /^第|题/.test(label) ? label : `第 ${label} 题`;
+/** A selected question as the teacher reads it: a bare number becomes “第 3 题”; “第 3 题”“【例1】”“题组” stay as they are. */
+export const assistantQuestionLabel = (label: string) => /^\d+$/.test(label.trim()) ? `第 ${label.trim()} 题` : label;
 /** A ticked question as the teacher reads it: a bare printed number becomes “第 7 题”; “例1”“题组” stay as they are. */
 export const assistantPickedLabel = (label: string | null) => !label ? "无题号" : /^\d+$/.test(label) ? `第 ${label} 题` : label;
 

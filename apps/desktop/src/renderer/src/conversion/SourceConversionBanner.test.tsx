@@ -352,7 +352,7 @@ describe("source conversion banner", () => {
     // Nothing is copied yet: the prompt under the button has to be answered.
     expect(callbacks.onCopyInstruction).not.toHaveBeenCalled();
     expect(prompt()?.querySelector("strong")?.textContent).toBe("外部 AI 应用现在连不上 ChalkLee");
-    expect(prompt()?.textContent).toContain("连接已在设置中关闭，指令发过去也无法转换。");
+    expect(prompt()?.textContent).toContain("连接已在设置中关闭，打开后它才能在 ChalkLee 里做事。");
     expect(button("交给外部 AI 应用")!.getAttribute("aria-expanded")).toBe("true");
     await press("取消");
     expect(prompt()).toBeNull();
