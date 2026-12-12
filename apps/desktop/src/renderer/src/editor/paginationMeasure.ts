@@ -344,7 +344,10 @@ export function measureChalkLeePagination(
   const firstBroken = Math.max(1, front);
   if (!items.length) return { gaps: [], pageCount: firstBroken };
 
-  const breaks = paginateChalkLeeFlow(items, contentHeight, items.length, (firstBroken - 1) * contentHeight);
+  const firstPageStart = (firstBroken - 1) * contentHeight;
+  const breaks = local && cache?.flow
+    ? paginateChalkLeeMeasuredQuestion(editor, content, safeScale, contentHeight, firstPageStart, items, cache, cache.flow)
+    : paginateChalkLeeFlow(items, contentHeight, items.length, firstPageStart);
   const singleColumn = (document.appearance.page.columnCount ?? 1) <= 1;
   const doc = editor.state.doc;
   let rootBoundaries: Set<number> | undefined;
@@ -485,7 +488,11 @@ function invalidateChalkLeeFlowBlocks(content: HTMLElement, cache: ChalkLeeFlowM
     // Page gaps are hidden while the flow is measured, and the selectors that read what comes before an element see
     // through them. An edit that moves the page breaks places, removes and resizes many of them, and the blocks around
     // them keep their layout: a block that does change size is measured again.
-    if ((target instanceof Element ? target : target.parentElement)?.closest(".chalklee-page-gap")) continue;
+    // Row and column handles are absolute overlays. They move when a distant
+    // page break moves, even when the measured cells and their contents stay put.
+    if ((target instanceof Element ? target : target.parentElement)?.closest(
+      ".chalklee-page-gap, .chalklee-table-column-selector-layer, .chalklee-table-row-selector-layer, .chalklee-table-column-resize-layer, .chalklee-table-row-resize-layer"
+    )) continue;
     if (type === "childList" && addedNodes.length + removedNodes.length
       && [...addedNodes, ...removedNodes].every(node => node instanceof Element && node.classList.contains("chalklee-page-gap"))) continue;
     // A block added or removed: the blocks after it may look different by the selectors that read what comes just
@@ -521,6 +528,9 @@ export function applyChalkLeeMeasuredGaps(editor: Editor, content: HTMLElement, 
   if (!cache || editor.state.doc !== before) return;
   const records = cache.observer.takeRecords().filter(record => {
     const element = record.target instanceof Element ? record.target : record.target.parentElement;
+    // Pagination inserts and removes its own continuation rows next to the authored rows.
+    if (element?.matches("tbody") && record.type === "childList" && [...record.addedNodes, ...record.removedNodes]
+      .every(node => node instanceof Element && node.matches("tr.chalklee-page-repeat-header, tr.chalklee-page-gap-table"))) return false;
     if (!element?.matches("p, h1, h2, h3, h4, h5, h6")) return true;
     if (record.type === "characterData") return false;
     return record.type !== "childList" || [...record.addedNodes, ...record.removedNodes].some(node =>
@@ -744,6 +754,81 @@ type ChalkLeeFlowSnapshot = {
   contentTop: number;
   contentHeight: number;
 };
+
+function paginateChalkLeeMeasuredQuestion(
+  editor: Editor, content: HTMLElement, scale: number, contentHeight: number, firstPageStart: number,
+  items: ChalkLeePaginationFlowItem[], cache: ChalkLeeFlowMeasurements, saved: ChalkLeeFlowSnapshot
+) {
+  const check = new Set<ChalkLeePaginationFlowItem>();
+  const placed = paginateChalkLeeFlow(items, contentHeight, items.length, firstPageStart, check);
+  const hasHeaders = items.some(item => item.tableHeader);
+  if (!hasHeaders && !check.size) return placed;
+
+  return measureWithoutChalkLeePageGaps(content, () => {
+    const current = hasHeaders ? refreshChalkLeeFlowHeaders(editor, items, scale, contentHeight) : items;
+    if (current) {
+      if (hasHeaders) {
+        check.clear();
+        const breaks = paginateChalkLeeFlow(current, contentHeight, current.length, firstPageStart, check);
+        if (!check.size) return breaks;
+      }
+      const checked = checkChalkLeePageFit(editor, content, scale, contentHeight, firstPageStart, current, check, saved);
+      if (checked) return checked;
+    }
+    // A keep rule crossing blocks or a newly ambiguous page requires the whole authored flow.
+    cache.blocks = new WeakMap();
+    const full = chalkLeeFlowItems(editor, content, scale, contentHeight, cache);
+    return paginateChalkLeeFlow(full, contentHeight, full.length, firstPageStart);
+  });
+}
+
+/** Repeated headers reserve their actual height on the next sheet. Even unchanged rows at a
+ * different screen offset can round to a different height, which also keys their decoration. */
+function refreshChalkLeeFlowHeaders(editor: Editor, items: ChalkLeePaginationFlowItem[], scale: number, contentHeight: number) {
+  const refreshed = new Map<ChalkLeeRepeatedTableHeader, ChalkLeeRepeatedTableHeader>();
+  for (const item of items) {
+    if (!item.tableHeader || refreshed.has(item.tableHeader)) continue;
+    const row = editor.view.nodeDOM(item.pos);
+    const table = row instanceof HTMLTableRowElement ? row.closest("table") : null;
+    if (!table) return;
+    const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>(":scope > tbody > tr[data-node-id]"));
+    const header = chalkLeeRepeatedTableHeader(rows, scale, contentHeight);
+    if (!header) return;
+    refreshed.set(item.tableHeader, header);
+  }
+  return items.map(item => item.tableHeader ? { ...item, tableHeader: refreshed.get(item.tableHeader) } : item);
+}
+
+/** Check both ends of a nearly full page at their new gapless positions. A translation of
+ * previously rounded line rectangles can put a line on the other side of the fit threshold. */
+function checkChalkLeePageFit(
+  editor: Editor, content: HTMLElement, scale: number, contentHeight: number, firstPageStart: number,
+  items: ChalkLeePaginationFlowItem[], check: Set<ChalkLeePaginationFlowItem>, saved: ChalkLeeFlowSnapshot
+) {
+  if (check.size > 128) return;
+  const origin = content.getBoundingClientRect().top;
+  const byBlock = new Map<HTMLElement, ChalkLeePaginationFlowItem[]>();
+  const replacements = new Map<ChalkLeePaginationFlowItem, ChalkLeePaginationFlowItem>();
+  for (const item of check) {
+    const block = saved.blocks[editor.state.doc.resolve(item.pos).index(0)];
+    if (!block || item.forced) return;
+    let lines = byBlock.get(block.host);
+    if (!lines) {
+      const flow = collectChalkLeeFlowItems(editor, block.host, scale, contentHeight, origin, () => 0);
+      lines = joinChalkLeeFlow(flow, contentHeight);
+      byBlock.set(block.host, lines);
+    }
+    const matches = lines.filter(line => line.pos === item.pos && line.kind === item.kind
+      && Math.abs(line.top - item.top) < .5 && Math.abs(line.bottom - item.bottom) < .5);
+    if (matches.length !== 1) return;
+    replacements.set(item, { ...item, top: matches[0].top, bottom: matches[0].bottom });
+  }
+  const corrected = items.map(item => replacements.get(item) ?? item);
+  const next = new Set<ChalkLeePaginationFlowItem>();
+  const breaks = paginateChalkLeeFlow(corrected, contentHeight, corrected.length, firstPageStart, next);
+  const verified = new Set(replacements.values());
+  if (Array.from(next).every(item => verified.has(item))) return breaks;
+}
 
 /** Walk the direct siblings together. Looking up every position with nodeDOM
  * starts at the first view sibling every time. Fall back at any unrecognized

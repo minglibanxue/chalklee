@@ -51,6 +51,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const renderedColumnWidths = previewColumnWidths ?? savedColumnWidths ?? chalkLeeAutoTableColumnWeights(node);
   const columnPercentages = tableColumnPercentages(renderedColumnWidths);
   const columnPercentagesKey = columnPercentages.join(",");
+  const savedWidthsPt = savedColumnWidths?.join(",");
   useEffect(() => {
     const table = tableGridRef.current?.querySelector<HTMLTableElement>(":scope > table[data-chalklee-table]");
     if (!table) return;
@@ -65,9 +66,9 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       column.style.width = `${percentage}%`;
       return column;
     }));
-    if (savedColumnWidths) table.dataset.columnWidthsPt = savedColumnWidths.join(",");
+    if (savedWidthsPt) table.dataset.columnWidthsPt = savedWidthsPt;
     else delete table.dataset.columnWidthsPt;
-  }, [columnPercentagesKey, savedColumnWidths]);
+  }, [columnPercentagesKey, savedWidthsPt]);
   useEffect(() => {
     const grid = tableGridRef.current;
     const table = grid?.querySelector<HTMLTableElement>(":scope > table[data-chalklee-table]");

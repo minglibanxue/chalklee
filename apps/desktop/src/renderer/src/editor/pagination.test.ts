@@ -497,6 +497,22 @@ describe("ChalkLee pagination", () => {
     ]);
   });
 
+  it("checks the start and last line of a distant page when rounding could change which line fits", () => {
+    const top = 280_000;
+    for (const bottom of [193.48, 193.52]) {
+      const lines = [
+        { pos: 1, top, bottom: top + 16 },
+        { pos: 2, top: top + 93, bottom: top + 109 },
+        { pos: 3, top: top + 180, bottom: top + bottom },
+        { pos: 4, top: top + 200, bottom: top + 216 }
+      ];
+      const check = new Set<ChalkLeePaginationFlowItem>();
+      const breaks = paginateChalkLeeFlow(lines, 100, lines.length, top, check);
+      expect(breaks.map(item => item.pos)).toEqual([2, bottom < 193.5 ? 4 : 3]);
+      expect(check).toEqual(new Set([lines[1], lines[2]]));
+    }
+  });
+
   it("keeps an option's letter on the page of its opening text", () => {
     const schema = new Schema({ nodes: {
       doc: { content: "option+" }, option: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {}

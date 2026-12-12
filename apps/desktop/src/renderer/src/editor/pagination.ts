@@ -735,10 +735,13 @@ export function paginateChalkLeeFlow(
   contentHeight: number,
   maxBreaks = items.length,
   /** Where the page to break first begins, after pages that are already laid out. */
-  firstPageStart = 0
+  firstPageStart = 0,
+  /** Lines whose measured rounding could change a page break, and the starts of those pages. */
+  checkFit?: Set<ChalkLeePaginationFlowItem>
 ): ChalkLeePaginationBreak[] {
   const breaks: ChalkLeePaginationBreak[] = [];
   let pageStart = firstPageStart;
+  let pageStartItem: ChalkLeePaginationFlowItem | undefined;
   let reservedPageTop = 0;
   let first = 0, nextForced = 0;
   const forced = items.filter(item => item.forced);
@@ -748,6 +751,8 @@ export function paginateChalkLeeFlow(
   }
   while (breaks.length < maxBreaks) {
     const boundary = pageStart + Math.max(1, contentHeight - reservedPageTop);
+    // At large offsets, transformed line edges lose precision in Chromium's screen coordinates.
+    const rounding = checkFit ? Math.min(.25, 1 / 64 + Math.abs(boundary) * 2 ** -22) : 0;
     while (nextForced < forced.length && forced[nextForced].top <= pageStart + .5) nextForced++;
     const forcedBreak = forced[nextForced];
     // A later page can never break at a line already above its start. A repeated table
@@ -756,6 +761,10 @@ export function paginateChalkLeeFlow(
     let overflowIndex = first;
     while (overflowIndex < items.length) {
       const item = items[overflowIndex];
+      if (checkFit && !item.forced && item.top > pageStart + .5 && Math.abs(item.bottom - (boundary + .5)) <= rounding) {
+        checkFit.add(item);
+        if (pageStartItem) checkFit.add(pageStartItem);
+      }
       if (!item.forced && item.top > pageStart + .5 && item.bottom > boundary + .5) break;
       overflowIndex++;
     }
@@ -783,6 +792,7 @@ export function paginateChalkLeeFlow(
       fillPx: boundary - start.top
     });
     pageStart = start.top;
+    pageStartItem = start;
     reservedPageTop = Math.max(0, row?.tableHeader?.heightPx ?? 0) + (start.frameTopPx ?? 0);
   }
   return breaks;
