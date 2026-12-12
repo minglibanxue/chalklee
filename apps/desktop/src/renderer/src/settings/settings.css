@@ -507,18 +507,14 @@
 }
 .settings-service-row + .settings-service-row,
 [data-setting-id="ai-services"] .settings-row + .settings-service-row { box-shadow: inset 0 .5px 0 var(--settings-line); }
+/* The logo stands on its own, without a tile behind it, and lines up with the row's text at the left. */
 .settings-service-icon {
-  width: 38px;
-  height: 38px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   flex: none;
-  border: .5px solid var(--cm-theme-state-border);
-  border-radius: 10px;
-  color: var(--cm-theme-accent-ink);
-  background: var(--cm-theme-icon-surface);
 }
-.settings-service-logo { border: 0; background: var(--cm-neutral-step-3); }
 .settings-service-logo .ai-provider-logo { width: 24px; height: 24px; }
 /* Generic fallback glyphs use the same space as brand logos. */
 .settings-service-glyph { color: var(--cm-ui-muted); }
