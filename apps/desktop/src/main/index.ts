@@ -67,6 +67,7 @@ import { DEFAULT_TAGGING_PREFERENCES } from "../shared/questionBank/taggingScope
 import { QuestionBankService } from "./questionBank/service";
 import createQuestionBankWorker from "./questionBank/worker?nodeWorker";
 import createArchiveValidationWorker from "./workspace/archiveValidationWorker?nodeWorker";
+import createVersionWorker from "./workspace/versionWorker?nodeWorker";
 import createWorkspaceTreeWorker from "./workspace/treeWorker?nodeWorker";
 import createWorkspaceWatcherWorker from "./workspace/watcherWorker?nodeWorker";
 import { WorkspaceTreeService } from "./workspace/treeService";
@@ -1299,7 +1300,8 @@ function registerIpc(): void {
 
   handleDesktop("document:write", async (_event, filePath: string, data: ArrayBuffer, expectedModifiedAt: number | null) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    const result = await writeWorkspaceDocument(workspaceRoot, filePath, data, expectedModifiedAt);
+    const result = await writeWorkspaceDocument(workspaceRoot, filePath, data, expectedModifiedAt,
+      { reason: "edit", createWorker: () => createVersionWorker({}) });
     applicationWrites.record(filePath, result);
     localAgentServer?.publish("workspace:changed", { kind: "changed", path: filePath, at: Date.now() } satisfies WorkspaceChange);
     return result;

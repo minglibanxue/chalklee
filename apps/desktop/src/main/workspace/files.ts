@@ -3,6 +3,7 @@ import { readMarkdownSource } from "../../shared/markdown/source";
 import { validateMarkdownBytes } from "./markdownSource";
 import { recordPageVersion } from "./pageVersions";
 import type { Stats } from "node:fs";
+import type { Worker } from "node:worker_threads";
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -14,7 +15,7 @@ import type { VerifyWorkspaceArchive } from "./archiveValidation";
 import { openWorkspaceArchiveValidationCache } from "./archiveValidationCache";
 import { chalkLeeSkillDescription, isWorkspaceSkill, markSkills } from "./skills";
 import { SKILLS_FOLDER, skillDescription } from "../../shared/skills";
-import { recordDocumentVersion } from "./versions";
+import { recordDocumentVersion, recordLargeFileVersion } from "./versions";
 import type { DocumentVersionReason, OpenPaperHistory } from "../../shared/document/versions";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { compareWorkspaceEntries, directoryEntry, documentKind, fileEntry, fileIdentity, isGoneTreeEntry, isIgnoredName } from "./treeEntries";
@@ -201,7 +202,7 @@ export async function writeWorkspaceDocument(
   filePath: string,
   data: ArrayBuffer,
   expectedModifiedAt: number | null,
-  version: { reason: DocumentVersionReason; by?: string; label?: string } = { reason: "edit" }
+  version: { reason: DocumentVersionReason; by?: string; label?: string; createWorker?: () => Worker } = { reason: "edit" }
 ): Promise<WriteDocumentResult> {
   const canonicalRoot = await realpath(rootPath);
   const sourceStats = await lstat(filePath);
@@ -218,7 +219,7 @@ export async function writeWorkspaceDocument(
   }
   const conflict = "文件已被其他程序修改，请重新加载后再保存。";
   if (expectedModifiedAt !== null && sourceStats.mtimeMs !== expectedModifiedAt) throw new Error(conflict);
-  const assertMarkdownUnchanged = (current: Stats) => {
+  const assertUnchanged = (current: Stats) => {
     if (!current.isFile() || current.dev !== sourceStats.dev || current.ino !== sourceStats.ino ||
       current.mtimeMs !== sourceStats.mtimeMs || current.ctimeMs !== sourceStats.ctimeMs || current.size !== sourceStats.size) {
       throw new Error(conflict);
@@ -230,18 +231,20 @@ export async function writeWorkspaceDocument(
     try {
       await recordPageVersion(canonicalRoot, canonicalFile, async () => {
         const previous = await source.readFile();
-        assertMarkdownUnchanged(await source.stat());
+        assertUnchanged(await source.stat());
         return previous;
       }, version.reason, { by: version.by, required: true });
     } finally {
       await source.close();
     }
+  } else if (version.createWorker && sourceStats.size >= 8 * 1024 * 1024) {
+    await recordLargeFileVersion(canonicalRoot, canonicalFile, version.reason, { by: version.by, label: version.label }, version.createWorker);
   } else await recordDocumentVersion(canonicalRoot, canonicalFile, () => readFile(canonicalFile), version.reason, { by: version.by, label: version.label });
 
   const temporary = path.join(path.dirname(canonicalFile), `.${path.basename(canonicalFile)}.${process.pid}.${randomUUID()}.next`);
   try {
     await writeFile(temporary, new Uint8Array(data), { mode: sourceStats.mode });
-    if (markdown) assertMarkdownUnchanged(await lstat(canonicalFile));
+    assertUnchanged(await lstat(canonicalFile));
     await rename(temporary, canonicalFile);
   } catch (error) {
     await unlink(temporary).catch(() => undefined);

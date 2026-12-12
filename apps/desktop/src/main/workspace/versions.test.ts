@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
+import { renameSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JSZip from "jszip";
 import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
@@ -17,6 +20,12 @@ const paper = (title: string) => createChalkLeeArchive({ ...document, metadata: 
 const buffer = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 const titleOf = async (bytes: Uint8Array) => (await readChalkLeeArchive(bytes)).document.metadata.title;
 const history = () => path.join(root, ".chalklee", "history", document.id);
+const largePicture = () => ({ ...image, data: new Uint8Array(8 * 1024 * 1024).fill(3) });
+const largePaper = () => createChalkLeeArchive(document, [largePicture()], { storeCompressedImages: true });
+function versionWorker() {
+  const workerPath = fileURLToPath(new URL("./versionWorker.ts", import.meta.url));
+  return new Worker(`require('tsx/cjs'); require(${JSON.stringify(workerPath)});`, { eval: true });
+}
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-versions-")));
@@ -26,6 +35,49 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("automatic document versions", () => {
+  it("releases a large version worker before saving and skips the next autosave within the interval", async () => {
+    const bytes = await largePaper();
+    await writeFile(file, bytes);
+    const replied = vi.fn(), exited = vi.fn();
+    const createWorker = vi.fn(() => versionWorker().on("message", replied).on("exit", exited));
+    const saved = await writeWorkspaceDocument(root, file, buffer(bytes), null, { reason: "edit", createWorker });
+    expect(replied).toHaveBeenCalledOnce();
+    expect(exited).toHaveBeenCalledOnce();
+    await writeWorkspaceDocument(root, file, buffer(await paper("又一次编辑")), saved.modifiedAt, { reason: "edit", createWorker });
+    expect(createWorker).toHaveBeenCalledOnce();
+    const listed = await listPaperVersions(root, document.id);
+    expect(listed.versions).toHaveLength(1);
+    const restored = await readChalkLeeArchive(await readDocumentVersion(root, document.id, listed.versions[0].id));
+    expect(Buffer.from(restored.assets.asset_1).equals(largePicture().data)).toBe(true);
+    expect(await titleOf(await readFile(file))).toBe("又一次编辑");
+  });
+
+  it("keeps the original version if the worker exits before replying", async () => {
+    await writeFile(file, await largePaper());
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await writeWorkspaceDocument(root, file, buffer(await paper("编辑")), null, {
+        reason: "edit", createWorker: () => new Worker("process.exit(1)", { eval: true })
+      });
+      expect(log).toHaveBeenCalledOnce();
+    } finally { log.mockRestore(); }
+    const { versions } = await listPaperVersions(root, document.id);
+    expect(versions).toHaveLength(1);
+    expect(await titleOf(await readDocumentVersion(root, document.id, versions[0].id))).toBe(document.metadata.title);
+    expect(await titleOf(await readFile(file))).toBe("编辑");
+  });
+
+  it("does not overwrite a replacement made while keeping a version", async () => {
+    await writeFile(file, await largePaper());
+    const replacement = path.join(root, "其他编辑.chalklee");
+    await writeFile(replacement, await paper("其他编辑"));
+    const createWorker = () => versionWorker().once("message", () => renameSync(replacement, file));
+    await expect(writeWorkspaceDocument(root, file, buffer(await paper("编辑")), null, { reason: "edit", createWorker }))
+      .rejects.toThrow("文件已被其他程序修改");
+    expect(await titleOf(await readFile(file))).toBe("其他编辑");
+    expect((await readdir(root)).some(name => name.endsWith(".next"))).toBe(false);
+  });
+
   it("lists the open paper's saved versions and rejects a stale or out-of-workspace reference", async () => {
     const opened = await readWorkspaceDocument(root, file);
     const before = { documentId: document.id, modifiedAt: opened.modifiedAt, size: opened.size, identity: opened.identity };

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Worker } from "node:worker_threads";
 import { createChalkLeeArchive, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, type ChalkLeeManifestAsset } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import type { DocumentVersion, DocumentVersionReason, DocumentVersions } from "../../shared/document/versions";
@@ -90,6 +91,45 @@ export function thinVersions<T extends { createdAt: number }>(versions: readonly
 
 /** When each file last kept a version, so frequent saves skip reading the old content at all. */
 const lastVersionAt = new Map<string, number>();
+
+export type VersionJob = {
+  root: string; filePath: string; previous: Uint8Array; reason: DocumentVersionReason;
+  options: { by?: string; label?: string; now: number };
+};
+
+export async function runVersionJob({ root, filePath, previous, reason, options }: VersionJob) {
+  const version = await recordDocumentVersion(root, filePath, async () => previous, reason, options);
+  return { version, last: lastVersionAt.get(filePath) };
+}
+
+/** A large version temporarily needs the parsed paper and every verified image.
+ * End its worker before writing the new file, which also starts reindexing. */
+export async function recordLargeFileVersion(root: string, filePath: string, reason: DocumentVersionReason,
+  options: { by?: string; label?: string }, createWorker: () => Worker) {
+  const now = Date.now();
+  if (now - (lastVersionAt.get(filePath) ?? 0) < VERSION_GAP_MS[reason]) return;
+  let worker: Worker | undefined;
+  try {
+    const previous = await readFile(filePath);
+    const active = worker = createWorker();
+    const reply = await new Promise<Awaited<ReturnType<typeof runVersionJob>>>((resolve, reject) => {
+      active.once("message", resolve);
+      active.once("error", reject);
+      active.once("exit", code => reject(new Error(`Version worker exited before replying (${code})`)));
+      const job: VersionJob = { root, filePath, previous, reason, options: { ...options, now } };
+      active.postMessage(job, [previous.buffer]);
+    });
+    if (reply.last !== undefined) lastVersionAt.set(filePath, reply.last);
+    return;
+  } catch (error) {
+    console.error("[versions] 后台版本保存失败，重新读取原文件", error);
+  } finally {
+    await worker?.terminate();
+  }
+  // A worker can exit after committing but before replying. The ordinary path
+  // rechecks the version list and the document digest before adding anything.
+  await recordDocumentVersion(root, filePath, () => readFile(filePath), reason, { ...options, now });
+}
 
 /**
  * Keeps the content about to be overwritten (read only when due) as a version when this kind of save calls for one.
