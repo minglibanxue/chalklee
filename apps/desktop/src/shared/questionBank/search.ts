@@ -1023,12 +1023,25 @@ export function questionSubjectOf(text: string): string | null {
 export const questionStageSubject = (subject: string, stage: string | undefined) =>
   stage && ["道德与法治", "思想政治"].includes(subject) ? stage === "高中" ? "思想政治" : "道德与法治" : subject;
 
+/** Blanks to fill in, as 恐龙____聪明的____ or （ ）. */
+const FILL_BLANK = /[_＿]{2,}|[（(]\s*[）)]/g;
+/** Where a paper's head asks for a name, its blanks are not an exercise: 班级____姓名____. */
+const NAME_BLANK = /班|姓名|学号|考号|座位|得分/;
+
+/**
+ * The paper's first lines before its questions, where it says what it is. A line of blanks to fill in is an exercise, as
+ * a word list's “历史悠久____”, and names no subject.
+ */
 function questionPaperOpening(document: Pick<ChalkLeeDocument, "content">) {
   const textOf = (node: any): string => node.text ?? (node.content ?? []).map(textOf).join("");
+  const blanksIn = (node: any): number => (node.type === "blank" ? 1 : 0) + (node.text?.match(FILL_BLANK)?.length ?? 0)
+    + (node.content ?? []).reduce((total: number, child: any) => total + blanksIn(child), 0);
   const opening: string[] = [];
   for (const node of document.content.content) {
     if (node.type === "question" || node.type === "questionGroup" || opening.length >= 8) break;
-    opening.push(textOf(node));
+    const text = textOf(node);
+    if (blanksIn(node) >= 2 && !NAME_BLANK.test(text)) continue;
+    opening.push(text);
   }
   return opening.join("\n");
 }
@@ -1052,8 +1065,10 @@ export function questionPaperTypeCourse(document: Pick<ChalkLeeDocument, "metada
 }
 
 // Printed exam titles are stronger evidence than a downloaded filename or
-// containing folder, which can name the wrong examination stage.
-const courseEvidence = (opening: string, title: string, relativePath: string) => [opening, title, ...relativePath.split("/").reverse()]
+// containing folder, which can name the wrong examination stage. Each opening
+// line is its own evidence: a handout's 沪教版英语 八年级上册 says what it is,
+// though its learning goals below mention 历史.
+const courseEvidence = (opening: string, title: string, relativePath: string) => [...opening.split("\n"), title, ...relativePath.split("/").reverse()]
   .map(text => text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu, ""));
 
 /** The subject the paper's opening lines, title or path name, the first that names exactly one. */

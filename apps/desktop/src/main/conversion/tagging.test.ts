@@ -66,6 +66,23 @@ describe("conversion course", () => {
     expect(questionPaperCourse(paper("期中试卷", []), "初二/政治/期中.pdf")?.id).toBe("初中道德与法治");
     expect(questionPaperCourse(paper("高考政治模拟", []), "模拟.pdf")?.id).toBe("高中思想政治");
   });
+  it("does not take a subject from a word list's blanks, as 历史悠久____ in an English handout", () => {
+    const document = paper("初二英语", [
+      { type: "heading", attrs: { id: "u1", level: 2 }, content: [text("Unit 1 look it up")] },
+      { type: "paragraph", attrs: { id: "w1" }, content: [text("灭绝____一种____通识教育____")] },
+      { type: "paragraph", attrs: { id: "w2" }, content: [text("历史悠久"), { type: "blank", attrs: { id: "b1", widthPt: 40 } }, text("与...相似"), { type: "blank", attrs: { id: "b2", widthPt: 40 } }] },
+      question("q1", "dinosaur")
+    ]);
+    expect(questionPaperCourse(document, "试题/english/初二英语.chalklee")?.id).toBe("初中英语");
+    // The first opening line naming one subject says it, though lines below mention another.
+    const list = paper("Unit 1 知识清单", [
+      { type: "paragraph", attrs: { id: "o1" }, content: [text("沪教版英语 八年级上册")] },
+      { type: "paragraph", attrs: { id: "o2" }, content: [text("学习目标：了解百科全书里的历史、艺术和自然知识。")] }
+    ]);
+    expect(questionPaperCourse(list, "知识清单.chalklee")?.id).toBe("初中英语");
+    // A paper's head asking for names still says what the paper is.
+    expect(questionPaperCourse(paper("期中", [{ type: "paragraph", attrs: { id: "h" }, content: [text("八年级数学试卷 班级____ 姓名____")] }, question("q1", "计算")]), "期中.pdf")?.id).toBe("初中数学");
+  });
 
   it("gives none when the subject or stage is unclear", () => {
     expect(questionPaperCourse(paper("七年级期中试卷", []), "期中.pdf")).toBeNull();
