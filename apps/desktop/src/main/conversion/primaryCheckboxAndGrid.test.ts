@@ -56,6 +56,10 @@ describe("primary-school checkbox options and borderless grids", () => {
     expect(importQuestionAnchors("9 ~ 14 组数据未列出）。")).toEqual([]);
     expect(importQuestionAnchors("3 至 5 题为一组")).toEqual([]);
     expect(importQuestionAnchors("9 如图，求面积")).toHaveLength(1);
+    expect(importQuestionAnchors("360 米/分的速度沿测试路匀速跑向 B 地")).toEqual([]);
+    expect(importQuestionAnchors("12 元，乙种每件 8 元")).toEqual([]);
+    expect(importQuestionAnchors("1 分析下列数据")).toHaveLength(1);
+    expect(importQuestionAnchors("19. 甲以 360 米/分的速度")).toHaveLength(1);
   });
 
   it("never misreads numeric checkbox choices like '16 □' as question numbers", () => {

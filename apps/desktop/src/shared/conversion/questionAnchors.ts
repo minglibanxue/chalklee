@@ -12,6 +12,9 @@ export function importQuestionAnchors(text: string): RegExpMatchArray[] {
       if (/^\d(?:\s+\d)*$/.test(rest) && /^\s*\d\s/.test(match[0])) return false;
       // "9 ~ 14 组数据未列出" carried over to a line of its own is a range in a sentence.
       if (/^[~～—–\-至到]\s*\d/.test(rest)) return false;
+      // So is "360 米/分的速度…", "12 元，": a quantity with its unit, where a line breaks in a sentence. A unit is
+      // followed by what a quantity is, not by the rest of a word ("1 分析", "2 天气").
+      if (/^(?:[千厘分毫]?米|公里|[千毫]?克|吨|升|毫升|元|角|小时|分钟?|秒|天|[mk]?m|k?g|h|min|s|°|%)(?:[/／²³]|的|[，,。．、）)]|\s|$)/i.test(rest)) return false;
       return !/^(?:[□☐◻◽]|\[[□○]\]|\$\\(?:square|Box)\$|\\(?:square|Box))(?:\s|$)/.test(rest);
     });
 }
