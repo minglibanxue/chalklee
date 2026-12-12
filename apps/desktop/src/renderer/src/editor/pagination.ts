@@ -35,6 +35,10 @@ export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void>
   }))]).then(() => undefined);
 }
 
+export function canRetainChalkLeeGapHeights(gaps: readonly HTMLElement[]) {
+  return gaps.length >= 128 && gaps.every(gap => gap.localName === "span");
+}
+
 /** Align rendered spacers, including nested/table widgets, to physical sheet edges.
  * A widget's DOM top can differ from its measured text line because of paragraph
  * margins and line leading. Correct the spacer only; it is never document content.
@@ -45,7 +49,7 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
   // the document. Correct earlier pages first so later measurements include it.
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"))
     .sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page));
-  const checkPlacedHeights = reuseInlineHeights && gaps.length >= 128 && gaps.every(gap => gap.localName === "span");
+  const checkPlacedHeights = reuseInlineHeights && canRetainChalkLeeGapHeights(gaps);
   const heightTolerance = 3 / 8 / Math.max(1, safeScale);
   const measure = (gap: HTMLElement, paperTop: number) => {
     const rect = gap.getBoundingClientRect();
