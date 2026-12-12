@@ -2,7 +2,7 @@ import { Extension, type Editor, type JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEditor } from "@tiptap/react";
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument } from "@chalklee/format";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -15,6 +15,7 @@ import type { ChalkLeeCropRect } from "../editor/ChalkLeeImageCrop";
 import { ChalkLeeMathEditingHost } from "../editor/ChalkLeeMathEditor";
 import { ChalkLeeQuestionNoteKeeperContext, type ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { sanitizeChalkLeeEditorJson } from "../editor/editing";
+import { ChalkLeeEditorSurface, installNodeViewPortals } from "../editor/nodeViewPortals";
 import { prepareEditorContent } from "../editor/editorContent";
 import { CHALKLEE_ACTIVE_QUESTION_EVENT, selectedChalkLeeQuestionContext } from "../editor/editorContext";
 import { chalkLeeExtensions } from "../editor/editorSchema";
@@ -166,6 +167,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const editor = useEditor({
     injectCSS: false,
     immediatelyRender: false,
+    onBeforeCreate: ({ editor }) => installNodeViewPortals(editor),
     editable: false,
     extensions,
     content,
@@ -483,7 +485,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
                 {/* The note is written on the card while reading; editing the question hides it. */}
                 <ChalkLeeQuestionNoteKeeperContext.Provider value={editing ? null : noteKeeper}>
                   <ChalkLeeFigureRedrawsContext.Provider value={redraws}>
-                    <EditorContent className="chalklee-editor-surface" editor={editor} />
+                    <ChalkLeeEditorSurface editor={editor} />
                   </ChalkLeeFigureRedrawsContext.Provider>
                 </ChalkLeeQuestionNoteKeeperContext.Provider>
               </ChalkLeeImageDisplayContext.Provider>

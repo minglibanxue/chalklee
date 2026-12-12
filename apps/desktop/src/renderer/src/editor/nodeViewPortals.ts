@@ -93,7 +93,7 @@ const PaperPortals = memo(function PaperPortals({ registry }: { registry: Conten
   return Object.values(groups);
 });
 
-export function ChalkLeeEditorSurface({ editor, style }: { editor: PaperEditor | null; style: CSSProperties }) {
+export function ChalkLeeEditorSurface({ editor, style }: { editor: PaperEditor | null; style?: CSSProperties }) {
   const host = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState<PaperEditor | null>(null);
   useLayoutEffect(() => {

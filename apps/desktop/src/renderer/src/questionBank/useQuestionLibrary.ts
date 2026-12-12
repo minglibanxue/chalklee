@@ -26,7 +26,7 @@ const SHOW_CITATIONS_KEY = "chalklee.question-library.show-citations";
 const CARD_STRIPES_KEY = "chalklee.question-library.card-stripes";
 const LIBRARY_MAX = 500;
 const KNOWLEDGE_DEBOUNCE_MS = 65;
-const QUESTION_DEBOUNCE_MS = 32;
+const QUESTION_DEBOUNCE_MS = 16;
 const INDEX_DEBOUNCE_MS = 140;
 
 export const questionKey = (entry: { path: string; questionId: string }) => `${entry.path}\u0000${entry.questionId}`;
