@@ -5,6 +5,11 @@ import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQ
 
 // "【答案】", and per question "【24题答案】", "【1~3 题答案】" (a space may sit between the number and 题). A
 // letter-spaced text layer gives a bracketed label with spaces between its characters ("【 详 解 】").
+/**
+ * ChalkLee's Word labels what ChalkLee AI wrote, not yet checked, as 【答案（AI）】 and 【解析（AI）】. The reader reads
+ * them as the plain labels followed by the mark, which the imported document turns back into ChalkLee AI's own.
+ */
+export const wordAiSolutionLabel = /【\s*((?:参\s*考\s*)?答\s*案|解\s*析)\s*[（(]\s*AI\s*[)）]\s*】/g;
 export const wordAnswerLabel = /^\s*(?:【\s*(?:参\s*考\s*)?答\s*案\s*】|【\s*\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*答\s*案\s*】|(?:参考)?答案\s*[:：]|Answers?\s*:)/i;
 /** A label standing alone: "【答案】", "【解析】", "【24 题答案】", "【1~3题答案】". */
 export const wordBareLabel = /^\s*【\s*(?:(?:参\s*考\s*)?答\s*案|解\s*析|分\s*析|详\s*解|点\s*睛|点\s*评|\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*(?:答\s*案|解\s*析|详\s*解|分\s*析))\s*】\s*$/;

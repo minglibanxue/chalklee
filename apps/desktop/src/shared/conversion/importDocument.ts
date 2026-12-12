@@ -1,6 +1,7 @@
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import type { ChalkLeeAppearance, ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import { settleQuestionKinds } from "../questionBank/settleTypes";
+import { questionNote } from "../document/note";
 
 export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppearance {
   return {
@@ -61,13 +62,63 @@ export function assertImportDocument(document: ChalkLeeDocument, fragment = fals
 
 /** The paper a conversion or agent made, as it is saved: converters' kinds have become types where they tell one. */
 export async function validatedImportArchive(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<Uint8Array> {
-  const document = settleQuestionKinds(made);
+  const document = settleChalkLeeWordMarks(settleQuestionKinds(made));
   assertImportDocument(document);
   const bytes = await createChalkLeeArchive(document, assets);
   const archive = await readChalkLeeArchive(bytes);
   const issues = validateChalkLeeSemantics(document, archive.manifest);
   if (issues.length) throw new Error(`转换内容的素材或引用不完整：${issues.map(issue => issue.message).join("；")}`);
   return bytes;
+}
+
+/** What marks an answer or analysis ChalkLee AI wrote at its start, once the reader took its label off: see `wordAiSolutionLabel`. */
+const AI_MARK = /^\s*[（(]\s*AI\s*[)）]\s*/;
+/** What opens a question's note in ChalkLee's Word. */
+const NOTE_MARK = /^\s*【\s*备\s*注\s*】\s*/;
+
+/**
+ * What ChalkLee's Word marks, read back as it was: an answer or analysis ChalkLee AI wrote, not yet checked, under
+ * 【答案（AI）】 is ChalkLee AI's again, the paper marking it as before; the lines after 【备注】 under a question are its
+ * note again, which a student version leaves out. The marks are no part of the words.
+ */
+export function settleChalkLeeWordMarks(document: ChalkLeeDocument): ChalkLeeDocument {
+  type Node = { type?: string; text?: string; attrs?: Record<string, unknown>; content?: Node[] };
+  const solution = (node: Node) => node.type === "questionAnswer" || node.type === "questionAnalysis";
+  const opening = (paragraph: Node | undefined) => { const first = paragraph?.type === "paragraph" ? paragraph.content?.[0] : undefined; return first?.type === "text" ? first : undefined; };
+  const aiMarked = (region: Node) => AI_MARK.test(opening(region.content?.[0])?.text ?? "");
+  const noteAt = (region: Node) => (region.content ?? []).findIndex(block => NOTE_MARK.test(opening(block)?.text ?? ""));
+  const question = (node: Node) => node.type === "question" || node.type === "questionGroup";
+  const find = (nodes: Node[] = []): boolean => nodes.some(node => solution(node) && aiMarked(node) || question(node) && !node.attrs?.note && (node.content ?? []).some(region => noteAt(region) >= 0) || find(node.content));
+  if (!find(document.content.content as Node[])) return document;
+  const settled = structuredClone(document);
+  const plain = (block: Node): string => block.type === "text" ? block.text ?? "" : block.type === "hardBreak" ? "\n" : (block.content ?? []).map(plain).join("");
+  const visit = (nodes: Node[] = []) => {
+    for (const node of nodes) {
+      if (solution(node) && aiMarked(node)) {
+        const paragraph = node.content![0], first = opening(paragraph)!;
+        first.text = first.text!.replace(AI_MARK, "");
+        if (!first.text) paragraph.content!.shift();
+        if (!paragraph.content!.length && node.content!.length > 1) node.content!.shift();
+        node.attrs = { ...node.attrs, origin: "ai" };
+      }
+      if (question(node) && !node.attrs?.note) {
+        for (const region of node.content ?? []) {
+          const at = noteAt(region);
+          if (at < 0) continue;
+          const lines = region.content!.splice(at).map(plain);
+          lines[0] = lines[0].replace(NOTE_MARK, "");
+          const note = questionNote(lines.join("\n"));
+          if (note) node.attrs = { ...node.attrs, note };
+          // A region the note was all of keeps an empty paragraph, as an empty one does.
+          if (!region.content!.length) region.content!.push({ type: "paragraph", attrs: { id: `${String(region.attrs?.id ?? "region")}_text` }, content: [] });
+          break;
+        }
+      }
+      visit(node.content);
+    }
+  };
+  visit(settled.content.content as Node[]);
+  return settled;
 }
 
 export function importText(value: unknown): string {

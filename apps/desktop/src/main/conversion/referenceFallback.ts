@@ -28,8 +28,9 @@ interface Candidate {
 
 /** A line that is only pictures: as read from the original, or kept as its address where a web picture did not download. */
 const PICTURE_LINE = /^(?:\s*(?:\[图片 [^\]]+\]|\[图片：[^\]]*\]\s*\(\S+\)))+\s*$/;
-/** A picture's name under it: "图2", "第5题图". */
-const FIGURE_CAPTION = new RegExp(`^(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})$`);
+/** A picture's name under it: "图2", "第5题图"; under pictures side by side, a row of them: "图1　图2". */
+const ONE_CAPTION = `(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})`;
+const FIGURE_CAPTION = new RegExp(`^${ONE_CAPTION}(?:\\s*${ONE_CAPTION})*$`);
 
 /** An answer label alone on its line carries nothing of its own; the label prefix is left for the compiler otherwise. */
 const solutionRef = (entry: Entry) => {

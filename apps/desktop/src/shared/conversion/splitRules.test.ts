@@ -24,7 +24,11 @@ describe("split rules", () => {
     const labels = ["【例1】已知", "例2．已知", "例3已知函数", "例4 中国古代", "变式5的", "练习6计算", "【典例4】已知", "【变式1-2】已知", "跟踪训练3 已知", "【对点训练1】已知", "练习2．计算", "习题5、计算", "练1 计算", "第6题（12分）已知"];
     expect(labels.map(text => questionStartAt(text, compiled))).toEqual(["【例1】", "例2", "例3", "例4", undefined, "练习6", "【典例4】", "【变式1-2】", "跟踪训练3", "【对点训练1】", "练习2", "习题5", "练1", "第6题"]);
     // Mentions, a set of exercises and words running on are not labels.
-    for (const text of ["例1的方法同样适用", "例1中的结论", "例1和例2都用到了", "例1、例2都用到了", "习题1.2", "第1题中的结论", "【例1已知"]) expect(matchQuestionPrefix(text, compiled)).toBeUndefined();
+    for (const text of ["例1的方法同样适用", "例1中的结论", "例1和例2都用到了", "例1、例2都用到了", "习题1.2", "第1题中的结论", "【例1已知",
+      // A picture's caption, alone or in a row under pictures side by side.
+      "第6题图", "第2题图\t第3题图"]) expect(matchQuestionPrefix(text, compiled)).toBeUndefined();
+    // A question may still open with a picture's name.
+    expect(questionStartAt("例3 图中有几个三角形？", compiled)).toBe("例3");
     // The teacher's markers come first.
     expect(matchQuestionPrefix("例3．已知", compileSplitRules(rules({ questionPrefixes: ["^[ \\t]*例[ \\t]*(\\d{1,3})[ \\t]*[.．]"] })))).toEqual({ label: "例3．", number: "3" });
   });

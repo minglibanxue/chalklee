@@ -1,7 +1,8 @@
 import JSZip from "jszip";
 import { isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
-import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
+import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
+import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
@@ -11,11 +12,13 @@ import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { chalkLeeHeadingLevelDeclarations } from "./headingPresets";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
+import { questionTypeRole } from "../questionBank/questionTypes";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeRunningLine } from "@chalklee/format";
 
 export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
 type ImageReader = (data: Uint8Array, mediaType: string) => Promise<DocxImage>;
+type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const relType = (type: string) => `${R}/${type}`;
@@ -23,10 +26,72 @@ const header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const twips = (pt: number) => Math.round(pt * 20);
 const color = (value: string | undefined, fallback = "000000") => /^#[a-f\d]{6}$/i.test(value ?? "") ? value!.slice(1) : fallback;
 
+/**
+ * The paragraph styles that say what a paragraph is: an editor restyles every choice at once, a typesetting program
+ * maps them on import, and ChalkLee reads the structure back from them. They change no look of their own.
+ */
+export const DOCX_STYLES = { question: "ChalkLeeQuestion", option: "ChalkLeeOption", solution: "ChalkLeeSolution" } as const;
+const STYLE_NAMES: Record<string, string> = { [DOCX_STYLES.question]: "题目", [DOCX_STYLES.option]: "选项", [DOCX_STYLES.solution]: "答案解析" };
+
+// Run properties in the order Word's schema wants them.
+const RUN_ORDER = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang"];
+const runProperties = (parts: string[]) => {
+  const rank = (part: string) => RUN_ORDER.indexOf(/^<w:(\w+)/.exec(part)?.[1] ?? "");
+  const seen = new Set<string>();
+  // A later setting of the same property wins, as marks applied over a style's do.
+  const kept = parts.filter(Boolean).reverse().filter(part => { const name = /^<w:(\w+)/.exec(part)?.[1] ?? part; if (seen.has(name)) return false; seen.add(name); return true; }).reverse();
+  return kept.length ? `<w:rPr>${kept.sort((a, b) => rank(a) - rank(b)).join("")}</w:rPr>` : "";
+};
+
+/** A paragraph's own properties; anything left out comes from its style, and the body text's from Normal. */
+type Paragraph = {
+  style?: string; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; borders?: string; shading?: string;
+  tabs?: { val: "left" | "center" | "right"; pos: number }[];
+  beforePt?: number; afterPt?: number; lineHeight?: number; lineExactPt?: number;
+  leftPt?: number; rightPt?: number; hangingPt?: number; firstLinePt?: number; align?: string;
+};
+function paragraphProperties(p: Paragraph): string {
+  let out = "";
+  if (p.style) out += `<w:pStyle w:val="${p.style}"/>`;
+  if (p.keepNext) out += "<w:keepNext/>";
+  if (p.keepLines) out += "<w:keepLines/>";
+  if (p.pageBreakBefore) out += "<w:pageBreakBefore/>";
+  if (p.borders) out += `<w:pBdr>${p.borders}</w:pBdr>`;
+  if (p.shading) out += p.shading;
+  if (p.tabs?.length) out += `<w:tabs>${p.tabs.map(tab => `<w:tab w:val="${tab.val}" w:pos="${twips(tab.pos)}"/>`).join("")}</w:tabs>`;
+  const spacing = [
+    p.beforePt !== undefined ? `w:before="${twips(p.beforePt)}"` : "",
+    p.afterPt !== undefined ? `w:after="${twips(p.afterPt)}"` : "",
+    p.lineExactPt !== undefined ? `w:line="${twips(p.lineExactPt)}" w:lineRule="exact"` : p.lineHeight !== undefined ? `w:line="${Math.round(p.lineHeight * 240)}" w:lineRule="auto"` : ""
+  ].filter(Boolean).join(" ");
+  if (spacing) out += `<w:spacing ${spacing}/>`;
+  const left = Math.max(0, p.leftPt ?? 0), right = p.rightPt ?? 0, hanging = p.hangingPt ?? 0, first = p.firstLinePt ?? 0;
+  if (left || right || hanging || first) {
+    out += `<w:ind${left ? ` w:left="${twips(left)}"` : ""}${right ? ` w:right="${twips(right)}"` : ""}${hanging ? ` w:hanging="${twips(hanging)}"` : first ? ` w:firstLine="${twips(first)}"` : ""}/>`;
+  }
+  if (p.align && p.align !== "left") out += `<w:jc w:val="${p.align === "justify" ? "both" : p.align}"/>`;
+  return out ? `<w:pPr>${out}</w:pPr>` : "";
+}
+
+/**
+ * The opening of a block's first paragraph: a question's number standing in the number column, its text after a tab
+ * that lines it up with the lines below, and words that run on into the text, such as 【答案】 or a citation.
+ */
+type Lead = { number?: string; slot: number; words?: string };
+/** Where a run of blocks stands: how far in from the left, the style its paragraphs take, and their opening. */
+type Place = {
+  leftPt: number; width: number; style?: string; lead?: Lead; inQuestion?: boolean; keepLines?: boolean;
+  /** The blocks, from and up to, that stay on the page with the block after them. */
+  keep?: [number, number];
+  /** The question region the blocks fill, where plain pictures share rows. */
+  region?: string;
+};
+
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
 export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader): Promise<Uint8Array> {
   // A student version leaves its worked questions room to write in, even where the document holds none.
   const zip = new JSZip(), document = studentAnswerSpace(archive.document, options).document, body = document.appearance.body;
+  const fontPt = body.fontSizePt;
   const relationships: string[] = [], contentTypes = new Map<string, string>();
   let drawingId = 0;
   const relate = (type: string, target: string, external = false) => {
@@ -34,7 +99,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     relationships.push(`<Relationship Id="${id}" Type="${relType(type)}" Target="${xml(target)}"${external ? ' TargetMode="External"' : ""}/>`);
     return id;
   };
-  const images = new Map<string, { id: string; width: number; height: number }>();
+  const page = document.appearance.page;
+  const { width: pageWidth, height: pageHeight } = chalkLeePageSize(page);
+  const contentWidth = (pageWidth - page.marginsPt.left - page.marginsPt.right - ((page.columnCount ?? 1) - 1) * (page.columnGapPt ?? 24)) / (page.columnCount ?? 1);
+  const pageTextHeight = pageHeight - page.marginsPt.top - page.marginsPt.bottom;
+
+  type Embedded = { id: string; width: number; height: number };
+  const images = new Map<string, Embedded>();
   const embed = async (key: string, data: Uint8Array, mediaType: string) => {
     let embedded = images.get(key);
     if (embedded) return embedded;
@@ -48,14 +119,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     images.set(key, embedded);
     return embedded;
   };
-  const drawing = (embedded: { id: string; width: number; height: number }, attrs: { widthPt?: number; heightPt?: number; alt?: string }) => {
-    const width = attrs.widthPt ?? (attrs.heightPt ? attrs.heightPt * embedded.width / embedded.height : Math.min(embedded.width, contentWidth));
-    const height = attrs.heightPt ?? width * embedded.height / embedded.width;
-    const cx = Math.round(width * 12700), cy = Math.round(height * 12700), id = ++drawingId;
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="图片 ${id}" descr="${xml(attrs.alt ?? "")}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="图片 ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${embedded.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  type Placed = { embedded: Embedded; width: number; height: number; alt: string };
+  const placed = (embedded: Embedded, attrs: { widthPt?: number; heightPt?: number; alt?: string }, room = contentWidth): Placed => {
+    const width = attrs.widthPt ?? (attrs.heightPt ? attrs.heightPt * embedded.width / embedded.height : Math.min(embedded.width, room));
+    return { embedded, width, height: attrs.heightPt ?? width * embedded.height / embedded.width, alt: attrs.alt ?? "" };
   };
   // Embed only referenced pictures; missing pictures fail the export without writing a partial document.
-  const image = async (attrs: ChalkLeeImageAttrs): Promise<string> => {
+  const placeImage = async (attrs: ChalkLeeImageAttrs): Promise<Placed> => {
     if (attrs.redraw) {
       // It takes the original picture's place. Pictures are drawn at twice their size, so ask for twice the size on
       // the page, which makes lines and letters sharp enough to print.
@@ -63,11 +133,26 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const widthPt = attrs.widthPt ?? (attrs.heightPt ? attrs.heightPt * size.width / size.height : Math.min(size.width * .75, contentWidth));
       const { svg } = chalkLeeRedrawAtWidth(attrs.redraw.svg, widthPt / 72 * 96 * 2);
       const data = new TextEncoder().encode(chalkLeeGraphicSvgFile(svg));
-      return drawing(await embed(`redraw:${attrs.id}`, data, "image/svg+xml"), { ...attrs, widthPt });
+      return placed(await embed(`redraw:${attrs.id}`, data, "image/svg+xml"), { ...attrs, widthPt });
     }
     const asset = archive.manifest.assets.find(asset => asset.id === attrs.assetId), data = archive.assets[attrs.assetId];
     if (!asset || !data) throw new Error(`图片“${attrs.alt || attrs.assetId}”缺失，请补齐后再导出。`);
-    return drawing(await embed(attrs.assetId, data, asset.mediaType), attrs);
+    return placed(await embed(attrs.assetId, data, asset.mediaType), attrs);
+  };
+  const picture = (image: Placed, id: number) => {
+    const cx = Math.round(image.width * 12700), cy = Math.round(image.height * 12700);
+    return `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="图片 ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${image.embedded.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+  };
+  const inlineDrawing = (image: Placed) => {
+    const cx = Math.round(image.width * 12700), cy = Math.round(image.height * 12700), id = ++drawingId;
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="图片 ${id}" descr="${xml(image.alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>${picture(image, id)}</wp:inline></w:drawing></w:r>`;
+  };
+  /** A picture the words flow around, as on the paper: Word's square wrapping, beside the paragraph it stands at. */
+  const floatingDrawing = (image: Placed, side: "left" | "right", offsetPt: number) => {
+    const cx = Math.round(image.width * 12700), cy = Math.round(image.height * 12700), id = ++drawingId;
+    const across = side === "right" ? "<wp:align>right</wp:align>" : `<wp:posOffset>${Math.round(offsetPt * 12700)}</wp:posOffset>`;
+    const gap = 12 * 12700, below = 6 * 12700;
+    return `<w:r><w:drawing><wp:anchor distT="0" distB="${below}" distL="${side === "right" ? gap : 0}" distR="${side === "left" ? gap : 0}" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column">${across}</wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="${side === "right" ? "left" : "right"}"/><wp:docPr id="${id}" name="图片 ${id}" descr="${xml(image.alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>${picture(image, id)}</wp:anchor></w:drawing></w:r>`;
   };
   // A drawing goes to Word as the picture it prints as, at its share of the text width.
   const graphic = async (attrs: ChalkLeeGraphicNode["attrs"], width: number): Promise<string> => {
@@ -77,33 +162,48 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       return box ? `<svg${attributes.replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, "")} width="${box[1]}" height="${box[2]}">` : tag;
     });
     const data = new TextEncoder().encode(file);
-    return drawing(await embed(`graphic:${attrs.id}`, data, "image/svg+xml"), { widthPt: width * (attrs.widthPercent ?? 100) / 100, alt: attrs.alt ?? attrs.caption });
+    return inlineDrawing(placed(await embed(`graphic:${attrs.id}`, data, "image/svg+xml"), { widthPt: width * (attrs.widthPercent ?? 100) / 100, alt: attrs.alt ?? attrs.caption }));
   };
-  const run = (text: string, marks: ChalkLeeMark[] = []) => {
+
+  const run = (text: string, marks: ChalkLeeMark[] = [], own: string[] = []) => {
     if (!text) return "";
-    const properties = marks.map(mark => {
+    const properties = [...own, ...marks.flatMap(mark => {
       switch (mark.type) {
-        case "bold": return "<w:b/>";
-        case "italic": return "<w:i/>";
-        case "underline": return '<w:u w:val="single"/>';
-        case "strike": return "<w:strike/>";
-        case "superscript": case "subscript": return `<w:vertAlign w:val="${mark.type}"/>`;
+        case "bold": return ["<w:b/>"];
+        case "italic": return ["<w:i/>"];
+        case "underline": return ['<w:u w:val="single"/>'];
+        case "strike": return ["<w:strike/>"];
+        case "superscript": case "subscript": return [`<w:vertAlign w:val="${mark.type}"/>`];
         case "textStyle": {
           const { fontFamily, fontSizePt, color: foreground, backgroundColor, fontWeight } = mark.attrs;
-          return (fontFamily ? docxInlineRunFonts(fontFamily) : "")
-            // "Not bold" turns off the bold a heading's style gives it; Word expects it after the fonts.
-            + (fontWeight === "normal" ? '<w:b w:val="0"/><w:bCs w:val="0"/>' : "")
-            + (fontSizePt ? `<w:sz w:val="${Math.round(fontSizePt * 2)}"/><w:szCs w:val="${Math.round(fontSizePt * 2)}"/>` : "")
-            + (foreground ? `<w:color w:val="${color(foreground)}"/>` : "") + (backgroundColor ? `<w:shd w:val="clear" w:fill="${color(backgroundColor, "FFFFFF")}"/>` : "");
+          return [
+            fontFamily ? docxInlineRunFonts(fontFamily) : "",
+            // "Not bold" turns off the bold a heading's style gives it.
+            ...(fontWeight === "normal" ? ['<w:b w:val="0"/>', '<w:bCs w:val="0"/>'] : []),
+            ...(fontSizePt ? [`<w:sz w:val="${Math.round(fontSizePt * 2)}"/>`, `<w:szCs w:val="${Math.round(fontSizePt * 2)}"/>`] : []),
+            foreground ? `<w:color w:val="${color(foreground)}"/>` : "",
+            backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(backgroundColor, "FFFFFF")}"/>` : ""
+          ];
         }
-        default: return "";
+        default: return [];
       }
-    }).join("");
-    const content = text.split(/(\n|\t)/).map(part => part === "\n" ? "<w:br/>" : part === "\t" ? "<w:tab/>" : `<w:t xml:space="preserve">${xml(part)}</w:t>`).join("");
-    const result = `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}${content}</w:r>`;
+    })];
+    const content = text.split(/(\n|\t)/).map(part => part === "\n" ? "<w:br/>" : part === "\t" ? "<w:tab/>" : part ? `<w:t xml:space="preserve">${xml(part)}</w:t>` : "").join("");
+    const result = `<w:r>${runProperties(properties)}${content}</w:r>`;
     const link = marks.find(mark => mark.type === "link");
     return link?.type === "link" && /^(https?:|mailto:)/i.test(link.attrs.href)
       ? `<w:hyperlink r:id="${relate("hyperlink", link.attrs.href, true)}">${result}</w:hyperlink>` : result;
+  };
+  const TAB = "<w:r><w:tab/></w:r>";
+  /** A fill-in line as Word papers write it, in underscores: an editor sees it, and the number of a cloze blank sits in it. */
+  const blankRuns = (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"]) => {
+    // A box or a circle prints as a bordered character cell; Word has no round border, so a circle without
+    // writing is the ○ character itself.
+    if (attrs.shape === "circle" && !attrs.label) return run("○", [{ type: "textStyle", attrs: { fontSizePt: fontPt * 1.4 } }]);
+    if (attrs.shape) return run(attrs.label ?? "　", [], ['<w:bdr w:val="single" w:sz="6" w:space="0" w:color="000000"/>']);
+    const label = attrs.label ?? "", count = Math.max(4, Math.round((attrs.widthPt ?? 60) / (fontPt * .5)) - docxTextWidthEm(label) * 2);
+    const left = Math.max(2, Math.floor(count / 2)), right = Math.max(2, Math.ceil(count / 2));
+    return run(label ? "_".repeat(left) + label + "_".repeat(right) : "_".repeat(Math.max(4, Math.round(count))));
   };
   const inline = async (nodes: ChalkLeeInlineNode[] = []): Promise<string> => {
     const parts: string[] = [];
@@ -112,97 +212,246 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "text": parts.push(run(node.text, node.marks)); break;
         case "hardBreak": parts.push("<w:r><w:br/></w:r>"); break;
         case "mathInline": parts.push(docxMath(node.attrs.latex)); break;
-        case "imageInline": parts.push(await image(node.attrs)); break;
-        case "blank": {
-          // A box or a circle prints as a bordered character cell; Word has no round border, so a circle without
-          // writing is the ○ character itself.
-          if (node.attrs.shape === "circle" && !node.attrs.label) { parts.push(run("○", [{ type: "textStyle", attrs: { fontSizePt: body.fontSizePt * 1.4 } }])); break; }
-          if (node.attrs.shape) { parts.push(run(node.attrs.label ?? "\u3000", []).replace("<w:r>", '<w:r><w:rPr><w:bdr w:val="single" w:sz="6" w:space="0" w:color="000000"/></w:rPr>')); break; }
-          const count = Math.max(3, Math.round((node.attrs.widthPt ?? 60) / (body.fontSizePt * .5)));
-          const label = node.attrs.label ?? "", left = Math.max(0, Math.floor((count - label.length) / 2));
-          parts.push(run("\u00a0".repeat(left) + label + "\u00a0".repeat(Math.max(0, count - label.length - left)), [{ type: "underline" }]));
-          break;
-        }
+        case "imageInline": parts.push(inlineDrawing(await placeImage(node.attrs))); break;
+        case "blank": parts.push(blankRuns(node.attrs)); break;
       }
     }
     return parts.join("");
   };
+  /** About how wide a line of inline content comes out in Word; a line break makes it too wide for a row of choices. */
+  const inlineWidthPt = async (nodes: ChalkLeeInlineNode[] = []): Promise<number> => {
+    let width = 0;
+    for (const node of nodes) {
+      switch (node.type) {
+        case "text": {
+          const size = node.marks?.find(mark => mark.type === "textStyle")?.attrs as { fontSizePt?: number } | undefined;
+          width += docxTextWidthEm(node.text, node.marks?.some(mark => mark.type === "bold")) * (size?.fontSizePt ?? fontPt);
+          break;
+        }
+        case "mathInline": width += docxMathWidthEm(node.attrs.latex) * fontPt; break;
+        case "imageInline": width += (await placeImage(node.attrs)).width + 2; break;
+        case "blank": width += node.attrs.shape ? fontPt * 1.4 : Math.max(4 * fontPt * .5, node.attrs.widthPt ?? 60); break;
+        case "hardBreak": return Infinity;
+      }
+    }
+    return width;
+  };
+  const textOf = (nodes: ChalkLeeInlineNode[] = []) => nodes.map(node => node.type === "text" ? node.text : "").join("");
+
+  // Pictures the words flow around wait for the next paragraph, which holds them: Word anchors a picture in one.
+  let floats: string[] = [];
+  // What the next paragraph opens with: the gap after a frame or before a question, instead of an empty paragraph,
+  // and a question that starts a new page.
+  let upcoming: { beforePt?: number; pageBreakBefore?: boolean } = {};
+  const p = (contents: string, props: Paragraph = {}) => {
+    const anchored = floats.splice(0).join("");
+    const next = upcoming; upcoming = {};
+    const properties = { ...props, beforePt: props.beforePt ?? next.beforePt, pageBreakBefore: props.pageBreakBefore || next.pageBreakBefore };
+    return `<w:p>${paragraphProperties(properties)}${anchored}${contents}</w:p>`;
+  };
+  const flushFloats = () => floats.length ? p("") : "";
+
   let orderedNumber = 0;
   // As on the paper, only question numbers stand in the leftmost column: a list starts where a stem's text does,
   // its marker hanging before the item's text.
-  const listMarkerPt = body.fontSizePt * 1.75;
-  const listIndentPt = chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering) + listMarkerPt;
-  const paragraph = (contents: string, attrs: Partial<ChalkLeeParagraphAttrs> = {}, extra = "") => {
-    const indent = attrs.listType
-      ? `<w:ind w:left="${twips((attrs.indentLeftPt ?? 0) + listIndentPt)}" w:right="${twips(attrs.indentRightPt ?? 0)}" w:hanging="${twips(listMarkerPt)}"/>`
-      : `<w:ind w:left="${twips(attrs.indentLeftPt ?? 0)}" w:right="${twips(attrs.indentRightPt ?? 0)}" ${attrs.firstLineIndentPt && attrs.firstLineIndentPt < 0 ? `w:hanging="${twips(-attrs.firstLineIndentPt)}"` : `w:firstLine="${twips(attrs.firstLineIndentPt ?? 0)}"`}/>`;
-    const properties = extra + (extra.includes("<w:spacing") ? "" : `<w:spacing w:before="${twips(attrs.spaceBeforePt ?? 0)}" w:after="${twips(attrs.spaceAfterPt ?? body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round((attrs.lineHeight ?? body.lineHeight) * 240)}" w:lineRule="auto"/>`)
-      + indent + `<w:jc w:val="${attrs.textAlign === "justify" ? "both" : attrs.textAlign ?? "left"}"/>`;
-    let marker = "";
-    if (attrs.listType === "ordered") { orderedNumber = attrs.listStart ?? orderedNumber + 1; marker = `${orderedNumber}.\t`; }
-    else { orderedNumber = 0; if (attrs.listType === "bullet") marker = "•\t"; }
-    return `<w:p><w:pPr>${properties}</w:pPr>${marker ? run(marker) : ""}${contents}</w:p>`;
+  const listMarkerPt = fontPt * 1.75;
+  const numbering = chalkLeeQuestionNumberLook(document.appearance.questionNumbering);
+  const slotPt = chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering);
+  const subSlotPt = numbering.subStyle === "paren" ? 22 : 18;
+  const paragraphProps = (attrs: Partial<ChalkLeeParagraphAttrs>, at: Place): Paragraph => {
+    const props: Paragraph = { style: at.style, leftPt: at.leftPt + (attrs.indentLeftPt ?? 0), rightPt: attrs.indentRightPt, align: attrs.textAlign,
+      beforePt: attrs.spaceBeforePt, afterPt: attrs.spaceAfterPt, lineHeight: attrs.lineHeight, keepLines: at.keepLines };
+    if (attrs.listType) {
+      props.leftPt! += (at.inQuestion ? 0 : slotPt) + listMarkerPt;
+      props.hangingPt = listMarkerPt;
+    } else if (attrs.firstLineIndentPt) {
+      if (attrs.firstLineIndentPt < 0) props.hangingPt = -attrs.firstLineIndentPt; else props.firstLinePt = attrs.firstLineIndentPt;
+    }
+    return props;
   };
-  const page = document.appearance.page;
-  const { width: pageWidth, height: pageHeight } = chalkLeePageSize(page);
-  const contentWidth = (pageWidth - page.marginsPt.left - page.marginsPt.right - ((page.columnCount ?? 1) - 1) * (page.columnGapPt ?? 24)) / (page.columnCount ?? 1);
+  const listMarker = (attrs: Partial<ChalkLeeParagraphAttrs>) => {
+    if (attrs.listType === "ordered") { orderedNumber = attrs.listStart ?? orderedNumber + 1; return run(`${orderedNumber}.\t`); }
+    orderedNumber = 0;
+    return attrs.listType === "bullet" ? run("•\t") : "";
+  };
+  /** The opening of a lead, and the indent it needs: a number hangs in its column, words run into the text. */
+  const opening = (lead: Lead | undefined, at: Place): { runs: string; props: Paragraph; numbered: boolean } => {
+    if (!lead) return { runs: "", props: {}, numbered: false };
+    if (!lead.number) return { runs: lead.words ?? "", props: {}, numbered: false };
+    return { runs: lead.number + TAB + (lead.words ?? ""), props: { leftPt: Math.max(at.leftPt, lead.slot), hangingPt: lead.slot, firstLinePt: undefined }, numbered: true };
+  };
+  // A text that follows a number starts at the tab: spaces before it would push it off the column.
+  const trimmedStart = (nodes: ChalkLeeInlineNode[] = []): ChalkLeeInlineNode[] => {
+    const index = nodes.findIndex(node => node.type !== "text" || node.text.trim());
+    const first = nodes[index];
+    if (index < 0) return [];
+    return first.type === "text" ? [{ ...first, text: first.text.replace(/^[\s　]+/, "") }, ...nodes.slice(index + 1)] : nodes.slice(index);
+  };
+
   const headingNumber = chalkLeeHeadingNumberer(document.appearance.headingNumbering);
   // Questions are numbered through the whole document, boxes included, as on the paper.
   const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The questions whose box's title opens their stem, with the title written as it prints.
   const titledQuestions = new Map<string, string>();
-  // A prefix is plain text, or runs already written, such as a question number in its own look.
-  const runsOf = (prefix: string | { runs: string }) => typeof prefix === "string" ? run(prefix) : prefix.runs;
-  const blocks = async (nodes: readonly ChalkLeeBlockNode[], prefix: string | { runs: string } = "", width = contentWidth): Promise<string> => {
+
+  // Pictures of two neighbouring questions printed side by side, in one row after the second question's choices.
+  const pairRows = new Map<string, { images: ChalkLeeImageAttrs[]; labels: string[] }>();
+  const pairedImages = new Set<string>();
+  {
+    const found = new Map<string, { index: number; question: ChalkLeeQuestionNode; image: ChalkLeeImageAttrs }[]>();
+    document.content.content.forEach((block, index) => {
+      if (block.type !== "question" || block.attrs.sourceBlankId) return;
+      const stem = block.content[0];
+      if (stem?.type !== "questionStem") return;
+      for (const node of stem.content) if (node.type === "image" && node.attrs.imagePairId) found.set(node.attrs.imagePairId, [...found.get(node.attrs.imagePairId) ?? [], { index, question: block, image: node.attrs }]);
+    });
+    for (const items of found.values()) {
+      if (items.length !== 2 || items[1].index !== items[0].index + 1) continue;
+      const name = (question: ChalkLeeQuestionNode) => question.attrs.number.mode === "none" ? "" : question.attrs.number.mode === "fixed"
+        ? question.attrs.number.label.trim().replace(/^[（(]\s*(.+?)\s*[)）]$/, "$1").replace(/(.)[.．、]$/, "$1") : String(places.get(question.attrs.id) ?? "");
+      // Captioned as Word papers caption a question's picture, 第2题图, which no reader takes for a question's number.
+      const caption = (label: string) => !label ? "" : /^\d+$/.test(label) ? `第${label}题图` : `${label}图`;
+      pairRows.set(items[1].question.attrs.id, { images: items.map(item => item.image), labels: items.map(item => caption(name(item.question))) });
+      items.forEach(item => pairedImages.add(item.image.id));
+    }
+  }
+  /** Pictures that sit side by side on the paper by themselves: consecutive plain pictures of one region that fit a row. */
+  const rowWidth = contentWidth - 24;
+  const rowable = (node: ChalkLeeBlockNode): node is Extract<ChalkLeeBlockNode, { type: "image" }> => node.type === "image" && node.attrs.layout == null && !node.attrs.imagePairId
+    && (node.attrs.textAlign == null || node.attrs.textAlign === "center") && node.attrs.spaceBeforePt == null && node.attrs.spaceAfterPt == null
+    && !(Number(node.attrs.heightPt) > pageTextHeight - 18) && Number.isFinite(node.attrs.widthPt) && node.attrs.widthPt! > 0 && node.attrs.widthPt! <= rowWidth;
+  const imageRow = async (row: ChalkLeeImageAttrs[], at: Place) => {
+    const pictures = await Promise.all(row.map(placeImage));
+    // The paper's 12pt between pictures: one space, opened up.
+    const gap = `<w:r><w:rPr><w:spacing w:val="${twips(12 - fontPt * .25)}"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>`;
+    return p(pictures.map(inlineDrawing).join(gap), { style: at.style, leftPt: at.leftPt, align: "center" });
+  };
+
+  const blocks = async (nodes: readonly ChalkLeeBlockNode[], at: Place): Promise<string> => {
     const parts: string[] = [];
-    for (const node of nodes) {
-      const leading = runsOf(prefix); prefix = "";
-      if (leading && !["paragraph", "heading"].includes(node.type)) parts.push(paragraph(leading));
+    let lead = at.lead;
+    // A picture the words flow around, and about how much of its height the words beside it have not yet filled.
+    let beside: { width: number; remaining: number } | undefined;
+    for (let index = 0; index < nodes.length; index++) {
+      const node = nodes[index];
+      if (beside) {
+        // Words beside the picture take the width it leaves; other content goes below it.
+        if (node.type === "paragraph") {
+          const room = Math.max(fontPt * 4, at.width - at.leftPt - (node.attrs.indentLeftPt ?? 0) - beside.width - 12);
+          const lines = Math.max(1, Math.ceil(await inlineWidthPt(node.content) / room));
+          beside.remaining -= lines * fontPt * 1.2 * (node.attrs.lineHeight ?? body.lineHeight) + (node.attrs.spaceAfterPt ?? body.paragraphSpaceAfterPt ?? 0);
+        } else beside.remaining = 0;
+      }
+      const keepNext = at.keep !== undefined && index >= at.keep[0] && index < at.keep[1] || undefined;
+      const open = opening(lead, at);
+      lead = undefined;
+      // The paragraph that holds a numbered lead hangs the number in its column.
+      const leading = (props: Paragraph): Paragraph => ({ ...props, ...open.props, keepNext: keepNext || props.keepNext });
       switch (node.type) {
-        case "paragraph": parts.push(paragraph(leading + await inline(node.content), node.attrs)); break;
+        case "paragraph": {
+          const content = open.numbered ? trimmedStart(node.content) : node.content;
+          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content), leading(paragraphProps(node.attrs, at))));
+          break;
+        }
         case "heading": {
           // Only body headings are numbered, as on the paper.
           const numbered = nodes === document.content.content ? headingNumber(node.attrs.level) : "";
           const label = numbered ? `${numbered}${/[、）.]$/.test(numbered) ? "" : " "}` : "";
-          parts.push(paragraph(leading + run(label) + await inline(node.content), node.attrs, `<w:pStyle w:val="Heading${node.attrs.level}"/><w:keepNext/><w:keepLines/>`));
+          const props = paragraphProps(node.attrs, at);
+          parts.push(p(open.runs + run(label) + await inline(node.content), { ...props, ...open.props, style: `Heading${node.attrs.level}`, keepNext: true, keepLines: true }));
           break;
         }
-        case "image": parts.push(paragraph(await image(node.attrs), node.attrs)); if (node.attrs.caption) parts.push(paragraph(run(node.attrs.caption), { textAlign: "center" })); break;
-        case "graphic": parts.push(paragraph(await graphic(node.attrs, width), { textAlign: node.attrs.textAlign ?? "center" })); if (node.attrs.caption) parts.push(paragraph(run(node.attrs.caption), { textAlign: "center" })); break;
-        case "blockMath": parts.push(paragraph(docxMath(node.attrs.latex, true), { textAlign: node.attrs.textAlign ?? "center" })); break;
+        case "image": {
+          if (pairedImages.has(node.attrs.id)) { if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt }))); break; }
+          // A picture with words after it in its region floats beside them; with none, it stands at its side.
+          const flowing = nodes[index + 1]?.type === "paragraph";
+          if ((node.attrs.layout === "wrap-left" || node.attrs.layout === "wrap-right") && flowing) {
+            const side = node.attrs.layout === "wrap-left" ? "left" : "right", image = await placeImage(node.attrs);
+            floats.push(floatingDrawing(image, side, side === "left" ? at.leftPt : 0));
+            beside = { width: image.width, remaining: image.height + 6 };
+            if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
+            break;
+          }
+          const align = node.attrs.layout === "wrap-left" ? "left" : node.attrs.layout === "wrap-right" ? "right" : node.attrs.textAlign;
+          // Plain pictures of a question's region that fit side by side share a row, as on the paper.
+          if (at.region && !open.runs && rowable(node)) {
+            const row: ChalkLeeImageAttrs[] = [];
+            let used = 0, next = index;
+            while (next < nodes.length) {
+              const candidate = nodes[next];
+              if (!rowable(candidate)) break;
+              const width = candidate.attrs.widthPt!;
+              if (row.length && used + 12 + width > rowWidth) break;
+              used += (row.length ? 12 : 0) + width; row.push(candidate.attrs); next++;
+            }
+            if (row.length > 1) { parts.push(await imageRow(row, at)); index = next - 1; break; }
+          }
+          parts.push(p(open.runs + inlineDrawing(await placeImage(node.attrs)), leading({ style: at.style, leftPt: at.leftPt, align, beforePt: node.attrs.spaceBeforePt, afterPt: node.attrs.spaceAfterPt })));
+          if (node.attrs.caption) parts.push(p(run(node.attrs.caption), { style: at.style, leftPt: at.leftPt, align: "center" }));
+          break;
+        }
+        case "graphic": {
+          if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
+          parts.push(p(await graphic(node.attrs, at.width - at.leftPt), { style: at.style, leftPt: at.leftPt, align: node.attrs.textAlign ?? "center", keepNext }));
+          if (node.attrs.caption) parts.push(p(run(node.attrs.caption), { style: at.style, leftPt: at.leftPt, align: "center" }));
+          break;
+        }
+        case "blockMath":
+          if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
+          parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: node.attrs.textAlign ?? "center", keepNext }));
+          break;
         case "pageBreak": parts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); break;
-        case "divider": parts.push(paragraph("", {}, '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/></w:pBdr>')); break;
+        case "divider": parts.push(p("", { leftPt: at.leftPt, borders: '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/>' })); break;
         case "answerLines": {
+          if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
           // Blank rows are the space for a worked answer; without room to write in, only rows with printed words stay.
-          const rules = node.attrs.style === "blank" ? "" : '<w:pBdr><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:between w:val="single" w:sz="4" w:color="000000"/></w:pBdr>';
+          const rules = node.attrs.style === "blank" ? undefined : '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:between w:val="single" w:sz="4" w:space="0" w:color="000000"/>';
           for (const row of chalkLeeAnswerLineRows(node).content ?? []) {
             if (options.answerSpace === false && !outputSolutionHasContent(row)) continue;
-            parts.push(paragraph(await inline(row.content), {}, `${rules}<w:spacing w:line="${twips(node.attrs.spacingPt ?? 24)}" w:lineRule="exact"/>`));
+            parts.push(p(await inline(row.content), { leftPt: at.leftPt, borders: rules, beforePt: 0, afterPt: 0, lineExactPt: node.attrs.spacingPt ?? 24 }));
           }
           break;
         }
-        case "table": parts.push(await table(node, width)); break;
-        case "box": parts.push(await box(node, width)); break;
+        case "table":
+          if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
+          parts.push(await table(node, at.width, at.leftPt));
+          // The words after a table keep a little apart from its last rule, as on the paper.
+          upcoming = { ...upcoming, beforePt: Math.max(upcoming.beforePt ?? 0, 6) };
+          break;
+        case "box": parts.push(await box(node, at.width)); break;
         case "question": case "questionGroup": {
           const style = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
-          // A question that starts a new page, unless it already opens the document.
-          if (style?.breakBefore === "page" && parts.length) parts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
-          parts.push(await question(node, width));
+          parts.push(await question(node, at.width, { pageBreak: style?.breakBefore === "page" && index > 0 }));
           break;
         }
       }
     }
-    return parts.join("") || (runsOf(prefix) ? paragraph(runsOf(prefix)) : "");
+    if (lead) {
+      const open = opening(lead, at);
+      if (open.runs) parts.push(p(open.runs, { ...open.props, style: at.style }));
+    }
+    // As on the paper, a region holds its pictures: what follows starts below a picture taller than the words beside it.
+    if (beside && beside.remaining > fontPt / 2) return parts.join("").replace(/<\/w:p>(?![\s\S]*<\/w:p>)/, '<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p>');
+    return parts.join("");
   };
-  const table = async (node: ChalkLeeTableNode, width: number): Promise<string> => {
+  /** A cell's own content: its pictures anchored inside it, and the paragraph Word wants it to end with. */
+  const cellContent = async (render: () => Promise<string>) => {
+    const outer = floats, next = upcoming;
+    floats = []; upcoming = {};
+    let contents = await render();
+    contents += flushFloats();
+    floats = outer; upcoming = next;
+    return contents && !contents.endsWith("</w:tbl>") ? contents : `${contents}<w:p/>`;
+  };
+  const table = async (node: ChalkLeeTableNode, width: number, indentPt = 0): Promise<string> => {
     const columns = Math.max(...node.content.map(row => row.content.reduce((n, cell) => n + (cell.attrs.colspan ?? 1), 0)));
     // Columns share the table's width as on screen: saved widths in proportion, otherwise by their content.
     const saved = node.attrs.columnWidthsPt?.length === columns && node.attrs.columnWidthsPt.every(value => Number.isFinite(value) && value > 0) ? node.attrs.columnWidthsPt : null;
     const content = chalkLeeAutoTableColumnWeights(node);
     const weights = saved ?? (content.length === columns ? content : Array.from({ length: columns }, () => 1));
-    const tableWidth = Math.min(node.attrs.widthPt ?? width, width), total = weights.reduce((sum, value) => sum + value, 0);
+    const tableWidth = Math.min(node.attrs.widthPt ?? width - indentPt, width - indentPt), total = weights.reduce((sum, value) => sum + value, 0);
     const widths = weights.map(value => tableWidth * value / total);
-    const borderRule = node.attrs.borderless === true ? 'w:val="nil"' : 'w:val="single" w:sz="4" w:color="000000"';
+    const borderRule = node.attrs.borderless === true ? 'w:val="nil"' : 'w:val="single" w:sz="4" w:space="0" w:color="000000"';
     const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} ${borderRule}/>`).join("");
     const spans = new Map<number, { remaining: number; colspan: number }>();
     const rows: string[] = [];
@@ -220,150 +469,267 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const colspan = cell.attrs.colspan ?? 1, cellWidth = widths.slice(col, col + colspan).reduce((a, b) => a + b, 0);
         const rowspan = cell.attrs.rowspan ?? 1;
         if (rowspan > 1) spans.set(col, { remaining: rowspan - 1, colspan });
-        const contents = await blocks(cell.content, "", cellWidth);
-        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/><w:gridSpan w:val="${colspan}"/>${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}<w:vAlign w:val="center"/></w:tcPr>${contents || "<w:p/>"}</w:tc>`);
+        const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8 }));
+        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
         col += colspan;
       }
       while (continuation()) { /* Merged cells may finish the row. */ }
-      rows.push(`<w:tr><w:trPr>${row.attrs.repeatAsHeader ? "<w:tblHeader/>" : ""}${row.attrs.heightPt ? `<w:trHeight w:val="${twips(row.attrs.heightPt)}" w:hRule="atLeast"/>` : ""}</w:trPr>${cells.join("")}</w:tr>`);
+      const rowProps = `${row.attrs.repeatAsHeader ? "<w:tblHeader/>" : ""}${row.attrs.heightPt ? `<w:trHeight w:val="${twips(row.attrs.heightPt)}" w:hRule="atLeast"/>` : ""}`;
+      rows.push(`<w:tr>${rowProps ? `<w:trPr>${rowProps}</w:trPr>` : ""}${cells.join("")}</w:tr>`);
     }
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
+    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/>${indentPt ? `<w:tblInd w:w="${twips(indentPt)}" w:type="dxa"/>` : ""}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
   };
-  /** A one-cell table keeps the frame, tint and title of a box editable in Word. */
+  // A number in the paper's style and weight, in black: the paper's colour is for reading on screen, and an editor
+  // would only have to take it off again.
+  const numberRuns = (text: string, framed: boolean) =>
+    run(text, [], [numbering.fontWeight === "bold" ? "<w:b/>" : "", numbering.fontWeight === "bold" ? "<w:bCs/>" : "", framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
+  /** A box with a frame or a tint keeps them in a one-cell table; one that only numbers its examples adds no table. */
   const box = async (node: ChalkLeeBoxNode, width: number): Promise<string> => {
     const style = chalkLeeDocumentBoxStyle(document.appearance, node.attrs.styleRef);
     // A box its title numbers says its count, as 例1, the title being hidden or shown as on the paper.
     const numbered = boxes.get(node.attrs.id);
     const label = numbered ? numbered.title : typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "";
     const accent = style.frame?.accentColor ?? style.border?.color;
-    const line = style.border && style.border.style !== "none"
-      ? `w:val="${style.border.style === "dashed" ? "dashed" : style.border.style === "dotted" ? "dotted" : "single"}" w:sz="${Math.max(2, Math.round(style.border.widthPt * 8))}" w:color="${color(style.border.color)}"`
-      : 'w:val="nil"';
-    const padding = style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 };
+    const framed = Boolean(style.border && style.border.style !== "none" && style.border.widthPt > 0) || Boolean(style.backgroundColor);
+    const padding = framed ? style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 } : { top: 0, right: 0, bottom: 0, left: 0 };
     const inner = width - padding.left - padding.right;
-    const titleRuns = label.trim() ? run(label, [{ type: "bold" }, ...(accent ? [{ type: "textStyle" as const, attrs: { color: accent } }] : [])]) : "";
+    const titleRuns = label.trim() ? run(label, [{ type: "bold" }, ...(framed && accent ? [{ type: "textStyle" as const, attrs: { color: accent } }] : [])]) : "";
     // A title set to the left of the words (例1 as a number) opens the first line, as on the paper: before the stem
     // of the question it names, or before the first paragraph.
     const first = node.content[0];
-    let contents: string;
-    if (titleRuns && style.frame?.labelPosition === "left") {
-      const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
-      if (named) titledQuestions.set(first.attrs.id, titleRuns + run(" "));
-      contents = await blocks(node.content, named ? "" : { runs: titleRuns + run(" ") }, inner);
-    } else contents = (titleRuns ? paragraph(titleRuns, { spaceAfterPt: 4 }) : "") + await blocks(node.content, "", inner);
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents || "<w:p/>"}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
+    const render = async () => {
+      if (titleRuns && style.frame?.labelPosition === "left") {
+        const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
+        if (named) { titledQuestions.set(first.attrs.id, label); return blocks(node.content, { leftPt: 0, width: inner }); }
+        return blocks(node.content, { leftPt: 0, width: inner, lead: { words: titleRuns + run(" "), slot: 0 } });
+      }
+      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner });
+    };
+    if (!framed) return await render() + flushFloats();
+    const line = style.border && style.border.style !== "none"
+      ? `w:val="${style.border.style === "dashed" ? "dashed" : style.border.style === "dotted" ? "dotted" : "single"}" w:sz="${Math.max(2, Math.round(style.border.widthPt * 8))}" w:space="0" w:color="${color(style.border.color)}"`
+      : 'w:val="nil"';
+    const contents = await cellContent(render);
+    upcoming = { beforePt: 6 };
+    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`;
   };
-  // Numbers are written and look as on the paper: the document's style, weight, colour and frame.
-  const numbering = chalkLeeQuestionNumberLook(document.appearance.questionNumbering);
-  // Subquestions of a group that continues the paper's numbers are written as the paper's questions are.
-  const number = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, inGroup: boolean, continued: boolean) => {
-    // The question a numbered box names (例1) has its name in the box's title, and no number of its own.
-    if (!inGroup && frames.has(node.attrs.id)) { const title = titledQuestions.get(node.attrs.id); return title ? { runs: title } : ""; }
+  /** The number a question prints, as text, or "" when it prints none. */
+  const numberText = (node: Question, inGroup: boolean, continued: boolean) => {
     if (node.attrs.number.mode === "none" || chalkLeeGroupContinuesNumbers(node)) return "";
-    const paperStyle = !inGroup || continued, style = paperStyle ? numbering.style : numbering.subStyle;
-    const text = node.attrs.number.mode === "fixed" ? chalkLeeQuestionLabelText(style, node.attrs.number.label) : chalkLeeQuestionNumberText(style, places.get(node.attrs.id) ?? 0);
-    if (!text) return "";
-    const look = (numbering.fontWeight === "bold" ? "<w:b/><w:bCs/>" : "") + `<w:color w:val="${color(numbering.color)}"/>`
-      + (numbering.frame && paperStyle ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : "");
-    return { runs: `<w:r>${look ? `<w:rPr>${look}</w:rPr>` : ""}<w:t xml:space="preserve">${xml(text)}</w:t></w:r>${run(" ")}` };
+    const style = !inGroup || continued ? numbering.style : numbering.subStyle;
+    if (node.attrs.number.mode === "fixed") return chalkLeeQuestionLabelText(style, node.attrs.number.label);
+    // A question a numbered box names takes no place of its own.
+    const place = places.get(node.attrs.id);
+    return place === undefined ? "" : chalkLeeQuestionNumberText(style, place);
   };
-  // A question of the paper prints where it comes from after its number, unless the document hides citations, and
-  // before that its difficulty as ★ when the document shows it.
-  const cited = (prefix: string | { runs: string }, node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, inGroup: boolean) => {
+  /** A question's opening: its number, or the title of the box that names it (例1), then its difficulty and citation. */
+  const questionLead = (node: Question, inGroup: boolean, continued: boolean, slot: number): Lead | undefined => {
     const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
     const stars = inGroup || !document.appearance.showDifficulty ? null : printedDifficulty(node.attrs.difficulty);
-    return citation || stars ? { runs: runsOf(prefix) + (stars ? run(citation ? stars : `${stars} `) : "") + (citation ? run(printedCitation(citation)) : "") } : prefix;
+    const words = (stars ? run(citation ? stars : `${stars} `) : "") + (citation ? run(printedCitation(citation)) : "");
+    // The question a numbered box names (例1) has its name in the box's title, and no number of its own.
+    const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
+    const text = titled === undefined ? numberText(node, inGroup, continued) : titled ?? "";
+    if (!text) return words ? { words, slot: 0 } : undefined;
+    const runs = titled ? run(text, [{ type: "bold" }]) : numberRuns(text, numbering.frame && (!inGroup || continued));
+    // A long label, as 【例1】, widens its question's number column, as on the paper.
+    return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * .4) };
   };
-  const solutions = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width = contentWidth) => {
+  const regionLabel = (type: "questionAnswer" | "questionAnalysis", styleRef: unknown) => {
+    const styles = type === "questionAnswer" ? document.appearance.answerStyles : document.appearance.analysisStyles;
+    const own = typeof styleRef === "string" ? styles[styleRef] : undefined;
+    const label = (own ?? styles[type === "questionAnswer" ? document.appearance.defaults.answerStyleRef : document.appearance.defaults.analysisStyleRef])?.label;
+    return label ?? (type === "questionAnswer" ? "答案" : "解析");
+  };
+  // 【答案】 and 【解析】, as Word papers mark them: what other papers' editors, question banks and ChalkLee read back.
+  const bracketed = (label: string, ai: boolean) => {
+    const name = label.trim().replace(/^【(.*)】$/, "$1").replace(/[:：]$/, "");
+    return name ? run(`【${name}${ai ? "（AI）" : ""}】`, [{ type: "bold" }]) : "";
+  };
+  /** Whether a region's content is one line of text, which a group's list of answers can run on with. */
+  const oneLine = (nodes: readonly ChalkLeeBlockNode[]) => nodes.length === 1 && nodes[0].type === "paragraph" && !nodes[0].attrs.listType
+    && !(nodes[0].content ?? []).some(node => node.type === "hardBreak");
+  /**
+   * A question's answer and analysis, as Word papers write them: each opens with its label, in the question's text
+   * column. A group's follow it, under one label, each after its subquestion's number: on one line when they are
+   * short, as 【答案】(1) A　(2) C, a paragraph each when not.
+   */
+  const solutions = async (node: Question, leftPt: number, width: number, number?: Lead): Promise<string> => {
     const parts: string[] = [];
     const children = node.type === "questionGroup" ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
+    const continued = chalkLeeGroupContinuesNumbers(node);
+    // The question's number, in the summary at the end, opens the first paragraph.
+    let pending = number;
+    const lead = (words: string): Lead => { const result = pending ? { ...pending, words: (pending.words ?? "") + words } : { words, slot: 0 }; pending = undefined; return result; };
+    const at: Place = { leftPt, width, style: DOCX_STYLES.solution, inQuestion: true };
     for (const type of ["questionAnswer", "questionAnalysis"] as const) {
       if (type === "questionAnswer" ? options.answers === false : options.analysis === false) continue;
-      const own = node.content.find(part => part.type === type);
-      const shown = [own, ...children.map(child => child.content.find(part => part.type === type))]
-        .filter(region => region?.type === type && outputSolutionHasContent(region)) as Array<{ attrs: { origin?: "ai" } }>;
-      // As on the paper: ChalkLee AI's unchecked answers say so, under one heading when it wrote them all.
-      const allAi = shown.length > 0 && shown.every(region => region.attrs.origin === "ai");
-      let heading = `${type === "questionAnswer" ? "答案" : "解析"}${allAi ? "（AI）" : ""}：`;
-      if (own?.type === type && outputSolutionHasContent(own)) { parts.push(await blocks(own.content, heading, width)); heading = ""; }
-      for (let i = 0; i < children.length; i++) {
-        const child = children[i], region = child.content.find(part => part.type === type);
-        if (region?.type !== type || !outputSolutionHasContent(region)) continue;
-        const label = child.attrs.number.mode === "fixed" ? child.attrs.number.label : String(places.get(child.attrs.id) ?? i + 1);
-        const ai = !allAi && region.attrs.origin === "ai" ? "（AI）" : "";
-        parts.push(await blocks(region.content, `${heading}${label.replace(/^[（(]/, "").replace(/[）).．、]+$/, "")})${ai} `, width));
-        heading = "";
+      const shown = [node, ...children].flatMap((owner, index) => {
+        const region = owner.content.find(part => part.type === type);
+        return region?.type === type && outputSolutionHasContent(region) ? [{ owner, index, region }] : [];
+      });
+      if (!shown.length) continue;
+      // As on the paper: ChalkLee AI's unchecked answers say so, under one label when it wrote them all.
+      const allAi = shown.every(({ region }) => region.attrs.origin === "ai");
+      let label = bracketed(regionLabel(type, shown[0].region.attrs.styleRef), allAi);
+      const named = shown.map(({ owner, index, region }) => {
+        if (owner === node) return { region, name: "" };
+        const name = numberText(owner as Question, true, continued) || `(${index})`;
+        return { region, name: `${name}${!allAi && region.attrs.origin === "ai" ? "（AI）" : ""}` };
+      });
+      // Short answers, as letters or numbers, share the line; longer ones each start their own paragraph.
+      const short = async ({ region }: { region: { content: ChalkLeeBlockNode[] } }) =>
+        oneLine(region.content) && await inlineWidthPt((region.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>).content) <= (width - leftPt) / 3;
+      if (named.length > 1 && (await Promise.all(named.map(short))).every(Boolean)) {
+        const items: string[] = [];
+        for (const { region, name } of named) {
+          const paragraph = region.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>;
+          items.push((name ? run(`${name} `) : "") + await inline(trimmedStart(paragraph.content)));
+        }
+        const opened = opening(lead(label), at);
+        parts.push(p(opened.runs + items.join(run("　")), { style: at.style, leftPt: at.leftPt, ...opened.props }));
+        continue;
+      }
+      for (const { region, name } of named) {
+        parts.push(await blocks(region.content, { ...at, lead: lead(label + (name ? run(`${name} `) : "")) }));
+        label = "";
       }
     }
     return parts.join("");
   };
-  // As on the paper, a question's answer and analysis share one thin light frame that starts where the stem's
-  // text does, leaving the left column to the question numbers. A one-cell table, as a box is, stays editable.
-  const solutionFrame = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width: number) => {
-    const indent = Math.min(chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering), width / 4);
-    const padding = { top: 3, right: 6, bottom: 3, left: 6 }, frameWidth = width - indent;
-    const contents = await solutions(node, frameWidth - padding.left - padding.right);
-    if (!contents) return "";
-    const line = 'w:val="single" w:sz="4" w:color="CDCED6"';
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(frameWidth)}" w:type="dxa"/><w:tblInd w:w="${twips(indent)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(frameWidth)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(frameWidth)}" w:type="dxa"/></w:tcPr>${contents}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
-  };
-  // The teacher's note, a pale yellow slip under the question that starts where the stem's text does, as on the paper.
-  const noteFrame = (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width: number) => {
+  /** The teacher's note under a question, in its text column, opening with 【备注】. */
+  const noteParagraphs = (node: Question, leftPt: number) => {
     const note = questionNote(node.attrs.note);
     if (!note) return "";
-    const indent = Math.min(chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering), width / 4);
-    const padding = { top: 3, right: 6, bottom: 3, left: 6 }, frameWidth = width - indent;
-    const label = run("备注：", [{ type: "bold" as const }, { type: "textStyle" as const, attrs: { color: "#9e6c00" } }]);
-    const contents = note.split(/\r?\n/).map((text, index) => paragraph((index ? "" : label) + run(text))).join("");
-    const line = 'w:val="single" w:sz="4" w:color="E4C767"';
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(frameWidth)}" w:type="dxa"/><w:tblInd w:w="${twips(indent)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(frameWidth)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(frameWidth)}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="FFFAB8"/></w:tcPr>${contents}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>`;
+    return note.split(/\r?\n/).map((text, index) => p((index ? "" : run("【备注】", [{ type: "bold" }])) + run(text), { style: DOCX_STYLES.solution, leftPt })).join("");
   };
-  const question = async (node: ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode, width: number, inGroup = false, continued = false): Promise<string> => {
+  /**
+   * Choices as Word papers set them: rows of a paragraph each, the choices of a row apart at tab stops, as many to a
+   * row as fit in Word, like the paper's four, two or one. Choices of several paragraphs take a row of their own.
+   */
+  const choices = async (part: ChalkLeeOptionGroupNode, at: Place, lead: Lead | undefined, keepAll: boolean): Promise<string> => {
+    type Option = ChalkLeeOptionGroupNode["content"][number];
+    const style = document.appearance.optionStyles[part.attrs.styleRef ?? document.appearance.defaults.optionStyleRef];
+    const layout = part.attrs.layout ?? style?.layout ?? "auto";
+    const marker = style?.marker ?? "label";
+    const gap = style?.columnGapPt ?? 16;
+    const label = (option: Option) => marker === "none" || marker === "square-after" ? "" : marker === "square" ? "□" : marker === "circle" ? "○" : `${option.attrs.label}.`;
+    const after = marker === "square-after" ? run(" □") : "";
+    // A cloze's choices follow its number, as the paper sets them.
+    const opened = opening(lead, at);
+    const rowLeft = opened.numbered ? opened.props.leftPt! : at.leftPt;
+    const room = at.width - rowLeft;
+    const plain = part.content.every(option => oneLine(option.content));
+    let columns = !plain || layout === "one-column" ? 1 : layout === "two-column" ? 2 : 4;
+    const widths = plain ? await Promise.all(part.content.map(async option => docxTextWidthEm(`${label(option)} `) * fontPt
+      + await inlineWidthPt((option.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>).content) + (after ? fontPt : 0))) : [];
+    // Choices that do not fit their column in Word take fewer to a row, rather than running past the next tab.
+    while (columns > 1 && widths.some(width => width > (room - (columns - 1) * gap) / columns - fontPt * .3)) columns = columns === 4 ? 2 : 1;
+    const column = (room - (columns - 1) * gap) / columns;
+    const rows: string[] = [];
+    if (plain) {
+      const tabs = Array.from({ length: columns - 1 }, (_, i) => ({ val: "left" as const, pos: rowLeft + (i + 1) * (column + gap) }));
+      for (let start = 0; start < part.content.length; start += columns) {
+        let runs = start === 0 ? opened.runs : "";
+        for (const [i, option] of part.content.slice(start, start + columns).entries()) {
+          const paragraph = option.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>;
+          runs += (i ? TAB : "") + (label(option) ? run(`${label(option)} `) : "") + await inline(trimmedStart(paragraph.content)) + after;
+        }
+        const last = start + columns >= part.content.length;
+        rows.push(p(runs, { style: DOCX_STYLES.option, leftPt: rowLeft, tabs, ...(start === 0 ? opened.props : {}), keepNext: !last || keepAll || undefined, keepLines: at.keepLines }));
+      }
+      return rows.join("");
+    }
+    // A choice of several paragraphs, or with a picture of its own: its label hangs before its first line.
+    if (opened.runs) rows.push(p(opened.runs, { style: DOCX_STYLES.option, ...opened.props, keepNext: true }));
+    const labelSlot = Math.max(fontPt * 1.5, ...part.content.map(option => docxTextWidthEm(label(option)) * fontPt + fontPt * .4));
+    for (const [index, option] of part.content.entries()) {
+      const text = label(option);
+      const keep = index < part.content.length - 1 || keepAll;
+      const content = await blocks(option.content, { leftPt: rowLeft + labelSlot, width: at.width, style: DOCX_STYLES.option, inQuestion: true,
+        lead: text ? { number: run(text), slot: labelSlot } : undefined, keep: keep ? [0, option.content.length] : undefined, keepLines: at.keepLines });
+      rows.push(after ? content.replace(/<\/w:p>(?![\s\S]*<\/w:p>)/, `${after}</w:p>`) : content);
+    }
+    return rows.join("");
+  };
+  /** The row of two neighbouring questions' pictures, each centred over its half, with its caption below. */
+  const pairRow = async (pair: { images: ChalkLeeImageAttrs[]; labels: string[] }, width: number) => {
+    const pictures = await Promise.all(pair.images.map(placeImage));
+    const tabs = [{ val: "center" as const, pos: width / 4 }, { val: "center" as const, pos: width * 3 / 4 }];
+    const named = pair.labels.some(Boolean);
+    return p(pictures.map(picture => TAB + inlineDrawing(picture)).join(""), { tabs, keepNext: named || undefined, beforePt: 6, afterPt: named ? 0 : 6 })
+      + (named ? p(pair.labels.map(label => TAB + run(label, [], ['<w:sz w:val="18"/>', '<w:szCs w:val="18"/>'])).join(""), { tabs, afterPt: 6 }) : "");
+  };
+  const solutionsAfter = options.solutionPlacement !== "end";
+  const question = async (node: Question, width: number, context: { inGroup?: boolean; continued?: boolean; pageBreak?: boolean } = {}): Promise<string> => {
+    const { inGroup = false, continued = false } = context;
     const parts: string[] = [];
+    const slot = inGroup && !continued ? subSlotPt : slotPt;
+    const look = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
+    const keepTogether = look?.breakInside === "avoid" || undefined;
+    // The gap the paper leaves before each question, and a question that starts a new page, open its first paragraph.
+    if (!inGroup) upcoming = { beforePt: (look?.spaceBeforePt ?? look?.gapPt) || upcoming.beforePt, pageBreakBefore: context.pageBreak || undefined };
+    let lead = questionLead(node, inGroup, continued, slot);
+    // A question whose number is in a blank of its own words, and an essay printed without a number, start at the margin.
+    const stem = node.content.find(part => part.type === "questionStem");
+    const ownsBlank = Boolean(node.attrs.sourceBlankId) && JSON.stringify(stem?.content ?? []).includes(`"id":"${node.attrs.sourceBlankId}"`);
+    const unnumberedEssay = node.attrs.number.mode === "none" && questionTypeRole((node.attrs as { typeName?: string }).typeName) === "writing";
+    if (ownsBlank && lead?.number) lead = lead.words ? { words: lead.words, slot: 0 } : undefined;
+    // A question a box names by its title above it (例1) has no number column either.
+    const namedByBox = !inGroup && frames.has(node.attrs.id) && !lead?.number;
+    const leftPt = node.type === "questionGroup" || ownsBlank || unnumberedEssay || namedByBox ? 0 : Math.max(slot, lead?.number ? lead.slot : 0);
+    const choiceGroups = node.content.filter(part => part.type === "optionGroup");
     for (const part of node.content) {
       if (part.type === "questionStem" || part.type === "questionMaterial") {
-        const linkedEmpty = node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length);
-        if (!linkedEmpty) parts.push(await blocks(part.content, cited(number(node, inGroup, continued), node, inGroup), width));
-      }
-      else if (part.type === "optionGroup") {
-        // A borderless Word table keeps the option columns aligned and editable.
-        const style = document.appearance.optionStyles[part.attrs.styleRef ?? document.appearance.defaults.optionStyleRef];
-        const layout = part.attrs.layout ?? style?.layout ?? "auto";
-        const count = layout === "four-column" ? 4 : layout === "two-column" ? 2 : 1;
-        const rows: string[] = [];
-        for (let start = 0; start < part.content.length; start += count) {
-          const cells: string[] = [];
-          for (let i = 0; i < count; i++) {
-            const option = part.content[start + i];
-            const marker = style?.marker ?? "label";
-            const prefix = marker === "none" || marker === "square-after" ? "" : marker === "square" ? "□ " : marker === "circle" ? "○ " : `${option?.attrs.label ?? ""}. `;
-            let text = option ? await blocks(option.content, prefix, width / count) : "<w:p/>";
-            if (option && marker === "square-after") {
-              const closing = text.lastIndexOf("</w:p>");
-              text = closing >= 0 ? `${text.slice(0, closing)}${run(" □")}${text.slice(closing)}` : `${text}${paragraph(run("□"))}`;
-            }
-            cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(width / count)}" w:type="dxa"/></w:tcPr>${text || "<w:p/>"}</w:tc>`);
-          }
-          rows.push(`<w:tr>${cells.join("")}</w:tr>`);
-        }
-        parts.push(`<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${Array.from({ length: count }, () => `<w:gridCol w:w="${twips(width / count)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl><w:p/>`);
+        // A blank's question with no words of its own (a cloze's) prints its number before its choices.
+        if (node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length)) continue;
+        const material = part.type === "questionMaterial";
+        // The last lines of the stem stay with the choices below them, and a question kept together stays whole.
+        const keep: [number, number] | undefined = keepTogether ? [0, part.content.length] : !material && choiceGroups.length ? [Math.max(0, part.content.length - 3), part.content.length] : undefined;
+        parts.push(await blocks(part.content, { leftPt: material ? 0 : leftPt, width, style: DOCX_STYLES.question, inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type }));
+        lead = undefined;
+      } else if (part.type === "optionGroup") {
+        parts.push(await choices(part, { leftPt, width, keepLines: keepTogether }, lead, part !== choiceGroups.at(-1) || Boolean(keepTogether)));
+        lead = undefined;
       } else if (part.type === "subQuestionList") {
-        for (const child of part.content) parts.push(await question(child, width, true, chalkLeeGroupContinuesNumbers(node)));
+        for (const child of part.content) parts.push(await question(child, width, { inGroup: true, continued: chalkLeeGroupContinuesNumbers(node) }));
       }
     }
-    if (!inGroup && options.solutionPlacement !== "end") parts.push(await solutionFrame(node, width));
-    if (!inGroup && options.notes !== false) parts.push(noteFrame(node, width));
+    // A question with nothing printed of its own still shows its number.
+    if (lead) {
+      const opened = opening(lead, { leftPt, width });
+      if (opened.runs) parts.push(p(opened.runs, { style: DOCX_STYLES.question, ...opened.props }));
+    }
+    const pair = pairRows.get(node.attrs.id);
+    if (pair) parts.push(await pairRow(pair, width));
+    if (!inGroup && solutionsAfter) parts.push(await solutions(node, node.type === "questionGroup" ? 0 : leftPt, width));
+    if (!inGroup && options.notes !== false) parts.push(noteParagraphs(node, node.type === "questionGroup" ? 0 : leftPt));
+    parts.push(flushFloats());
     return parts.join("");
   };
-  let content = await blocks(document.content.content);
+
+  let content = await blocks(document.content.content, { leftPt: 0, width: contentWidth });
+  content += flushFloats();
   if (options.solutionPlacement === "end") {
     const entries = outputSolutionEntries(document, options);
-    if (entries.length) content += paragraph(run(outputSolutionsTitle(options)), {}, '<w:pStyle w:val="Heading2"/><w:keepNext/><w:pageBreakBefore/>');
+    if (entries.length) content += p(run(outputSolutionsTitle(options)), { style: "Heading2", keepNext: true, pageBreakBefore: true });
     let sectionId: string | undefined;
     for (const entry of entries) {
-      if (entry.section?.id !== sectionId && entry.section?.title) content += paragraph(run(entry.section.title), {}, '<w:pStyle w:val="Heading3"/><w:keepNext/>');
+      if (entry.section?.id !== sectionId && entry.section?.title) content += p(run(entry.section.title), { style: "Heading3", keepNext: true });
       sectionId = entry.section?.id;
-      content += paragraph(run(entry.label), {}, '<w:pStyle w:val="Heading4"/><w:keepNext/>') + await solutions(entry.question);
+      const node = entry.question;
+      if (node.type === "questionGroup" && chalkLeeGroupContinuesNumbers(node)) {
+        // A group numbered with the paper lists its subquestions by their own numbers, as 33. 【答案】….
+        for (const child of node.content.flatMap(part => part.type === "subQuestionList" ? part.content : [])) {
+          const lead = questionLead(child, true, true, slotPt);
+          content += await solutions(child, Math.max(slotPt, lead?.number ? lead.slot : 0), contentWidth, lead?.number ? { number: lead.number, slot: lead.slot } : undefined);
+        }
+        continue;
+      }
+      // A question a numbered box names is listed by the box's title, as 例1.
+      const text = numberText(node, false, false) || frames.get(node.attrs.id)?.title || "";
+      const lead: Lead | undefined = text ? { number: numberRuns(text, false), slot: Math.max(slotPt, docxTextWidthEm(text, true) * fontPt + fontPt * .4) } : undefined;
+      content += await solutions(node, lead ? lead.slot : 0, contentWidth, lead);
     }
   }
   // A cover is a section of its own before the body: no header or footer, and the body's pages count from 1.
@@ -372,7 +738,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const look = chalkLeeCoverLook(cover.style);
     const fonts = look.fontFamilies?.length ? docxRFonts(docxRunFonts(look.fontFamilies, docxRunFonts(body.fontFamilies))) : "";
     const text = (value: string, sizePt: number, ink: string, bold = false, ownFonts = "") =>
-      `<w:r><w:rPr>${ownFonts}${bold ? "<w:b/>" : ""}<w:sz w:val="${Math.round(sizePt * 2)}"/><w:color w:val="${color(ink, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
+      `<w:r>${runProperties([ownFonts, bold ? "<w:b/>" : "", `<w:sz w:val="${Math.round(sizePt * 2)}"/>`, `<w:color w:val="${color(ink, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
     const width = pageWidth - page.marginsPt.left - page.marginsPt.right;
     const align = look.align === "left" ? "left" : "center";
     const framed = (frame: string, contents: string, afterPt: number) =>
@@ -385,16 +751,18 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (subtitle) paragraphs += framed(heading, text(subtitle, 16, look.color), 0);
     for (const detail of details) paragraphs += framed(foot, text(detail, 12, look.color), 6);
     // The drawing lies behind the text over the whole sheet, margins included.
-    const picture = chalkLeeCoverPicture(document.appearance, document.metadata.title);
+    const coverPicture = chalkLeeCoverPicture(document.appearance, document.metadata.title);
     let background = "";
-    if (picture) {
-      const embedded = await embed("cover", new TextEncoder().encode(decodeURIComponent(picture.slice(picture.indexOf(",") + 1))), "image/svg+xml");
+    if (coverPicture) {
+      const embedded = await embed("cover", new TextEncoder().encode(decodeURIComponent(coverPicture.slice(coverPicture.indexOf(",") + 1))), "image/svg+xml");
       const cx = Math.round(pageWidth * 12700), cy = Math.round(pageHeight * 12700), id = ++drawingId;
       background = `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="封面底图 ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="封面底图 ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${embedded.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
     }
-    const sectionEnd = `<w:sectPr><w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>`;
-    return `${paragraphs}<w:p><w:pPr>${sectionEnd}</w:pPr>${background}</w:p>`;
+    return `${paragraphs}<w:p><w:pPr>${sectionProperties("")}</w:pPr>${background}</w:p>`;
   })() : "";
+  function sectionProperties(inner: string, extra = "") {
+    return `<w:sectPr>${inner}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${extra}</w:sectPr>`;
+  }
   // The contents is a section of its own after the cover: a Word contents field over the headings, which Word
   // updates with its own page numbers when the document opens; until then each entry is listed without one.
   const toc = document.appearance.tableOfContents;
@@ -406,14 +774,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const entries = chalkLeeTocEntries(chalkLeeDocumentHeadings(document), toc, document.appearance.headingNumbering);
     const top = entries.length ? Math.min(...entries.map(entry => entry.level)) : 1;
     const title = chalkLeeTocTitle(toc);
-    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r><w:rPr>${tocFonts}<w:b/><w:sz w:val="36"/><w:color w:val="${color(tocLook.accentColor, "1C2024")}"/></w:rPr><w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
+    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r>${runProperties([tocFonts, "<w:b/>", '<w:sz w:val="36"/>', `<w:color w:val="${color(tocLook.accentColor, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
     const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const rows = entries.length
       ? entries.map((entry, index) => `<w:p><w:pPr><w:pStyle w:val="TOC${entry.depth + 1}"/></w:pPr>${index ? "" : begin}${run(`${entry.number ? `${entry.number}${/[、）.]$/.test(entry.number) ? "" : " "}` : ""}${entry.text}`)}<w:r><w:tab/></w:r>${index === entries.length - 1 ? end : ""}</w:p>`).join("")
       : `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${begin}${end}</w:p>`;
-    const sectionEnd = `<w:sectPr><w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>`;
-    return `${heading}${rows}<w:p><w:pPr>${sectionEnd}</w:pPr></w:p>`;
+    return `${heading}${rows}<w:p><w:pPr>${sectionProperties("")}</w:pPr></w:p>`;
   })() : "";
   const front = Boolean(cover || toc);
   // The paper's header and footer, with Word's own page and page-count fields.
@@ -421,7 +788,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const pageContentWidth = pageWidth - page.marginsPt.left - page.marginsPt.right;
   const runningLine = (line: ChalkLeeRunningLine, edge: "top" | "bottom") => {
     const look = chalkLeeRunningLook(headerFooter, line);
-    const runStyle = `<w:rPr>${ownFonts(headerFooter.fontFamilies)}${look.fontWeight === "bold" ? "<w:b/>" : ""}${look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : ""}<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/><w:color w:val="${color(look.color, "1F2937")}"/></w:rPr>`;
+    const runStyle = runProperties([ownFonts(headerFooter.fontFamilies), look.fontWeight === "bold" ? "<w:b/>" : "", look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : "", `<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/>`, `<w:color w:val="${color(look.color, "1F2937")}"/>`]);
     const text = (value = "") => chalkLeeRunningParts(value.trim()).map(part => typeof part !== "string"
       ? part.field === "title" ? run(document.metadata.title) : `<w:fldSimple w:instr="${part.field === "page" ? "PAGE" : front ? "SECTIONPAGES" : "NUMPAGES"}"><w:r><w:t>1</w:t></w:r></w:fldSimple>`
       : run(part)).join("");
@@ -446,18 +813,24 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     references.push(`<w:${place}Reference w:type="default" r:id="${id}"/>`);
   }
   relate("styles", "styles.xml");
-  const section = `<w:sectPr>${references.join("")}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${front ? '<w:pgNumType w:start="1"/>' : ""}<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"/>${headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}</w:sectPr>`;
-  zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${content}${section}</w:body></w:document>`);
+  relate("settings", "settings.xml");
+  const section = sectionProperties(references.join(""), `${front ? '<w:pgNumType w:start="1"/>' : ""}<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"/>${headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}`);
+  // Word wants a paragraph between two tables, which would otherwise join, and at the end of a cell and of the body.
+  const separated = (xmlText: string) => xmlText
+    .replace(/<\/w:tbl><w:tbl>/g, '</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p><w:tbl>')
+    .replace(/<\/w:tbl>$/, "</w:tbl><w:p/>");
+  zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${separated(content)}${section}</w:body></w:document>`);
   const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:sz w:val="${Math.round(body.fontSizePt * 2)}"/><w:color w:val="${color(body.color)}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${Array.from({ length: 6 }, (_, i) => headingStyle(i + 1, body.fontSizePt, document.appearance.design?.css)).join("")}${tocLook ? tocStyles(tocLook, pageContentWidth, body.fontSizePt, tocFonts) : ""}</w:styles>`);
-  if (toc) {
-    // Word asks to update fields on opening, which fills in the contents' page numbers.
-    relate("settings", "settings.xml");
-    zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}"><w:updateFields w:val="true"/></w:settings>`);
-    contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
-  }
+  const semanticStyles = Object.values(DOCX_STYLES).map(id => `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${STYLE_NAMES[id]}"/><w:basedOn w:val="Normal"/><w:qFormat/></w:style>`).join("");
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(body.lineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${Array.from({ length: 6 }, (_, i) => headingStyle(i + 1, fontPt, document.appearance.design?.css)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`);
+  // A current Word document, not one opened in compatibility mode; tabs every two characters, as Chinese Word sets them.
+  zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:defaultTabStop w:val="${twips(fontPt * 2)}"/><w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
+  contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
   zip.file("word/_rels/document.xml.rels", header + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships.join("")}</Relationships>`);
-  zip.file("_rels/.rels", header + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relType("officeDocument")}" Target="word/document.xml"/></Relationships>`);
+  // The document's title, as Word shows it in the file's properties.
+  zip.file("docProps/core.xml", header + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xml(document.metadata.title)}</dc:title></cp:coreProperties>`);
+  contentTypes.set("/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml");
+  zip.file("_rels/.rels", header + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relType("officeDocument")}" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
   zip.file("[Content_Types].xml", header + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...contentTypes].map(([extension, type]) => extension.startsWith("/") ? "" : `<Default Extension="${extension}" ContentType="${type}"/>`).join("")}${[...contentTypes].map(([part, type]) => part.startsWith("/") ? `<Override PartName="${part}" ContentType="${type}"/>` : "").join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`);
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
@@ -524,9 +897,9 @@ function headingStyle(level: number, bodySizePt: number, css: string | undefined
   const sizePt = size ? Number(size) : bodySizePt + (level === 1 ? 6 : 2);
   // The paper's faces for each script are variables Word does not have: the faces named around them are what it keeps.
   const fonts = family ? docxInlineRunFonts(family.replace(/var\([^)]*\)/g, "")) : "";
-  return `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:pPr>${jc ? `<w:jc w:val="${jc}"/>` : ""}<w:outlineLvl w:val="${level - 1}"/></w:pPr>`
-    + `<w:rPr>${fonts}${look.get("font-weight") === "400" ? '<w:b w:val="0"/><w:bCs w:val="0"/>' : "<w:b/>"}${look.get("font-style") === "italic" ? "<w:i/>" : ""}${ink && color(ink, "") ? `<w:color w:val="${color(ink)}"/>` : ""}`
-    + `<w:sz w:val="${Math.round(sizePt * 2)}"/>${/underline/.test(look.get("text-decoration") ?? "") ? '<w:u w:val="single"/>' : ""}</w:rPr></w:style>`;
+  return `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/>${jc ? `<w:jc w:val="${jc}"/>` : ""}<w:outlineLvl w:val="${level - 1}"/></w:pPr>`
+    + runProperties([fonts, ...(look.get("font-weight") === "400" ? ['<w:b w:val="0"/>', '<w:bCs w:val="0"/>'] : ["<w:b/>"]), look.get("font-style") === "italic" ? "<w:i/>" : "", ink && color(ink, "") ? `<w:color w:val="${color(ink)}"/>` : "",
+      `<w:sz w:val="${Math.round(sizePt * 2)}"/>`, `<w:szCs w:val="${Math.round(sizePt * 2)}"/>`, /underline/.test(look.get("text-decoration") ?? "") ? '<w:u w:val="single"/>' : ""]) + "</w:style>";
 }
 
 /** Word's own contents styles, one per level, with the leader to the page number at the right edge. */
@@ -535,6 +908,6 @@ function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bo
   return [0, 1, 2].map(depth => {
     const top = depth === 0;
     const ink = color(top ? look.accentColor : look.color, "1C2024");
-    return `<w:style w:type="paragraph" w:styleId="TOC${depth + 1}"><w:name w:val="toc ${depth + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="exact"/><w:ind w:left="${twips(depth * bodySizePt * 2)}"/></w:pPr><w:rPr>${fonts}${top && look.firstLevelBold ? "<w:b/>" : ""}<w:color w:val="${ink}"/></w:rPr></w:style>`;
+    return `<w:style w:type="paragraph" w:styleId="TOC${depth + 1}"><w:name w:val="toc ${depth + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="exact"/><w:ind w:left="${twips(depth * bodySizePt * 2)}"/></w:pPr>${runProperties([fonts, top && look.firstLevelBold ? "<w:b/>" : "", `<w:color w:val="${ink}"/>`])}</w:style>`;
   }).join("");
 }

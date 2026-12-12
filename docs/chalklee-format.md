@@ -405,9 +405,20 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 
 题号只在显示和输出时生成，不属于题目文字。固定题号（`number: { mode: "fixed", label }`）只含数字时，无论写成 `3`、`3.`、`3、`、`(3)`、`（3）` 还是 `③`，都按样式显示；带字母或文字的标号（如 `例1`）按原样印出。
 
-文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。导出 Word 时保留写法、粗细、颜色和边框。
+文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。导出 Word 时保留写法、粗细和边框，题号用黑色。
 
 文档 CSS 可以在 `:root` 上用以下变量重新设计答案和解析，题后的答案、解析和题组汇总的答案一起变：`--design-solution-color`（答案标签）、`--design-solution-analysis-color`（解析标签，默认同答案）、`--design-solution-text`（答案和解析的文字，默认同正文或区域样式的颜色）、`--design-solution-label-background`、`--design-solution-label-text`、`--design-solution-label-radius`、`--design-solution-label-padding`（填色标签）、`--design-solution-divider`（标签右侧的竖线）、`--design-solution-background` 和 `--design-solution-border`（答案块的底色和边线）。应用自带的答案解析样式写在 `/* chalklee-solutions: 名称 */` 与 `/* end chalklee-solutions */` 之间，换一种时整段替换。
+
+## 导出 Word
+
+导出的 Word 按常见 Word 试卷的写法排成普通段落，便于继续编辑，也能转换回 ChalkLee：
+
+- 题号后接制表符，题干折行后与题号后的文字对齐。选项按在 Word 中的实际宽度每行排四个、两个或一个，用制表位对齐，不用表格；多段的选项各占一段，选项字母悬挂在前。
+- 答案和解析写在题目下方，以【答案】【解析】开头，标签名随文档的答案和解析样式；带 `origin: "ai"` 的写作【答案（AI）】【解析（AI）】。题组的答案写在一个标签后，各自以小题题号开头，都很短时合成一行，如“【答案】(1) A　(2) C”。导出时选了备注，备注以【备注】开头。
+- 题目、选项、答案和解析的段落分别使用段落样式“题目”（`ChalkLeeQuestion`）、“选项”（`ChalkLeeOption`）、“答案解析”（`ChalkLeeSolution`）。它们与正文外观相同，用于整批修改和识别结构。
+- 有边框或底色的盒子是单格表格；只给例题编号的盒子不加表格，标题写在第一行开头。
+- 文字绕排的图片浮在文字旁，图片比旁边的文字高时，后面的内容从图片下方开始。两道题并排的题图放在后一题的选项下方，下面写“第 2 题图”这样的图名。
+- 转换这样的 Word 时，【答案（AI）】【解析（AI）】读回为 `origin: "ai"`，【备注】读回为题目备注。
 
 ## 兼容与演进
 

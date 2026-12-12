@@ -38,7 +38,7 @@ describe("questions in a box across the application", () => {
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document));
     const reader = vi.fn(async (data: Uint8Array) => ({ data, mediaType: "image/png", width: 1, height: 1 }));
     const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(archive, {}, reader))).file("word/document.xml")!.async("text");
-    const text = xml.replace(/<[^>]+>/g, "");
+    const text = xml.replace(/<w:tab\/>/g, " ").replace(/<[^>]+>/g, "");
     expect(text.indexOf("1. 例题甲")).toBeGreaterThanOrEqual(0);
     for (const expected of ["2. 练习乙", "3. 练习丙", "4. 作业丁"]) expect(text).toContain(expected);
     expect(outputSolutionEntries(document, { solutionPlacement: "end" }).map(entry => entry.label)).toEqual(["第 1 题", "第 2 题", "第 3 题", "第 4 题"]);

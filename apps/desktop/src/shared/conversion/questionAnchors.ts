@@ -65,6 +65,8 @@ export function importQuestionLabel(text: string): { label: string; number: stri
   const [, bracket, name, number, title] = found;
   if ((name === "第") !== !!title) return undefined;
   const rest = text.slice(found[0].length);
+  // "第6题图" is the caption of a question's picture, under it or beside its neighbour's; "例3 图中…" opens a question.
+  if (name === "第" && /^图/.test(rest)) return undefined;
   let label = found[0];
   if (bracket) {
     const close = rest.match(/^[】\]］〕][ \t]*/);
