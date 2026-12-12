@@ -471,7 +471,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   // How the paper shows is what it prints and exports as: the version and its details, set under the paper and in the
   // output dialog alike. A paper whose answers or analysis show starts without its blanks; see initialPaperView.
-  const initialTeacherContent = { ...outputSolutionsPresent(archive.document.content), notes: outputNotesPresent(archive.document.content) };
+  const [initialTeacherContent] = useState(() => ({
+    ...outputSolutionsPresent(archive.document.content), notes: outputNotesPresent(archive.document.content)
+  }));
   const [paperView, setPaperViewState] = useState<PaperView>(() => initialDormantView?.paperView
     ?? initialPaperView(initialTeacherContent, initialSolutionVisibility));
   const paperViewRef = useRef(paperView);
@@ -3080,20 +3082,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useLayoutEffect(() => {
     paginationSchedulerRef.current?.schedule();
   }, [showAnalysis, showAnswers, showAnswerSpace, showNotes, reflowPagination]);
-
-  // An inherited variable on the paper invalidates every formula/text descendant
-  // on every zoom frame. Only floating menus need inverse scaling;
-  // the question grip and basket button scale with the paper.
-  useLayoutEffect(() => {
-    if (!active) return;
-    const inverse = String(100 / zoom);
-    paperRef.current?.querySelectorAll<HTMLElement>(".chalklee-table-tools")
-      .forEach((control) => {
-        if (control.style.getPropertyValue("--chalklee-editor-inverse-zoom") !== inverse) {
-          control.style.setProperty("--chalklee-editor-inverse-zoom", inverse);
-        }
-      });
-  });
 
   useLayoutEffect(() => {
     const anchor = pendingZoomAnchorRef.current;

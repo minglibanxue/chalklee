@@ -119,15 +119,27 @@ function singleLineTextGeometry(host: HTMLElement, contentRect: DOMRect, scale: 
 
 export function rememberIntactBlocks(content: HTMLElement, scale: number): IntactBlockMeasurements | undefined {
   const fonts = content.ownerDocument.fonts;
-  if (fonts.status !== "loaded" || content.querySelector("[data-image-layout^='wrap-'], .chalklee-image-pair-row")) return;
+  // The flow cache is created only for a loaded, single-column paper without
+  // wrapped or paired pictures. Reuse the bounds just captured after alignment.
+  const displayed = flowMeasurements.get(content)?.flow?.displayed;
+  if (fonts.status !== "loaded" || !displayed && content.querySelector("[data-image-layout^='wrap-'], .chalklee-image-pair-row")) return;
   const rect = content.getBoundingClientRect();
   const blocks = new WeakMap<HTMLElement, IntactBlockGeometry>();
   const range = content.ownerDocument.createRange();
-  for (const host of content.children) {
-    if (!(host instanceof HTMLElement)) continue;
+  const measure = (host: HTMLElement) => {
     const geometry = host.matches("p,h1,h2,h3,h4,h5,h6")
       ? singleLineTextGeometry(host, rect, scale, range) : intactQuestionGeometry(host, rect, scale);
     if (geometry) blocks.set(host, geometry);
+  };
+  const viewport = content.ownerDocument.defaultView?.innerHeight;
+  if (displayed && viewport && displayed.blocks.length >= 128) {
+    // This shortcut only avoids reflow on the next unchanged-height edit.
+    // A distant edit without a sample still goes through measured pagination.
+    for (const { host, bounds } of displayed.blocks) {
+      if (bounds.top + bounds.height >= -viewport && bounds.top <= 2 * viewport) measure(host);
+    }
+  } else {
+    for (const host of content.children) if (host instanceof HTMLElement) measure(host);
   }
   return { blocks, width: rect.width / scale, fontsReady: fonts.ready };
 }

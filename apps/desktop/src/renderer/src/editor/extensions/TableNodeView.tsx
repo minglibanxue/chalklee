@@ -4,7 +4,7 @@ import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
 import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
 import { chalkLeeElementScale } from "../viewport";
@@ -100,7 +100,11 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       let next: TableCellContext | null = null;
       let nextSelection: TableSelectionContext | null = null;
       try {
-        const resolvedCurrentPosition = typeof getPos === "function" ? getPos() : undefined;
+        const { selection } = editor.state;
+        // A text range can start in a cell and end outside the table.
+        // Only skip position lookups when neither end can own table controls.
+        const resolvedCurrentPosition = typeof getPos === "function" && (selectedTableRect(editor) || inTableRow(selection))
+          ? getPos() : undefined;
         const currentPosition = typeof resolvedCurrentPosition === "number" ? resolvedCurrentPosition : false;
         next = currentPosition === false ? null : tableCellContext(editor, currentPosition);
         nextSelection = currentPosition === false ? null : tableSelectionContext(editor, currentPosition);
@@ -132,6 +136,17 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       editor.off("transaction", refresh);
     };
   }, [editor, getPos]);
+  // Size newly inserted toolbars on mount and existing ones on zoom. Setting
+  // the property on the toolbar avoids invalidating the entire paper.
+  useLayoutEffect(() => {
+    const tools = tableToolsRef.current;
+    const paper = tools?.closest(".chalklee-paper");
+    if (!paper || !tools) return;
+    const syncZoom = () => tools.style.setProperty("--chalklee-editor-inverse-zoom", String(1 / chalkLeeElementScale(tools)));
+    syncZoom();
+    paper.addEventListener("chalklee:viewport-change", syncZoom);
+    return () => paper.removeEventListener("chalklee:viewport-change", syncZoom);
+  }, []);
   // The toolbar follows a long table down the screen. Sticky positioning cannot do it: the paper is scaled, so the
   // stuck place drifts from the table by the zoom and lands on its rows. Work it out on screen and scale it back.
   const toolsShown = Boolean(activeCell) || selected;
@@ -877,10 +892,37 @@ function tableCellContext(editor: Editor, tablePosition: number): TableCellConte
   };
 }
 
+// A ProseMirror selection is immutable and bound to a particular document.
+// All table views see it on both transaction and selection notifications.
+type TableSelection = Editor["state"]["selection"];
+const selectionRects = new WeakMap<TableSelection, ReturnType<typeof selectedRect> | null>();
+
+function selectedTableRect(editor: Editor) {
+  const state = editor.state;
+  const cached = selectionRects.get(state.selection);
+  if (cached !== undefined) return cached;
+  let rect = null;
+  try {
+    rect = selectedRect(state);
+  } catch {
+    // selectedRect throws for ordinary text or a picture outside a table.
+  }
+  selectionRects.set(state.selection, rect);
+  return rect;
+}
+
+function inTableRow(selection: TableSelection) {
+  const resolved = selection instanceof CellSelection ? selection.$anchorCell : selection.$from;
+  for (let depth = resolved.depth; depth > 0; depth--) {
+    if (resolved.node(depth).type.name === "tableRow") return true;
+  }
+  return false;
+}
+
 function tableSelectionContext(editor: Editor, tablePosition: number): TableSelectionContext | null {
   try {
-    const rect = selectedRect(editor.state);
-    if (rect.tableStart - 1 !== tablePosition) return null;
+    const rect = selectedTableRect(editor);
+    if (!rect || rect.tableStart - 1 !== tablePosition) return null;
     const selection = editor.state.selection;
     let cellCount = 1;
     let multiple = false;
