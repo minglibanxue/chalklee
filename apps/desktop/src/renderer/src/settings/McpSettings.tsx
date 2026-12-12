@@ -3,6 +3,7 @@ import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronRight, CircleOff
 import { mcpServersJson, type McpSettingsView } from "../../../shared/settings/app";
 import workbuddyLogo from "../assets/ai-providers/workbuddy-color.svg";
 import codexLogo from "../assets/ai-providers/codex-color.svg";
+import antigravityLogo from "../assets/ai-providers/antigravity-color.svg";
 import doubaoWorkLogo from "../assets/external-apps/doubao-work.png";
 import qwenWorkLogo from "../assets/external-apps/qwen-work.png";
 import type { McpClientTab } from "./settingsSearch";
@@ -17,10 +18,10 @@ interface McpClientEntry {
   id: McpClientTab;
   label: string;
   guideTitle: string;
-  summary?: string;
   anchor: string;
   logo?: string;
   framedLogo?: boolean;
+  tileLogo?: boolean;
 }
 
 const CLIENTS: readonly McpClientEntry[] = [
@@ -28,7 +29,8 @@ const CLIENTS: readonly McpClientEntry[] = [
   { id: "doubao-work", label: "豆包工作", guideTitle: "在豆包工作中添加 ChalkLee", anchor: "mcp-doubao-work", logo: doubaoWorkLogo },
   { id: "qwen-work", label: "千问办公", guideTitle: "在千问办公中添加 ChalkLee", anchor: "mcp-qwen-work", logo: qwenWorkLogo },
   { id: "codex", label: "Codex", guideTitle: "在 Codex 中添加 ChalkLee", anchor: "mcp-codex", logo: codexLogo, framedLogo: true },
-  { id: "json", label: "其他 AI 应用", guideTitle: "在其他 AI 应用中添加 ChalkLee", summary: "Claude Code、Cursor、Trae、Cherry Studio 等", anchor: "mcp-json" }
+  { id: "antigravity", label: "Antigravity", guideTitle: "在 Antigravity 中添加 ChalkLee", anchor: "mcp-antigravity", logo: antigravityLogo, framedLogo: true, tileLogo: true },
+  { id: "json", label: "其他 AI 应用", guideTitle: "在其他 AI 应用中添加 ChalkLee", anchor: "mcp-json" }
 ];
 
 const USAGE_EXAMPLE = "用 ChalkLee 从题库里挑 5 道题组成一份随堂练习";
@@ -43,10 +45,10 @@ function ConnectionMethod({ title, description, children }: { title: string; des
   </details>;
 }
 
-function ClientIcon({ logo, framed, size = "row" }: { logo?: string; framed?: boolean; size?: "row" | "header" }) {
-  const cls = size === "header" ? "settings-client-icon header" : "settings-client-icon";
+function ClientIcon({ logo, framed, tile, size = "row" }: { logo?: string; framed?: boolean; tile?: boolean; size?: "row" | "header" }) {
+  const cls = ["settings-client-icon", size === "header" && "header", tile && "tile", framed && "framed"].filter(Boolean).join(" ");
   return logo
-    ? <img className={framed ? `${cls} framed` : cls} src={logo} alt="" aria-hidden="true" />
+    ? <img className={cls} src={logo} alt="" aria-hidden="true" />
     : <span className={`${cls} generic`} aria-hidden="true"><Ellipsis size={size === "header" ? 14 : 16} /></span>;
 }
 
@@ -145,6 +147,16 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
           <>在「MCP」中确认 chalklee 已启用，再新建对话，带上“ChalkLee”直接提问即可。</>])}
         {launchFields("启动命令")}
       </div>,
+      antigravity: <div className="settings-guide-body">
+        {steps([<>打开 Antigravity，点击左侧「Plugins」→ 右上角「Installed」，在「MCP Servers」右侧点击复制按钮获取配置文件路径。</>,
+          settings.platform === "darwin"
+            ? <>打开访达，按 <code>⌘⇧G</code> 粘贴路径定位到文件，用文本编辑等编辑器打开，把下面的配置合并进去，保留其他服务并保存。</>
+            : settings.platform === "win32"
+              ? <>打开记事本，点击「文件」→「打开」，粘贴路径打开文件，把下面的配置合并进去，保留其他服务并保存。</>
+              : <>用文本编辑器打开该路径的文件，把下面的配置合并进去，保留其他服务并保存。</>,
+          <>回到「MCP Servers」确认 chalklee 已连接，再新建对话，带上“ChalkLee”直接提问即可。</>])}
+        <SettingsCopyBlock text={json} label="Antigravity 配置" onError={setError} />
+      </div>,
       json: <div className="settings-guide-methods">
         <ConnectionMethod title="支持 JSON 配置 MCP 的应用" description="Claude Code、Cursor、Trae、Cherry Studio 等">
           {steps([<>打开应用的 JSON 配置：Claude Code 在 Claude 客户端的「设置」→「开发者」→「编辑配置」中打开 <code>claude_desktop_config.json</code>；Cursor 可编辑 <code>~/.cursor/mcp.json</code>。</>,
@@ -166,7 +178,7 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
     };
     return <div className="settings-form">
       <SettingsBackLink label="外部 AI 连接" onClick={() => onClient(null)} />
-      <SettingsPageHeader title={<span className="settings-client-header">{active.logo ? <ClientIcon logo={active.logo} framed={active.framedLogo} size="header" /> : null}<span>{active.guideTitle}</span></span>} />
+      <SettingsPageHeader title={<span className="settings-client-header">{active.logo ? <ClientIcon logo={active.logo} framed={active.framedLogo} tile={active.tileLogo} size="header" /> : null}<span>{active.guideTitle}</span></span>} />
       {error ? <p className="settings-load-error" role="alert"><AlertCircle size={15} aria-hidden="true" />{error}</p> : null}
       <SettingsGroup id={active.anchor} title={active.id === "json" ? "选择连接方式" : "添加步骤"}
         footnote="配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后请重新复制。">
@@ -205,12 +217,11 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
     <SettingsGroup id="mcp-clients" title="添加到外部 AI 应用"
       footnote="添加后，在外部 AI 的新对话里带上“ChalkLee”直接提问即可；转换原稿也可点原稿顶部的“交给外部 AI 应用”。">
       <div className="settings-client-grid">
-        {CLIENTS.map(item => <button key={item.id} type="button" className={`settings-service-row settings-client-row${item.id === "json" ? " full" : ""}`}
+        {CLIENTS.map(item => <button key={item.id} type="button" className="settings-service-row settings-client-row"
           data-setting-id={item.anchor} onClick={() => { setError(""); onClient(item.id); }}>
-          <ClientIcon logo={item.logo} framed={item.framedLogo} />
+          <ClientIcon logo={item.logo} framed={item.framedLogo} tile={item.tileLogo} />
           <span className="settings-service-text">
             <span className="settings-service-title"><strong>{item.label}</strong></span>
-            {item.summary ? <small>{item.summary}</small> : null}
           </span>
           <ChevronRight size={15} className="settings-row-chevron" aria-hidden="true" />
         </button>)}
@@ -222,8 +233,8 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
         none={{ value: OCR_NONE, label: "由外部 AI 自己识别", title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
       {/* External AI's own: turning it on spends another account only on what external AI reads, not on ChalkLee AI's conversions. */}
-      <SettingsRow id="mcp-ocr-fallback" label="余额不足时改用其他识别服务" description="所选文字识别余额用完时，改用已添加的其他识别服务" error={fallbackError || undefined}>
-        <SettingsSwitch checked={ocr?.externalFallback ?? false} disabled={!ocr} label="余额不足时改用其他识别服务"
+      <SettingsRow id="mcp-ocr-fallback" label="余额不足时自动切换" description="所选文字识别余额用完时，改用已添加的其他配置继续识别" error={fallbackError || undefined}>
+        <SettingsSwitch checked={ocr?.externalFallback ?? false} disabled={!ocr} label="余额不足时自动切换"
           onChange={enabled => { setFallbackError(""); window.chalkLee.setExternalOcrFallback(enabled).then(setOcr, error => setFallbackError(settingsErrorMessage(error))); }} />
       </SettingsRow>
       <ConversionRequirementsRow id="mcp-conversion-requirements"

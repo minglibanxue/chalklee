@@ -2,7 +2,7 @@ import { AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, aiProviderPreset, isAiCliPro
 import { THEME_COLOR_OPTIONS } from "../theme/palette";
 
 export type SettingsPage = "general" | "ai" | "mcp" | "about";
-export type McpClientTab = "workbuddy" | "doubao-work" | "qwen-work" | "codex" | "json";
+export type McpClientTab = "workbuddy" | "doubao-work" | "qwen-work" | "codex" | "antigravity" | "json";
 
 export const SETTINGS_PAGES: readonly { id: SettingsPage; label: string }[] = [
   { id: "general", label: "通用" },
@@ -57,7 +57,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-conversion-ocr", "文字识别（OCR）", "转换扫描件、图片版 PDF 时，由 AI 大模型或添加的 OCR 模型识别", ["ocr", "文字识别", "图片识别", "扫描", "扫描件", "图片版", "识别", "deepseek", "自定义", "百度", "paddleocr", "mineru", "somark", "doc2x", "本地部署", "转换"]),
   ai("ai-search", "联网搜索", "让 ChalkLee AI 上网找原题、找资料和阅读网页", ["联网", "搜题", "试卷", "资料", "搜索", "网页", "DeepSeek", "OpenAI", "自带", "search", "开关", "开启", "关闭", "停用"]),
   ai("ai-conversion-tags", "自动打标签", "按题库已有的分类打，还没有分类时按常用知识点", ["标签", "知识点", "分类", "转换", "tag"]),
-  ai("ai-conversion-fallback", "余额不足时改用其他模型", "转换模型或文字识别余额用完时，改用已添加的其他模型", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "换模型", "转换", "文字识别", "ocr"]),
+  ai("ai-conversion-fallback", "余额不足时自动切换", "转换模型或文字识别余额用完时，改用已添加的其他配置继续转换", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "换模型", "转换", "文字识别", "ocr"]),
   ai("ai-conversion-requirements", "转换要求", "选填，用自然语言写下额外要求，每次转换后自动按此整理", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "prompt"]),
   // Opens an empty AI model configuration at its provider dropdown.
   { ...ai("ai-provider", "添加 AI 大模型配置", "DeepSeek、Kimi、智谱、MiniMax、OpenAI 等 AI 大模型", ["添加配置", "新增", "新建", "类型", "AI 大模型", "AI 模型", "大模型", "服务商", "provider", "OCR", "百度", "Claude", "GLM", "兼容服务", "命令行", "cli", ...AI_PROVIDER_PRESETS.map(preset => preset.label)], "new"), id: "ai-add" },
@@ -75,15 +75,16 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-command", "程序位置", "Claude Code、Codex 等命令行工具的安装位置，留空时自动查找", ["cli", "命令行", "路径", "安装位置", "可执行文件", "claude", "codex"], "current"),
   ai("ai-proxy", "网络代理", "不使用代理、跟随系统代理或自定义代理", ["proxy", "代理", "socks", "http", "vpn", "网络"], "current"),
   ai("ai-test", "测试连接", "向所选模型发送一条简短消息，检查 Key、地址和模型是否可用", ["测试", "连接", "检查", "test"], "current"),
-  mcp("mcp-enabled", "允许外部 AI 应用连接", "WorkBuddy、豆包工作、千问办公、Codex 等连接并使用 ChalkLee", ["mcp", "开关", "开启", "关闭", "打开", "agent", "外部", "连接"]),
+  mcp("mcp-enabled", "允许外部 AI 应用连接", "WorkBuddy、豆包工作、千问办公、Codex、Antigravity 等连接并使用 ChalkLee", ["mcp", "开关", "开启", "关闭", "打开", "agent", "外部", "连接"]),
   mcp("mcp-status", "连接状态", "本机连接服务的地址和运行状态", ["状态", "端口", "地址", "127.0.0.1", "status", "port"]),
-  mcp("mcp-ocr", "外部 AI 的文字识别（OCR）", "外部 AI 转换扫描件和图片页时识别更快、裁图更准", ["ocr", "文字识别", "扫描", "扫描件", "图片版", "识别", "调用", "外部", "workbuddy", "codex", "转换"]),
-  mcp("mcp-ocr-fallback", "外部 AI 的文字识别余额不足时改用其他识别服务", "所选文字识别余额用完时，改用已添加的其他识别服务", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "ocr", "文字识别", "识别", "外部", "转换"]),
+  mcp("mcp-ocr", "外部 AI 的文字识别（OCR）", "外部 AI 转换扫描件和图片页时识别更快、裁图更准", ["ocr", "文字识别", "扫描", "扫描件", "图片版", "识别", "调用", "外部", "workbuddy", "codex", "antigravity", "转换"]),
+  mcp("mcp-ocr-fallback", "外部 AI 文字识别余额不足时自动切换", "所选文字识别余额用完时，改用已添加的其他配置继续识别", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "ocr", "文字识别", "识别", "外部", "转换"]),
   mcp("mcp-conversion-requirements", "外部 AI 的转换要求", "选填，用自然语言写下额外要求，与 ChalkLee AI 共用", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "外部", "prompt"]),
   mcp("mcp-workbuddy", "在 WorkBuddy 中添加", "连接器 → 自定义连接器 → 添加 MCP", ["workbuddy", "codebuddy", "腾讯", "连接器"], "workbuddy"),
   mcp("mcp-doubao-work", "在豆包工作中添加", "插件 → 添加 → 新建自定义连接器，选择 STDIO", ["doubao", "豆包", "字节", "插件", "连接器", "stdio"], "doubao-work"),
   mcp("mcp-qwen-work", "在千问办公中添加", "扩展 → 连接器 → 添加 → 粘贴 JSON 配置", ["qwenwork", "qwen", "千问", "阿里", "连接器"], "qwen-work"),
   mcp("mcp-codex", "在 Codex 中添加", "设置 → 插件 → 添加 → 添加自定义 MCP 服务器，选择 STDIO", ["codex", "openai", "客户端", "插件", "stdio"], "codex"),
+  mcp("mcp-antigravity", "在 Antigravity 中添加", "Plugins → Installed → MCP Servers，合并 JSON 配置", ["antigravity", "agy", "google", "gemini", "plugins", "mcp_config", "json"], "antigravity"),
   mcp("mcp-json", "在其他 AI 应用中添加", "通用 JSON 配置、命令与参数，以及 Claude Code 和 HTTP 的接入说明", ["json", "mcpservers", "通用", "cherry", "trae", "配置", "stdio", "claude", "claude code", "anthropic", "cursor", "mcp.json", "http", "streamable", "url", "token", "凭据"], "json"),
   mcp("mcp-usage", "添加后怎么使用", "在外部 AI 应用里直接说要做的事并带上“ChalkLee”，如查题库、补答案或组卷", ["怎么用", "怎么调用", "调用", "使用", "示例", "命令", "对话", "题库", "查题库", "改题", "组卷", "外部", "mcp"]),
   about("about-version", "版本", "ChalkLee 当前版本、检查更新与项目地址", ["version", "版本号", "更新", "检查更新", "新版本", "升级", "update", "release", "项目地址", "项目", "开源", "源码", "仓库", "github", "repository", "官网"]),

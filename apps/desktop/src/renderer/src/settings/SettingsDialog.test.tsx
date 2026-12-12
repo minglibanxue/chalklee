@@ -152,7 +152,7 @@ describe("settings window", () => {
     Object.assign(chalkLee, { copyText: writeText });
     await click(button("外部 AI 连接"));
     await flush();
-    expect(Array.from(container.querySelectorAll(".settings-client-row strong")).map(item => item.textContent)).toEqual(["WorkBuddy", "豆包工作", "千问办公", "Codex", "其他 AI 应用"]);
+    expect(Array.from(container.querySelectorAll(".settings-client-row strong")).map(item => item.textContent)).toEqual(["WorkBuddy", "豆包工作", "千问办公", "Codex", "Antigravity", "其他 AI 应用"]);
     await click(container.querySelector('[data-setting-id="mcp-doubao-work"]')!);
     expect(container.querySelector("h1")?.textContent).toBe("在豆包工作中添加 ChalkLee");
     expect(container.querySelector('[data-setting-id="mcp-doubao-work"]')?.textContent).toContain("STDIO");
@@ -178,6 +178,13 @@ describe("settings window", () => {
     expect(writeText).toHaveBeenLastCalledWith("ELECTRON_RUN_AS_NODE");
     await click(container.querySelector('[aria-label="复制环境变量 ELECTRON_RUN_AS_NODE"]')!);
     expect(writeText).toHaveBeenLastCalledWith("1");
+    await click(container.querySelector(".settings-back")!);
+    await click(container.querySelector('[data-setting-id="mcp-antigravity"]')!);
+    expect(container.querySelector("h1")?.textContent).toBe("在 Antigravity 中添加 ChalkLee");
+    expect(container.querySelector('[data-setting-id="mcp-antigravity"]')?.textContent).toContain("Plugins");
+    expect(container.querySelector('[data-setting-id="mcp-antigravity"]')?.textContent).toContain("MCP Servers");
+    await click(container.querySelector('[aria-label="复制Antigravity 配置"]')!);
+    expect(JSON.parse(writeText.mock.lastCall![0])).toEqual({ mcpServers: { chalklee: (await chalkLee.getMcpSettings()).launch } });
     await click(container.querySelector(".settings-back")!);
     await click(container.querySelector('[data-setting-id="mcp-json"]')!);
     const otherPanel = container.querySelector('[data-setting-id="mcp-json"]')!;

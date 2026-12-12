@@ -23,8 +23,9 @@ under the same MIT license, with unmodified artwork.
 from the npm package [`@lobehub/icons-static-svg` 1.106.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.106.0.tgz),
 under the same MIT license, with unmodified artwork.
 
-`baiducloud-color.svg`, `bocha-color.svg` and `doc2x-color.svg` identify Baidu AI
-Cloud OCR, Bocha Search and Doc2X OCR. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
+`antigravity-color.svg`, `baiducloud-color.svg`, `bocha-color.svg` and
+`doc2x-color.svg` identify Antigravity, Baidu AI Cloud OCR, Bocha Search and
+Doc2X OCR. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
 under the same MIT license, with unmodified artwork.
 
 `mineru.svg` identifies MinerU's hosted and self-hosted OCR services. Its

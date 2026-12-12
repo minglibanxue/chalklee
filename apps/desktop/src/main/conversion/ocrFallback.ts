@@ -2,7 +2,7 @@ import { conversionFallbackAllowed } from "../settings/ai";
 import { switchConversionOcrForBalance, type ChosenOcr } from "../settings/ocr";
 
 /**
- * What a conversion asks once the balance of the OCR it reads with runs out. With 余额不足时改用其他模型 on, another
+ * What a conversion asks once the balance of the OCR it reads with runs out. With 余额不足时自动切换 on, another
  * OCR added goes on and becomes ChalkLee AI's choice; never one this conversion found out of balance already. None,
  * and the conversion model reads the rest of the pages, as it does with the switch off.
  */

@@ -38,7 +38,7 @@ describe("settings search", () => {
   });
 
   it("opens each external app's guide and groups other clients under the generic guide", () => {
-    for (const [query, tab] of [["WorkBuddy", "workbuddy"], ["豆包工作", "doubao-work"], ["千问办公", "qwen-work"], ["Codex", "codex"], ["Cursor", "json"], ["Claude Code", "json"], ["HTTP", "json"]]) {
+    for (const [query, tab] of [["WorkBuddy", "workbuddy"], ["豆包工作", "doubao-work"], ["千问办公", "qwen-work"], ["Codex", "codex"], ["Antigravity", "antigravity"], ["Cursor", "json"], ["Claude Code", "json"], ["HTTP", "json"]]) {
       const guide = searchSettings(query, SETTINGS_SEARCH_ITEMS).find(item => item.target.mcpTab);
       expect(guide?.target).toMatchObject({ page: "mcp", mcpTab: tab });
     }
