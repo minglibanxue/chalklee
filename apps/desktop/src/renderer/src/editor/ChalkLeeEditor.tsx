@@ -219,6 +219,14 @@ function caretBlock(doc: ProseMirrorNode, caret: { id?: string; index: number })
   return caret.index < doc.childCount ? caret.index : -1;
 }
 
+interface PendingPageLayout {
+  doc: ProseMirrorNode;
+  content: HTMLElement;
+  width: number;
+  scale: number;
+  pagination: ReturnType<typeof measureChalkLeePagination>;
+}
+
 interface ChalkLeeEditorProps {
   filePath: string;
   modifiedAt: number | null;
@@ -3001,7 +3009,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (layoutVisible) updateViewportPage();
   }, [layoutVisible, updateViewportPage]);
 
-  const reflowPagination = useCallback((onlyEdits: boolean) => {
+  const reflowPagination = useCallback((onlyEdits: boolean, pending?: PendingPageLayout) => {
     const paper = paperRef.current;
     const content = paper?.querySelector<HTMLElement>(".chalklee-editor-content");
     if (!editor || !paper || !content || content.querySelector(".chalklee-image-node:is(.is-resizing, .is-drag-source)")) return;
@@ -3044,7 +3052,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const flowMeasurement = !designSource && !designRef.current?.css
         ? editor.isFocused && onlyEdits && !formulasChanged ? "edit" : "full"
         : undefined;
-      const pagination = measureChalkLeePagination(editor, content, layoutDocument, scale, flowMeasurement, fitWithQuestion);
+      // Moving a page boundary can move hundreds of sheets. Let the browser
+      // draw between computing the new breaks and placing them. A resize,
+      // another edit or a new layout request invalidates the pending result.
+      const reusable = pending && fitWithQuestion && pending.doc === editor.state.doc && pending.content === content
+        && pending.scale === scale && pending.width === content.clientWidth;
+      const pagination = reusable ? pending.pagination
+        : measureChalkLeePagination(editor, content, layoutDocument, scale, flowMeasurement, fitWithQuestion);
+      if (!pending && fitWithQuestion && pagination.pageCount >= 64 && pagination.pageCount !== appliedPageCountRef.current) {
+        return { doc: editor.state.doc, content, width: content.clientWidth, scale, pagination };
+      }
       if (settlePaginationRef.current([editor.state.doc, layoutDocument, paper.className, content.clientWidth, scale], chalkLeePageGapSignature(pagination.gaps))) {
         applyChalkLeeMeasuredGaps(editor, content, pagination.gaps);
         appliedPageCountRef.current = pagination.pageCount;
@@ -3140,12 +3157,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       updateViewportPage
     );
     let onlyEdits = true;
+    let pending: PendingPageLayout | undefined;
     const reflowScheduler = createChalkLeeReflowScheduler(
       window.requestAnimationFrame.bind(window),
       window.cancelAnimationFrame.bind(window),
       () => {
         // The next commit can supersede this request. Retain its reason so
         // a pending full reflow still runs once that revision is ready.
+        const prepared = pending;
+        pending = undefined;
         if (paginationReadyRevisionRef.current < revisionRef.current) return;
         if (!assetsSettled) {
           if (assetsTimer !== undefined) return;
@@ -3160,7 +3180,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         }
         const fromEdit = onlyEdits;
         onlyEdits = true;
-        const measured = reflowPagination(fromEdit);
+        const measured = reflowPagination(fromEdit, prepared);
+        if (typeof measured === "object") {
+          pending = measured;
+          reflowScheduler.schedule();
+          return;
+        }
         if (measured) {
           paginatedThisFrame = true;
           window.setTimeout(() => { paginatedThisFrame = false; });
@@ -3172,6 +3197,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
     );
     const schedule = (reason?: "edit") => {
+      pending = undefined;
       onlyEdits &&= reason === "edit";
       if (reason === "edit") reflowScheduler.scheduleForEdit();
       else reflowScheduler.schedule();
