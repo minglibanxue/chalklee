@@ -23,7 +23,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   const packed = [...storage.index(entries), ...storage.index(copies)];
   assignDuplicateGroups(expected);
   assignDuplicateGroups(packed);
-  for (const query of ["", "圆锥", "圆锥 面积", "圆锥 没有此词 面积", "圆锥 立体几何", "圆锥", "面积 面积", "后相", "相连", "立体几何", "x^2", "没有此词"]) {
+  for (const query of ["", "圆锥", "圆锥 面积", "圆锥 没有此词 面积", "圆锥 立体几何", "圆锥", "面积 面积", "面积 圆锥", "圆锥 面积 立体几何 圆锥 面积", "后相", "相连", "立体几何", "x^2", "没有此词"]) {
     const request = { query };
     const tokens = normalizeQuestionQuery(query);
     for (let i = 0; i < packed.length; i++) {

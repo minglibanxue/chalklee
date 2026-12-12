@@ -57,31 +57,35 @@ class SearchColumn {
   countMatches(token: string, weight: number, scores: Uint8Array) {
     const offsets = this.offsets;
     if (!offsets) {
-      if (this.text.includes(token)) for (let i = 0; i < scores.length; i++) scores[i] += weight;
-      return;
+      if (!this.text.includes(token)) return false;
+      for (let i = 0; i < scores.length; i++) scores[i] += weight;
+      return true;
     }
-    let row = 0, from = 0;
+    let row = 0, from = 0, found = false;
     while (from < this.text.length) {
       const hit = this.text.indexOf(token, from);
       if (hit < 0) break;
       while (offsets[row + 1] <= hit) row++;
       const end = offsets[row + 1];
-      if (hit + token.length <= end) scores[row] += weight;
+      if (hit + token.length <= end) {
+        scores[row] += weight;
+        found = true;
+      }
       from = end;
     }
+    return found;
   }
 }
 
+type WordMatch = { token: string; scores: Uint8Array; found: boolean };
 class QuestionPage {
   private readonly scores: Uint32Array;
-  private readonly firstScores: Uint8Array;
-  private firstToken?: string;
+  private readonly words: WordMatch[] = [];
   private lastTokens?: string[];
 
   private constructor(size: number, private readonly columns: Record<SearchField, SearchColumn>,
     readonly data: Buffer, private readonly storage: DocumentQuestionStorage) {
     this.scores = new Uint32Array(size);
-    this.firstScores = new Uint8Array(size);
   }
 
   static index(entries: QuestionBankEntry[], indexed: IndexedQuestion[], storage: DocumentQuestionStorage, encoded?: Buffer) {
@@ -108,25 +112,38 @@ class QuestionPage {
       subQuestions: this.columns.subQuestions.value(row), meta: this.columns.meta.value(row), solution: this.columns.solution.value(row) };
   }
 
-  private match(token: string, result: Uint8Array) {
-    result.fill(0);
-    for (const field of fields) this.columns[field].countMatches(token, questionSearchWeights[field], result);
+  // Keep the three most recent words regardless of query order. Reuse the
+  // oldest buffer on a miss instead of allocating a scratch array per page.
+  private match(token: string) {
+    const words = this.words;
+    let index = 0;
+    while (index < words.length && words[index].token !== token) index++;
+    let match = words[index];
+    if (!match) {
+      if (index === 3) {
+        match = words[--index];
+        match.scores.fill(0);
+        match.token = token;
+        match.found = false;
+      } else match = { token, scores: new Uint8Array(this.scores.length), found: false };
+      for (const field of fields) {
+        if (this.columns[field].countMatches(token, questionSearchWeights[field], match.scores)) match.found = true;
+      }
+    }
+    for (; index > 0; index--) words[index] = words[index - 1];
+    words[0] = match;
+    return match;
   }
 
   score(row: number, tokens: string[]) {
     if (this.lastTokens === tokens) return this.scores[row];
     if (!tokens.length) return 0;
-    // Refining a query or changing its filters often keeps the first word.
-    // Each page is immutable, so keep one byte per row for that word alone.
-    if (this.firstToken !== tokens[0]) {
-      this.match(tokens[0], this.firstScores);
-      this.firstToken = tokens[0];
-    }
-    this.scores.set(this.firstScores);
-    if (tokens.length > 1) {
-      const next = new Uint8Array(this.scores.length);
+    const first = this.match(tokens[0]);
+    this.scores.set(first.scores);
+    if (first.found) {
       for (let t = 1; t < tokens.length; t++) {
-        this.match(tokens[t], next);
+        const { scores: next, found } = this.match(tokens[t]);
+        if (!found) { this.scores.fill(0); break; }
         let any = false;
         for (let i = 0; i < next.length; i++) {
           if (this.scores[i] && next[i]) {
