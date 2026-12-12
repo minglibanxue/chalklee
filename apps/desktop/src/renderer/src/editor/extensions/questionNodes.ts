@@ -13,7 +13,7 @@ import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
-import { hasFollowingPaperBlocks } from "../paperWindow";
+import { carryPaperRange, hasFollowingPaperBlocks } from "../paperRange";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
@@ -305,6 +305,12 @@ export const ChalkLeeStableIdExtension = Extension.create({
     const verified = new WeakSet<ProseMirrorNode>();
     return [new Plugin({
       key: new PluginKey("chalkLeeStableIds"),
+      // Numbering, heading context and stripes need the same range before
+      // plugins calculate their decorations, including for appended repairs.
+      filterTransaction(transaction) {
+        carryPaperRange(transaction.before, transaction.doc);
+        return true;
+      },
       appendTransaction(transactions, oldState, newState) {
         if (!transactions.some((transaction) => transaction.docChanged)) return null;
         if (verified.has(oldState.doc) && transactions.every(preservesIdsAndTail)) {

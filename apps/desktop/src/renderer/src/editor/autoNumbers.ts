@@ -1,13 +1,17 @@
 import { Extension } from "@tiptap/core";
 import { removedPaperQuestions } from "./questionNumberStep";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { paperRangeOrigin } from "./paperRange";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
+
+type NumberMark = Parameters<typeof Decoration.node>;
+const paperNumbers = new WeakMap<ProseMirrorNode, NumberMark[]>();
 
 /**
  * Automatic question numbers, computed from each question's position among its
@@ -17,6 +21,45 @@ const NUMBERED_NODES = new Set(["question", "questionGroup"]);
  */
 export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
   const decorations: Decoration[] = [];
+  const origin = paperRangeOrigin(doc);
+  if (!origin) {
+    collectNumbers(doc, (from, to, attrs, spec) => decorations.push(Decoration.node(from, to, attrs, spec)));
+  } else {
+    // Keep full counter semantics for numbered boxes and groups. Reuse the
+    // paper index when moving the view. An edited range only needs its
+    // unchanged prefix and the first successor for inter-block spacing.
+    const { paper, initial, offset, from, to } = origin;
+    const end = offset + doc.content.size;
+    const add = (start: number, stop: number, attrs: NumberMark[2], spec?: NumberMark[3]) => {
+      if (start >= offset && stop <= end) decorations.push(Decoration.node(start - offset, stop - offset, attrs, spec));
+    };
+    if (doc === initial) {
+      let marks = paperNumbers.get(paper);
+      if (!marks) {
+        const index: NumberMark[] = [];
+        collectNumbers(paper, (...args) => index.push(args));
+        paperNumbers.set(paper, marks = index);
+      }
+      // The traversal finishes each root block before visiting the next.
+      // Both boundaries are between blocks, including for nested marks.
+      let low = 0, high = marks.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (marks[mid][0] < offset) low = mid + 1;
+        else high = mid;
+      }
+      for (let i = low; i < marks.length && marks[i][0] < end; i++) add(...marks[i]);
+    } else {
+      const blocks = paper.content.content;
+      collectNumbers(doc.copy(Fragment.fromArray([
+        ...blocks.slice(0, from), ...doc.content.content, ...blocks.slice(to, to + 1)
+      ])), add);
+    }
+  }
+  return blockDecorationSet(doc, decorations);
+}
+
+function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void) {
   const counter = chalkLeeQuestionCounter();
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
   const visit = (parent: ProseMirrorNode, contentStart: number, next: (node: ProseMirrorNode) => number | null, paper: boolean) => {
@@ -26,7 +69,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
         const count = next(child);
         // The question a numbered box names (例1) shows no number of the paper's: the box's title says it.
         const framed = paper ? counter.frame(counted(child)) : null;
-        if (framed) decorations.push(Decoration.node(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed }));
+        if (framed) add(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed });
         const autoNumber = count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto") ? count : undefined;
         const attrs: Record<string, string> = {};
         if (autoNumber !== undefined) {
@@ -37,7 +80,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
         const following = paper ? parent.maybeChild(index + 1) : null;
         if (following && NUMBERED_NODES.has(following.type.name)) attrs["data-following-block"] = "question";
         if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
-        if (Object.keys(attrs).length) decorations.push(Decoration.node(position, position + child.nodeSize, attrs, { autoNumber }));
+        if (Object.keys(attrs).length) add(position, position + child.nodeSize, attrs, { autoNumber });
       }
       // Questions in a box continue the numbers around it; a group's subquestions count from 1, or on from the paper's.
       if (child.type.name === "box") {
@@ -45,7 +88,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
         child.forEach(inner => { children.push(counted(inner)); });
         // A box its title numbers shows its count after the title, as 例1.
         const numbered = paper ? counter.box(counted(child), children) : null;
-        if (numbered) decorations.push(Decoration.node(position, position + child.nodeSize, { "data-frame-number": String(numbered.count) }, { boxNumber: numbered }));
+        if (numbered) add(position, position + child.nodeSize, { "data-frame-number": String(numbered.count) }, { boxNumber: numbered });
         visit(child, position + 1, next, paper);
       }
       if (child.type.name === "questionGroup") {
@@ -62,13 +105,12 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
           const place = part.type.name === "questionSolution" ? places.get(String(part.attrs.questionId)) : undefined;
           const at = position + 1 + partOffset;
           // The label is drawn by a pseudo-element of the answer's first line, which reads it as an inherited variable.
-          if (place !== undefined) decorations.push(Decoration.node(at, at + part.nodeSize, { "data-solution-place": String(place), style: `--chalklee-solution-place: "${place})"` }));
+          if (place !== undefined) add(at, at + part.nodeSize, { "data-solution-place": String(place), style: `--chalklee-solution-place: "${place})"` });
         });
       }
     });
   };
   visit(doc, 0, child => counter.next(counted(child)), true);
-  return blockDecorationSet(doc, decorations);
 }
 
 /** For the question a numbered box names, the box's count and name (例1). */
@@ -118,6 +160,7 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
         apply: (transaction, decorations) => {
           if (!transaction.docChanged) return decorations;
           if (chalkLeeInlineProseEdit(transaction)) return decorations.map(transaction.mapping, transaction.doc);
+          if (paperRangeOrigin(transaction.doc)) return chalkLeeAutoNumberDecorations(transaction.doc);
           return mapFixedPaperSpacing(transaction, decorations) ?? chalkLeeAutoNumberDecorations(transaction.doc);
         }
       },

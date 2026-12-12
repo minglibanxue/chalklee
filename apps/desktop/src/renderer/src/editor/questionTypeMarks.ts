@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { removedPaperQuestions } from "./questionNumberStep";
+import { paperRangeOrigin } from "./paperRange";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { questionRoleOf, questionTypeFromHeading, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
@@ -45,6 +46,35 @@ const ownType = (node: ProseMirrorNode) => typeof node.attrs.typeName === "strin
 const headingText = (text: string) => text.replace(/\s+/g, " ").trim();
 const typed = (node: ProseMirrorNode): QuestionTypeInput => ({ ...chalkLeeQuestionShape(node), typeName: node.attrs.typeName });
 
+function enterHeading(headings: string[], node: ProseMirrorNode) {
+  const level = Math.max(1, Math.min(6, Number(node.attrs.level) || 1));
+  headings.length = level;
+  headings[level - 1] = headingText(node.textContent);
+}
+
+// A section can begin many pages above the first visible question. Share
+// each unchanged heading path between all blocks in that section.
+const outlines = new WeakMap<ProseMirrorNode, string[][]>();
+function precedingHeadings(doc: ProseMirrorNode): string[] {
+  const origin = paperRangeOrigin(doc);
+  if (!origin?.from) return [];
+  const { paper, from } = origin;
+  let paths = outlines.get(paper);
+  if (!paths) {
+    const index: string[][] = [];
+    let path: string[] = [];
+    const advance = (node: ProseMirrorNode) => {
+      if (node.type.name === "heading") {
+        path = path.slice();
+        enterHeading(path, node);
+      } else if (node.type.name === "box") node.forEach(advance);
+    };
+    paper.forEach(node => { index.push(path); advance(node); });
+    outlines.set(paper, paths = index);
+  }
+  return paths[from].slice();
+}
+
 function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
   const marks = new Map<string, ChalkLeeQuestionTypeMark>();
   const decorations: Decoration[] = [];
@@ -62,13 +92,11 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
       if (sub.type.name === "questionGroup") subQuestions(sub, at);
     });
   });
-  const headings: string[] = [];
+  const headings = precedingHeadings(doc);
   const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((child, offset) => {
     const at = start + offset;
     if (child.type.name === "heading") {
-      const level = Math.max(1, Math.min(6, Number(child.attrs.level) || 1));
-      headings.length = level;
-      headings[level - 1] = headingText(child.textContent);
+      enterHeading(headings, child);
     } else if (child.type.name === "box") visit(child, at + 1);
     else if (QUESTION_NODES.has(child.type.name)) {
       const input = typed(child), nearest = headings.filter(Boolean).reverse();

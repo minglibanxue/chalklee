@@ -1,28 +1,20 @@
 import { history, closeHistory, isHistoryTransaction, redo, undo } from "@tiptap/pm/history";
 import { Fragment, type Node } from "@tiptap/pm/model";
 import { AllSelection, EditorState, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
-import { StepMap } from "@tiptap/pm/transform";
+import { StepMap, type Mappable } from "@tiptap/pm/transform";
 import { removedPaperQuestions } from "./questionNumberStep";
 import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
+import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
+import { paperRange, carryPaperRange } from "./paperRange";
+export { paperRange, hasFollowingPaperBlocks } from "./paperRange";
 
-const partialEnds = new WeakSet<Node>();
-
-/** A block at the view edge can have a real successor outside the view. */
-export function hasFollowingPaperBlocks(doc: Node) {
-  return partialEnds.has(doc);
-}
-
-/** A contiguous range of whole root blocks. Positions inside the range differ
- * from paper positions by a constant even for operations with multiple steps. */
-export function paperRange(doc: Node, from: number, to: number) {
-  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from || to > doc.childCount)
-    throw new RangeError("Invalid paper range");
-  const content = doc.content.content;
-  const local = doc.copy(Fragment.fromArray(content.slice(from, to)));
-  if (to < doc.childCount) partialEnds.add(local);
-  let offset = 0;
-  for (let i = 0; i < from; i++) offset += content[i].nodeSize;
-  return { from, to, offset, doc: local };
+// Only change coordinates. StepMap.offset describes an insertion at zero,
+// which marks the first node as deletedAfter for attribute and number steps.
+function paperOffset(delta: number): Mappable {
+  return {
+    map: pos => pos + delta,
+    mapResult: pos => StepMap.empty.mapResult(pos + delta)
+  };
 }
 
 /** History and save snapshots belong to the entire paper. Changing the range
@@ -32,7 +24,9 @@ export class PaperWindow {
   private range: ReturnType<typeof paperRange>;
 
   constructor(doc: Node, from: number, to: number) {
-    this.full = EditorState.create({ doc, plugins: [history()] });
+    // A group's fixed run can extend beyond the last mounted sibling. Run
+    // the same append hook on the whole paper so history includes its tail.
+    this.full = EditorState.create({ doc, plugins: [history(), chalkLeeFixedNumberRunsPlugin()] });
     this.range = paperRange(doc, from, to);
   }
 
@@ -51,15 +45,16 @@ export class PaperWindow {
     const { offset, doc } = this.range;
     const selection = this.selection;
     if (selection.from < offset || selection.to > offset + doc.content.size) return Selection.atStart(doc);
-    return selection.map(doc, StepMap.offset(-offset));
+    return selection.map(doc, paperOffset(-offset));
   }
 
   /** Reject stale views even when two sections happen to have identical text.
    * Apply the complete batch before publishing any new state. */
   apply(transaction: Transaction, appended: readonly Transaction[] = []) {
     const { offset, from } = this.range;
-    const shift = StepMap.offset(offset);
+    const shift = paperOffset(offset);
     let next = this.full, local = this.range.doc;
+    let renumbered = false;
     // A new view can receive text immediately, before a selection-only event.
     // Undo should then restore the caret that the user actually typed at.
     if (transaction.docChanged && (next.selection.from < offset || next.selection.to > offset + local.content.size))
@@ -98,9 +93,13 @@ export class PaperWindow {
         if (value !== undefined) mapped.setMeta(key, value);
       }
       next = next.apply(mapped);
+      if (next.doc !== mapped.doc) renumbered = true;
       local = tr.doc;
     }
-    if (from + local.childCount < next.doc.childCount) partialEnds.add(local);
+    if (renumbered && !Fragment.fromArray(
+      next.doc.content.content.slice(from, from + local.childCount)
+    ).eq(local.content)) throw new RangeError("Paper numbering diverged from the view");
+    carryPaperRange(this.range.doc, local);
     this.full = next;
     this.range = { from, to: from + local.childCount, offset, doc: local };
   }

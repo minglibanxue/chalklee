@@ -6,6 +6,11 @@ import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes"
 import { ChalkLeeStableIdExtension, chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
 import { PaperWindow, paperRange } from "./paperWindow";
+import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
+import { closeHistory } from "@tiptap/pm/history";
+import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import { chalkLeeDocumentHasStripeChoice, chalkLeeQuestionStripes } from "./questionStripes";
+import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -127,6 +132,100 @@ describe("paper editing ranges", () => {
     expect(paper.doc.eq(doc)).toBe(true);
     expect(paper.history("redo")).toBe(true);
     expect(paper.doc.eq(deleted)).toBe(true);
+  });
+
+  it("continues automatic numbers and shading across ranges while deleting, typing and undoing", () => {
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "continue" } }, [
+      schema.nodes.questionMaterial.create({ id: "material" }, paragraph("body")),
+      schema.nodes.subQuestionList.create({ id: "list" }, [question("sub1"), question("sub2")])
+    ]);
+    const doc = schema.nodes.doc.create(null, [group, question("a"), question("b"), question("c"), paragraph("end")]);
+    const paper = new PaperWindow(doc, 1, 3);
+    const numbers = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never)[0];
+    const mount = () => EditorState.create({ doc: paper.visible.doc, plugins: [
+      ...ChalkLeeStableIdExtension.config.addProseMirrorPlugins!.call({} as never), numbers
+    ] });
+    let state = mount();
+    const check = () => {
+      const { doc, offset } = paper.visible;
+      const end = offset + doc.content.size;
+      const expected = chalkLeeAutoNumberDecorations(paper.doc).find(offset, end)
+        .filter(d => d.from >= offset && d.to <= end).map(d => [d.from - offset, d.to - offset, d.spec.autoNumber]);
+      expect(numbers.getState(state).find().map((d: { from: number; to: number; spec: { autoNumber?: number } }) =>
+        [d.from, d.to, d.spec.autoNumber])).toEqual(expected);
+      expect(chalkLeeDocumentHasStripeChoice(doc)).toBe(true);
+      expect([...chalkLeeQuestionStripes(doc)]).toEqual([...chalkLeeQuestionStripes(paper.doc)]
+        .filter(([pos]) => pos >= offset && pos < end).map(([pos, flush]) => [pos - offset, flush]));
+    };
+    check();
+    expect([...chalkLeeQuestionStripes(paper.visible.doc)]).toEqual([[0, false]]);
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, 0)).toBe(true);
+    state = edit(paper, state, closeHistory(tr));
+    check();
+    state = edit(paper, state, closeHistory(state.tr));
+    state = edit(paper, state, state.tr.insertText("改"));
+    check();
+    expect(paper.history("undo")).toBe(true);
+    expect(paper.history("undo")).toBe(true);
+    state = mount();
+    check();
+    paper.show(2, 4);
+    state = mount();
+    check();
+  });
+
+  it("keeps the section type when its heading is outside the range and the first visible question is deleted", () => {
+    const heading = schema.nodes.heading.create({ level: 2 }, schema.text("二、判断题"));
+    const doc = schema.nodes.doc.create(null, [heading, question("a"), question("b"), question("c"), paragraph("end")]);
+    const full = EditorState.create({ doc, plugins: [chalkLeeQuestionTypePlugin()] });
+    const expected = chalkLeeQuestionTypeMark(full, "c");
+    expect(expected?.type).toBe("判断题");
+    const paper = new PaperWindow(doc, 2, 4);
+    const state = EditorState.create({ doc: paper.visible.doc, plugins: [
+      ...ChalkLeeStableIdExtension.config.addProseMirrorPlugins!.call({} as never), chalkLeeQuestionTypePlugin()
+    ] });
+    expect(chalkLeeQuestionTypeMark(state, "c")).toEqual(expected);
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, 0)).toBe(true);
+    const next = edit(paper, state, tr);
+    expect(chalkLeeQuestionTypeMark(next, "c")).toEqual(expected);
+    expect(chalkLeeQuestionTypeMark(next, "b")).toBeNull();
+  });
+
+  it.each(["", "例"])("renumbers a fixed run (prefix %j) after deleting a group and typing in the next question", prefix => {
+    const fixed = (n: number) => ({ mode: "fixed", label: prefix + n });
+    const item = (n: number) => {
+      const q = question("q" + n);
+      return q.type.create({ ...q.attrs, number: fixed(n) }, q.content);
+    };
+    const group = schema.nodes.questionGroup.create({ id: "group", number: fixed(2) }, [
+      schema.nodes.questionMaterial.create({ id: "material" }, paragraph("body")),
+      schema.nodes.subQuestionList.create({ id: "list" }, [question("sub")])
+    ]);
+    const doc = schema.nodes.doc.create(null, [
+      item(1), group, ...Array.from({ length: 28 }, (_, i) => item(i + 3)), item(40), paragraph("end")
+    ]);
+    const paper = new PaperWindow(doc, 1, 5);
+    let state = EditorState.create({ doc: paper.visible.doc, plugins: [chalkLeeFixedNumberRunsPlugin()] });
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, 0)).toBe(true);
+    state = edit(paper, state, closeHistory(tr));
+    const deleted = paper.doc;
+    for (let i = 1; i <= 28; i++) {
+      expect(deleted.child(i).attrs.number).toEqual(fixed(i + 1));
+      expect(deleted.child(i).content.eq(doc.child(i + 1).content)).toBe(true);
+    }
+    expect(deleted.child(29)).toBe(doc.child(30));
+    state = edit(paper, state, closeHistory(state.tr));
+    edit(paper, state, state.tr.insertText("试写"));
+    const written = paper.doc;
+    expect(written.child(1).textContent).toBe("试写q3-body");
+    paper.show(25, 30);
+    for (const [cmd, expected] of [["undo", deleted], ["undo", doc], ["redo", deleted], ["redo", written]] as const) {
+      expect(paper.history(cmd)).toBe(true);
+      expect(paper.doc.eq(expected)).toBe(true);
+    }
   });
 
   it("repairs duplicate IDs on the first edit and again after a structural paste", () => {

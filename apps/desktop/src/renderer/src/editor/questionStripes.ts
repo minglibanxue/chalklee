@@ -1,4 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
+import { paperRangeOrigin } from "./paperRange";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { useCallback, useSyncExternalStore } from "react";
@@ -29,9 +30,36 @@ function forEachCountedQuestion(
   walk(doc, 0);
 }
 
+const counts = new WeakMap<ProseMirrorNode, Uint32Array>();
+
+// Count once per paper. A visible range may start after a box, partway
+// through an alternating sequence, and end before its second question.
+function outsideQuestions(doc: ProseMirrorNode) {
+  const origin = paperRangeOrigin(doc);
+  if (!origin) return;
+  const { paper, from, to } = origin;
+  let prefix = counts.get(paper);
+  if (!prefix) {
+    const totals = new Uint32Array(paper.childCount + 1);
+    let count = 0;
+    paper.forEach((node, _, i) => {
+      if (STRIPED_NODES.has(node.type.name)) count++;
+      else if (node.type.name === "box") forEachCountedQuestion(node, () => { count++; });
+      totals[i + 1] = count;
+    });
+    counts.set(paper, prefix = totals);
+  }
+  return {
+    before: prefix[from], after: prefix[paper.childCount] - prefix[to],
+    adjacent: from > 0 && STRIPED_NODES.has(paper.child(from - 1).type.name)
+  };
+}
+
 /** Whether the paper has questions enough for alternate shading to tell them apart. */
 export function chalkLeeDocumentHasStripeChoice(doc: ProseMirrorNode) {
-  let count = 0;
+  const outside = outsideQuestions(doc);
+  let count = outside ? outside.before + outside.after : 0;
+  if (count >= 2) return true;
   forEachCountedQuestion(doc, () => ++count < 2);
   return count >= 2;
 }
@@ -39,9 +67,10 @@ export function chalkLeeDocumentHasStripeChoice(doc: ProseMirrorNode) {
 /** Positions of the shaded questions and whether their top edge is flush. A group counts once. */
 export function chalkLeeQuestionStripes(doc: ProseMirrorNode) {
   const stripes = new Map<number, boolean>();
-  let index = 0;
+  const outside = outsideQuestions(doc);
+  let index = outside?.before ?? 0;
   forEachCountedQuestion(doc, (_node, position, afterQuestion) => {
-    if (index++ % 2 === 1) stripes.set(position, !afterQuestion);
+    if (index++ % 2 === 1) stripes.set(position, !afterQuestion && !(position === 0 && outside?.adjacent));
   });
   return stripes;
 }
@@ -74,10 +103,12 @@ class PaperStripes {
     this.nearby.forEach(question => this.paint(question));
   }
 
-  register(question: HTMLElement, getPos: () => number | undefined) {
+  register(question: HTMLElement, getPos: () => number | undefined, inRange: boolean) {
     this.questions.set(question, getPos);
     const scroll = question.closest(".chalklee-editor-scroll");
-    if (scroll && typeof IntersectionObserver !== "undefined") {
+    // A mounted range is already bounded by the viewport. Waiting for an
+    // observer callback here leaves restored questions unshaded for a frame.
+    if (!inRange && scroll && typeof IntersectionObserver !== "undefined") {
       this.observer ??= new IntersectionObserver(entries => {
         for (const { target, isIntersecting } of entries) {
           const host = target as HTMLElement;
@@ -129,7 +160,8 @@ function paperStripes(editor: Editor) {
 // The model determines parity for the entire paper. The same viewport observation
 // bounds both stripe painting and pointer hit testing for distant questions.
 export function observePaperQuestionViewport(editor: Editor, wrapper: HTMLElement, getPos: () => number | undefined) {
-  if (!wrapper.parentElement?.closest(".chalklee-question-object")) return paperStripes(editor).register(wrapper, getPos);
+  if (wrapper.parentElement?.closest(".chalklee-question-object")) return;
+  return paperStripes(editor).register(wrapper, getPos, !!paperRangeOrigin(editor.state.doc));
 }
 
 export const ChalkLeeQuestionStripesExtension = Extension.create({
@@ -137,11 +169,16 @@ export const ChalkLeeQuestionStripesExtension = Extension.create({
   addProseMirrorPlugins() {
     const editor = this.editor;
     return [new Plugin({
-      view: () => ({
-        update(view, previous) {
-          if (view.state.doc !== previous.doc) papers.get(editor)?.update(view.state.doc);
-        }
-      })
+      view(view) {
+        // Replacing the visible range creates new plugin views. The first
+        // render has no update callback, but the editor still owns its stripes.
+        papers.get(editor)?.update(view.state.doc);
+        return {
+          update(view, previous) {
+            if (view.state.doc !== previous.doc) papers.get(editor)?.update(view.state.doc);
+          }
+        };
+      }
     })];
   },
   onDestroy() {
