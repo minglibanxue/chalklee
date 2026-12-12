@@ -41,7 +41,7 @@ import {
   type QuestionThumbnail,
   normalizeQuestionFolder
 } from "../../shared/questionBank/search";
-import { paperIndexData, type PaperReader } from "./paperIndexData";
+import { paperIndexData, type PaperData, type PaperReader } from "./paperIndexData";
 import {
   indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
   type IndexedKnowledge, type KnowledgeEntry, type KnowledgeSearchResponse, type KnowledgeSnapshot
@@ -233,17 +233,19 @@ export class QuestionBankIndex {
     this.status = { state: pending.length ? "indexing" : "ready", indexedDocuments: files.length - pending.length, totalDocuments: files.length, questionCount: 0, failedDocuments: 0 };
     this.rebuild();
     if (!pending.length) { if (state.dirtyDocuments.size) this.schedulePersist(); return; }
+    const scanReader = pending.length >= 128 ? this.options.largePaperReader?.forScan() : undefined;
     let next = 0;
     const worker = async () => {
       while (next < pending.length && generation === this.generation) {
         const file = pending[next++];
-        await this.indexFile(root, file.path, generation);
+        await this.indexFile(root, file.path, generation, undefined, scanReader);
         if (generation !== this.generation) return;
         this.status = { ...this.status, indexedDocuments: this.status.indexedDocuments + 1 };
         this.scheduleRebuild();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(INDEX_CONCURRENCY, pending.length) }, worker));
+    try { await Promise.all(Array.from({ length: Math.min(INDEX_CONCURRENCY, pending.length) }, worker)); }
+    finally { await scanReader?.close(); }
     if (generation !== this.generation) return;
     this.status = { ...this.status, state: "ready" };
     this.rebuild();
@@ -850,7 +852,7 @@ export class QuestionBankIndex {
     }
   }
 
-  private async indexFile(root: string, filePath: string, generation: number, current = () => generation === this.generation): Promise<boolean> {
+  private async indexFile(root: string, filePath: string, generation: number, current = () => generation === this.generation, scanReader?: PaperReader): Promise<boolean> {
     const relativePath = this.relative(filePath);
     let createdAt: number | undefined;
     try {
@@ -860,17 +862,20 @@ export class QuestionBankIndex {
       if (this.documents.get(filePath)?.fingerprint === fingerprint) return false;
       createdAt = fileStats.birthtimeMs;
       const location = { path: filePath, relativePath, documentTitle: documentTitle(filePath) };
-      const reader = fileStats.size >= 16 * 1024 * 1024 ? this.options.largePaperReader : undefined;
-      const data = reader ? await reader.read(root, location, this.figureAspects, current)
+      const reader = fileStats.size >= 16 * 1024 * 1024 ? this.options.largePaperReader : scanReader;
+      const data: PaperData | undefined = reader ? await reader.read(root, location, this.figureAspects, current)
         : await paperIndexData({ bytes: await readFile(canonicalFile), location }, this.figureAspects, current);
       if (!data || !current()) return false;
       const { entries, knowledge, knowledgeState, note } = data;
+      const questions = data.packed
+        ? this.questionStorage.restore(data.packed.pages, { path: filePath, relativePath, documentNote: note }, data.packed.searchData)
+        : this.questionStorage.index(entries);
       for (const [hash, aspect] of data.added) {
         this.figureAspects.set(hash, aspect);
         this.cacheState.dirtyAspects.add(hash);
       }
       this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
-        ...(note ? { note } : {}), questions: this.questionStorage.index(entries), knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}) });
+        ...(note ? { note } : {}), questions, knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}) });
     } catch (error) {
       if (!current()) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !this.documents.has(filePath)) return false;

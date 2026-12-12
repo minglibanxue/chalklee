@@ -59,6 +59,33 @@ async function openIndex(options: ConstructorParameters<typeof QuestionBankIndex
 }
 
 describe("workspace question bank index", () => {
+  it("keeps full and short papers searchable across a background scan and cache reload", async () => {
+    const large = Array.from({ length: 65 }, (_, n) => question(`q${n}`, `求圆锥体积，半径为${n}厘米`));
+    await writePaper(path.join(root, "立体几何.chalklee"), large, [], "期末复习");
+    await Promise.all(Array.from({ length: 125 }, (_, n) =>
+      writePaper(path.join(root, `练习${n}.chalklee`), [question(`s${n}`, `平移${n}个单位`)])));
+    const workerPath = fileURLToPath(new URL("./paperWorker.ts", import.meta.url));
+    const packed = vi.fn(), exited = vi.fn(), started = vi.fn();
+    const reader = new PaperReader(job => {
+      started();
+      const worker = new Worker(`require("tsx/cjs"); require(${JSON.stringify(workerPath)})`, {
+        eval: true, workerData: job, transferList: [job.bytes.buffer]
+      });
+      worker.on("message", reply => { if (reply.result?.packed) packed(); });
+      return worker.once("exit", exited);
+    });
+    const first = await openIndex({ largePaperReader: reader });
+    expect(packed).toHaveBeenCalledOnce();
+    expect(exited.mock.calls.length).toBe(started.mock.calls.length);
+    const reopened = await openIndex();
+    for (const index of [first, reopened]) {
+      expect(index.search({ query: "平移" }).total).toBe(125);
+      expect(index.search({ query: "圆锥 期末" }).total).toBe(65);
+      expect(index.search({ query: "半径为64" }).items).toMatchObject([{ questionId: "q64", documentNote: "期末复习" }]);
+      expect(index.search({ query: "反比例" }).items).toMatchObject([{ questionId: "q1" }]);
+    }
+  });
+
   it("indexes and updates large illustrated papers without retaining the reader or losing their notes", async () => {
     const file = path.join(root, "图文.chalklee");
     const document = createEmptyChalkLeeDocument("图文");

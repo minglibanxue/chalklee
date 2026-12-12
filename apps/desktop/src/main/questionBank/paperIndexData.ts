@@ -6,11 +6,12 @@ import { extractKnowledgeEntries } from "../../shared/questionBank/knowledge";
 import { figuresWithoutHeight, imageFileAspect } from "../../shared/questionBank/paperSize";
 import { extractQuestionBankEntries } from "../../shared/questionBank/search";
 import { mayHoldKnowledge } from "./knowledgeAi";
+import type { CachedSearchData } from "./packedQuestions";
 import { inspectWorkspaceDocument } from "../workspace/files";
 
 type AspectCache = ReadonlyMap<string, number | null>;
 type PaperLocation = { path: string; relativePath: string; documentTitle: string };
-export type IndexJob = { bytes: Uint8Array<ArrayBuffer>; location: PaperLocation };
+export type IndexJob = { bytes: Uint8Array<ArrayBuffer>; location: PaperLocation; batch?: boolean };
 
 /** Only these entries, never the parsed document or its images, belong to the search index. */
 export async function paperIndexData({ bytes, location }: IndexJob, known: AspectCache | ((hashes: string[]) => Promise<AspectCache>), current = () => true) {
@@ -39,7 +40,9 @@ export async function paperIndexData({ bytes, location }: IndexJob, known: Aspec
   return { entries, knowledge, knowledgeState, added, note: documentNote(document.metadata.note) ?? undefined };
 }
 
-type PaperData = Awaited<ReturnType<typeof paperIndexData>>;
+export type PaperData = NonNullable<Awaited<ReturnType<typeof paperIndexData>>> & {
+  packed?: { pages: string[]; searchData: CachedSearchData };
+};
 export type PaperMessage = { hashes: string[] } | { result: PaperData } | { failed: true };
 
 /** A large archive's heap can outlive indexing for many seconds. Run one
@@ -47,17 +50,32 @@ export type PaperMessage = { hashes: string[] } | { result: PaperData } | { fail
 export class PaperReader {
   private ready = Promise.resolve();
 
-  constructor(private readonly create: (job: IndexJob) => Worker) {}
+  private worker?: Worker;
+  private remaining = 0;
 
-  read(root: string, location: PaperLocation, aspects: AspectCache, current: () => boolean) {
+  constructor(private readonly create: (job: IndexJob) => Worker, private readonly batch = false) {}
+
+  // Opening a large workspace should leave search with compact records only.
+  // Share startup across small papers in this scan, never across workspaces.
+  forScan() { return new PaperReader(this.create, true); }
+
+  async close() {
+    const worker = this.worker;
+    this.worker = undefined;
+    if (worker) await worker.terminate();
+  }
+
+  read(root: string, location: PaperLocation, aspects: AspectCache, current: () => boolean): Promise<PaperData | undefined> {
     const next = this.ready.then(async () => {
       if (!current()) return;
       // The path may have been replaced while waiting for another large paper.
       const { canonicalFile } = await inspectWorkspaceDocument(root, location.path);
-      const bytes = await readFile(canonicalFile);
+      const fileBytes = await readFile(canonicalFile);
+      const bytes = fileBytes.byteLength === fileBytes.buffer.byteLength ? fileBytes : new Uint8Array(fileBytes);
       if (!current()) return;
-      try { return await this.extract({ bytes, location }, aspects); }
+      try { return await this.extract({ bytes, location, batch: this.batch }, aspects); }
       catch {
+        await this.close();
         // Retry with the ordinary reader on worker or transport failure.
         if (!current()) return;
         const file = await inspectWorkspaceDocument(root, location.path);
@@ -69,20 +87,41 @@ export class PaperReader {
   }
 
   private async extract(job: IndexJob, aspects: AspectCache) {
-    const worker = this.create(job);
+    const reuse = this.worker;
+    const worker = reuse ?? this.create(job);
+    if (!reuse) {
+      this.worker = worker;
+      this.remaining = this.batch ? 64 : 1;
+      const release = () => { if (this.worker === worker) this.worker = undefined; };
+      worker.once("error", release);
+      worker.once("exit", release);
+    }
+    let reply!: (message: PaperMessage) => void;
+    let failed!: (error: Error) => void;
+    let exited!: (code: number) => void;
     try {
-      return await new Promise<PaperData>((resolve, reject) => {
-        worker.on("message", (message: PaperMessage) => {
+      const data = await new Promise<PaperData>((resolve, reject) => {
+        reply = message => {
           if ("hashes" in message) {
             const known = new Map<string, number | null>();
             for (const hash of message.hashes) if (aspects.has(hash)) known.set(hash, aspects.get(hash)!);
             try { worker.postMessage(known); } catch (error) { reject(error); }
           } else if ("result" in message) resolve(message.result);
           else reject(new Error("Unable to index paper"));
-        });
-        worker.once("error", reject);
-        worker.once("exit", code => reject(new Error(`Paper worker exited before replying (${code})`)));
+        };
+        failed = reject;
+        exited = code => reject(new Error(`Paper worker exited before replying (${code})`));
+        worker.on("message", reply);
+        worker.once("error", failed);
+        worker.once("exit", exited);
+        if (reuse) worker.postMessage(job, [job.bytes.buffer]);
       });
-    } finally { await worker.terminate(); }
+      if (--this.remaining === 0) await this.close();
+      return data;
+    } finally {
+      worker.off("message", reply);
+      worker.off("error", failed);
+      worker.off("exit", exited);
+    }
   }
 }
