@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isMarkedAsUntransferable } from "node:worker_threads";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   createDocumentQuestionIndexer, questionBankKey, questionDuplicateBucket, questionSearchWeights, type IndexedQuestion, type QuestionBankEntry
@@ -28,6 +29,29 @@ type StoredRow = [id: string, order: number, contentHash: string, copiedFrom: Qu
 type StoredSearchPage = { columns: Record<SearchField, StoredColumn>; rows: StoredRow[] };
 type StoredSearch = { relativePath: string; documentNote?: string; attributes: Omit<QuestionAttributes, keyof PaperLocation>[]; pages: StoredSearchPage[] };
 export type CachedSearchData = { data: string; checksum: string };
+
+// Only temporary buffers owned by this synchronous restore are eligible.
+// A Node slab can contain other in-flight reads and must never be detached.
+function releaseScratch(buffer: Buffer) {
+  const bytes = buffer.buffer as ArrayBuffer & { transfer?(length: number): ArrayBuffer };
+  if (bytes.byteLength >= 16 * 1024 && !isMarkedAsUntransferable(bytes)) bytes.transfer?.(0);
+}
+
+function readSearchColumns(encoded: CachedSearchData, pages: Buffer[]) {
+  const data = Buffer.from(encoded.data, "base64");
+  const checksum = createHash("sha256").update(data);
+  for (const page of pages) checksum.update(page);
+  if (checksum.digest("hex") !== encoded.checksum) throw new Error("Invalid cached question data");
+  // A larger first chunk avoids copying a set of small output buffers into
+  // a second contiguous one for most papers. Highly compressed papers can
+  // still grow beyond this estimate.
+  const chunkSize = Math.max(16 * 1024, Math.min(256 * 1024, data.length * 4));
+  const json = inflateRawSync(data, { chunkSize });
+  releaseScratch(data);
+  const text = json.toString("utf8");
+  releaseScratch(json);
+  return JSON.parse(text) as StoredSearch;
+}
 
 function columnsOf<T>(field: (name: SearchField) => T): Record<SearchField, T> {
   return { stem: field("stem"), options: field("options"), subQuestions: field("subQuestions"), meta: field("meta"), solution: field("solution") };
@@ -340,11 +364,7 @@ export class DocumentQuestionStorage {
       return written === buffer.length ? buffer : buffer.subarray(0, written);
     });
     if (searchData) {
-      const data = Buffer.from(searchData.data, "base64");
-      const checksum = createHash("sha256").update(data);
-      for (const buffer of buffers) checksum.update(buffer);
-      if (checksum.digest("hex") !== searchData.checksum) throw new Error("Invalid cached question data");
-      const saved = JSON.parse(inflateRawSync(data).toString("utf8")) as StoredSearch;
+      const saved = readSearchColumns(searchData, buffers);
       if (saved.relativePath === location.relativePath && saved.documentNote === location.documentNote) {
         if (saved.pages.length !== buffers.length) throw new Error("Invalid cached page count");
         const attributes = saved.attributes.map(fields => ({ ...fields, ...location }));
