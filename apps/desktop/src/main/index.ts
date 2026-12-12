@@ -459,6 +459,10 @@ function createWindow(): void {
     ...windowChrome,
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.cjs"),
+      // Successive searches replace many rendered cards. Keep the workspace
+      // renderer's heap growth in check between major collections, without
+      // lowering its heap limit or changing background worker settings.
+      additionalArguments: ["--js-flags=--heap-growing-percent=60"],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
