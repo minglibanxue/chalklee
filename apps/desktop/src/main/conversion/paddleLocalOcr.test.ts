@@ -51,6 +51,21 @@ it("reads a page another way when a block comes back as control characters, and 
   expect((await recognize()).layouts.map(layout => layout.text)).toEqual(["位置：n前面"]);
 });
 
+it("puts the pictures it writes into a table's cells where they are printed, not their tags in the words", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(answer([
+    { block_label: "table", block_bbox: [100, 100, 900, 700], block_content: "| 设计方案 | 如图2，将点B平移 | <img src=\"imgs/img_in_image_box_500_200_800_600.jpg\" alt=\"Image\" /> |\n| 完成任务 | 求BB'的长 | <img src=\"imgs/img_in_image_box_520_620_780_690.jpg\" alt=\"Image\" /> |" },
+    { block_label: "table", block_bbox: [100, 800, 900, 900], block_content: "<table><tr><td>图</td><td><img src=\"imgs/picture.jpg\" /></td></tr></table>" }
+  ])));
+  const page = await pageRecognizer({ provider: "paddleocr-vl-local", baseUrl: "http://127.0.0.1:8080" }).recognize(png, "page.png", signal);
+  expect(page.layouts[0].pictures).toEqual([[500, 100, 300, 200], [520, 310, 260, 35]]);
+  const transcript = ocrPageTranscript(page, { figureNames: true });
+  expect(transcript.markdown).not.toMatch(/img|_\d+_/);
+  expect(transcript.markdown).toContain("| 设计方案 | 如图2，将点B平移 | [[figure_1]] |");
+  expect(transcript.figures.map(figure => figure.crop)).toEqual([[500, 100, 300, 200], [520, 310, 260, 35]]);
+  // A tag naming no corners says nothing in the words.
+  expect(page.layouts[1].text).not.toContain("img");
+});
+
 it("says what went wrong, and stops asking a service every later page would fail at", async () => {
   const recognize = () => pageRecognizer({ provider: "paddleocr-vl-local", baseUrl: "http://127.0.0.1:8080" }).recognize(png, "page.png", signal).catch(error => error);
   const failure = async (response: Response | Error) => {
