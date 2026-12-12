@@ -177,8 +177,7 @@ export function chalkLeeInsertKnowledgeTransaction(state: EditorState, from: num
  */
 export function chalkLeeKnowledgePairTransaction(state: EditorState, span: Pick<ChalkLeeKnowledgePiece, "to">) {
   const { doc } = state;
-  let last = span.to;
-  while (last + 1 < doc.childCount && ["question", "questionGroup"].includes(doc.child(last + 1).type.name)) last++;
+  const last = knowledgeExamplesEnd(doc, span);
   let position = 0;
   for (let at = 0; at < last; at++) position += doc.child(at).nodeSize;
   const node = doc.child(last);
@@ -187,4 +186,39 @@ export function chalkLeeKnowledgePairTransaction(state: EditorState, span: Pick<
     : last > span.to || node.type.spec.selectable === false ? TextSelection.near(doc.resolve(end - 1), -1)
     : NodeSelection.create(doc, position);
   return { transaction: state.tr.setSelection(selection).scrollIntoView(), after: last > span.to ? String(node.attrs.id) : null };
+}
+
+/** The last top-level block of a piece and the questions straight after it, its examples. */
+function knowledgeExamplesEnd(doc: ProseMirrorNode, span: Pick<ChalkLeeKnowledgePiece, "to">) {
+  let last = span.to;
+  while (last + 1 < doc.childCount && ["question", "questionGroup"].includes(doc.child(last + 1).type.name)) last++;
+  return last;
+}
+
+/**
+ * Where knowledge goes after a piece, with the caret in it: past its examples, so it neither splits the piece nor
+ * comes between the piece and its questions. The id of the block it follows.
+ */
+export function chalkLeeKnowledgeAfter(doc: ProseMirrorNode, span: Pick<ChalkLeeKnowledgePiece, "to">): string | null {
+  if (span.to >= doc.childCount) return null;
+  const id = doc.child(knowledgeExamplesEnd(doc, span)).attrs.id;
+  return typeof id === "string" ? id : null;
+}
+
+/**
+ * Another piece in place of `span`: the positions it takes, the paper's other knowledge as it shows now (kept as
+ * marks), and the heading level the new piece starts at, the old one's when it opened with a heading. Its examples
+ * stay after it.
+ */
+export function chalkLeeKnowledgeReplacePlan(doc: ProseMirrorNode, title: string, relativePath: string, span: Pick<ChalkLeeKnowledgePiece, "id" | "from" | "to">) {
+  const bounds = chalkLeeKnowledgeBounds(doc, span);
+  if (!bounds) return null;
+  const paper = chalkLeeKnowledgeDocument(doc, title);
+  const { marks } = knowledgeMarksShown(paper, relativePath);
+  const others = Object.fromEntries(Object.entries(marks).filter(([id]) => id !== span.id));
+  const first = doc.child(span.from);
+  const lastIds = new Map(Object.entries(others).flatMap(([id, mark]) => mark.lastBlockId ? [[id, mark.lastBlockId] as const] : []));
+  const level = first.type.name === "heading" ? Math.max(1, Math.min(6, Number(first.attrs.level) || 1))
+    : knowledgeInsertLevel(paper.content.content as never, span.from, new Set(Object.keys(others)), lastIds);
+  return { ...bounds, marks: others, level };
 }

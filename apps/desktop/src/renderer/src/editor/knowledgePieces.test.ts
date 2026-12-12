@@ -7,7 +7,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { withKnowledgeDetails, withKnowledgeRange, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -160,5 +160,36 @@ describe("knowledge on the paper", () => {
     expect(alone.after).toBeNull();
     expect(alone.transaction.selection.$from.parent.attrs.id).toBe("kp");
   });
-});
 
+  it("puts another piece in place of one as one step, its examples after it and the other pieces kept", () => {
+    let state = handout();
+    const before = state.doc;
+    const [first] = chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee");
+    const plan = chalkLeeKnowledgeReplacePlan(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee", first)!;
+    // At the level of the heading it takes the place of.
+    expect(plan.level).toBe(2);
+    expect(Object.keys(plan.marks)).toEqual(["k2"]);
+    const inserted = [
+      schema.nodes.heading.create({ id: "n1", level: 2, knowledge: { title: "串联分压", tags: ["串联电路"], lastBlockId: "n2" } }, schema.text("串联分压")),
+      paragraph("n2", LONG)
+    ];
+    state = state.apply(chalkLeeInsertKnowledgeTransaction(state, plan.from, plan.to, inserted, plan.marks));
+    expect(pieces(state)).toEqual([["n1", "串联分压", 2, true], ["k2", "【考点二】开关通断", 3, true]]);
+    const ids: string[] = [];
+    state.doc.forEach(node => ids.push(String(node.attrs.id)));
+    expect(ids).toEqual(["title", "n1", "n2", "q1", "k2", "k2p", "k2q", "q2"]);
+    let undone = state;
+    undo(undone, tr => { undone = undone.apply(tr); });
+    expect(undone.doc.eq(before)).toBe(true);
+  });
+
+  it("puts knowledge past a piece and its examples rather than into it", () => {
+    const state = handout();
+    const [first, second] = chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "物理/第03讲.chalklee");
+    expect(chalkLeeKnowledgeAfter(state.doc, first)).toBe("q1");
+    expect(chalkLeeKnowledgeAfter(state.doc, second)).toBe("q2");
+    const bare = EditorState.create({ doc: schema.nodes.doc.create({}, [heading("title", 1, "讲义"), heading("k", 2, "考点"), paragraph("kp", LONG), heading("next", 2, "下一节")]) });
+    const [piece] = chalkLeeKnowledgePieces(bare.doc, "讲义", "讲义.chalklee");
+    expect(chalkLeeKnowledgeAfter(bare.doc, piece)).toBe("kp");
+  });
+});

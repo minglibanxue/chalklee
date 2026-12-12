@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookX, Check, ChevronRight, CornerDownLeft, FilePlus2, PenLine, ShoppingBasket, Tag } from "lucide-react";
+import { ArrowUpRight, BookX, Check, ChevronRight, CornerDownLeft, FilePlus2, PenLine, Replace, ShoppingBasket, Tag } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { nodeText } from "../../../shared/questionBank/search";
@@ -47,13 +47,25 @@ export interface KnowledgeListProps {
   /** Whether it, or a copy of it, is in the question basket. */
   inBasket?(item: KnowledgeResult): boolean;
   onToggleBasket?(item: KnowledgeResult): void;
+  /** Beside a paper: each card takes the place of the piece the caret is in, or goes in past it. */
+  beside?: KnowledgeListBeside;
+}
+
+export interface KnowledgeListBeside {
+  documentPath: string;
+  /** The piece of knowledge the caret is in on the paper. */
+  target: { id: string; label: string } | null;
+  /** Pieces put on the paper from this list, by card, while still there. */
+  placedByCard: ReadonlyMap<string, readonly string[]>;
+  onReplace(item: KnowledgeResult): void;
+  onInsert(item: KnowledgeResult): void;
 }
 
 /**
  * 知识 in 本地搜题: each card is an explanation from a saved document, drawn and edited as on its page, as a question's
  * card is. It goes into the document open in 文档 where the caret is, and its questions are a click away.
  */
-export function KnowledgeList({ library, highlight, active, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket }: KnowledgeListProps) {
+export function KnowledgeList({ library, highlight, active, insertInto, busy, onInsert, onStart, onOpen, onDismiss, inBasket, onToggleBasket, beside }: KnowledgeListProps) {
   const { knowledge, selectedKnowledge, selectKnowledge, setKind, setSelection } = library;
   const items = knowledge?.items ?? [];
   const selectedKey = selectedKnowledge ? knowledgeItemKey(selectedKnowledge) : null;
@@ -105,6 +117,14 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
   };
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
     if (event.target !== event.currentTarget) return;
+    // Beside a paper Enter puts the card in place of the piece the caret is in, as for questions; in 本地搜题 it edits.
+    if (event.key === "Enter" && beside) {
+      event.preventDefault();
+      const item = items[index], key = knowledgeItemKey(item), target = beside.target;
+      const isTarget = Boolean(target) && ((item.path === beside.documentPath && item.knowledgeId === target!.id) || (beside.placedByCard.get(key)?.includes(target!.id) ?? false));
+      if (target && !busy && !isTarget) beside.onReplace(item);
+      return;
+    }
     if (event.key === "Enter" && window.chalkLee.readKnowledgeForEdit) { event.preventDefault(); startEditing(items[index], null); return; }
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
@@ -134,8 +154,16 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
           onInsert={onInsert ? () => onInsert(item) : undefined}
           onStart={onStart ? () => onStart(item) : undefined}
           onOpen={() => onOpen(item)}
-          onDismiss={onDismiss ? () => onDismiss(item) : undefined}
-          onEdit={window.chalkLee.readKnowledgeForEdit ? caret => startEditing(item, caret) : undefined}
+          onDismiss={onDismiss && !beside ? () => onDismiss(item) : undefined}
+          onEdit={window.chalkLee.readKnowledgeForEdit && !beside ? caret => startEditing(item, caret) : undefined}
+          besideCard={beside ? {
+            target: beside.target,
+            // The piece the caret is in, read from this card's document, or put there from this card.
+            isTarget: Boolean(beside.target) && ((item.path === beside.documentPath && item.knowledgeId === beside.target!.id) || (beside.placedByCard.get(key)?.includes(beside.target!.id) ?? false)),
+            inDocument: item.path === beside.documentPath,
+            onReplace: () => beside.onReplace(item),
+            onInsert: () => beside.onInsert(item)
+          } : undefined}
           onEditClose={result => finishEditing(item, result)}
           onUndoEdit={undoId => undoEdit(key, undoId)}
           inBasket={inBasket?.(item) ?? false}
@@ -149,7 +177,7 @@ export function KnowledgeList({ library, highlight, active, insertInto, busy, on
   </>;
 }
 
-function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, editing, editCaret, editNote, onSelect, onInsert, onStart, onOpen, onDismiss, onEdit, onEditClose, onUndoEdit, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown }: {
+function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, editing, editCaret, editNote, onSelect, onInsert, onStart, onOpen, onDismiss, onEdit, onEditClose, onUndoEdit, inBasket, onToggleBasket, onFindQuestions, onPickTag, onKeyDown, besideCard }: {
   item: KnowledgeResult;
   selected: boolean;
   highlight: QuestionBankHighlight;
@@ -172,6 +200,7 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
   onFindQuestions(): void;
   onPickTag(tag: string): void;
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
+  besideCard?: { target: { id: string; label: string } | null; isTarget: boolean; inDocument: boolean; onReplace(): void; onInsert(): void };
 }) {
   const ref = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
@@ -222,7 +251,29 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
         </button>
         <div className="question-card-head-end">
           {item.copies && !editing ? <span className="question-card-copies" title={`另有 ${item.copies} 份文档包含同样的内容`}>另 {item.copies} 份</span> : null}
-          <div className="question-card-actions">
+          {besideCard ? (
+            <div className="question-card-actions">
+              {besideCard.isTarget ? <span className="question-card-here">就是这条</span> : besideCard.inDocument ? <span className="question-card-here" title="这条知识来自这份文档">已在本文档</span> : null}
+              <button type="button" className="question-card-insert" disabled={busy}
+                title={besideCard.target ? `插在“${besideCard.target.label}”和它的例题后面，接着为它配题，可撤销` : "插到光标处，接着为它配题，可撤销"}
+                aria-label={besideCard.target ? `插在“${besideCard.target.label}”后面` : "插到光标处"} onClick={besideCard.onInsert}>
+                <CornerDownLeft size={14} />
+              </button>
+              {onToggleBasket ? (
+                <button type="button" className={`question-card-basket${inBasket ? " selected" : " is-quiet"}`} aria-pressed={inBasket}
+                  title={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"} onClick={onToggleBasket}>
+                  <ShoppingBasket size={15} />
+                </button>
+              ) : null}
+              {!besideCard.isTarget ? (
+                <button type="button" className="question-card-confirm question-card-replace" disabled={busy || !besideCard.target}
+                  title={besideCard.target ? `替换“${besideCard.target.label}”，后面的例题保留，可撤销` : "先在文档里点一下要替换的知识"}
+                  aria-label={besideCard.target ? `替换“${besideCard.target.label}”` : "替换"} onClick={besideCard.onReplace}>
+                  <Replace size={13} strokeWidth={2.2} aria-hidden="true" /><span>替换</span>
+                </button>
+              ) : null}
+            </div>
+          ) : <div className="question-card-actions">
             {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button> : <>
               {onDismiss ? (
                 <button type="button" className="question-card-remove" title="不是知识：从知识中去掉，文档内容不变" aria-label="不是知识" onClick={onDismiss}>
@@ -250,7 +301,7 @@ function KnowledgeCard({ item, selected, highlight, active, insertInto, busy, ed
                 </button>
               ) : null}
             </>}
-          </div>
+          </div>}
         </div>
       </header>
       <div className="question-card-body shows-text">

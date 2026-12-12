@@ -13,11 +13,12 @@ import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
+import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
-import type { ImageCaptureTarget, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
+import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
 import { questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
@@ -62,7 +63,7 @@ import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer, ChalkLeeKnowledgeMarkButton } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
@@ -230,6 +231,8 @@ interface ChalkLeeEditorProps {
   /** A layout's sample paper: saving puts its look back into the layout, and nothing is written to a file. */
   layoutSample?: ChalkLeeLayoutSample;
   sourceCompare?: { shown: boolean; onToggle(): void };
+  /** 本地搜索 at the right end of the toolbar, beside the paper: to replace what the caret is in or put things in. */
+  libraryBeside?: { shown: boolean; onToggle(): void };
   onController(controller: PreviewController | null): void;
   onState(state: Partial<PreviewState>): void;
   onOutline(items: OutlineItem[]): void;
@@ -326,6 +329,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   banner,
   layoutSample,
   sourceCompare,
+  libraryBeside,
   onController,
   onState,
   onOutline,
@@ -530,7 +534,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [lastAlignmentAction, setLastAlignmentAction] = useState<"left" | "center" | "right" | "justify">("center");
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const [overflowHost, setOverflowHost] = useState<HTMLDivElement | null>(null);
-  const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen, Boolean(sourceCompare));
+  const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen, `${Boolean(sourceCompare)}:${Boolean(libraryBeside)}`);
   useChalkLeeToolbarPopovers(toolbarRef);
   const overflowFocusRef = useRef<"first" | "last" | null>(null);
   const overflowPanelId = useId();
@@ -1232,6 +1236,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.on("update", sync);
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
   }, [editor, knowledgeSpans]);
+  // The piece of knowledge the caret is in once the teacher has placed it, as for a question: what a piece picked in the
+  // library beside the paper replaces.
+  const [placedKnowledgeId, setPlacedKnowledgeId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editor || !active) { setPlacedKnowledgeId(null); return; }
+    const sync = () => {
+      if (editor.isDestroyed) return;
+      setPlacedKnowledgeId(editorFocusedRef.current ? chalkLeeKnowledgeAt(knowledgeSpans, editor.state.selection.$from.index(0))?.id ?? null : null);
+    };
+    // Registered before the editor's own focus mark below, so it marks the caret placed itself.
+    const focused = () => { editorFocusedRef.current = true; sync(); };
+    sync();
+    editor.on("focus", focused);
+    editor.on("selectionUpdate", sync);
+    editor.on("update", sync);
+    return () => { editor.off("focus", focused); editor.off("selectionUpdate", sync); editor.off("update", sync); };
+  }, [active, editor, knowledgeSpans]);
+  const caretKnowledgeSpan = placedKnowledgeId ? knowledgeSpans.find(span => span.id === placedKnowledgeId) : undefined;
+  const caretKnowledge = useMemo(() => caretKnowledgeSpan ? { id: caretKnowledgeSpan.id, label: caretKnowledgeSpan.title } : null, [caretKnowledgeSpan?.id, caretKnowledgeSpan?.title]);
   // A heading the caret is in, formatted by hand while others of its level are not: the paragraph type menu offers to
   // give them all its look, as Word updates a heading style to match the selection.
   const [handHeading, setHandHeading] = useState<{ level: number; look: ChalkLeeHeadingLevelLook } | null>(null);
@@ -1581,13 +1604,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const hasQuestions = Boolean(questionStats?.total);
   useLayoutEffect(() => {
     if (!editor || !active) return;
-    inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, subject,
+    inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, caretKnowledge, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
       paperElements, changePaperElements,
       ...(isSample ? { runningLabels, openPaperElement: openTemplateRunningElement } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, knowledge: inspectorKnowledge, knowledgePieces: inspectorKnowledgePieces, questionStats, revealQuestionWithout });
-  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, inspector.updateTarget]);
+  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -3291,16 +3314,30 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
    * now, with this piece added, in the same step the teacher undoes. The caret is left at its end, so questions put in
    * next, from the library beside the paper, follow it.
    */
-  const insertKnowledge = useCallback((snapshot: KnowledgeSnapshot, placement?: { afterId: string } | { atEnd: true }): { blockIds: string[] } => {
+  const insertKnowledge = useCallback((snapshot: KnowledgeSnapshot, placement?: KnowledgeInsertionPlacement): { blockIds: string[] } => {
     if (!editor || editor.isDestroyed) throw new Error("文档尚未就绪，请稍后再试。");
     flushChalkLeePendingEditorDrafts(editor);
     const current = archiveRef.current;
     const prepared = prepareKnowledgeInsertion(snapshot, current);
     if (!prepared.nodes.length) return { blockIds: [] };
     const { doc, selection } = editor.state;
+    // The paper's knowledge as it is now, not as last read once typing stopped.
+    const spanOf = (id: string) => chalkLeeKnowledgeSpans(doc, chalkLeeKnowledgePieces(doc, knowledgeTitle, knowledgePath)).find(span => span.id === id);
+    const replaced = placement && "replaceKnowledgeId" in placement ? spanOf(placement.replaceKnowledgeId) : null;
+    if (placement && "replaceKnowledgeId" in placement && !replaced) throw new Error("文档里找不到要替换的知识，请在文档里重新点一下。");
+    if (placement && "afterKnowledgeId" in placement) {
+      const span = spanOf(placement.afterKnowledgeId);
+      const afterId = span ? chalkLeeKnowledgeAfter(doc, span) : null;
+      if (!afterId) throw new Error("文档里找不到这条知识，请在文档里重新点一下。");
+      placement = { afterId };
+    }
     let position: number, replacementEnd: number;
     const caretBlock = !placement && editorFocusedRef.current && selection.$from.depth >= 1 ? selection.$from.node(1) : null;
-    if (placement && "afterId" in placement) {
+    const replacePlan = replaced ? chalkLeeKnowledgeReplacePlan(doc, knowledgeTitle, knowledgePath, replaced) : null;
+    if (replacePlan) {
+      position = replacePlan.from;
+      replacementEnd = replacePlan.to;
+    } else if (placement && "afterId" in placement) {
       const anchor = questionInsertionAnchorPosition(doc, placement);
       if (anchor === null) throw new Error("找不到插入位置对应的题目或段落，请重新读取文档结构。");
       position = replacementEnd = anchor;
@@ -3313,7 +3350,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const last = doc.lastChild;
       position = replacementEnd = last?.type.name === "paragraph" && last.content.size === 0 ? doc.content.size - last.nodeSize : doc.content.size;
     }
-    const plan = chalkLeeKnowledgeInsertPlan(doc, knowledgeTitle, knowledgePath, position);
+    const plan = replacePlan ?? chalkLeeKnowledgeInsertPlan(doc, knowledgeTitle, knowledgePath, position);
     const placed = withKnowledgeLevel(prepared.nodes, plan.level);
     const nextArchive: ChalkLeeArchive = {
       ...current,
@@ -3341,11 +3378,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       editorFocusedRef.current = true;
       editor.view.focus();
     }
-    setEditorNotice(`已插入“${snapshot.title}”，可撤销`);
+    setEditorNotice(replaced && replaced.title !== snapshot.title ? `已用“${snapshot.title}”替换“${replaced.title}”，可撤销` : replaced ? `已替换“${snapshot.title}”，可撤销` : `已插入“${snapshot.title}”，可撤销`);
     window.setTimeout(() => {
       Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
         .find(element => element.dataset.nodeId === firstId)
-        ?.scrollIntoView({ block: "start", behavior: "smooth" });
+        // In the middle, as questions put in are: at the top it would sit under the toolbar.
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 120);
     return { blockIds: prepared.blockIds };
   }, [editor, knowledgeTitle, knowledgePath, readKnowledge]);
@@ -4103,6 +4141,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     revealQuestion,
     questionReplaceRequest: (questionId: string) => editor && !editor.isDestroyed ? chalkLeeQuestionReplaceRequest(editor.state, questionId) : null,
+    knowledgeReplaceRequest: (knowledgeId: string) => {
+      const span = knowledgeSpansRef.current.find(item => item.id === knowledgeId);
+      return span ? { id: span.id, title: span.title, tags: [...span.tags] } : null;
+    },
     revealConversionPlace: ({ question, page, nodeId, assetId, whole }) => {
       if (!editor) return false;
       // The picture or paragraph itself, while the teacher has it; else its question.
@@ -4907,20 +4949,35 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }}
           ><Ellipsis size={16} /></button>
         </div>
-        {sourceCompare ? (
+        {sourceCompare || libraryBeside ? (
           <div className="chalklee-toolbar-group chalklee-toolbar-source-group">
             <i className="chalklee-toolbar-separator" aria-hidden="true" />
-            <button
-              type="button"
-              className={`chalklee-toolbar-source-trigger${sourceCompare.shown ? " active" : ""}`}
-              aria-pressed={sourceCompare.shown}
-              title={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
-              onMouseDown={event => event.preventDefault()}
-              onClick={sourceCompare.onToggle}
-            >
-              <Columns2 size={15} aria-hidden="true" />
-              <span>对比原稿</span>
-            </button>
+            {libraryBeside ? (
+              <button
+                type="button"
+                className={`chalklee-toolbar-source-trigger${libraryBeside.shown ? " active" : ""}`}
+                aria-pressed={libraryBeside.shown}
+                title={libraryBeside.shown ? "关闭文档旁的本地搜索（Esc）" : "在文档旁打开本地搜索，替换光标所在的题或知识"}
+                onMouseDown={event => event.preventDefault()}
+                onClick={libraryBeside.onToggle}
+              >
+                <DatabaseSearch size={15} aria-hidden="true" />
+                <span>本地搜索</span>
+              </button>
+            ) : null}
+            {sourceCompare ? (
+              <button
+                type="button"
+                className={`chalklee-toolbar-source-trigger${sourceCompare.shown ? " active" : ""}`}
+                aria-pressed={sourceCompare.shown}
+                title={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
+                onMouseDown={event => event.preventDefault()}
+                onClick={sourceCompare.onToggle}
+              >
+                <Columns2 size={15} aria-hidden="true" />
+                <span>对比原稿</span>
+              </button>
+            ) : null}
           </div>
         ) : null}
         </div>

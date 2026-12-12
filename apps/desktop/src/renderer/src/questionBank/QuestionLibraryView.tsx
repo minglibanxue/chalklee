@@ -115,6 +115,21 @@ export interface QuestionLibraryBeside {
   pinned: QuestionBankResult | null;
   /** Choosing questions for knowledge just put in: each goes in after it, the last put in, and none is replaced. */
   pairing?: boolean;
+  /** 知识 beside the paper: a card takes the place of the piece the caret is in, or goes in past it. */
+  knowledge?: QuestionLibraryBesideKnowledge;
+}
+
+export interface QuestionLibraryBesideKnowledge {
+  /** The piece of knowledge the caret is in on the paper; null while it is in none. */
+  target: { id: string; label: string } | null;
+  busy: boolean;
+  /** Pieces put on the paper from this list, by card, while still there. */
+  placedByCard: ReadonlyMap<string, readonly string[]>;
+  onReplace(item: KnowledgeResult): void;
+  /** Past the target and its examples, or where the caret is while there is none; questions to pair with it follow. */
+  onInsert(item: KnowledgeResult): void;
+  onOpen(item: KnowledgeResult): void;
+  onToggleBasket?(item: KnowledgeResult): void;
 }
 
 /** A card's content is narrower than the list by the list's padding and its own. */
@@ -137,8 +152,8 @@ const NARROW_CONTROLS = 840;
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders, kind, setKind, knowledge } = library;
-  // Beside a paper the list is for choosing its questions; knowledge is looked up in 本地搜题.
-  const knowledgeMode = !beside && kind === "knowledge";
+  // Beside a paper knowledge is listed where the paper can take it.
+  const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
@@ -485,7 +500,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
       {library.workspaceRoot ? (
         <div ref={controlsRef} className={`question-library-controls${narrowControls ? " is-narrow" : ""}`}>
           <div className="question-library-search-row">
-            {!beside ? (
+            {!beside || beside.knowledge ? (
               <div className="question-library-kind" role="radiogroup" aria-label="搜索的内容">
                 <button type="button" role="radio" aria-checked={!knowledgeMode} onClick={() => setKind("questions")}>题目</button>
                 <button type="button" role="radio" aria-checked={knowledgeMode} title="文档中题目之外的讲解，如考点、方法、知识梳理" onClick={() => setKind("knowledge")}>知识</button>
@@ -497,7 +512,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 ref={inputRef}
                 type="search"
                 value={input}
-                placeholder={beside ? "搜索题干、公式、文档名或标签" : knowledgeMode ? "搜索知识的标题、内容、文档名或标签，多个词用空格分开" : "搜索题干、选项、公式、文档名或标签，多个词用空格分开"}
+                placeholder={beside ? knowledgeMode ? "搜索知识的标题、内容、文档名或标签" : "搜索题干、公式、文档名或标签" : knowledgeMode ? "搜索知识的标题、内容、文档名或标签，多个词用空格分开" : "搜索题干、选项、公式、文档名或标签，多个词用空格分开"}
                 aria-label={knowledgeMode ? "搜索知识" : "搜索题目"}
                 autoComplete="off"
                 spellCheck={false}
@@ -661,9 +676,15 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               : knowledgeMode ? !knowledge ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取知识…</span></div>
                 : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
                 : <>
-                  <KnowledgeList library={library} highlight={highlight} active={active} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
-                    onInsert={knowledgeActions?.onInsert} onStart={knowledgeActions?.onStart} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined}
-                    inBasket={item => knowledgeBasketItems(basket, item).length > 0} onToggleBasket={knowledgeActions?.onToggleBasket} />
+                  {beside?.knowledge ? (
+                    <KnowledgeList library={library} highlight={highlight} active={active} insertInto={null} busy={beside.knowledge.busy}
+                      onOpen={beside.knowledge.onOpen} inBasket={item => knowledgeBasketItems(basket, item).length > 0} onToggleBasket={beside.knowledge.onToggleBasket}
+                      beside={{ documentPath: beside.documentPath, ...beside.knowledge }} />
+                  ) : (
+                    <KnowledgeList library={library} highlight={highlight} active={active} insertInto={knowledgeActions?.insertInto ?? null} busy={knowledgeActions?.busy ?? false}
+                      onInsert={knowledgeActions?.onInsert} onStart={knowledgeActions?.onStart} onOpen={item => knowledgeActions?.onOpen(item)} onDismiss={window.chalkLee.dismissKnowledge ? dismissKnowledge : undefined}
+                      inBasket={item => knowledgeBasketItems(basket, item).length > 0} onToggleBasket={knowledgeActions?.onToggleBasket} />
+                  )}
                   {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
                 </>
               : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>

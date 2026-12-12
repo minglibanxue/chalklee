@@ -9,7 +9,7 @@ import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
 import { ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
-import { EMPTY_LIBRARY_FILTERS, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import { EMPTY_LIBRARY_FILTERS, knowledgeItemKey, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
 import type { LibrarySearchConditions } from "../questionBank/librarySearches";
 import { ALL_QUESTIONS } from "../questionBank/tagSelection";
 import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
@@ -26,7 +26,7 @@ import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiAct
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
-import { knowledgeTitleWords, knowledgeTopicName, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
+import { knowledgeGrades, knowledgeTitleWords, knowledgeTopicName, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
@@ -448,6 +448,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [blockRevealRequest, setBlockRevealRequest] = useState<{ fileId: string; nodeId: string } | null>(null);
   // The library beside the paper listing questions for knowledge just put in, while it keeps that search.
   const [knowledgeBeside, setKnowledgeBeside] = useState<{ searchId: string; title: string; placed: readonly string[] } | null>(null);
+  // Knowledge put on papers from the list beside them in this session: paper path -> first block id -> card key.
+  const [bankPlacedKnowledge, setBankPlacedKnowledge] = useState<Record<string, Record<string, string>>>({});
   const [insertingKnowledge, setInsertingKnowledge] = useState(false);
   const [questionBasket, setQuestionBasket] = useState<QuestionBasketItem[]>([]);
   const questionBasketVersionRef = useRef(0);
@@ -2056,6 +2058,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     followUpPlaceRef.current = place;
   }, []);
 
+  // 本地搜索 on the toolbar of a ChalkLee being edited; not on a template's sample page.
+  const libraryBesideOffered = Boolean(activeTab && !documentOnly && activeTab.file.extension === "chalklee" && !activeTab.layoutSample);
+  const activeLibraryBeside = useMemo(() => libraryBesideOffered ? { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() } : undefined, [libraryBesideOffered, bankShown]);
   const activeSourceCompare = useMemo(() => {
     if (!activeSourceOriginal || !activeTab) return undefined;
     return {
@@ -2090,7 +2095,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setBesideRuntime(null);
   }
 
-  useEffect(() => { setBankPlacedCards({}); }, [workspace?.root.path]);
+  useEffect(() => { setBankPlacedCards({}); setBankPlacedKnowledge({}); }, [workspace?.root.path]);
 
   /**
    * 替换 on a question: the library opens beside its paper, listing questions with the same topics and of the same type,
@@ -2099,16 +2104,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    */
   function openBankBeside(
     path: string,
-    start: { request: QuestionReplaceRequest } | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars }
+    start: { request: QuestionReplaceRequest } | { knowledge: { id: string; title: string; tags: readonly string[] } }
+      | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars }
   ): string | undefined {
     const owner = activeTab;
-    if (documentOnly || !owner || owner.file.path !== path || ("request" in start && place !== "documents")) return;
+    if (documentOnly || !owner || owner.file.path !== path || (("request" in start || "knowledge" in start) && place !== "documents")) return;
     let searchId: string | undefined;
     if ("request" in start) {
       listLike(path, start.request);
+    } else if ("knowledge" in start) {
+      listLikeKnowledge(path, start.knowledge);
     } else {
       searchId = bankLibrary.startSearch(start.conditions);
       bankAutoRef.current = null;
+      bankAutoKnowledgeRef.current = null;
       if (start.chosen) {
         bankLibrary.select(start.chosen);
         setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
@@ -2138,6 +2147,23 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   const openBankBesideRef = useRef(openBankBeside);
   openBankBesideRef.current = openBankBeside;
+  /**
+   * 本地搜索 on the toolbar: the library beside the paper, listing what is like the question or piece of knowledge the
+   * caret is in, ready to take its place, as 替换 on it does; elsewhere, a fresh search of what it listed last.
+   */
+  function toggleLibraryBeside() {
+    const tab = activeTab;
+    if (bankShown) { closeBankBeside(); return; }
+    if (!tab) return;
+    const request = questionReplaceTarget ? viewerController?.questionReplaceRequest?.(questionReplaceTarget.id) ?? null : null;
+    const piece = !request && knowledgeReplaceTarget ? viewerController?.knowledgeReplaceRequest?.(knowledgeReplaceTarget.id) ?? null : null;
+    setKnowledgeBeside(null);
+    openBankBeside(tab.file.path, request ? { request } : piece ? { knowledge: piece } : {
+      conditions: { kind: bankLibrary.kind, query: "", selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, matchAll: false }
+    });
+  }
+  const toggleLibraryBesideRef = useRef(toggleLibraryBeside);
+  toggleLibraryBesideRef.current = toggleLibraryBeside;
   const openKnowledgePairingRef = useRef(openKnowledgePairing);
   openKnowledgePairingRef.current = openKnowledgePairing;
   /**
@@ -2148,8 +2174,44 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const bankAutoRef = useRef<{ searchId: string; request: QuestionReplaceRequest; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string> } | null>(null);
   const bankConditionsKey = librarySearchConditionsKey({
     query: bankLibrary.query, selection: bankLibrary.selection, filters: bankLibrary.filters,
-    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders
+    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders, kind: bankLibrary.kind
   });
+  /** The list beside the paper as it lists knowledge like the piece the caret is in, as {@link bankAutoRef} does for a question. */
+  const bankAutoKnowledgeRef = useRef<{ searchId: string; id: string; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string>; grade?: number | null } | null>(null);
+  /** Knowledge with the piece's knowledge points, any of them; without any, the words of its name. */
+  function listLikeKnowledge(path: string, piece: { id: string; title: string; tags: readonly string[] }) {
+    const words = piece.tags.length ? "" : knowledgeTitleWords(piece.title);
+    const searchId = bankLibrary.startSearch({
+      kind: "knowledge",
+      query: words,
+      selection: piece.tags.length ? { scope: "tags", nodes: piece.tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
+      filters: EMPTY_LIBRARY_FILTERS,
+      matchAll: false
+    });
+    setBankPinned(null);
+    bankAutoRef.current = null;
+    bankAutoKnowledgeRef.current = { searchId, id: piece.id, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
+  }
+  // Nothing but the piece itself matching, the list widens to the knowledge of its grade, then to all knowledge,
+  // rather than showing the piece alone; the condition bar shows what is left.
+  useEffect(() => {
+    const auto = bankAutoKnowledgeRef.current, response = bankLibrary.knowledge;
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !bankShown) bankAutoKnowledgeRef.current = null; return; }
+    if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
+    auto.seen = response;
+    auto.conditions.add(bankConditionsKey);
+    const self = response.items.find(item => item.path === auto.path && item.knowledgeId === auto.id);
+    if (self && auto.grade === undefined) auto.grade = knowledgeGrades(self)[0] ?? null;
+    const narrowed = bankLibrary.selection.scope !== "all" || Boolean(bankLibrary.query.trim());
+    if (response.total > (self ? 1 : 0)) auto.widening = false;
+    else if (narrowed) {
+      bankLibrary.setSelection(ALL_QUESTIONS);
+      bankLibrary.setInput("");
+      bankLibrary.setQuery("");
+      if (auto.grade != null) bankLibrary.setFilter("grade", auto.grade);
+    } else if (bankLibrary.filters.grade != null) bankLibrary.setFilter("grade", null);
+    else auto.widening = false;
+  }, [bankShown, bankLibrary.knowledge, bankLibrary.pending, bankLibrary.currentSearchId]);
   /** Questions with the same topics, any one of them, and of the same type. */
   function listLike(path: string, request: QuestionReplaceRequest) {
     const searchId = bankLibrary.startSearch({
@@ -2159,6 +2221,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       matchAll: false
     });
     setBankPinned(null);
+    bankAutoKnowledgeRef.current = null;
     bankAutoRef.current = { searchId, request, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
   }
   // Nothing but the question itself matching, the list widens step by step (drop type, then swap to type only, then
@@ -3122,6 +3185,39 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
+  /**
+   * A piece of knowledge from the list beside the paper: in place of the piece the caret is in, its examples staying
+   * after it, or put in past that piece and its examples (where the caret is, outside knowledge), with questions to
+   * pair with it listed next.
+   */
+  async function putBesideKnowledge(item: KnowledgeResult, mode: "replace" | "insert") {
+    const tab = activeTab, controller = viewerController, target = knowledgeReplaceTarget;
+    if (!tab || !controller?.insertKnowledge || insertingKnowledge || !questionInsertTarget.title || (mode === "replace" && !target)) return;
+    setInsertingKnowledge(true);
+    const releases: Array<() => void> = [];
+    try {
+      // Unsaved changes to the document it comes from go in as the teacher sees them.
+      if (item.path !== tab.file.path && workspaceEditorDirty(item.path, false)) releases.push(await prepareWorkspaceEditors(item.path, true));
+      const read = window.chalkLee.readKnowledgeSnapshot;
+      if (!read) throw new Error("这个版本还不能读取知识。");
+      const snapshot = await read(item.path, item.knowledgeId);
+      releases.splice(0).reverse().forEach(release => release());
+      if (activeTabIdRef.current !== tab.file.fileId || !controller.insertKnowledge) { notify("当前文档已切换，知识没有放进去"); return; }
+      const placed = controller.insertKnowledge(snapshot, mode === "replace" ? { replaceKnowledgeId: target!.id } : target ? { afterKnowledgeId: target.id } : undefined);
+      const firstId = placed.blockIds[0];
+      if (!firstId) return;
+      bankAutoKnowledgeRef.current?.placed.add(firstId);
+      setBankPlacedKnowledge(current => ({ ...current, [tab.file.path]: { ...(current[tab.file.path] ?? {}), [firstId]: knowledgeItemKey(item) } }));
+      // Put in, it wants its questions next; put in place of another, the examples after it are already there.
+      if (mode === "insert") await openKnowledgePairing(tab.file.path, item.title, snapshot.tags.length ? snapshot.tags : item.tags);
+    } catch (error) {
+      notify(errorMessage(error));
+    } finally {
+      releases.reverse().forEach(release => release());
+      setInsertingKnowledge(false);
+    }
+  }
+
   async function basketPickedQuestions() {
     const picks = questionPicks, root = workspace?.root.path;
     if (!picks.length || !root || pickBusy) return;
@@ -3516,6 +3612,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // that question can be seen: from the library the paper is out of sight, and nothing there says which question it is.
   const questionReplaceTarget: QuestionReplaceTarget | null = documentsSection && questionInsertTarget.title && activeTab && inspectorTarget?.caretQuestion
     ? { ...inspectorTarget.caretQuestion, path: activeTab.file.path } : null;
+  // The piece of knowledge the caret is in, which a piece picked beside the paper replaces.
+  const knowledgeReplaceTarget = documentsSection && questionInsertTarget.title && activeTab && inspectorTarget?.caretKnowledge
+    ? { ...inspectorTarget.caretKnowledge, path: activeTab.file.path } : null;
+  // Knowledge put on this paper from the list beside it, by the card it came from, while still on the paper.
+  const besideKnowledgeIds = useMemo(() => new Set(bankShown ? inspectorTarget?.knowledgePieces?.map(piece => piece.id) ?? [] : []), [bankShown, inspectorTarget?.knowledgePieces]);
+  const besidePlacedKnowledge = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const forDoc = bankShown && activeTab ? bankPlacedKnowledge[activeTab.file.path] : undefined;
+    for (const [id, cardKey] of Object.entries(forDoc ?? {})) {
+      if (!besideKnowledgeIds.has(id)) continue;
+      map.set(cardKey, [...(map.get(cardKey) ?? []), id]);
+    }
+    return map;
+  }, [bankShown, activeTab?.file.path, bankPlacedKnowledge, besideKnowledgeIds]);
   const besideQuestionIds = useMemo(() => new Set(bankShown ? outline.flatMap(item => item.kind === "question" && typeof item.target === "string" ? [item.target] : []) : []), [bankShown, outline]);
   // Placed questions still present on this paper, grouped by the library card they came from.
   const besidePlacedByCard = useMemo(() => {
@@ -3542,12 +3652,27 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const request = viewerController?.questionReplaceRequest?.(target.id);
     if (request) listLike(target.path, request);
   }, [bankShown, questionReplaceTarget?.id]);
+  // The caret gone to another piece of knowledge, the list follows it as it does for questions.
+  useEffect(() => {
+    const auto = bankAutoKnowledgeRef.current, target = knowledgeReplaceTarget;
+    if (!bankShown || !auto || !target || target.path !== auto.path || target.id === auto.id || auto.placed.has(target.id)) return;
+    if (auto.widening || bankLibrary.currentSearchId !== auto.searchId || !auto.conditions.has(bankConditionsKey)) return;
+    const piece = viewerController?.knowledgeReplaceRequest?.(target.id);
+    if (piece) listLikeKnowledge(target.path, piece);
+  }, [bankShown, knowledgeReplaceTarget?.id]);
+  const listingForKnowledge = Boolean(
+    bankShown && bankAutoKnowledgeRef.current && knowledgeReplaceTarget
+    && bankAutoKnowledgeRef.current.path === knowledgeReplaceTarget.path
+    && (bankAutoKnowledgeRef.current.id === knowledgeReplaceTarget.id || bankAutoKnowledgeRef.current.placed.has(knowledgeReplaceTarget.id))
+    && bankLibrary.currentSearchId === bankAutoKnowledgeRef.current.searchId
+    && (bankAutoKnowledgeRef.current.widening || bankAutoKnowledgeRef.current.conditions.has(bankConditionsKey))
+  );
   const targetReplaceRequest = useMemo(() => {
     if (!bankShown || !questionReplaceTarget || !viewerController?.questionReplaceRequest) return null;
     return viewerController.questionReplaceRequest(questionReplaceTarget.id);
   }, [bankShown, questionReplaceTarget?.id, viewerController, outline]);
   // The header names the knowledge until the caret goes to a question that was not put in for it.
-  const knowledgeBesideTitle = bankShown && knowledgeBeside && bankLibrary.currentSearchId === knowledgeBeside.searchId
+  const knowledgeBesideTitle = bankShown && bankLibrary.kind !== "knowledge" && knowledgeBeside && bankLibrary.currentSearchId === knowledgeBeside.searchId
     && (!questionReplaceTarget || knowledgeBeside.placed.includes(questionReplaceTarget.id)) ? knowledgeBeside.title : null;
   const activeBankPinned = bankShown && bankPinned && bankLibrary.currentSearchId === bankPinned.searchId && bankConditionsKey === bankPinned.conditionsKey
     ? bankPinned.item : null;
@@ -4339,6 +4464,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                         showToolbar={!documentOnly && !(tab === activeTab ? activeMarkdownOffer : markdownOffersConversion(tab))}
                         readOnly={markdownConverted(tab)}
                         sourceCompare={tab === activeTab ? activeSourceCompare : undefined}
+                        libraryBeside={tab === activeTab ? activeLibraryBeside : undefined}
                         markdownConversion={tab === activeTab ? activeMarkdownConversion : undefined}
                         onMarkdownPaper={handleMarkdownPaper}
                         banner={tab === activeTab && (tab.stale || proofreadTask || unfinishedTask)
@@ -4549,17 +4675,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               {knowledgeBesideTitle ? <>
                 <ListPlus size={15} aria-hidden="true" />
                 <strong title={`插入的题接在“${knowledgeBesideTitle}”后面`}>为“{knowledgeBesideTitle}”配题</strong>
+              </> : bankLibrary.kind === "knowledge" ? <>
+                <Replace size={15} aria-hidden="true" />
+                <strong title={knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : undefined}>{knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : "替换知识"}</strong>
+                {!knowledgeReplaceTarget ? <small>在文档里点一下要替换的知识</small> : !listingForKnowledge ? (
+                  <button type="button" className="question-bank-beside-match" title="按这条知识的标签筛选"
+                    onClick={() => {
+                      const piece = viewerController?.knowledgeReplaceRequest?.(knowledgeReplaceTarget.id);
+                      if (piece) listLikeKnowledge(knowledgeReplaceTarget.path, piece);
+                    }}>
+                    <ListFilter size={13} aria-hidden="true" /><span>找同类知识</span>
+                  </button>
+                ) : null}
               </> : <>
-              <Replace size={15} aria-hidden="true" />
-              <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
+                <Replace size={15} aria-hidden="true" />
+                <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
+                {!questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
+                  <button type="button" className="question-bank-beside-match"
+                    title={`按${questionReplaceTarget.label === "题目" || questionReplaceTarget.label === "题组" ? "这道题" : questionReplaceTarget.label}的标签和题型筛选`}
+                    onClick={() => listLike(questionReplaceTarget.path, targetReplaceRequest!)}>
+                    <ListFilter size={13} aria-hidden="true" /><span>找同类题</span>
+                  </button>
+                ) : null}
               </>}
-              {knowledgeBesideTitle ? null : !questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
-                <button type="button" className="question-bank-beside-match"
-                  title={`按${questionReplaceTarget.label === "题目" || questionReplaceTarget.label === "题组" ? "这道题" : questionReplaceTarget.label}的标签和题型筛选`}
-                  onClick={() => listLike(questionReplaceTarget.path, targetReplaceRequest!)}>
-                  <ListFilter size={13} aria-hidden="true" /><span>找同类题</span>
-                </button>
-              ) : null}
               <span className="sidebar-pane-actions">
                 <button type="button" title="在本地搜题中打开" aria-label="在本地搜题中打开" onClick={() => {
                   library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
@@ -4580,7 +4718,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   onReplace: item => void putBesideQuestion(item, "replace"),
                   onInsert: item => void putBesideQuestion(item, "insert"),
                   pinned: activeBankPinned,
-                  pairing: Boolean(knowledgeBesideTitle)
+                  pairing: Boolean(knowledgeBesideTitle),
+                  knowledge: {
+                    target: knowledgeReplaceTarget,
+                    busy: insertingKnowledge || !questionInsertTarget.title,
+                    placedByCard: besidePlacedKnowledge,
+                    onReplace: item => void putBesideKnowledge(item, "replace"),
+                    onInsert: item => void putBesideKnowledge(item, "insert"),
+                    onOpen: openKnowledge,
+                    onToggleBasket: toggleKnowledgeInBasket
+                  }
                 }} />
             </Suspense>
           </section>
@@ -4741,7 +4888,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
 /** Stable key for comparing whether a library's search conditions changed. */
 function librarySearchConditionsKey(conditions: LibrarySearchConditions): string {
-  return JSON.stringify([conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null, [...(conditions.folders ?? [])].sort()]);
+  return JSON.stringify([conditions.kind ?? "questions", conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null, [...(conditions.folders ?? [])].sort()]);
 }
 
 /** The original beside its document is only read, never saved. */

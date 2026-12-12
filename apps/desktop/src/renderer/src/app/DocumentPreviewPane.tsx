@@ -50,7 +50,7 @@ export function prepareDocumentViewer(kind: DocumentKind, original = false) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, original, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, original, banner, sourceCompare, libraryBeside, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
@@ -63,6 +63,8 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   original?: boolean;
   banner?: ReactNode;
   sourceCompare?: { shown: boolean; onToggle(): void };
+  /** 本地搜索 beside the paper, from the toolbar. */
+  libraryBeside?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
   /** Whether the Markdown open here reads like a paper for students. */
   onMarkdownPaper?(filePath: string, paper: boolean): void;
@@ -195,6 +197,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             banner={banner}
             layoutSample={tab.layoutSample}
             sourceCompare={sourceCompare}
+            libraryBeside={libraryBeside}
             onController={handleController}
             onState={handlePreviewState}
             onOutline={handleOutline}

@@ -122,6 +122,12 @@ export interface QuestionInsertionResult {
  * Default: after the caret's block when the editor has been focused, otherwise at the end. `replaceId` puts them in
  * place of that question, a subquestion's whole group, keeping its number.
  */
+/**
+ * Where a piece of knowledge goes: after a block, at the end, past a piece and its examples (with the caret in it,
+ * rather than splitting it), or in place of a piece, whose examples stay after the new one.
+ */
+export type KnowledgeInsertionPlacement = { afterId: string } | { atEnd: true } | { afterKnowledgeId: string } | { replaceKnowledgeId: string };
+
 export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true } | { replaceId: string };
 
 export interface SourceCaptureRect {
@@ -351,7 +357,9 @@ export interface PreviewController {
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
   /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */
-  insertKnowledge?(snapshot: KnowledgeSnapshot, placement?: { afterId: string } | { atEnd: true }): { blockIds: string[] };
+  insertKnowledge?(snapshot: KnowledgeSnapshot, placement?: KnowledgeInsertionPlacement): { blockIds: string[] };
+  /** ChalkLee editors only: a piece of knowledge on the paper as the library beside it lists its like, by its first block. */
+  knowledgeReplaceRequest?(knowledgeId: string): { id: string; title: string; tags: string[] } | null;
   /** ChalkLee editors only: the basket's questions and knowledge in its order, as one undoable step. */
   insertBasket?(parts: readonly import("../../../shared/questionBank/questionCopy").BasketInsertionPart[], placement?: QuestionInsertionPlacement): QuestionInsertionResult & { knowledge: number };
   /** ChalkLee editors only: what an AI asks about the pictures of the document. */

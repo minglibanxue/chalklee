@@ -41,6 +41,8 @@ export interface ChalkLeeInspectorTarget {
   questionLabel: string | null;
   /** The question of the paper the caret is in (a subquestion's group) once it is placed: what questions picked in the basket or the library replace. */
   caretQuestion?: { id: string; label: string } | null;
+  /** The piece of knowledge the caret is in once it is placed: what a piece picked in the library beside the paper replaces. */
+  caretKnowledge?: { id: string; label: string } | null;
   /** What was selected last on the paper; null until something is selected. */
   subject?: ChalkLeeInspectorSubject | null;
   /** The question the question page shows, the one selected last; null until one is, or once it is gone. */
@@ -85,7 +87,8 @@ export function activeChalkLeeInspectorTarget(target: ChalkLeeInspectorTarget | 
 export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget | null, next: ChalkLeeInspectorTarget) {
   return current?.owner === next.owner && current.filePath === next.filePath
     && current.questionId === next.questionId && current.questionLabel === next.questionLabel
-    && current.caretQuestion?.id === next.caretQuestion?.id && current.caretQuestion?.label === next.caretQuestion?.label && sameChalkLeeInspectorSubject(current.subject, next.subject) && current.pointedAt === next.pointedAt
+    && current.caretQuestion?.id === next.caretQuestion?.id && current.caretQuestion?.label === next.caretQuestion?.label
+    && current.caretKnowledge?.id === next.caretKnowledge?.id && current.caretKnowledge?.label === next.caretKnowledge?.label && sameChalkLeeInspectorSubject(current.subject, next.subject) && current.pointedAt === next.pointedAt
     && current.question?.id === next.question?.id && current.question?.label === next.question?.label
     && current.box?.id === next.box?.id && current.box?.label === next.box?.label && current.boxes === next.boxes
     && current.knowledge?.id === next.knowledge?.id && current.knowledge?.label === next.knowledge?.label && current.knowledgePieces === next.knowledgePieces
