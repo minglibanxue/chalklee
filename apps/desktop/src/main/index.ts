@@ -1,3 +1,4 @@
+import { workspaceListing } from "../shared/workspaceListing";
 import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
 import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
@@ -1227,15 +1228,15 @@ function registerIpc(): void {
     if (!(await availableRecentWorkspaces([root])).length) throw new Error(`找不到文件夹“${path.basename(root)}”，它可能已被移动或删除。`);
     const snapshot = await openWorkspace(root);
     if (root === chosenWorkspace) chosenWorkspace = null;
-    return snapshot;
+    return workspaceListing(snapshot, path.sep);
   });
 
   handleDesktop("workspace:restore", async () => {
-    if (workspaceRoot) return scanWorkspace(workspaceRoot, true);
+    if (workspaceRoot) return workspaceListing(await scanWorkspace(workspaceRoot, true), path.sep);
     const savedRoot = await loadWorkspaceRoot();
     if (!savedRoot) return null;
     try {
-      return await openWorkspace(savedRoot);
+      return workspaceListing(await openWorkspace(savedRoot), path.sep);
     } catch (error) {
       console.error("[workspace:restore] 无法恢复工作区", error);
       return null;
@@ -1244,7 +1245,7 @@ function registerIpc(): void {
 
   handleDesktop("workspace:refresh", async () => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    return scanWorkspace(workspaceRoot);
+    return workspaceListing(await scanWorkspace(workspaceRoot), path.sep);
   });
 
   handleDesktop("workspace:reveal-entry", async (_event, entryPath: string) => {

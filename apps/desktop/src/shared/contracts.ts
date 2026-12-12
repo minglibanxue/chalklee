@@ -1,3 +1,4 @@
+import type { WorkspaceListing } from "./workspaceListing";
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
@@ -396,9 +397,9 @@ export interface ChalkLeeDesktopApi {
   /** Takes a folder off that list, leaving the folder itself alone, and returns the list as it is now. */
   forgetRecentWorkspace(path: string): Promise<RecentWorkspace[]>;
   /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
-  openWorkspaceFolder(path: string): Promise<WorkspaceSnapshot>;
-  restoreWorkspace(): Promise<WorkspaceSnapshot | null>;
-  refreshWorkspace(): Promise<WorkspaceSnapshot>;
+  openWorkspaceFolder(path: string): Promise<WorkspaceListing>;
+  restoreWorkspace(): Promise<WorkspaceListing | null>;
+  refreshWorkspace(): Promise<WorkspaceListing>;
   revealWorkspaceEntry(path: string): Promise<void>;
   /** Opens a file ChalkLee cannot read, such as an EE document, with the program the system opens it with. */
   openInDefaultApp(path: string): Promise<void>;

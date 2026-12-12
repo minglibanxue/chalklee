@@ -100,6 +100,7 @@ import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
+import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
 import type { AssistantRunFollow } from "../assistant/assistantRunFollower";
 import { skillFoldersOf } from "../../../shared/skills";
@@ -890,8 +891,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (!disposed) void prepareDocumentViewer("chalklee")?.catch(() => undefined);
     }) : undefined;
     void window.chalkLee.restoreWorkspace()
-      .then((snapshot) => {
+      .then((listing) => {
         if (disposed) return;
+        const snapshot = listing && readWorkspaceListing(listing);
         if (snapshot) {
           setWorkspace(snapshot);
           setExpanded(loadExpanded(snapshot.root.path));
@@ -1086,7 +1088,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const isCurrent = () => scannedRevision === revision && (root === undefined || root === workspaceRootRef.current) && !fileMutationRef.current;
       running = true;
       try {
-        const snapshot = await window.chalkLee.refreshWorkspace();
+        const snapshot = await window.chalkLee.refreshWorkspace().then(readWorkspaceListing);
         if (!isCurrent() || snapshot.root.path !== workspaceRootRef.current) return;
         setWorkspace(snapshot);
         const entries = workspaceEntries(snapshot.root);
@@ -1246,7 +1248,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const root = workspaceRootRef.current;
       if (root) release = await prepareWorkspaceEditors(root, true);
       if (workspaceRootRef.current !== root) return;
-      const snapshot = await window.chalkLee.openWorkspaceFolder(folder);
+      const snapshot = await window.chalkLee.openWorkspaceFolder(folder).then(readWorkspaceListing);
       invalidateWorkspaceRefreshRef.current();
       setWorkspace(snapshot);
       setWorkspaceError(null);
@@ -1295,7 +1297,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function refreshWorkspace({ announce = false } = {}) {
     if (!workspace) return;
     try {
-      const snapshot = await window.chalkLee.refreshWorkspace();
+      const snapshot = await window.chalkLee.refreshWorkspace().then(readWorkspaceListing);
       setWorkspace(snapshot);
       if (announce) notify("目录已刷新");
     } catch (error) {
@@ -3445,7 +3447,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       try {
         const saved = await window.chalkLee.collectQuestion(question.node);
         notify(`已存入“${QUESTION_COLLECTION_FOLDER}”文件夹的《${saved.documentTitle}》`);
-        void window.chalkLee.refreshWorkspace().then(refreshed => {
+        void window.chalkLee.refreshWorkspace().then(readWorkspaceListing).then(refreshed => {
           if (workspaceRootRef.current === refreshed.root.path) setWorkspace(refreshed);
         }).catch(() => undefined);
         return saved;
@@ -3525,7 +3527,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   };
 
   async function openVersionCopy(file: WorkspaceFileNode) {
-    const snapshot = await window.chalkLee.refreshWorkspace();
+    const snapshot = await window.chalkLee.refreshWorkspace().then(readWorkspaceListing);
     setWorkspace(snapshot);
     setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(snapshot.root, file.path) ?? [])]));
     openFile(file);
@@ -3815,7 +3817,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function findWorkspaceFile(filePath: string): Promise<WorkspaceFileNode> {
     const known = workspaceIndex.byPath.get(filePath);
     if (known) return known;
-    const snapshot = await window.chalkLee.refreshWorkspace();
+    const snapshot = await window.chalkLee.refreshWorkspace().then(readWorkspaceListing);
     if (snapshot.root.path !== workspaceRootRef.current) throw new Error("工作区已切换。");
     setWorkspace(snapshot);
     const file = workspaceEntries(snapshot.root).byPath.get(filePath);
@@ -3899,7 +3901,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (!action.versionId) throw new Error("请指定版本。");
       if (action.operation === "copy") {
         const file = await window.chalkLee.copyDocumentVersion(action.path, action.versionId);
-        setWorkspace(await window.chalkLee.refreshWorkspace());
+        setWorkspace(await window.chalkLee.refreshWorkspace().then(readWorkspaceListing));
         return { path: file.path };
       }
       const tab = tabsRef.current.find(item => item.file.path === action.path);
