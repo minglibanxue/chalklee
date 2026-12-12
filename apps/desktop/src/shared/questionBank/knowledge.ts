@@ -306,7 +306,7 @@ export function knowledgeOwnGrades(tags: readonly string[] | undefined): number[
 }
 
 /** The grades a piece of knowledge is for: those set on it, else its document's. */
-export const knowledgeGrades = (entry: Pick<KnowledgeEntry, "ownGrades" | "autoGrades">) => entry.ownGrades.length ? entry.ownGrades : entry.autoGrades;
+export const knowledgeGrades = (entry: Pick<KnowledgeEntry, "ownGrades" | "autoGrades">) => entry.ownGrades?.length ? entry.ownGrades : entry.autoGrades ?? [];
 
 function sectionTags(blocks: readonly JsonNode[], from: number, level: number): string[] {
   const counts = new Map<string, number>();

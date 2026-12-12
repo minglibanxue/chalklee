@@ -93,12 +93,12 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
 function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(item: KnowledgeResult): void }) {
   const [title, setTitle] = useState(item.title);
   const [tags, setTags] = useState(item.tags);
-  const [grades, setGrades] = useState(item.ownGrades);
+  const [grades, setGrades] = useState(item.ownGrades ?? []);
   const [saving, setSaving] = useState(false);
   // What the last edit did, with its undo; or what undoing it did.
   const [outcome, setOutcome] = useState<{ papers: number; undoId: string | null } | { undone: string } | { error: string } | null>(null);
   // Saved changes come back through the index; keep showing them until they do.
-  useEffect(() => { setTitle(item.title); setTags(item.tags); setGrades(item.ownGrades); }, [item]);
+  useEffect(() => { setTitle(item.title); setTags(item.tags); setGrades(item.ownGrades ?? []); }, [item]);
   useEffect(() => { setOutcome(null); }, [item.path, item.knowledgeId]);
   const editable = Boolean(window.chalkLee.editKnowledge);
   const save = async (patch: { title?: string | null; tags?: string[]; grade?: number | null }, undo: () => void) => {
@@ -162,7 +162,7 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
                 }} />
             </span>
           </div>
-          <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades }} auto={{ years: [], grades: item.autoGrades }} disabled={saving || !editable}
+          <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades }} auto={{ years: [], grades: item.autoGrades ?? [] }} disabled={saving || !editable}
             onChange={(_kind, value) => changeGrade(value)} />
           {editable ? <ChalkLeeQuestionTags tags={tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
             : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
