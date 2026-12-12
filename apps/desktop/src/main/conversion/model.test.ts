@@ -4,11 +4,42 @@ import { streamSimple as streamResponses } from "@earendil-works/pi-ai/api/opena
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { clampThinkingLevel, normalizeContext } from "@earendil-works/pi-ai";
 import { importModel, importStream, importReviewModel, importReviewStream } from "./model";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { UsageMeter, withUsageMeter } from "./usageBudget";
+import { conversionServiceProblem, isRateLimitFailure, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
 
 vi.mock("@earendil-works/pi-ai/api/openai-completions", () => ({ streamSimple: vi.fn() }));
 vi.mock("@earendil-works/pi-ai/api/openai-responses", () => ({ streamSimple: vi.fn() }));
 vi.mock("@earendil-works/pi-ai/api/anthropic-messages", () => ({ streamSimple: vi.fn() }));
 vi.mock("./visionImage", () => ({ importVisionImage: vi.fn() }));
+
+describe("a conversion's use of the model", () => {
+  it("counts each reply, and once the budget is spent answers a request with why without sending it", async () => {
+    const credentials = { model: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only" };
+    const model = importModel(credentials);
+    vi.mocked(streamSimple).mockReset().mockImplementation(() => {
+      const reply = createAssistantMessageEventStream();
+      const message = { role: "assistant" as const, content: [], api: model.api, provider: model.provider, model: model.id, stopReason: "stop" as const, timestamp: Date.now(),
+        usage: { input: 600, output: 300, cacheRead: 2000, cacheWrite: 0, totalTokens: 2900, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+      queueMicrotask(() => { reply.push({ type: "done", reason: "stop", message }); reply.end(); });
+      return reply;
+    });
+    const stream = await importStream(credentials), ask = () => stream(model, normalizeContext({ messages: [] })).result();
+    const meter = new UsageMeter(1000);
+    expect((await withUsageMeter(meter, ask)).stopReason).toBe("stop");
+    // A cached token is weighed at a tenth.
+    expect(meter.used).toBe(1100);
+    const refused = await withUsageMeter(meter, ask);
+    expect(refused).toMatchObject({ stopReason: "error", errorMessage: USAGE_PROBLEM });
+    expect(streamSimple).toHaveBeenCalledTimes(1);
+    // It stops the conversion as the balance does, and is not tried again by itself.
+    expect(conversionServiceProblem(refused.errorMessage!)).toBe(USAGE_PROBLEM);
+    expect(isTransientImportFailure(USAGE_PROBLEM) || isRateLimitFailure(USAGE_PROBLEM)).toBe(false);
+    // Outside a conversion, as in chat, nothing is counted or turned away.
+    expect((await ask()).stopReason).toBe("stop");
+    vi.mocked(streamSimple).mockReset();
+  });
+});
 
 describe("import model request compatibility", async () => {
   it.each([undefined, "low", "high"] as const)("actually controls official DeepSeek thinking for effort %s", async reasoningEffort => {

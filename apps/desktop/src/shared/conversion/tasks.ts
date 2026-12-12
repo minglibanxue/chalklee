@@ -1,7 +1,7 @@
 import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportRecord, ImportResult, PreparedImport } from "./types";
 import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
-import { conversionFailureText, conversionServiceProblem } from "./failure";
+import { conversionFailureText, conversionServiceProblem, USAGE_PROBLEM } from "./failure";
 import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
 import { textWithName } from "../settings/aiProviders";
 
@@ -73,6 +73,8 @@ export interface ConversionTask {
   balanceTried?: string[];
   /** When it last went on with another model by itself, its balance having run out. */
   switched?: { from: string; to: string; at: number };
+  /** How much of the model it used since the teacher last started or continued it, weighed as its budget counts. */
+  usage?: number;
 }
 /** The model a conversion is run with: its service, and the address and name its progress is kept under. */
 export interface ConversionModelUse { serviceId: string; name: string; baseUrl: string; model: string }
@@ -195,7 +197,7 @@ export function conversionServiceText(followUp: Pick<ImportFollowUp, "service" |
 }
 /** A conversion that waited behind one the model stopped, and was not started: it would only have stopped the same way. */
 export const conversionHeldText = (service: string) => `${service}，还没开始转换；${serviceFix(service)}继续`;
-const serviceFix = (service: string) => /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
+const serviceFix = (service: string) => service === USAGE_PROBLEM ? "需要时" : /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
 
 export function conversionFollowUpText(followUp: ImportFollowUp): string {
   if (followUp.service) return conversionServiceText(followUp);

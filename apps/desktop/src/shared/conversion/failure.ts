@@ -22,8 +22,11 @@ export function isRateLimitFailure(message: string): boolean {
 
 /** The model's account has run out, which another model's may not have. */
 export const BALANCE_PROBLEM = "模型余额或额度不足";
+/** A conversion used far more of the model than conversions do; it is paused, and the teacher may go on with it. */
+export const USAGE_PROBLEM = "这份转换的模型用量比平常高出很多";
 
 const SERVICE_PROBLEMS = [
+  [/模型用量比平常高出很多/, "", USAGE_PROBLEM],
   [/insufficient.{0,10}(?:quota|balance)|allocated quota exceeded|余额|额度/i, "402", BALANCE_PROBLEM],
   [/unauthorized|forbidden|invalid.{0,15}key|api.?key|authentication|鉴权|无权限|模型的 Key 无法使用/i, "401|403", "模型的 Key 无法使用"],
   [/invalid.{0,15}model|model.{0,20}not.{0,10}(?:found|exist)|所选模型无法使用/i, "404", "所选模型无法使用"]
@@ -32,8 +35,8 @@ const SERVICE_PROBLEMS = [
 /** Page numbers in a reason are not status codes. */
 const withoutPages = (message: string) => message.replace(/第\s*\d+\s*页/g, "");
 
-/** What only the teacher can put right in settings, so running again changes nothing until they do. */
-export const conversionServiceProblem = (message: string) => SERVICE_PROBLEMS.find(([pattern, codes]) => pattern.test(withoutPages(message)) || answered(withoutPages(message), codes))?.[2];
+/** What only the teacher can put right, in settings or by choosing to go on, so running again by itself changes nothing. */
+export const conversionServiceProblem = (message: string) => SERVICE_PROBLEMS.find(([pattern, codes]) => pattern.test(withoutPages(message)) || !!codes && answered(withoutPages(message), codes))?.[2];
 
 /** Whether a service answered with one of these status codes, as "401 Unauthorized". */
 export const serviceAnswered = (message: string, codes: string) => answered(withoutPages(message), codes);

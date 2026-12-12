@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { USAGE_PROBLEM } from "../../../shared/conversion/failure";
 import { textWithName } from "../../../shared/settings/aiProviders";
 import { outOfBalance, type TopUpPlace } from "./topUp";
 
@@ -22,6 +23,8 @@ export function ServiceSteps({ reason, topUp, fallback, busy, continueLabel, onC
   onChooseModel(): void;
 }) {
   const [toppingUp, setToppingUp] = useState(false);
+  // Paused for using far more than conversions do: nothing in settings is wrong; the teacher looks, and goes on if they want.
+  if (reason.includes(USAGE_PROBLEM)) return <button type="button" className="primary" disabled={busy} onClick={onContinue}>{continueLabel}</button>;
   if (outOfBalance(reason)) {
     // Topping up leads back to continuing; with another model at hand, going on with it is the quickest way.
     const primary = toppingUp ? "continue" : fallback ? "fallback" : topUp ? "top-up" : "continue";

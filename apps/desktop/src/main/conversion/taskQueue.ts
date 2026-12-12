@@ -4,7 +4,8 @@ import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
 import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask, type ConversionModelUse } from "../../shared/conversion/tasks";
 import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
-import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
+import { UsageMeter, usageBudget, withUsageMeter } from "./usageBudget";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import { relocateWorkspacePath, sameWorkspaceDirectory } from "../../shared/workspace/paths";
@@ -231,7 +232,7 @@ export class ConversionTaskQueue {
     if (request === "rest") task.rest = true; else delete task.rest;
     task.into = task.retryOf = done ? target : undefined;
     task.elapsedMs = 0; task.phase = undefined;
-    delete task.unfinishedRuns; delete task.batchId; delete task.balanceTried;
+    delete task.unfinishedRuns; delete task.batchId; delete task.balanceTried; delete task.usage;
     // A new document starts with no model's progress; more pages of one go on from what its models did.
     if (!done) delete task.models;
     // The pages beside a part were recognized for the one before it.
@@ -276,7 +277,8 @@ export class ConversionTaskQueue {
     else if (conversionFollowUp(previous)) task.unfinishedRuns = AUTO_CONTINUE_LIMIT;
     // Converting again starts with no progress of any model; the teacher's own continue may try every model again.
     if (fresh) delete task.models;
-    delete task.balanceTried;
+    // The teacher goes on: another budget, whatever was used before.
+    delete task.balanceTried; delete task.usage;
     return this.requeue(task, previous, priority);
   }
   /** The teacher asked for the draft to be proofread against the original; it changes that document in place. */
@@ -288,6 +290,8 @@ export class ConversionTaskQueue {
     if (!proofreadPending(task) || !task.result) throw new Error("这份文档现在没有待校对的初稿。");
     const previous = structuredClone(task);
     if (task.phase !== "proofread") { task.phase = "proofread"; task.proofreadFromMs = task.elapsedMs; }
+    // Proofreading is asked for on its own: its own budget.
+    delete task.usage;
     return this.requeue(task, previous, priority);
   }
   /** Keeps the draft as the finished conversion, exactly as a completed proofread would leave it. */
@@ -593,10 +597,14 @@ export class ConversionTaskQueue {
       signal.throwIfAborted();
       task.status = "running"; await this.persist(); signal.throwIfAborted(); this.changed();
       let result: ImportResult;
-      if (task.phase === "proofread") {
-        const { changes, ...proofread } = await this.options.proofread(task, input, signal, report);
-        result = proofread; task.proofreadChanges = changes;
-      } else result = await this.options.convert(task, input, signal, report);
+      // Runs that go on by themselves share the budget the teacher's start or continue gave it.
+      const meter = new UsageMeter(usageBudget(input.units.length) - (task.usage ?? 0));
+      try {
+        if (task.phase === "proofread") {
+          const { changes, ...proofread } = await withUsageMeter(meter, () => this.options.proofread(task, input, signal, report));
+          result = proofread; task.proofreadChanges = changes;
+        } else result = await withUsageMeter(meter, () => this.options.convert(task, input, signal, report));
+      } finally { task.usage = Math.round((task.usage ?? 0) + meter.used); }
       task.result = result;
       task.pendingReviewCount = questionReviewNotices(pendingConversionNotices(conversionReviewFromRecord(result.record))).size;
       task.status = result.record.conversion?.status === "draft" ? "draft" : result.record.conversion?.proofread === "pending" ? "drafted" : "completed";
@@ -628,7 +636,8 @@ export class ConversionTaskQueue {
   private holdForModel(task: ConversionTask) {
     if (task.agent || task.status === "queued") return;
     const service = serviceStop(task);
-    if (!service) return;
+    // How much one conversion used says nothing of the others.
+    if (!service || service === USAGE_PROBLEM) return;
     for (const other of this.tasks) if (other !== task && other.status === "queued" && !this.active.has(other.id) && !other.agent) {
       other.status = "stopped"; other.error = conversionHeldText(service); other.updatedAt = Date.now(); delete other.priority;
     }
@@ -694,8 +703,9 @@ export class ConversionTaskQueue {
     const trouble = !pages || !next || pageRangesInclude([next], last.from) || !pageRangesInclude(pages.parts, last.from)
       ? "转换进度没有保存，已暂停，请重新打开文档后再继续" : conversionPartTrouble(task);
     if (trouble || !pages || !next) { delete task.rest; task.paused = trouble; return; }
-    // Closing the app keeps `rest`: continuing after it is opened again takes the next part.
+    // Closing the app keeps `rest`: continuing after it is opened again takes the next part, with its own budget.
     task.part = { ...next, context: neighbouringPages(next, pages.parts) };
+    delete task.usage;
     task.retryOf = task.into = task.result.file.path;
     task.attempt += 1; task.error = undefined; task.progress = undefined; task.startedAt = undefined; task.finishedAt = undefined; task.updatedAt = Date.now();
     task.status = this.closing ? "interrupted" : "queued";

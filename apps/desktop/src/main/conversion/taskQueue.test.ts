@@ -5,6 +5,8 @@ import path from "node:path";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
 import { ConversionTaskQueue } from "./taskQueue";
+import { currentUsageMeter, usageBudget, type UsageMeter } from "./usageBudget";
+import { USAGE_PROBLEM } from "../../shared/conversion/failure";
 import { conversionForFile, conversionStatusText, conversionUnfinished, EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, type ConversionTask } from "../../shared/conversion/tasks";
 import type { ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
@@ -813,6 +815,49 @@ describe("conversions driven by external agents", () => {
     await queue.resume(status("first")!.id);
     expect(status("first")?.balanceTried).toBeUndefined();
     expect(options.convert).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a conversion a budget that runs going on by themselves share, pauses it there alone, and gives another when the teacher goes on", async () => {
+    const { options, jobs } = await setup(1);
+    const meters: UsageMeter[] = [];
+    const convert = vi.fn((...args: Parameters<typeof options.convert>) => { meters.push(currentUsageMeter()!); return options.convert(...args); });
+    const deepseek = { serviceId: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+    const qwen = { serviceId: "qwen", name: "千问", baseUrl: "https://dashscope.aliyuncs.com/v1", model: "qwen3.8-plus" };
+    let chosen = deepseek;
+    const queue = new ConversionTaskQueue({ ...options, filePath: `${options.filePath}.usage`, convert,
+      prepare: vi.fn(async () => ({ units: [{}, {}] } as unknown as PreparedImport)),
+      modelInUse: async () => chosen, balanceFallback: async () => chosen === qwen ? undefined : (chosen = qwen, { name: qwen.name }) });
+    resources.unshift({ queue, directory: path.dirname(options.filePath) }); await queue.ready;
+    const root = path.dirname(options.filePath);
+    const status = (name: string) => queue.list().find(task => task.sourceHash === name);
+    const stop = async (service: string) => {
+      const job = jobs.get("first")!, handed = result(job.task);
+      handed.record.conversion!.followUp = { questions: [], pages: [2], service };
+      await saveResult(handed, job.task);
+      job.resolve(handed);
+    };
+    await queue.enqueue(source("first", root), false, false, "batch");
+    await vi.waitFor(() => expect(meters).toHaveLength(1));
+    await queue.enqueue(source("second", root), false, false, "batch");
+    expect(meters[0].limit).toBe(usageBudget(2));
+    // Going on with another model by itself, it has what is left of the budget.
+    meters[0].used = 1_500_000;
+    await stop("模型余额或额度不足");
+    await vi.waitFor(() => expect(meters).toHaveLength(2));
+    expect(meters[1].limit).toBe(usageBudget(2) - 1_500_000);
+    expect(status("first")?.usage).toBe(1_500_000);
+    // Paused for its use, it waits for the teacher; the conversion after it goes on.
+    meters[1].used = 600_000;
+    await stop(USAGE_PROBLEM);
+    await vi.waitFor(() => expect(jobs.get("second")?.task.status).toBe("running"));
+    expect(status("first")).toMatchObject({ status: "completed", attempt: 2, usage: 2_100_000 });
+    const second = jobs.get("second")!; second.resolve(result(second.task));
+    await vi.waitFor(() => expect(status("second")?.status).toBe("completed"));
+    // The teacher goes on: another budget.
+    await queue.resume(status("first")!.id);
+    expect(status("first")?.usage).toBeUndefined();
+    await vi.waitFor(() => expect(meters).toHaveLength(4));
+    expect(meters[3].limit).toBe(usageBudget(2));
   });
 
   it("starts an agent's new session for an original clean, and closes the session it replaces", async () => {

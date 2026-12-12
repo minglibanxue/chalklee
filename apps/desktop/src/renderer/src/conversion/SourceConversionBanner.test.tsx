@@ -531,6 +531,16 @@ describe("source conversion banner", () => {
       render(task({ status: "failed", error: "401 Unauthorized" }), handlers(), file, { fallback });
       expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "打开模型设置"]);
     });
+    it("only goes on when paused for using far more than conversions do, with nothing to put right in settings", async () => {
+      const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp: { service: "这份转换的模型用量比平常高出很多", questions: [], pages: [5, 8] } } } } as unknown as NonNullable<ConversionTask["result"]>;
+      const paused = task({ status: "completed", result });
+      const callbacks = render(paused, handlers(), file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" }, fallback: { name: "千问", continue: vi.fn(async () => {}) } });
+      expect(container.textContent).toContain("这份转换的模型用量比平常高出很多，第 5、8 页还没转好；需要时继续转换，已转好的部分不重做");
+      expect(labels()).toEqual(["打开 ChalkLee", "继续转换"]);
+      expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
+      await press("继续转换");
+      expect(callbacks.onResume).toHaveBeenCalledWith(paused.id);
+    });
     it("offers what is done and another model once this one keeps stopping, and continues after the change", async () => {
       const stuck = unfinished(pages, 12, { unfinishedRuns: 4 });
       const callbacks = render(stuck, handlers(), file, { conversionModelId: "flash" });
