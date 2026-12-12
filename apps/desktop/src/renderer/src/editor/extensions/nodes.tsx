@@ -14,6 +14,7 @@ import { chalkLeeMathNodeView } from "../mathNodeView";
 import { chalkLeeBlankNodeView } from "../blankTyping";
 import { CHALKLEE_MAX_ANSWER_LINES, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesRemoveTransaction } from "../answerLineKeys";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
 
 export const commonIdAttribute = {
   id: { default: null },
@@ -341,6 +342,17 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
     editor.view.dispatch(transaction);
     dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "作答区");
   };
+  const restyle = (style: "blank" | "lines") => {
+    if (!isChalkLeeTransientRoom(node)) {
+      updateAttributes({ style: style === "blank" ? "blank" : null });
+      return;
+    }
+    // The room the paper gives looks the same throughout: chosen on one, it all follows.
+    const transaction = chalkLeeAutoAnswerSpaceStyleTransaction(editor.state, style);
+    if (!transaction) return;
+    editor.view.dispatch(transaction);
+    dispatchChalkLeeFreeAuthoringStatus(editor.view, "answer-space-styled", style === "lines" ? "横线" : "空白");
+  };
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
     <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
@@ -350,8 +362,8 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
       {editor.isEditable ? (
         <span className="chalklee-answer-lines-controls" contentEditable={false}>
           <span className="chalklee-answer-lines-styles" role="group" aria-label="作答区样式">
-            <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => updateAttributes({ style: null })}>横线</button>
-            <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => updateAttributes({ style: "blank" })}>空白</button>
+            <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => restyle("lines")}>横线</button>
+            <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => restyle("blank")}>空白</button>
           </span>
           <i aria-hidden="true" />
           <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} /></button>

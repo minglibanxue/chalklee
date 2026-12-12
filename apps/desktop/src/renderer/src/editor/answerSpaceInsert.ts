@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { findChalkLeeQuestionContext } from "./editorContext";
+import { chalkLeeAutoAnswerSpaceStyle } from "./transientAnswerSpace";
 
 /** Asks the paper to show its answer areas again, so one just added is seen as it is written in. */
 export const CHALKLEE_ANSWER_SPACE_SHOW_EVENT = "chalklee-answer-space-show";
@@ -11,10 +12,11 @@ const NEW_ANSWER_SPACE_ROWS = 4;
 
 /**
  * A new answer area looks like the nearest one on the paper, the last before `position` or else the first after it:
- * ruled or blank, at its spacing, so it matches the questions around it. A paper without any follows the document's
- * default answer space style (blank by default, or ruled lines when set on the document).
+ * ruled or blank, at its spacing, so it matches the questions around it. A paper without any looks like the room the
+ * paper gives (see `chalkLeeAutoAnswerSpaceStyle`).
  */
-export function chalkLeeNewAnswerSpace(doc: ProseMirrorNode, position: number): JSONContent {
+export function chalkLeeNewAnswerSpace(state: EditorState, position: number): JSONContent {
+  const { doc } = state;
   let before: ProseMirrorNode | null = null;
   let after: ProseMirrorNode | null = null;
   doc.descendants((node, from) => {
@@ -25,8 +27,7 @@ export function chalkLeeNewAnswerSpace(doc: ProseMirrorNode, position: number): 
     return false;
   });
   const like = (before ?? after) as ProseMirrorNode | null;
-  const docLines = (doc.attrs.runtimeLayout as { answerSpaceStyle?: string } | null)?.answerSpaceStyle === "lines";
-  const blank = like ? like.attrs.style === "blank" : !docLines;
+  const blank = like ? like.attrs.style === "blank" : chalkLeeAutoAnswerSpaceStyle(state) === "blank";
   return {
     type: "answerLines",
     attrs: {
@@ -68,7 +69,7 @@ export function chalkLeeAddAnswerSpaceTransaction(state: EditorState, id: string
     if (child.type.name === "questionStem") position = context.position + 1 + offset + child.nodeSize - 1;
   });
   if (position < 0) return null;
-  const transaction = state.tr.insert(position, state.schema.nodeFromJSON(chalkLeeNewAnswerSpace(state.doc, position)));
+  const transaction = state.tr.insert(position, state.schema.nodeFromJSON(chalkLeeNewAnswerSpace(state, position)));
   if (context.node.attrs.answerSpace === "none") transaction.setNodeAttribute(context.position, "answerSpace", null);
   return transaction.setSelection(TextSelection.create(transaction.doc, position + 2)).scrollIntoView();
 }

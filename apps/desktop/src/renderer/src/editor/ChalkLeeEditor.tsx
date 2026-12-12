@@ -144,7 +144,7 @@ import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantS
 import { normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
-import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
+import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
@@ -1146,6 +1146,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { stage, subject: subject && questionStageSubject(subject, stage ?? undefined) };
   }, [paperLead, paperSettings.grade, coursePath]);
   useEffect(() => { if (editor && !editor.isDestroyed) setChalkLeeQuestionTypeCourse(editor.view, typeCourse); }, [editor, typeCourse]);
+  // The room the paper gives is ruled for subjects answered in sentences. Not by the path, which printing and exporting
+  // do not know, so the paper looks as it is put out.
+  const answerSpaceSubject = paperSettings.subject ?? questionSubjectFrom(paperLead, "", "");
+  useEffect(() => { if (editor && !editor.isDestroyed) setChalkLeeAnswerSpaceSubject(editor, answerSpaceSubject); }, [editor, answerSpaceSubject]);
   // The year and grade the paper's questions take unless they say otherwise, read as document properties read them.
   const paperPath = inspector.workspaceRoot ? workspaceRelativePath(inspector.workspaceRoot, filePath) : filePath.split(/[\\/]/).pop() ?? "";
   const documentTags = archive.document.metadata.tags;
@@ -1679,6 +1683,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "next-question-created": "已新建下一题；可直接输入题干",
         "options-added": "已添加选项；Tab 到下一个选项，回车在选项内换行",
         "answer-space-added": "已添加作答区；回车加一行，退格减一行",
+        "answer-space-styled": `自动留出的作答区都已改为${detail?.part ?? ""}；可撤销`,
         "answer-created": "已添加答案；回车在答案内换行，Tab 到下一部分",
         "analysis-entered": "已添加解析；回车在解析内换行，Tab 到下一部分",
         "answer-preserved": "已保留原答案；新输入会另起一段，也可直接点击原答案修改",

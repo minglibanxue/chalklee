@@ -489,7 +489,10 @@ export type ChalkLeeAppearance = {
   hideCitations?: boolean;
   /** True: each question's difficulty is printed after its number as one to five ★. */
   showDifficulty?: boolean;
-  /** Default style for automatic and newly added answer spaces; absent means blank space. */
+  /**
+   * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.
+   * Absent: the style most of the document's own answer spaces take, else ruled lines for subjects answered in sentences.
+   */
   answerSpaceStyle?: "blank" | "lines";
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
