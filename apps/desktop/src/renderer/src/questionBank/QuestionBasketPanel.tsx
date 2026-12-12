@@ -28,8 +28,8 @@ export interface QuestionBasketPanelProps {
   onInsert(keys?: readonly string[]): void;
   /** Puts this question in place of the one the caret is in on the paper. */
   onReplace(key: string): void;
-  /** Creates a new paper holding every usable question in basket order. */
-  onCompose(): void;
+  /** Creates a new paper holding the usable items in basket order; `keys` limits it to some items. */
+  onCompose(keys?: readonly string[]): void;
   onLocate(location: QuestionBankLocation): void;
   /** Opens a piece of knowledge's document at it. */
   onOpenKnowledge(entry: KnowledgeEntry): void;
@@ -37,6 +37,11 @@ export interface QuestionBasketPanelProps {
 }
 
 const NO_HIGHLIGHT = { words: [], tokens: [] };
+
+/** The summary's value for pieces of knowledge; questions are filtered by their type's name. */
+const KNOWLEDGE_KIND = "\u0000knowledge";
+/** What an item is counted as in the summary: knowledge or its question type; null while it cannot be inserted. */
+const basketItemKind = (item: QuestionBasketItem) => !basketItemUsable(item) ? null : item.knowledgeId ? KNOWLEDGE_KIND : item.entry!.type;
 
 /** Cache the small thumbnails, not the original pictures. Each mounted row
  * owns its own URL so evicting another row never breaks the visible image. */
@@ -147,24 +152,39 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
   const [expanded, setExpanded] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ key: string; after: boolean } | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
   useEffect(() => {
     if (!confirmClear) return;
     const timer = window.setTimeout(() => setConfirmClear(false), 3000);
     return () => window.clearTimeout(timer);
   }, [confirmClear]);
 
-  const usable = basket.filter(basketItemUsable);
-  const usableQuestions = usable.filter(item => item.entry);
-  const usableKnowledge = usable.length - usableQuestions.length;
-  // Pieces of knowledge first, then the questions by type and their total score.
+  // The whole basket in summary: pieces of knowledge first, then the questions by type, and their total score.
   const summary = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of usableQuestions) counts.set(item.entry!.type, (counts.get(item.entry!.type) ?? 0) + 1);
-    const types = [...counts.keys()].sort(compareQuestionTypes).map(value => ({ value, label: value, count: counts.get(value)! }));
-    const scored = usableQuestions.length > 0 && usableQuestions.every(item => item.entry!.score != null);
-    return { types, score: scored ? usableQuestions.reduce((total, item) => total + item.entry!.score!, 0) : null };
-  }, [usableQuestions]);
-  const countWords = [usableKnowledge ? `${usableKnowledge} 条知识` : "", usableQuestions.length ? `${usableQuestions.length} 题` : ""].filter(Boolean).join("和 ");
+    for (const item of basket) {
+      const kind = basketItemKind(item);
+      if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+    const knowledge = counts.get(KNOWLEDGE_KIND);
+    const kinds = [
+      ...knowledge ? [{ value: KNOWLEDGE_KIND, label: "知识", count: knowledge }] : [],
+      ...[...counts.keys()].filter(value => value !== KNOWLEDGE_KIND).sort(compareQuestionTypes).map(value => ({ value, label: value, count: counts.get(value)! }))
+    ];
+    const questions = basket.filter(item => basketItemKind(item) && item.entry && !item.knowledgeId);
+    const scored = questions.length > 0 && questions.every(item => item.entry!.score != null);
+    return { kinds, score: scored ? questions.reduce((total, item) => total + item.entry!.score!, 0) : null };
+  }, [basket]);
+  // A kind picked in the summary shows only its items, and the actions below act on what is shown.
+  // With one kind left there is nothing to pick between, and a kind that is gone lets the filter go.
+  const activeFilter = filter && summary.kinds.length > 1 && summary.kinds.some(kind => kind.value === filter) ? filter : null;
+  useEffect(() => { if (filter && !activeFilter) setFilter(null); }, [filter, activeFilter]);
+  const shown = activeFilter ? basket.filter(item => basketItemKind(item) === activeFilter) : basket;
+  const usable = shown.filter(basketItemUsable);
+  const usableKnowledge = usable.filter(item => item.knowledgeId).length;
+  const usableQuestions = usable.length - usableKnowledge;
+  const shownKeys = activeFilter ? usable.map(basketItemKey) : undefined;
+  const countWords = [usableKnowledge ? `${usableKnowledge} 条知识` : "", usableQuestions ? `${usableQuestions} 题` : ""].filter(Boolean).join("和 ");
 
   const move = useCallback((from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || to >= basket.length) return;
@@ -192,20 +212,34 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
         {basket.length ? <span className="question-pane-count">{basket.length}</span> : null}
         <span className="question-pane-spacer" />
         {basket.length ? (
-          <button type="button" className={`question-pane-text-button${confirmClear ? " danger" : ""}`} onClick={() => { if (confirmClear) { onChange([]); setConfirmClear(false); setExpanded(null); } else setConfirmClear(true); }}>
+          <button type="button" className={`question-pane-text-button${confirmClear ? " danger" : ""}`} title={activeFilter ? `移出显示的 ${shown.length} 项` : undefined} onClick={() => {
+            if (!confirmClear) { setConfirmClear(true); return; }
+            const removed = new Set(shown.map(basketItemKey));
+            onChange(activeFilter ? basket.filter(item => !removed.has(basketItemKey(item))) : []);
+            setConfirmClear(false); setExpanded(null);
+          }}>
             {confirmClear ? "确认清空" : "清空"}
           </button>
         ) : null}
       </header>
       {basket.length ? <>
-        <div className="question-basket-summary" aria-label="题型统计">
-          {usableKnowledge ? <span>知识<b>{usableKnowledge}</b></span> : null}
-          {summary.types.map(type => <span key={type.value}>{type.label}<b>{type.count}</b></span>)}
-          {summary.score != null ? <span className="score">共<b>{summary.score}</b>分</span> : null}
+        <div className="question-basket-summary" role="group" aria-label="题型统计">
+          {summary.kinds.map(kind => summary.kinds.length > 1 ? (
+            <button
+              key={kind.value}
+              type="button"
+              className="question-basket-filter"
+              aria-pressed={activeFilter === kind.value}
+              title={activeFilter === kind.value ? "显示全部" : `只看${kind.label}`}
+              onClick={() => { setFilter(current => current === kind.value ? null : kind.value); setConfirmClear(false); }}
+            >{kind.label}<b>{kind.count}</b></button>
+          ) : <span key={kind.value} className="question-basket-filter">{kind.label}<b>{kind.count}</b></span>)}
+          {summary.score != null ? <span className="question-basket-filter score">共<b>{summary.score}</b>分</span> : null}
         </div>
         <SidebarOverlayScrollArea className="question-basket-scroll">
           <ol className="question-basket-list">
             {basket.map((item, index) => {
+              if (activeFilter && basketItemKind(item) !== activeFilter) return null;
               const key = basketItemKey(item);
               const entry = item.entry;
               const draft = item.draft;
@@ -247,7 +281,9 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                       if (event.target !== event.currentTarget) return;
                       if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
                         event.preventDefault();
-                        move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+                        // Past the neighbour that is shown: under a filter the ones between stay where they are.
+                        const neighbour = shown[shown.indexOf(item) + (event.key === "ArrowUp" ? -1 : 1)];
+                        if (neighbour) move(index, basket.indexOf(neighbour));
                       } else if ((event.key === "Enter" || event.key === " ") && canPreview) {
                         event.preventDefault();
                         setExpanded(current => current === key ? null : key);
@@ -309,17 +345,17 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
         <footer className="question-basket-footer">
           {target.title ? (
             <div className="question-basket-footer-actions">
-              <button type="button" className="question-basket-insert" disabled={!usable.length || inserting} title={`插入到《${target.title}》`} onClick={() => onInsert()}>
+              <button type="button" className="question-basket-insert" disabled={!usable.length || inserting} title={`插入到《${target.title}》`} onClick={() => onInsert(shownKeys)}>
                 <CornerDownLeft size={14} />
                 <span>{inserting ? "正在插入…" : <>插入 {countWords}到《<em>{target.title}</em>》</>}</span>
               </button>
-              <button type="button" className="question-basket-compose" disabled={!usable.length || inserting} title="新建一份文档，按篮中顺序放入全部内容" onClick={onCompose}>
+              <button type="button" className="question-basket-compose" disabled={!usable.length || inserting} title={activeFilter ? `新建一份文档，按篮中顺序放入显示的 ${countWords}` : "新建一份文档，按篮中顺序放入全部内容"} onClick={() => onCompose(shownKeys)}>
                 <FilePlus2 size={14} />
                 <span>组成新文档</span>
               </button>
             </div>
           ) : (
-            <button type="button" className="question-basket-insert" disabled={!usable.length || inserting} onClick={onCompose}>
+            <button type="button" className="question-basket-insert" disabled={!usable.length || inserting} onClick={() => onCompose(shownKeys)}>
               <FilePlus2 size={14} />
               <span>{inserting ? "正在新建…" : usableKnowledge ? "组成新文档" : `用 ${countWords}组成新文档`}</span>
             </button>

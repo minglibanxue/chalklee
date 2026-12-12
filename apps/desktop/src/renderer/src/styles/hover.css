@@ -129,6 +129,7 @@
     .assistant-header .question-bank-icon-button.active,
     .assistant-tab.active,
     .question-library-option[aria-pressed="true"]:not(.is-all),
+    .question-basket-filter[aria-pressed="true"],
     .tag-preset-option.selected,
     .outline-entry.question-entry[aria-current="true"]
   ):hover {

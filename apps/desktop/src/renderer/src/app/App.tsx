@@ -3174,6 +3174,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /** How many pieces of knowledge and questions, as a button or notice says them: 2 条知识和 5 道题. */
   const basketCountWords = (knowledge: number, questions: number) =>
     [knowledge ? `${knowledge} 条知识` : "", questions ? `${questions} 道题` : ""].filter(Boolean).join("和 ");
+  const basketKnowledgeCount = questionBasket.filter(item => item.knowledgeId).length;
+  /** What the basket holds, as the rail's button names it. */
+  const basketHolding = basketCountWords(basketKnowledgeCount, questionBasket.length - basketKnowledgeCount);
 
   async function insertBasketQuestions(keys?: readonly string[], placement?: QuestionInsertionPlacement) {
     const tab = activeTab, controller = viewerController, root = workspace?.root.path;
@@ -3246,12 +3249,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
-  /** 组成新文档: the basket's questions and knowledge, in order, as a new saved document beside the current one; the basket keeps them. */
-  async function composeBasketPaper() {
+  /** 组成新文档: the basket's questions and knowledge (`keys` limits them to some items), in order, as a new saved document beside the current one; the basket keeps them. */
+  async function composeBasketPaper(keys?: readonly string[]) {
     const snapshot = workspace, rootPath = workspace?.root.path;
     if (!snapshot || !rootPath || insertingQuestions || creatingEntryRef.current) return;
-    const basket = questionBasket;
-    const usable = basket.filter(basketItemUsable);
+    const chosen = keys ? questionBasket.filter(item => keys.includes(basketItemKey(item))) : questionBasket;
+    const usable = chosen.filter(basketItemUsable);
     if (!usable.length) return;
     setInsertingQuestions(true);
     try {
@@ -3264,7 +3267,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (!created || workspaceRootRef.current !== rootPath) return;
       const { name, entry } = created;
       noteBasketPlaced(read, workspaceRelativePath(rootPath, entry.path), false);
-      const skipped = basket.length - read.length;
+      const skipped = chosen.length - read.length;
       const knowledge = read.filter(entry => entry.part.kind === "knowledge").length;
       notify(`已新建《${name}》，放入 ${basketCountWords(knowledge, read.length - knowledge)}${skipped ? `，${skipped} 项已失效或无法读取，已跳过` : ""}`);
     } catch (error) {
@@ -4109,8 +4112,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               title={propertiesRailLabel} aria-label={propertiesRailLabel} aria-pressed={propertiesShown}
               onClick={() => selectRightPanel("properties")}><SlidersHorizontal size={17} /></button>}
             <button type="button" className={`workspace-pane-toggle${basketShown ? " is-on" : ""}`}
-              title={questionBasket.length ? `选题篮（${questionBasket.length} 题）` : "选题篮"}
-              aria-label={questionBasket.length ? `选题篮，${questionBasket.length} 题` : "选题篮"} aria-pressed={basketShown}
+              title={basketHolding ? `选题篮（${basketHolding}）` : "选题篮"}
+              aria-label={basketHolding ? `选题篮，${basketHolding}` : "选题篮"} aria-pressed={basketShown}
               onClick={() => selectRightPanel("basket")}>
               <RailSectionIcon section="basket" size={17} />
               {questionBasket.length ? <span key={questionBasket.length} className="activity-rail-badge" aria-hidden="true">{questionBasket.length > 99 ? "99+" : questionBasket.length}</span> : null}
@@ -4620,7 +4623,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 onChange={persistQuestionBasket}
                 onInsert={keys => void insertBasketQuestions(keys)}
                 onReplace={key => { if (questionReplaceTarget) void insertBasketQuestions([key], { replaceId: questionReplaceTarget.id }); }}
-                onCompose={() => void composeBasketPaper()}
+                onCompose={keys => void composeBasketPaper(keys)}
                 onLocate={locateQuestion}
                 onOpenKnowledge={openKnowledge}
                 onSearch={searchFromBasket}

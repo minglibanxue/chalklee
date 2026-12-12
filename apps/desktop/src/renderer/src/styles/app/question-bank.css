@@ -642,14 +642,19 @@
 
 /* Basket: quiet type counts on the pane, then a flat stream separated by 0.5px dividers matching the library. */
 .question-basket-summary {
-  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 14px 10px;
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; padding: 0 8px 10px;
   color: var(--cm-ui-muted); font-size: var(--cm-font-size-small);
 }
-.question-basket-summary > span {
-  height: 20px; display: inline-flex; align-items: center; gap: 3px;
-  white-space: nowrap;
+/* Each count is padded the same whether or not it filters, so the words keep the 14px edge of the rows below. */
+.question-basket-filter {
+  height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; box-sizing: border-box;
+  border: 0; border-radius: 6px; color: inherit; background: transparent; font: inherit; white-space: nowrap;
 }
+button.question-basket-filter { cursor: pointer; }
+.question-basket-filter[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.question-basket-filter:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 .question-basket-summary b { color: var(--cm-ui-heading); font-weight: 600; font-variant-numeric: tabular-nums; }
+.question-basket-filter[aria-pressed="true"] b { color: inherit; }
 .question-basket-summary .score { margin-left: auto; }
 /* The floating scrollbar takes no width, so the rows keep equal margins on both sides. */
 .question-basket-scroll { border-top: 0.5px solid var(--cm-ui-divider); background: transparent; overscroll-behavior: contain; }
