@@ -7,7 +7,7 @@ import { history, undo, redo } from "@tiptap/pm/history";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion, chalkLeeSolutionTextSlice, normalizeChalkLeeGroupSolutions } from "./groupSolutions";
+import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion, chalkLeeSolutionTextSlice, normalizeChalkLeeGroupSolutions, rememberProjectedSolutions } from "./groupSolutions";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent } from "./editing";
 import { chalkLeeQuestionRegionTransaction, selectedChalkLeeQuestionContext, findChalkLeeQuestionContext } from "./editorContext";
@@ -118,6 +118,7 @@ describe("question group answer and analysis summaries", () => {
   it("adds and removes common solution regions without disturbing the children's answers", () => {
     let state = editingState();
     const original = state.doc;
+    rememberProjectedSolutions(original);
     state = state.applyTransaction(chalkLeeQuestionRegionTransaction(state, "g", "questionAnalysis")!).state;
     expect(() => state.doc.check()).not.toThrow();
     expect(selectedChalkLeeQuestionContext(state)).toMatchObject({id:"g", region:"questionAnalysis"});

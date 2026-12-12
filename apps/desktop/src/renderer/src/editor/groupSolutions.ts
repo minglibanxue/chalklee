@@ -71,19 +71,28 @@ export function chalkLeeSolutionTextSlice(slice: Slice): Slice {
 
 /** Groups found in the form normalizeChalkLeeGroupSolutions gives them. A group an edit leaves alone is the same node
  * in the next version of the document, and rebuilding every group on each key typed took a while in a book. */
-const normalGroups = new WeakSet<PMNode>();
+const projectedBlocks = new WeakSet<PMNode>();
+
+/** Only for documents built by prepareEditorContent or checked by the layout
+ * plugin. Editing any descendant replaces its immutable top-level block. */
+export function rememberProjectedSolutions(doc: PMNode) {
+  doc.forEach(block => projectedBlocks.add(block));
+}
 
 export function normalizeChalkLeeGroupSolutions(state: EditorState) {
   const replacements: { node: PMNode; position: number; next: PMNode }[] = [];
   state.doc.descendants((node, position) => {
+    if (projectedBlocks.has(node)) return false;
     if (node.type.name !== "questionGroup") return !node.isTextblock;
-    if (normalGroups.has(node)) return false;
     const next = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(node.toJSON()));
-    if (node.eq(next)) normalGroups.add(node);
+    if (node.eq(next)) projectedBlocks.add(node);
     else replacements.push({node, position, next});
     return false;
   });
-  if (!replacements.length) return null;
+  if (!replacements.length) {
+    rememberProjectedSolutions(state.doc);
+    return null;
+  }
   const tr = state.tr;
   for (const {node, position, next} of replacements.reverse()) tr.replaceWith(position, position + node.nodeSize, next);
   // A region can move from a child's tail to its group's summary. Keep both

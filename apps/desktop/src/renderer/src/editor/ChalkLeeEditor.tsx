@@ -4,6 +4,7 @@ import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeIm
 import { croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "./figureEditing";
 import { insertTableAtCaret } from "./caretInsertions";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
+import { rememberProjectedSolutions } from "./groupSolutions";
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { Editor, JSONContent } from "@tiptap/core";
 import "mathlive/static.css";
@@ -45,7 +46,7 @@ import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertG
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
-import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
+import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, chalkLeeEditedTopLevelText, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoice, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
 import { compressLargeDocumentEntry } from "./documentCompression";
@@ -623,6 +624,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       releaseChalkLeeHistoryCache();
     },
     onCreate: ({ editor: nextEditor }) => {
+      rememberProjectedSolutions(nextEditor.state.doc);
       if (initialDormantView) {
         try { nextEditor.view.dispatch(nextEditor.state.tr.setSelection(Selection.fromJSON(nextEditor.state.doc, initialDormantView.selection))); }
         catch { /* The unchanged archive normally has exactly the same positions. */ }
@@ -706,13 +708,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       textUiTimerRef.current = undefined;
       const inlineImageEdit = !textEdit && pagination && paginatedDocRef.current && !nextDesign?.css
         && nextDoc.childCount >= 128 && chalkLeeEditedInlineImageStem(transaction.before, nextDoc) !== null;
-      if (textEdit || inlineImageEdit) {
+      const deferOutline = textEdit || inlineImageEdit || nextEditor.view.composing || transaction.getMeta("composition") != null
+        || chalkLeeEditedTopLevelText(transaction.before, nextDoc) != null;
+      if (deferOutline) {
         if (textEdit) {
           paginationReadyRevisionRef.current = nextRevision;
           pagination.schedule("edit");
         } else {
-          // Image views still need the commit before measuring. Only the
-          // outline and its excerpts can wait until the gesture settles.
+          // Keep the usual commit and pagination for other text and image
+          // edits. Only the outline can wait until input settles.
           setContentRevision(nextRevision);
         }
         // The editable DOM and undo state are already current. Rebuilding the
