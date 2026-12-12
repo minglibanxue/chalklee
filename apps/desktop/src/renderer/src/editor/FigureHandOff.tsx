@@ -90,7 +90,8 @@ export function ExternalHandOffOffer({ offer, copied, copy: copyText, setUp, add
 
 /** What is offered, by what was asked for. */
 export function figureHandOffText(handOff: FigureHandOff): string {
-  if (handOff.said !== undefined) return "修改需要先接上 AI 大模型";
   const count = handOff.figures.length;
+  if (handOff.balance) return handOff.said !== undefined ? "模型余额或额度不足，没有改成" : count > 1 ? `模型余额或额度不足，这 ${count} 张题图没有重画` : "模型余额或额度不足，题图没有重画";
+  if (handOff.said !== undefined) return "修改需要先接上 AI 大模型";
   return count > 1 ? `重画这 ${count} 张题图需要先接上 AI 大模型` : "重画题图需要先接上 AI 大模型";
 }

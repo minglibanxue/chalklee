@@ -6,7 +6,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
 import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
-import { makeDocument, readImportHistory } from "./documentImport";
+import { makeDocument, readImportHistory, saveImportDocument } from "./documentImport";
+import { preserveImportPage } from "./draft";
+import { builtInProgress } from "../../shared/conversion/tasks";
 import { scanWorkspace } from "../workspace/files";
 import { writeWorkspaceTagTree } from "../questionBank/questionIndex";
 
@@ -195,6 +197,51 @@ describe("external-agent conversion sessions", () => {
     const kept: any = await service.openDocument("期中.docx");
     const id = (await service.finishOwn(kept.sessionId, "WorkBuddy", { document: kept.start.folder }) as any).unsure[0].id;
     expect(await service.finishOwn(kept.sessionId, "WorkBuddy", { document: kept.start.folder }, false, undefined, [{ id, reason: "对照原稿，原稿确实没有第 2 题" }])).toMatchObject({ tagging: expect.anything() });
+  });
+
+  it("goes on from what ChalkLee AI converted before its balance ran out, and delivers back into that document with the teacher's edits", async () => {
+    const pageImage = (page: number) => ({ id: `page_${page}`, dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 });
+    input = { ...input, units: [1, 2].map(page => ({ id: `page_${page}`, label: `第${page}页`, page, blocks: [], text: "", images: [pageImage(page)] })) };
+    // ChalkLee AI converted page 1; its balance ran out before page 2, which stays as its image.
+    const made = makeDocument("paper", input, "paper.pdf");
+    const kept = preserveImportPage(input.units[1], pageImage(2));
+    made.content.content = [
+      { type: "question", attrs: { id: "q_ai_1", number: { mode: "fixed", label: "1" } }, content: [{ type: "questionStem", attrs: { id: "q_ai_1_stem" }, content: [
+        { type: "paragraph", attrs: { id: "q_ai_1_p" }, content: [{ type: "text", text: "计算 3+4 的结果" }] }] }] },
+      ...kept.blocks
+    ] as any;
+    const saved = await saveImportDocument({ root, input, title: "paper", sourceName: "paper.pdf", credentials: { model: "deepseek-flash", baseUrl: "https://api.deepseek.com", apiKey: "" } },
+      made, [kept.asset], [], { strategy: "autonomous-v1", status: "converted", structureModel: "deepseek-flash", calls: [], cachedUnits: 0,
+        followUp: { service: "模型余额或额度不足", questions: [], pages: [2], items: [{ page: 2, reason: "这一页还没整理好，保留了原稿图像" }] },
+        units: [{ id: "page_1", label: "第1页", page: 1, status: "converted" }, { id: "page_2", label: "第2页", page: 2, status: "source-preserved", reason: "402 Insufficient Balance" }] },
+      new AbortController().signal, () => {});
+    expect(builtInProgress(saved.record)).toEqual({ pages: [2], service: "模型余额或额度不足" });
+    // The teacher corrects question 1 before handing the rest on.
+    const teacher = await readChalkLeeArchive(await readFile(saved.file.path));
+    (teacher.document.content.content[0] as any).content[0].content[0].content[0].text = "计算 3+4 的结果（老师改过）";
+    await writeFile(saved.file.path, await createChalkLeeArchive(teacher.document, teacher.manifest.assets.map(asset => ({ ...asset, data: teacher.assets[asset.id] }))));
+
+    const opened: any = await service.openDocument("paper.pdf", "WorkBuddy");
+    expect(opened).toMatchObject({ convertsInto: path.basename(saved.file.path), start: { questions: 1, imagePages: [2], note: expect.stringContaining("ChalkLee AI 转了一部分") } });
+    const start = JSON.parse(await readFile(opened.start.document, "utf8"));
+    expect(JSON.stringify(start.content)).toContain("老师改过");
+    expect(await readdir(path.join(opened.start.folder, "assets", "pages"))).toEqual([expect.stringContaining("page_2_unconverted_source")]);
+    // The agent writes page 2 in place of its image, and leaves the rest as it is.
+    const keptIds = new Set(start.content.content.filter((node: any) => JSON.stringify(node).includes("第 2 页") || JSON.stringify(node).includes("本页还没转好")).map((node: any) => node.attrs.id));
+    expect(keptIds.size).toBe(3);
+    start.content.content = [...start.content.content.filter((node: any) => !keptIds.has(node.attrs.id)),
+      { type: "question", attrs: { id: "q_new", number: { mode: "fixed", label: "2" } }, content: [{ type: "questionStem", attrs: { id: "q_new_stem" }, content: [
+        { type: "paragraph", attrs: { id: "q_new_p" }, content: [{ type: "text", text: "比较 5 和 8 的大小" }] }] }] }];
+    await writeFile(opened.start.document, JSON.stringify(start));
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder }, false, { tags: {} });
+    // Back into the same document: the teacher's edit, ChalkLee AI's question and the agent's new one; no page image left.
+    expect(delivered.file.path).toBe(saved.file.path);
+    const text = importText((await readChalkLeeArchive(await readFile(saved.file.path))).document.content);
+    expect(text).toContain("计算 3+4 的结果（老师改过）");
+    expect(text).toContain("比较 5 和 8 的大小");
+    expect(text).not.toContain("第 2 页原稿");
+    expect((await readdir(root, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".chalklee")).map(entry => entry.name)).toEqual([path.basename(saved.file.path)]);
+    expect(getAiCredentials).not.toHaveBeenCalled(); expect(runImportAgent).not.toHaveBeenCalled();
   });
 
   it("cuts a picture named by its place in a PDF original, and says where none can be cut", async () => {

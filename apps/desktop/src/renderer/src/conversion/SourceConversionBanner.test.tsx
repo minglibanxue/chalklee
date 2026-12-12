@@ -482,8 +482,9 @@ describe("source conversion banner", () => {
     it("sends a balance or Key problem to settings, with continuing beside it for afterwards", async () => {
       const callbacks = render(unfinished(balance));
       expect(detail()).toBe("模型余额或额度不足，进度已保存");
-      // A balance is topped up on the service's site, not in settings: without one known, continuing comes first.
-      expect(labels()).toEqual(["打开模型设置", "继续转换"]);
+      // A balance is topped up on the service's site, not in settings: without one known, continuing comes first. Without
+      // another model, an AI app outside ChalkLee can go on from what is done.
+      expect(labels()).toEqual(["打开模型设置", "继续转换", "交给外部 AI 应用"]);
       expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
       await press("打开模型设置");
       expect(callbacks.onChooseModel).toHaveBeenCalled();
@@ -494,7 +495,7 @@ describe("source conversion banner", () => {
       const opened = vi.fn();
       Object.assign(window, { open: opened });
       render(unfinished(balance), callbacks, file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" } });
-      expect(labels()).toEqual(["去 DeepSeek 充值", "继续转换"]);
+      expect(labels()).toEqual(["去 DeepSeek 充值", "继续转换", "交给外部 AI 应用"]);
       await press("去 DeepSeek 充值");
       expect(opened).toHaveBeenCalledWith("https://platform.deepseek.com/", "_blank", "noopener");
       expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
@@ -511,9 +512,13 @@ describe("source conversion banner", () => {
       expect(detail()).toBe("模型余额或额度不足，第 5、8 页还没转好；充值后继续转换，已转好的部分不重做");
       expect(container.querySelector(".is-done")).toBeNull();
       expect(container.querySelector(".has-error")).not.toBeNull();
-      expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换"]);
+      expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换", "交给外部 AI 应用"]);
       await press("打开 ChalkLee");
       expect(callbacks.onOpenResult).toHaveBeenCalled();
+      // Handed to an app outside ChalkLee, which goes on from this document rather than convert the original anew.
+      await press("交给外部 AI 应用");
+      expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
+      expect(detail()).toBe("已复制，粘贴到 WorkBuddy 等外部 AI 应用中发送，接着转换没转好的部分如何接入");
     });
     it("goes on with another model already added when the balance ran out, in one click", async () => {
       const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp: { service: "模型余额或额度不足", questions: ["1", "2"], pages: [5, 8] } } } } as unknown as NonNullable<ConversionTask["result"]>;

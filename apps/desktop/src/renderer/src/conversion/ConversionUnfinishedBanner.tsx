@@ -7,6 +7,7 @@ import { ConvertPartButton } from "./ConversionParts";
 import { ServiceSteps, type ConversionFallback } from "./ServiceSteps";
 import type { TopUpPlace } from "./topUp";
 import { useConversionClock } from "./hooks";
+import { EXTERNAL, ExternalHandOffButton, useExternalHandOff, type ExternalHandOffActions } from "./ExternalHandOff";
 
 const FIX_ONE_BY_ONE = 5;
 
@@ -24,7 +25,7 @@ export function unfinishedConversionFor(tasks: readonly ConversionTask[], docume
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, topUp, fallback, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing }: {
+export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handOff, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
@@ -32,6 +33,11 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, onCon
   topUp?: TopUpPlace;
   /** Another model added in settings, to go on with when the balance of this one runs out. */
   fallback?: ConversionFallback;
+  /**
+   * Hands what ChalkLee AI converted to an AI app outside ChalkLee, which goes on with its own model, when the model
+   * stopped the conversion and no other model is at hand. Absent where that cannot reach ChalkLee.
+   */
+  handOff?: ExternalHandOffActions;
   onContinue(id: string): Promise<void>;
   /** Converts more of the PDF into this document, or the last part again. */
   onConvertPart(task: ConversionTask, part: ConversionPartRequest): Promise<void>;
@@ -71,6 +77,9 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, onCon
   const now = useConversionClock(active);
   const activity = conversionActivity(task, now);
   const fail = (cause: unknown) => { if (mounted.current) setError((cause instanceof Error ? cause.message : "操作未完成，请重试。").replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")); };
+  const external = useExternalHandOff(handOff ?? NO_HAND_OFF, setError);
+  const { handedOff, setHandedOff } = external;
+  useEffect(() => setHandedOff(false), [task.status, task.agent, setHandedOff]);
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true); setError("");
@@ -125,7 +134,9 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, onCon
   // Where the program organized many questions, continuing redoes them at once; going through them one by one is not a fix.
   const canFix = !!onAsk && !!(current?.question || current?.sourceText) && (!rerun || items.length <= FIX_ONE_BY_ONE);
   const status = pages ? `已转换第 ${pageRangesText(pages.parts)} 页` : delivered ? "转换完成" : active && task.part && ["preparing", "running", "saving"].includes(task.status) ? `正在转换第 ${pageRangesText([task.part])} 页` : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : task.agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换";
-  const description = error || (active
+  // ChalkLee AI's own conversion, whole: an app outside goes on from this document.
+  const relay = !!handOff && !task.agent && !task.part && !active && nextStep === "settings";
+  const description = error || (handedOff && relay ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，接着转换没转好的部分` : active
     ? task.status === "queued" ? "前面的转换完成后开始"
     : task.status === "stopping" ? "已完成的部分会保留，可稍后继续转换"
     : activity ? `${activity.step}，${activity.time}` : "转换在后台进行，你改过的内容保留"
@@ -166,10 +177,15 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, onCon
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
       </> : <>
         <button type="button" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}>知道了</button>
-        {nextStep === "settings" ? <ServiceSteps reason={followUp?.service ?? unfinished.detail} topUp={topUp} fallback={fallback && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={busy} continueLabel={continueLabel} onContinue={() => void run(() => onContinue(task.id))} onChooseModel={onChooseModel} />
+        {nextStep === "settings" ? <ServiceSteps reason={followUp?.service ?? unfinished.detail} topUp={topUp} fallback={fallback && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }}
+          external={relay ? <ExternalHandOffButton handOff={external} disabled={busy} title={`复制一句指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型接着转换没转好的部分，已转好的不重做，结果写回这份文档`} /> : undefined}
+          busy={busy} continueLabel={continueLabel} onContinue={() => void run(() => onContinue(task.id))} onChooseModel={onChooseModel} />
           : nextStep === "continue" ? <button type="button" className="primary" disabled={busy} onClick={() => void run(() => onContinue(task.id))}>{task.agent ? "改用 ChalkLee AI 转换" : continueLabel}</button>
           : <button type="button" className="primary" onClick={onChooseModel}>换个模型转换</button>}
       </>}
     </div>
+    {external.prompt}
   </div>;
 }
+
+const NO_HAND_OFF: ExternalHandOffActions = { onCheckConnection: async () => "ready", onCopyInstruction: async () => {}, onEnableConnection: async () => "ready", onSetUpAgent: () => {} };

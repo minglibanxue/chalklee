@@ -17,6 +17,8 @@ import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { parseAssistantDocumentLink, renderAssistantMarkdown } from "./assistantMarkdown";
 import { assistantTurnLayout, assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
 import { assistantErrorView } from "./assistantErrors";
+import { assistantHandOffText } from "./assistantHandOff";
+import { EXTERNAL, ExternalHandOffButton, externalConnectionOf, useExternalHandOff } from "../conversion/ExternalHandOff";
 import { useAssistant, type AssistantConversationActivity } from "./useAssistant";
 import { assistantSuggestions, type AssistantSuggestion, type AssistantSuggestionHints } from "./assistantSuggestions";
 import { assistantDragKind, assistantImageFiles, prepareAssistantImage, type AssistantImageAttachment } from "./assistantImages";
@@ -70,7 +72,7 @@ export interface AssistantPanelProps {
   settingsRevision: number;
   /** Where the caret or selection is in the open paper, read when a message is sent. */
   describeSelection?(): AssistantSelection | null;
-  onOpenSettings(page?: "ai" | "search"): void;
+  onOpenSettings(page?: "ai" | "search" | "mcp"): void;
   onOpenDocument(path: string, questionId?: string): void;
   /** Lists a search's questions in the library, keeping the conversation open. */
   onShowSearch(search: AssistantQuestionSearch): void;
@@ -713,7 +715,7 @@ function useStickToBottom(
 
 function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, retryWith, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similarCallbacks, canAsk, onReplaceSimilar, onAdjustSimilar }: {
   scrollKey: string; loading: boolean; turns: AssistantTurn[]; running: boolean; approval: AssistantApproval | null; activity: string | null; requestedAt: number | null; empty: ReactNode;
-  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
+  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search" | "mcp"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null; similarCallbacks?: SimilarQuestionsCardCallbacks;
   canAsk: boolean; onReplaceSimilar(slot: number, direction: string): void; onAdjustSimilar(plan: SimilarSessionPlan): void;
 }) {
@@ -778,7 +780,7 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
   turn: AssistantTurn; latest: boolean; approval: AssistantApproval | null; activity: string | null;
   /** While the reply is under way, when it was asked for: the time so far counts up under it. */
   since: number | null;
-  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
+  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search" | "mcp"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null;
   /** In a similar-question tab the cards above stand for the work: the first request becomes their top line, the rest are single lines. */
   similar: "first" | "later" | null;
@@ -808,7 +810,7 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
           {since ? <TurnClock since={since} /> : null}
         </div> : null}
         {turn.stopped && !turn.active ? <div className="assistant-stopped">已停止</div> : null}
-        {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} retryWith={retryWith} onOpenSettings={onOpenSettings} /> : null}
+        {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} retryWith={retryWith} handOffText={latest ? assistantHandOffText(turn) : undefined} onOpenSettings={onOpenSettings} /> : null}
         {runUndo && !turn.active ? <RunUndoView undo={runUndo} /> : null}
         {!turn.active ? <TurnActions turn={turn} text={layout.blocks.flatMap(block => block.kind === "text" ? [block.text] : []).join("\n\n")} latest={latest} onRetry={onRetry} /> : null}
       </div>
@@ -952,24 +954,39 @@ function TurnActions({ turn, text, latest, onRetry }: { turn: AssistantTurn; tex
 /** Another model added in settings, whose balance is not the one that ran out. */
 interface RetryWith { name: string; retry(): void }
 
-function TurnError({ message, onRetry, retryWith, onOpenSettings }: { message: string; onRetry(): void; retryWith?: RetryWith; onOpenSettings(): void }) {
+/**
+ * Why the reply stopped, and what to do. A balance that ran out is tried again with another model already added, or,
+ * with none, the request is handed to an AI app outside ChalkLee (`handOffText`), which goes on with its own model.
+ */
+function TurnError({ message, onRetry, retryWith, handOffText, onOpenSettings }: { message: string; onRetry(): void; retryWith?: RetryWith; handOffText?: string; onOpenSettings(page?: "mcp"): void }) {
   const view = assistantErrorView(message);
   const [open, setOpen] = useState(false);
-  return (
+  const [failure, setFailure] = useState("");
+  const external = useExternalHandOff({
+    onCheckConnection: async () => externalConnectionOf(await window.chalkLee.getMcpSettings()),
+    onCopyInstruction: () => window.chalkLee.copyText(handOffText ?? ""),
+    onEnableConnection: async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true)),
+    onSetUpAgent: () => onOpenSettings("mcp")
+  }, setFailure);
+  // The prompt opens in the top layer, outside the row and its buttons' styles.
+  return (<>
     <div className="assistant-error" role="alert">
       <CircleAlert size={14} aria-hidden="true" />
       <div className="assistant-error-copy">
-        <span>{view.title}</span>
+        <span>{failure || (external.handedOff ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，由它接着做` : view.title)}</span>
         {view.detail ? <button type="button" className="assistant-error-detail-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起详情" : "查看详情"}</button> : null}
         {open && view.detail ? <small>{view.detail}</small> : null}
       </div>
-      {view.settings
+      <span className="assistant-error-actions">{view.settings
         ? <button type="button" onClick={() => onOpenSettings()}><Settings size={13} aria-hidden="true" />去设置</button>
         : <>
           <button type="button" onClick={onRetry}><RotateCcw size={13} aria-hidden="true" />重试</button>
-          {view.balance && retryWith ? <button type="button" onClick={retryWith.retry}>{textWithName("改用", retryWith.name, "重试")}</button> : null}
-        </>}
+          {view.balance && retryWith ? <button type="button" onClick={retryWith.retry}>{textWithName("改用", retryWith.name, "重试")}</button>
+            : view.balance && handOffText ? <ExternalHandOffButton handOff={external} iconSize={13} title={`复制这次的请求，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送，由它用自己的模型接着做`} /> : null}
+        </>}</span>
     </div>
+    {external.prompt}
+  </>
   );
 }
 

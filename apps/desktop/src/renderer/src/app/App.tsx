@@ -4626,7 +4626,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                           <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
                           {proofreadTask ? <ProofreadBanner key={proofreadTask.id} task={proofreadTask} onProofread={proofreadConversion} onSkip={skipProofread} onStop={id => window.chalkLee.stopConversion(id)}
                             onAcknowledge={id => window.chalkLee.acknowledgeProofread(id)} /> : null}
-                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} topUp={conversionTopUp} fallback={conversionFallback(unfinishedTask)} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
+                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} topUp={conversionTopUp} fallback={conversionFallback(unfinishedTask)}
+                            handOff={documentOnly ? undefined : {
+                              onCheckConnection: async () => externalConnectionOf(await window.chalkLee.getMcpSettings()),
+                              onCopyInstruction: () => window.chalkLee.copyConversionInstruction(unfinishedTask.source.path, false),
+                              onEnableConnection: async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true)),
+                              onSetUpAgent: () => setSettingsPage("mcp")
+                            }} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
                             onAcknowledge={id => window.chalkLee.acknowledgeUnfinishedConversion(id)} onChooseModel={() => setSettingsPage("ai")}
                             onReview={(id, key, checked) => window.chalkLee.reviewConversionFollowUp(id, key, checked)}
                             onReveal={place => viewerController?.revealConversionPlace?.(place)}
@@ -4924,7 +4930,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 request={assistantRequest}
                 settingsRevision={aiSettingsRevision}
                 suggestionHints={assistantSuggestionHints}
-                onOpenSettings={page => { setSettingsAiSection(page === "search" ? "search" : undefined); setSettingsPage("ai"); }}
+                onOpenSettings={page => { if (page === "mcp") { setSettingsPage("mcp"); return; } setSettingsAiSection(page === "search" ? "search" : undefined); setSettingsPage("ai"); }}
                 onOpenDocument={openAssistantDocument}
                 onShowSearch={showAssistantSearch}
                 similarCallbacks={similarCallbacks}

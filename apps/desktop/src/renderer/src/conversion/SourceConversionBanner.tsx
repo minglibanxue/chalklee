@@ -1,7 +1,6 @@
 import { canSkipConversion, documentKindLabel, isMarkdownKind } from "../../../shared/document/kinds";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { AlertCircle, ArrowRight, Check, ChevronDown, Clock3, Copy, LoaderCircle, Unplug } from "lucide-react";
-import type { McpSettingsView } from "../../../shared/settings/app";
+import { useEffect, useRef, useState } from "react";
+import { AlertCircle, ArrowRight, Check, ChevronDown, Clock3, LoaderCircle } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isKeptOriginal, sameWorkspaceDirectory } from "../../../shared/workspace/paths";
 import { conversionActivity, conversionIdleText, conversionIsActive, conversionIsRunning, conversionNextStep, conversionPages, conversionPagesText, conversionStatusText, conversionUnfinished, proofreadPending, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, conversionFollowUp, conversionServiceText, conversionStoppedByService } from "../../../shared/conversion/tasks";
@@ -10,16 +9,12 @@ import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages } f
 import { ConvertPartButton } from "./ConversionParts";
 import { ServiceSteps, type ConversionFallback } from "./ServiceSteps";
 import { outOfBalance, type TopUpPlace } from "./topUp";
-import { useConversionClock, useCopiedFlag } from "./hooks";
+import { useConversionClock } from "./hooks";
+import { EXTERNAL, ExternalHandOffButton, handOffErrorText as errorText, useExternalHandOff, type ExternalConnection } from "./ExternalHandOff";
 import { CONVERSION_METHOD_LABELS, setConversionMethod, useConversionMethod, type ConversionMethodChoice } from "./conversionMethod";
 import { AppSelect } from "../ui/AppSelect";
 
-/** Teachers know other AI apps, not "agents"; "外部" keeps them apart from ChalkLee's own conversion. */
-const EXTERNAL = "外部 AI 应用";
-
-/** Whether an AI app outside ChalkLee can reach it now: the MCP switch is on and its server started. */
-export type ExternalConnection = "ready" | "off" | "failed";
-export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "error">): ExternalConnection => !view.enabled ? "off" : view.error ? "failed" : "ready";
+export { externalConnectionOf, type ExternalConnection } from "./ExternalHandOff";
 
 /**
  * Three ways to convert, told apart by who does the work: "用 ChalkLee AI 转换" runs the built-in conversion on the model from
@@ -79,18 +74,17 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const [partsAsked, setPartsAsked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [copied, flashCopied] = useCopiedFlag();
-  // Where to paste stays in view until something else happens here; only the button's check is brief.
-  const [handedOff, setHandedOff] = useState(false);
-  useEffect(() => setHandedOff(false), [task?.status, task?.agent]);
-  // An instruction cannot reach ChalkLee while outside connections are off, so copying stops and asks first.
-  const [prompt, setPrompt] = useState<Exclude<ExternalConnection, "ready"> | null>(null);
-  const handOffRef = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const active = !!task && conversionIsActive(task);
   const agent = task?.agent;
+  // An agent's interrupted session can still be picked up where it stopped.
+  const resumeAgent = !!agent && task?.status === "interrupted";
+  const external = useExternalHandOff({ onCheckConnection, onCopyInstruction: () => onCopyInstruction(resumeAgent), onEnableConnection, onSetUpAgent }, setError);
+  // Where to paste stays in view until something else happens here; only the button's check is brief.
+  const { handedOff, setHandedOff } = external;
+  useEffect(() => setHandedOff(false), [task?.status, task?.agent, setHandedOff]);
   const now = useConversionClock(active);
   const activity = task ? conversionActivity(task, now) : undefined;
   // A first draft waiting for the teacher, or one whose proofread stopped, is a usable result too.
@@ -104,8 +98,9 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const stopped = hasResult && conversionStoppedByService(task);
   // Told the same way whether the run left a document or nothing at all.
   const unfinished = task && task.phase !== "proofread" && (task.status === "failed" || hasResult && task.status === "draft") ? conversionUnfinished(task) : undefined;
-  // An agent's interrupted session can still be picked up where it stopped.
-  const resumeAgent = !!agent && task?.status === "interrupted";
+  // ChalkLee AI stopped for its model and saved a document: an outside app goes on from that document. Offered with what
+  // puts the model right (ServiceSteps), not where the conversion only paused for using far more than usual.
+  const relay = !agent && !task?.part && (stopped || hasResult && task.status === "draft" && !!unfinished?.service);
   // Converted before any task this window remembers (another computer, or records cleared): open it rather than convert again.
   const existing = !task || unavailableResult ? file.convertedTo?.find(result => sameWorkspaceDirectory(file.path, result)) : undefined;
   // Converted before the teacher changed this file: the ChalkLee shows the earlier content, so it is not offered as new work.
@@ -130,7 +125,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : task.method === "rules" ? "正在按规则转换" : agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换" : conversionStatusText(task)
     : submitting ? "正在开始转换" : inParts ? `已转换第 ${pageRangesText(pages!.parts)} 页` : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : note ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`;
   const pasteTo = resumeAgent ? "粘贴到任意已连接的外部 AI 应用中发送" : `粘贴到 WorkBuddy 等${EXTERNAL}中发送`;
-  const description = error || (handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : "，进度会显示在这里"}`
+  const description = error || (handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : relay ? "，接着转换没转好的部分" : "，进度会显示在这里"}`
     : active && agent ? [`进度在${EXTERNAL}中查看`, conversionIdleText(task, now)].filter(Boolean).join("，")
     : task?.status === "queued" ? "前面的转换完成后开始，可切换文档"
     : task?.status === "stopping" ? proofreading ? "初稿保持不变，可稍后继续校对" : "已完成的部分会保留，可稍后继续转换"
@@ -162,29 +157,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     onSetConversionNeeded(needed).catch(cause => { if (mounted.current) setError(errorText(cause, "未能保存，请重试。")); })
       .finally(() => { pending.current = false; });
   };
-  const copy = () => {
-    setError("");
-    onCopyInstruction(resumeAgent).then(() => { if (mounted.current) { flashCopied(); setHandedOff(true); } }, cause => { if (mounted.current) setError(errorText(cause, "未能复制指令，请重试。")); });
-  };
-  const closePrompt = (refocus: boolean) => {
-    setPrompt(null);
-    if (refocus) handOffRef.current?.focus({ preventScroll: true });
-  };
-  const handOff = async () => {
-    if (prompt) { closePrompt(true); return; }
-    setError("");
-    // A failed check copies anyway: the instruction still helps once the connection works.
-    const connection = await onCheckConnection().catch((): ExternalConnection => "ready");
-    if (!mounted.current) return;
-    if (connection === "ready") copy();
-    // An earlier "已复制" would contradict the prompt.
-    else { setHandedOff(false); setPrompt(connection); }
-  };
-  const enable = async () => {
-    const connection = await onEnableConnection();
-    if (!mounted.current) return;
-    if (connection === "ready") { closePrompt(true); copy(); } else setPrompt(connection);
-  };
+  const handOff = () => void external.handOff();
   const startPart = async (part: ConversionPartRequest) => {
     if (pending.current) return;
     pending.current = true; setSubmitting(true); setError(""); setHandedOff(false);
@@ -208,6 +181,9 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const builtIn = conversionModel ? `ChalkLee AI 用“${conversionModel}”识别题目、公式和排版，可在“设置 → ChalkLee AI”中更换` : "需要先接上 AI 大模型，点击后打开设置";
   const done = !active && !submitting && !error && !unfinished && !stopped && !(inParts && task?.paused) && (hasResult || !!existing || inParts);
   const nextStep = task && unfinished ? conversionNextStep(task, unfinished, conversionModelId) : "continue";
+  // In the slot of another model to go on with, when none is at hand: what ChalkLee AI converted goes along.
+  const relayButton = relay ? <ExternalHandOffButton handOff={external} disabled={disabled || submitting}
+    title={`复制一句指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型接着转换没转好的部分，已转好的不重做，结果写回这份 ChalkLee`} /> : undefined;
   // The steps fill the line, so leaving the page is said on hover; they change every minute, so screen readers are not told each one.
   const hint = activity ? `${description}\n可切换文档，${proofreading ? "校对" : "转换"}在后台继续` : description;
   return <div className={`source-conversion-banner${active || submitting ? " is-running" : ""}${error || unfinished || stopped || task?.status === "failed" ? " has-error" : ""}${done ? " is-done" : ""}${activity?.stalled ? " is-stalled" : ""}${handedOff && !active && !error ? " is-handed-off" : ""}`} aria-label="文档转换">
@@ -222,7 +198,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     <div className="source-conversion-actions">
       {active ? <button type="button" disabled={submitting || ["saving", "stopping"].includes(task.status)} onClick={() => void run(() => onStop(task.id))}>{task.status === "queued" ? "取消等待" : proofreading ? "停止校对" : "停止转换"}</button>
         : hasResult && task.status === "draft" ? <>
-          {nextStep === "settings" ? <ServiceSteps reason={unfinished!.detail} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
+          {nextStep === "settings" ? <ServiceSteps reason={unfinished!.detail} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} external={relayButton} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
             // Continuing is the one thing to do at first; what is done becomes a way out once it keeps stopping.
             : unfinished?.stuck && unfinished.usable ? <button type="button" onClick={() => onOpenResult(task)}>先用已转好的部分</button> : null}
           {nextStep === "settings" ? null : nextStep === "continue" ? <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={() => void run(() => onResume(task.id))}>{submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}</button>
@@ -242,7 +218,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           </> : null}
           {stopped ? <>
             <button type="button" onClick={() => onOpenResult(task)}>打开 ChalkLee</button>
-            <ServiceSteps reason={conversionFollowUp(task)!.service!} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
+            <ServiceSteps reason={conversionFollowUp(task)!.service!} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} external={relayButton} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
           </> : <button type="button" className="primary" onClick={() => onOpenResult(task)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>}
         </>
         : (existing || earlier) && !submitting ? <>
@@ -261,9 +237,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           {/* Nothing converted yet, or the rules could not: any of the three ways may be chosen. */}
           {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split">
             {offered === "rules" ? <button type="button" className="primary" disabled={disabled || submitting} title="按原稿上的题号和标记整理，不用 AI；可以先看看整理结果" onClick={onConvertByRules}>{CONVERSION_METHOD_LABELS.rules}</button>
-              : offered === "external" ? <button ref={handOffRef} type="button" className="primary" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
-                title={`复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`}
-                onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{CONVERSION_METHOD_LABELS.external}</button>
+              : offered === "external" ? <ExternalHandOffButton handOff={external} primary disabled={disabled || submitting} label={CONVERSION_METHOD_LABELS.external}
+                title={`复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`} />
               : partsFirst || tooLong ? <ConvertPartButton label={askPart || pageCount > LONG_ORIGINAL_PAGES ? "先转一部分" : CONVERSION_METHOD_LABELS.ai} primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
                 startOpen={(askPart || partsAsked) && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={() => { setPartsAsked(false); onPartAsked?.(); }} />
               : <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={startWithAi}>{submitting ? "正在开始" : unavailableResult ? "重新转换" : CONVERSION_METHOD_LABELS.ai}</button>}
@@ -276,9 +251,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
               ]} onChange={value => choose(value as ConversionMethodChoice)} />
           </span> : <>
             {/* An outside app converts an original whole, and can't add to a document begun in parts. */}
-            {tooLong || task?.part ? null : <button ref={handOffRef} type="button" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}
-              title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`}
-              onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}交给外部 AI 应用</button>}
+            {tooLong || task?.part ? null : <ExternalHandOffButton handOff={external} disabled={disabled || submitting}
+              title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`} />}
             {/* Stopped before anything was handed over, for the balance, the Key or the model: what puts it right, then continuing. */}
             {!agent && unfinished?.service && nextStep === "settings" ? <ServiceSteps reason={unfinished.detail} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
             : tooLong && !task.part
@@ -292,68 +266,6 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           </>}
         </>}
     </div>
-    {prompt ? <ConnectionPrompt anchor={handOffRef} connection={prompt} onEnable={enable} onCopyAnyway={() => { closePrompt(true); copy(); }}
-      onSetUp={() => { closePrompt(false); onSetUpAgent(); }} onClose={closePrompt} /> : null}
+    {external.prompt}
   </div>;
 }
-
-/** Asked under the hand-off button, where the teacher is looking, before an instruction is copied that could not get through. */
-function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp, onClose }: {
-  anchor: RefObject<HTMLButtonElement>; connection: Exclude<ExternalConnection, "ready">;
-  onEnable(): Promise<void>; onCopyAnyway(): void; onSetUp(): void;
-  /** `refocus`: give focus back to the button, unless the person clicked somewhere else. */
-  onClose(refocus: boolean): void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const close = useRef(onClose);
-  close.current = onClose;
-  useLayoutEffect(() => {
-    const panel = ref.current, target = anchor.current;
-    if (!panel || !target) return;
-    // The top layer keeps the prompt above the document and outside any clipping container.
-    panel.popover = "manual";
-    panel.showPopover();
-    const place = () => {
-      const rect = target.getBoundingClientRect();
-      const left = Math.max(8, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
-      Object.assign(panel.style, { left: `${left}px`, top: `${rect.bottom + 6}px` });
-    };
-    place();
-    panel.querySelector<HTMLElement>(".primary")?.focus({ preventScroll: true });
-    const outside = (event: PointerEvent) => { if (!panel.contains(event.target as Node) && !target.contains(event.target as Node)) close.current(false); };
-    document.addEventListener("pointerdown", outside, true);
-    window.addEventListener("resize", place);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      window.removeEventListener("resize", place);
-      if (panel.matches(":popover-open")) panel.hidePopover();
-    };
-  }, [anchor]);
-  const enable = () => {
-    setBusy(true); setError("");
-    onEnable().catch(cause => setError(errorText(cause, "没能打开连接，请在设置中重试。"))).finally(() => setBusy(false));
-  };
-  const off = connection === "off";
-  return <div ref={ref} className="source-conversion-prompt" role="alertdialog" aria-labelledby="source-conversion-prompt-title" aria-describedby="source-conversion-prompt-text"
-    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); } }}>
-    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
-    {/* One sentence per line, so lines break at the punctuation rather than mid-phrase. */}
-    <p id="source-conversion-prompt-text">{off
-      ? <>连接已在设置中关闭，指令发过去也无法转换。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>
-      : <>ChalkLee 的连接服务没有启动，<br />WorkBuddy 等外部 AI 应用暂时连不上。</>}</p>
-    {error ? <p className="source-conversion-prompt-error" role="alert">{error}</p> : null}
-    <footer>
-      {off ? <>
-        <button type="button" disabled={busy} onClick={() => onClose(true)}>取消</button>
-        <button type="button" className="primary" disabled={busy} onClick={enable}>{busy ? "正在打开…" : "打开连接并复制"}</button>
-      </> : <>
-        <button type="button" onClick={onCopyAnyway}>仍然复制</button>
-        <button type="button" className="primary" onClick={onSetUp}>查看原因</button>
-      </>}
-    </footer>
-  </div>;
-}
-
-const errorText = (cause: unknown, fallback: string) => (cause instanceof Error ? cause.message : fallback).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");

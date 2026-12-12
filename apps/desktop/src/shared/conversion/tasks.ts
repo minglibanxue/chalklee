@@ -318,6 +318,30 @@ export function conversionInstruction(relativePath: string, resume = false, sess
       : "可先用 conversion_tasks({action:\"list\"}) 查找对应原稿未停止、未交付的会话"}，若已有改了一半的底稿或未完成的文档，可继续完善后沿用同一 sessionId 调用 conversion_deliver 交付，否则直接调用 conversion_open 重新开始，完成后打开结果。`
     : `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。`;
 }
+/**
+ * What ChalkLee AI's own conversion left undone, when it stopped short and saved a document: stopped by the model (its
+ * balance, its Key or the model itself), not finished, or with pages still kept as their image. An AI app outside ChalkLee
+ * goes on from that document rather than convert the original anew. `pages` leaves out a run that stopped as a whole,
+ * which marks every page.
+ */
+export function builtInProgress(record: ImportRecord | undefined): { pages: number[]; service?: string } | undefined {
+  const conversion = record?.conversion;
+  if (!conversion || conversion.strategy === "rules-v1" || conversion.structureModel === "rules" || conversion.structureModel.startsWith("external:")) return undefined;
+  const units = conversion.units ?? [], left = units.filter(unit => unit.status === "source-preserved");
+  const pages = left.length < units.length ? [...new Set(left.flatMap(unit => unit.page ? [unit.page] : []))].sort((a, b) => a - b) : [];
+  const service = conversion.followUp?.service;
+  if (conversion.status !== "draft" && !service && !left.length) return undefined;
+  return { pages, ...(service ? { service } : {}) };
+}
+/**
+ * Text a person pastes into their own agent to go on with what ChalkLee AI left: the document it saved, `pages` still kept
+ * as their image, and why it stopped. Opening the session finds that document and starts from it.
+ */
+export function conversionRelayInstruction(relativePath: string, documentPath: string, progress: { pages: readonly number[]; service?: string }): string {
+  const { pages, service } = progress;
+  const left = !pages.length ? "" : pages.length > PAGES_NAMED ? `，还有 ${pages.length} 页没转` : `，第 ${pages.join("、")} 页还没转`;
+  return `请通过已连接的 ChalkLee MCP，接着转换 ChalkLee 当前工作区中的「./${relativePath}」：ChalkLee AI 转了一部分${service ? `后因${service}停下` : "没有转完"}，结果在「./${documentPath}」${left}。先调用 conversion_guide 读取转换规则，再调用 conversion_open，从返回的底稿接着做，已转好的部分不用重做，完成后打开。`;
+}
 /** Each step and each model reply reports progress, so this long without any means a request is likely stuck. */
 export const BUILT_IN_CONVERSION_STALL_MS = 5 * 60_000;
 const durationText = (ms: number) => {

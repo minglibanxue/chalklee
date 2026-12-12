@@ -38,6 +38,7 @@ import { readMarkerRules, writeMarkerRules } from "./workspace/conversionRules";
 import { runImportAgent } from "./conversion/model";
 import type { ImportImage, PreparedImport } from "../shared/conversion/types";
 import { compileMarkerRules, normalizeMarkerRules, type RulePreview } from "../shared/conversion/markerRules";
+import { BALANCE_PROBLEM, conversionServiceProblem } from "../shared/conversion/failure";
 import type { ConversionBatchAction, StartConversionRequest } from "../shared/conversion/tasks";
 import { ConversionTaskQueue } from "./conversion/taskQueue";
 import { configureConversionStorage, removeUnusedConversionStorage } from "./conversion/cacheStorage";
@@ -52,7 +53,7 @@ import { setPdfFigureRenderer } from "./conversion/sharpFigures";
 import { conversionPartRequest, snapshotConversionSource, snapshotConversionSources } from "./conversion/sources";
 import { WorkspaceFileOperations } from "./workspace/fileOperations";
 import { workspacePathContains } from "../shared/workspace/paths";
-import { conversionDeletable, conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
+import { builtInProgress, conversionDeletable, conversionInstruction, conversionIsActive, conversionRelayInstruction } from "../shared/conversion/tasks";
 import { handleDesktop, invokeDesktop } from "./desktopHandlers";
 import { createUnsavedCloseGuard } from "./unsavedClose";
 import { createTrayCloseGuard } from "./trayClose";
@@ -1116,8 +1117,14 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const entry = await resolveWorkspaceEntry(workspaceRoot, sourcePath);
     await conversionQueue.ready;
-    const task = resume ? [...conversionQueue.list()].reverse().find(item => item.workspaceRoot === workspaceRoot && item.source.path === entry.path && item.agent && item.status === "interrupted") : undefined;
-    clipboard.writeText(conversionInstruction(entry.relativePath.split(path.sep).join("/"), resume, task?.sessionId));
+    const tasks = [...conversionQueue.list()].reverse().filter(item => item.workspaceRoot === workspaceRoot && item.source.path === entry.path);
+    const task = resume ? tasks.find(item => item.agent && item.status === "interrupted") : undefined;
+    const relative = (file: string) => file.split(path.sep).join("/");
+    // ChalkLee AI stopped short and saved a document: the app goes on from it rather than convert the original anew.
+    const last = resume ? undefined : tasks[0], progress = last && !last.agent && last.result && !conversionIsActive(last) ? builtInProgress(last.result.record) : undefined;
+    const kept = progress && await resolveWorkspaceEntry(workspaceRoot, last!.result!.file.path).catch(() => undefined);
+    clipboard.writeText(progress && kept?.kind === "file" ? conversionRelayInstruction(relative(entry.relativePath), relative(kept.relativePath), progress)
+      : conversionInstruction(relative(entry.relativePath), resume, task?.sessionId));
   });
   handleDesktop("conversion:open", async (_event, id: string, target: "source" | "result") => {
     await conversionQueue.ready;
@@ -1333,6 +1340,8 @@ function registerIpc(): void {
       return await (request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return { status: "cancelled" };
+      // Its balance ran out: nothing more is drawn with it, and the pictures can be handed to an app outside ChalkLee.
+      if (conversionServiceProblem(error instanceof Error ? error.message : String(error)) === BALANCE_PROBLEM) return { status: "no-model", balance: true };
       throw error;
     } finally { figureRedraws.delete(request.id); }
   });

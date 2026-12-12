@@ -26,7 +26,7 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_open", label: "建立转换会话", surfaces: MCP, kind: "write",
-    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿的文字能直接读取时，或扫描件而老师给外部 AI 选用了文字识别时（扫描页先识别，可能要几十秒），另返回 start：ChalkLee 按规则整理好的底稿文件夹（document.json 和 assets/，没有经过 AI），可以对照原稿改它再交付，也可以不用；没有底稿时返回 startNote。原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份；PDF 原稿且老师设置了文字识别时另返回 ocr（识别服务名称），扫描页可用 document_ocr 识别。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；做好整份文档后用 conversion_deliver（加 preview:true 预览、不加则交付）。普通打开用 document_show。",
+    description: "建立原稿转换会话，先读 conversion_guide。返回 sessionId、原稿在磁盘上的绝对路径 source、页数或部分数及指南版本；原稿的文字能直接读取时，或扫描件而老师给外部 AI 选用了文字识别时（扫描页先识别，可能要几十秒），另返回 start：ChalkLee 按规则整理好的底稿文件夹（document.json 和 assets/，没有经过 AI），可以对照原稿改它再交付，也可以不用；ChalkLee AI 转了一部分就停下（如模型余额不足）时，start 是它没转完的那份文档，只需接着转 imagePages 和核对 unsure；没有底稿时返回 startNote。原稿旁已有它的 ChalkLee 时另返回 convertsInto，交付结果会写回那一份；PDF 原稿且老师设置了文字识别时另返回 ocr（识别服务名称），扫描页可用 document_ocr 识别。建立后老师会在 ChalkLee 中看到外部 AI 正在转换并可随时停止；做好整份文档后用 conversion_deliver（加 preview:true 预览、不加则交付）。普通打开用 document_show。",
     parameters: Type.Object({
       path: Type.String({ minLength: 1 }),
       startIn: Type.Optional(Type.String({ minLength: 1, description: "底稿写在哪个文件夹（本机绝对路径）：你的工具只能读写某个文件夹（如任务文件夹）时传它，ChalkLee 在其中新建底稿文件夹，在工作区中时是隐藏文件夹。省略时写在系统临时文件夹。" }))

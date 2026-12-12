@@ -23,7 +23,8 @@ import { ImportPreviewHost, type PreviewView } from "./previewHost";
 import { readSourcePages, recognizeSourcePages, type SourceOcrOptions } from "./sourceOcr";
 import { ocrSwitchedText } from "../../shared/settings/ocr";
 import { externalOcr, type ChosenOcr } from "../settings/ocr";
-import { isIgnoredName, resolveWorkspaceEntry } from "../workspace/files";
+import { isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry } from "../workspace/files";
+import { builtInProgress } from "../../shared/conversion/tasks";
 import { ownDocumentGaps } from "./ownDocumentGaps";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
 import { ruleStartDocument, unreadUnits, type RuleStartPlace } from "./ruleImport";
@@ -58,6 +59,8 @@ interface ExternalSession {
   unsure?: StartDoubt[];
   /** Whether a delivery has already pointed out those left as they were written. */
   unsureAsked?: boolean;
+  /** The starting document is ChalkLee AI's unfinished conversion, not what converting by rules makes of the original. */
+  relay?: boolean;
 }
 
 /** A question of the starting document converting by rules was not sure of: delivered as it was written, it is pointed out once. */
@@ -106,6 +109,8 @@ const START_ROOT = () => path.join(tmpdir(), "chalklee-conversion");
 /** Starting documents of sessions this old are cleared away when another is written. */
 const START_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const UNSURE_LISTED = 40;
+/** The picture of a page ChalkLee AI did not convert, kept in its place (preserveImportPage). */
+const KEPT_PAGE = "_unconverted_source";
 /** How long opening a session reads a scan's pages for its starting document; pages not reached by then stay as images. */
 const START_OCR_MS = 45_000;
 /** Pages rendered for OCR at a time while making a starting document. */
@@ -438,6 +443,10 @@ export class ExternalImportService {
    * OCR the teacher chose for external AI, where there is one, as far as there is time for.
    */
   private async start(session: ExternalSession, title: string, signal: AbortSignal, startIn?: string): Promise<{ start: ExternalStart } | { startNote: string }> {
+    // What ChalkLee AI already converted is gone on with; failing that, the original is started from as it would be anyway.
+    const relay = await this.relayStart(session, title, startIn).catch(error => { console.warn("[conversion:external-relay]", error instanceof Error ? error.message : error); return undefined; });
+    if (relay) return relay;
+    signal.throwIfAborted();
     const folder = await this.startFolder(session, title, startIn);
     const scans = await this.readScans(session, signal);
     for (const [page, service] of scans.readBy) this.noteOcr(session.input.sourceHash, service, [page]);
@@ -453,13 +462,7 @@ export class ExternalImportService {
       return { startNote: `这份 PDF 的文字不能直接读取（多为扫描件），${why}没有底稿。返回了 ocr 时用 document_ocr 识别各页，否则看页面图转写，按 conversion_guide 的推荐做法从头写成文件夹。` };
     }
     const { ids } = await writeOwnFolder(folder, made.bytes, made.pictures);
-    if (startIn) {
-      session.startFolder = folder;
-      // Cleared away with the temporary folder's own starting documents.
-      const root = this.options.startRoot ?? START_ROOT();
-      await mkdir(path.join(root, session.id), { recursive: true });
-      await writeFile(path.join(root, session.id, START_ELSEWHERE), JSON.stringify({ folder }));
-    }
+    if (startIn) await this.startedElsewhere(session, folder);
     const unsure = [...made.unsure.map(({ nodeId, ...place }) => ({ ...place, ...(nodeId && ids.has(nodeId) ? { nodeId: ids.get(nodeId)! } : {}) })), ...scans.unsure];
     await this.rememberDoubts(session, folder, unsure);
     const count = (kind: string) => [...made.pictures.values()].filter(group => group === kind).length;
@@ -482,6 +485,71 @@ export class ExternalImportService {
       ].join("")
     };
     return { start };
+  }
+  /**
+   * ChalkLee AI's own conversion of this original that stopped short, as when its model's balance ran out, as the agent's
+   * starting document: that document as the teacher has it now, with the pages still kept as their image to convert and the
+   * places it left to check, so what ChalkLee AI did is not done again. Delivered, it goes back into that document, merged
+   * with what the teacher changed meanwhile. Undefined where the original has no such document.
+   */
+  private async relayStart(session: ExternalSession, title: string, startIn?: string): Promise<{ start: ExternalStart } | undefined> {
+    const into = session.input.into, history = into ? await readImportHistory(session.root, into).catch(() => null) : null;
+    const progress = builtInProgress(history?.record);
+    if (!into || !progress) return undefined;
+    const bytes = new Uint8Array((await readWorkspaceDocument(session.root, into)).data);
+    const { document } = await readChalkLeeArchive(bytes);
+    // Pages kept as their image: their picture, and which page each is.
+    const kept = new Map<string, number>();
+    const owners = new Map<string, string>();
+    const visit = (node: any, block?: string, question?: string) => {
+      const id = typeof node?.attrs?.id === "string" ? node.attrs.id as string : undefined;
+      const asked = question ?? (id && (node.type === "question" || node.type === "questionGroup") ? id : undefined), top = block ?? id;
+      if (id) owners.set(id, asked ?? top!);
+      const asset = node?.type === "image" && typeof node.attrs?.assetId === "string" ? node.attrs.assetId as string : "";
+      if (asset.endsWith(KEPT_PAGE)) {
+        const page = session.input.units.find(unit => `${unit.id}${KEPT_PAGE}` === asset)?.page ?? Number(/第 (\d+) 页/.exec(String(node.attrs.alt ?? ""))?.[1]);
+        if (page) kept.set(asset, page);
+      }
+      if (Array.isArray(node?.content)) for (const child of node.content) visit(child, top, asked);
+    };
+    for (const child of document.content.content ?? []) visit(child);
+    const folder = await this.startFolder(session, title, startIn);
+    const { ids } = await writeOwnFolder(folder, bytes, new Map([...kept.keys()].map(asset => [asset, "pages"])));
+    if (startIn) await this.startedElsewhere(session, folder);
+    session.relay = true;
+    const keptAssets = new Set(kept.keys());
+    // The pages kept are listed as imagePages; the rest is where ChalkLee AI, or the program after it, was not sure.
+    const unsure = (history!.record.conversion?.followUp?.items ?? []).flatMap((item): RuleStartPlace[] => {
+      if (item.assetId && keptAssets.has(item.assetId) || !item.question && !item.nodeId && item.page && [...kept.values()].includes(item.page)) return [];
+      const owner = item.nodeId && owners.get(item.nodeId), nodeId = owner && ids.get(owner);
+      return [{ ...(item.question ? { question: item.question } : {}), ...(item.page ? { page: item.page } : {}),
+        ...(item.sourceText ? { text: item.sourceText.length > 60 ? `${item.sourceText.slice(0, 60)}…` : item.sourceText } : {}), reason: item.reason, ...(nodeId ? { nodeId } : {}) }];
+    });
+    await this.rememberDoubts(session, folder, unsure);
+    let questions = 0;
+    const count = (node: any) => { if (node?.type === "question" || node?.type === "questionGroup") questions++; else if (Array.isArray(node?.content)) node.content.forEach(count); };
+    count(document.content);
+    const imagePages = [...new Set(kept.values())].sort((a, b) => a - b);
+    const start: ExternalStart = {
+      folder, document: path.join(folder, OWN_FOLDER_DOCUMENT), questions, ...(imagePages.length ? { imagePages } : {}),
+      ...(unsure.length ? { unsure: unsure.slice(0, UNSURE_LISTED), ...(unsure.length > UNSURE_LISTED ? { unsureCount: unsure.length } : {}) } : {}),
+      note: [
+        `这是 ChalkLee AI 转了一部分的文档${progress.service ? `（因${progress.service}停下）` : ""}，老师可能已经改过。其余是 ChalkLee AI 转好的，不用重做，也不要改动老师改过的地方。`,
+        imagePages.length ? `imagePages 是还没转的页：整页保留成图片（在 assets/pages/），前面有“第 N 页原稿（待核对）”标题和一句说明；对照原稿把这一页转写成题目和段落，放在原来的位置，换掉标题、说明和图片。${sourceFormat(session.sourceName) === "pdf" ? "扫描页可用 document_ocr 识别（老师给外部 AI 选了文字识别时）。" : ""}` : "",
+        progress.service && !imagePages.length ? "ChalkLee AI 停下后，没整理完的部分由程序按原稿整理过，unsure 列出了要核对的地方。" : "",
+        !progress.service && !imagePages.length ? "没整理进题目的段落是 ChalkLee AI 还没来得及整理的原稿文字，按原稿整理成题目。" : "",
+        unsure.length ? "unsure 是要对照原稿核对的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。" : "",
+        "改好这个文件夹里的 document.json，再把文件夹交给 conversion_deliver，结果写回原来那份 ChalkLee，老师改过的内容保留。"
+      ].filter(Boolean).join("")
+    };
+    return { start };
+  }
+  /** Cleared away with the temporary folder's own starting documents, where the agent asked for it to be written elsewhere. */
+  private async startedElsewhere(session: ExternalSession, folder: string) {
+    session.startFolder = folder;
+    const root = this.options.startRoot ?? START_ROOT();
+    await mkdir(path.join(root, session.id), { recursive: true });
+    await writeFile(path.join(root, session.id, START_ELSEWHERE), JSON.stringify({ folder }));
   }
   /**
    * Where the starting document is written: a new folder in the system's temporary folder, or in the folder the agent
@@ -669,7 +737,7 @@ export class ExternalImportService {
       return { ...value, pages: value.images.map(image => image.page), ...(html ? { renderedHtml, htmlTruncated } : {}),
         ...(gaps.length ? { missing: gaps, missingNote: "原稿这些文字在文档中找不到。漏掉的补进文档；确实不该收进文档的，交付时在 keep 中写 id 和 reason。" } : {}),
         ...(mine.cuts.length ? { cuts: mine.cuts, cutsNote: "用 page 和 crop 指定的图片由 ChalkLee 从原稿裁出：box 是实际裁的范围（整页 0–1000），fitted 为 true 表示裁框已按图形边缘调整过。在预览图中核对，裁错了就改 crop 再预览。" } : {}),
-        ...(unsure.length ? { unsure: unsure.map(({ digest, ...place }) => place), unsureNote: "底稿中规则没把握、至今没有改动的题目。对照原稿核对，要改的改好；确认没问题的，交付时在 keep 中写 id 和 reason。" } : {}) };
+        ...(unsure.length ? { unsure: unsure.map(({ digest, ...place }) => place), unsureNote: "底稿中要核对、至今没有改动的题目。对照原稿核对，要改的改好；确认没问题的，交付时在 keep 中写 id 和 reason。" } : {}) };
     });
   }
   /** Delivers a whole document the agent made its own way. Its first whole delivery is tagged from the teacher's tree,
@@ -708,10 +776,10 @@ export class ExternalImportService {
         if (unchanged.length && !session.unsureAsked) {
           session.unsureAsked = true; await this.store(session);
           return { delivered: false, unsure: unchanged.map(({ digest, ...place }) => place),
-            next: "这些是 ChalkLee 按规则整理时没把握的地方，交来的文档里这几道题和底稿一模一样。逐处对照原稿：要改的改好再交；核对后确实没问题的，再调用 conversion_deliver 时在 keep 中写这一处的 id 和 reason（如“对照原稿，第 5 题确实只有两问”）。只提醒这一次，没有核对的会列给老师核对。" };
+            next: `这些是${session.relay ? "底稿中要核对" : " ChalkLee 按规则整理时没把握"}的地方，交来的文档里这几道题和底稿一模一样。逐处对照原稿：要改的改好再交；核对后确实没问题的，再调用 conversion_deliver 时在 keep 中写这一处的 id 和 reason（如“对照原稿，第 5 题确实只有两问”）。只提醒这一次，没有核对的会列给老师核对。` };
         }
         doubtPlaces = unchanged.map(place => ({ nodeId: place.nodeId, ...(place.question ? { question: place.question } : {}), ...(place.page ? { page: place.page } : {}),
-          reason: `ChalkLee 按规则整理时没把握，${agentName} 没有改动：${place.reason}` }));
+          reason: `${session.relay ? "ChalkLee AI 转换时要核对" : "ChalkLee 按规则整理时没把握"}，${agentName} 没有改动：${place.reason}` }));
       }
       const pageCount = await this.renderOwn(mine.bytes);
       if (!draft && !proofreading && !tags) {
