@@ -217,3 +217,36 @@ describe("frames a page draws round words", () => {
     expect(extractPdfNativeText({ items: framed }, { ...geometry, rules: [[45, 30, 100, 0], [45, 48, 100, 0]], paths: [[45, 30, 0, 18], [145, 30, 0, 18]] }, 1).frames).toBeUndefined();
   });
 });
+
+describe("characters a Symbol font prints", () => {
+  const measure = (text: string, size: number) => text.length * size * .5;
+  const fonts = { font: { bold: false, italic: false, name: "TimesNewRomanPSMT", measure }, sym: { bold: false, italic: false, name: "HAGENF+KingsoftSign", measure } };
+  const symbol = (str: string, x: number, top: number, width = 5) => ({ ...item(str, x, top, width), fontName: "sym" });
+  const read = (items: TextItem[]) => extractPdfNativeText({ items: [...body, ...items] }, { ...geometry, fonts }, 1);
+
+  it("reads their codes as the characters they print, those printed into a gap of the words around them in its place", () => {
+    // WPS: "( 3)" with "±" printed in its gap; "∠ =" with "1" in its gap.
+    const value = read([item("A．", 50, 140, 20), item("( 3)", 70, 140, 20), symbol("", 75, 140),
+      symbol(" ", 50, 160, 20), item("1", 60, 160, 5), item("30", 70, 160, 10), symbol("", 80, 160, 4)]);
+    expect(value).toMatchObject({ candidate: true });
+    expect(value.lines.slice(2).map(line => line.text)).toEqual(["A．(±3)", "∴∠1=30°"]);
+  });
+
+  it("recognizes a row from the page where one is printed over its neighbour, as it was while it could not be read", () => {
+    const value = read([item("x(x", 50, 140, 15), item("1)", 70, 140, 10), symbol("", 72, 140), item("下一行正文内容。", 50, 160, 80)]);
+    expect(value).toMatchObject({ candidate: false, reason: "有 1 处公式需要看图识别", regions: [{ text: expect.stringContaining("x(x") }] });
+    expect(value.lines.at(-1)?.text).toBe("下一行正文内容。");
+  });
+
+  it("keeps a full stop after a larger bracket on the line, not under it", () => {
+    const bracket = { ...symbol("", 100, 140, 4), height: 13, transform: [13, 0, 0, 13, 100, 660] };
+    const value = read([item("坐标为(4,0", 50, 140, 50), bracket, item(".", 104, 140.3, 2.5)]);
+    expect(value.lines.at(-1)?.text).toBe("坐标为(4,0).");
+  });
+});
+
+it("reads a question number's stop squeezed against the bracket after it as Chinese layout sets them", () => {
+  const value = extractPdfNativeText({ items: [...body, item("4", 50, 140, 5), item("．", 55, 140, 10), item("（", 56.6, 140, 10), item("2 分）如图，判定的依据是", 66.6, 140, 110)] }, geometry, 1);
+  expect(value).toMatchObject({ candidate: true });
+  expect(value.lines.at(-1)?.text).toBe("4．（2 分）如图，判定的依据是");
+});

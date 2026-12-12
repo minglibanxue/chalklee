@@ -155,7 +155,8 @@ function formulaText(text: string, upright: boolean): string {
 function attachPdfScripts(runs: PdfRun[], geometry: PdfNativeGeometry): PdfRun[] {
   const upright = (run: PdfRun) => !(run.italic || geometry.fonts?.[run.item.fontName]?.italic || Math.abs(run.item.transform[2]) > .01);
   const owners = new Map<PdfRun, { base: PdfRun; kind: "sub" | "sup" }>();
-  for (const script of runs.filter(run => SCRIPT_TEXT.test(run.item.str.trim())).sort((a, b) => a.x - b.x)) {
+  // A full stop, comma or bracket by itself is no script, though set after a larger bracket: (4,0).
+  for (const script of runs.filter(run => SCRIPT_TEXT.test(run.item.str.trim()) && !/^[.,()|]+$/.test(run.item.str.trim())).sort((a, b) => a.x - b.x)) {
     let best: { base: PdfRun; kind: "sub" | "sup"; gap: number } | undefined;
     for (const anchor of runs) {
       // Follows a formula run, or a script already attached to one (SO₄²⁻).
@@ -217,11 +218,12 @@ function attachPdfArrowConditions(runs: PdfRun[], geometry: PdfNativeGeometry, b
 }
 
 /** Formulas that glyph positions cannot settle (conditions over an arrow, fractions, left
- * scripts, math symbols) become strips recognized from their pixels; the rest of the page
- * keeps its exact native text. Too many strips leave the whole page to visual recognition. */
-function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: number, settled: ReadonlySet<number>, local?: { spans: readonly [number, number][] }): PdfFormulaBand[] | undefined {
+ * scripts, math symbols) become strips recognized from their pixels, with the rows in `more`;
+ * the rest of the page keeps its exact native text. Too many strips leave the whole page to
+ * visual recognition. */
+function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: number, settled: ReadonlySet<number>, local?: { spans: readonly [number, number][] }, more: readonly [number, number][] = []): PdfFormulaBand[] | undefined {
   const top = (run: PdfRun) => run.box?.top ?? run.y - run.height;
-  const spans: [number, number][] = [...local?.spans ?? []];
+  const spans: [number, number][] = [...local?.spans ?? [], ...more];
   for (const run of runs) {
     // Small type over, under or beside a line, or full-size type stacked against it (a fraction whose bar is
     // drawn as a path): normal line spacing keeps the next line's centre well outside these windows.
@@ -314,10 +316,63 @@ function printedWords(parts: readonly { item: TextItem; x: number; y: number; wi
  * out. `spans`: rows found to need a strip by an earlier pass.
  */
 const MATH_LETTER = /[\u{1D400}-\u{1D7FF}]/u;
-/** The upper half of the Symbol font's own encoding, where a text layer gives its codes as Latin-1 (£ for ≤). */
-const SYMBOL_ENCODING: Record<string, string> = Object.fromEntries([..."ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈"].map((char, at) => [String.fromCharCode(0xA1 + at), char]));
+/**
+ * The Symbol font's own encoding, by code. The pieces it builds tall brackets, braces and integrals of, and the bar of a
+ * root, are no characters: left out, they stay unread, and their rows are recognized from the page. Greek capitals that
+ * look like Latin ones are written by their codes.
+ */
+const SYMBOL_ENCODING: ReadonlyMap<number, string> = new Map([
+  ...[..." !∀#∃%&∋()∗+,−./0123456789:;<=>?≅\u0391\u0392\u03A7Δ\u0395ΦΓ\u0397\u0399ϑ\u039AΛ\u039C\u039D\u039FΠΘ\u03A1Σ\u03A4\u03A5ςΩΞΨ\u0396[∴]⊥_"].map((char, at) => [0x20 + at, char] as const),
+  ...[..."αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼"].map((char, at) => [0x61 + at, char] as const),
+  ...[..."ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑"].map((char, at) => [0xA1 + at, char] as const),
+  [0xF1, "〉"], [0xF2, "∫"]
+]);
+/** A Symbol font's character as a text layer gives it: its code as Latin-1 (£ for ≤) or in the private use area (U+F0A3). */
+const symbolCharacter = (char: string) => {
+  const code = char.charCodeAt(0);
+  return SYMBOL_ENCODING.get(code >= 0xF020 ? code - 0xF000 : code) ?? char;
+};
 /** Every math letter in pairs of the same letter. */
 const DOUBLED_MATH = /^(?:([\u{1D400}-\u{1D7FF}])\1|[^\u{1D400}-\u{1D7FF}])*$/u;
+
+/**
+ * WPS prints what is set in another font into gaps it leaves in a run, gaps a text layer gives as spaces: "( 3)" with
+ * "±" printed in its gap, "AB C" with "′", "∠ =" with "1". Such a run is cut at each gap a run is printed in, so every
+ * part keeps its own place and font, and the line reads "(±3)". The gaps are placed by the printed widths of the words
+ * between them; a run whose font cannot measure them is left whole.
+ */
+function splitAtPrintedGaps(runs: PdfRun[], fonts: PdfNativeGeometry["fonts"]): PdfRun[] {
+  return runs.flatMap(run => {
+    const text = run.item.str, font = fonts?.[run.item.fontName];
+    const words = [...text.matchAll(/\S+/g)];
+    if (!font || words.length < 2) return [run];
+    const printed = runs.filter(other => other !== run && other.item.str.trim() && Math.abs(other.y - run.y) < Math.min(other.height, run.height) * .25
+      && other.x > run.x && other.x + other.width < run.x + run.width);
+    if (!printed.length) return [run];
+    const widths = words.map(word => font.measure(word[0], run.height));
+    const share = (run.width - widths.reduce((sum, width) => sum + width, 0)) / (words.length - 1);
+    if (!(share > 0)) return [run];
+    // Each gap between words, as the run is printed: where it starts and the runs printed in it.
+    const gaps = words.slice(1).map((_, at) => ({ at, left: run.x + widths.slice(0, at + 1).reduce((sum, width) => sum + width, 0) + share * at, runs: [] as PdfRun[] }));
+    for (const other of printed) {
+      const middle = other.x + other.width / 2;
+      const gap = gaps.reduce((best, candidate) => Math.abs(candidate.left + share / 2 - middle) < Math.abs(best.left + share / 2 - middle) ? candidate : best);
+      // Printed over a word rather than in a gap, it is not one of these.
+      if (Math.abs(gap.left + share / 2 - middle) > Math.max(share, other.width) / 2 + run.height * .2) return [run];
+      gap.runs.push(other);
+    }
+    const parts: PdfRun[] = [];
+    let from = 0, x = run.x;
+    for (const gap of gaps.filter(found => found.runs.length)) {
+      const end = words[gap.at].index + words[gap.at][0].length, next = words[gap.at + 1].index;
+      const until = Math.min(...gap.runs.map(other => other.x));
+      parts.push({ ...run, item: { ...run.item, str: text.slice(from, end) }, x, width: until - x });
+      from = next; x = Math.max(...gap.runs.map(other => other.x + other.width));
+    }
+    parts.push({ ...run, item: { ...run.item, str: text.slice(from) }, x, width: run.x + run.width - x });
+    return parts;
+  });
+}
 
 export interface PdfNativeReadingOptions { local?: boolean; spans?: [number, number][]; pass?: number }
 
@@ -349,10 +404,11 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   // A horizontal baseline with a small shear is ordinary synthetic italic,
   // including punctuation. It does not change the page's reading order.
   if (Math.abs(geometry.transform[1]) > .01 || Math.abs(geometry.transform[2]) > .01 || items.some(tilted) || positioned.some(p => !Number.isFinite(p.x + p.y + p.width + p.height) || p.height < 4 || p.x < -1 || p.x + p.width > geometry.width + 2)) return { ...result, reason: "文字旋转、尺寸或坐标不可靠，使用视觉识别" };
-  // A Symbol font read without its encoding.
-  const symbolic = new Set(Object.entries(geometry.fonts ?? {}).filter(([, font]) => /symbol/i.test(font.name ?? "")).map(([id]) => id));
-  if (symbolic.size) positioned = positioned.map(run => symbolic.has(run.item.fontName) && /[\u00A1-\u00E1]/.test(run.item.str)
-    ? { ...run, item: { ...run.item, str: run.item.str.replace(/[\u00A1-\u00E1]/g, char => SYMBOL_ENCODING[char] ?? char) } } : run);
+  // A Symbol font read without its encoding; WPS prints Symbol's characters in its KingsoftSign.
+  const symbolic = new Set(Object.entries(geometry.fonts ?? {}).filter(([, font]) => /symbol|kingsoftsign/i.test(font.name ?? "")).map(([id]) => id));
+  if (symbolic.size) positioned = positioned.map(run => symbolic.has(run.item.fontName) && /[\u00A1-\u00F2\uF020-\uF0F2]/.test(run.item.str)
+    ? { ...run, item: { ...run.item, str: run.item.str.replace(/[\u00A1-\u00F2\uF020-\uF0F2]/g, symbolCharacter) } } : run);
+  positioned = splitAtPrintedGaps(positioned, geometry.fonts);
   // Some exports give every math letter of a font twice (𝑟𝑟 for one printed r). Where a font has it so throughout, it is one.
   const tally = new Map<string, { runs: number; doubled: number }>();
   for (const run of positioned) {
@@ -434,7 +490,9 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     && (Math.abs(rule[1] - frame[1]) <= 2 || Math.abs(rule[1] - frame[1] - frame[3]) <= 2));
   if (pageFrames.length) result.frames = pageFrames.map(box => ({ box, refs: [] }));
   const runs = joinPdfEquations(attachPdfArrowConditions(attachPdfScripts(readable, geometry), geometry, body), run => geometry.fonts?.[run.item.fontName]?.name ?? "", upright);
-  const bands = pdfFormulaBands(runs, geometry, body, settled, local ? { spans: options.spans ?? [] } : undefined);
+  // A root sign drawn whose formula was not rebuilt is recognized with its row, as an unrebuilt "√" is.
+  const roots = rebuilt.unsettled.map(root => [root[1], root[1] + root[3]] as [number, number]);
+  const bands = pdfFormulaBands(runs, geometry, body, settled, local ? { spans: options.spans ?? [] } : undefined, [...roots, ...local ? [] : options.spans ?? []]);
   if (!bands) return { ...result, reason: "本页公式较多，使用视觉识别" };
   const banded = new Set(bands.flatMap(band => band.runs)), bandRules = new Set(bands.flatMap(band => [...band.rules]));
   const rows: PdfRun[][] = [];
@@ -479,6 +537,8 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   // Rows whose type or lines the reading cannot keep: converting by rules cuts them from the page instead.
   const troubled: [number, number][] = [];
   const trouble = () => { unhandledStyle = true; rowTrouble = true; };
+  /** A row without a Symbol font's characters is among the troubled ones. */
+  let plainTrouble = false;
   // Formula strips keep their reading position between the native rows.
   const bandRows = new Map<PdfRun[], PdfFormulaBand>();
   for (const band of bands) {
@@ -562,9 +622,13 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
       while (emptyRules.length && emptyRules[0].box[0] < part.x) emptyBlank(emptyRules.shift()!);
       // Font advances can overlap a neighboring punctuation glyph. Reject
       // duplicate/overprinted runs while allowing that small edge overlap.
-      // Chinese layout squeezes adjacent punctuation (】（, ），) by up to half a character; that is not overprinting.
-      const squeezed = /[】）」』，。、；：！？]$/.test(previous?.item.str ?? "") || /^[（【「『，。、；：]/.test(part.item.str);
-      if (end - part.x > height * (squeezed ? .6 : .45) || previous && Math.abs(previous.x - part.x) < .1 && previous.item.str === part.item.str) trouble();
+      // Chinese layout squeezes adjacent punctuation (】（, ），) by up to half a character; that is not overprinting. A
+      // stop before an opening bracket can both be squeezed, by nearly a whole character (4．（2分）). A Symbol font's
+      // character over its neighbour is not where the text layer puts it, as some exports give it.
+      const closing = /[】）」』，。．、；：！？]$/.test(previous?.item.str ?? ""), opening = /^[（【「『]/.test(part.item.str);
+      const squeezed = closing || /^[（【「『，。、；：]/.test(part.item.str);
+      const symbol = [part, ...previous ? [previous] : []].some(run => printedParts(run).some(printed => symbolic.has(printed.item.fontName)));
+      if (end - part.x > height * (symbol ? .15 : closing && opening ? .9 : squeezed ? .6 : .45) || previous && Math.abs(previous.x - part.x) < .1 && previous.item.str === part.item.str) trouble();
       previous = part;
       // A missing dot is common in positioned option columns. Require both a
       // wide physical gap and the next consecutive label; prose is not split.
@@ -649,6 +713,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
       for (const part of split) result.lines.push({ ref: part.attrs.id, text: wordSourceText(part), box: [column.x / geometry.width * 1000, Math.max(0, baseline - height) / geometry.height * 1000, (column.right - column.x) / geometry.width * 1000, height / geometry.height * 1000] });
     }
     if (rowTrouble) troubled.push([baseline - height, baseline]);
+    if (rowTrouble && !row.some(part => printedParts(part).some(run => symbolic.has(run.item.fontName)))) plainTrouble = true;
     rowTrouble = false;
   }
   // Unmatched rules may be tables, writing lines, fractions, or partial
@@ -672,6 +737,12 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     // Converting by rules cuts those rows from the page, as it does a formula, and reads the rest again.
     if (local && (options.pass ?? 0) < 3) return extractPdfNativeText(content, geometry, pageNumber, givenImages,
       { local, pass: (options.pass ?? 0) + 1, spans: [...options.spans ?? [], ...troubled, ...drawnLeft, ...unhandled.map(box => [box[1] - body * .7, box[1] + body * .7] as [number, number])] });
+    // A row with a Symbol font's characters was recognized from the page while they could not be read. Where its words
+    // or a bar printed with them cannot be put together, it still is, and the rest of the page keeps its text.
+    const withSymbols = (rule: Box) => runs.some(run => printedParts(run).some(part => symbolic.has(part.item.fontName))
+      && run.x < rule[0] + rule[2] + body && run.x + run.width > rule[0] - body && Math.abs(run.y - run.height / 2 - rule[1]) < body);
+    if (!local && (options.pass ?? 0) < 3 && !plainTrouble && !drawnLeft.length && unhandled.every(withSymbols)) return extractPdfNativeText(content, geometry, pageNumber, givenImages,
+      { pass: (options.pass ?? 0) + 1, spans: [...options.spans ?? [], ...troubled, ...unhandled.map(box => [box[1] - body * .7, box[1] + body * .7] as [number, number])] });
     return { ...result, reason: "存在未能可靠保留的线条、下划线或重叠文字，使用视觉识别" };
   }
   if ((!local && images.length > 12) || images.some(image => !image.pageBounds)) return { ...result, reason: "原图数量或位置不能可靠对应，使用视觉识别" };

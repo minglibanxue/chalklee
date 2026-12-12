@@ -130,9 +130,10 @@ function merged(parts: PdfRun[], latex: string, y: number, body: number, extent:
 
 /**
  * Fractions, roots and overlines from the bars printed with them, innermost first, then systems of equations from their
- * brace; runs consumed are replaced by one rebuilt formula each, standing on its line's baseline. Returns the rules used.
+ * brace; runs consumed are replaced by one rebuilt formula each, standing on its line's baseline. Returns the rules used,
+ * and `unsettled`: root signs drawn on the page whose formula could not be rebuilt.
  */
-export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly PdfRule[], body: number, upright: UprightTest, pageWidth: number, drawn: readonly PdfRule[] = []): { runs: PdfRun[]; rules: Set<number>; marks: PdfRule[] } {
+export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly PdfRule[], body: number, upright: UprightTest, pageWidth: number, drawn: readonly PdfRule[] = []): { runs: PdfRun[]; rules: Set<number>; marks: PdfRule[]; unsettled: PdfRule[] } {
   let runs = input.map(plainMathLetters);
   // A root sign printed in one run with what it covers is cut where its bar begins.
   runs = runs.flatMap(run => {
@@ -141,7 +142,7 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     if (!sign || !bar) return [run];
     return [{ ...run, item: { ...run.item, str: sign[1] }, width: bar[0] - run.x }, { ...run, item: { ...run.item, str: sign[2] }, x: bar[0], width: right(run) - bar[0] }];
   });
-  const used = new Set<number>(), marks: PdfRule[] = [];
+  const used = new Set<number>(), marks: PdfRule[] = [], unsettled: PdfRule[] = [];
   const pending = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule[2] >= 2 && rule[2] < pageWidth * .4 && rule[3] <= 1.5).sort((a, b) => a.rule[2] - b.rule[2]);
   // Where a bar's root sign comes down to: its glyph's line, or the foot of a drawn tick.
   const footOf = (rule: PdfRule) => {
@@ -234,6 +235,8 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
       runs = [...runs.filter(run => !under.includes(run)), merged(under, `\\overline{${layoutLatex(under, upright)}}`, lineBaseline(under, runs, Math.max(...under.map(run => run.y)), body), body, [rule])];
       used.add(index);
     }
+    // A root sign drawn whole whose radicand is not made out: its words alone would lose it.
+    if (tick && !used.has(index)) unsettled.push(alone(tick)!);
   }
   // A system: two or more rows stacked right of a "{", around its middle.
   for (const brace of runs.filter(run => run.item.str.trim() === "{")) {
@@ -268,7 +271,7 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     const parts = [brace, ...lines.flat()];
     runs = [...runs.filter(run => !parts.includes(run)), merged(parts, `\\begin{cases}${lines.map(row => layoutLatex(row, upright)).join("\\\\")}\\end{cases}`, brace.y, body)];
   }
-  return { runs, rules: used, marks };
+  return { runs, rules: used, marks, unsettled };
 }
 
 const MATH_FONT = /math/i;
