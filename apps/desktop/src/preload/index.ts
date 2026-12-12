@@ -7,6 +7,7 @@ import type { QuestionBankChange } from "../shared/questionBank/search";
 import type { QuestionTagTree } from "../shared/questionBank/tagTree";
 import type { AssistantEvent, AssistantUiRequest, OrganizeRecord } from "../shared/agent/assistant";
 import type { AppUpdateState } from "../shared/settings/app";
+import type { OcrSwitched } from "../shared/settings/ocr";
 
 const windowControls: WindowControlsApi = {
   act: action => ipcRenderer.send("window:control", action),
@@ -92,10 +93,10 @@ const api: ChalkLeeDesktopApi = {
   chooseOcr: choice => ipcRenderer.invoke("ocr:choose", choice),
   chooseExternalOcr: choice => ipcRenderer.invoke("ocr:choose-external", choice),
   setExternalOcrFallback: enabled => ipcRenderer.invoke("ocr:external-fallback", enabled),
-  onExternalOcrSwitched: listener => {
-    const handler = (_event: Electron.IpcRendererEvent, switched: { from: string; to: string }) => listener(switched);
-    ipcRenderer.on("ocr:external-switched", handler);
-    return () => ipcRenderer.removeListener("ocr:external-switched", handler);
+  onOcrSwitched: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, switched: OcrSwitched) => listener(switched);
+    ipcRenderer.on("ocr:switched", handler);
+    return () => ipcRenderer.removeListener("ocr:switched", handler);
   },
   saveOcrConfig: draft => ipcRenderer.invoke("ocr:save", draft),
   deleteOcrConfig: id => ipcRenderer.invoke("ocr:delete", id),

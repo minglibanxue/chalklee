@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { rm } from "node:fs/promises";
 import { activeChoice, uniqueName } from "../../shared/settings/addedServices";
 import {
   isOcrProvider, OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, QWEN_OCR_WORKSPACE_ID,
-  type OcrConfigDraft, type OcrConfigView, type OcrConnectionTest, type OcrKeyField, type OcrProviderId, type OcrSettingsView
+  type OcrConfigDraft, type OcrConfigView, type OcrConnectionTest, type OcrKeyField, type OcrProviderId, type OcrSettingsView,
+  type OcrSwitched
 } from "../../shared/settings/ocr";
 import { checkBaiduOcrAccess } from "../conversion/baiduOcr";
 import { checkDeepSeekKey } from "../conversion/deepseekOcr";
@@ -179,14 +181,7 @@ export function ocrDraftConnection(draft: OcrConfigDraft): Promise<ConversionOcr
 
 /** The OCR used for converting originals, or nothing when the conversion model reads scanned pages itself. */
 export async function conversionOcr(): Promise<ConversionOcr | undefined> {
-  try {
-    const settings = await readSettings();
-    const config = settings.configs.find(item => item.id === ownChoice(settings));
-    return config ? savedConnection(config) : undefined;
-  } catch {
-    // Unreadable settings must not stop a conversion that works without OCR.
-    return undefined;
-  }
+  return (await chosenConversionOcr())?.ocr;
 }
 
 /** An OCR added in settings, to read with. */
@@ -203,25 +198,52 @@ export async function externalOcr(): Promise<ChosenOcr | undefined> {
   }
 }
 
+/** The OCR ChalkLee AI converts with, and its name. */
+export async function chosenConversionOcr(): Promise<ChosenOcr | undefined> {
+  // Unreadable settings must not stop a conversion that works without OCR.
+  try {
+    const settings = await readSettings();
+    const config = settings.configs.find(item => item.id === ownChoice(settings));
+    return config ? { id: config.id, name: config.name, ocr: savedConnection(config) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const switches = new EventEmitter();
+/** Hears of each OCR that becomes a choice because the balance of the one before ran out. */
+export function onOcrSwitched(listener: (switched: OcrSwitched) => void): () => void {
+  switches.on("switched", listener);
+  return () => { switches.off("switched", listener); };
+}
+
 /**
- * The balance of the OCR external AI applications read with (`from`) ran out: another one added becomes their choice,
- * as choosing it on the 外部连接 page does, ChalkLee AI's own first, then in the order added; never one whose balance
- * ran out already (`skip`). When another was chosen since, it goes on with that one; none when there is no other.
+ * The balance of the OCR in use (`from`) ran out: another one added becomes the choice, as choosing it in settings
+ * does, the other side's own first, then in the order added; never one whose balance ran out already (`skip`). When
+ * another was chosen since, it goes on with that one; none when there is no other.
  */
-export function switchExternalOcrForBalance(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined> {
+function switchForBalance(external: boolean, from: string, skip: readonly string[]): Promise<ChosenOcr | undefined> {
   return serialized(async () => {
     const settings = await readSettings();
-    const current = externalChoice(settings), own = ownChoice(settings);
+    const current = external ? externalChoice(settings) : ownChoice(settings), other = external ? ownChoice(settings) : externalChoice(settings);
     const ready = (config: StoredOcrConfig | undefined): ChosenOcr | undefined => {
       if (!config || config.id === from || skip.includes(config.id)) return undefined;
       try { return { id: config.id, name: config.name, ocr: savedConnection(config) }; } catch { return undefined; }
     };
     if (current !== from) return ready(settings.configs.find(item => item.id === current));
-    const next = [settings.configs.find(item => item.id === own), ...settings.configs].map(ready).find(Boolean);
-    if (next) await save({ ...settings, external: next.id });
+    const next = [settings.configs.find(item => item.id === other), ...settings.configs].map(ready).find(Boolean);
+    if (!next) return undefined;
+    await save(external ? { ...settings, external: next.id } : { ...settings, choice: next.id });
+    const before = settings.configs.find(item => item.id === from)?.name;
+    if (before) switches.emit("switched", { from: before, to: next.name, external } satisfies OcrSwitched);
     return next;
   });
 }
+
+/** For external AI applications: the new OCR becomes their choice on the 外部 AI 连接 page. */
+export const switchExternalOcrForBalance = (from: string, skip: readonly string[]) => switchForBalance(true, from, skip);
+/** For ChalkLee AI's conversions: the new OCR becomes the 文字识别 chosen on its page. */
+export const switchConversionOcrForBalance = (from: string, skip: readonly string[]) => switchForBalance(false, from, skip);
 
 // A synthetic 320×160 PNG that reads “123”. Testing a provider never sends the user's document.
 const OCR_TEST_PAGE = "iVBORw0KGgoAAAANSUhEUgAAAUAAAACgCAAAAABYyOpAAAABBUlEQVR42u3asQ4AEAxAwf7/T7OZDKSRoPfmiritiWhKFQgAAgQIUAABAgQogAABAhRAgAABCiBAgAAFECBAgAIIECBAAQQIEKAAAgQIUAABAgQogAABAgQogAABAhRAgAAB6lbAGK3MzMpNAwQIECBAgAABAgQIsA5g/ml75wACBAgQIECAAAECBAjQKgcQIECAAAECBAgQIMCXAE/eAhAgQIAAAQIECBAgwN8BTy5nZb+3AQQIECBAgAABAgQIsHwAAQIECFAAAQIEKIAAAQIUQIAAAQogQIAABRAgQIACCBAgQAEECBCgAAIECFAAAQIEKIAAAQIEKIAAAQIUQIAAAWq3DgMulq6leAGpAAAAAElFTkSuQmCC";

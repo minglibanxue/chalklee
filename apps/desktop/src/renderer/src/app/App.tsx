@@ -406,7 +406,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setAiSettingsRevision(value => value + 1);
   });
   // The OCR external AI reads with ran out of balance, and another the teacher added went on.
-  useEffect(() => window.chalkLee.onExternalOcrSwitched(switched => notify(ocrSwitchedText(switched, "外部 AI "))), []);
+  useEffect(() => window.chalkLee.onOcrSwitched(switched => notify(ocrSwitchedText(switched, switched.external ? "外部 AI " : ""))), []);
   // Originals the empty task list offers to convert in one go.
   const workspaceConvertible = useMemo(() => workspace ? conversionTargets(workspace.root, conversionTasks).start.length : 0, [workspace, conversionTasks]);
   const convertingTreePaths = useConvertingTreePaths(workspace?.root, conversionTasks);

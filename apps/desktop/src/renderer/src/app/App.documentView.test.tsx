@@ -77,7 +77,7 @@ beforeEach(() => {
     innerWidth: 1280, matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     requestAnimationFrame: vi.fn(() => 1), cancelAnimationFrame: vi.fn(),
     chalkLee: { restoreWorkspace: async () => snapshot, readDocument, onWorkspaceChange: () => () => {}, getWorkspaceFileClipboard: async () => null, listWorkspaceFavorites: async () => [],
-      getAppUpdateState: async () => ({ currentVersion: "0.2.0", status: "idle" }), onAppUpdateState: () => () => {}, onExternalOcrSwitched: () => () => {},
+      getAppUpdateState: async () => ({ currentVersion: "0.2.0", status: "idle" }), onAppUpdateState: () => () => {}, onOcrSwitched: () => () => {},
       readQuestionBasket: async () => [], onQuestionBankChange: () => () => {}, onConversionReveal: () => () => {},
       readQuestionTagTree: async () => ({ groups: [], tags: [] }), searchQuestionBank: async () => ({ total: 0, items: [], facets: {}, status: { state: "ready" } }),
       readQuestionBankOverview: async () => ({ documents: 0, questions: 0, tags: 0, recentDocuments: 0, recentQuestions: 0 }),

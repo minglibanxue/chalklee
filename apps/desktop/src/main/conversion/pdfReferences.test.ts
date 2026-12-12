@@ -834,6 +834,37 @@ describe("PDF content references", () => {
     expect(runImportAgent).toHaveBeenCalledTimes(1 + pages.length);
   });
 
+  it("goes on with another OCR from the page on which the balance of the first ran out, where one is given", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("2. 由转换模型识别")));
+    ocr.recognize.mockReset().mockRejectedValueOnce(new BaiduOcrError("百度智能云账户余额不足，请充值后继续。", true)).mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
+    const nextOcr = vi.fn(async () => ({ ocr: { provider: "baidu-paddleocr-vl" as const, credentials: { apiKey: "school-key", secretKey: "school-secret" } } }));
+    const pages = [unit(1), unit(2), unit(3)];
+    const switched = (await preparePdfReferences({
+      input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units: pages, warnings: [] },
+      cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {},
+      ocr: { provider: "baidu-paddleocr-vl", credentials: { apiKey: "ocr-key", secretKey: "ocr-secret" } }, nextOcr
+    }))!;
+    // The page it ran out on is read again by the other OCR, and so is every other page; the conversion model reads none.
+    expect(nextOcr).toHaveBeenCalledOnce();
+    expect(ocr.recognize).toHaveBeenCalledTimes(1 + pages.length);
+    expect(runImportAgent).not.toHaveBeenCalled();
+    expect(switched.units.map(item => item.ocr)).toEqual(["百度智能云 PaddleOCR-VL", "百度智能云 PaddleOCR-VL", "百度智能云 PaddleOCR-VL"]);
+    expect(switched.input.warnings.filter(warning => warning.includes("起改用"))).toEqual([expect.stringMatching(/^百度智能云 PaddleOCR-VL 不可用（百度智能云账户余额不足，请充值后继续。），第\d页起改用百度智能云 PaddleOCR-VL 识别。$/)]);
+
+    // A Key that is wrong is no balance: the conversion model reads the rest, as with no other OCR.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    nextOcr.mockClear();
+    ocr.recognize.mockReset().mockRejectedValue(new BaiduOcrError("API Key 不正确，请从百度智能云的应用列表重新复制。", true));
+    const refused = (await preparePdfReferences({
+      input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units: [unit(1), unit(2)], warnings: [] },
+      cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {},
+      ocr: { provider: "baidu-paddleocr-vl", credentials: { apiKey: "ocr-key", secretKey: "ocr-secret" } }, nextOcr
+    }))!;
+    expect(nextOcr).not.toHaveBeenCalled();
+    expect(refused.input.warnings.filter(warning => warning.startsWith("OCR 模型不可用"))).toHaveLength(1);
+    expect(refused.units.every(item => item.ocr === undefined)).toBe(true);
+  });
+
   it("has the conversion model correct an OCR reading that fails a check instead of reading the page again", async () => {
     ocr.recognize.mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
     vi.mocked(assertPdfTranscriptFigures).mockRejectedValueOnce(new Error("图注重复转录：从正面看（figure_1）"));

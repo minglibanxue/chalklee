@@ -341,6 +341,11 @@ export function switchConversionForBalance(from: string, skip: readonly string[]
   });
 }
 
+/** Whether a conversion goes on with another model or OCR added when the balance of the one it uses runs out. */
+export async function conversionFallbackAllowed(): Promise<boolean> {
+  return (await readSettings()).conversionFallback === true;
+}
+
 /** Chosen in settings: whether a conversion goes on with another model when the balance of its own runs out. */
 export function setConversionFallback(enabled: boolean): Promise<AiServicesView> {
   return serialized(async () => {

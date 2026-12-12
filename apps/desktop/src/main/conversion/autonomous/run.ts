@@ -25,7 +25,8 @@ import { wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLayout } from "./layout";
 import { illustratedScan, importIllustratedPages } from "../pageAgentImport";
 import { preparePdfReferences } from "../pdfReferences";
-import { conversionOcr } from "../../settings/ocr";
+import { chosenConversionOcr } from "../../settings/ocr";
+import { conversionOcrFallback } from "../ocrFallback";
 import { readMarkerRules } from "../../workspace/conversionRules";
 import { compileMarkerRules } from "../../../shared/conversion/markerRules";
 import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, startReferencePlan, withOriginalParagraphs, type EarlyReferencePlan } from "../referenceAgent";
@@ -325,6 +326,8 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   signal.throwIfAborted();
   const retry = proofreading && input.retryOf ? await readImportRetryHistory(session.root, input.retryOf, input.sourceHash) : undefined;
   const preparing = Date.now();
+  // Read with the OCR chosen in settings; another may take over once its balance runs out.
+  const ocrChoice = proofreading ? undefined : await chosenConversionOcr(), nextOcr = conversionOcrFallback(ocrChoice);
   // A scan laid out with pictures throughout, such as a primary-school workbook, is laid out page by page by looking
   // at each page. Calls spent finding out, or on a model that could not do it, count toward this conversion either way.
   const layoutCalls: ImportModelCall[] = [];
@@ -332,13 +335,13 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const template = makeDocument(session.title, input, path.relative(session.root, session.sourceFile).split(path.sep).join("/"));
     template.provenance!.sources[0].fileName = session.sourceName;
     const result = await importIllustratedPages({ session, input, template, credentials: session.credentials, cacheDirectory, signal, progress, calls: layoutCalls, save: saveImportDocument,
-      ocr: await conversionOcr() });
+      ocr: ocrChoice?.ocr, nextOcr });
     if (result) return result;
   }
   let earlyPlan: EarlyReferencePlan | undefined;
   const pdfReferences = input.units.every(unit => unit.page) && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
     input, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
-    ocr: proofreading ? undefined : await conversionOcr(),
+    ocr: proofreading ? undefined : ocrChoice?.ocr, nextOcr,
     // Questions are organized while the figures are still being checked.
     textReady: draftOnly ? early => { earlyPlan = startReferencePlan(early, session.sourceName, session.credentials, signal); } : undefined
   }) : undefined;

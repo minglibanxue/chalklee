@@ -140,5 +140,8 @@ export interface OcrConnectionTest { latencyMs: number }
  * Says the balance of one OCR ran out and which went on, by the names the teacher gave them, as “DeepSeek OCR 余额不足，
  * 已改用百度智能云识别”; `who`, as 外部 AI, says what reads with it.
  */
+/** One OCR going on for another whose balance ran out, by the names the teacher gave them; `external`: for external AI. */
+export interface OcrSwitched { from: string; to: string; external: boolean }
+
 export const ocrSwitchedText = ({ from, to }: { from: string; to: string }, who = "") =>
   `${textWithName("", from, "余额不足，")}${textWithName(`${who}已改用`, to, "识别")}`;

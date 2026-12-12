@@ -112,7 +112,7 @@ import { readChalkLeeArchive, readChalkLeeArchiveMetadata } from "@chalklee/form
 import { chooseSearch, deleteSearchConfig, getSearchSettings, revealSearchKey, saveSearchConfig, searchCredentials, searchDraftCredentials } from "./settings/search";
 import { publicWebUrl, WebSearchService } from "./agent/webSearch";
 import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/webSearch";
-import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllowed, getOcrSettings, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
+import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllowed, getOcrSettings, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { flushLogs, installLogging, removeOldCrashDumps } from "./diagnostics/log";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
@@ -2017,19 +2017,15 @@ async function startLocalAgentServer() {
     }
     return workspaceRoot!;
   };
+  // Said in the window whenever another OCR takes over, for ChalkLee AI's conversions or for external AI.
+  onOcrSwitched(switched => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ocr:switched", switched); });
   externalImports = new ExternalImportService({
     workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage, notes: () => questionBank.documentNotes(),
     editorUrl: file => localAgentServer!.editorUrl(file),
     track: event => conversionQueue.trackExternal(event),
     // Where the teacher allows it on the 外部 AI 连接 page, another OCR they added goes on once the balance of the one
     // external AI reads with runs out.
-    ocrFallback: async (from, skip) => {
-      if (!await externalOcrFallbackAllowed().catch(() => false)) return undefined;
-      const before = (await getOcrSettings()).configs.find(item => item.id === from)?.name;
-      const next = await switchExternalOcrForBalance(from, skip);
-      if (next && before && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ocr:external-switched", { from: before, to: next.name });
-      return next;
-    },
+    ocrFallback: async (from, skip) => await externalOcrFallbackAllowed().catch(() => false) ? switchExternalOcrForBalance(from, skip) : undefined,
     changed: (filePath, kind = "added") => {
       const change: WorkspaceChange = { kind, path: filePath, at: Date.now() };
       localAgentServer?.publish("workspace:changed", change);

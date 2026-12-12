@@ -7,7 +7,7 @@ vi.mock("electron", () => ({
   app: { getPath: () => state.directory },
   safeStorage: { isEncryptionAvailable: () => state.available, getSelectedStorageBackend: () => "keychain", encryptString: (key: string) => Buffer.from(`sealed:${key}`), decryptString: (buffer: Buffer) => buffer.toString().replace(/^sealed:/, "") }
 }));
-const { addDeepSeekOcr, chooseExternalOcr, chooseOcr, conversionOcr, deleteOcrConfig, externalOcr, externalOcrFallbackAllowed, getOcrSettings, ocrDraftConnection, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance } = await import("./ocr");
+const { addDeepSeekOcr, chooseExternalOcr, chooseOcr, conversionOcr, deleteOcrConfig, externalOcr, externalOcrFallbackAllowed, getOcrSettings, ocrDraftConnection, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchConversionOcrForBalance, switchExternalOcrForBalance } = await import("./ocr");
 const file = () => path.join(state.directory, "ocr-settings.json");
 const sealed = (key: string) => Buffer.from(`sealed:${key}`).toString("base64");
 const BAIDU = "百度智能云 PaddleOCR-VL";
@@ -144,6 +144,28 @@ describe("external AI OCR", () => {
     await chooseExternalOcr("conversion");
     expect(await switchExternalOcrForBalance(baidu.id, [])).toBeUndefined();
     expect((await getOcrSettings()).external).toBe("conversion");
+  });
+  it("goes on with another OCR for ChalkLee AI's conversions, external AI's own first, and says so once per switch", async () => {
+    const heard: unknown[] = [];
+    const stop = onOcrSwitched(switched => heard.push(switched));
+    try {
+      const { configs: [baidu] } = await saveOcrConfig({ apiKey: "ak", secretKey: "sk" });
+      const second = (await saveOcrConfig({ apiKey: "ak-2", secretKey: "sk-2" })).configs[1];
+      const deepSeekId = (await saveOcrConfig({ provider: "deepseek", apiKey: "sk-ds" })).configs[2].id;
+      await chooseOcr(baidu.id);
+      await chooseExternalOcr(deepSeekId);
+      expect(await switchConversionOcrForBalance(baidu.id, [])).toMatchObject({ id: deepSeekId, name: "DeepSeek OCR" });
+      // It becomes ChalkLee AI's choice; external AI's stays as chosen.
+      expect(await getOcrSettings()).toMatchObject({ choice: deepSeekId, external: deepSeekId });
+      expect(heard).toEqual([{ from: BAIDU, to: "DeepSeek OCR", external: false }]);
+      // Another page of the same conversion, or another conversion, that found out late goes on with it, without saying it again.
+      expect(await switchConversionOcrForBalance(baidu.id, [])).toMatchObject({ id: deepSeekId });
+      expect(await switchConversionOcrForBalance(deepSeekId, [baidu.id])).toMatchObject({ id: second.id });
+      expect(await switchConversionOcrForBalance(second.id, [baidu.id, deepSeekId])).toBeUndefined();
+      expect(heard).toHaveLength(2);
+      await switchExternalOcrForBalance(deepSeekId, []);
+      expect(heard.at(-1)).toEqual({ from: "DeepSeek OCR", to: `${BAIDU} 2`, external: true });
+    } finally { stop(); }
   });
   it("goes on with another OCR only when turned on for external AI, off by default, kept as models come and go", async () => {
     expect((await getOcrSettings()).externalFallback).toBe(false);

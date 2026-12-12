@@ -8,7 +8,7 @@ import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { printedDocumentBodySize } from "../../shared/conversion/printedText";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
-import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
 import { autonomousLayoutDefaults } from "./autonomous/layout";
@@ -149,6 +149,8 @@ export async function importIllustratedPages(options: {
   save: typeof saveImportDocument;
   /** The OCR that reads each page before the model lays it out. */
   ocr?: ConversionOcr;
+  /** Another OCR to go on with once the balance of the one reading ran out, where the teacher allows it in settings. */
+  nextOcr?(): Promise<{ ocr: ConversionOcr } | undefined>;
 }): Promise<ImportResult | undefined> {
   const { input, template, credentials, signal, calls } = options;
   const started = Date.now();
@@ -191,16 +193,26 @@ export async function importIllustratedPages(options: {
     return run;
   };
 
-  // OCR that refuses the account is not asked again; a page it cannot read is laid out from its picture alone.
-  let recognizer = options.ocr && pageRecognizer(options.ocr);
-  const read = async (unit: ImportUnit): Promise<PreparedPage | undefined> => {
-    if (!recognizer) return undefined;
-    try { return await preparePage(recognizer, unit, signal); }
-    catch (error) {
-      signal.throwIfAborted();
-      if (error instanceof OcrError && error.account) recognizer = undefined;
-      return undefined;
+  // OCR that refuses the account is not asked again; a page it cannot read is laid out from its picture alone. Where its
+  // balance ran out, another OCR the teacher added may go on, reading this page again and the rest.
+  let recognizer = options.ocr && pageRecognizer(options.ocr), readingBy = options.ocr && ocrServiceName(options.ocr);
+  let switching: Promise<void> | undefined;
+  const read = async (unit: ImportUnit): Promise<{ prepared?: PreparedPage; by?: string } | undefined> => {
+    for (let tries = 0; recognizer && tries < 4; tries++) {
+      const reader = recognizer, by = readingBy;
+      try { const prepared = await preparePage(reader, unit, signal); return prepared ? { prepared, by } : undefined; }
+      catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof OcrError && error.account)) return undefined;
+        if (reader !== recognizer) continue;
+        const balance = conversionServiceProblem(error.message) === BALANCE_PROBLEM;
+        await (switching ??= (async () => {
+          const next = balance ? await options.nextOcr?.().catch(() => undefined) : undefined;
+          recognizer = next && pageRecognizer(next.ocr); readingBy = next && ocrServiceName(next.ocr);
+        })().finally(() => { switching = undefined; }));
+      }
     }
+    return undefined;
   };
 
   const queue = units.filter(unit => !records.has(unit.id));
@@ -208,11 +220,11 @@ export async function importIllustratedPages(options: {
   const convert = async (unit: ImportUnit, written?: () => void) => {
     report(`正在整理${unit.label}`);
     try {
-      const prepared = await read(unit);
+      const reading = await read(unit), prepared = reading?.prepared;
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push({ ...call, unit: unit.id }), preview: preview(unit), progress: report, written, ...(prepared ? { prepared } : {}) });
       if (!result.finished) throw new Error(UNFINISHED);
       const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.rounds ? { rounds: result.rounds } : {}),
-        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}), ...(prepared && options.ocr ? { ocr: ocrServiceName(options.ocr) } : {}) };
+        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}), ...(reading?.by ? { ocr: reading.by } : {}) };
       records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
     } catch (error) {

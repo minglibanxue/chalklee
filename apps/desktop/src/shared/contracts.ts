@@ -2,7 +2,7 @@ import type { WorkspaceListing } from "./workspaceListing";
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
-import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
+import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView, OcrSwitched } from "./settings/ocr";
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
@@ -325,7 +325,7 @@ export interface ChalkLeeDesktopApi {
   chooseExternalOcr(choice: string): Promise<OcrSettingsView>;
   setExternalOcrFallback(enabled: boolean): Promise<OcrSettingsView>;
   /** The balance of the OCR external AI applications read with ran out, and another added one went on. */
-  onExternalOcrSwitched(listener: (switched: { from: string; to: string }) => void): () => void;
+  onOcrSwitched(listener: (switched: OcrSwitched) => void): () => void;
   saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView>;
   deleteOcrConfig(id: string): Promise<OcrSettingsView>;
   revealOcrKey(id: string, field: OcrKeyField): Promise<string>;
