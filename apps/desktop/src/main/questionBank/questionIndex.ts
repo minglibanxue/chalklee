@@ -23,7 +23,7 @@ import {
   questionDuplicateBucket,
   questionSurroundings,
   summarizeQuestionBank,
-  rememberUngroupedQuestions,
+  rememberQuestionCandidates,
   type IndexedQuestion,
   type PreparedQuestionBankSearch,
   type QuestionBankChange,
@@ -141,6 +141,7 @@ export class QuestionBankIndex {
   // Duplicate edges never cross partitions. A common unique numeric/formula
   // signature needs only one map entry rather than three temporary buckets.
   private partitions = new Map<number, IndexedQuestion | Set<IndexedQuestion>>();
+  private readonly candidates = new WeakSet<IndexedQuestion>();
   private dirtyPartitions = new Set<number>();
   private waitingFigurePartitions = new Set<number>();
   private questions: IndexedQuestion[] = [];
@@ -940,14 +941,23 @@ export class QuestionBankIndex {
 
   private rebuild() {
     if (this.rebuildTimer) { clearTimeout(this.rebuildTimer); this.rebuildTimer = null; }
-    const questions = [...this.documents.values()].flatMap(document => document.questions);
+    // Publish a new snapshot for searches without repeatedly growing and
+    // copying the full array as more papers finish indexing.
+    const documents = [...this.documents.values()];
+    const questions = new Array<IndexedQuestion>(documents.reduce((size, doc) => size + doc.questions.length, 0));
+    let position = 0;
+    for (const document of documents) for (const question of document.questions) questions[position++] = question;
     // Figures that differ in bytes are compared by look once read; until then the questions stay apart.
     const unread = new Set<string>();
     const figureKeys = new Map<string, string[]>();
     for (const key of this.dirtyPartitions) {
       const partition = this.partitions.get(key);
       if (!partition) continue;
-      if (!(partition instanceof Set)) { partition.duplicateGroup = partition.key; continue; }
+      if (!(partition instanceof Set)) {
+        this.candidates.delete(partition);
+        partition.duplicateGroup = partition.key;
+        continue;
+      }
       const consider = (figure: string) => {
         if (!this.figurePrints.has(figure) && figure.startsWith("sha256:")) {
           unread.add(figure);
@@ -958,6 +968,7 @@ export class QuestionBankIndex {
       // the size limits and figure matching rules within each genuine partition.
       const exact = new Map<string, IndexedQuestion[]>();
       for (const question of partition) {
+        this.candidates.add(question);
         const signature = questionDuplicatePartition(question);
         const matches = exact.get(signature);
         if (matches) matches.push(question);
@@ -985,11 +996,11 @@ export class QuestionBankIndex {
       }
     }
     this.dirtyPartitions.clear();
-    if (this.partitions.size === questions.length && ![...this.documents.values()].some(document => document.repeatedQuestionIds)) {
-      rememberUngroupedQuestions(questions);
+    if (!documents.some(document => document.repeatedQuestionIds)) {
+      rememberQuestionCandidates(questions, this.partitions.size === questions.length ? undefined : this.candidates);
     }
     this.questions = questions;
-    this.knowledge = [...this.documents.values()].flatMap(document => document.knowledge);
+    this.knowledge = documents.flatMap(document => document.knowledge);
     this.overviewCache = undefined;
     this.searches.clear();
     // Records follow their questions into moved documents and through edits.
@@ -1000,7 +1011,7 @@ export class QuestionBankIndex {
     }
     if (unread.size) this.printFigures(unread, questions);
     this.revision++;
-    const failedDocuments = [...this.documents.values()].filter(document => document.failed).length;
+    const failedDocuments = documents.filter(document => document.failed).length;
     this.status = { ...this.status, questionCount: questions.length, failedDocuments };
     this.options.changed?.({ revision: this.revision, status: this.status });
   }

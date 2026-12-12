@@ -1684,27 +1684,43 @@ const copiesOf = (group: GroupedQuestion) => "copies" in group ? group.copies : 
 
 // Duplicate groups change only when the index is rebuilt, which replaces the question array.
 const groupCache = new WeakMap<readonly IndexedQuestion[], { groups: readonly GroupedQuestion[]; byKey?: Map<string, GroupedQuestion> }>();
-/** A revision with unique question keys and no duplicate candidates is already grouped. */
-export function rememberUngroupedQuestions(questions: readonly IndexedQuestion[]) {
-  groupCache.set(questions, { groups: questions });
+const groupCandidates = new WeakMap<readonly IndexedQuestion[], WeakSet<IndexedQuestion>>();
+/** The index has checked that keys are unique within each paper. Only rows
+ * sharing a comparison bucket can belong to a group with another row. */
+export function rememberQuestionCandidates(questions: readonly IndexedQuestion[], candidates?: WeakSet<IndexedQuestion>) {
+  if (candidates) groupCandidates.set(questions, candidates);
+  else groupCache.set(questions, { groups: questions });
 }
 
 function questionGroups(questions: readonly IndexedQuestion[]) {
   let cached = groupCache.get(questions);
   if (!cached) {
-    const members = new Map<string, IndexedQuestion | IndexedQuestion[]>();
+    const candidates = groupCandidates.get(questions);
+    const first = new Map<string, number>();
+    const duplicates = new Map<number, IndexedQuestion[]>();
+    const ordered: IndexedQuestion[] = [];
     for (const question of questions) {
-      const group = members.get(question.duplicateGroup);
-      if (!group) members.set(question.duplicateGroup, question);
-      else if (Array.isArray(group)) group.push(question);
-      else members.set(question.duplicateGroup, [group, question]);
+      // Accessing duplicateGroup on a packed singleton constructs its full
+      // path key. Keep its place in the results without allocating that key.
+      if (!candidates || candidates.has(question)) {
+        const key = question.duplicateGroup;
+        const at = first.get(key);
+        if (at !== undefined) {
+          const copies = duplicates.get(at);
+          if (copies) copies.push(question);
+          else duplicates.set(at, [ordered[at], question]);
+          continue;
+        }
+        first.set(key, ordered.length);
+      }
+      ordered.push(question);
     }
-    const groups = Array.from(members.values(), (copies): GroupedQuestion => {
-      if (!Array.isArray(copies)) return copies;
+    const groups: GroupedQuestion[] = ordered;
+    for (const [at, copies] of duplicates) {
       copies.sort(preferCopy);
       const originals = copies.filter(copy => !copy.copiedFrom);
       const sources = originals.length ? originals : copies;
-      return {
+      groups[at] = {
         copies,
         tags: [...new Set(copies.flatMap(copy => copy.tags))],
         topics: [...new Set(copies.flatMap(copy => copy.topics))],
@@ -1716,7 +1732,7 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
         },
         difficulty: copies.find(copy => copy.difficulty)?.difficulty ?? null
       };
-    });
+    }
     cached = { groups };
     groupCache.set(questions, cached);
   }
@@ -1740,14 +1756,20 @@ function shownCopy(group: GroupedQuestion, copy: IndexedQuestion): QuestionBankE
 export function questionCopies(questions: readonly IndexedQuestion[], path: string, questionId: string): IndexedQuestion[] {
   const key = questionBankKey(path, questionId);
   const index = questionGroups(questions);
+  const candidates = groupCandidates.get(questions);
   if (!index.byKey) {
     index.byKey = new Map();
     for (const group of index.groups) {
       if ("copies" in group) for (const copy of group.copies) index.byKey.set(copy.key, group);
-      else index.byKey.set(group.key, group);
+      else if (!candidates || candidates.has(group)) index.byKey.set(group.key, group);
     }
   }
   const group = index.byKey.get(key);
+  if (!group && candidates) {
+    // During a rebuild the caller may not have a per-document lookup.
+    const own = questions.find(q => q.path === path && q.questionId === questionId);
+    return own ? [own] : [];
+  }
   if (!group) return [];
   return [...copiesOf(group)].sort((left, right) => Number(right.key === key) - Number(left.key === key));
 }

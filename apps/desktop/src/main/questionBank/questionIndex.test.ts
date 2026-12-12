@@ -421,6 +421,33 @@ describe("workspace question bank index", () => {
     expect(reopened.search({ query: "批量整理后" }).total).toBe(129);
   });
 
+  it("keeps independent packed questions in order as a copy appears, moves and disappears", async () => {
+    const a = path.join(root, "主卷.chalklee"), b = path.join(root, "副卷.chalklee");
+    const stem = (n: number) => `一块矩形草坪的面积为 ${n} 平方米，请写出其长和宽的一组可能取值。`;
+    const originals = Array.from({ length: 130 }, (_, i) => question("row" + i, stem(i + 100)));
+    await writePaper(a, originals);
+    const index = await openIndex();
+    const rows = (bank: QuestionBankIndex) => bank.search({ query: "矩形草坪", limit: 200 }).items;
+    const expected = originals.map(q => q.attrs.id);
+    expect(rows(index).map(q => q.questionId)).toEqual(expected);
+    for (const i of [64, 5]) {
+      await writePaper(b, [question("copy", stem(i + 100))]);
+      await index.update(b);
+      const copies = index.copies(b, "copy");
+      expect(copies.map(q => q.questionId)).toEqual(["copy", expected[i]]);
+      expect(index.copies(a, "row129").map(q => q.questionId)).toEqual(["row129"]);
+      expect(rows(index)).toHaveLength(expected.length);
+      expect(rows(index).filter(q => q.duplicates.length)).toHaveLength(1);
+    }
+    await index.flush();
+    const reopened = await openIndex();
+    expect(reopened.copies(a, "row5").map(q => q.questionId)).toEqual(["row5", "copy"]);
+    await reopened.remove(b);
+    await reopened.flush();
+    expect(rows(reopened).map(q => q.questionId)).toEqual(expected);
+    expect(rows(reopened).every(q => !q.duplicates.length)).toBe(true);
+  });
+
   it("regroups a recognition slip when the neighbouring question changes in another numeric partition", async () => {
     const a = path.join(root, "甲.chalklee"), b = path.join(root, "乙.chalklee");
     const stem = "下列关于光合作用和呼吸作用的说法中，正确的是哪一项，请根据所学知识作出判断";
