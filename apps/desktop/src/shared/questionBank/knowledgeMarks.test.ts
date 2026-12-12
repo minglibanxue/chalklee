@@ -139,6 +139,39 @@ describe("knowledge outline", () => {
     expect(() => knowledgeItemsFrom(outline, { knowledge: [{ start: "q1" }] }, null, true)).toThrow(/start「q1」/);
     expect(() => knowledgeItemsFrom(outline, { knowledge: [{ start: "k1", end: "nope" }] }, null, true)).toThrow(/end「nope」/);
   });
+
+  it("starts a table named as a piece at the heading leading into it, never back into another piece or a question", () => {
+    const table = (id: string) => ({ type: "table", attrs: { id }, content: [] });
+    const document = documentWith([
+      heading("title", 1, "Unit 1 知识清单"),
+      heading("w", 2, "二、核心词汇"), paragraph("wp", "共 20 个，页码为教材页码。"), table("wt"),
+      heading("p", 2, "三、重点短语"), table("pt"),
+      question("q", "用所给词的适当形式填空。"), table("qt")
+    ]);
+    const outline = knowledgeOutline(document);
+    expect(knowledgeItemsFrom(outline, { knowledge: [{ start: "b4", end: "b4", title: "核心词汇表" }, { start: "b6" }, { start: "b8" }] }, null))
+      .toEqual([{ id: "w", lastBlockId: "wt", title: "核心词汇表" }, { id: "p", lastBlockId: "pt" }]);
+    // An AI app naming the table by its id is read the same way.
+    expect(knowledgeItemsFrom(outline, { knowledge: [{ start: "pt" }] }, null, true)).toEqual([{ id: "p", lastBlockId: "pt" }]);
+    expect(() => knowledgeItemsFrom(outline, { knowledge: [{ start: "qt" }] }, null, true)).toThrow(/start「qt」/);
+  });
+
+  it("names a piece left unnamed under a heading each section repeats for its section", () => {
+    const document = documentWith([
+      heading("l1", 1, "第一讲 找规律填图形"), heading("k1", 2, "一、知识要点和基本方法"), paragraph("k1p", LONG), heading("e1", 2, "二、例题精讲"), question("q1", "例1 ……"),
+      heading("l2", 1, "第二讲 找规律填数"), heading("k2", 2, "一、知识要点和基本方法"), paragraph("k2p", LONG), heading("e2", 2, "二、例题精讲"), question("q2", "例1 ……"),
+      heading("k3", 2, "三、等差数列的通项"), paragraph("k3p", LONG)
+    ]);
+    const items = knowledgeItemsFrom(knowledgeOutline(document), { knowledge: [
+      { start: "b2", end: "b3", title: null }, { start: "b7", end: "b8", title: "数列的概念" }, { start: "b11", end: "b12" }
+    ] }, null);
+    expect(items).toEqual([
+      { id: "k1", lastBlockId: "k1p", title: "找规律填图形" },
+      { id: "k2", lastBlockId: "k2p", title: "数列的概念" },
+      // A heading the document does not repeat names its piece itself.
+      { id: "k3", lastBlockId: "k3p" }
+    ]);
+  });
 });
 
 describe("writing marks", () => {

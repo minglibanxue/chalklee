@@ -135,6 +135,36 @@ const CONTENTS_LINE = /\S(?:\s*(?:\.{3,}|…+|·{3,})\s*|\s+)\d{1,3}$/;
 const PAPER_PART_HEADING = /^[（(]\s*\d{1,2}\s*[）)]|^[①-⑳]|[（(]\s*共\s*\d+\s*(?:分|☆|★|颗星)/;
 /** A title that says it teaches something, as 知识点1 or 方法总结, keeps even one short line before its questions. */
 const TEACHING_TITLE = /考点|知识|要点|方法|技巧|总结|归纳|梳理|概念|定义|定理|定律|公式|性质|规律|易错|注意|大招|模型|结论/;
+/** A passage to read, as a paper's reading material outside its questions: a long line mostly in letters. */
+const isPassage = (line: string) => line.length >= 150 && (line.match(/[A-Za-z]/g)?.length ?? 0) * 2 > line.length;
+/** A line of a paper's own rather than of teaching: its head, what a part says about answering, contents, answers. */
+const paperLine = (line: string) => INSTRUCTIONS.test(line) || PAPER_HEAD.test(line) || ANSWER_LINE.test(line) || CONTENTS_LINE.test(line);
+
+/**
+ * Whether a document is a paper to answer: in two places or more it asks for names or says how to answer its parts
+ * (本大题共…，每小题 3 分；注意事项). There only what says it teaches, as 考点梳理, is found as knowledge by its headings.
+ */
+function isAnswerPaper(blocks: readonly JsonNode[]): boolean {
+  let found = 0;
+  for (const block of blocks) {
+    if (!holdsQuestion(block) && linesOf(block).some(line => INSTRUCTIONS.test(line) || PAPER_HEAD.test(line)) && ++found >= 2) return true;
+  }
+  return false;
+}
+
+/**
+ * How many words a document says outside its questions that may teach: not its title or headings, a paper's head,
+ * instructions and contents, answers set out as paragraphs, or a passage to read.
+ */
+export function knowledgeExplanationWords(document: Pick<ChalkLeeDocument, "content">): number {
+  let words = 0;
+  for (const block of (document.content.content as unknown as JsonNode[]).slice(1)) {
+    if (holdsQuestion(block) || block.type === "heading") continue;
+    for (const line of linesOf(block)) if (!paperLine(line) && !isPassage(line)) words += line.replace(/\s+/g, "").length;
+  }
+  return words;
+}
+
 /** Longer than this it is a part of a book, not one point taught. */
 const MAX_TEXT = 6000;
 const MAX_TAGS = 6;
@@ -184,6 +214,9 @@ function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: stri
   const runs: KnowledgeRun[] = [];
   const headings: string[] = [];
   let level = 0;
+  // A paper's headings before materials, as 一、光 over a passage and its questions, teach nothing.
+  const paper = isAnswerPaper(blocks);
+  const kept = (run: KnowledgeRun) => !paper || TEACHING_TITLE.test(run.title);
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index];
     if (block.type === "heading") {
@@ -200,7 +233,7 @@ function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: stri
       // The document's own title heads all of it; words too long for a title are a question or a passage turned heading.
       const notOne = (index === 0 && own === 1) || title.length < 2 || title.length > 40 || EXERCISE_HEADING.test(title) || INSTRUCTIONS.test(title) || PAPER_PART_HEADING.test(title)
         || questionTypeFromHeading(title, course) !== null;
-      if (!notOne && teaches(run, blocks[end])) {
+      if (!notOne && teaches(run, blocks[end]) && kept(run)) {
         runs.push(run);
         // Its boxes go with it.
         index = end - 1;
@@ -214,7 +247,7 @@ function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: stri
       start: block, blocks: [block], title, lines: titleLine ? lines.slice(1) : lines,
       trail: headings.slice(0, level).filter(Boolean), level: 7, order: index, end: index + 1
     };
-    if (teaches(run, blocks[index + 1])) runs.push(run);
+    if (teaches(run, blocks[index + 1]) && kept(run)) runs.push(run);
   }
   return runs;
 }

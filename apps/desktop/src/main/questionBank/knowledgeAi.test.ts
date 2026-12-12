@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
-import { findDocumentKnowledge, KNOWLEDGE_PROMPT, mayHoldKnowledge } from "./knowledgeAi";
+import { findDocumentKnowledge, KNOWLEDGE_PROMPT, KNOWLEDGE_RECHECK_PROMPT, mayHoldKnowledge } from "./knowledgeAi";
 
 const text = (value: string) => ({ type: "text", text: value });
 const paragraph = (id: string, value: string) => ({ type: "paragraph", attrs: { id }, content: [text(value)] });
@@ -60,6 +60,10 @@ describe("ChalkLee AI marking knowledge", () => {
     const empty = vi.fn(async () => '{"knowledge":[]}');
     await expect(findDocumentKnowledge(handout(), [], empty, new AbortController().signal)).resolves.toEqual([]);
     expect(empty).toHaveBeenCalledTimes(2);
+    // The second time it says first what counts.
+    expect(empty.mock.calls.map(call => (call as unknown as [string])[0])).toEqual([KNOWLEDGE_PROMPT, KNOWLEDGE_RECHECK_PROMPT]);
+    expect(KNOWLEDGE_RECHECK_PROMPT).toContain('{"reason"');
+
     const paper = documentWith([heading("title", 1, "期中"), paragraph("note", "班级：______ 姓名：______"), question("q1", "第 1 题……")]);
     const once = vi.fn(async () => '{"knowledge":[]}');
     await expect(findDocumentKnowledge(paper, [], once, new AbortController().signal)).resolves.toEqual([]);
@@ -75,5 +79,23 @@ describe("ChalkLee AI marking knowledge", () => {
     ]);
     expect(mayHoldKnowledge(paper)).toBe(false);
     expect(mayHoldKnowledge(handout())).toBe(true);
+  });
+
+  it("is not asked about a paper for its instructions, reading passages or materials under its parts' headings", () => {
+    const passage = "When Jordan was in hospital, he found that he was fortunate. His parents could buy presents for him and his friends came to visit him every day after school.";
+    const paper = documentWith([
+      heading("title", 1, "2025年高考物理真题"),
+      paragraph("note", "注意事项：1．答题前，务必在答题纸上填写姓名、报名号；2．作答必须写在答题纸上，在试卷上作答一律不得分。".repeat(3)),
+      paragraph("rules", "本试卷共 6 大题，满分 100 分。每小题只有一个正确答案。".repeat(3)),
+      heading("light", 2, "一、光"),
+      paragraph("material", LONG),
+      question("q1", "光从空气射入水中……"),
+      paragraph("read", passage), paragraph("read2", passage), paragraph("read3", passage),
+      question("q2", "Why was Jordan fortunate?")
+    ]);
+    expect(mayHoldKnowledge(paper)).toBe(false);
+    // What says it teaches is still found in a paper.
+    const reviewed = documentWith([...paper.content.content, heading("method", 2, "方法总结"), paragraph("methodp", LONG)]);
+    expect(mayHoldKnowledge(reviewed)).toBe(true);
   });
 });

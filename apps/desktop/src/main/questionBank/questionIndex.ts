@@ -64,6 +64,8 @@ import {
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
 const CACHE_VERSION = 22;
 const ENTRY_CACHE_VERSION = 21;
+/** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
+const KNOWLEDGE_RULE = 2;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
@@ -107,7 +109,7 @@ interface IndexCache {
 /** Entries leave out the document's note, kept once per document. */
 type CachedKnowledge = Omit<KnowledgeEntry, "path" | "documentNote">;
 type KnowledgeState = "marked" | "open";
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; fingerprint?: string; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState };
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; fingerprint?: string; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState; knowledgeRule?: number };
 type IndexOverlay = {
   version: number; baseId: string;
   removed: string[];
@@ -1143,8 +1145,10 @@ export class QuestionBankIndex {
       if (typeof cached?.relativePath !== "string" || (!Array.isArray(cached.entries) && !Array.isArray(cached.pages))) throw new Error("Invalid cached paper");
       const relativePath = cached.relativePath;
       const file = byPath.get(relativePath);
-      // Knowledge cached before it had grades or its paper's size is read again from its document; other documents stay as cached.
-      const knowledgeCurrent = (cached.knowledge ?? []).every(entry => Array.isArray(entry?.autoGrades) && typeof entry?.paper?.widthPx === "number");
+      // Knowledge cached before it had grades or its paper's size, or a document left to go through by an older rule, is
+      // read again from its document; other documents stay as cached.
+      const knowledgeCurrent = (cached.knowledge ?? []).every(entry => Array.isArray(entry?.autoGrades) && typeof entry?.paper?.widthPx === "number")
+        && (cached.knowledgeState !== "open" || cached.knowledgeRule === KNOWLEDGE_RULE);
       if (file && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt && knowledgeCurrent) {
         const note = documentNote(cached.note) ?? undefined;
         const location = { path: file.path, relativePath, ...(note ? { documentNote: note } : {}) };
@@ -1219,7 +1223,8 @@ export class QuestionBankIndex {
         const { path: _path, documentNote: _note, ...entry } = publicKnowledgeEntry(item);
         return entry;
       }) } : {}),
-      ...(document.knowledgeState ? { knowledgeState: document.knowledgeState } : {})
+      ...(document.knowledgeState ? { knowledgeState: document.knowledgeState } : {}),
+      ...(document.knowledgeState === "open" ? { knowledgeRule: KNOWLEDGE_RULE } : {})
     };
   }
 

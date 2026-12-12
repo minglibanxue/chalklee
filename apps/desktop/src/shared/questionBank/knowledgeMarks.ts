@@ -1,5 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
-import { knowledgeMarkOf, knowledgeRanges } from "./knowledge";
+import { knowledgeMarkOf, knowledgeRanges, knowledgeTitleWords } from "./knowledge";
 import { isQuestionContextTag, nodeText, questionGradeLabel, questionTagContext } from "./search";
 
 /**
@@ -10,8 +10,10 @@ import { isQuestionContextTag, nodeText, questionGradeLabel, questionTagContext 
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
 /** What counts as knowledge, told alike to ChalkLee AI and to an AI app outside ChalkLee. */
-export const KNOWLEDGE_KINDS = "考点讲解、定义定理、公式规律、方法技巧、解题模型、易错提醒，例题之间或之后的“小结”“方法总结”“归纳”，语言学科的词汇短语表、重点句型、语法讲解、写作方法和范文、文化常识等";
-export const KNOWLEDGE_GROUPING = "按文档自己的分节分条：从讲一个考点或方法的标题开始，连同下面的“方法提炼”“大招”“注意”等小标题、段落、盒子、表格、图一起算，到下一个同级或更高级的标题为止；一节里没有再用标题分开的讲解算一条，不按段落拆开；只有没有标题的长段讲解才按考点分开";
+export const KNOWLEDGE_KINDS = "考点讲解、定义定理、公式规律、方法技巧、解题模型、易错提醒，例题之间或之后的“小结”“方法总结”“归纳”，语言学科的词汇表、短语表（只是一张表格也算）、重点句型、语法讲解、写作方法和范文、文化常识等";
+export const KNOWLEDGE_GROUPING = "按文档自己的分节分条，一条讲一个考点或方法：从讲它的标题开始，连同下面的段落、盒子、表格、图，以及“方法提炼”“大招”“注意”“归纳”这类属于它的小标题，到下一个同级或更高级的标题为止；标题下面的几个小标题各讲一个考点时（如“一、动词”下面的“1. 动词时态”“2. 非谓语动词”），按小标题分条；一节里没有再用标题分开的讲解算一条，不按段落拆开；只有没有标题的长段讲解才按考点分开";
+/** When a piece of knowledge is given a name of its own, told alike to ChalkLee AI and to an AI app. */
+export const KNOWLEDGE_NAMING = "只有标题已点明具体讲什么（如“考点3｜不等式的性质”“现在完成时”）才不用写；标题是“知识要点和基本方法”“要点梳理”“方法提炼”“第一部分”这类放在哪一讲都成立的话、在文档里重复出现，或没有标题时，一定要写";
 export const KNOWLEDGE_EXCLUDED = "文档标题、姓名班级栏、目录、学习目标、单元导航；试卷的大题标题和作答说明（如“一、选择题”“本大题共…”）；练习、例题、答案的标题（如“课后作业”“例题精讲”“参考答案”）；只是引出下面题目的一句话；课文原文、阅读材料、题目的一部分和题目的答案解析";
 
 const isQuestion = (node: JsonNode) => node.type === "question" || node.type === "questionGroup";
@@ -31,8 +33,8 @@ export interface KnowledgeOutline {
   parts: string[];
   /** Each top-level block by its label, `b12`. */
   labels: ReadonlyMap<string, number>;
-  /** Each top-level block in order. */
-  blocks: ReadonlyArray<{ id: string; kind: KnowledgeBlockKind }>;
+  /** Each top-level block in order; a heading with its level and words, a box with its title. */
+  blocks: ReadonlyArray<{ id: string; kind: KnowledgeBlockKind; level?: number; words?: string }>;
   /** The knowledge points the document's questions are tagged with, most used first. */
   documentTags: string[];
 }
@@ -44,7 +46,7 @@ export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, bu
   const nodes = document.content.content as unknown as JsonNode[];
   const lines: Array<{ text: string; heading: boolean }> = [];
   const labels = new Map<string, number>();
-  const blocks: Array<{ id: string; kind: KnowledgeBlockKind }> = [];
+  const blocks: Array<{ id: string; kind: KnowledgeBlockKind; level?: number; words?: string }> = [];
   const documentCounts = new Map<string, number>();
   let questions: { label: string; count: number; tags: Map<string, number> } | null = null;
   const flush = () => {
@@ -78,17 +80,19 @@ export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, bu
     const text = oneLine(nodeText(node));
     const picture = holdsPicture(node) ? " [图]" : "";
     switch (node.type) {
-      case "heading":
-        blocks.push({ id, kind: "heading" });
-        lines.push({ text: `${label} H${Math.max(1, Math.min(6, Number(node.attrs?.level) || 1))} ${clip(text, 80)}`, heading: true });
+      case "heading": {
+        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
+        blocks.push({ id, kind: "heading", level, words: text });
+        lines.push({ text: `${label} H${level} ${clip(text, 80)}`, heading: true });
         return;
+      }
       case "paragraph":
         blocks.push({ id, kind: "paragraph" });
         if (text || picture) lines.push({ text: `${label} P ${clip(text, 60)}${picture}`, heading: false });
         return;
       case "box": {
-        blocks.push({ id, kind: "box" });
         const title = typeof node.attrs?.label === "string" ? oneLine(node.attrs.label) : "";
+        blocks.push({ id, kind: "box", ...(title ? { words: title } : {}) });
         lines.push({ text: `${label} BOX${title ? `[${clip(title, 20)}]` : ""} ${clip(text, 60)}${picture}`, heading: false });
         return;
       }
@@ -120,7 +124,9 @@ export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, bu
 
 /**
  * The pieces a reply names, as they can be marked: a start that is a heading, paragraph or box, running to its end or
- * to just before the first question; later ones overlapping an earlier one are left out.
+ * to just before the first question; later ones overlapping an earlier one are left out. A table, picture or formula
+ * named as the start begins with what leads into it, and a piece left unnamed under a heading the document repeats, as
+ * each lecture's “一、知识要点和基本方法”, is named for the section it is in.
  */
 export function knowledgeItemsFrom(outline: KnowledgeOutline, reply: unknown, allowedTags: ReadonlySet<string> | null, strict = false): KnowledgeMarkItem[] {
   const list = (reply as { knowledge?: unknown } | null)?.knowledge;
@@ -128,10 +134,24 @@ export function knowledgeItemsFrom(outline: KnowledgeOutline, reply: unknown, al
   // Named by labels in a model's reply, by block ids from an AI app reading the document's outline.
   const lookup = strict ? new Map(outline.blocks.map((block, index) => [block.id, index])) : outline.labels;
   const found: Array<KnowledgeMarkItem & { from: number; to: number }> = [];
+  const startable = (index: number) => ["heading", "paragraph", "box"].includes(outline.blocks[index].kind);
+  // A vocabulary table named alone starts at its heading: back over the paragraphs before it, never into a question,
+  // a box or a piece already found.
+  const leadInto = (index: number) => {
+    let at = index;
+    while (at > 0) {
+      const before = outline.blocks[at - 1];
+      if (before.kind === "question" || before.kind === "box" || found.some(item => at - 1 >= item.from && at - 1 <= item.to)) break;
+      at--;
+      if (before.kind === "heading") break;
+    }
+    return startable(at) ? at : undefined;
+  };
   for (const entry of list) {
     const value = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
-    const from = lookup.get(String(value.start ?? ""));
-    if (from === undefined || !["heading", "paragraph", "box"].includes(outline.blocks[from].kind)) {
+    const named = lookup.get(String(value.start ?? ""));
+    const from = named === undefined ? undefined : startable(named) ? named : outline.blocks[named].kind === "other" ? leadInto(named) : undefined;
+    if (from === undefined) {
       if (strict) throw new Error(`知识的 start「${String(value.start ?? "")}」须是正文顶层的标题、段落或不含题目的盒子，id 来自 document_outline。`);
       continue;
     }
@@ -150,7 +170,37 @@ export function knowledgeItemsFrom(outline: KnowledgeOutline, reply: unknown, al
   found.sort((left, right) => left.from - right.from || right.to - left.to);
   const kept: typeof found = [];
   for (const item of found) if (!kept.length || item.from > kept[kept.length - 1].to) kept.push(item);
-  return kept.filter(item => item.id && item.lastBlockId).map(({ from: _from, to: _to, ...item }) => item);
+  const sectionNames = repeatedTitleNames(outline);
+  return kept.filter(item => item.id && item.lastBlockId).map(({ from, to: _to, ...item }) => item.title || !sectionNames.has(from) ? item : { ...item, title: sectionNames.get(from)! });
+}
+
+/**
+ * For each heading or box whose words the document repeats, the name of the section it is in: the nearest heading above
+ * it, at a higher level, that the document does not repeat, without its numbering (“第一讲 找规律填图形” → “找规律填图形”).
+ */
+function repeatedTitleNames(outline: KnowledgeOutline): Map<number, string> {
+  const wordsAt = (index: number) => {
+    const words = outline.blocks[index].words;
+    return words ? knowledgeTitleWords(words) : "";
+  };
+  const counts = new Map<string, number>();
+  outline.blocks.forEach((_block, index) => {
+    const words = wordsAt(index);
+    if (words) counts.set(words, (counts.get(words) ?? 0) + 1);
+  });
+  const repeated = (index: number) => (counts.get(wordsAt(index)) ?? 0) > 1;
+  const names = new Map<number, string>();
+  outline.blocks.forEach((block, index) => {
+    if (!wordsAt(index) || !repeated(index)) return;
+    let level = block.kind === "heading" ? block.level ?? 1 : 7;
+    for (let at = index - 1; at >= 0; at--) {
+      const above = outline.blocks[at];
+      if (above.kind !== "heading" || (above.level ?? 1) >= level) continue;
+      if (!repeated(at) && wordsAt(at)) { names.set(index, wordsAt(at).slice(0, 40)); return; }
+      level = above.level ?? 1;
+    }
+  });
+  return names;
 }
 
 /** Whether a document's knowledge is marked, and each mark by the id of the block it is on. */
