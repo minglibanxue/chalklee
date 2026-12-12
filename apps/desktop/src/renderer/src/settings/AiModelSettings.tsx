@@ -219,7 +219,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
         <SettingsSwitch checked={services.conversionTags} label="自动打标签"
           onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
       </SettingsRow>
-      <SettingsRow id="ai-conversion-fallback" label="余额不足时改用其他模型" description="转换模型或外部 AI 的文字识别余额用完时，改用已添加的其他模型" error={chooseError.fallback || undefined}>
+      <SettingsRow id="ai-conversion-fallback" label="余额不足时改用其他模型" description="转换模型余额用完时，改用已添加的其他模型" error={chooseError.fallback || undefined}>
         <SettingsSwitch checked={services.conversionFallback} label="余额不足时改用其他模型"
           onChange={enabled => { set("fallback"); window.chalkLee.setConversionFallback(enabled).then(onServices, error => set("fallback", settingsErrorMessage(error))); }} />
       </SettingsRow>

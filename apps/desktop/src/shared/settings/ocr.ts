@@ -116,6 +116,8 @@ export interface OcrSettingsView {
    * is the one ChalkLee AI converts with, else the first added.
    */
   external: string;
+  /** External AI applications go on with another OCR added once the balance of the one they read with runs out. */
+  externalFallback: boolean;
 }
 export interface OcrConfigDraft {
   /** Omit to add a model, which then becomes the choice. */

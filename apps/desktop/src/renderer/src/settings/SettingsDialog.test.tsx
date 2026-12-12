@@ -29,6 +29,7 @@ function addedServices(deepSeek: boolean) {
   const ocr = {
     choice: deepSeek ? "ocr-deepseek" as string | undefined : undefined,
     external: undefined as string | undefined,
+    externalFallback: false,
     configs: deepSeek ? [{ id: "ocr-deepseek", name: "DeepSeek OCR", provider: "deepseek" as const, hasApiKey: true, hasSecretKey: false }] : [] as OcrConfigView[]
   };
   const search = {
@@ -38,13 +39,14 @@ function addedServices(deepSeek: boolean) {
   const ocrView = (): OcrSettingsView => {
     const choice = activeChoice(ocr.choice, { none: "conversion", ids: ocr.configs.map(item => item.id) });
     const external = ocr.external === "conversion" || ocr.configs.some(item => item.id === ocr.external) ? ocr.external! : choice !== "conversion" ? choice : ocr.configs[0]?.id ?? "conversion";
-    return { choice, configs: ocr.configs, external };
+    return { choice, configs: ocr.configs, external, externalFallback: ocr.externalFallback };
   };
   const searchView = (): SearchSettingsView => ({ choice: activeChoice(search.choice, { none: "off", ids: ["chat-model", ...search.configs.map(item => item.id)] }), configs: search.configs });
   return {
     getOcrSettings: vi.fn(async () => ocrView()),
     chooseOcr: vi.fn(async (choice: string) => { ocr.choice = choice; return ocrView(); }),
     chooseExternalOcr: vi.fn(async (choice: string) => { ocr.external = choice; return ocrView(); }),
+    setExternalOcrFallback: vi.fn(async (enabled: boolean) => { ocr.externalFallback = enabled; return ocrView(); }),
     saveOcrConfig: vi.fn(async ({ id, name = "", provider = "baidu-paddleocr-vl", external }: OcrConfigDraft) => {
       const config = { id: id ?? `ocr-${ocr.configs.length + 1}`, name: name || "百度智能云 PaddleOCR-VL", provider, hasApiKey: true, hasSecretKey: provider !== "deepseek" };
       if (id) ocr.configs = ocr.configs.map(item => item.id === id ? config : item);
@@ -289,6 +291,13 @@ describe("settings window", () => {
     await flush();
     expect(chalkLee.chooseExternalOcr).toHaveBeenLastCalledWith("conversion");
     expect(chalkLee.chooseOcr).not.toHaveBeenCalled();
+    // Going on with another OCR once the balance runs out is theirs alone, apart from ChalkLee AI's conversions.
+    const fallback = () => container.querySelector<HTMLButtonElement>('[data-setting-id="mcp-ocr-fallback"] [role="switch"]')!;
+    expect(fallback().getAttribute("aria-checked")).toBe("false");
+    await click(fallback());
+    await flush();
+    expect(chalkLee.setExternalOcrFallback).toHaveBeenLastCalledWith(true);
+    expect(fallback().getAttribute("aria-checked")).toBe("true");
     expect(trigger("mcp-ocr").textContent).toBe("由外部 AI 自己识别");
     await menu("mcp-ocr");
     await pick("添加文字识别…");
@@ -654,7 +663,7 @@ describe("settings window", () => {
     ];
     let ocrChoice = "deepseek";
     const chalkLee = { ...api(), listAiServices: vi.fn(async () => both),
-      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs, external: "deepseek" })),
+      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs, external: "deepseek", externalFallback: false })),
       selectConversionModel: vi.fn(async (serviceId: string, model: string) => {
         ocrChoice = "conversion";
         return { ...both, conversion: { serviceId, model } };

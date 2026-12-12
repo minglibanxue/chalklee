@@ -323,6 +323,7 @@ export interface ChalkLeeDesktopApi {
   chooseOcr(choice: string): Promise<OcrSettingsView>;
   /** What external AI applications may read scanned pages with. */
   chooseExternalOcr(choice: string): Promise<OcrSettingsView>;
+  setExternalOcrFallback(enabled: boolean): Promise<OcrSettingsView>;
   /** The balance of the OCR external AI applications read with ran out, and another added one went on. */
   onExternalOcrSwitched(listener: (switched: { from: string; to: string }) => void): () => void;
   saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView>;

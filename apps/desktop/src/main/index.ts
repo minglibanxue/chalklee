@@ -25,7 +25,7 @@ import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidati
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
-import { balanceFallbackAllowed, CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, setConversionTags, switchConversionForBalance } from "./settings/ai";
+import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, setConversionTags, switchConversionForBalance } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
 import type { AboutInfo, McpLaunchConfig, McpSettingsView } from "../shared/settings/app";
@@ -113,7 +113,7 @@ import { readChalkLeeArchive, readChalkLeeArchiveMetadata } from "@chalklee/form
 import { chooseSearch, deleteSearchConfig, getSearchSettings, revealSearchKey, saveSearchConfig, searchCredentials, searchDraftCredentials } from "./settings/search";
 import { publicWebUrl, WebSearchService } from "./agent/webSearch";
 import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/webSearch";
-import { chooseExternalOcr, chooseOcr, deleteOcrConfig, getOcrSettings, revealOcrKey, saveOcrConfig, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
+import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllowed, getOcrSettings, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { flushLogs, installLogging, removeOldCrashDumps } from "./diagnostics/log";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
@@ -841,6 +841,7 @@ function registerSettingsIpc(): void {
   ipcMain.handle("ocr:settings", event => { fromWindow(event); return getOcrSettings(); });
   ipcMain.handle("ocr:choose", (event, choice: unknown) => { fromWindow(event); return chooseOcr(id(choice, "请选择识别方式。")); });
   ipcMain.handle("ocr:choose-external", (event, choice: unknown) => { fromWindow(event); return chooseExternalOcr(id(choice, "请选择识别方式。")); });
+  ipcMain.handle("ocr:external-fallback", (event, enabled: unknown) => { fromWindow(event); return setExternalOcrFallback(enabled === true); });
   ipcMain.handle("ocr:save", (event, value: unknown) => { fromWindow(event); return saveOcrConfig(ocrDraft(value)); });
   ipcMain.handle("ocr:delete", (event, value: unknown) => { fromWindow(event); return deleteOcrConfig(id(value, "请选择要删除的 OCR 模型。")); });
   ipcMain.handle("ocr:reveal-key", (event, value: unknown, field: unknown) => {
@@ -2099,9 +2100,10 @@ async function startLocalAgentServer() {
     workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage, notes: () => questionBank.documentNotes(),
     editorUrl: file => localAgentServer!.editorUrl(file),
     track: event => conversionQueue.trackExternal(event),
-    // Where the teacher allows it, another OCR they added goes on once the balance of the one external AI reads with runs out.
+    // Where the teacher allows it on the 外部 AI 连接 page, another OCR they added goes on once the balance of the one
+    // external AI reads with runs out.
     ocrFallback: async (from, skip) => {
-      if (!await balanceFallbackAllowed().catch(() => false)) return undefined;
+      if (!await externalOcrFallbackAllowed().catch(() => false)) return undefined;
       const before = (await getOcrSettings()).configs.find(item => item.id === from)?.name;
       const next = await switchExternalOcrForBalance(from, skip);
       if (next && before && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ocr:external-switched", { from: before, to: next.name });

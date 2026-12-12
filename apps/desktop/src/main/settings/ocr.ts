@@ -25,6 +25,8 @@ interface StoredOcrSettings {
   choice?: string;
   /** What external AI applications read with; absent until chosen on the 外部连接 page. */
   external?: string;
+  /** Lets external AI applications go on with another OCR added once the balance of the one they read with runs out. */
+  externalFallback?: true;
   configs: StoredOcrConfig[];
 }
 const FILE = "ocr-settings.json";
@@ -51,6 +53,7 @@ async function readSettings(): Promise<StoredOcrSettings> {
   if (Array.isArray(value.configs)) return {
     ...(typeof value.choice === "string" ? { choice: value.choice } : {}),
     ...(typeof value.external === "string" ? { external: value.external } : {}),
+    ...(value.externalFallback === true ? { externalFallback: true as const } : {}),
     configs: value.configs.flatMap(storedConfig)
   };
   // The earlier model stays chosen when it was turned on; turned off, it only declined that model.
@@ -59,7 +62,7 @@ async function readSettings(): Promise<StoredOcrSettings> {
   return { ...(choice && (choice !== EARLIER_ID || configs.length) ? { choice } : {}), configs };
 }
 async function save(settings: StoredOcrSettings) {
-  if (settings.choice || settings.external || settings.configs.length) await writeSettingsFile(FILE, settings);
+  if (settings.choice || settings.external || settings.externalFallback || settings.configs.length) await writeSettingsFile(FILE, settings);
   else await rm(settingsFile(FILE), { force: true });
 }
 const configView = (item: StoredOcrConfig): OcrConfigView => ({
@@ -80,7 +83,8 @@ function externalChoice(settings: StoredOcrSettings): string {
 const view = (settings: StoredOcrSettings): OcrSettingsView => ({
   choice: ownChoice(settings),
   configs: settings.configs.map(configView),
-  external: externalChoice(settings)
+  external: externalChoice(settings),
+  externalFallback: settings.externalFallback === true
 });
 function savedConfig(settings: StoredOcrSettings, id: string): StoredOcrConfig {
   const config = settings.configs.find(item => item.id === id);
@@ -258,6 +262,24 @@ export function chooseExternalOcr(choice: string): Promise<OcrSettingsView> {
   });
 }
 
+/** Whether external AI applications may go on with another OCR added once the balance of theirs runs out; off by default. */
+export async function externalOcrFallbackAllowed(): Promise<boolean> {
+  return (await readSettings()).externalFallback === true;
+}
+
+/**
+ * Turns going on with another OCR for external AI applications on or off. Their own setting: it spends another account's
+ * money only on what they read, and the teacher who uses only them never opens ChalkLee AI's page.
+ */
+export function setExternalOcrFallback(enabled: boolean): Promise<OcrSettingsView> {
+  return serialized(async () => {
+    const { externalFallback: _earlier, ...settings } = await readSettings();
+    const next: StoredOcrSettings = enabled ? { ...settings, externalFallback: true } : settings;
+    await save(next);
+    return view(next);
+  });
+}
+
 /** Only DeepSeek uses its companion OCR automatically; all other models recognize pages themselves. */
 export function selectOcrForConversionModel(deepseek: boolean): Promise<void> {
   return serialized(async () => {
@@ -324,6 +346,7 @@ export function deleteOcrConfig(id: string): Promise<OcrSettingsView> {
     const next: StoredOcrSettings = {
       ...(settings.choice && settings.choice !== id ? { choice: settings.choice } : {}),
       ...(settings.external && settings.external !== id ? { external: settings.external } : {}),
+      ...(settings.externalFallback ? { externalFallback: true as const } : {}),
       configs: settings.configs.filter(item => item.id !== id)
     };
     await save(next);

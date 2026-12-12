@@ -67,6 +67,7 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
   // The OCR models are the ones in ChalkLee AI's list; which one external AI applications may use is chosen here.
   const [ocr, setOcr] = useState<OcrSettingsView | null>(null);
   const [ocrError, setOcrError] = useState("");
+  const [fallbackError, setFallbackError] = useState("");
   // This page has no list of services, so the chosen one is changed or deleted from its row.
   const [ocrForm, setOcrForm] = useState<{ provider: OcrProviderId } | { configId: string } | null>(null);
   useEffect(() => {
@@ -220,6 +221,11 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
         prefix={OCR_PREFIX} addLabel="添加文字识别…" error={ocrError}
         none={{ value: OCR_NONE, label: "由外部 AI 自己识别", title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
+      {/* External AI's own: turning it on spends another account only on what external AI reads, not on ChalkLee AI's conversions. */}
+      <SettingsRow id="mcp-ocr-fallback" label="余额不足时改用其他识别服务" description="所选文字识别余额用完时，改用已添加的其他识别服务" error={fallbackError || undefined}>
+        <SettingsSwitch checked={ocr?.externalFallback ?? false} disabled={!ocr} label="余额不足时改用其他识别服务"
+          onChange={enabled => { setFallbackError(""); window.chalkLee.setExternalOcrFallback(enabled).then(setOcr, error => setFallbackError(settingsErrorMessage(error))); }} />
+      </SettingsRow>
       <ConversionRequirementsRow id="mcp-conversion-requirements"
         description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），与 ChalkLee AI 共用"
         saved={requirements} onServices={onServices} />
