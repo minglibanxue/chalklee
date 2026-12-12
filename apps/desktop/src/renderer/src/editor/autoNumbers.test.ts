@@ -124,17 +124,17 @@ describe("ChalkLee automatic question numbers", () => {
       schema.nodes.questionMaterial.create({ id: "material" }, text("material-text", "材料")),
       schema.nodes.subQuestionList.create({ id: "children" }, [question("sub")])
     ]);
-    const doc = schema.nodes.doc.create(null, [...Array.from({ length: 150 }, (_, i) => question("q" + i)), group, question("last")]);
+    const doc = schema.nodes.doc.create(null, [...Array.from({ length: 350 }, (_, i) => question("q" + i)), group, question("last")]);
     const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
     let view: EditorView | undefined;
     try {
       view = new EditorView(document.querySelector("main") as never, { state: EditorState.create({ doc, plugins: [history(), ...plugins] }) });
       const read = (id: string) => view!.dom.querySelector(`[data-node-id="${id}"]`)?.getAttribute("data-chalklee-auto-number");
-      expect([read("sub"), read("last")]).toEqual(["151", "152"]);
+      expect([read("sub"), read("last")]).toEqual(["351", "352"]);
       view.dispatch(view.state.tr.delete(0, doc.firstChild!.nodeSize));
-      expect([read("sub"), read("last")]).toEqual(["150", "151"]);
+      expect([read("sub"), read("last")]).toEqual(["350", "351"]);
       expect(undo(view.state, view.dispatch)).toBe(true);
-      expect([read("sub"), read("last")]).toEqual(["151", "152"]);
+      expect([read("sub"), read("last")]).toEqual(["351", "352"]);
     } finally {
       view?.destroy();
       vi.unstubAllGlobals();

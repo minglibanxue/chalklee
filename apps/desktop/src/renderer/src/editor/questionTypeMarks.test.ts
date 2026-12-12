@@ -64,7 +64,7 @@ describe("question type marks while editing", () => {
   });
 
   it("retains section types across deletion and bulk renumbering, and applies a simultaneous type edit", () => {
-    const questions = Array.from({ length: 12 }, (_, i) => question("q" + i));
+    const questions = Array.from({ length: 350 }, (_, i) => question("q" + i));
     const state = EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({
       type: "doc", content: [paper().doc.firstChild!.toJSON(), ...questions]
     }) });
@@ -82,6 +82,26 @@ describe("question type marks while editing", () => {
     const changed = state.apply(tr);
     expect(chalkLeeQuestionTypeMark(changed, "q1")?.type).toBe("判断题");
     expect(marks(changed).kept).toEqual(marks(changed).read);
+  });
+
+  it("retains the types of grouped questions when the preceding question is removed", () => {
+    const state = EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({
+      type: "doc", content: [
+        ...Array.from({ length: 330 }, (_, i) => question("q" + i)),
+        { type: "questionGroup", attrs: { id: "group" }, content: [
+          { type: "questionMaterial", content: [{ type: "paragraph" }] },
+          { type: "subQuestionList", content: [question("sub")] }
+        ] }
+      ]
+    }) });
+    const groupStart = state.doc.content.size - state.doc.lastChild!.nodeSize;
+    const removed = state.apply(state.tr.delete(groupStart - state.doc.child(329).nodeSize, groupStart));
+    expect(chalkLeeQuestionTypeMark(removed, "q329")).toBeNull();
+    expect(chalkLeeQuestionTypeMark(removed, "sub")).toEqual(chalkLeeQuestionTypeMark(state, "sub"));
+    expect(marks(removed).kept).toEqual(marks(removed).read);
+    const noGroup = removed.apply(removed.tr.delete(removed.doc.content.size - removed.doc.lastChild!.nodeSize, removed.doc.content.size));
+    expect(chalkLeeQuestionTypeMark(noGroup, "sub")).toBeNull();
+    expect(marks(noGroup).kept).toEqual(marks(noGroup).read);
   });
 
   it("keep each question's mark in place while text is typed and deleted in a question", () => {

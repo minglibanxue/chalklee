@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode, chalkLeeBoxLabelTransaction, chalkLeeBoxStyleRefTransaction, chalkLeeSelectBoxTransaction, chalkLeeDeleteBoxTransaction, chalkLeeInsertBoxTransaction, chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction, selectedChalkLeeBox } from "./extensions/boxNodes";
-import { chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import type { DecorationSet } from "@tiptap/pm/view";
+import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
 import { chalkLeePaperQuestions, chalkLeeQuestionReorderTransaction } from "./extensions/questionCommands";
 import { chalkLeeBoxQuestionRange } from "./blockInsertion";
 import { applyChalkLeeSelectedQuestionDelete, chalkLeeSelectedQuestionDeleteEligibility } from "./extensions/questionKeys";
@@ -51,6 +52,28 @@ describe("questions in a box", () => {
     const current = state([question("A"), box("box", [p("intro", "练一练"), question("B"), question("C")]), question("D")]);
     expect(numbers(current)).toEqual([1, 2, 3, 4]);
     expect(chalkLeePaperQuestions(current.doc).map(item => item.node.attrs.id)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("preserves numbering in distant boxes across text and structural edits", () => {
+    const blocks = Array.from({ length: 400 }, (_, i) => box("b" + i, [
+      p("label" + i, "练一练"), question("a" + i), question("bq" + i)
+    ]));
+    const doc = schema.nodes.doc.create({}, blocks);
+    const plugin = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never)[0];
+    let current = EditorState.create({ doc, plugins: [plugin, history()] });
+    const read = () => {
+      const marks: DecorationSet = plugin.getState(current);
+      return marks.find().map(mark => [current.doc.nodeAt(mark.from)?.attrs.id, mark.spec.autoNumber]);
+    };
+    const initial = read();
+    expect(initial).toHaveLength(800);
+    expect(initial.slice(-2)).toEqual([["a399", 799], ["bq399", 800]]);
+    current = current.apply(current.tr.insertText("补充", 2));
+    expect(read()).toEqual(initial);
+    current = current.apply(current.tr.delete(0, current.doc.firstChild!.nodeSize));
+    expect(read().slice(-2)).toEqual([["a399", 797], ["bq399", 798]]);
+    expect(undo(current, tr => { current = current.apply(tr); })).toBe(true);
+    expect(read()).toEqual(initial);
   });
 
   it("go into one box when selected, while a caret in a question still adds a box after it", () => {

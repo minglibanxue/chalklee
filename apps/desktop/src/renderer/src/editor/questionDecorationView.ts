@@ -1,5 +1,56 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+
+/**
+ * Build the top level in document order. DecorationSet.create otherwise checks
+ * the entire list of marks for every block, even for paragraphs with no marks.
+ * Only whole-node marks from the question visitors belong here. ProseMirror
+ * still builds and validates each nested set (boxes, groups and solutions).
+ */
+export function questionDecorationSet(doc: ProseMirrorNode, marks: Decoration[]) {
+  if (doc.childCount * marks.length < 100_000 || !canAssembleSets)
+    return DecorationSet.create(doc, marks);
+
+  marks.sort((a, b) => a.from - b.from || a.to - b.to);
+  const local: Decoration[] = [], children: (number | DecorationSet)[] = [];
+  let index = 0;
+  for (let i = 0, start = 0; index < marks.length && i < doc.childCount; i++) {
+    const node = doc.child(i), end = start + node.nodeSize;
+    let nested: Decoration[] | undefined;
+    while (index < marks.length && marks[index].from < end) {
+      const mark = marks[index++] as CopyableDecoration;
+      if (mark.from === start && mark.to === end && !node.isText) local.push(mark);
+      else if (mark.from > start && mark.to < end)
+        (nested ??= []).push(mark.copy(mark.from - start - 1, mark.to - start - 1));
+      else return DecorationSet.create(doc, marks);
+    }
+    if (nested) {
+      const set = DecorationSet.create(node, nested);
+      if (set !== DecorationSet.empty) children.push(start, end, set);
+    }
+    start = end;
+  }
+  if (index !== marks.length) return DecorationSet.create(doc, marks);
+  return local.length || children.length ? new DecorationTree(local, children) : DecorationSet.empty;
+}
+
+// These two operations are internal to prosemirror-view. Check the installed
+// representation with a round trip before enabling the shortcut.
+type CopyableDecoration = Decoration & { copy(from: number, to: number): Decoration };
+const DecorationTree = DecorationSet as unknown as new (local: Decoration[], children: (number | DecorationSet)[]) => DecorationSet;
+const canAssembleSets = (() => {
+  try {
+    const outer = Decoration.node(1, 6, {}) as CopyableDecoration;
+    const inner = outer.copy(0, 3);
+    const child = new DecorationTree([inner], []);
+    const set = new DecorationTree([outer], [1, 6, child]);
+    const found = set.find();
+    return found.length === 2 && found[0].from === 1 && found[0].to === 6 &&
+      found[1].from === 2 && found[1].to === 5;
+  } catch {
+    return false;
+  }
+})();
 
 const views = new WeakMap<ProseMirrorNode, WeakMap<DecorationSet, DecorationSet>>();
 

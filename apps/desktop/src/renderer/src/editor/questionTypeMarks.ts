@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import { questionDecorationView } from "./questionDecorationView";
+import { questionDecorationSet, questionDecorationView } from "./questionDecorationView";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
@@ -77,7 +77,7 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
     }
   });
   visit(doc, 0);
-  return { marks, decorations: DecorationSet.create(doc, decorations) };
+  return { marks, decorations: questionDecorationSet(doc, decorations) };
 }
 
 /**
@@ -98,7 +98,12 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
         return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
       }
       const deletion = removedPaperQuestions(transaction);
-      if (deletion) {
+      // Mapping across the boundary of a nested set makes ProseMirror rebuild
+      // all root marks. Recompute with the grouped builder in that case.
+      const next = deletion && transaction.doc.maybeChild(deletion.index);
+      const touchesNested = next?.type.name === "box" || next?.type.name === "questionGroup" ||
+        deletion?.removed.content.some(node => node.type.name === "questionGroup");
+      if (deletion && !touchesNested) {
         const marks = new Map(value.marks);
         deletion.removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });
         return { ...value, marks, decorations: value.decorations.map(transaction.mapping, transaction.doc) };

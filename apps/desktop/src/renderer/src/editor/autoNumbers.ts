@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import { removedPaperQuestions } from "./questionNumberStep";
-import { questionDecorationView } from "./questionDecorationView";
+import { questionDecorationSet, questionDecorationView } from "./questionDecorationView";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
@@ -68,7 +68,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
     });
   };
   visit(doc, 0, child => counter.next(counted(child)), true);
-  return DecorationSet.create(doc, decorations);
+  return questionDecorationSet(doc, decorations);
 }
 
 /** For the question a numbered box names, the box's count and name (例1). */
