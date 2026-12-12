@@ -13,7 +13,7 @@ const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fil
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const handlers = () => ({ onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string } } = {}) => {
+const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string }; fallback?: { name: string; continue(id: string): Promise<void> } } = {}) => {
   act(() => root.render(<SourceConversionBanner file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
 };
@@ -514,6 +514,22 @@ describe("source conversion banner", () => {
       expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换"]);
       await press("打开 ChalkLee");
       expect(callbacks.onOpenResult).toHaveBeenCalled();
+    });
+    it("goes on with another model already added when the balance ran out, in one click", async () => {
+      const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp: { service: "模型余额或额度不足", questions: ["1", "2"], pages: [5, 8] } } } } as unknown as NonNullable<ConversionTask["result"]>;
+      const fallback = { name: "千问", continue: vi.fn(async () => {}) };
+      const stopped = task({ status: "completed", result });
+      render(stopped, handlers(), file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" }, fallback });
+      expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换", "改用千问继续"]);
+      expect(container.querySelector("button.primary")!.textContent).toBe("改用千问继续");
+      await press("改用千问继续");
+      expect(fallback.continue).toHaveBeenCalledWith(stopped.id);
+      // Without a known place to top up, no settings detour either: continuing or the other model.
+      render(task({ status: "failed", error: '402: {"message":"Insufficient Balance"}' }), handlers(), file, { fallback: { ...fallback, name: "Claude" } });
+      expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "改用 Claude 继续"]);
+      // Only for a balance: a Key is put right in settings.
+      render(task({ status: "failed", error: "401 Unauthorized" }), handlers(), file, { fallback });
+      expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "打开模型设置"]);
     });
     it("offers what is done and another model once this one keeps stopping, and continues after the change", async () => {
       const stuck = unfinished(pages, 12, { unfinishedRuns: 4 });

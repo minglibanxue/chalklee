@@ -55,6 +55,7 @@ import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE } from "../../../shared/settings/ocr";
+import { balanceFallback, type AiServicesView } from "../../../shared/settings/aiProviders";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import { sourceFocus, type SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
@@ -78,7 +79,7 @@ import { DocumentVersionsControls } from "../workspace/DocumentVersions";
 import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
@@ -398,6 +399,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         : task.status === "drafted" ? opening === "front" ? "初稿已打开，看过后可在上方选择是否让 AI 校对" : opening ? "初稿完成，已在原稿的标签页打开" : "初稿完成，打开看看，再决定是否让 AI 校对"
         : proofread ? "校对完成" : opening === "front" ? "转换完成，已打开" : opening ? "转换完成，已在原稿的标签页打开" : "转换完成，可在转换任务中打开"}`
       : `${finished.length} 份转换任务已结束${opened.size ? `，已打开 ${opened.size} 份` : ""}，可在右上角转换任务中查看`, finished.some(item => item.status === "failed" || item.status === "draft" || conversionStoppedByService(item)));
+  }, switched => {
+    // The conversion model in settings is now the one it went on with.
+    notify(conversionSwitchedText(switched[0].switched!));
+    setAiSettingsRevision(value => value + 1);
   });
   // Originals the empty task list offers to convert in one go.
   const workspaceConvertible = useMemo(() => workspace ? conversionTargets(workspace.root, conversionTasks).start.length : 0, [workspace, conversionTasks]);
@@ -531,6 +536,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [conversionModelId, setConversionModelId] = useState<string>();
   /** Where the conversion model's balance is topped up, when the model stops for want of it. */
   const [conversionTopUp, setConversionTopUp] = useState<TopUpPlace>();
+  /** The models added in settings, for another to go on with in one click when the conversion model's balance runs out. */
+  const [conversionServices, setConversionServices] = useState<AiServicesView>();
   const [ocrMissing, setOcrMissing] = useState(false);
   const showsSource = !documentOnly && !!activeTab && isOriginalKind(activeTab.file.extension);
   const usesConversionModel = showsSource || !!unfinishedTask;
@@ -539,8 +546,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     let current = true;
     window.chalkLee.getAiSettings().then(({ ready, model, serviceName, provider }) => { if (current) { setConversionModel(ready ? serviceName || model : undefined); setConversionModelId(ready ? model : undefined); setConversionTopUp(topUpPlace(provider)); } }).catch(() => undefined);
     window.chalkLee.getOcrSettings().then(({ choice }) => { if (current) setOcrMissing(choice === OCR_NONE); }).catch(() => undefined);
+    window.chalkLee.listAiServices().then(view => { if (current) setConversionServices(view); }).catch(() => undefined);
     return () => { current = false; };
   }, [usesConversionModel, activeTab?.file.path, aiSettingsRevision]);
+  // Never one whose balance already ran out in this conversion.
+  const conversionFallback = (task: ConversionTask | undefined) => {
+    const next = conversionServices && balanceFallback(conversionServices, "conversion", task?.balanceTried);
+    return next && { name: next.name, continue: (id: string) => continueWithModel(id, next) };
+  };
   const sidebarPreviewOpen = sidebarDragPreview?.side === "left" ? !sidebarDragPreview.collapsed : sidebarOpen;
   const inspectorPreviewOpen = sidebarDragPreview?.side === "right" ? !sidebarDragPreview.collapsed : inspectorOpen;
   const inspectorPreviewExplicitOpen = sidebarDragPreview && !sidebarDragPreview.collapsed
@@ -1703,6 +1716,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function resumeConversion(id: string) {
     const settings = await window.chalkLee.getAiSettings();
     if (!settings.ready) { setUpModel(() => void resumeConversion(id).catch(error => notify(errorMessage(error)))); return; }
+    await window.chalkLee.resumeConversion(id);
+  }
+
+  /** Out of balance: the other model becomes the conversion model, as chosen in settings, and the conversion goes on with it. */
+  async function continueWithModel(id: string, model: { serviceId: string; model: string }) {
+    await window.chalkLee.selectConversionModel(model.serviceId, model.model);
+    setAiSettingsRevision(value => value + 1);
     await window.chalkLee.resumeConversion(id);
   }
 
@@ -4288,7 +4308,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 {activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
                   noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
                   pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
-                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp}
+                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp} fallback={conversionFallback(currentSourceConversion)}
                   onSetUpOcr={() => { ocrReturnRef.current = activeTab.file.path; setSettingsAiSection("ocr"); setSettingsPage("ai"); }}
                   askPart={partAskedFor === activeTab.file.path} onPartAsked={() => setPartAskedFor(undefined)}
                   onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}
@@ -4324,7 +4344,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                           <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
                           {proofreadTask ? <ProofreadBanner key={proofreadTask.id} task={proofreadTask} onProofread={proofreadConversion} onSkip={skipProofread} onStop={id => window.chalkLee.stopConversion(id)}
                             onAcknowledge={id => window.chalkLee.acknowledgeProofread(id)} /> : null}
-                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} topUp={conversionTopUp} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
+                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} topUp={conversionTopUp} fallback={conversionFallback(unfinishedTask)} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
                             onAcknowledge={id => window.chalkLee.acknowledgeUnfinishedConversion(id)} onChooseModel={() => setSettingsPage("ai")}
                             onReview={(id, key, checked) => window.chalkLee.reviewConversionFollowUp(id, key, checked)}
                             onReveal={place => viewerController?.revealConversionPlace?.(place)}

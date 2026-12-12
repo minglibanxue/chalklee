@@ -102,6 +102,7 @@ const api: ChalkLeeDesktopApi = {
   selectAiModel: (serviceId, model) => ipcRenderer.invoke("ai:select-model", serviceId, model),
   selectConversionModel: (serviceId, model) => ipcRenderer.invoke("ai:select-conversion-model", serviceId, model),
   setConversionTags: enabled => ipcRenderer.invoke("ai:set-conversion-tags", enabled),
+  setConversionFallback: enabled => ipcRenderer.invoke("ai:set-conversion-fallback", enabled),
   setConversionRequirements: text => ipcRenderer.invoke("ai:set-conversion-requirements", text),
   setAiReasoning: level => ipcRenderer.invoke("ai:set-reasoning", level),
   testAiService: draft => ipcRenderer.invoke("ai:test-service", draft),

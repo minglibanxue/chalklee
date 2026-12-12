@@ -29,7 +29,7 @@ import { isMarginImage, lockTranscript, parseTranscript, restoreTranscript, STRU
 import { IncompleteImportReviewError, reviewImportTranscript } from "./review";
 import { assertInsideRoot, createWorkspaceChalkLee, readWorkspaceDocument } from "../workspace/files";
 import { workspaceStorageDirectory } from "../workspace/storage";
-import { openConversionStorage } from "./cacheStorage";
+import { carryOverConversionStorage, openConversionStorage } from "./cacheStorage";
 import { locateWorkspaceOriginal, readConversionSource } from "./originals";
 import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, WORD_PLAN_PROMPT, type MisprintedAnswers, type WordPaperContext } from "./wordPlan";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
@@ -686,7 +686,13 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   const scope = input.cacheScope ? `\n${input.cacheScope}` : "";
   // A paper converted with its answer file is read apart from the paper on its own.
   const joinedKey = input.joined?.length ? `\njoined:${input.joined.map(entry => entry.sourceHash).join(",")}` : "";
-  const cacheDirectory = await openConversionStorage(root, "import-cache", hash(`${input.sourceHash}\n${credentials.baseUrl}\n${credentials.model}\n${cacheVersion}${executionFingerprint}${scope}${joinedKey}`));
+  const cacheName = (baseUrl: string, model: string) => hash(`${input.sourceHash}\n${baseUrl}\n${model}\n${cacheVersion}${executionFingerprint}${scope}${joinedKey}`);
+  const cacheDirectory = await openConversionStorage(root, "import-cache", cacheName(credentials.baseUrl, credentials.model));
+  // Going on with another model: what the last one read and organized is kept under its name, and carries over.
+  const from = input.cacheFrom;
+  if (from && typeof from.baseUrl === "string" && typeof from.model === "string" && (from.baseUrl !== credentials.baseUrl || from.model !== credentials.model)) {
+    await carryOverConversionStorage(root, "import-cache", cacheName(from.baseUrl, from.model), cacheDirectory);
+  }
   // The folder name does not say which original a cache belongs to; this does.
   await writeFile(path.join(cacheDirectory, "source.json"), JSON.stringify({ sourceHash: input.sourceHash }), { flag: "wx", mode: 0o600 })
     .catch(error => { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; });
@@ -1072,6 +1078,7 @@ export function finalizeImportDocument(
   const record: ImportRecord = {
     documentId: document.id, sourceName, sourcePath: document.provenance!.sources[0].relativePath!,
     sourceHash: input.sourceHash, model: credentials.model, createdAt: document.metadata.createdAt,
+    ...(input.earlierModels?.some(model => model !== credentials.model) ? { models: [...new Set([...input.earlierModels, credentials.model])] } : {}),
     ...(input.joined?.length ? { joined: input.joined.map(entry => ({ sourceName: path.basename(entry.sourcePath), sourcePath: entry.relativePath ?? path.basename(entry.sourcePath), sourceHash: entry.sourceHash })) } : {}),
     warnings: dedupeImportNotices(associateQuestionNotices(notices, document)), questionCount, unitCount: input.units.length,
     ...(input.part && input.pageCount ? { pages: { count: input.pageCount, parts: document.provenance!.sources[0].convertedParts ?? [] } } : {}),

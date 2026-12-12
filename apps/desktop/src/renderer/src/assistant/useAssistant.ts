@@ -58,12 +58,13 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
   }, [api]);
   useEffect(() => { if (active) refreshStatus(); }, [active, settingsRevision, refreshStatus]);
 
-  /** The next message (and new conversions) use the chosen model. */
+  /** The next message (and new conversions) use the chosen model; false when it could not be chosen, as the notice says. */
   const selectModel = useCallback(async (serviceId: string, model: string) => {
     try {
       setModels(await window.chalkLee.selectAiModel(serviceId, model));
       refreshStatus();
-    } catch (error) { setNotice(errorMessage(error)); }
+      return true;
+    } catch (error) { setNotice(errorMessage(error)); return false; }
   }, [refreshStatus]);
 
   /** The next message thinks as much as chosen. */

@@ -24,7 +24,7 @@ import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidati
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
-import { CLI_CONVERSION, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionTags } from "./settings/ai";
+import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, setConversionTags, switchConversionForBalance } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
 import type { AboutInfo, McpLaunchConfig, McpSettingsView } from "../shared/settings/app";
@@ -849,6 +849,7 @@ function registerSettingsIpc(): void {
   ipcMain.handle("ai:select-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model)); });
   ipcMain.handle("ai:select-conversion-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model), "conversion"); });
   ipcMain.handle("ai:set-conversion-tags", (event, enabled: unknown) => { fromWindow(event); return setConversionTags(enabled === true); });
+  ipcMain.handle("ai:set-conversion-fallback", (event, enabled: unknown) => { fromWindow(event); return setConversionFallback(enabled === true); });
   ipcMain.handle("ai:set-conversion-requirements", (event, text: unknown) => { fromWindow(event); return setConversionRequirements(typeof text === "string" ? text : ""); });
   ipcMain.handle("ai:set-reasoning", (event, level: unknown) => { fromWindow(event); return setAiReasoning(String(level) as AiReasoning); });
   ipcMain.handle("ai:test-service", async (event, value: unknown) => { fromWindow(event); return testAiCredentials(await draftAiCredentials(draft(value), true)); });
@@ -2188,7 +2189,9 @@ app.whenReady().then(async () => {
     stopExternal: async task => {
       if (!externalImports || !task.sessionId) throw new Error("外部转换连接尚未就绪，请稍后再试。");
       await externalImports.stopSession(task.workspaceRoot, task.sessionId);
-    }
+    },
+    modelInUse: conversionModelInUse,
+    balanceFallback: (from, skip) => switchConversionForBalance(from.serviceId, skip)
   });
   void conversionQueue.ready.catch(error => console.error("[conversion:restore]", error));
   setInterval(() => { void conversionQueue.expireExternal().catch(error => console.error("[conversion:external-idle]", error)); }, 10_000).unref();

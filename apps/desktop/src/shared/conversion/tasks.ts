@@ -3,6 +3,7 @@ import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
 import { conversionFailureText, conversionServiceProblem } from "./failure";
 import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
+import { textWithName } from "../settings/aiProviders";
 
 /**
  * "drafted": the whole first draft is the result, waiting for the teacher to ask for proofreading or skip it.
@@ -66,7 +67,21 @@ export interface ConversionTask {
   joined?: { source: WorkspaceFileNode; sourceHash: string }[];
   /** Converted by the workspace's markers, without a model; absent for ChalkLee AI. */
   method?: ConversionMethod;
+  /** The models its runs used since it was last converted afresh, in order, so continuing with another reuses the progress made. */
+  models?: ConversionModelUse[];
+  /** Services whose balance ran out while converting it, not to go on with again by itself. */
+  balanceTried?: string[];
+  /** When it last went on with another model by itself, its balance having run out. */
+  switched?: { from: string; to: string; at: number };
 }
+/** The model a conversion is run with: its service, and the address and name its progress is kept under. */
+export interface ConversionModelUse { serviceId: string; name: string; baseUrl: string; model: string }
+/** Conversions that went on with another model by themselves since `previous`, their balance having run out. */
+export const newlySwitchedConversions = (previous: readonly ConversionTask[], next: readonly ConversionTask[]) =>
+  next.filter(task => task.switched && previous.some(old => old.id === task.id && old.switched?.at !== task.switched!.at));
+/** "DeepSeek 余额不足，已改用千问接着转换". */
+export const conversionSwitchedText = ({ from, to }: NonNullable<ConversionTask["switched"]>) =>
+  `${textWithName("", from, "余额不足，")}${textWithName("已改用", to, "接着转换")}`;
 /** How an original is converted when not by ChalkLee AI. */
 export type ConversionMethod = "rules";
 /** `priority`: started from the original the person is looking at, so it runs before batch work still waiting. */
@@ -274,9 +289,9 @@ export function conversionIdleText(task: Pick<ConversionTask, "updatedAt">, now 
 /** Teacher-facing label for the model recorded on a conversion. */
 export const conversionModelLabel = (model?: string): string =>
   !model ? "" : model.startsWith("external:") ? "外部 AI" : model === "rules" ? "按规则转换" : model;
-/** How a conversion was made, as its record tells the teacher. */
-export const conversionMethodText = (model?: string): string =>
-  !model ? "" : model.startsWith("external:") ? "用外部 AI 应用转换" : model === "rules" ? "按规则转换" : `用 ChalkLee AI 转换，模型 ${model}`;
+/** How a conversion was made, as its record tells the teacher; `models`, every one it was converted with, in order. */
+export const conversionMethodText = (model?: string, models?: readonly string[]): string =>
+  !model ? "" : model.startsWith("external:") ? "用外部 AI 应用转换" : model === "rules" ? "按规则转换" : `用 ChalkLee AI 转换，模型 ${(models?.length ? models : [model]).join("、")}`;
 /** What a page read with OCR says of how it was read; records made before they named the service tell it by this alone. */
 export const OCR_READ_NOTE = "已用 OCR 模型识别";
 /** The OCR services a conversion read pages of its original with, and how many pages each; an older record names none. */

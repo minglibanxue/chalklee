@@ -3,8 +3,9 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { app, safeStorage, session } from "electron";
 import type { AiSettings } from "../../shared/conversion/types";
+import type { ConversionModelUse } from "../../shared/conversion/tasks";
 import {
-  AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiProviderPreset, defaultAiServiceName, isAiCliProvider,
+  AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiProviderPreset, balanceFallback, defaultAiServiceName, isAiCliProvider,
   type AiApiStyle, type AiReasoning, type AiProxyMode, type AiServiceConfig, type AiServiceDraft, type AiServicesView
 } from "../../shared/settings/aiProviders";
 import type { ImportCredentials } from "../conversion/model";
@@ -18,13 +19,14 @@ type StoredService = AiServiceConfig & { encryptedApiKey?: string };
 /**
  * `activeId`/`activeModel` are the AI panel's model; `conversionId`/`conversionModel` the one chosen for converting originals.
  * `conversionTags: false` turns off types, difficulty and knowledge-point tags while converting; absent, they are on.
+ * `conversionFallback: true` lets a conversion go on with another model when the conversion model's balance runs out.
  * `conversionRequirements` is the teacher's 转换要求, by which each converted paper is tidied; absent, nothing is.
  * `reasoning` is the thinking level chosen in the AI panel, kept while a model that lacks it uses the nearest one;
  * absent, the service decides as it does by default.
  */
 interface StoredSettings {
   version: 2; activeId: string | null; activeModel?: string; conversionId?: string | null; conversionModel?: string;
-  conversionTags?: false; conversionRequirements?: string; reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
+  conversionTags?: false; conversionFallback?: true; conversionRequirements?: string; reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
 }
 
 /** What the teacher wrote, without surrounding blank lines and within the length the setting allows. */
@@ -103,6 +105,7 @@ export function parseAiSettings(value: unknown): StoredSettings {
   return withCurrent({ version: 2, activeId: typeof record.activeId === "string" ? record.activeId : null, activeModel: record.activeModel,
     ...(typeof record.conversionId === "string" || record.conversionId === null ? { conversionId: record.conversionId, conversionModel: record.conversionModel } : {}),
     ...(record.conversionTags === false ? { conversionTags: false as const } : {}),
+    ...(record.conversionFallback === true ? { conversionFallback: true as const } : {}),
     ...(requirementText(record.conversionRequirements) ? { conversionRequirements: requirementText(record.conversionRequirements) } : {}),
     ...(thinkingLevel(record.reasoning) ? { reasoning: thinkingLevel(record.reasoning) } : {}), services });
 }
@@ -150,15 +153,21 @@ async function panelThinking(settings: StoredSettings) {
   return { thinking, reasoning: effectiveThinking(settings.reasoning ?? "default", thinking?.levels ?? []) };
 }
 
+/** The services and the models chosen, as the settings page shows them: without the keys. */
+const chosen = (settings: StoredSettings): Pick<AiServicesView, "services" | "current" | "conversion"> => ({
+  current: settings.activeId && settings.activeModel ? { serviceId: settings.activeId, model: settings.activeModel } : null,
+  conversion: settings.conversionId && settings.conversionModel ? { serviceId: settings.conversionId, model: settings.conversionModel } : null,
+  services: settings.services.map(({ encryptedApiKey, ...service }) => ({ ...service, hasApiKey: Boolean(encryptedApiKey) }))
+});
+
 async function view(settings: StoredSettings): Promise<AiServicesView> {
   const { thinking, reasoning } = await panelThinking(settings);
   return {
-    current: settings.activeId && settings.activeModel ? { serviceId: settings.activeId, model: settings.activeModel } : null,
-    conversion: settings.conversionId && settings.conversionModel ? { serviceId: settings.conversionId, model: settings.conversionModel } : null,
+    ...chosen(settings),
     conversionTags: settings.conversionTags !== false,
+    conversionFallback: settings.conversionFallback === true,
     conversionRequirements: settings.conversionRequirements ?? "",
-    reasoning, reasoningLevels: ["default", ...thinking?.levels ?? []],
-    services: settings.services.map(({ encryptedApiKey, ...service }) => ({ ...service, hasApiKey: Boolean(encryptedApiKey) }))
+    reasoning, reasoningLevels: ["default", ...thinking?.levels ?? []]
   };
 }
 
@@ -289,17 +298,54 @@ export async function revealAiKey(id: string): Promise<string> {
 
 /** Chosen in the AI panel for conversations, or in settings for converting originals. */
 export function selectAiModel(serviceId: string, model: string, purpose: AiPurpose = "assistant"): Promise<AiServicesView> {
+  return serialized(async () => view(await chooseModel(await readSettings(), serviceId, model, purpose)));
+}
+
+async function chooseModel(settings: StoredSettings, serviceId: string, model: string, purpose: AiPurpose): Promise<StoredSettings> {
+  const service = settings.services.find(item => item.id === serviceId);
+  if (!service) throw new Error("该模型服务已被删除，请重新选择。");
+  if (!service.models.includes(model)) throw new Error("该模型已从服务中移除，请重新选择。");
+  if (!ready(service)) throw new Error("请先在设置中填写该服务的 API Key。");
+  if (purpose === "conversion" && isAiCliProvider(service.provider)) throw new Error(CLI_CONVERSION);
+  const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model } : { ...settings, activeId: serviceId, activeModel: model };
+  if (purpose === "conversion" && (settings.conversionId !== serviceId || settings.conversionModel !== model)) {
+    await selectOcrForConversionModel(isDeepSeekService(service.baseUrl));
+  }
+  await writeSettings(next);
+  return next;
+}
+
+/** The conversion model now chosen, as a conversion run with it is told apart from one run with another. */
+export async function conversionModelInUse(): Promise<ConversionModelUse | undefined> {
+  const { service, model } = chosenFor(await readSettings(), "conversion");
+  if (!service || !model || !convertsOriginals(service)) return undefined;
+  return { serviceId: service.id, name: service.name, baseUrl: normalizeAiBaseUrl(service.baseUrl, service.api), model };
+}
+
+/**
+ * A conversion stopped because the balance of the model it ran with (`from`) ran out. With the switch on in settings,
+ * it goes on with another model, which becomes the conversion model: the one now chosen when that is no longer `from`
+ * (another conversion switched first, or the teacher did), or else another service's. `skip`: services this conversion
+ * already found out of balance. None, or the switch off: the conversion stops as before.
+ */
+export function switchConversionForBalance(from: string, skip: readonly string[]): Promise<{ serviceId: string; name: string; model: string } | undefined> {
   return serialized(async () => {
     const settings = await readSettings();
-    const service = settings.services.find(item => item.id === serviceId);
-    if (!service) throw new Error("该模型服务已被删除，请重新选择。");
-    if (!service.models.includes(model)) throw new Error("该模型已从服务中移除，请重新选择。");
-    if (!ready(service)) throw new Error("请先在设置中填写该服务的 API Key。");
-    if (purpose === "conversion" && isAiCliProvider(service.provider)) throw new Error(CLI_CONVERSION);
-    const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model } : { ...settings, activeId: serviceId, activeModel: model };
-    if (purpose === "conversion" && (settings.conversionId !== serviceId || settings.conversionModel !== model)) {
-      await selectOcrForConversionModel(isDeepSeekService(service.baseUrl));
-    }
+    if (!settings.conversionFallback) return undefined;
+    const { service, model } = chosenFor(settings, "conversion");
+    if (service && model && service.id !== from && !skip.includes(service.id) && convertsOriginals(service)) return { serviceId: service.id, name: service.name, model };
+    const next = balanceFallback(chosen(settings), "conversion", [...skip, from]);
+    if (!next) return undefined;
+    await chooseModel(settings, next.serviceId, next.model, "conversion");
+    return next;
+  });
+}
+
+/** Chosen in settings: whether a conversion goes on with another model when the balance of its own runs out. */
+export function setConversionFallback(enabled: boolean): Promise<AiServicesView> {
+  return serialized(async () => {
+    const { conversionFallback: _fallback, ...settings } = await readSettings();
+    const next: StoredSettings = enabled ? { ...settings, conversionFallback: true } : settings;
     await writeSettings(next);
     return view(next);
   });

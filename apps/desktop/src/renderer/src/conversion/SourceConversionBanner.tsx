@@ -8,7 +8,7 @@ import { conversionActivity, conversionIdleText, conversionIsActive, conversionI
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
-import { ServiceSteps } from "./ServiceSteps";
+import { ServiceSteps, type ConversionFallback } from "./ServiceSteps";
 import { outOfBalance, type TopUpPlace } from "./topUp";
 import { useConversionClock, useCopiedFlag } from "./hooks";
 import { CONVERSION_METHOD_LABELS, setConversionMethod, useConversionMethod, type ConversionMethodChoice } from "./conversionMethod";
@@ -27,7 +27,7 @@ export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "er
  * "按规则转换" reads the original by the markers it prints, without a model. One button offers the way used last; the
  * others are under its arrow.
  */
-export function SourceConversionBanner({ file, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onConvertByRules }: {
+export function SourceConversionBanner({ file, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, fallback, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onConvertByRules }: {
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
   /** How many pages the PDF on show has; 0 until it is known. */
   pageCount?: number;
@@ -39,6 +39,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   onSetUpOcr?(): void;
   /** Where the conversion model's balance is topped up, for the services whose console ChalkLee knows. */
   topUp?: TopUpPlace;
+  /** Another model added in settings, to go on with when the balance of this one runs out. */
+  fallback?: ConversionFallback;
   /** The teacher chose 先转一部分 elsewhere, so the banner asks which pages. */
   askPart?: boolean;
   onPartAsked?(): void;
@@ -220,7 +222,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
     <div className="source-conversion-actions">
       {active ? <button type="button" disabled={submitting || ["saving", "stopping"].includes(task.status)} onClick={() => void run(() => onStop(task.id))}>{task.status === "queued" ? "取消等待" : proofreading ? "停止校对" : "停止转换"}</button>
         : hasResult && task.status === "draft" ? <>
-          {nextStep === "settings" ? <ServiceSteps reason={unfinished!.detail} topUp={topUp} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
+          {nextStep === "settings" ? <ServiceSteps reason={unfinished!.detail} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
             // Continuing is the one thing to do at first; what is done becomes a way out once it keeps stopping.
             : unfinished?.stuck && unfinished.usable ? <button type="button" onClick={() => onOpenResult(task)}>先用已转好的部分</button> : null}
           {nextStep === "settings" ? null : nextStep === "continue" ? <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={() => void run(() => onResume(task.id))}>{submitting ? "正在开始" : agent ? "改用 ChalkLee AI 转换" : "继续转换"}</button>
@@ -240,7 +242,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
           </> : null}
           {stopped ? <>
             <button type="button" onClick={() => onOpenResult(task)}>打开 ChalkLee</button>
-            <ServiceSteps reason={conversionFollowUp(task)!.service!} topUp={topUp} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
+            <ServiceSteps reason={conversionFollowUp(task)!.service!} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
           </> : <button type="button" className="primary" onClick={() => onOpenResult(task)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>}
         </>
         : (existing || earlier) && !submitting ? <>
@@ -278,7 +280,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
               title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`}
               onClick={() => void handOff()}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}交给外部 AI 应用</button>}
             {/* Stopped before anything was handed over, for the balance, the Key or the model: what puts it right, then continuing. */}
-            {!agent && unfinished?.service && nextStep === "settings" ? <ServiceSteps reason={unfinished.detail} topUp={topUp} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
+            {!agent && unfinished?.service && nextStep === "settings" ? <ServiceSteps reason={unfinished.detail} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
             : tooLong && !task.part
               ? <ConvertPartButton label="先转一部分" primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
                 startOpen={askPart && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={onPartAsked} />

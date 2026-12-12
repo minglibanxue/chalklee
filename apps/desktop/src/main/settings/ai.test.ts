@@ -17,7 +17,8 @@ vi.mock("electron", () => ({
 
 const {
   deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices,
-  parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning
+  parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning,
+  conversionModelInUse, setConversionFallback, switchConversionForBalance
 } = await import("./ai");
 const { getOcrSettings } = await import("./ocr");
 
@@ -83,6 +84,29 @@ describe("AI service settings", () => {
     expect(await getAiCredentials("conversion")).toMatchObject({ model: "qwen3-vl-plus", apiKey: "sk-vision" });
     // Deleting the conversion service falls back to the first usable one.
     expect((await deleteAiService(vision.savedId)).conversion).toEqual({ serviceId: chat.savedId, model: "deepseek-v4-flash" });
+  });
+
+  it("goes on converting with another service's model when the balance runs out, only when the teacher allows it", async () => {
+    const deepseek = await saveAiService(draft({ apiKey: "sk-deepseek" }));
+    const claude = await saveAiService(draft({ provider: "anthropic", name: "Claude", baseUrl: "https://api.anthropic.com", api: "anthropic-messages", models: ["claude-haiku-5", "claude-sonnet-5"], apiKey: "sk-claude" }));
+    const qwen = await saveAiService(draft({ provider: "bailian", name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", models: ["qwen3-vl-plus"], apiKey: "sk-qwen" }));
+    expect(await conversionModelInUse()).toEqual({ serviceId: deepseek.savedId, name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-v4-flash" });
+    // Off until chosen: the conversion stops as before.
+    expect((await listAiServices()).conversionFallback).toBe(false);
+    expect(await switchConversionForBalance(deepseek.savedId, [])).toBeUndefined();
+    expect((await setConversionFallback(true)).conversionFallback).toBe(true);
+    // The AI panel's model comes first, when it is another service's.
+    await selectAiModel(qwen.savedId, "qwen3-vl-plus");
+    expect(await switchConversionForBalance(deepseek.savedId, [])).toEqual({ serviceId: qwen.savedId, name: "百炼", model: "qwen3-vl-plus" });
+    expect((await listAiServices()).conversion).toEqual({ serviceId: qwen.savedId, model: "qwen3-vl-plus" });
+    // Another conversion that ran out on DeepSeek goes on with the model now chosen, without switching again.
+    expect(await switchConversionForBalance(deepseek.savedId, [])).toEqual({ serviceId: qwen.savedId, name: "百炼", model: "qwen3-vl-plus" });
+    // Out on 百炼 too: the next service, never one already out of balance.
+    expect(await switchConversionForBalance(qwen.savedId, [deepseek.savedId])).toEqual({ serviceId: claude.savedId, name: "Claude", model: "claude-haiku-5" });
+    expect(await switchConversionForBalance(claude.savedId, [deepseek.savedId, qwen.savedId])).toBeUndefined();
+    expect((await listAiServices()).conversion).toEqual({ serviceId: claude.savedId, model: "claude-haiku-5" });
+    expect((await setConversionFallback(false)).conversionFallback).toBe(false);
+    expect(await stored()).not.toHaveProperty("conversionFallback");
   });
 
   it("switches to DeepSeek OCR only for DeepSeek conversion and otherwise lets the model recognize pages", async () => {

@@ -114,7 +114,7 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
       {history.record.conversion?.plainMath ? <p>{`已统一 ${history.record.conversion.plainMath} 处字母、算式和单位的写法：按普通文字输入的写成公式，公式里的单位用正体`}</p> : null}
       {history.record.conversion?.formulas ? <p>MathType 公式：直接提取 {history.record.conversion.formulas.native} 个 · 图像识别并校对 {history.record.conversion.formulas.recognized} 个 · 保留原图 {history.record.conversion.formulas.unresolved} 个</p> : null}
       <ol className="ai-import-timeline"><li><strong>原稿</strong>{origin ? <><span>{origin.name}</span><button type="button" onClick={() => { setHistoryOpen(false); onOpenSource(origin); }}>打开原稿</button></> : <span>{gone}</span>}</li><li><strong>首次转换</strong><span>{new Date(history.record.createdAt).toLocaleString()}</span>
-        {conversionMethodText(history.record.model) ? <span>{conversionMethodText(history.record.model)}</span> : null}
+        {conversionMethodText(history.record.model) ? <span>{conversionMethodText(history.record.model, history.record.models)}</span> : null}
         {conversionOcrUse(history.record.conversion).map(({ service = "OCR", pages }) => <span key={service}>{`用 ${service}${/[\x21-\x7e]$/.test(service) ? " " : ""}识别了 ${pages} 页`}</span>)}</li></ol>
       {history.record.conversion?.requirements ? <section><h3>转换要求</h3>
         <p>{requirementSummary(history.record.conversion.requirements)}</p>

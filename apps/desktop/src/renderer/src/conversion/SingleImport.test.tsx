@@ -64,6 +64,8 @@ describe("conversion review presentation", () => {
       .toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash", "用 OCR 识别了 1 页"]);
     expect(shown({ model: "external:WorkBuddy", conversion: conversion({ ocrPages: [{ service: "GLM-OCR 本地部署", pages: [1, 2, 3] }] }) }, 3)).toEqual(["用外部 AI 应用转换", "用 GLM-OCR 本地部署识别了 3 页"]);
     expect(shown({ model: "rules" }, 4)).toEqual(["按规则转换"]);
+    // Gone on with another model when the balance of the first ran out: both are named, in order.
+    expect(shown({ model: "qwen3.8-plus", models: ["deepseek-flash", "qwen3.8-plus"] }, 5)).toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash、qwen3.8-plus"]);
   });
   it("keeps an unfinished conversion's record in sight, and shows no record for a request made before the document opened", () => {
     const value = history();

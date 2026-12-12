@@ -1,23 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronRight, Clock3, FileText, ListTodo, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionBatchEndedText, conversionDeletable, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionBatchEndedText, conversionDeletable, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, newlySwitchedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { useConversionClock, useCopiedFlag } from "./hooks";
 
-/** `onFinished` also gets this workspace's whole list, so a batch can tell how far it has come. */
-export function useConversionTasks(workspaceRoot: string | undefined, onError: (message: string) => void, onFinished: (tasks: ConversionTask[], all: ConversionTask[]) => void) {
+/**
+ * `onFinished` also gets this workspace's whole list, so a batch can tell how far it has come. `onSwitched`: conversions
+ * that went on with another model by themselves, their balance having run out.
+ */
+export function useConversionTasks(workspaceRoot: string | undefined, onError: (message: string) => void, onFinished: (tasks: ConversionTask[], all: ConversionTask[]) => void,
+  onSwitched?: (tasks: ConversionTask[]) => void) {
   const [tasks, setTasks] = useState<ConversionTask[]>([]);
-  const callbacks = useRef({ workspaceRoot, onError, onFinished }); callbacks.current = { workspaceRoot, onError, onFinished };
+  const callbacks = useRef({ workspaceRoot, onError, onFinished, onSwitched }); callbacks.current = { workspaceRoot, onError, onFinished, onSwitched };
   useEffect(() => {
     let current = true, received = false;
     let previous: ConversionTask[] | undefined;
     const update = (next: ConversionTask[]) => {
       if (!current) return;
-      const finished = previous ? newlyEndedConversions(previous, next).filter(task => task.workspaceRoot === callbacks.current.workspaceRoot) : [];
+      const here = (task: ConversionTask) => task.workspaceRoot === callbacks.current.workspaceRoot;
+      const finished = previous ? newlyEndedConversions(previous, next).filter(here) : [];
+      // Told in any workspace: it is the settings, shared by all, that changed.
+      const switched = previous ? newlySwitchedConversions(previous, next) : [];
       previous = next;
       setTasks(next);
-      if (finished.length) callbacks.current.onFinished(finished, next.filter(task => task.workspaceRoot === callbacks.current.workspaceRoot));
+      if (finished.length) callbacks.current.onFinished(finished, next.filter(here));
+      if (switched.length) callbacks.current.onSwitched?.(switched);
     };
     const unsubscribe = window.chalkLee.onConversionTasks(next => { received = true; update(next); });
     void window.chalkLee.getConversionTasks().then(next => { if (!received) update(next); }).catch(error => { if (current) callbacks.current.onError(String(error)); });

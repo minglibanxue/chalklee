@@ -20,8 +20,11 @@ export function isRateLimitFailure(message: string): boolean {
   return !conversionServiceProblem(message) && (answered(message, "429") || /throttl|rate.{0,3}limit|too many requests|请求过于频繁|限制了请求速度/i.test(message));
 }
 
+/** The model's account has run out, which another model's may not have. */
+export const BALANCE_PROBLEM = "模型余额或额度不足";
+
 const SERVICE_PROBLEMS = [
-  [/insufficient.{0,10}(?:quota|balance)|allocated quota exceeded|余额|额度/i, "402", "模型余额或额度不足"],
+  [/insufficient.{0,10}(?:quota|balance)|allocated quota exceeded|余额|额度/i, "402", BALANCE_PROBLEM],
   [/unauthorized|forbidden|invalid.{0,15}key|api.?key|authentication|鉴权|无权限|模型的 Key 无法使用/i, "401|403", "模型的 Key 无法使用"],
   [/invalid.{0,15}model|model.{0,20}not.{0,10}(?:found|exist)|所选模型无法使用/i, "404", "所选模型无法使用"]
 ] as const;

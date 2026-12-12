@@ -160,7 +160,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
   onExternalApps?(): void;
   onRoute(route: AiRoute): void; onServices(view: AiServicesView): void; onOcr(view: OcrSettingsView): void; onSearch(view: SearchSettingsView): void; onDismissNotice(): void;
 }) {
-  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; tags?: string }>({});
+  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; tags?: string; fallback?: string }>({});
   const add = (provider?: string) => onRoute({ view: "new", ...(provider ? { provider } : {}) });
   const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps) : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
   // Each row opens its own form; a tag beside the name says what kind it is, the line below where it comes from.
@@ -185,7 +185,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
     </SettingsGroup>
     {added.length ? <SettingsGroup id="ai-services" title="模型和服务">{added}</SettingsGroup> : null}
   </>;
-  const set = (kind: "ocr" | "search" | "tags", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
+  const set = (kind: "ocr" | "search" | "tags" | "fallback", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
   const chooseOcr = (choice: string) => { set("ocr"); window.chalkLee.chooseOcr(choice).then(onOcr, error => set("ocr", settingsErrorMessage(error))); };
   const chooseSearch = (choice: string) => { set("search"); window.chalkLee.chooseSearch(choice).then(onSearch, error => set("search", settingsErrorMessage(error))); };
   const chatModel = services.services.find(item => item.id === services.current?.serviceId);
@@ -217,6 +217,10 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       <SettingsRow id="ai-conversion-tags" label="自动标注题型、难度和知识点" error={chooseError.tags || undefined}>
         <SettingsSwitch checked={services.conversionTags} label="自动标注题型、难度和知识点"
           onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
+      </SettingsRow>
+      <SettingsRow id="ai-conversion-fallback" label="余额不足时改用其他模型" description="转换模型余额用完时，用已添加的其他模型接着转换" error={chooseError.fallback || undefined}>
+        <SettingsSwitch checked={services.conversionFallback} label="余额不足时改用其他模型"
+          onChange={enabled => { set("fallback"); window.chalkLee.setConversionFallback(enabled).then(onServices, error => set("fallback", settingsErrorMessage(error))); }} />
       </SettingsRow>
       <ConversionRequirementsRow id="ai-conversion-requirements"
         description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），每次转换后自动按此整理"

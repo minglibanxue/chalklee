@@ -8,7 +8,7 @@ import {
 import "mathlive/static.css";
 import "./assistant.css";
 import { ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelMeta, aiServiceReady, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
+import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelMeta, aiServiceReady, balanceFallback, textWithName, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
@@ -118,6 +118,11 @@ function joinWorkspaceFile(root: string, relativePath: string) {
 
 export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, similarCallbacks, suggestionHints }: AssistantPanelProps) {
   const assistant = useAssistant(workspaceRoot, active, settingsRevision);
+  // Another model added in settings, to try again with when the balance of this one runs out: not one whose balance ran
+  // out here already, until settings change.
+  const [spent, setSpent] = useState<string[]>([]);
+  useEffect(() => setSpent([]), [settingsRevision]);
+  const fallback = useMemo(() => assistant.models ? balanceFallback(assistant.models, "assistant", spent) : undefined, [assistant.models, spent]);
   const { status } = assistant;
   const [tabsState, setTabsState] = useState<AssistantTabsState>(() => loadAssistantTabs(workspaceRoot));
   const tabsStateRef = useRef(tabsState);
@@ -585,6 +590,11 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
           />
         ) : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason) || !configured} onPick={text => send(text, { document: true, question: true, picked: true })} />}
         onApprove={(id, allow) => assistant.approve(activeTab.conversationId, id, allow)} onRetry={() => assistant.retry(activeTab.conversationId)}
+        retryWith={fallback && { name: fallback.name, retry: () => {
+          const from = assistant.models?.current?.serviceId;
+          if (from) setSpent(list => list.includes(from) ? list : [...list, from]);
+          void assistant.selectModel(fallback.serviceId, fallback.model).then(chosen => { if (chosen) assistant.retry(activeTab.conversationId); });
+        } }}
         onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={openLink}
         organize={organize} runUndo={runUndo} similarCallbacks={similarCallbacks}
         canAsk={!running && !disabledReason && configured} onReplaceSimilar={replaceSimilar} onAdjustSimilar={adjustSimilar} />
@@ -701,9 +711,9 @@ function useStickToBottom(
   return { stuck, toBottom };
 }
 
-function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similarCallbacks, canAsk, onReplaceSimilar, onAdjustSimilar }: {
+function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, retryWith, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similarCallbacks, canAsk, onReplaceSimilar, onAdjustSimilar }: {
   scrollKey: string; loading: boolean; turns: AssistantTurn[]; running: boolean; approval: AssistantApproval | null; activity: string | null; requestedAt: number | null; empty: ReactNode;
-  onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
+  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null; similarCallbacks?: SimilarQuestionsCardCallbacks;
   canAsk: boolean; onReplaceSimilar(slot: number, direction: string): void; onAdjustSimilar(plan: SimilarSessionPlan): void;
 }) {
@@ -728,7 +738,7 @@ function AssistantMessages({ scrollKey, loading, turns, running, approval, activ
             onReplace={onReplaceSimilar} onAdjust={similarPlan.location ? () => onAdjustSimilar(similarPlan) : null} /> : null}
           {turns.length ? turns.map((turn, index) => <AssistantTurnView key={turn.id} turn={turn} latest={index === turns.length - 1} approval={turn.active ? approval : null} activity={turn.active ? activity : null}
             since={turn.active ? Math.max(turn.startedAt ?? 0, requestedAt ?? 0) || null : null}
-            onApprove={onApprove} onRetry={onRetry} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} organize={organize}
+            onApprove={onApprove} onRetry={onRetry} retryWith={retryWith} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} organize={organize}
             runUndo={index === turns.length - 1 ? runUndo : null} similar={similarPlan ? (index === 0 ? "first" : "later") : null} />) : empty}
         </div>
       </div>
@@ -764,11 +774,11 @@ function AssistantEmpty({ suggestions, disabled, onPick }: { suggestions: Assist
   );
 }
 
-const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approval, activity, since, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similar }: {
+const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approval, activity, since, onApprove, onRetry, retryWith, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similar }: {
   turn: AssistantTurn; latest: boolean; approval: AssistantApproval | null; activity: string | null;
   /** While the reply is under way, when it was asked for: the time so far counts up under it. */
   since: number | null;
-  onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
+  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null;
   /** In a similar-question tab the cards above stand for the work: the first request becomes their top line, the rest are single lines. */
   similar: "first" | "later" | null;
@@ -798,7 +808,7 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
           {since ? <TurnClock since={since} /> : null}
         </div> : null}
         {turn.stopped && !turn.active ? <div className="assistant-stopped">已停止</div> : null}
-        {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} onOpenSettings={onOpenSettings} /> : null}
+        {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} retryWith={retryWith} onOpenSettings={onOpenSettings} /> : null}
         {runUndo && !turn.active ? <RunUndoView undo={runUndo} /> : null}
         {!turn.active ? <TurnActions turn={turn} text={layout.blocks.flatMap(block => block.kind === "text" ? [block.text] : []).join("\n\n")} latest={latest} onRetry={onRetry} /> : null}
       </div>
@@ -939,7 +949,10 @@ function TurnActions({ turn, text, latest, onRetry }: { turn: AssistantTurn; tex
   );
 }
 
-function TurnError({ message, onRetry, onOpenSettings }: { message: string; onRetry(): void; onOpenSettings(): void }) {
+/** Another model added in settings, whose balance is not the one that ran out. */
+interface RetryWith { name: string; retry(): void }
+
+function TurnError({ message, onRetry, retryWith, onOpenSettings }: { message: string; onRetry(): void; retryWith?: RetryWith; onOpenSettings(): void }) {
   const view = assistantErrorView(message);
   const [open, setOpen] = useState(false);
   return (
@@ -952,7 +965,10 @@ function TurnError({ message, onRetry, onOpenSettings }: { message: string; onRe
       </div>
       {view.settings
         ? <button type="button" onClick={() => onOpenSettings()}><Settings size={13} aria-hidden="true" />去设置</button>
-        : <button type="button" onClick={onRetry}><RotateCcw size={13} aria-hidden="true" />重试</button>}
+        : <>
+          <button type="button" onClick={onRetry}><RotateCcw size={13} aria-hidden="true" />重试</button>
+          {view.balance && retryWith ? <button type="button" onClick={retryWith.retry}>{textWithName("改用", retryWith.name, "重试")}</button> : null}
+        </>}
     </div>
   );
 }

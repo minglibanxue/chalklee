@@ -87,6 +87,13 @@ describe("assistant markdown", () => {
 
 describe("assistant errors", async () => {
   const { assistantErrorView } = await import("./assistantErrors");
+  it("tells a balance that ran out apart from requests coming too often", () => {
+    for (const raw of ['402 {"error":{"message":"Insufficient Balance"}}', "429 You exceeded your current quota, please check your plan and billing details.", "账户余额不足，请充值"]) {
+      expect(assistantErrorView(raw)).toMatchObject({ title: "模型余额或额度不足，充值后可重试。", balance: true, settings: false });
+    }
+    expect(assistantErrorView("429 Rate limit reached for requests")).toMatchObject({ title: "请求过于频繁或额度不足，请稍后重试。", settings: false });
+    expect(assistantErrorView("429 Rate limit reached for requests").balance).toBeUndefined();
+  });
   it("explains provider access errors and offers settings", () => {
     const view = assistantErrorView('403: {"message":"Access to model denied. Please make sure you are eligible for using the model.","code":"AccessDenied.Unpurchased"}');
     expect(view).toMatchObject({ title: expect.stringContaining("无权使用这个模型"), detail: expect.stringContaining("Access to model denied"), settings: true });

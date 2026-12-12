@@ -305,12 +305,34 @@ export interface AiServicesView {
   conversion: { serviceId: string; model: string } | null;
   /** Whether converting also tags each question with knowledge points. */
   conversionTags: boolean;
+  /** Whether a conversion goes on with another model when the conversion model's balance runs out. */
+  conversionFallback: boolean;
   /** The teacher's 转换要求, by which each converted paper is tidied; empty when there are none. */
   conversionRequirements: string;
   /** How much the AI panel's model thinks: the chosen level, or the nearest one its current model accepts. */
   reasoning: AiReasoning;
   /** Levels the AI panel's current model accepts, starting with "default". */
   reasoningLevels: AiReasoning[];
+}
+
+/** A service's name inside Chinese text, set off by a space only where it meets the text with a Latin letter or digit. */
+export function textWithName(before: string, name: string, after: string): string {
+  const latin = (character: string | undefined) => !!character && /[\x21-\x7e]/.test(character);
+  return `${before}${before && latin(name[0]) ? " " : ""}${name}${after && latin(name.at(-1)) ? " " : ""}${after}`;
+}
+
+/**
+ * Another model to go on with when one's balance runs out: never one of the same service, whose balance is the same,
+ * nor one already found out of balance. The model chosen for the other purpose comes first, then each service's first.
+ */
+export function balanceFallback(view: Pick<AiServicesView, "services" | "current" | "conversion">, purpose: "assistant" | "conversion", skip: readonly string[] = []): { serviceId: string; model: string; name: string } | undefined {
+  const from = purpose === "conversion" ? view.conversion : view.current, other = purpose === "conversion" ? view.current : view.conversion;
+  const usable = (service: AiServiceView) => service.id !== from?.serviceId && !skip.includes(service.id) && service.models.length > 0
+    && (service.hasApiKey || !aiProviderPreset(service.provider).keyRequired) && (purpose === "assistant" || !isAiCliProvider(service.provider));
+  const preferred = view.services.find(service => service.id === other?.serviceId && usable(service));
+  const service = preferred ?? view.services.find(usable);
+  if (!service) return undefined;
+  return { serviceId: service.id, model: service === preferred && service.models.includes(other!.model) ? other!.model : service.models[0], name: service.name };
 }
 
 /**

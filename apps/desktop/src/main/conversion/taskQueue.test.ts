@@ -773,6 +773,48 @@ describe("conversions driven by external agents", () => {
     expect(queue.list().find(task => task.sourceHash === "third")?.status).toBe("queued");
   });
 
+  it("goes on with another model from where it stopped when the balance runs out and settings allow it, once per model", async () => {
+    const { options, jobs } = await setup(1);
+    const deepseek = { serviceId: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+    const qwen = { serviceId: "qwen", name: "千问", baseUrl: "https://dashscope.aliyuncs.com/v1", model: "qwen3.8-plus" };
+    let chosen = deepseek;
+    const modelInUse = vi.fn(async () => chosen);
+    const balanceFallback = vi.fn(async (from: typeof deepseek, skip: readonly string[]) => {
+      if (from.serviceId === "qwen" || skip.includes("qwen")) return undefined;
+      chosen = qwen; return { name: qwen.name };
+    });
+    const queue = new ConversionTaskQueue({ ...options, filePath: `${options.filePath}.fallback`, modelInUse, balanceFallback });
+    // Shut down before the folder both queues use is removed.
+    resources.unshift({ queue, directory: path.dirname(options.filePath) }); await queue.ready;
+    const root = path.dirname(options.filePath);
+    const status = (name: string) => queue.list().find(task => task.sourceHash === name);
+    await queue.enqueue(source("first", root), false, false, "batch");
+    await vi.waitFor(() => expect(jobs.get("first")?.task.attempt).toBe(1));
+    await queue.enqueue(source("second", root), false, false, "batch");
+    const outOfBalance = async () => {
+      const job = jobs.get("first")!, handed = result(job.task);
+      handed.record.conversion!.followUp = { questions: [], pages: [3], service: "模型余额或额度不足" };
+      await saveResult(handed, job.task);
+      job.resolve(handed);
+      return handed;
+    };
+    const handed = await outOfBalance();
+    // It goes on at once with the other model, from the document it left and the progress the first model made.
+    await vi.waitFor(() => expect(jobs.get("first")?.task.attempt).toBe(2));
+    expect(options.convert.mock.calls.at(-1)![1]).toMatchObject({ cacheFrom: { baseUrl: deepseek.baseUrl, model: deepseek.model }, earlierModels: ["deepseek-flash"] });
+    expect(status("first")).toMatchObject({ status: "running", into: handed.file.path, switched: { from: "DeepSeek", to: "千问" }, balanceTried: ["deepseek"] });
+    expect(status("second")?.status).toBe("queued");
+    // The other model's balance runs out as well: nothing is left to go on with, and the conversion waits for the teacher.
+    await outOfBalance();
+    await vi.waitFor(() => expect(status("second")).toMatchObject({ status: "stopped", error: "模型余额或额度不足，还没开始转换；充值后继续" }));
+    expect(status("first")?.status).toBe("completed");
+    expect(balanceFallback).toHaveBeenLastCalledWith(qwen, ["deepseek"]);
+    // The teacher's own continue may try each model again.
+    await queue.resume(status("first")!.id);
+    expect(status("first")?.balanceTried).toBeUndefined();
+    expect(options.convert).toHaveBeenCalledTimes(2);
+  });
+
   it("starts an agent's new session for an original clean, and closes the session it replaces", async () => {
     const { options } = await setup();
     const stopExternal = vi.fn(async () => {});

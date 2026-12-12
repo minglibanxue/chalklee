@@ -253,6 +253,21 @@ describe("single-document import", () => {
     expect(complete).toHaveBeenCalledTimes(2);
   });
 
+  it("goes on from what another model read when it continues with this one, and names both in the record", async () => {
+    input.units = [nativePdfUnit()];
+    complete.mockResolvedValueOnce(nativeCheck()).mockResolvedValueOnce("```json\n" + reply([{ type: "question", number: "1", kind: "solution", stem: [{ ref: "native_1", stripPrefix: "1." }] }]) + "\n```");
+    await importSingleDocument(root, input, new AbortController().signal, () => {});
+    const first = config.model;
+    try {
+      config.model = "vision-other";
+      // The page the first model checked is not checked again; only what this pipeline keeps by model is asked anew.
+      complete.mockResolvedValueOnce("```json\n" + reply([{ type: "question", number: "1", kind: "solution", stem: [{ ref: "native_1", stripPrefix: "1." }] }]) + "\n```");
+      const carried = await importSingleDocument(root, { ...input, cacheFrom: { baseUrl: config.baseUrl, model: first }, earlierModels: [first] }, new AbortController().signal, () => {});
+      expect(complete.mock.calls.slice(2).map(call => call[6])).toEqual(["structure-native"]);
+      expect(carried.record).toMatchObject({ model: "vision-other", models: [first, "vision-other"] });
+    } finally { config.model = first; }
+  });
+
   it("falls back to the existing visual path when the native page contains unsupported layout", async () => {
     input.units = [nativePdfUnit()];
     complete.mockResolvedValueOnce(nativeCheck(false)).mockResolvedValueOnce(transcriptReply(input.units[0].text!))

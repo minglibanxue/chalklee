@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask } from "../../shared/conversion/tasks";
+import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask, type ConversionModelUse } from "../../shared/conversion/tasks";
 import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
-import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import { relocateWorkspacePath, sameWorkspaceDirectory } from "../../shared/workspace/paths";
@@ -57,6 +57,17 @@ interface QueueOptions {
   freshCache?: boolean;
   /** Closes an agent's session so its later tool calls fail instead of delivering a result. */
   stopExternal?(task: ConversionTask): Promise<void>;
+  /** The conversion model now chosen, so a run is told apart from one with another model. */
+  modelInUse?(): Promise<ConversionModelUse | undefined>;
+  /** The model to go on with once the balance of `from` ran out, when settings allow it; none, and the conversion stops. */
+  balanceFallback?(from: ConversionModelUse, skip: readonly string[]): Promise<{ name: string } | undefined>;
+}
+
+/** Why the model could not be used for this run (the balance, the Key or the model itself); none when it could. */
+function serviceStop(task: ConversionTask): string | undefined {
+  return conversionStoppedByService(task) ? conversionFollowUp(task)!.service
+    : task.status === "draft" ? conversionServiceProblem(task.result?.record.conversion?.units?.find(unit => unit.reason && conversionServiceProblem(unit.reason))?.reason ?? "")
+    : task.status === "failed" ? conversionServiceProblem(task.error ?? "") : undefined;
 }
 
 /** How soon progress is told again after it was told. */
@@ -220,7 +231,9 @@ export class ConversionTaskQueue {
     if (request === "rest") task.rest = true; else delete task.rest;
     task.into = task.retryOf = done ? target : undefined;
     task.elapsedMs = 0; task.phase = undefined;
-    delete task.unfinishedRuns; delete task.batchId;
+    delete task.unfinishedRuns; delete task.batchId; delete task.balanceTried;
+    // A new document starts with no model's progress; more pages of one go on from what its models did.
+    if (!done) delete task.models;
     // The pages beside a part were recognized for the one before it.
     if (this.options.freshCache && !done) task.cacheScope = randomUUID();
     if (!existing) this.tasks.push(task);
@@ -261,6 +274,9 @@ export class ConversionTaskQueue {
     // The teacher's 继续整理 runs once and delivers what it reaches; one the model could not run converts in full, as a new one does.
     else if (conversionStoppedByService(previous)) delete task.unfinishedRuns;
     else if (conversionFollowUp(previous)) task.unfinishedRuns = AUTO_CONTINUE_LIMIT;
+    // Converting again starts with no progress of any model; the teacher's own continue may try every model again.
+    if (fresh) delete task.models;
+    delete task.balanceTried;
     return this.requeue(task, previous, priority);
   }
   /** The teacher asked for the draft to be proofread against the original; it changes that document in place. */
@@ -572,7 +588,8 @@ export class ConversionTaskQueue {
       this.changed(); await this.persist(); signal.throwIfAborted();
       const prepared = await this.options.prepare(task, signal, message => report({ sourcePath: task.source.path, completed: 0, total: 0, message }));
       if (task.part && prepared.part) task.part = prepared.part;
-      const input = { ...prepared, ...(task.cacheScope ? { cacheScope: task.cacheScope } : {}), ...((task.unfinishedRuns ?? 0) >= AUTO_CONTINUE_LIMIT ? { deliverUnfinished: true } : {}) };
+      const input = { ...prepared, ...(task.cacheScope ? { cacheScope: task.cacheScope } : {}), ...((task.unfinishedRuns ?? 0) >= AUTO_CONTINUE_LIMIT ? { deliverUnfinished: true } : {}),
+        ...await this.modelRun(task) };
       signal.throwIfAborted();
       task.status = "running"; await this.persist(); signal.throwIfAborted(); this.changed();
       let result: ImportResult;
@@ -597,7 +614,7 @@ export class ConversionTaskQueue {
       task.attempts.push({ attempt: task.attempt, status: task.status, finishedAt: task.finishedAt, ...(["completed", "draft", "drafted"].includes(task.status) ? { result: task.result, pendingReviewCount: task.pendingReviewCount } : {}) });
       // Back in the queue before anyone is told: a run that goes again has not ended.
       if (this.continuesByItself(task)) this.continueByItself(task);
-      else this.continueWithRest(task);
+      else if (!await this.goesOnWithAnotherModel(task)) this.continueWithRest(task);
       this.holdForModel(task);
       try { await this.persist(); } catch { task.error = "任务记录保存失败；已生成的文件仍保留在原目录。"; }
       this.active.delete(task.id); this.changed(); this.pump();
@@ -610,13 +627,42 @@ export class ConversionTaskQueue {
    */
   private holdForModel(task: ConversionTask) {
     if (task.agent || task.status === "queued") return;
-    const service = conversionStoppedByService(task) ? conversionFollowUp(task)!.service
-      : task.status === "draft" ? conversionServiceProblem(task.result?.record.conversion?.units?.find(unit => unit.reason && conversionServiceProblem(unit.reason))?.reason ?? "")
-      : task.status === "failed" ? conversionServiceProblem(task.error ?? "") : undefined;
+    const service = serviceStop(task);
     if (!service) return;
     for (const other of this.tasks) if (other !== task && other.status === "queued" && !this.active.has(other.id) && !other.agent) {
       other.status = "stopped"; other.error = conversionHeldText(service); other.updatedAt = Date.now(); delete other.priority;
     }
+  }
+  /**
+   * The model this run uses, after those of earlier runs: going on from another model's progress, and recorded with them.
+   * Converting by rules uses none.
+   */
+  private async modelRun(task: ConversionTask): Promise<Pick<PreparedImport, "cacheFrom" | "earlierModels">> {
+    const use = task.method === "rules" ? undefined : await this.options.modelInUse?.().catch(() => undefined);
+    if (!use) return {};
+    const last = task.models?.at(-1), earlier = [...new Set(task.models?.map(item => item.model))];
+    const same = last && last.baseUrl === use.baseUrl && last.model === use.model;
+    if (!same || last.serviceId !== use.serviceId) task.models = [...task.models ?? [], use];
+    return { ...last && !same ? { cacheFrom: { baseUrl: last.baseUrl, model: last.model } } : {}, ...earlier.length ? { earlierModels: earlier } : {} };
+  }
+  /**
+   * The balance of the model it ran with ran out. Where the teacher allows it in settings, it goes on with another model
+   * from where it stopped, as their own continue would once they chose one; each service whose balance ran out once.
+   */
+  private async goesOnWithAnotherModel(task: ConversionTask) {
+    const from = task.models?.at(-1);
+    if (this.closing || task.agent || task.method === "rules" || !from || serviceStop(task) !== BALANCE_PROBLEM || !this.options.balanceFallback) return false;
+    const next = await this.options.balanceFallback(from, task.balanceTried ?? []).catch(() => undefined);
+    if (!next || this.closing) return false;
+    task.balanceTried = [...new Set([...task.balanceTried ?? [], from.serviceId])];
+    task.switched = { from: from.name, to: next.name, at: Date.now() };
+    // What this run saved is what the next one continues, as the teacher's continue does.
+    if (task.status !== "failed" && task.result) task.retryOf = task.into = task.result.file.path;
+    delete task.unfinishedRuns;
+    task.attempt += 1; task.status = "queued"; task.error = undefined; task.progress = undefined;
+    task.startedAt = undefined; task.finishedAt = undefined; task.updatedAt = Date.now();
+    if (task.requested) task.priority = true;
+    return true;
   }
   /** A run that fell short goes again unless only the teacher can fix why it stopped; continuing reuses what is done. */
   private continuesByItself(task: ConversionTask) {

@@ -1,5 +1,6 @@
 /** Turn provider errors (often raw JSON with a status code) into something a teacher can act on. */
-export function assistantErrorView(raw: string): { title: string; detail: string | null; settings: boolean } {
+/** `balance`: the model's account ran out, which another model's may not have. */
+export function assistantErrorView(raw: string): { title: string; detail: string | null; settings: boolean; balance?: boolean } {
   const status = Number(raw.match(/\b([45]\d\d)\b/)?.[1] ?? 0);
   let detail: string | null = raw.trim();
   const json = raw.match(/\{[\s\S]*\}/)?.[0];
@@ -19,6 +20,7 @@ export function assistantErrorView(raw: string): { title: string; detail: string
   if (status === 403 || /access.{0,20}denied|forbidden|unpurchased|not.{0,20}(allowed|permitted)/i.test(raw)) return { title: "当前账号无权使用这个模型，请在 ChalkLee AI 设置中更换模型，或在服务商处开通权限。", detail, settings: true };
   if (/(image|vision|multi-?modal|图片|图像).{0,40}(not.{0,10}support|unsupported|only supported|不支持)|(not.{0,10}support|unsupported|不支持).{0,40}(image|vision|multi-?modal|图片|图像)|variant `?image_url/i.test(raw)) return { title: "当前模型不支持图片，请在输入框左下角换一个支持图片输入的模型，或去掉图片后重新发送。", detail, settings: true };
   if (status === 404 || /model.{0,30}(not.?found|does not exist)/i.test(raw)) return { title: "找不到这个模型，请在 ChalkLee AI 设置中检查服务地址和模型名称。", detail, settings: true };
+  if (status === 402 || /insufficient.{0,10}(quota|balance)|exceeded your current quota|allocated quota exceeded|arrear|余额不足|额度不足|欠费/i.test(raw)) return { title: "模型余额或额度不足，充值后可重试。", detail, settings: false, balance: true };
   if (status === 429 || /quota|rate.?limit|insufficient/i.test(raw)) return { title: "请求过于频繁或额度不足，请稍后重试。", detail, settings: false };
   if (status >= 500 || /timed?\s*out|timeout|ECONNRESET|ETIMEDOUT|fetch failed|network|超时/i.test(raw)) return { title: "模型服务暂时不可用，请稍后重试。", detail, settings: false };
   return { title: raw.length > 160 ? `${raw.slice(0, 160)}…` : raw, detail: null, settings: false };
