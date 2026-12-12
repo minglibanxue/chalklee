@@ -12,6 +12,15 @@ type PaperLocation = Pick<QuestionBankEntry, "path" | "relativePath" | "document
 type StoredEntry = Omit<QuestionBankEntry, keyof PaperLocation>;
 type PageData = { entries: StoredEntry[]; cores: IndexedQuestion["core"][] };
 
+// These pages live for the lifetime of the workspace. A pooled copy can
+// retain the temporary compression buffers allocated alongside it.
+function compressPage(page: PageData) {
+  const compressed = deflateRawSync(JSON.stringify(page), { level: 1 });
+  const data = Buffer.alloc(compressed.length);
+  compressed.copy(data);
+  return data;
+}
+
 type StoredColumn = string | [string, number[]];
 type RowFields = Pick<IndexedQuestion, "questionId" | "order" | "contentHash" | "copiedFrom">;
 type StoredRow = [id: string, order: number, contentHash: string, copiedFrom: QuestionBankEntry["copiedFrom"], bucket: number, attributes: number];
@@ -73,11 +82,10 @@ class QuestionPage {
 
   static index(entries: QuestionBankEntry[], indexed: IndexedQuestion[], storage: DocumentQuestionStorage, encoded?: Buffer) {
     const columns = columnsOf(field => SearchColumn.fromValues(indexed.map(q => q.search[field])));
-    // Copy zlib's result out of its oversized output slab.
-    const data = encoded ?? Buffer.from(deflateRawSync(JSON.stringify({
+    const data = encoded ?? compressPage({
       entries: entries.map(({ path: _path, relativePath: _relative, documentNote: _note, ...entry }) => entry),
       cores: indexed.map(q => q.core)
-    } satisfies PageData), { level: 1 }));
+    });
     return new QuestionPage(entries.length, columns, data, storage);
   }
 
