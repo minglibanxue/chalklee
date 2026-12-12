@@ -35,6 +35,40 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("automatic document versions", () => {
+  it("does not publish staged pictures if the final asset fails validation, then retries with the complete paper", async () => {
+    const second = { ...image, id: "asset_2", path: "assets/asset_2.png", data: image.data.slice(0, -1) };
+    const same = { ...image, id: "asset_3", path: "assets/asset_3.png" };
+    const original = await createChalkLeeArchive(document, [image, second, same]);
+    const zip = await JSZip.loadAsync(original);
+    zip.file(same.path, same.data.slice().fill(7));
+    const damaged = await zip.generateAsync({ type: "uint8array" });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await recordDocumentVersion(root, file, async () => damaged, "edit")).toBeNull();
+      expect(log).toHaveBeenCalledOnce();
+    } finally { log.mockRestore(); }
+    const blobs = path.join(history(), "blobs");
+    expect(await readdir(blobs)).toEqual([]);
+    expect((await listPaperVersions(root, document.id)).versions).toEqual([]);
+    const saved = await recordDocumentVersion(root, file, async () => original, "edit");
+    expect(await readdir(blobs)).toHaveLength(3);
+    const restored = await readChalkLeeArchive(await readDocumentVersion(root, document.id, saved!.id));
+    expect(restored.assets).toEqual({ asset_1: image.data, asset_2: second.data, asset_3: same.data });
+  });
+
+  it("keeps an image-only replacement under the same asset id and skips an exact repeat", async () => {
+    const before = await createChalkLeeArchive(document, [image]);
+    const changed = { ...image, data: image.data.slice().fill(9) };
+    const after = await createChalkLeeArchive(document, [changed]);
+    const first = await recordDocumentVersion(root, file, async () => before, "restore");
+    const second = await recordDocumentVersion(root, file, async () => after, "restore", { now: first!.createdAt + 1 });
+    expect(await recordDocumentVersion(root, file, async () => after, "restore", { now: first!.createdAt + 2 })).toBeNull();
+    for (const [version, asset] of [[first!, image], [second!, changed]] as const) {
+      const restored = await readChalkLeeArchive(await readDocumentVersion(root, document.id, version.id));
+      expect(restored.assets[image.id]).toEqual(asset.data);
+    }
+  });
+
   it("releases a large version worker before saving and skips the next autosave within the interval", async () => {
     const bytes = await largePaper();
     await writeFile(file, bytes);

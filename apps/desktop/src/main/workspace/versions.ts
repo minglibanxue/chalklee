@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants, copyFile, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Worker } from "node:worker_threads";
-import { createChalkLeeArchive, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, type ChalkLeeManifestAsset } from "@chalklee/format";
+import { createChalkLeeArchive, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, type ChalkLeeArchiveReader, type ChalkLeeManifestAsset } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import type { DocumentVersion, DocumentVersionReason, DocumentVersions } from "../../shared/document/versions";
 import type { WorkspaceArchiveValidationCache } from "./archiveValidationCache";
@@ -67,6 +67,38 @@ async function saveBlob(directory: string, data: Uint8Array, hash = sha(data)) {
   return hash;
 }
 
+/** Only one decoded picture is needed at a time. Stage new blobs beside the
+ * history until the final asset has passed its length and digest checks. */
+async function saveVersionAssets(directory: string, archive: ChalkLeeArchiveReader) {
+  const assets: StoredVersion["assets"] = [];
+  if (!archive.manifest.assets.length) return assets;
+  const existing = new Set(await readdir(directory));
+  const pending = new Set<string>();
+  let staging: string | undefined;
+  try {
+    for (const descriptor of archive.manifest.assets) {
+      // Even an existing digest must be verified against this archive.
+      const data = await archive.readAsset(descriptor.id);
+      const blob = descriptor.sha256;
+      if (!existing.has(blob) && !pending.has(blob)) {
+        staging ??= await mkdtemp(path.join(directory, ".assets-"));
+        await saveBlob(staging, data, blob);
+        pending.add(blob);
+      }
+      assets.push({ descriptor, blob });
+    }
+    if (staging) {
+      for (const blob of pending) {
+        await copyFile(path.join(staging, blob), path.join(directory, blob),
+          constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE).catch(error => { if (error.code !== "EEXIST") throw error; });
+      }
+    }
+    return assets;
+  } finally {
+    if (staging) await rm(staging, { recursive: true, force: true });
+  }
+}
+
 const countQuestions = (node: unknown): number => {
   const item = node as { type?: string; content?: unknown[] };
   return (item?.type === "question" || item?.type === "questionGroup" ? 1 : 0) + (Array.isArray(item?.content) ? item.content.reduce<number>((sum, child) => sum + countQuestions(child), 0) : 0);
@@ -102,7 +134,7 @@ export async function runVersionJob({ root, filePath, previous, reason, options 
   return { version, last: lastVersionAt.get(filePath) };
 }
 
-/** A large version temporarily needs the parsed paper and every verified image.
+/** A large version temporarily needs the parsed paper and its packed archive.
  * End its worker before writing the new file, which also starts reindexing. */
 export async function recordLargeFileVersion(root: string, filePath: string, reason: DocumentVersionReason,
   options: { by?: string; label?: string }, createWorker: () => Worker) {
@@ -148,16 +180,16 @@ export async function recordDocumentVersion(root: string, filePath: string, read
     const latest = versions.reduce((max, version) => Math.max(max, version.createdAt), 0);
     lastVersionAt.set(filePath, latest);
     if (now - latest < VERSION_GAP_MS[reason]) return null;
-    const images: Array<{ descriptor: ChalkLeeManifestAsset; data: Uint8Array }> = [];
-    for (const descriptor of archive.manifest.assets) images.push({ descriptor, data: await archive.readAsset(descriptor.id) });
-    const documentBytes = new TextEncoder().encode(JSON.stringify(archive.document));
     const blobs = await workspaceStorageDirectory(root, ["history", archive.document.id, "blobs"], true);
-    const documentBlob = await saveBlob(blobs, documentBytes);
-    // An unchanged paper saved again is not a new version.
+    const assets = await saveVersionAssets(blobs, archive);
+    const documentBlob = await saveBlob(blobs, new TextEncoder().encode(JSON.stringify(archive.document)));
+    // Replacing an image can preserve its ID and the entire document JSON.
     const last = [...versions].sort((a, b) => b.createdAt - a.createdAt)[0];
-    if (last?.document === documentBlob) return null;
-    const assets = [];
-    for (const { descriptor, data } of images) assets.push({ descriptor, blob: await saveBlob(blobs, data, descriptor.sha256) });
+    if (last?.document === documentBlob && last.assets?.length === assets.length && assets.every(({ blob, descriptor }, i) => {
+      const old = last.assets[i];
+      return old.blob === blob && old.descriptor.id === descriptor.id && old.descriptor.path === descriptor.path
+        && old.descriptor.mediaType === descriptor.mediaType;
+    })) return null;
     const by = options.by ?? "ChalkLee AI";
     const spaced = `${by}${/[A-Za-z0-9]$/.test(by) ? " " : ""}`;
     const label = options.label ?? (reason === "assistant" ? `${spaced}修改前` : reason === "proofread" ? `${spaced}校对前` : reason === "restore" ? "恢复旧版本前" : reason === "conversion" ? "重新转换前" : "编辑中的版本");

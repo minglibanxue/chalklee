@@ -1314,7 +1314,7 @@ function registerIpc(): void {
   handleDesktop("document:write", async (_event, filePath: string, data: ArrayBuffer, expectedModifiedAt: number | null) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const result = await writeWorkspaceDocument(workspaceRoot, filePath, data, expectedModifiedAt,
-      { reason: "edit", createWorker: () => createVersionWorker({}) });
+      { reason: "edit", createWorker: () => createVersionWorker({ resourceLimits: { maxYoungGenerationSizeMb: 8 } }) });
     applicationWrites.record(filePath, result);
     localAgentServer?.publish("workspace:changed", { kind: "changed", path: filePath, at: Date.now() } satisfies WorkspaceChange);
     return result;
