@@ -2,6 +2,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
 import { QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
+import { knowledgeGrades } from "../../../shared/questionBank/knowledge";
 import { AGENT_DIFFICULTY_FILTER } from "../content";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
 import { ORGANIZE_GUIDE } from "../guides";
@@ -54,19 +55,19 @@ const versionTime = (time: number) => new Date(time).toLocaleString("zh-CN", { m
 const resolveQuestions = (host: ToolHost, questions: Array<{ path: string; questionId: string }>) =>
   Promise.all(questions.map(async question => ({ path: await absolute(host, question.path), questionId: question.questionId })));
 
-/** question_search with knowledge: the library's knowledge cards, by words, tags and folders. */
-async function searchKnowledgeOutput(host: ToolHost, filters: { query?: string; tags?: string[]; folders?: string[] }, limit: number) {
+/** question_search with knowledge: the library's knowledge cards, by words, tags, folders and grade. */
+async function searchKnowledgeOutput(host: ToolHost, filters: { query?: string; tags?: string[]; folders?: string[]; grade?: number }, limit: number) {
   const app = requireApp(host);
   if (!app.searchKnowledge) throw new Error("这里不能搜索知识。");
   const response = await app.searchKnowledge({ query: filters.query ?? "", ...(filters.tags?.length ? { tagUnits: filters.tags.map(tag => [tag]), tagMatch: "all" } : {}),
-    ...(filters.folders?.length ? { folders: filters.folders } : {}), limit });
+    ...(filters.folders?.length ? { folders: filters.folders } : {}), ...(filters.grade ? { grade: filters.grade } : {}), limit });
   const clip = (text: string, size: number) => text.length > size ? `${text.slice(0, size)}…` : text;
   return output({
     total: response.total, index: response.status.state === "ready" ? undefined : `题库索引中（${response.status.indexedDocuments}/${response.status.totalDocuments}）`,
     knowledge: response.items.map(item => ({
       path: item.relativePath, knowledgeId: item.knowledgeId, document: item.documentTitle, title: item.title,
       section: item.trail.length ? item.trail.join(" › ") : undefined, tags: item.tags.length ? item.tags : undefined,
-      text: clip(item.text, 200), copies: item.copies || undefined
+      grades: knowledgeGrades(item).length ? knowledgeGrades(item) : undefined, text: clip(item.text, 200), copies: item.copies || undefined
     })),
     ...(response.pending ? { note: `${response.pending} 份文档的知识还没整理，其中的知识按标题找出，可能不全` } : {})
   }, { summary: `找到 ${response.total} 条知识` });
@@ -226,7 +227,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders 筛选），返回知识位置（path、knowledgeId）、名称、所在章节、标签和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),

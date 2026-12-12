@@ -63,7 +63,7 @@ import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer, ChalkLeeKnowledgeMarkButton } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
 import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
-import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
+import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
@@ -1563,7 +1563,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const markKnowledge = useCallback((range: { firstId: string; lastId: string }) => {
     applyKnowledgeMarks(document => withKnowledgeRange(document, knowledgePath, range.firstId, range.lastId), "已设为知识，可在题库中搜到，可撤销");
   }, [applyKnowledgeMarks, knowledgePath]);
-  const changeKnowledge = useCallback((id: string, patch: { title?: string | null; tags?: string[] }) => {
+  const changeKnowledge = useCallback((id: string, patch: KnowledgeDetailsPatch) => {
     applyKnowledgeMarks(document => withKnowledgeDetails(document, knowledgePath, id, patch));
   }, [applyKnowledgeMarks, knowledgePath]);
   const heldForPropertiesRef = useRef<Record<"question" | "box" | "knowledge", string | null>>({ question: null, box: null, knowledge: null });
@@ -4428,7 +4428,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         </InspectorSubpage>
       ) : null}
       {active && editor && subjectKnowledge && inspector.selectionTab === "knowledge" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
-        <ChalkLeeKnowledgeProperties key={subjectKnowledge.id} piece={subjectKnowledge}
+        <ChalkLeeKnowledgeProperties key={subjectKnowledge.id} piece={subjectKnowledge} paperGrades={paperContext.grades}
           onChange={patch => changeKnowledge(subjectKnowledge.id, patch)} onDismiss={() => dismissKnowledge(subjectKnowledge)} />
       ) : null}
       {active && editor && subjectBoxId && inspector.selectionTab === "box" && inspector.host && inspector.propertiesVisible ? inspectorPortal(

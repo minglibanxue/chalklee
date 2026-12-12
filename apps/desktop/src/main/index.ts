@@ -83,7 +83,7 @@ import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, s
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import { findDocumentKnowledge, type KnowledgeAsk } from "./questionBank/knowledgeAi";
 import { tagTreeLookup } from "../shared/questionBank/tagTree";
-import { knowledgeMarksFor, knowledgeOrganizeInstruction, withKnowledgeDetails, withoutKnowledge, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
+import { knowledgeMarksFor, knowledgeOrganizeInstruction, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeOrganizeProgress, type KnowledgeOrganizeResult, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
@@ -1660,15 +1660,16 @@ function registerIpc(): void {
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");
     if (typeof filePath !== "string" || typeof knowledgeId !== "string" || !input || typeof input !== "object") throw new Error("请选择知识。");
-    const given = input as { title?: unknown; tags?: unknown };
-    const patch: { title?: string | null; tags?: string[] } = {};
+    const given = input as { title?: unknown; tags?: unknown; grade?: unknown };
+    const patch: KnowledgeDetailsPatch = {};
     if ("title" in given) patch.title = typeof given.title === "string" ? given.title : null;
     if (Array.isArray(given.tags)) patch.tags = given.tags.filter((tag): tag is string => typeof tag === "string");
+    if ("grade" in given) patch.grade = Number.isInteger(given.grade) && (given.grade as number) >= 1 && (given.grade as number) <= 12 ? given.grade as number : null;
     const copies = await questionBank.knowledgeCopies(filePath, knowledgeId);
     const library = libraryDocuments(root);
     const changes: KnowledgeMarkChange[] = [];
     try {
-      // Every copy takes the same name and knowledge points, as a question's tags reach all its copies.
+      // Every copy takes the same name, knowledge points and grade, as a question's tags reach all its copies.
       for (const copy of copies.length ? copies : [{ path: filePath, relativePath: path.relative(root, filePath).split(path.sep).join("/"), knowledgeId }]) {
         const change = await library.changeKnowledgeMarks(copy.path, document => withKnowledgeDetails(document, copy.relativePath, copy.knowledgeId, patch), "已修改知识，可撤销");
         if (change) changes.push(change);

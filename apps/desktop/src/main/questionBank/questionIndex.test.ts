@@ -89,6 +89,17 @@ describe("workspace question bank index", () => {
     const listed = reopened.searchKnowledge({ query: "" });
     expect(listed.items.map(item => item.knowledgeId).sort()).toEqual(["h1", "m1"]);
     expect(listed.pending).toBe(1);
+    // Both lectures are in 初三, so their knowledge is for 九年级.
+    expect(listed.facets.grades).toEqual([{ value: 9, count: 2 }]);
+    reopened.close();
+
+    // Knowledge cached before it had grades is read again from its document.
+    const file = path.join(root, ".chalklee", "question-bank", "index.json");
+    const cache = JSON.parse(await readFile(file, "utf8"));
+    for (const document of cache.documents) for (const entry of document.knowledge ?? []) { delete entry.ownGrades; delete entry.autoGrades; }
+    await writeFile(file, JSON.stringify(cache));
+    const older = await openIndex();
+    expect(older.searchKnowledge({ query: "", grade: 9 }).items.map(item => item.knowledgeId).sort()).toEqual(["h1", "m1"]);
   });
 
   it("finds a document's questions by its note, lists the note for file searches and keeps it in the cache once", async () => {

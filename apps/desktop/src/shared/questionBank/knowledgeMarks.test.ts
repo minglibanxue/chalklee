@@ -189,6 +189,28 @@ describe("knowledge changed by hand", () => {
     expect(withKnowledgeDetails(back, file.relativePath, "q1", { title: "题目" })).toBeNull();
   });
 
+  it("sets a piece's grade as a grade tag, leaving its knowledge points to its questions", () => {
+    const eighth = { path: "/w/八年级/讲义.chalklee", relativePath: "八年级/讲义.chalklee", documentTitle: "讲义" };
+    const grades = (document: ChalkLeeDocument) => extractKnowledgeEntries(document, eighth).map(entry => [entry.knowledgeId, entry.tags, entry.ownGrades, entry.autoGrades]);
+    // Without a grade of its own a piece is for its document's, here read from its folder.
+    expect(grades(handout())).toEqual([["m1", ["动态电路", "欧姆定律"], [], [8]], ["k2", ["开关"], [], [8]]]);
+    const seventh = withKnowledgeMarks(handout(), withKnowledgeDetails(handout(), eighth.relativePath, "k2", { grade: 7 })!);
+    expect(knowledgeMarkState(seventh).marks.k2.tags).toEqual(["七年级"]);
+    expect(grades(seventh)[1]).toEqual(["k2", ["开关"], [7], [8]]);
+    // Its knowledge points set by hand keep its grade, and a grade typed among them sets it.
+    const tagged = withKnowledgeMarks(seventh, withKnowledgeDetails(seventh, eighth.relativePath, "k2", { tags: ["开关", "电路"] })!);
+    expect(grades(tagged)[1]).toEqual(["k2", ["开关", "电路"], [7], [8]]);
+    const typed = withKnowledgeMarks(tagged, withKnowledgeDetails(tagged, eighth.relativePath, "k2", { tags: ["开关", "初三"] })!);
+    expect(grades(typed)[1]).toEqual(["k2", ["开关"], [9], [8]]);
+    // Taken off, it is for its document's grade again.
+    const back = withKnowledgeMarks(typed, withKnowledgeDetails(typed, eighth.relativePath, "k2", { grade: null })!);
+    expect(grades(back)[1]).toEqual(["k2", ["开关"], [], [8]]);
+    // Seven knowledge points at most six, the grade beside them.
+    const many = withKnowledgeDetails(seventh, eighth.relativePath, "k2", { tags: ["a", "b", "c", "d", "e", "f", "g"] })!;
+    expect(many.marks.k2.tags).toEqual(["a", "b", "c", "d", "e", "f", "七年级"]);
+    expect(grades(withKnowledgeMarks(seventh, many))[1]).toEqual(["k2", ["a", "b", "c", "d", "e", "f"], [7], [8]]);
+  });
+
   it("makes selected blocks one piece, taking in the pieces inside and ending the one above before it", () => {
     const named = withKnowledgeMarks(handout(), withKnowledgeDetails(handout(), file.relativePath, "m1", { title: "滑片" })!);
     // From 【考点一】 over 方法提炼: it goes in, and its name with it.

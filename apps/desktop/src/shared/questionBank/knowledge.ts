@@ -3,7 +3,7 @@ import { documentNote } from "../document/note";
 import { questionTypeFromHeading } from "./questionTypes";
 import {
   compareFolderPaths, createTagTreeCounter, cyrb53, isQuestionContextTag, nodeText, normalizeQuestionFolder, normalizeQuestionQuery, normalizeQuestionText,
-  questionFolderPaths, questionPaperTypeCourse, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
+  questionFolderPaths, questionPaperContext, questionPaperTypeCourse, questionTagContext, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
 } from "./search";
 import type { QuestionTagTree } from "./tagTree";
 
@@ -29,8 +29,12 @@ export interface KnowledgeEntry {
   trail: string[];
   /** What it says below its title, formulas as `$latex$`, one line per paragraph. */
   text: string;
-  /** The knowledge points of the questions taught after it in its section, most used first. */
+  /** The knowledge points it teaches, set on it or else those of the questions taught after it in its section, most used first. */
   tags: string[];
+  /** The grades set on it, as a 八年级 among its mark's tags; empty when it takes its document's. */
+  ownGrades: number[];
+  /** Its document's grades, set in its properties or read from its name and folders. */
+  autoGrades: number[];
   /** Top-level blocks it takes, title included. */
   blockCount: number;
   imageCount: number;
@@ -62,6 +66,8 @@ export interface KnowledgeSearchRequest {
   /** Only knowledge in this ChalkLee, by its workspace-relative path. */
   document?: string | null;
   folders?: string[] | null;
+  /** Only knowledge for this grade, 1–12. */
+  grade?: number | null;
   limit?: number;
 }
 
@@ -75,7 +81,7 @@ export interface KnowledgeSearchResponse {
   tokens: string[];
   total: number;
   items: KnowledgeResult[];
-  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[] };
+  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[]; grades: QuestionBankCount<number>[] };
   status: QuestionBankIndexStatus;
   /** Every piece of knowledge in the workspace, one per explanation. */
   knowledgeCount: number;
@@ -218,7 +224,9 @@ export function knowledgeMarkOf(block: JsonNode): { title?: string; tags?: strin
   const mark = block.attrs?.knowledge;
   if (!mark || typeof mark !== "object" || Array.isArray(mark) || !MARKED_TYPES.has(block.type ?? "") || holdsQuestion(block)) return null;
   const title = typeof mark.title === "string" ? tidyLine(mark.title) : "";
-  const tags: string[] = Array.isArray(mark.tags) ? [...new Set<string>((mark.tags as unknown[]).filter((tag): tag is string => typeof tag === "string" && Boolean(tag.trim())).map(tag => tag.trim()))].slice(0, MAX_TAGS) : [];
+  const given: string[] = Array.isArray(mark.tags) ? [...new Set<string>((mark.tags as unknown[]).filter((tag): tag is string => typeof tag === "string" && Boolean(tag.trim())).map(tag => tag.trim()))] : [];
+  // Up to six knowledge points; a grade tag beside them is not one of them.
+  const tags = [...given.filter(tag => !isQuestionContextTag(tag)).slice(0, MAX_TAGS), ...given.filter(isQuestionContextTag)];
   return { ...(title ? { title } : {}), ...(tags.length ? { tags } : {}), ...(typeof mark.lastBlockId === "string" && mark.lastBlockId ? { lastBlockId: mark.lastBlockId } : {}) };
 }
 
@@ -285,10 +293,20 @@ const runsOf = (document: ChalkLeeDocument, course: string | null) => document.m
  * questions of its own, as 一、知识要点 before 二、例题精讲, takes those of the section it is part of.
  */
 function runTags(blocks: readonly JsonNode[], run: KnowledgeRun): string[] {
-  if (run.tags?.length) return run.tags;
-  const own = sectionTags(blocks, run.end, run.level);
-  return own.length || run.level > 6 || run.level < 2 ? own : sectionTags(blocks, run.end, run.level - 1);
+  // A grade set on it is not a knowledge point: with only that, its knowledge points still come from its questions.
+  const own = (run.tags ?? []).filter(tag => !isQuestionContextTag(tag));
+  if (own.length) return own.slice(0, MAX_TAGS);
+  const section = sectionTags(blocks, run.end, run.level);
+  return section.length || run.level > 6 || run.level < 2 ? section : sectionTags(blocks, run.end, run.level - 1);
 }
+
+/** The grades a mark's tags set, as a question's grade tags do: 八年级, 初二. */
+export function knowledgeOwnGrades(tags: readonly string[] | undefined): number[] {
+  return [...new Set((tags ?? []).flatMap(tag => questionTagContext(tag).grade ?? []))].sort((left, right) => left - right);
+}
+
+/** The grades a piece of knowledge is for: those set on it, else its document's. */
+export const knowledgeGrades = (entry: Pick<KnowledgeEntry, "ownGrades" | "autoGrades">) => entry.ownGrades.length ? entry.ownGrades : entry.autoGrades;
 
 function sectionTags(blocks: readonly JsonNode[], from: number, level: number): string[] {
   const counts = new Map<string, number>();
@@ -325,6 +343,7 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
   const note = documentNote(document.metadata?.note);
   const course = questionPaperTypeCourse(document, file.relativePath);
   const marked = document.metadata?.knowledgeMarked === true;
+  const autoGrades = questionPaperContext(document, file.relativePath).grades;
   return runsOf(document, course).map(run => ({
     path: file.path,
     relativePath: file.relativePath,
@@ -335,6 +354,8 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
     trail: run.trail,
     text: run.lines.join("\n"),
     tags: runTags(blocks, run),
+    ownGrades: knowledgeOwnGrades(run.tags),
+    autoGrades,
     blockCount: run.blocks.length,
     imageCount: run.blocks.reduce((total, block) => total + countNodes(block, ["image", "imageInline", "graphic"]), 0),
     contentHash: cyrb53(JSON.stringify(run.blocks)),
@@ -403,6 +424,7 @@ export function normalizeKnowledgeRequest(input: unknown): KnowledgeSearchReques
     untagged: value.untagged === true,
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
     ...(folders.length ? { folders } : {}),
+    ...(Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? { grade: value.grade as number } : {}),
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
 }
@@ -437,7 +459,9 @@ export function searchKnowledge(
   }
   const counter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
   const folderCounts = new Map<string, number>(), allFolders = new Set<string>(), usedTags = new Set<string>();
+  const gradeCounts = new Map<number, number>();
   const folders = request.folders?.length ? request.folders : null;
+  const grade = request.grade ?? null;
   const units = request.tagUnits?.length ? request.tagUnits.map(unit => new Set(unit)) : null;
   const shown: Array<{ entry: IndexedKnowledge; score: number; copies: number }> = [];
   for (const copies of groups.values()) {
@@ -448,15 +472,19 @@ export function searchKnowledge(
     const matched = copies.map(copy => ({ copy, score: tokens.length ? score(copy, tokens) : 1 })).filter(match => match.score > 0);
     const inDocument = request.document ? matched.filter(match => match.copy.relativePath === request.document) : matched;
     if (!inDocument.length) continue;
-    const inFolders = folders ? inDocument.filter(match => folders.some(folder => inFolder(match.copy.relativePath, folder))) : inDocument;
-    // Folder counts ignore the folders chosen, as the folder list shows what choosing another would list.
+    // Each copy is for its own document's grade unless one is set on it.
+    const inGrade = grade == null ? inDocument : inDocument.filter(match => knowledgeGrades(match.copy).includes(grade));
+    const byFolder = (list: typeof inDocument) => folders ? list.filter(match => folders.some(folder => inFolder(match.copy.relativePath, folder))) : list;
+    const inFolders = byFolder(inGrade);
+    // Folder counts ignore the folders chosen, and grade counts the grade, as each list shows what choosing another would list.
     const topics = [...new Set(copies.flatMap(copy => copy.topics))];
     const tagsMet = (!request.untagged || !topics.length) && (!units || (request.tagMatch === "all"
       ? units.every(unit => topics.some(tag => unit.has(tag))) : units.some(unit => topics.some(tag => unit.has(tag)))));
     if (tagsMet) {
       const seen = new Set<string>();
-      for (const match of inDocument) for (const folder of questionFolderPaths(match.copy.relativePath)) seen.add(folder);
+      for (const match of inGrade) for (const folder of questionFolderPaths(match.copy.relativePath)) seen.add(folder);
       for (const folder of seen) folderCounts.set(folder, (folderCounts.get(folder) ?? 0) + 1);
+      for (const value of new Set(byFolder(inDocument).flatMap(match => knowledgeGrades(match.copy)))) gradeCounts.set(value, (gradeCounts.get(value) ?? 0) + 1);
     }
     if (!inFolders.length) continue;
     counter?.add(topics);
@@ -474,7 +502,8 @@ export function searchKnowledge(
     items: shown.slice(0, limit).map(({ entry, copies }) => ({ ...publicKnowledgeEntry(entry), copies })),
     facets: {
       ...(counter ? { tagTree: counter.counts([...usedTags]) } : {}),
-      folders: [...new Set([...allFolders, ...(folders ?? [])])].sort(compareFolderPaths).map(value => ({ value, count: folderCounts.get(value) ?? 0 }))
+      folders: [...new Set([...allFolders, ...(folders ?? [])])].sort(compareFolderPaths).map(value => ({ value, count: folderCounts.get(value) ?? 0 })),
+      grades: [...new Set([...gradeCounts.keys(), ...(grade == null ? [] : [grade])])].sort((left, right) => left - right).map(value => ({ value, count: gradeCounts.get(value) ?? 0 }))
     },
     knowledgeCount: groups.size
   };

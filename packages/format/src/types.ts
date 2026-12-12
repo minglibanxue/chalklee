@@ -59,7 +59,11 @@ export type ChalkLeeMetadata = {
 export type ChalkLeeKnowledgeMark = {
   /** What it teaches, when the block's own words do not say it well, as 带电粒子在磁场中的运动. */
   title?: string;
-  /** The knowledge points it teaches, in the names questions are tagged with; omitted, those of the questions after it. */
+  /**
+   * The knowledge points it teaches, in the names questions are tagged with; omitted, those of the questions after it.
+   * A grade among them (八年级, 初二) is not a knowledge point: as on a question, it sets the grade it is for, which is
+   * otherwise its document's.
+   */
   tags?: string[];
   /** The id of the last top-level block it takes. */
   lastBlockId?: ChalkLeeId;

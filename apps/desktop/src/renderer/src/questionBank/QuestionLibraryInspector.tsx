@@ -93,14 +93,15 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
 function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(item: KnowledgeResult): void }) {
   const [title, setTitle] = useState(item.title);
   const [tags, setTags] = useState(item.tags);
+  const [grades, setGrades] = useState(item.ownGrades);
   const [saving, setSaving] = useState(false);
   // What the last edit did, with its undo; or what undoing it did.
   const [outcome, setOutcome] = useState<{ papers: number; undoId: string | null } | { undone: string } | { error: string } | null>(null);
   // Saved changes come back through the index; keep showing them until they do.
-  useEffect(() => { setTitle(item.title); setTags(item.tags); }, [item]);
+  useEffect(() => { setTitle(item.title); setTags(item.tags); setGrades(item.ownGrades); }, [item]);
   useEffect(() => { setOutcome(null); }, [item.path, item.knowledgeId]);
   const editable = Boolean(window.chalkLee.editKnowledge);
-  const save = async (patch: { title?: string | null; tags?: string[] }, undo: () => void) => {
+  const save = async (patch: { title?: string | null; tags?: string[]; grade?: number | null }, undo: () => void) => {
     setSaving(true);
     setOutcome(null);
     try {
@@ -134,6 +135,12 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
     setTags(next);
     void save({ tags: next }, () => setTags(previous));
   };
+  const changeGrade = (value: number | null) => {
+    if (value == null ? !grades.length : grades.length === 1 && grades[0] === value) return;
+    const previous = grades;
+    setGrades(value == null ? [] : [value]);
+    void save({ grade: value }, () => setGrades(previous));
+  };
   const note = saving ? "正在保存到文档…"
     : !outcome ? null
     : "error" in outcome ? outcome.error
@@ -155,6 +162,8 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
                 }} />
             </span>
           </div>
+          <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades }} auto={{ years: [], grades: item.autoGrades }} disabled={saving || !editable}
+            onChange={(_kind, value) => changeGrade(value)} />
           {editable ? <ChalkLeeQuestionTags tags={tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
             : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
               <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>标签</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>

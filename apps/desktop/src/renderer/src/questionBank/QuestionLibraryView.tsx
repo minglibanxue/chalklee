@@ -38,7 +38,7 @@ import { createQuestionSnapshotLoader, editableQuestionSnapshot, type QuestionSn
 import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
 import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
 import {
-  LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
+  KNOWLEDGE_FILTER_ROWS, LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
   type QuestionLibrary, type QuestionLibraryFilterKey, type QuestionLibraryFilters
 } from "./useQuestionLibrary";
 
@@ -356,7 +356,11 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const status = knowledgeMode ? knowledge?.status : response?.status;
   const facets = response?.facets;
   const tagConditions = selection.scope === "tags" ? selection.nodes : [];
-  const filterConditions = knowledgeMode ? [] : FILTER_ROWS.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
+  // Knowledge keeps the grade chosen for questions; the questions' other properties wait until questions are shown again.
+  const filterRows = knowledgeMode ? KNOWLEDGE_FILTER_ROWS : FILTER_ROWS;
+  const filterConditions = filterRows.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
+  // Knowledge offers its properties once some of it has a grade, or a grade is chosen.
+  const showFilters = !knowledgeMode || Boolean(knowledge?.facets.grades?.length) || filters.grade != null;
   const queryText = query.trim();
   const scopeCondition = selection.scope === "untagged" || selection.scope === "removed" && !knowledgeMode;
   const locationCount = (documentCondition ? 1 : 0) + folders.length;
@@ -446,12 +450,12 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
 
   const filterRow = (key: QuestionLibraryFilterKey, label: string) => {
     const entries: readonly QuestionBankCount<string | number>[] | undefined = key === "year" ? facets?.years
-      : key === "grade" ? facets?.grades
+      : key === "grade" ? knowledgeMode ? knowledge?.facets.grades : facets?.grades
       : key === "type" ? facets?.types
       : key === "solution" ? facets?.solutions
       : facets?.difficulties;
     // Years and grades come from paper titles, settings or tags; a workspace without any leaves the row out.
-    if (facets && (key === "year" || key === "grade") && !entries?.length) return null;
+    if ((knowledgeMode ? knowledge : facets) && (key === "year" || key === "grade") && !entries?.length) return null;
     if (facets && key === "solution" && !facets.showSolutions) return null;
     const chosen = filters[key];
     return (
@@ -534,18 +538,20 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                 </button>
               ) : null}
               <QuestionFolderPicker library={library} active={active} />
+              {showFilters ? (
+                <button
+                  type="button"
+                  className="question-library-filter-toggle"
+                  aria-expanded={filtersOpen}
+                  title={filtersOpen ? "按属性筛选（点击收起）" : knowledgeMode ? "按属性筛选（点击展开年级）" : "按属性筛选（点击展开年级、年份、题型等）"}
+                  onClick={() => setFiltersOpen(!filtersOpen)}
+                >
+                  <ListFilter size={14} aria-hidden="true" />
+                  <span>属性</span>
+                  {!filtersOpen && filterConditions.length ? <em>{filterConditions.length}</em> : null}
+                </button>
+              ) : null}
               {knowledgeMode ? null : <>
-              <button
-                type="button"
-                className="question-library-filter-toggle"
-                aria-expanded={filtersOpen}
-                title={filtersOpen ? "按属性筛选（点击收起）" : "按属性筛选（点击展开年级、年份、题型等）"}
-                onClick={() => setFiltersOpen(!filtersOpen)}
-              >
-                <ListFilter size={14} aria-hidden="true" />
-                <span>属性</span>
-                {!filtersOpen && filterConditions.length ? <em>{filterConditions.length}</em> : null}
-              </button>
               <AppSelect
                 className={`question-library-sort-select${sort !== "default" ? " is-sorted" : ""}`}
                 label="排序方式"
@@ -589,7 +595,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
             </div>
             {indexingText ? <small className="question-library-count" aria-live="polite">{indexingText}</small> : null}
           </div>
-          {filtersOpen && !knowledgeMode ? <div className="question-library-filters">{FILTER_ROWS.map(row => filterRow(row.key, row.label))}</div> : null}
+          {filtersOpen && showFilters ? <div className="question-library-filters">{filterRows.map(row => filterRow(row.key, row.label))}</div> : null}
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
               {documentCondition ? <ConditionChip icon={<FileText size={11} aria-hidden="true" />} label={`《${documentCondition.title}》`} title={`只看这份文档的题：${documentCondition.path}`} onRemove={() => setDocument(null)} /> : null}
@@ -625,7 +631,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               ) : null}
               {(tagConditions.length || scopeCondition) && filterConditions.length ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {filterConditions.map(condition => (
-                <ConditionChip key={condition.key} label={`${FILTER_ROWS.find(row => row.key === condition.key)!.label}：${filterLabel(condition.key, condition.value)}`}
+                <ConditionChip key={condition.key} label={`${filterRows.find(row => row.key === condition.key)!.label}：${filterLabel(condition.key, condition.value)}`}
                   onRemove={() => setFilter(condition.key, null)} />
               ))}
               {barConditionCount > 1 ? <button type="button" className="question-filter-clear" onClick={clearAll}>清除全部</button> : null}

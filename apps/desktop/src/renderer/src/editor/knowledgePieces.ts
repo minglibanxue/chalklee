@@ -1,7 +1,8 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { knowledgeMarkOf, knowledgeRanges } from "../../../shared/questionBank/knowledge";
+import { knowledgeMarkOf, knowledgeOwnGrades, knowledgeRanges } from "../../../shared/questionBank/knowledge";
+import { isQuestionContextTag } from "../../../shared/questionBank/search";
 import { knowledgeInsertLevel, knowledgeMarksShown, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 
@@ -18,6 +19,8 @@ export interface ChalkLeeKnowledgePiece {
   tags: string[];
   /** Whether its knowledge points were set for it, rather than taken from the questions after it. */
   ownTags: boolean;
+  /** The grades set on it; empty when it takes the paper's. */
+  grades: number[];
   /** Marked by ChalkLee AI or the teacher, rather than found by its headings. */
   marked: boolean;
   /** Its first and last top-level block's index in the paper it was read from. */
@@ -69,7 +72,8 @@ export function chalkLeeKnowledgePieces(doc: ProseMirrorNode, title: string, rel
     const from = index.get(range.id), to = index.get(range.lastId);
     if (from === undefined || to === undefined) return [];
     const mark = marked ? knowledgeMarkOf(blocks[from]) : null;
-    return [{ ...range, ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(doc.child(from), from === to), ownTags: Boolean(mark?.tags?.length), marked, from, to }];
+    return [{ ...range, ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(doc.child(from), from === to),
+      ownTags: Boolean(mark?.tags?.some(tag => !isQuestionContextTag(tag))), grades: knowledgeOwnGrades(mark?.tags), marked, from, to }];
   });
 }
 

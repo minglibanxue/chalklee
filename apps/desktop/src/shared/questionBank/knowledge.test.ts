@@ -129,6 +129,23 @@ describe("knowledge search", () => {
   });
 });
 
+describe("knowledge grades", () => {
+  it("filters by each copy's grade and counts the grades over the other conditions", () => {
+    const entries = [...indexOf(lecture(), "八年级/第03讲.chalklee"), ...indexOf(lecture(), "九年级/复习/第03讲.chalklee"), ...indexOf(documentWith([
+      heading("m", 2, "知识点1 欧姆定律"),
+      paragraph("mp", "导体中的电流，跟导体两端的电压成正比，跟导体的电阻成反比。公式 I=U/R。"),
+      question("q", "……", ["欧姆定律"])
+    ]), "九年级/欧姆定律.chalklee")];
+    expect(searchKnowledge(entries, { query: "" }, {}).facets.grades).toEqual([{ value: 8, count: 1 }, { value: 9, count: 2 }]);
+    const ninth = searchKnowledge(entries, { query: "", grade: 9 }, {});
+    // The explanation in both documents is listed from the ninth-grade one.
+    expect(ninth.items.map(item => [item.knowledgeId, item.relativePath])).toEqual([["k1", "九年级/复习/第03讲.chalklee"], ["m", "九年级/欧姆定律.chalklee"]]);
+    expect(ninth.facets.grades).toEqual([{ value: 8, count: 1 }, { value: 9, count: 2 }]);
+    expect(searchKnowledge(entries, { query: "", grade: 7 }, {})).toMatchObject({ total: 0, facets: { grades: [{ value: 7, count: 0 }, { value: 8, count: 1 }, { value: 9, count: 2 }] } });
+    expect(searchKnowledge(entries, { query: "", folders: ["八年级"] }, {}).facets.grades).toEqual([{ value: 8, count: 1 }]);
+  });
+});
+
 describe("knowledge insertion", () => {
   it("copies the blocks with fresh ids and reuses a picture the target already holds", () => {
     const target = documentWith([paragraph("p", "")]);

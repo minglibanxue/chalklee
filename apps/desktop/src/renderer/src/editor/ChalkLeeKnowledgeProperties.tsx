@@ -1,6 +1,7 @@
 import { BookX, PenLine, Tag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
+import { KNOWLEDGE_TITLE_MAX, type KnowledgeDetailsPatch } from "../../../shared/questionBank/knowledgeMarks";
+import { ChalkLeeQuestionContextRows } from "./ChalkLeeQuestionContext";
 import { ChalkLeeQuestionTags } from "./ChalkLeeQuestionTags";
 import type { ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import type { ChalkLeeTagChange } from "./tags";
@@ -52,12 +53,14 @@ function KnowledgeTitleField({ value, auto, onChange }: { value: string | null; 
 }
 
 /**
- * The knowledge page of the properties: the piece's name and knowledge points, which the question bank lists and
- * searches it by and pairs questions with, and taking it off the knowledge. Its text is edited on the paper.
+ * The knowledge page of the properties: the piece's name, grade and knowledge points, which the question bank lists,
+ * filters and searches it by and pairs questions with, and taking it off the knowledge. Its text is edited on the paper.
  */
-export function ChalkLeeKnowledgeProperties({ piece, onChange, onDismiss }: {
+export function ChalkLeeKnowledgeProperties({ piece, paperGrades, onChange, onDismiss }: {
   piece: ChalkLeeKnowledgePiece;
-  onChange(patch: { title?: string | null; tags?: string[] }): void;
+  /** The paper's grades, which the piece takes unless one is set on it. */
+  paperGrades: number[];
+  onChange(patch: KnowledgeDetailsPatch): void;
   onDismiss(): void;
 }) {
   const changeTags = (change: ChalkLeeTagChange) => {
@@ -68,6 +71,7 @@ export function ChalkLeeKnowledgeProperties({ piece, onChange, onDismiss }: {
     <section className="chalklee-property-group" aria-label="知识">
       <div className="chalklee-property-card">
         <KnowledgeTitleField value={piece.ownTitle} auto={piece.autoTitle} onChange={title => onChange({ title })} />
+        <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades: piece.grades }} auto={{ years: [], grades: paperGrades }} onChange={(_kind, grade) => onChange({ grade })} />
         <ChalkLeeQuestionTags tags={piece.tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         {!piece.ownTags && piece.tags.length ? <p className="chalklee-knowledge-tags-note">取自后面例题的标签</p> : null}
       </div>

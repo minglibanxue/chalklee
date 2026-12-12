@@ -1,6 +1,6 @@
 import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
 import { knowledgeMarkOf, knowledgeRanges } from "./knowledge";
-import { isQuestionContextTag, nodeText } from "./search";
+import { isQuestionContextTag, nodeText, questionGradeLabel, questionTagContext } from "./search";
 
 /**
  * Knowledge marked on a document's blocks (`attrs.knowledge`, read once `metadata.knowledgeMarked` is set): the
@@ -216,12 +216,22 @@ export function knowledgeMarksShown(document: ChalkLeeDocument, relativePath: st
 export const KNOWLEDGE_TITLE_MAX = 40;
 const KNOWLEDGE_TAGS_MAX = 6;
 
+/** What a piece of knowledge can be given in its properties. */
+export interface KnowledgeDetailsPatch {
+  title?: string | null;
+  /** Its knowledge points; a grade among them sets its grade, as on a question. */
+  tags?: readonly string[];
+  /** The grade it is for, 1–12; null for its document's. */
+  grade?: number | null;
+}
+
 /**
- * The marks once a piece of knowledge is renamed or given other knowledge points. An empty name goes back to its
- * heading's or opening words, and no knowledge points to those of the questions after it. Null when there is no such
- * piece or nothing changes.
+ * The marks once a piece of knowledge is renamed, given other knowledge points or a grade. An empty name goes back to
+ * its heading's or opening words, no knowledge points to those of the questions after it, and no grade to its
+ * document's. A grade is kept among the mark's tags, as 八年级, and is not one of its knowledge points. Null when there
+ * is no such piece or nothing changes.
  */
-export function withKnowledgeDetails(document: ChalkLeeDocument, relativePath: string, knowledgeId: string, patch: { title?: string | null; tags?: readonly string[] }): KnowledgeMarkState | null {
+export function withKnowledgeDetails(document: ChalkLeeDocument, relativePath: string, knowledgeId: string, patch: KnowledgeDetailsPatch): KnowledgeMarkState | null {
   const shown = knowledgeMarksShown(document, relativePath);
   const mark = shown.marks[knowledgeId];
   if (!mark) return null;
@@ -230,8 +240,18 @@ export function withKnowledgeDetails(document: ChalkLeeDocument, relativePath: s
     const title = Array.from(oneLine(patch.title ?? "")).slice(0, KNOWLEDGE_TITLE_MAX).join("");
     if (title) next.title = title; else delete next.title;
   }
+  let tags = mark.tags ?? [];
   if ("tags" in patch) {
-    const tags = [...new Set((patch.tags ?? []).map(tag => tag.trim()).filter(Boolean))].slice(0, KNOWLEDGE_TAGS_MAX);
+    const given = [...new Set((patch.tags ?? []).map(tag => tag.trim()).filter(Boolean))];
+    const grades = given.filter(isQuestionContextTag);
+    tags = [...given.filter(tag => !isQuestionContextTag(tag)).slice(0, KNOWLEDGE_TAGS_MAX), ...(grades.length ? grades : tags.filter(isQuestionContextTag))];
+  }
+  if ("grade" in patch) {
+    const kept = tags.filter(tag => questionTagContext(tag).grade == null);
+    const grade = Number.isInteger(patch.grade) && patch.grade! >= 1 && patch.grade! <= 12 ? patch.grade! : null;
+    tags = grade == null ? kept : [...kept, questionGradeLabel(grade)];
+  }
+  if ("tags" in patch || "grade" in patch) {
     if (tags.length) next.tags = tags; else delete next.tags;
   }
   const state = { marked: true, marks: { ...shown.marks, [knowledgeId]: next } };

@@ -34,6 +34,8 @@ export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) =
 export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
   { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
 ];
+/** Knowledge is for a grade, as questions are; years, types, difficulty and answers are the questions' own. */
+export const KNOWLEDGE_FILTER_ROWS = LIBRARY_FILTER_ROWS.filter(row => row.key === "grade");
 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
   if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
@@ -199,7 +201,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
       const runKnowledge = () => {
         const request: KnowledgeSearchRequest = {
           query, limit, tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
-          ...(documentPath ? { document: documentPath } : {}), ...(folders.length ? { folders } : {})
+          ...(documentPath ? { document: documentPath } : {}), ...(folders.length ? { folders } : {}),
+          ...(filters.grade != null ? { grade: filters.grade } : {})
         };
         const search = window.chalkLee.searchKnowledge?.(request) ?? Promise.reject(new Error("这个版本还不能搜索知识。"));
         search.then(result => {
