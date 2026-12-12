@@ -45,7 +45,7 @@ import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertG
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
-import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedTopLevelStem, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
+import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoice, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
 import { compressLargeDocumentEntry } from "./documentCompression";
@@ -696,9 +696,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         && chalkLeeEditedTopLevelStem(transaction.before, nextDoc) !== null;
       window.clearTimeout(textUiTimerRef.current);
       textUiTimerRef.current = undefined;
-      if (textEdit) {
-        paginationReadyRevisionRef.current = nextRevision;
-        pagination.schedule("edit");
+      const inlineImageEdit = !textEdit && pagination && paginatedDocRef.current && !nextDesign?.css
+        && nextDoc.childCount >= 128 && chalkLeeEditedInlineImageStem(transaction.before, nextDoc) !== null;
+      if (textEdit || inlineImageEdit) {
+        if (textEdit) {
+          paginationReadyRevisionRef.current = nextRevision;
+          pagination.schedule("edit");
+        } else {
+          // Image views still need the commit before measuring. Only the
+          // outline and its excerpts can wait until the gesture settles.
+          setContentRevision(nextRevision);
+        }
         // The editable DOM and undo state are already current. Rebuilding the
         // surrounding React toolbars and outline on each character makes React
         // repeatedly save/restore a selection in the entire editable surface.

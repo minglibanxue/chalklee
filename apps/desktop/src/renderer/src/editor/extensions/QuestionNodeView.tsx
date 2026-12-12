@@ -244,6 +244,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     editor.view.focus();
     dispatchChalkLeeFreeAuthoringStatus(editor.view, part === "optionGroup" ? "options-added" : part === "questionAnswer" ? "answer-created" : "analysis-entered");
   };
+  // Focusing an already focused ProseMirror view forces a second native
+  // selection write, even when deletion just placed the caret correctly.
+  const returnFocus = () => {
+    if (!editor.isDestroyed && !editor.view.hasFocus()) editor.view.focus();
+  };
   const run = (action: () => void, dismiss = false, focusEditor = dismiss) => (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -251,7 +256,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       setActionsOpen(false);
     }
     action();
-    if (focusEditor) window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+    if (focusEditor) window.requestAnimationFrame(returnFocus);
   };
 
   return (
@@ -305,7 +310,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           withPosition(value => {
             deleteQuestion(editor, value);
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
-            window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
+            window.requestAnimationFrame(returnFocus);
           });
           return;
         }

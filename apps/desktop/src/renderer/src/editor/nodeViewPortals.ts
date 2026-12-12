@@ -1,7 +1,8 @@
 import type { Editor } from "@tiptap/core";
-import type { createContentComponent } from "@tiptap/react";
+import type { createContentComponent, NodeViewProps } from "@tiptap/react";
 import { createElement, Fragment, memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactPortal } from "react";
 import { createPortal } from "react-dom";
+import { installPaperTextSelection } from "./paperTextSelection";
 
 type ContentComponent = ReturnType<typeof createContentComponent>;
 
@@ -29,9 +30,13 @@ export function createNodeViewPortals(): ContentComponent {
   let snapshot: Record<string, ReactPortal> = {};
   let stale = false;
   let queued = false;
-  const changed = (group: Group) => {
+  const changed = (group: Group, immediate = false) => {
     group.element = null;
     stale = true;
+    if (immediate) {
+      subscribers.forEach(subscriber => subscriber());
+      return;
+    }
     if (queued || !subscribers.size) return;
     queued = true;
     queueMicrotask(() => {
@@ -60,12 +65,28 @@ export function createNodeViewPortals(): ContentComponent {
     getServerSnapshot: getSnapshot,
     setRenderer(id, renderer) {
       let group = groupOf.get(id);
+      const mounting = !group;
       if (!group) {
         group = groups.at(-1);
         if (!group || group.portals.size >= GROUP_SIZE) groups.push(group = { key: String(nextKey++), portals: new Map(), element: null });
         groupOf.set(id, group);
       }
       group.portals.set(id, createPortal(renderer.reactElement, renderer.element, id));
+      // Tiptap constructs new views inside flushSync. Give a question
+      // containing the new caret its final content host before ProseMirror
+      // sets the selection. Moving it afterwards would force a second layout
+      // and selection restore. Keep bulk insertions and updates batched.
+      if (mounting && subscribers.size) {
+        const { node, editor, getPos } = renderer.props as Partial<NodeViewProps>;
+        if (editor && (node?.type.name === "question" || node?.type.name === "questionGroup")) {
+          const { from, to } = editor.state.selection;
+          const start = getPos?.();
+          if (typeof start === "number" && from > start && to < start + node.nodeSize) {
+            changed(group, true);
+            return;
+          }
+        }
+      }
       changed(group);
     },
     removeRenderer(id) {
@@ -99,6 +120,7 @@ export function ChalkLeeEditorSurface({ editor, style }: { editor: PaperEditor |
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || !host.current) return;
     const dom = editor.view.dom;
+    const removeSelection = editor.state.doc.childCount >= 128 ? installPaperTextSelection(dom) : undefined;
     host.current.appendChild(dom);
     editor.setOptions({ element: host.current });
     editor.isEditorContentInitialized = true;
@@ -106,6 +128,7 @@ export function ChalkLeeEditorSurface({ editor, style }: { editor: PaperEditor |
     setMounted(editor);
     return () => {
       editor.isEditorContentInitialized = false;
+      removeSelection?.();
       // The editor owns its DOM. It can be reattached during a React remount
       // or destroyed normally by useEditor when the paper closes.
       dom.remove();
