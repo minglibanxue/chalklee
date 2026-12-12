@@ -2,7 +2,7 @@ import { Extension, type Editor, type JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { useEditor } from "@tiptap/react";
+import { useEditor, type UseEditorOptions } from "@tiptap/react";
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument } from "@chalklee/format";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -31,6 +31,7 @@ import { chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "
 import { holdQuestionCardEdit } from "./questionCardEdits";
 import { QuestionCardToolbar } from "./QuestionCardToolbar";
 import { QUESTION_CARD_FOLD_HEIGHT, foldedWindowTop, questionCardFolds, questionPaperHeightKey, rememberQuestionPaperHeight } from "./questionCardFold";
+import { canPreviewQuestion, mountQuestionPreview } from "./questionPreview";
 import { useQuestionCardLook } from "./questionCardLook";
 import type { QuestionBankHighlight } from "./questionPresentation";
 
@@ -117,9 +118,17 @@ export function QuestionCardPaper(props: QuestionCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
 }
 
+function CardEditor({ options }: { options: UseEditorOptions }) {
+  useEditor(options);
+  return null;
+}
+
 function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, showCitations = true, solutionsFromSearch, highlight, caret, noteKeeper = null, toolbarHost, onClose }: QuestionCardPaperProps) {
   const questionId = snapshot.location.questionId;
-  const [ready, setReady] = useState(false);
+  const [editorReady, setReady] = useState(false);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<ReturnType<typeof mountQuestionPreview> | null>(null);
   const [loaded, setLoaded] = useState<QuestionForEdit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -164,7 +173,18 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   // Pasted or dropped pictures go in as on the paper; the files are read before anything else happens.
   const pasteFilesRef = useRef<(files: File[]) => void>(() => {});
   const takeFiles = (files: File[]) => { if (!files.length) return false; pasteFilesRef.current(files); return true; };
-  const editor = useEditor({
+  const preview = !editor && canPreviewQuestion(content);
+  const ready = preview || editorReady;
+  useLayoutEffect(() => {
+    if (!preview || !host.current) return;
+    const paper = previewRef.current = mountQuestionPreview(host.current, content, highlight);
+    return () => {
+      previewRef.current = null;
+      paper.view.destroy();
+    };
+  }, [preview, content, highlight]);
+
+  const options: UseEditorOptions = {
     injectCSS: false,
     immediatelyRender: false,
     onBeforeCreate: ({ editor }) => installNodeViewPortals(editor),
@@ -172,7 +192,10 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     extensions,
     content,
     onDestroy: () => { if (!redrawsBehindRef.current) displayUrls.clear(); },
-    onCreate: () => window.requestAnimationFrame(() => setReady(true)),
+    onCreate: ({ editor }) => {
+      setEditor(editor);
+      window.requestAnimationFrame(() => setReady(true));
+    },
     onUpdate: ({ editor: current }) => {
       if (closedRef.current) return;
       latestRef.current = questionIn(current.getJSON());
@@ -185,7 +208,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
       handleDrop: (view, event) => { if (!view.editable || !takeFiles(chalkLeeImageFiles(event.dataTransfer))) return false; event.preventDefault(); return true; },
       handlePaste: (view, event) => { if (!view.editable || !takeFiles(chalkLeeImageFiles(event.clipboardData))) return false; event.preventDefault(); return true; }
     }
-  });
+  };
 
   // A saved change, here or in the document, redraws the same paper; what it already shows is left alone.
   const replaceContent = useCallback((next: JSONContent) => {
@@ -203,11 +226,13 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   // Editing clears the marks; the folded view keeps its place until the question opens.
   const measureHits = useCallback(() => {
     const base = paperRef.current?.getBoundingClientRect();
-    if (!editor || editor.isDestroyed || !base?.width || editing) return;
-    const { doc } = editor.state;
-    const found = (chalkLeeSearchHighlightKey.getState(editor.state)?.find() ?? [])
+    const paper = previewRef.current;
+    const view = paper?.view ?? (editor && !editor.isDestroyed ? editor.view : null);
+    if (!view || !base?.width || editing) return;
+    const { doc } = view.state;
+    const found = ((paper?.hits ?? chalkLeeSearchHighlightKey.getState(view.state))?.find() ?? [])
       .filter(hit => showSolutions || !inSolution(doc, hit.from))
-      .map(hit => Math.round(editor.view.coordsAtPos(hit.from).top - base.top))
+      .map(hit => Math.round(view.coordsAtPos(hit.from).top - base.top))
       .sort((left, right) => left - right);
     setHits(current => current.length === found.length && current.every((value, index) => value === found[index]) ? current : found);
   }, [editor, showSolutions, editing]);
@@ -218,7 +243,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     editor.view.dispatch(chalkLeeSearchHighlightTransaction(editor.state, editing ? null : questionId, editing ? undefined : highlight));
     measureHits();
   }, [editor, ready, editing, questionId, highlight, content, measureHits]);
-  useLayoutEffect(() => { if (ready) measureHits(); }, [ready, measureHits, look.height, look.scale]);
+  useLayoutEffect(() => { if (ready) measureHits(); }, [ready, measureHits, look.height, look.scale, content, highlight]);
 
   useEffect(() => { if (ready && !editing && !showSolutions && look.height) rememberQuestionPaperHeight(questionPaperHeightKey(item.renderHash, showCitations), look.height); }, [ready, editing, showSolutions, showCitations, look.height, item.renderHash]);
   // Solutions the teacher opens sit below the fold, so the whole question opens with them.
@@ -485,7 +510,8 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
                 {/* The note is written on the card while reading; editing the question hides it. */}
                 <ChalkLeeQuestionNoteKeeperContext.Provider value={editing ? null : noteKeeper}>
                   <ChalkLeeFigureRedrawsContext.Provider value={redraws}>
-                    <ChalkLeeEditorSurface editor={editor} />
+                    {(!preview || editing) && <CardEditor options={options} />}
+                    {preview ? <div className="chalklee-editor-surface" ref={host} /> : <ChalkLeeEditorSurface editor={editor} />}
                   </ChalkLeeFigureRedrawsContext.Provider>
                 </ChalkLeeQuestionNoteKeeperContext.Provider>
               </ChalkLeeImageDisplayContext.Provider>

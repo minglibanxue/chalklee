@@ -5,13 +5,25 @@ import { renderChalkLeeMathMarkup } from "./mathMarkup";
 
 /** The formula is static on the paper. The editing panel opens only on request. */
 export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererProps): NodeView {
+  if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) {
+    return { dom: document.createElement(node.type.name === "mathInline" ? "span" : "div") };
+  }
+  return mathView(node, () => {
+    const position = getPos();
+    if (typeof position !== "number") return;
+    editor.commands.setNodeSelection(position);
+    requestChalkLeeMathEdit(editor, { kind: "edit", position });
+  });
+}
+
+export function readOnlyMathView(node: NodeViewRendererProps["node"]): NodeView {
+  return mathView(node);
+}
+
+function mathView(node: NodeViewRendererProps["node"], edit?: () => void): NodeView {
   const inline = node.type.name === "mathInline";
   const tag = inline ? "span" : "div";
   const dom = document.createElement(tag);
-  // A Tiptap EditorContent without a portal registry is still preparing its
-  // view. The paper installs its registry before creating any formula views.
-  if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) return { dom };
-
   // Keep an outer box for editor selection and the formula's existing line metrics.
   dom.className = `node-${node.type.name}`;
   const formula = document.createElement(tag);
@@ -19,8 +31,6 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
   formula.setAttribute(inline ? "data-chalklee-inline-math" : "data-chalklee-block-math", "");
   formula.style.whiteSpace = "normal";
   formula.setAttribute("role", "group");
-  formula.setAttribute("aria-keyshortcuts", "Enter F2");
-  formula.title = "双击编辑公式；选中后按 Enter 或 F2";
   const render = document.createElement("span");
   render.className = "chalklee-math-render";
   render.setAttribute("role", "math");
@@ -44,12 +54,9 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
   updateLayout();
   updateFormula();
 
-  const edit = () => {
-    const position = getPos();
-    if (typeof position !== "number") return;
-    editor.commands.setNodeSelection(position);
-    requestChalkLeeMathEdit(editor, { kind: "edit", position });
-  };
+  if (!edit) return { dom, ignoreMutation: () => true };
+  formula.setAttribute("aria-keyshortcuts", "Enter F2");
+  formula.title = "双击编辑公式；选中后按 Enter 或 F2";
   formula.addEventListener("dblclick", event => {
     event.preventDefault();
     event.stopPropagation();

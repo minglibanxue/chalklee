@@ -130,7 +130,7 @@ export function useQuestionCardViewport() {
     if (!root || typeof IntersectionObserver === "undefined") { callback(); return; }
     const shared = observer.current ??= new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) reveal(entry.target);
-    }, { root, rootMargin: "600px 0px" });
+    }, { root, rootMargin: "0px" });
     callbacks.current.set(card, callback);
     shared.observe(card);
     return () => {
@@ -155,23 +155,49 @@ export function useQuestionCardViewport() {
   }, [reveal]);
   // Only cards around the view keep a live paper; the rest hold their height.
   const nearObserver = useRef<IntersectionObserver>();
+  // Fill the viewport immediately. Only preload the next screen once a
+  // query has settled, or as soon as scrolling starts. A rapid sequence of
+  // searches otherwise builds and discards a second screen for each result.
+  const pending = useRef(new Set<Element>());
+  const warmup = useRef(0);
   const nearCallbacks = useRef(new Map<Element, (near: boolean) => void>());
+  const warm = useCallback(() => {
+    window.clearTimeout(warmup.current);
+    warmup.current = 0;
+    for (const card of pending.current) nearCallbacks.current.get(card)?.(true);
+    pending.current.clear();
+  }, []);
   const observeNear = useCallback((card: HTMLElement, callback: (near: boolean) => void) => {
     const root = card.closest(".question-library-list");
     if (!root || typeof IntersectionObserver === "undefined") { callback(true); return; }
+    if (!nearObserver.current) {
+      warmup.current = window.setTimeout(warm, SCROLL_SETTLE_MS);
+      root.addEventListener("scroll", warm, { once: true });
+    }
     const shared = nearObserver.current ??= new IntersectionObserver(entries => {
-      for (const entry of entries) nearCallbacks.current.get(entry.target)?.(entry.isIntersecting);
+      for (const entry of entries) {
+        if (entry.isIntersecting && warmup.current) pending.current.add(entry.target);
+        else {
+          pending.current.delete(entry.target);
+          nearCallbacks.current.get(entry.target)?.(entry.isIntersecting);
+        }
+      }
     }, { root, rootMargin: "900px 0px" });
     nearCallbacks.current.set(card, callback);
     shared.observe(card);
     return () => {
+      pending.current.delete(card);
       nearCallbacks.current.delete(card);
       shared.unobserve(card);
       if (!nearCallbacks.current.size && nearObserver.current === shared) {
         shared.disconnect();
         nearObserver.current = undefined;
+        root.removeEventListener("scroll", warm);
+        window.clearTimeout(warmup.current);
+        warmup.current = 0;
+        pending.current.clear();
       }
     };
-  }, []);
+  }, [warm]);
   return { observe, observeNear, revealVisible };
 }

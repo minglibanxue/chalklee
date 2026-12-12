@@ -163,6 +163,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [cardRoom, setCardRoom] = useState(0);
   const listContentRef = useRef<HTMLDivElement>(null);
   const scrollbarXRef = useRef<HTMLDivElement>(null);
   const scrollbarYRef = useRef<HTMLDivElement>(null);
@@ -351,7 +352,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
     const content = listContentRef.current;
     if (!content) return;
     const update = () => {
-      if (content.clientWidth) content.style.setProperty("--question-card-room", String(content.clientWidth - LIST_INSET - CARD_INSET));
+      if (content.clientWidth) setCardRoom(Math.max(1, content.clientWidth - LIST_INSET - CARD_INSET));
     };
     // Setting it restyles every card, so a window being dragged wider waits until it stops.
     let timer = 0;
@@ -382,7 +383,8 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
   }, [active, focusRequest]);
 
   const tokens = knowledgeMode ? knowledge?.tokens : response?.tokens;
-  const highlight = useMemo(() => questionBankHighlight(query, tokens ?? []), [query, tokens]);
+  const shownQuery = knowledgeMode ? query : response?.query ?? query;
+  const highlight = useMemo(() => questionBankHighlight(shownQuery, tokens ?? []), [shownQuery, tokens]);
   const status = knowledgeMode ? knowledge?.status : response?.status;
   const facets = response?.facets;
   const tagConditions = selection.scope === "tags" ? selection.nodes : [];
@@ -735,6 +737,7 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
                       onPick={onTogglePick ? range => togglePick(item, range) : undefined}
                       snapshots={snapshots}
                       papers={papers}
+                      cardRoom={cardRoom}
                       initiallyNear={key === restoringCard || (index === 0 && !restoringCard && !listRef.current?.scrollTop)}
                       observe={observe}
                       observeNear={observeNear}
@@ -919,7 +922,7 @@ function BesideTagPicker({ library, active, count }: { library: QuestionLibrary;
 }
 
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, cardRoom, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
@@ -952,6 +955,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   onPick?(range: boolean): void;
   snapshots: QuestionSnapshotLoader;
   papers: QuestionPaperQueue;
+  cardRoom: number;
   initiallyNear: boolean;
   onSelect(): void;
   onToggleBasket(): void;
@@ -1068,11 +1072,9 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   const { widthPx, heightPx, solutionsPx } = item.paper;
   const paperHeight = (solutionsOpen ? heightPx + solutionsPx : knownQuestionPaperHeight(questionPaperHeightKey(item.renderHash, showCitations)) ?? heightPx);
   // The shown height folds past a limit when long-question folding is enabled, with a row for the button under it.
-  const shown = `${paperHeight} * min(1, var(--question-card-room, ${widthPx}) / ${widthPx})`;
-  const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? `${held.current.height}px`
-    : foldLong
-      ? `calc(1px * (min(${shown}, ${QUESTION_CARD_FOLD_HEIGHT}) + clamp(0, (${shown} - ${QUESTION_CARD_FOLD_BEYOND}) * 1000, ${QUESTION_CARD_UNFOLD_ROOM}) + ${BODY_INSET}))`
-      : `calc(1px * (${shown} + ${BODY_INSET}))`;
+  const shown = paperHeight * (cardRoom && widthPx ? Math.min(1, cardRoom / widthPx) : 1);
+  const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? held.current.height
+    : BODY_INSET + (foldLong && shown > QUESTION_CARD_FOLD_BEYOND ? QUESTION_CARD_FOLD_HEIGHT + QUESTION_CARD_UNFOLD_ROOM : shown);
   const topics = item.tags.filter(tag => !isQuestionContextTag(tag));
   const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
     || (!item.writing && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
@@ -1087,7 +1089,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       aria-label={`${item.type}，${item.documentTitle}${item.number ? ` ${chalkLeeQuestionNumberName(item.number)}` : ""}`}
       tabIndex={0}
       data-question-key={questionKey(item)}
-      style={{ "--question-card-waiting": waiting, "--question-card-block": `calc(${waiting} + ${CARD_CHROME + CARD_FOOT}px)`,
+      style={{ "--question-card-waiting": `${waiting}px`, "--question-card-block": `${waiting + CARD_CHROME + CARD_FOOT}px`,
         "--question-card-column": `${questionPaperColumnPx(item.paper, item.group) + CARD_COLUMN_SLACK}px`,
         ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}

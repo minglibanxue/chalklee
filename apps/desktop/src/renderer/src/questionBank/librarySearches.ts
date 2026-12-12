@@ -35,7 +35,8 @@ export interface LibrarySearch extends LibrarySearchConditions {
   /** The search box, which runs ahead of `query` while an input method is composing. */
   input: string;
   limit: number;
-  response: QuestionBankSearchResponse | null;
+  /** The displayed questions keep their own highlight until the new results arrive. */
+  response: (QuestionBankSearchResponse & { query: string }) | null;
   /** The effective request that produced the in-memory response. */
   responseKey: string | null;
   error: string | null;

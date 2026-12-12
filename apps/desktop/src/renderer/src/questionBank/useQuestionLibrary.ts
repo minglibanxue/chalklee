@@ -257,7 +257,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           // The chosen question follows its latest indexed state while it is listed.
           updateSearch(currentId, search => {
             const fresh = search.selected && result.items.find(item => questionKey(item) === questionKey(search.selected!));
-            return { ...search, response: result, responseKey, error: null, selected: fresh ?? search.selected };
+            return { ...search, response: { ...result, query }, responseKey, error: null, selected: fresh ?? search.selected };
           });
         })
         .catch(reason => {
