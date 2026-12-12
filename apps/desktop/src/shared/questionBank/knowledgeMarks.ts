@@ -378,17 +378,4 @@ export function withKnowledgeLevel<T extends JsonNode>(nodes: readonly T[], leve
     : { ...node, attrs: { ...node.attrs, level: Math.max(1, Math.min(6, (Number(node.attrs?.level) || 1) + shift)) } });
 }
 
-/** How far ChalkLee AI has gone through the documents it was asked to; `total` 0 once it is done. */
-export interface KnowledgeOrganizeProgress { done: number; total: number; failed: number }
-
-export type KnowledgeOrganizeResult = { status: "no-model" }
-  | { status: "done" | "stopped"; documents: number; knowledge: number; failed: number; undoId: string | null };
-
 export interface KnowledgeUndoResult { restored: number; kept: string[] }
-
-/** What a teacher without a model service pastes into an AI app outside ChalkLee, to have it mark these documents' knowledge. */
-export function knowledgeOrganizeInstruction(relativePaths: readonly string[]): string {
-  const listed = relativePaths.slice(0, 100).map(file => `./${file}`).join("、");
-  const rest = relativePaths.length > 100 ? `，其余 ${relativePaths.length - 100} 份下次再整理` : "";
-  return `请通过已连接的 ChalkLee MCP，整理 ChalkLee 当前工作区中 ${relativePaths.length} 份文档的知识（能单独复用的考点讲解、方法、定义等），我之后在题库的“知识”中查看。每份文档先用 document_outline 读结构，再用 content_update 的 knowledge 一次标出它的全部知识。文档：${listed}${rest}。`;
-}

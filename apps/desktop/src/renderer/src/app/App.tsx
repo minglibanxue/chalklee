@@ -4413,8 +4413,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item),
                   // Only with no ChalkLee in front: one still opening is waited for, not replaced.
                   onStart: documentOnly || (activeTab?.file.extension === "chalklee" && !activeTab.layoutSample) ? undefined : item => void startDocumentFromKnowledge(item), onOpen: openKnowledge,
-                  onToggleBasket: documentOnly ? undefined : toggleKnowledgeInBasket,
-                  onOpenAiSettings: openAiSettings, onOpenConnectionSettings: openConnectionSettings }}
+                  onToggleBasket: documentOnly ? undefined : toggleKnowledgeInBasket }}
                 onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
             </Suspense>
             {libraryPlace ? pickBar : null}

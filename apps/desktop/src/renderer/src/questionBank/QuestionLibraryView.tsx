@@ -29,7 +29,6 @@ import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehav
 import { LibraryFilterRow } from "./LibraryFilterRow";
 import { QuestionFolderPicker } from "./QuestionFolderPicker";
 import { KnowledgeList } from "./KnowledgeList";
-import { KnowledgeOrganize } from "./KnowledgeOrganize";
 import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
@@ -88,9 +87,6 @@ export interface QuestionLibraryKnowledge {
   onOpen(item: KnowledgeResult): void;
   /** Adds it to the question basket, or takes it, and its copies, out. */
   onToggleBasket?(item: KnowledgeResult): void;
-  /** Without a model service, ChalkLee AI's settings or how an AI app outside ChalkLee connects. */
-  onOpenAiSettings?(): void;
-  onOpenConnectionSettings?(): void;
 }
 
 /**
@@ -654,8 +650,6 @@ export function QuestionLibraryView({ library, active, focusRequest, basket, tag
               {foundText ? <small className="question-library-count" aria-live="polite">{foundText}</small> : null}
             </div>
           ) : null}
-          {knowledgeMode && knowledge ? <KnowledgeOrganize answer={knowledge} pending={knowledge.pending ?? 0} folders={folders} document={documentCondition?.path ?? null} onNotice={setListNotice}
-            onOpenAiSettings={knowledgeActions?.onOpenAiSettings} onOpenConnectionSettings={knowledgeActions?.onOpenConnectionSettings} /> : null}
           {listNotice ? (
             <div className={`question-library-confirm-note${listNotice.error ? " is-error" : ""}`} role={listNotice.error ? "alert" : "status"} aria-live="polite">
               <span>{listNotice.text}</span>
