@@ -72,13 +72,13 @@ export function createNodeViewPortals(): ContentComponent {
         groupOf.set(id, group);
       }
       group.portals.set(id, createPortal(renderer.reactElement, renderer.element, id));
-      // Tiptap constructs new views inside flushSync. Give a question
-      // containing the new caret its final content host before ProseMirror
-      // sets the selection. Moving it afterwards would force a second layout
-      // and selection restore. Keep bulk insertions and updates batched.
+      // Tiptap constructs new views inside flushSync. Attach the selected
+      // question or table before ProseMirror sets the selection. Otherwise
+      // dropping a picture into a cell can move the entire tbody with the
+      // selection inside it, forcing another layout and selection restore.
       if (mounting && subscribers.size) {
         const { node, editor, getPos } = renderer.props as Partial<NodeViewProps>;
-        if (editor && (node?.type.name === "question" || node?.type.name === "questionGroup")) {
+        if (editor && (node?.type.name === "question" || node?.type.name === "questionGroup" || node?.type.name === "table")) {
           const { from, to } = editor.state.selection;
           const start = getPos?.();
           if (typeof start === "number" && from > start && to < start + node.nodeSize) {

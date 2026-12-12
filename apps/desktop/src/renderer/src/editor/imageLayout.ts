@@ -7,9 +7,15 @@ import { chalkLeeAutomaticImageRows } from "./imageRows";
 
 export type ChalkLeeImageLayout = "auto" | "block" | "inline" | "wrap-left" | "wrap-right";
 export const isChalkLeeImage = (node: PMNode | null | undefined): node is PMNode => Boolean(node && ["image", "imageInline"].includes(node.type.name));
+// Pointer moves repeatedly resolve the same picture against the same immutable
+// document. A transaction or undo automatically selects the right positions.
+const lastImage = new WeakMap<PMNode, { node: PMNode; pos: number }>();
 export function findChalkLeeImage(doc: PMNode, id: string) {
+  const cached = lastImage.get(doc);
+  if (cached && cached.node.attrs.id === id) return cached;
   let result: { node: PMNode; pos: number } | null = null;
   doc.descendants((node, pos) => { if (isChalkLeeImage(node) && node.attrs.id === id) result = { node, pos }; });
+  if (result) lastImage.set(doc, result);
   return result as { node: PMNode; pos: number } | null;
 }
 function selectImage(tr: Transaction, id: string) {

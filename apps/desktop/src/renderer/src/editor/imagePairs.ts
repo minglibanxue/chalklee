@@ -13,6 +13,7 @@ export const CHALKLEE_CROP_IMAGE_EVENT = "chalklee:crop-image";
 
 type ImageSlotBinding = { id: string; receive(slot: HTMLElement | null): void };
 const imageSlotTrackers = new WeakMap<HTMLElement, ReturnType<typeof trackImageSlots>>();
+const withoutSlots = new WeakSet<HTMLElement>();
 const automaticRows = new WeakMap<HTMLElement, { end: () => number | undefined; size: number }>();
 
 /** A widget moves with its images when text is inserted above it. Read its
@@ -48,7 +49,7 @@ function trackImageSlots(content: HTMLElement) {
     frame = requestAnimationFrame(() => {
       frame = undefined;
       const slots = new Map<string, HTMLElement | null>();
-      for (const slot of content.querySelectorAll<HTMLElement>("[data-chalklee-image-slot]")) {
+      if (!withoutSlots.has(content)) for (const slot of content.querySelectorAll<HTMLElement>("[data-chalklee-image-slot]")) {
         const id = slot.dataset.chalkleeImageSlot!;
         if (!slots.has(id)) slots.set(id, slot.closest<HTMLElement>("[data-image-pair]")?.dataset.suspended === "true" ? null : slot);
       }
@@ -69,18 +70,39 @@ export const ChalkLeeImagePairsExtension = Extension.create({
   }
 });
 
+// ProseMirror shares unchanged blocks between revisions. A book with only
+// inline pictures needs neither pair repair nor automatic row decoration.
+// Check stale pair IDs on inline images too, so a paste can still be repaired.
+const imageRows = new WeakMap<ProseMirrorNode, number>();
+const PAIRED = 1, AUTOMATIC = 2;
+function imageRowKinds(node: ProseMirrorNode): number {
+  if (node.isLeaf) {
+    if (node.type.name !== "image" && node.type.name !== "imageInline") return 0;
+    if (node.attrs.imagePairId) return PAIRED;
+    return node.type.name === "image" && node.attrs.layout == null ? AUTOMATIC : 0;
+  }
+  const cached = imageRows.get(node);
+  if (cached !== undefined) return cached;
+  let kinds = 0;
+  node.forEach(child => { kinds |= imageRowKinds(child); });
+  imageRows.set(node, kinds);
+  return kinds;
+}
+
 export function chalkLeeImagePairPlugin() {
   const decorationsByDocument = new WeakMap<ProseMirrorNode, DecorationSet>();
     return new Plugin({
       key: new PluginKey("chalkLeeImagePairs"),
       appendTransaction(transactions, _old, state) {
-        return transactions.some(tr => tr.docChanged) ? chalkLeeRepairImagePairs(state) : null;
+        return transactions.some(tr => tr.docChanged) && (imageRowKinds(state.doc) & PAIRED) ? chalkLeeRepairImagePairs(state) : null;
       },
       props: {
         decorations(state) {
           const cached = decorationsByDocument.get(state.doc);
           if (cached) return cached;
-          const decorations = chalkLeeImagePairs(state.doc).map(pair => Decoration.widget(pair.rowAt, () => {
+          const kinds = imageRowKinds(state.doc);
+          const pairs = kinds & PAIRED ? chalkLeeImagePairs(state.doc) : [];
+          const decorations = pairs.map(pair => Decoration.widget(pair.rowAt, () => {
             const row = document.createElement("div");
             row.className = "chalklee-image-pair-row";
             row.dataset.imagePair = pair.id;
@@ -103,7 +125,8 @@ export function chalkLeeImagePairPlugin() {
             }
             return row;
           }, { side: -10, key: `${pair.id}:${pair.from}:${pair.rowAt}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
-          for (const group of chalkLeeAutomaticImageRows(state.doc)) decorations.push(Decoration.widget(group.to, (_view, getPos) => {
+          const rows = kinds & AUTOMATIC ? chalkLeeAutomaticImageRows(state.doc) : [];
+          for (const group of rows) decorations.push(Decoration.widget(group.to, (_view, getPos) => {
             const row = document.createElement("div");
             row.className = "chalklee-auto-image-row";
             row.dataset.automaticImageRow = group.id;
@@ -131,6 +154,10 @@ export function chalkLeeImagePairPlugin() {
         let frame = 0;
         let editable = view.editable;
         const announce = () => {
+          // An empty set still needs to notify previously paired pictures
+          // to return to their original places, but there are no slots to find.
+          if (decorationsByDocument.get(view.state.doc) === DecorationSet.empty) withoutSlots.add(view.dom);
+          else withoutSlots.delete(view.dom);
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => view.dom.dispatchEvent(new Event(CHALKLEE_IMAGE_LAYOUT_EVENT)));
         };
@@ -140,7 +167,7 @@ export function chalkLeeImagePairPlugin() {
             if (next.state.doc !== previous.doc || next.editable !== editable) announce();
             editable = next.editable;
           },
-          destroy: () => cancelAnimationFrame(frame)
+          destroy: () => { withoutSlots.delete(view.dom); cancelAnimationFrame(frame); }
         };
       }
     });

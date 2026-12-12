@@ -141,20 +141,22 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   // the property on the toolbar avoids invalidating the entire paper.
   useLayoutEffect(() => {
     const tools = tableToolsRef.current;
-    const paper = tools?.closest(".chalklee-paper");
+    // A selected table can mount before ProseMirror inserts its DOM.
+    // Its editor is already attached to the paper at that point.
+    const paper = tools?.closest(".chalklee-paper") ?? editor.view.dom.closest(".chalklee-paper");
     if (!paper || !tools) return;
-    const syncZoom = () => tools.style.setProperty("--chalklee-editor-inverse-zoom", String(1 / chalkLeeElementScale(tools)));
+    const syncZoom = () => tools.style.setProperty("--chalklee-editor-inverse-zoom", String(1 / chalkLeeElementScale(paper)));
     syncZoom();
     paper.addEventListener("chalklee:viewport-change", syncZoom);
     return () => paper.removeEventListener("chalklee:viewport-change", syncZoom);
-  }, []);
+  }, [editor]);
   // The toolbar follows a long table down the screen. Sticky positioning cannot do it: the paper is scaled, so the
   // stuck place drifts from the table by the zoom and lands on its rows. Work it out on screen and scale it back.
   const toolsShown = Boolean(activeCell) || selected;
   useEffect(() => {
     const anchor = tableToolsAnchorRef.current;
     const figure = anchor?.parentElement;
-    const scroller = anchor?.closest<HTMLElement>(".chalklee-editor-scroll");
+    const scroller = anchor?.closest<HTMLElement>(".chalklee-editor-scroll") ?? editor.view.dom.closest<HTMLElement>(".chalklee-editor-scroll");
     if (!toolsShown || !anchor || !figure || !scroller) {
       setToolsOffsetPx(0);
       return;
@@ -171,7 +173,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       setToolsOffsetPx((current) => Math.abs(current - offset) < .5 ? current : offset);
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
-    update();
+    if (anchor.isConnected) update();
+    else schedule();
     scroller.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
@@ -182,7 +185,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       window.removeEventListener("resize", schedule);
       observer?.disconnect();
     };
-  }, [toolsShown]);
+  }, [editor, toolsShown]);
   useEffect(() => {
     if (!openToolsMenu) return;
     const focusFrame = window.requestAnimationFrame(() => {

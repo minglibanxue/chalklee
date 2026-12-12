@@ -212,6 +212,19 @@ describe("moving picture lines", () => {
   const ids = (state: EditorState) => { const out: string[] = []; state.doc.forEach(node => out.push(node.attrs.id ?? node.type.name)); return out; };
   const undoAll = (state: EditorState) => { let next = state; while (undo(next, tr => { next = next.apply(tr); })); return next; };
 
+  it("removes stale pair links pasted into a line and locates its picture after undo", () => {
+    let state = stateFor(text("甲", "a"), line("fig", "f"));
+    const original = findChalkLeeImage(state.doc, "f")!;
+    state = state.apply(state.tr.insertText("乙", 1));
+    const moved = findChalkLeeImage(state.doc, "f")!;
+    expect(moved.pos).toBe(original.pos + 1);
+    const pasted = picture("copy");
+    state = state.apply(state.tr.insert(moved.pos, pasted.type.create({ ...pasted.attrs, imagePairId: "missing" })));
+    expect(findChalkLeeImage(state.doc, "copy")!.node.attrs.imagePairId).toBeNull();
+    expect(findChalkLeeImage(state.doc, "f")!.pos).toBe(moved.pos + pasted.nodeSize);
+    expect(findChalkLeeImage(undoAll(state).doc, "f")).toEqual(original);
+  });
+
   it("tells figure lines, picture rows and pictures in text apart", () => {
     const state = stateFor(line("fig", "f"), line("row", "r1", "r2"), schema.nodes.paragraph.create({ id: "t" }, [schema.text("甲"), picture("t1")]), img("b"));
     expect(["f", "r1", "t1", "b"].map(id => chalkLeeImageRole(state.doc, findChalkLeeImage(state.doc, id)!.pos))).toEqual(["figure", "row", "text", "block"]);
