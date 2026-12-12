@@ -74,7 +74,18 @@ describe("workspace question bank index", () => {
       worker.on("message", reply => { if (reply.result?.packed) packed(); });
       return worker.once("exit", exited);
     });
-    const first = await openIndex({ largePaperReader: reader });
+    const totals: [number, number][] = [];
+    const first = createIndex({
+      largePaperReader: reader, rebuildDelayMs: 0,
+      changed: ({ status }) => {
+        const results = first.search({ query: "", limit: 1 });
+        totals.push([status.questionCount, results.total]);
+      }
+    });
+    await first.open(root, (await scanWorkspace(root)).root);
+    await first.flush();
+    expect(totals.some(([count]) => count > 0 && count < 193)).toBe(true);
+    expect(totals.every(([count, found]) => count === found)).toBe(true);
     expect(packed).toHaveBeenCalledOnce();
     expect(exited.mock.calls.length).toBe(started.mock.calls.length);
     const reopened = await openIndex();

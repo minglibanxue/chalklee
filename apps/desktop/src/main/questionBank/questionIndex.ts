@@ -24,6 +24,7 @@ import {
   questionSurroundings,
   summarizeQuestionBank,
   rememberQuestionCandidates,
+  invalidateQuestionGroups,
   type IndexedQuestion,
   type PreparedQuestionBankSearch,
   type QuestionBankChange,
@@ -145,6 +146,7 @@ export class QuestionBankIndex {
   private dirtyPartitions = new Set<number>();
   private waitingFigurePartitions = new Set<number>();
   private questions: IndexedQuestion[] = [];
+  private appendFrom?: number;
   private readonly questionStorage = new DocumentQuestionStorage();
   private knowledge: IndexedKnowledge[] = [];
   private overviewCache?: { calculatedAt: number; expiresAt: number; value: QuestionBankOverview };
@@ -195,6 +197,7 @@ export class QuestionBankIndex {
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
     this.questions = [];
+    this.appendFrom = undefined;
     this.questionStorage.clear();
     this.knowledge = [];
     this.overviewCache = undefined;
@@ -263,6 +266,7 @@ export class QuestionBankIndex {
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
     this.questions = [];
+    this.appendFrom = undefined;
     this.questionStorage.clear();
     this.knowledge = [];
     this.overviewCache = undefined;
@@ -473,7 +477,11 @@ export class QuestionBankIndex {
         pending.push(lookup.then(value => countRecent(filePath, value)));
       }
     }
-    if (pending.length) await Promise.all(pending);
+    if (pending.length) {
+      // This overview needs its current snapshot even if the scan advances.
+      this.appendFrom = undefined;
+      await Promise.all(pending);
+    }
     const value = { documents, recentDocuments: recent.size, ...summarizeQuestionBank(questions, recent, this.isRemoved) };
     // Waiting for disk may overlap a workspace switch or an index change.
     if (!pending.length) this.overviewCache = { calculatedAt: now, expiresAt, value };
@@ -918,6 +926,7 @@ export class QuestionBankIndex {
 
   private setIndexedDocument(filePath: string, document: IndexedDocument | undefined, dirty = true) {
     const before = this.documents.get(filePath);
+    if (before) this.appendFrom = undefined;
     if (dirty) this.cacheState.dirtyDocuments.add(document?.relativePath ?? before?.relativePath ?? this.relative(filePath));
     for (const question of before?.questions ?? []) {
       const key = questionDuplicateBucket(question), partition = this.partitions.get(key);
@@ -946,12 +955,23 @@ export class QuestionBankIndex {
 
   private rebuild() {
     if (this.rebuildTimer) { clearTimeout(this.rebuildTimer); this.rebuildTimer = null; }
-    // Publish a new snapshot for searches without repeatedly growing and
-    // copying the full array as more papers finish indexing.
+    // During an initial scan, a new document goes at the end of the map.
+    // Avoid copying all previously published rows at every progress tick.
+    // A replacement, deletion or pending async overview requires a new list.
     const documents = [...this.documents.values()];
-    const questions = new Array<IndexedQuestion>(documents.reduce((size, doc) => size + doc.questions.length, 0));
-    let position = 0;
-    for (const document of documents) for (const question of document.questions) questions[position++] = question;
+    let questions: IndexedQuestion[];
+    if (this.appendFrom !== undefined) {
+      questions = this.questions;
+      invalidateQuestionGroups(questions);
+      for (let i = this.appendFrom; i < documents.length; i++) {
+        for (const question of documents[i].questions) questions.push(question);
+      }
+    } else {
+      questions = new Array<IndexedQuestion>(documents.reduce((size, doc) => size + doc.questions.length, 0));
+      let position = 0;
+      for (const document of documents) for (const question of document.questions) questions[position++] = question;
+    }
+    this.appendFrom = this.status.state === "indexing" ? documents.length : undefined;
     // Figures that differ in bytes are compared by look once read; until then the questions stay apart.
     const unread = new Set<string>();
     const figureKeys = new Map<string, string[]>();

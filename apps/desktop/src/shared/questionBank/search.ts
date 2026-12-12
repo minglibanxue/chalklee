@@ -1682,9 +1682,16 @@ const preferCopy = (left: IndexedQuestion, right: IndexedQuestion) => solutionCo
 type GroupedQuestion = IndexedQuestion | QuestionGroup;
 const copiesOf = (group: GroupedQuestion) => "copies" in group ? group.copies : [group];
 
-// Duplicate groups change only when the index is rebuilt, which replaces the question array.
+// Grouping and facets live for one published revision of the index.
 const groupCache = new WeakMap<readonly IndexedQuestion[], { groups: readonly GroupedQuestion[]; byKey?: Map<string, GroupedQuestion> }>();
 const groupCandidates = new WeakMap<readonly IndexedQuestion[], WeakSet<IndexedQuestion>>();
+/** The workspace index calls this before extending a partial scan in place. */
+export function invalidateQuestionGroups(questions: readonly IndexedQuestion[]) {
+  groupCache.delete(questions);
+  groupCandidates.delete(questions);
+  universeCache.delete(questions);
+}
+
 /** The index has checked that keys are unique within each paper. Only rows
  * sharing a comparison bucket can belong to a group with another row. */
 export function rememberQuestionCandidates(questions: readonly IndexedQuestion[], candidates?: WeakSet<IndexedQuestion>) {
@@ -1698,7 +1705,10 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
     const candidates = groupCandidates.get(questions);
     const first = new Map<string, number>();
     const duplicates = new Map<number, IndexedQuestion[]>();
-    const ordered: IndexedQuestion[] = [];
+    // A bucket collision need not mean two copies. Keep the original list
+    // until a second copy actually changes the order.
+    let ordered: IndexedQuestion[] | undefined;
+    let count = 0;
     for (const question of questions) {
       // Accessing duplicateGroup on a packed singleton constructs its full
       // path key. Keep its place in the results without allocating that key.
@@ -1706,15 +1716,23 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
         const key = question.duplicateGroup;
         const at = first.get(key);
         if (at !== undefined) {
+          ordered ??= questions.slice();
           const copies = duplicates.get(at);
           if (copies) copies.push(question);
           else duplicates.set(at, [ordered[at], question]);
           continue;
         }
-        first.set(key, ordered.length);
+        first.set(key, count);
       }
-      ordered.push(question);
+      if (ordered) ordered[count] = question;
+      count++;
     }
+    if (!ordered) {
+      cached = { groups: questions };
+      groupCache.set(questions, cached);
+      return cached;
+    }
+    ordered.length = count;
     const groups: GroupedQuestion[] = ordered;
     for (const [at, copies] of duplicates) {
       copies.sort(preferCopy);
