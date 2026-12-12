@@ -36,7 +36,7 @@ const COMPRESSED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", 
 const ZIP_STORE_METHOD = "\x00\x00";
 
 interface ChalkLeeArchiveCreationOptions {
-  /** Skip deflating compressed raster images in a temporary archive for export. */
+  /** Keep already compressed raster images as STORE entries. */
   storeCompressedImages?: boolean;
 }
 
@@ -72,23 +72,24 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
   const reader = await archiveReader(zip);
   if (chalkLeeUnknownTypes(reader.document.content).length) throw new Error(NEEDS_LATER_VERSION);
   const archive = await unpackChalkLeeArchive(reader);
-  let packed = packedArchive(zip, archive.manifest);
+  let packed = retainPackedAssets(zip, archive.manifest);
   return {
     archive,
     async prepareSave(document, assets, prepareEntry, yieldToInput) {
-      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry, yieldToInput });
+      const { data, manifestJson, documentJson } = await packChalkLeeArchive(document, assets, packed, { prepareEntry, yieldToInput, storeCompressedImages: !packed });
       if (yieldToInput) await yieldToInput();
       const stored = parseJson<StoredDocument>(documentJson, DOCUMENT_PATH);
       if (yieldToInput) await yieldToInput();
       const metadata = archiveMetadata(parseJson<ChalkLeeManifest>(manifestJson, MANIFEST_PATH), stored);
       // These are the same bytes that were just written or matched by digest.
       const canonical = { ...metadata, assets: Object.fromEntries(assets.map(asset => [asset.id, asset.data])) };
+      const cached = packed;
       // Removing a small illustration need not re-index the whole archive.
       // Limit the total of discarded assets retained since the last index.
       const descriptors = canonical.manifest.assets;
       const remainingBytes = descriptors.reduce((sum, asset) => sum + asset.byteLength, 0);
-      const reusePackedAssets = !packed.hasStoredInput && packed.assetBytes - remainingBytes <= 1024 * 1024
-        && descriptors.every(asset => packed.assetHashes.get(asset.path) === asset.sha256);
+      const reusePackedAssets = !cached || !cached.hasStoredInput && cached.assetBytes - remainingBytes <= 1024 * 1024
+        && descriptors.every(asset => cached.assetHashes.get(asset.path) === asset.sha256);
       if (!reusePackedAssets) {
         // Index the new packed entries on demand, once another save needs them.
         packed = packedArchive(data, canonical.manifest);
@@ -99,6 +100,18 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
       return { data: buffer, canonical };
     }
   };
+}
+
+// Leave the loaded ZIP outside the save closure when keeping its raster
+// entries would duplicate most of a large collection for very little gain.
+function retainPackedAssets(zip: JSZip, manifest: ChalkLeeManifest) {
+  let size = 0, compressed = 0;
+  for (const asset of manifest.assets) {
+    if (!COMPRESSED_IMAGE_TYPES.has(asset.mediaType)) return packedArchive(zip, manifest);
+    size += asset.byteLength;
+    compressed += (zip.file(asset.path) as PackedZipEntry | null)?._data?.compressedContent?.byteLength ?? 0;
+  }
+  return size >= 16 * 1024 * 1024 && compressed >= size * .95 ? undefined : packedArchive(zip, manifest);
 }
 
 function packedArchive(source: JSZip | Uint8Array, manifest: ChalkLeeManifest): PackedArchive {

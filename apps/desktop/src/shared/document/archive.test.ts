@@ -66,6 +66,25 @@ it.each([
 });
 
 describe("saving an editable ChalkLee archive", () => {
+  it("saves large raster collections from the current assets through deletion, undo and replacement", async () => {
+    const document = createEmptyChalkLeeDocument("图文卷");
+    const photo = { ...image("photo", []), data: new Uint8Array(16 * 1024 * 1024).fill(47) };
+    const chart = image("chart", [1, 2, 3]);
+    const input = await createChalkLeeArchive(document, [photo, chart], { storeCompressedImages: true });
+    const editor = await openChalkLeeArchiveForEditing(input);
+    input.fill(0);
+    const changed = image("chart", [4, 5, 6]);
+    for (const assets of [[chart], [photo, chart], [photo, changed]]) {
+      const { data } = await editor.prepareSave(document, assets);
+      const zip = await JSZip.loadAsync(data, { checkCRC32: true });
+      expect(zip.file(photo.path) !== null).toBe(assets.includes(photo));
+      const saved = await readChalkLeeArchive(data);
+      expect(saved.assets.chart).toEqual(assets.at(-1)!.data);
+      if (assets.includes(photo)) expect(Buffer.from(saved.assets.photo).equals(photo.data)).toBe(true);
+      new Uint8Array(data).fill(0);
+    }
+  });
+
   it("saves the same paper and resources with a separately compressed document entry or the ordinary encoder", async () => {
     const paper = createEmptyChalkLeeDocument("试卷");
     const figure = image("figure", [1, 2, 3]);
