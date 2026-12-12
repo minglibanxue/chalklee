@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import { questionDecorationSet, questionDecorationView } from "./questionDecorationView";
+import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
@@ -77,7 +77,7 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
     }
   });
   visit(doc, 0);
-  return { marks, decorations: questionDecorationSet(doc, decorations) };
+  return { marks, decorations: blockDecorationSet(doc, decorations) };
 }
 
 /**
@@ -114,7 +114,7 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
   props: {
     decorations(state) {
       const set = this.getState(state)?.decorations;
-      return set && questionDecorationView(state.doc, set);
+      return set && blockDecorationView(state.doc, set);
     }
   }
 });

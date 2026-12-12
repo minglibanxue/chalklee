@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/core";
 import { parseHTML } from "linkedom";
 import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination, rememberChalkLeeDisplayedFlow } from "./paginationMeasure";
@@ -285,6 +286,53 @@ describe("ChalkLee pagination", () => {
     expect(replaceChalkLeeFlowRanges(items, [group, body, solution])).toEqual([
       item(30), { pos: 4, top: 3, bottom: 19 }, bodyItem, solutionItem
     ]);
+  });
+
+  it("preserves block, inline and repeated header widgets through edits in a long paper", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "section+" }, section: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {}
+    } });
+    const paragraph = schema.nodes.paragraph.create(null, schema.text("abc"));
+    const section = schema.nodes.section.create(null, [paragraph, paragraph]);
+    const doc = schema.nodes.doc.create(null, Array.from({ length: 400 }, () => section));
+    const plugins = ChalkLeePaginationGapsExtension.config.addProseMirrorPlugins!.call({} as never);
+    let state = EditorState.create({ doc, plugins });
+    const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+    const editor = { get state() { return state; }, view: { dispatch } } as unknown as Editor;
+    const header = { rows: [parseHTML("<table><tr></tr></table>").document.querySelector("tr")!], heightPx: 18, signature: "a" };
+    const positions = Array.from({ length: 400 }, (_, i) => i * section.nodeSize + [0, 3, 6][i % 3]);
+    positions.push(doc.content.size);
+    setChalkLeePageGaps(editor, positions.map((pos, i) => ({
+      pos, page: i + 2, startPx: i * 900, fillPx: 24, marginTopPx: 80, marginBottomPx: 80,
+      marginLeftPx: 80, marginRightPx: 80, bandPx: 32,
+      ...(i % 3 === 2 ? { kind: "table" as const, tableHeader: header, tableColumns: 2 } : {})
+    })));
+    const found = chalkLeePaginationGapsKey.getState(state)!.decorations.find();
+    const expected = positions.flatMap((pos, i) => i % 3 === 2 ? [pos, pos] : [pos]);
+    expect(found.map(d => d.from).sort((a, b) => a - b)).toEqual(expected);
+    let reference = DecorationSet.create(doc, found);
+    const widgets = (set: ReturnType<DecorationSet["forChild"]>) => {
+      if (!(set instanceof DecorationSet)) throw Error("Expected only point widgets");
+      return set.find().map(d => [d.from, d.to, d.spec.key]);
+    };
+    const compare = () => {
+      const plugin = plugins[0];
+      const view = plugin.props.decorations!.call(plugin, state) as DecorationSet;
+      expect(widgets(view)).toEqual(widgets(reference));
+      state.doc.forEach((node, pos) => {
+        expect(widgets(view.forChild(pos, node))).toEqual(widgets(reference.forChild(pos, node)));
+      });
+    };
+    compare();
+    const add = state.tr.insertText("x", 3);
+    reference = reference.map(add.mapping, add.doc);
+    dispatch(add);
+    compare();
+    const remove = state.tr.delete(3, 4);
+    dispatch(remove);
+    reference = reference.map(remove.mapping, remove.doc);
+    expect(state.doc.eq(doc)).toBe(true);
+    compare();
   });
 
   it("keeps a page spacer when editing only shifts its position and refreshes it when the margins change", () => {

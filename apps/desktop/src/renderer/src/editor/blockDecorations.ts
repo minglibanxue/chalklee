@@ -4,10 +4,10 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 /**
  * Build the top level in document order. DecorationSet.create otherwise checks
  * the entire list of marks for every block, even for paragraphs with no marks.
- * Only whole-node marks from the question visitors belong here. ProseMirror
- * still builds and validates each nested set (boxes, groups and solutions).
+ * For whole-node marks and point widgets only. ProseMirror still builds and
+ * validates each nested set, including table rows and inline page breaks.
  */
-export function questionDecorationSet(doc: ProseMirrorNode, marks: Decoration[]) {
+export function blockDecorationSet(doc: ProseMirrorNode, marks: Decoration[]) {
   if (doc.childCount * marks.length < 100_000 || !canAssembleSets)
     return DecorationSet.create(doc, marks);
 
@@ -19,7 +19,7 @@ export function questionDecorationSet(doc: ProseMirrorNode, marks: Decoration[])
     let nested: Decoration[] | undefined;
     while (index < marks.length && marks[index].from < end) {
       const mark = marks[index++] as CopyableDecoration;
-      if (mark.from === start && mark.to === end && !node.isText) local.push(mark);
+      if (mark.from === start && (mark.to === start || mark.to === end && !node.isText)) local.push(mark);
       else if (mark.from > start && mark.to < end)
         (nested ??= []).push(mark.copy(mark.from - start - 1, mark.to - start - 1));
       else return DecorationSet.create(doc, marks);
@@ -30,7 +30,12 @@ export function questionDecorationSet(doc: ProseMirrorNode, marks: Decoration[])
     }
     start = end;
   }
-  if (index !== marks.length) return DecorationSet.create(doc, marks);
+  // An explicit break at the end of the paper belongs to the root.
+  while (index < marks.length) {
+    const mark = marks[index++];
+    if (mark.from !== doc.content.size || mark.to !== mark.from) return DecorationSet.create(doc, marks);
+    local.push(mark);
+  }
   return local.length || children.length ? new DecorationTree(local, children) : DecorationSet.empty;
 }
 
@@ -43,10 +48,11 @@ const canAssembleSets = (() => {
     const outer = Decoration.node(1, 6, {}) as CopyableDecoration;
     const inner = outer.copy(0, 3);
     const child = new DecorationTree([inner], []);
-    const set = new DecorationTree([outer], [1, 6, child]);
+    const point = Decoration.widget(6, () => document.createElement("span"));
+    const set = new DecorationTree([outer, point], [1, 6, child]);
     const found = set.find();
-    return found.length === 2 && found[0].from === 1 && found[0].to === 6 &&
-      found[1].from === 2 && found[1].to === 5;
+    return found.length === 3 && found[0].from === 1 && found[0].to === 6 &&
+      found[1].from === 6 && found[1].to === 6 && found[2].from === 2 && found[2].to === 5;
   } catch {
     return false;
   }
@@ -54,10 +60,9 @@ const canAssembleSets = (() => {
 
 const views = new WeakMap<ProseMirrorNode, WeakMap<DecorationSet, DecorationSet>>();
 
-/** Question numbers and types are node decorations. A mark covering a whole
- * root block is painted by its parent. Only marks strictly inside a root block
- * can contribute decorations to its children. */
-export function questionDecorationView(doc: ProseMirrorNode, source: DecorationSet) {
+/** The root paints widgets on its boundaries and marks covering whole blocks.
+ * Only marks strictly inside a block can contribute to that child's view. */
+export function blockDecorationView(doc: ProseMirrorNode, source: DecorationSet) {
   if (doc.childCount < 128 || source === DecorationSet.empty) return source;
   let bySource = views.get(doc);
   if (!bySource) views.set(doc, bySource = new WeakMap());

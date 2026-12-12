@@ -1,6 +1,7 @@
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { blockDecorationSet, blockDecorationView } from "../blockDecorations";
 import type { ChalkLeeRepeatedTableHeader } from "../pagination";
 
 type ChalkLeePaginationGapsState = {
@@ -64,7 +65,8 @@ export const ChalkLeePaginationGapsExtension = Extension.create({
       },
       props: {
         decorations(state) {
-          return chalkLeePaginationGapsKey.getState(state)?.decorations ?? DecorationSet.empty;
+          const set = chalkLeePaginationGapsKey.getState(state)?.decorations ?? DecorationSet.empty;
+          return blockDecorationView(state.doc, set);
         }
       }
     })];
@@ -117,7 +119,7 @@ export function setChalkLeePageGaps(editor: Editor, specs: ChalkLeePageGapSpec[]
       })) : [];
     return [spacer, ...headers];
   });
-  const decorations = DecorationSet.create(editor.state.doc, widgets);
+  const decorations = blockDecorationSet(editor.state.doc, widgets);
   // Earlier pages can change the number and flow offset of a break without moving its
   // anchor. Keep its calibrated DOM height and update the labels used by print and layout.
   if (renumbered.size) {
@@ -142,7 +144,7 @@ export function setChalkLeeColumnPageBreaks(editor: Editor, specs: { pos: number
   const signature = `columns:${specs.map(spec => `${spec.pos}:${spec.emptyColumns}`).join("|")}`;
   const current = chalkLeePaginationGapsKey.getState(editor.state);
   if (current?.signature === signature) return false;
-  const decorations = DecorationSet.create(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0).map(spec =>
+  const decorations = blockDecorationSet(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0).map(spec =>
     Decoration.widget(spec.pos, () => {
       const skip = document.createElement("span");
       skip.className = "chalklee-column-page-skip";

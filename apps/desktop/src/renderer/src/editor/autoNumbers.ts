@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
 import { removedPaperQuestions } from "./questionNumberStep";
-import { questionDecorationSet, questionDecorationView } from "./questionDecorationView";
+import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
@@ -68,7 +68,7 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
     });
   };
   visit(doc, 0, child => counter.next(counted(child)), true);
-  return questionDecorationSet(doc, decorations);
+  return blockDecorationSet(doc, decorations);
 }
 
 /** For the question a numbered box names, the box's count and name (例1). */
@@ -124,7 +124,7 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
       props: {
         decorations(state) {
           const set = this.getState(state);
-          return set && questionDecorationView(state.doc, set);
+          return set && blockDecorationView(state.doc, set);
         }
       }
     })];
