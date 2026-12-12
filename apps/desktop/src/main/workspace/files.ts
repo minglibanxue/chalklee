@@ -163,7 +163,10 @@ export async function inspectWorkspaceDocument(rootPath: string, filePath: strin
 export async function readWorkspaceDocument(rootPath: string, filePath: string): Promise<DocumentBytes> {
   const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
   const buffer = await readFile(canonicalFile);
-  const data = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
+  // This read belongs exclusively to the caller. Only copy a subrange when
+  // the backing store could expose bytes outside the file to the renderer.
+  const data = buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
+    ? buffer.buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
   return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size };
 }
 
@@ -222,7 +225,7 @@ export async function writeWorkspaceDocument(
     } finally {
       await source.close();
     }
-  } else await recordDocumentVersion(canonicalRoot, canonicalFile, async () => new Uint8Array(await readFile(canonicalFile)), version.reason, { by: version.by, label: version.label });
+  } else await recordDocumentVersion(canonicalRoot, canonicalFile, () => readFile(canonicalFile), version.reason, { by: version.by, label: version.label });
 
   const temporary = path.join(path.dirname(canonicalFile), `.${path.basename(canonicalFile)}.${process.pid}.${randomUUID()}.next`);
   try {
