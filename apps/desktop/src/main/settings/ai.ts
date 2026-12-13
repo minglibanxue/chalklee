@@ -5,7 +5,7 @@ import { app, safeStorage, session } from "electron";
 import type { AiSettings } from "../../shared/conversion/types";
 import type { ConversionModelUse } from "../../shared/conversion/tasks";
 import {
-  AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiProviderPreset, balanceFallback, defaultAiServiceName, isAiCliProvider,
+  AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiConvertsOriginals, aiProviderPreset, balanceFallback, defaultAiServiceName, isAiCliProvider,
   type AiApiStyle, type AiReasoning, type AiProxyMode, type AiServiceConfig, type AiServiceDraft, type AiServicesView
 } from "../../shared/settings/aiProviders";
 import type { TaggingPreferences } from "../../shared/questionBank/taggingScope";
@@ -71,9 +71,11 @@ const allowedApi = (provider: string, api: unknown): AiApiStyle => {
   return apis.includes(api as AiApiStyle) ? api as AiApiStyle : apis[0];
 };
 const ready = (service: StoredService) => service.models.length > 0 && (Boolean(service.encryptedApiKey) || !aiProviderPreset(service.provider).keyRequired);
-/** Conversion sends page images to a model directly, which a command-line tool cannot take. */
-const convertsOriginals = (service: StoredService) => ready(service) && !isAiCliProvider(service.provider);
-export const CLI_CONVERSION = "命令行工具只用于对话，转换原稿请选择其他模型配置。";
+/** Conversion sends page images to the model, which only some command-line tools take. */
+const convertsOriginals = (service: StoredService) => ready(service) && aiConvertsOriginals(service.provider);
+export const CLI_CONVERSION = "这个命令行工具看不到图片，只用于对话，转换原稿请选择其他模型配置。";
+/** Stands for a command-line tool where a conversion tells models apart by address, as its cache and its records do. */
+const cliAddress = (provider: string) => `cli:${provider}`;
 
 /** Keeps a choice valid, falling back to the service's first model, then the first usable service. */
 function validChoice(services: readonly StoredService[], id: string | null | undefined, model: string | undefined, usable = ready): { id: string | null; model?: string } {
@@ -312,7 +314,7 @@ async function chooseModel(settings: StoredSettings, serviceId: string, model: s
   if (!service) throw new Error("该模型服务已被删除，请重新选择。");
   if (!service.models.includes(model)) throw new Error("该模型已从服务中移除，请重新选择。");
   if (!ready(service)) throw new Error("请先在设置中填写该服务的 API Key。");
-  if (purpose === "conversion" && isAiCliProvider(service.provider)) throw new Error(CLI_CONVERSION);
+  if (purpose === "conversion" && !aiConvertsOriginals(service.provider)) throw new Error(CLI_CONVERSION);
   const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model } : { ...settings, activeId: serviceId, activeModel: model };
   if (purpose === "conversion" && (settings.conversionId !== serviceId || settings.conversionModel !== model)) {
     await selectOcrForConversionModel(isDeepSeekService(service.baseUrl));
@@ -325,7 +327,7 @@ async function chooseModel(settings: StoredSettings, serviceId: string, model: s
 export async function conversionModelInUse(): Promise<ConversionModelUse | undefined> {
   const { service, model } = chosenFor(await readSettings(), "conversion");
   if (!service || !model || !convertsOriginals(service)) return undefined;
-  return { serviceId: service.id, name: service.name, baseUrl: normalizeAiBaseUrl(service.baseUrl, service.api), model };
+  return { serviceId: service.id, name: service.name, baseUrl: isAiCliProvider(service.provider) ? cliAddress(service.provider) : normalizeAiBaseUrl(service.baseUrl, service.api), model };
 }
 
 /**
@@ -422,6 +424,15 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   if (!active || !model) {
     if (purpose === "conversion" && settings.services.some(ready)) throw new Error(CLI_CONVERSION);
     throw new Error(settings.services.length ? "请先在设置的“ChalkLee AI”中填写 API Key 和模型。" : "请先在设置的“ChalkLee AI”中添加模型服务。");
+  }
+  if (isAiCliProvider(active.provider) && purpose === "conversion") {
+    // Each step of a conversion asks for its own level of thought, as with a model service. The key only stands in:
+    // nothing is sent with it, and code that hides the key from messages needs one that is not empty.
+    const credentials = await credentialsOf(active, model, undefined);
+    return {
+      ...credentials, baseUrl: cliAddress(active.provider), apiKey: "chalklee-cli",
+      ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
+    };
   }
   if (isAiCliProvider(active.provider)) {
     const credentials = await credentialsOf(active, model, undefined);

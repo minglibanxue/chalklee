@@ -4,14 +4,15 @@ import { AI_PROVIDER_PRESETS, aiProviderGroup, aiProviderPreset, aiProviderRegio
 describe("going on with another model when the balance runs out", () => {
   const service = (id: string, provider: AiServiceView["provider"], models: string[], hasApiKey = true): AiServiceView =>
     ({ id, provider, name: id, baseUrl: "", api: "openai-completions", models, proxy: "direct", hasApiKey });
-  const services = [service("DeepSeek", "deepseek", ["flash"]), service("没有 Key", "openai", ["gpt"], false), service("Claude Code", "claude-code", ["default"]), service("千问", "qianwen", ["plus", "max"])];
+  const services = [service("DeepSeek", "deepseek", ["flash"]), service("没有 Key", "openai", ["gpt"], false), service("OpenCode", "opencode", ["default"]), service("千问", "qianwen", ["plus", "max"])];
   it("takes the model chosen for the other purpose first, then the first ready service, never the same one or one already out", () => {
     const view = { services, current: { serviceId: "千问", model: "max" }, conversion: { serviceId: "DeepSeek", model: "flash" } };
     expect(balanceFallback(view, "conversion")).toEqual({ serviceId: "千问", model: "max", name: "千问" });
     expect(balanceFallback(view, "conversion", ["千问"])).toBeUndefined();
-    // A command-line tool can talk but not convert originals.
+    // A command-line tool that takes no pictures can talk but not convert originals; one that takes them converts too.
     expect(balanceFallback(view, "assistant")).toEqual({ serviceId: "DeepSeek", model: "flash", name: "DeepSeek" });
-    expect(balanceFallback(view, "assistant", ["DeepSeek"])).toEqual({ serviceId: "Claude Code", model: "default", name: "Claude Code" });
+    expect(balanceFallback(view, "assistant", ["DeepSeek"])).toEqual({ serviceId: "OpenCode", model: "default", name: "OpenCode" });
+    expect(balanceFallback({ ...view, services: [...services, service("Claude Code", "claude-code", ["default"])] }, "conversion", ["千问"])).toEqual({ serviceId: "Claude Code", model: "default", name: "Claude Code" });
     expect(balanceFallback({ ...view, current: view.conversion }, "conversion")).toEqual({ serviceId: "千问", model: "plus", name: "千问" });
   });
   it("sets a name off with spaces only where it meets Chinese with Latin letters", () => {

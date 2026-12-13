@@ -110,7 +110,8 @@ const fixedTemperature = (credentials: ImportCredentials) =>
 /** Load the selected transport only when a model request is needed. */
 export async function importStream(credentials: ImportCredentials, json = false) {
   const stream = await metered(await requestStream(credentials, json)), { isLate } = credentials;
-  if (!isLate) return stream;
+  // A command-line tool starts a program for each request and may print nothing until it is done: how long others took says little.
+  if (!isLate || credentials.cli) return stream;
   return (selected: Model<any>, context: StreamContext, options?: StreamOptions) => {
     const started = Date.now(), late = new AbortController();
     const watch = setInterval(() => { if (isLate(Date.now() - started)) late.abort(); }, 1000);
@@ -147,7 +148,12 @@ async function metered(stream: ProviderStream): Promise<ProviderStream> {
   };
 }
 
-async function requestStream(credentials: ImportCredentials, json: boolean) {
+async function requestStream(credentials: ImportCredentials, json: boolean): Promise<ProviderStream> {
+  if (credentials.cli) {
+    const { cliRequestStream } = await import("../agent/cli/request");
+    const ask = cliRequestStream({ provider: credentials.cli.provider, command: credentials.cli.command, model: credentials.model, reasoning: credentials.reasoningEffort, json });
+    return (selected, context, options) => ask(selected, context as unknown as Parameters<typeof ask>[1], options);
+  }
   const api = credentials.api ?? "openai-completions";
   const deepSeek = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl);
   const cataloged = credentials.thinking?.compat?.thinkingFormat !== undefined;
@@ -220,7 +226,9 @@ export async function runImportAgent(credentials: ImportCredentials, prompt: str
   });
   const abort = () => agent.abort();
   signal.addEventListener("abort", abort, { once: true });
-  const timeout = setTimeout(abort, credentials.requestTimeoutMs ? credentials.requestTimeoutMs * 2 + 30000 : 270000);
+  // A command-line tool starts a program for each request and its models write more slowly than a service's.
+  const limit = credentials.requestTimeoutMs ? credentials.requestTimeoutMs * 2 + 30000 : 270000;
+  const timeout = setTimeout(abort, credentials.cli ? Math.max(limit, 600_000) : limit);
   try {
     await runImportWithRecovery(agent, () => agent.prompt({ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap(image => [{ type: "text" as const, text: `下方图片 ID：${image.id}` }, importVisionImage(image.dataUrl)])], timestamp: Date.now() }), signal);
     signal.throwIfAborted();

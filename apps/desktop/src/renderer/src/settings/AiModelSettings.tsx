@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type MutableRefO
 import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
-  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
+  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
@@ -322,7 +322,7 @@ export function ConversionRequirementsRow({ id, description, saved, onServices }
 
 /**
  * The model for conversations (also switched in the AI panel) or for converting originals, which
- * sends page images to a model directly and so leaves out command-line tools. Both choose an AI 大模型,
+ * sends page images to a model and so leaves out command-line tools that take no pictures. Both choose an AI 大模型,
  * so the rows are named by what the model is for, "对话模型" or "转换模型"; the other rows are named
  * by the kind of service they choose.
  */
@@ -331,7 +331,7 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
 }) {
   const [error, setError] = useState("");
   const chosen = purpose === "chat" ? services.current : services.conversion;
-  const listed = services.services.filter(item => purpose === "chat" || !isAiCliProvider(item.provider));
+  const listed = services.services.filter(item => purpose === "chat" || aiConvertsOriginals(item.provider));
   // One configuration holds one model, so the choice is named by the configuration.
   const options: AppSelectOption[] = [
     ...listed.flatMap(item => item.models.map(model => ({

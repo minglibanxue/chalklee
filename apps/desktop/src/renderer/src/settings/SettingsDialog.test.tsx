@@ -1109,17 +1109,20 @@ describe("settings window", () => {
       baseUrl: "https://school.example.com/v1", api: "anthropic-messages", models: ["school-model-2"] }));
   });
 
-  it("adds a command-line tool with its own sign-in, keeping it out of conversion", async () => {
+  it("adds a command-line tool with its own sign-in, converting only with one that takes pictures", async () => {
     const chalkLee = api();
     chalkLee.listAiServices.mockResolvedValue({ ...services, services: [...services.services,
-      { id: "cli", provider: "claude-code", name: "Claude Code CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false }] });
+      { id: "cli", provider: "claude-code", name: "Claude Code CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false },
+      { id: "open", provider: "opencode", name: "OpenCode CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false }] });
     await mount(chalkLee);
     // Its row is named after the tool, so it only adds its type, not the tool's own default model.
     const row = container.querySelector('[data-setting-id="service-cli"]')!;
     expect(row.querySelector(".settings-kind")?.textContent).toBe("AI 大模型");
     expect(row.querySelector("small")).toBeNull();
     await click(container.querySelector('[data-setting-id="ai-conversion-model"] .app-select-trigger')!);
-    expect(Array.from(container.querySelectorAll(".app-select-option")).map(option => option.textContent)).not.toContain("Claude Code CLI");
+    const choices = Array.from(container.querySelectorAll(".app-select-option")).map(option => option.textContent);
+    expect(choices).toContain("Claude Code CLI");
+    expect(choices).not.toContain("OpenCode CLI");
     await addFromMenu();
     // Command-line tools are AI models too, listed after the services that take a key.
     const providers = await menu("ai-provider");

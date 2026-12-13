@@ -220,25 +220,39 @@ describe("AI service settings", () => {
     expect(parseAiSettings({ ...(await stored()), reasoning: "extreme" }).reasoning).toBeUndefined();
   });
 
-  it("uses a command-line tool for conversations only, without an address or key", async () => {
+  it("uses a command-line tool without an address or key, converting only with one that takes pictures", async () => {
     const cli = await saveAiService({ provider: "claude-code", name: "", baseUrl: "https://ignored.example", api: "openai-completions", models: [" "], proxy: "custom", proxyUrl: "x", command: " ~/bin/claude ", apiKey: "ignored" });
     expect(cli.services[0]).toMatchObject({ provider: "claude-code", name: "Claude Code CLI", baseUrl: "", models: ["default"], proxy: "direct", command: "~/bin/claude", hasApiKey: false });
     expect(cli.current).toEqual({ serviceId: cli.savedId, model: "default" });
-    // Conversion has no model to send page images to until another configuration is added.
-    expect(cli.conversion).toBeNull();
-    await expect(getAiCredentials("conversion")).rejects.toThrow("命令行工具只用于对话");
-    await expect(selectAiModel(cli.savedId, "default", "conversion")).rejects.toThrow("命令行工具只用于对话");
+    // Claude Code takes page images, so it converts too: told apart from other tools by its own address.
+    expect(cli.conversion).toEqual({ serviceId: cli.savedId, model: "default" });
     expect(await getAiCredentials()).toEqual({ baseUrl: "", model: "default", apiKey: "", provider: "claude-code", cli: { provider: "claude-code", command: "~/bin/claude" } });
-    // Its own thinking option, sent only from the AI panel.
+    // Its own thinking option, sent only from the AI panel; conversion steps choose their own levels.
     expect((await setAiReasoning("max")).reasoningLevels).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
     expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "max" });
+    const converting = await getAiCredentials("conversion");
+    expect(converting).toMatchObject({ baseUrl: "cli:claude-code", model: "default", provider: "claude-code", cli: { provider: "claude-code", command: "~/bin/claude" } });
+    expect(converting.apiKey).toBeTruthy();
+    expect(converting.reasoningEffort).toBeUndefined();
+    // A tool that takes no pictures answers conversations only.
+    const open = await saveAiService({ provider: "opencode", name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct" });
+    await expect(selectAiModel(open.savedId, "default", "conversion")).rejects.toThrow("看不到图片");
+    expect(open.conversion?.serviceId).toBe(cli.savedId);
     const named = await saveAiService({ id: cli.savedId, provider: "claude-code", name: "", baseUrl: "", api: "openai-completions", models: ["opus"], proxy: "direct" });
     expect(named.services[0]).toMatchObject({ name: "Claude Code CLI opus", models: ["opus"] });
     expect(named.services[0].command).toBeUndefined();
     await expect(saveAiService({ provider: "codex", name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct", command: "HTTPS_PROXY=x codex" })).rejects.toThrow("不要加环境变量");
     const api = await saveAiService(draft({ apiKey: "sk" }));
-    expect(api.conversion?.serviceId).toBe(api.savedId);
+    expect(api.conversion?.serviceId).toBe(cli.savedId);
     expect(api.current?.serviceId).toBe(cli.savedId);
+  });
+
+  it("converts with no command-line tool that takes no pictures", async () => {
+    const open = await saveAiService({ provider: "opencode", name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct" });
+    expect(open.conversion).toBeNull();
+    await expect(getAiCredentials("conversion")).rejects.toThrow("看不到图片");
+    const api = await saveAiService(draft({ apiKey: "sk" }));
+    expect(api.conversion?.serviceId).toBe(api.savedId);
   });
 
   it("starts conversion from the shared model in settings saved before the two were separate", () => {

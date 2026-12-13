@@ -61,6 +61,7 @@ import { createTrayCloseGuard } from "./trayClose";
 import { createAppTray, trayAvailable, type AppTray } from "./tray";
 import { ExternalImportService } from "./conversion/externalSession";
 import { LocalAgentServer } from "./agent/localServer";
+import { setCliRunHost } from "./agent/cli/runHost";
 import { DesktopDocumentLinks, resolveDesktopDocumentTarget } from "./workspace/documentLinks";
 import { conversionTaskDocument, unfinishedConversionDocument } from "./conversion/taskDocument";
 import { AgentEditorBridge } from "./agent/editorBridge";
@@ -419,6 +420,11 @@ async function installPluginPage(root: string, file: string, request: PluginPage
   return { status: current ? "updated" : "installed", name: plugin.manifest.name, version: plugin.manifest.version };
 }
 
+// Conversions asked of a command-line tool open their runs at the same local server as ChalkLee AI's.
+setCliRunHost(createMcp => {
+  if (!localAgentServer?.listening) throw new Error(localAgentServerError ?? "ChalkLee 本地服务尚未就绪，请稍后再试。");
+  return localAgentServer.registerRun(createMcp);
+});
 const assistantMemory = new AssistantMemory(path.join(app.getPath("userData"), "assistant-memory.json"));
 const assistant = new AssistantService({
   root: () => workspaceRoot,

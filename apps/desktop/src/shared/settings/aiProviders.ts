@@ -52,6 +52,8 @@ export interface AiCliPreset {
   login: string;
   /** Model names the tool accepts besides its own default, as hints. */
   examples?: string;
+  /** The tool takes pictures with a request, so it can also convert originals, one request at a time. */
+  pictures?: true;
 }
 
 export const AI_API_STYLES: readonly { value: AiApiStyle; label: string; hint: string }[] = [
@@ -204,9 +206,9 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     baseUrl: "", apis: [...OPENAI_APIS, ...MESSAGES], model: "", models: [], keyRequired: false, custom: true
   },
   ...cliPresets([
-    { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login" } },
-    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", examples: "sonnet、opus" } },
-    { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy" } },
+    { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login", pictures: true } },
+    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", examples: "sonnet、opus", pictures: true } },
+    { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
     { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli"], login: "qodercli" } }
@@ -225,6 +227,8 @@ export function aiProviderGroup(provider: AiProviderId): AiProviderId {
 }
 
 export const isAiCliProvider = (id: string): id is AiCliProviderId => Boolean(AI_PROVIDER_PRESETS.find(preset => preset.id === id)?.cli);
+/** Whether a configuration of this provider can convert originals: every model service, and the tools that take pictures. */
+export const aiConvertsOriginals = (id: string) => !isAiCliProvider(id) || Boolean(aiProviderPreset(id).cli?.pictures);
 
 export function aiProviderPreset(id: string): AiProviderPreset {
   return AI_PROVIDER_PRESETS.find(preset => preset.id === id) ?? AI_PROVIDER_PRESETS.find(preset => preset.id === "openai-compatible")!;
@@ -326,7 +330,7 @@ export function textWithName(before: string, name: string, after: string): strin
 export function balanceFallback(view: Pick<AiServicesView, "services" | "current" | "conversion">, purpose: "assistant" | "conversion", skip: readonly string[] = []): { serviceId: string; model: string; name: string } | undefined {
   const from = purpose === "conversion" ? view.conversion : view.current, other = purpose === "conversion" ? view.current : view.conversion;
   const usable = (service: AiServiceView) => service.id !== from?.serviceId && !skip.includes(service.id) && service.models.length > 0
-    && (service.hasApiKey || !aiProviderPreset(service.provider).keyRequired) && (purpose === "assistant" || !isAiCliProvider(service.provider));
+    && (service.hasApiKey || !aiProviderPreset(service.provider).keyRequired) && (purpose === "assistant" || aiConvertsOriginals(service.provider));
   const preferred = view.services.find(service => service.id === other?.serviceId && usable(service));
   const service = preferred ?? view.services.find(usable);
   if (!service) return undefined;

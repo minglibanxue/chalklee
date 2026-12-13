@@ -88,7 +88,7 @@ ChalkLee 不绑定某一家 AI，也不用注册账号。转换和对话用的�
 | 方式 | 可用于 | 支持 |
 | --- | --- | --- |
 | **接入模型服务** | 原稿转换、ChalkLee AI 对话 | DeepSeek、Kimi、智谱、阿里云百炼、火山方舟、MiniMax、硅基流动、OpenRouter、OpenAI、Anthropic、Gemini、Ollama 及兼容接口 |
-| **使用本机已登录的命令行工具** | ChalkLee AI 对话 | Claude Code、Codex、CodeBuddy、OpenCode、Cursor、Qoder |
+| **使用本机已登录的命令行工具** | ChalkLee AI 对话；Claude Code、Codex、CodeBuddy 也能转换原稿 | Claude Code、Codex、CodeBuddy、OpenCode、Cursor、Qoder |
 | **在 AI 应用里使用 ChalkLee（MCP）** | 原稿转换、改题、组卷等 | WorkBuddy、豆包工作、千问办公、Codex，以及 Cursor、Cherry Studio、Trae 等支持 MCP 的应用 |
 
 原稿转换需要支持图片输入的模型。连接 AI 应用的方法见 [外部 AI 应用连接](docs/external-agent-mcp.md)。

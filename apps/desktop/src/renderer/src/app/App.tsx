@@ -56,7 +56,7 @@ import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE, ocrSwitchedText } from "../../../shared/settings/ocr";
-import { balanceFallback, type AiServicesView } from "../../../shared/settings/aiProviders";
+import { aiModelMeta, balanceFallback, type AiServicesView } from "../../../shared/settings/aiProviders";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import { sourceFocus, type SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
@@ -3718,7 +3718,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       const settings = await window.chalkLee.getAiSettings();
       if (!settings.ready) { setUpModel(() => void openBatchConversion(targets), true, handOffItems(conversionItems(targets.start, workspaceIndex.files, convertingPaths(conversionTasks)))); return; }
-      setBatchConversion({ targets, model: settings.serviceName ? `${settings.serviceName} · ${settings.model}` : settings.model });
+      // A command-line tool's own default model, or one the configuration's name already says, is not repeated.
+      const meta = settings.serviceName ? aiModelMeta(settings.serviceName, settings.model) : settings.model;
+      setBatchConversion({ targets, model: settings.serviceName ? meta ? `${settings.serviceName} · ${meta}` : settings.serviceName : settings.model });
     } catch (error) { notify(errorMessage(error)); }
   }
 
