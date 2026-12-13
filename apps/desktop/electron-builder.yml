@@ -1,5 +1,7 @@
 appId: com.chalklee.desktop
 productName: ChalkLee
+toolsets:
+  nsis: "1.2.1"
 directories:
   buildResources: resources
   output: ../../dist
