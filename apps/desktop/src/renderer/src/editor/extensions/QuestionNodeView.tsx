@@ -392,7 +392,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
         {/* Seen without opening the question, so a teacher picking from a paper can tell what is already in the basket. */}
-        {inBasket ? <i className="chalklee-question-basket-badge" role="img" title="已在选题篮" aria-label="已在选题篮" /> : null}
         <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
           {editor.isEditable ? <>
             <button type="button" title="上移" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}

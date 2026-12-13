@@ -520,7 +520,7 @@
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child):not(:first-child):last-child { display: none; }
 /* The card's header carries the number, so a single question needs no column for it. */
 .question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group) { --chalklee-number-slot: 0pt; }
-.question-card-paper .chalklee-question-bar, .question-card-paper .chalklee-question-grip, .question-card-paper .chalklee-question-basket-mark, .question-card-paper .chalklee-question-basket-badge, .question-card-paper .chalklee-question-object-actions, .question-card-paper .chalklee-question-add-preview, .question-card-paper .chalklee-question-outside-gap-target, .question-card-paper .ProseMirror-gapcursor { display: none; }
+.question-card-paper .chalklee-question-bar, .question-card-paper .chalklee-question-grip, .question-card-paper .chalklee-question-basket-mark, .question-card-paper .chalklee-question-object-actions, .question-card-paper .chalklee-question-add-preview, .question-card-paper .chalklee-question-outside-gap-target, .question-card-paper .ProseMirror-gapcursor { display: none; }
 /* The paper places add actions at bottom-right; a card places them bottom-left under the question. */
 .question-card-paper .chalklee-question-object-head { position: static; }
 .question-card-paper .chalklee-question-object.is-editing:has(> .chalklee-question-object-head .chalklee-question-add > button:not(.chalklee-question-add-note)) { padding-bottom: 30px; }
@@ -789,8 +789,8 @@ button.question-basket-filter { cursor: pointer; }
   color: var(--cm-ui-selected-fg); border-color: transparent;
   background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
-#chalklee-print-root :is(.chalklee-question-basket-mark, .chalklee-question-basket-badge) { display: none !important; }
-@media print { :is(.chalklee-question-basket-mark, .chalklee-question-basket-badge) { display: none !important; } }
+#chalklee-print-root .chalklee-question-basket-mark { display: none !important; }
+@media print { .chalklee-question-basket-mark { display: none !important; } }
 
 /* One line above the tree after a file operation that has a next step: undo an organisation, convert imported originals. */
 .workspace-tree-notice {

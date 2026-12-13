@@ -86,8 +86,7 @@
 }
 
 /* One Lucide drawing reused on every question. The button provides its own name. */
-.chalklee-question-basket-mark::before,
-.chalklee-question-basket-badge::before {
+.chalklee-question-basket-mark::before {
   content: "";
   flex: none;
   width: 14px;
@@ -127,20 +126,6 @@
   cursor: default;
 }
 
-/* A question in the basket keeps a small basket in the right margin beside its first line, on screen only. */
-.chalklee-question-basket-badge {
-  position: absolute;
-  top: .15em;
-  left: calc(100% + var(--chalklee-question-padding-right, 0px) + 6px);
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  color: var(--cm-ui-selected-fg);
-  pointer-events: auto;
-  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
-  transform-origin: left top;
-}
 /* A basket question dragged onto the paper shows the same line, drawn over the paper. */
 .chalklee-basket-drop-line {
   position: absolute;
@@ -167,15 +152,13 @@
   box-shadow: 0 2px 7px rgb(var(--cm-theme-shadow-rgb) / .12);
 }
 
-/* The icon bar of the question being worked on: up · down | replace · basket · properties · delete · more.
-   It rides the top border at the right, as a box's bar does: there it covers the tail of the line above, often blank,
-   and never the column of numbers on the left, where a bar lined up with the number sat right on the number of a
-   one-line question above and caught the click meant to select it. Leaves both paper margins empty.
+/* The icon bar of the question being worked on, riding its top border and lined up with its number:
+   up · down | replace · basket · properties · delete · more. Leaves both paper margins empty.
    Concentric radii: 8px bar = 5px button + 3px padding. */
 .chalklee-question-bar {
   position: absolute;
   z-index: 10;
-  right: -3.5px;
+  left: -3.5px;
   top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 26px);
   display: inline-flex;
   align-items: center;
@@ -194,7 +177,7 @@
   transition: opacity .12s ease;
   /* Like every bar over the paper, it keeps its screen size at any zoom, about the edge facing what it belongs to. */
   transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
-  transform-origin: right bottom;
+  transform-origin: left bottom;
 }
 
 /* Only on the question being worked on: the one with the caret, selected, or whose menu is open. Showing a bar on
