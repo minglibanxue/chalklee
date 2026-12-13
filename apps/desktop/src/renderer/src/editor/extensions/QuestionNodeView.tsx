@@ -396,10 +396,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           {editor.isEditable ? <>
             <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}>上移</button>
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} strokeWidth={1.9} aria-hidden="true" />上移</button>
             <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}>下移</button>
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} strokeWidth={1.9} aria-hidden="true" />下移</button>
             <i className="chalklee-question-bar-divider" aria-hidden="true" />
           </> : null}
           {replaceable ? <button

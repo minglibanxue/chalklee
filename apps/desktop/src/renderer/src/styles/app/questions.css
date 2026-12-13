@@ -223,10 +223,13 @@
   transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
 
-/* Up and down are words: bare arrows on a question read as going to the previous or next question. */
+/* Up and down carry words beside their arrows: bare arrows on a question read as going to the previous or next question. */
 .chalklee-question-bar > button.text {
   width: auto;
-  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 4px;
   font: inherit;
   white-space: nowrap;
 }
