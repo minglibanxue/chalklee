@@ -186,11 +186,60 @@ describe("a paper followed by its solved version", () => {
   it("asks about a likely solved repeat it cannot join, and tells the teacher if it stays", () => {
     const title = (id: string, text: string) => ({ ...p(id, text), type: "heading", attrs: { id, level: 1 } });
     const document = doc([title("a", "本学期数学"), q("q"), title("b", "本学期数学解析"), q("solved", undefined, "B")]);
-    const result = reconcileRepeatedQuestions(document, []);
+    const result = reconcileRepeatedQuestions(document, [], [{ nodeId: "q", refs: ["source_3", "source_4"] }, { nodeId: "solved", refs: ["source_9"] }]);
     expect(result.issues.join()).toContain("answerFor");
+    // Where both copies start, for whoever links them.
+    expect(result.issues.join()).toContain("（原题题干从 source_3 起，解析版这道题从 source_9 起）");
     expect(result.notices).toEqual([{ message: "第1题与前面的同号题目可能是同一道题，未能合并，两处均已保留。", questionIds: ["solved"] }]);
     expect(document.content.content).toHaveLength(4);
     expect(reconcileRepeatedQuestions(doc([q("q"), q("solved", "求另一个三角形的周长。", "B")]), []).issues).toEqual([]);
+  });
+  it("joins a copy read a little differently under the paper's own masthead printed again, keeping the paper's words", () => {
+    const title = (id: string, text: string) => ({ ...p(id, text), type: "heading", attrs: { id, level: 1 } });
+    const printed = "计算 3+4 的值，并写出完整的计算过程和每一步的理由。", read = "计算 3十4 的值，并写出完整的计算过程和每一步的理由。";
+    const first = q("q", printed), document = doc([title("a", "本学期数学"), first, title("b", "本学期数学"), q("solved", read, "7")]);
+    const result = reconcileRepeatedQuestions(document, []);
+    expect(result.issues).toEqual([]);
+    expect(result.links).toHaveLength(1);
+    expect(document.content.content.map(node => node.attrs.id)).not.toContain("solved");
+    expect(first.content[0].content[0].content[0].text).toBe(printed);
+    expect(first.content.find((region: any) => region.type === "questionAnswer").content[0].content[0].text).toBe("7");
+    expect(result.notices.map(notice => notice.message).join()).toContain("印得不完全一致");
+  });
+  it("joins a copy under the paper's masthead printed again whose figure was cropped from its own page", () => {
+    const title = (id: string, text: string) => ({ ...p(id, text), type: "heading", attrs: { id, level: 1 } });
+    const drawn = q("q", "如图，求阴影部分的面积。"), copy = q("solved", "如图，求阴影部分的面积。", "8");
+    drawn.content[0].content.push(image("paper", "paper"));
+    copy.content[0].content.push(image("copy", "copy"));
+    const document = doc([title("a", "本学期数学"), drawn, title("b", "本学期数学"), copy]);
+    expect(reconcileRepeatedQuestions(document, [asset("paper"), asset("copy")]).issues).toEqual([]);
+    expect(document.content.content.map(node => node.attrs.id)).toEqual(["a", "q"]);
+    // Without the masthead printed again, the same words over another figure can be another question.
+    const apart = q("q", "如图，求阴影部分的面积。"), other = q("solved", "如图，求阴影部分的面积。", "8");
+    apart.content[0].content.push(image("paper", "paper"));
+    other.content[0].content.push(image("copy", "copy"));
+    expect(reconcileRepeatedQuestions(doc([apart, other]), [asset("paper"), asset("copy")]).issues.join()).toContain("图片不同");
+  });
+  it("leaves a likely copy unjoined when two of the paper's questions could be it, or their figures differ", () => {
+    const title = (id: string, text: string) => ({ ...p(id, text), type: "heading", attrs: { id, level: 1 } });
+    const printed = "计算 3+4 的值，并写出完整的计算过程和每一步的理由。", read = "计算 3十4 的值，并写出完整的计算过程和每一步的理由。";
+    const twice = doc([title("a", "本学期数学"), q("q", printed), q("q2", printed + "再验算一遍。"), title("b", "本学期数学"), q("solved", read, "7")]);
+    expect(reconcileRepeatedQuestions(twice, []).issues.join()).toContain("answerFor");
+    expect(twice.content.content.map(node => node.attrs.id)).toContain("solved");
+    const drawn = q("q", printed);
+    drawn.content[0].content.push(image("figure", "figure"));
+    const pictured = doc([title("a", "本学期数学"), drawn, title("b", "本学期数学"), q("solved", read, "7")]);
+    expect(reconcileRepeatedQuestions(pictured, [asset("figure")]).issues.join()).toContain("answerFor");
+    expect(pictured.content.content.map(node => node.attrs.id)).toContain("solved");
+  });
+  it("still joins an exact copy after a likely one it could not join", () => {
+    const title = (id: string, text: string) => ({ ...p(id, text), type: "heading", attrs: { id, level: 1 } });
+    const printed = "计算 3+4 的值，并写出完整的计算过程和每一步的理由。", read = "计算 3十4 的值，并写出完整的计算过程和每一步的理由。";
+    // The first copy could be either of two questions; the second is printed exactly as the paper's.
+    const document = doc([title("a", "本学期数学"), q("q", printed), q("q2", printed + "再验算一遍。"), q("q3", "求 5 的相反数。"),
+      title("b", "本学期数学"), q("solved", read, "7"), q("solved3", "求 5 的相反数。", "-5")]);
+    reconcileRepeatedQuestions(document, []);
+    expect(document.content.content.map(node => node.attrs.id)).toEqual(["a", "q", "q2", "q3", "b", "solved"]);
   });
   it("leaves answer-only envelopes to normal answer reconciliation", () => {
     const first = q("q", "", "A"), second = q("solved", "", "B");

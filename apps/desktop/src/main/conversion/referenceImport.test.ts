@@ -875,6 +875,28 @@ describe("shared reference conversion", () => {
       expect(importText({ type: "doc", content: compiled } as any)).toContain("Tom lives in a small town.");
     });
 
+    it("has a question printed again in the solved copy, read a little differently, linked to the paper's in the repair", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const lines: Record<string, string> = { title: "期中练习", source_1: "1. 计算 3+4 的值，并写出完整的计算过程和每一步的理由。", head: "参考答案与解析",
+        source_5: "1. 计算 3十4 的值，并写出完整的计算过程和每一步的理由。", source_6: "【答案】7", source_7: "【解析】3+4=7。" };
+      const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: Object.entries(lines).map(([id, text]) => paragraph(id, text)),
+        sourceRoles: { title: "body" as const, source_1: "body" as const, head: "heading" as const, source_5: "body" as const, source_6: "answer" as const, source_7: "analysis" as const },
+        sourceQuestionNumbers: { source_1: "1", source_5: "1", source_6: "1", source_7: "1" } }] };
+      const solved = (answerFor?: string) => ({ key: "solved", blocks: [{ ref: "head", as: "heading", level: 2 }, { type: "question", number: "1", kind: "free-response", ...(answerFor ? { answerFor } : {}),
+        stem: [{ ref: "source_5", stripPrefix: "1." }], answer: [{ ref: "source_6", stripPrefix: "【答案】" }], analysis: [{ ref: "source_7", stripPrefix: "【解析】" }] }] });
+      const repairs: string[] = [];
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "paper", blocks: [{ type: "question", number: "1", kind: "free-response", stem: [{ ref: "source_1", stripPrefix: "1." }] }] }, solved()] }),
+      prompt => { repairs.push(prompt); return { fragments: [solved("source_1")] }; });
+      const result = await run(words as any);
+      expect(repairs[0]).toContain("（原题题干从 source_1 起，解析版这道题从 source_5 起）");
+      expect(repairs[0]).toMatch(/其中 [^。]*solved[^。]* 可以用原来的 key 输出改好的完整片段/);
+      expect(result.failure).toBe("");
+      const questions = compiledOf(words as any, result.draft).filter(block => block.type === "question");
+      expect(questions).toHaveLength(1);
+      expect(importText(questions[0].content.find((region: any) => region.type === "questionAnswer"))).toBe("7");
+    });
+
     it("gives each part the lines of the answer printed for it, the parts still in the question's words", async () => {
       exercise = async () => { throw new Error("不应启动 Agent"); };
       const lines: Record<string, string> = { title: "期中练习", q15: "15. 解方程组。", p1: "(1) 写出第一步；", p2: "(2) 求出它的解。", head: "参考答案", a1: "15.⑴ 先消去 y；", a2: "⑵解得 x = 1，", a3: "所以 y = 2。" };

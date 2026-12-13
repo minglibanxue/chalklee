@@ -102,6 +102,14 @@ const differenceAt = (left: string, right: string): [string, string] => {
   const excerpt = (chars: string[]) => chars.slice(Math.max(0, at - 8), at + 12).join("") || "（无）";
   return [excerpt(a), excerpt(b)];
 };
+/** Where the paper and its solved copy were read differently, in words the teacher can find on the page: the marks of
+ * the comparison taken out, and the place left unquoted where only a formula's or a table's spelling differs. */
+const readDifferently = (number: string, left: string, right: string) => {
+  const plain = (value: string) => value.replace(/[〔〕»]/g, "").replace(/«/g, " ");
+  const [mine, theirs] = differenceAt(plain(left), plain(right));
+  const quoted = [mine, theirs].every(part => /[\u4e00-\u9fff]/.test(part));
+  return `第${number}题与后面带解析的重复题目印得不完全一致${quoted ? `（本题“${mine}”，带解析处“${theirs}”）` : ""}，已把答案和解析并入本题，请核对。`;
+};
 const firstDifference = (left: string, right: string) => { const [a, b] = differenceAt(left, right); return `原题“${a}”，解析版“${b}”`; };
 /** The child list a copy's child solutions can go to: one with as many children. */
 const childList = (target: Node, list: Node): Node[] | undefined => {
@@ -115,12 +123,23 @@ const placeable = (target: Node, source: Node): boolean => (source.content ?? []
   return !!children && region.content.every((child: Node, index: number) => placeable(children[index], child));
 });
 
+/** Pages converted after the others. Only their questions can be repeats, and only their titles reprinted: what was
+ * there before was reconciled when converted, and answers waiting for their questions are not titles. */
+export interface RepeatScope {
+  added: ReadonlySet<string>;
+  /** The pages before ended in the paper's solved copy, which these go on with until a masthead of their own. */
+  continued: boolean;
+}
+
 /** Fold a repeated solved question into its original, while retaining both source
  * references. Without the agent's answerFor link, text, mathematics, options and
- * child questions must agree exactly. With it, a copy that differs only slightly
- * (a misprint or misrecognition in one of them) is joined as well: the original
- * keeps its wording and the teacher is told what differs. */
-export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], sources: ImportQuestionSource[] = []) {
+ * child questions must agree exactly, or the copy must be printed under the paper's
+ * own masthead again, where only one question of its number is nearly the same, and
+ * its figures, cropped from another page, need only be as many. With
+ * the link, a copy that differs only slightly (a misprint or misrecognition in one of
+ * them) is joined as well. Either way the original keeps its wording and the teacher
+ * is told what differs. */
+export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], sources: ImportQuestionSource[] = [], scope?: RepeatScope) {
   const hashes = new Map(assets.map(asset => [asset.id, createHash("sha256").update(asset.data).digest("hex")]));
   // Solutions are excluded, so merging answers into a question keeps its print valid.
   const prints = new WeakMap<Node, QuestionPrint>();
@@ -140,13 +159,18 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
   const claims = new Map(sources.filter(source => source.answerFor).map(source => [source.nodeId, source.answerFor!]));
   const refOwners = new Map<string, string[]>();
   for (const source of sources) for (const ref of source.refs) refOwners.set(ref, [...(refOwners.get(ref) ?? []), source.nodeId]);
+  // A question's first paragraph, its stem's (or its material's): where it starts, and what answerFor points to.
+  const firstRef = new Map(sources.flatMap(source => source.refs.length ? [[source.nodeId, source.refs[0]] as const] : []));
   const issues: string[] = [], links: ImportAnswerReport["links"] = [], notices: ImportNotice[] = [];
   const removed = new Map<string, string>();
   const originals: { node: Node; paper: string }[] = [];
-  let paper = "", masthead = false;
-  // Whatever stays unresolved at delivery is shown to the teacher, not kept silently twice.
-  const unresolved = (node: Node, issue: string) => {
-    issues.push(issue);
+  let paper = "", masthead = false, printedAgain = false, continuing = !!scope?.continued;
+  const mastheads = new Set<string>();
+  // Whatever stays unresolved at delivery is shown to the teacher, not kept silently twice. Whoever organized the paper
+  // is told where both copies start, so it can link the two without looking for them.
+  const unresolved = (node: Node, issue: string, original?: Node) => {
+    const from = original && firstRef.get(original.attrs.id), copy = firstRef.get(node.attrs.id);
+    issues.push(issue + (from || copy ? `（${[from && `原题题干从 ${from} 起`, copy && `解析版这道题从 ${copy} 起`].filter(Boolean).join("，")}）` : ""));
     notices.push({ message: `第${number(node)}题与前面的同号题目可能是同一道题，未能合并，两处均已保留。`, questionIds: [node.attrs.id] });
     originals.push({ node, paper });
   };
@@ -186,13 +210,14 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
       // small titles under a part are inside a paper, not the start of another.
       const inside = node.type === "heading" && node.attrs.level >= 3 || /^\s*(?:(?:passage|text)\s*)?[A-H]\s*篇?\s*$/i.test(text);
       if (!inside && !importSectionLabel(text) && !isImportAnswerHeading(text) && (node.type === "heading" && node.attrs.level === 1 || node.attrs.textAlign === "center")) {
-        if (!masthead) paper = textKey(text);
+        if (!masthead) { paper = textKey(text); printedAgain = mastheads.has(paper); mastheads.add(paper); if (scope?.added.has(node.attrs.id)) continuing = false; }
         masthead = true;
       }
     }
     if (!question(node)) continue;
     masthead = false;
     if (!hasBody(node)) continue;
+    if (scope && !scope.added.has(node.attrs.id)) { originals.push({ node, paper }); continue; }
     const claim = claims.get(node.attrs.id);
     const owners = claim ? refOwners.get(claim) ?? [] : [];
     if (!hasSolution(node)) {
@@ -202,9 +227,19 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     const candidates = originals.filter(entry => claim ? owners.length === 1 && entry.node.attrs.id === owners[0]
       : number(node) && entry.paper === paper && matches(entry.node, node, "count"));
     if (!claim && !candidates.length) {
-      const similar = number(node) && originals.some(entry => !hasSolution(entry.node) && number(entry.node) === number(node)
-        && resemblance(print(entry.node).text + print(entry.node).tables, print(node).text + print(node).tables) >= 0.8);
-      if (similar) unresolved(node, `第${number(node)}题前面已有内容相近的同号题目，像是解析版重复印出的题。是同一道题时，在解析版 question/questionGroup 上用 answerFor 指向原题题干 ref；确属不同题目时可直接完成。`);
+      const alike = number(node) ? originals.filter(entry => !hasSolution(entry.node) && number(entry.node) === number(node)
+        && resemblance(print(entry.node).text + print(entry.node).tables, print(node).text + print(node).tables) >= 0.8) : [];
+      // Under the paper's own masthead printed again, the solved copy is that paper once more: its question of the
+      // same number, read nearly the same, is the paper's, when only one could be and the two agree in figures, parts
+      // and answers. The paper keeps its wording and the teacher is told where the two were read differently.
+      const same = printedAgain || continuing ? alike.filter(entry => entry.paper === paper) : [], target = same.length === 1 ? same[0].node : undefined;
+      if (target && print(target).figures.length === print(node).figures.length && placeable(target, node) && !conflict(target, node)) {
+        notices.push({ message: readDifferently(number(target), print(target).text + print(target).tables, print(node).text + print(node).tables), questionIds: [target.attrs.id] });
+        merge(target, node);
+        links.push({ sourceNodeId: node.attrs.id, questionNodeId: target.attrs.id, number: number(target), regions: node.content.filter(solution).map((region: Node) => region.type) });
+        continue;
+      }
+      if (alike.length) unresolved(node, `第${number(node)}题前面已有内容相近的同号题目，像是解析版重复印出的题。是同一道题时，在解析版 question/questionGroup 上用 answerFor 指向原题题干 ref；确属不同题目时可直接完成。`, alike[0].node);
       else originals.push({ node, paper });
       continue;
     }
@@ -214,24 +249,21 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     const close = differs && !!claim && number(target) === number(node) && resemblance(printed(target), printed(node)) >= 0.9 && placeable(target, node);
     if (!target || differs && !close) {
       const detail = target ? `第一处不同：${firstDifference(printed(target), printed(node))}。` : "";
-      unresolved(node, `第${number(node)}题的解析版未关联到唯一且题干、公式、选项和小问一致的原题。${detail}请核对 answerFor 来源；识别有误时对照原图修订，不按题号强行合并。`);
+      unresolved(node, `第${number(node)}题的解析版未关联到唯一且题干、公式、选项和小问一致的原题。${detail}请核对 answerFor 来源；识别有误时对照原图修订，不按题号强行合并。`, target);
       continue;
     }
-    if (!claim && !matches(target, node, "pixels")) {
-      unresolved(node, `第${number(node)}题在题卷与解析版重复，但图片不同；请查看两处原图，确认是同一道题后，在解析版 question/questionGroup 上用 answerFor 指向原题题干 ref。`);
+    if (!claim && !printedAgain && !continuing && !matches(target, node, "pixels")) {
+      unresolved(node, `第${number(node)}题在题卷与解析版重复，但图片不同；请查看两处原图，确认是同一道题后，在解析版 question/questionGroup 上用 answerFor 指向原题题干 ref。`, target);
       continue;
     }
     if (conflict(target, node)) {
-      unresolved(node, `第${number(node)}题重复版本的答案或解析冲突，请对照原稿整理，不能覆盖已有答案。`);
+      unresolved(node, `第${number(node)}题重复版本的答案或解析冲突，请对照原稿整理，不能覆盖已有答案。`, target);
       continue;
     }
     const regions = node.content.filter(solution).map((region: Node) => region.type);
     // Being split into child questions in only one copy is not worth a note.
     const [here, solved] = [printed(target), printed(node)].map(value => value.replace(/[〔〕]/g, ""));
-    if (differs && here !== solved) {
-      const [mine, theirs] = differenceAt(here, solved);
-      notices.push({ message: `第${number(target)}题与后面带解析的重复题目印得不完全一致（本题“${mine}”，带解析处“${theirs}”），已把答案和解析并入本题，请核对。`, questionIds: [target.attrs.id] });
-    }
+    if (differs && here !== solved) notices.push({ message: readDifferently(number(target), here, solved), questionIds: [target.attrs.id] });
     merge(target, node);
     links.push({ sourceNodeId: node.attrs.id, questionNodeId: target.attrs.id, number: number(target), regions });
   }
@@ -242,6 +274,7 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     const node = blocks[at];
     if (!["heading", "paragraph"].includes(node.type)) continue;
     const text = headerKey(printedLine(node));
+    if (scope && !scope.added.has(node.attrs.id)) { if (text) knownHeaders.add(text); continue; }
     let end = at + 1;
     while (end < blocks.length && !["heading", "paragraph"].includes(blocks[end].type)) end++;
     const following = blocks.slice(at + 1, end).filter(question);

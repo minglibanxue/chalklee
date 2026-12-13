@@ -175,6 +175,34 @@ describe("adding a converted part to the document", () => {
     expect(changed.content.content.map((node: any) => node.attrs.assetId)).toEqual(["page_10_figure_1", renamed.id]);
   });
 
+  describe("a paper's solved copy running over into the next part", () => {
+    const masthead = (page: number) => ({ ...text(page, "m", "2025学年九年级数学"), type: "heading", attrs: { id: `page_${page}_m`, level: 1 } });
+    const solved = (label: string, stem: any, ...content: any[]) => ({ ...question(label, stem), content: [...question(label, stem).content, { type: "questionAnswer", attrs: { id: `node_${++serial}` }, content }] });
+    const printed = "计算 3+4 的值，并写出完整的计算过程和每一步的理由。", read = "计算 3十4 的值，并写出完整的计算过程和每一步的理由。";
+    it("joins a question of the copy read a little differently to the paper's, which keeps its words", () => {
+      // The copy began on page 3 and gave the first question its answer on page 4, the last page before.
+      const base = first([masthead(1), solved("1", text(1, "1", "第一题"), text(4, "a", "答案一")), question("2", text(2, "2", printed))], { from: 1, to: 4 }, 6);
+      const result = add(base, [solved("2", text(5, "2", read), text(5, "a", "7"))], { from: 5, to: 6 }, 6);
+      expect(lines(result)).toEqual(["2025学年九年级数学", "第一题 答案一", `${printed} 7`]);
+      expect(result.notices.map(notice => notice.message).join()).toContain("印得不完全一致");
+      expect(result.report.links).toHaveLength(1);
+    });
+    it("still brings the answers waiting on these pages to their questions", () => {
+      const base = first([masthead(1), solved("1", text(1, "1", "第一题"), text(4, "a", "答案一")), question("2", text(2, "2", printed)),
+        question("3", text(2, "3", "第三题")), question("4", text(3, "4", "第四题"))], { from: 1, to: 4 }, 6);
+      const result = add(base, [answer("3", text(5, "a3", "答案三")), answer("4", text(5, "a4", "答案四")), solved("2", text(5, "2", read), text(5, "a", "7"))], { from: 5, to: 6 }, 6);
+      expect(lines(result)).toEqual(["2025学年九年级数学", "第一题 答案一", `${printed} 7`, "第三题 答案三", "第四题 答案四"]);
+      expect(result.pending).toEqual([]);
+    });
+    it("keeps both and says so when the pages before did not end in such a copy", () => {
+      // Each question has its answer under it: the last one's on the page before is its own.
+      const base = first([masthead(1), question("2", text(2, "2", printed)), solved("3", text(3, "3", "第三题"), text(4, "a", "答案三"))], { from: 1, to: 4 }, 6);
+      const result = add(base, [solved("2", text(5, "2", read), text(5, "a", "7"))], { from: 5, to: 6 }, 6);
+      expect(lines(result)).toEqual(["2025学年九年级数学", printed, "第三题 答案三", `${read} 7`]);
+      expect(result.notices.map(notice => notice.message).join()).toContain("未能合并");
+    });
+  });
+
   it("goes on placing parts by their questions' pages after answers from the end are in them", () => {
     let book = first([title(1, "t", "第一讲"), question("1", text(1, "q", "第一讲题干"))], { from: 1, to: 10 }, 40);
     book = add(book, [title(39, "k", "第一讲"), answer("1", text(39, "a", "答案"))], { from: 31, to: 40 }, 40);

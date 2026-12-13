@@ -670,8 +670,10 @@ export async function draftWithReferences(options: {
       for (let index = 1; index < top.length; index++) {
         if (label(top[index]) && label(top[index]) === label(top[index - 1])) twice.push(`第${label(top[index])}题写成了相邻的两道题。原稿里是同一道题时，把它的各段写进同一个题或题组；确实是两道题时保持原样`);
       }
+      // A question of the paper printed again in its solved copy that the program could not join by itself waits for
+      // the model to link the two: told where both start, it can do so in this repair.
       return [...new Set([...structureConcerns(state.issues, state.compiled.notices).filter(issue => !issue.startsWith(STRUCTURE_DOUBT)),
-        ...state.issues.filter(issue => /留在了题外|不在任何题目中|原稿顺序校验未通过/.test(issue)), ...twice])].slice(0, 20);
+        ...state.issues.filter(issue => /留在了题外|不在任何题目中|原稿顺序校验未通过/.test(issue)), ...twice, ...state.compiled.repeated.issues])].slice(0, 40);
     } catch { return []; }
   };
   /**
