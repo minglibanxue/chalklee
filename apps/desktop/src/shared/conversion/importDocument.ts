@@ -161,8 +161,8 @@ export function importText(value: unknown): string {
  * they are in: each by its printed label ("" for one without a number) and its first words. A part printed "(1)" goes
  * with its question; an `unfinished` question, which may get its figure on the next page, is not looked at yet.
  */
-export function questionsWithoutFigures(blocks: readonly unknown[], unfinished?: unknown): { label: string; words: string }[] {
-  const missing: { label: string; words: string }[] = [];
+export function questionsWithoutFigures(blocks: readonly unknown[], unfinished?: unknown): { label: string; words: string; id?: string }[] {
+  const missing: { label: string; words: string; id?: string }[] = [];
   const pictured = (value: any): boolean => ["image", "imageInline"].includes(value?.type) || (value?.content ?? []).some(pictured);
   const visit = (node: any, shared: boolean, deferred: boolean) => {
     deferred ||= node === unfinished;
@@ -170,7 +170,7 @@ export function questionsWithoutFigures(blocks: readonly unknown[], unfinished?:
       const regions = (node.content ?? []).filter((region: any) => !["subQuestionList", "questionAnswer", "questionAnalysis"].includes(region?.type));
       const own = regions.some(pictured), label = String(node.attrs?.number?.mode === "fixed" ? node.attrs.number.label ?? "" : "").trim();
       const words = importText({ content: regions });
-      if (!deferred && !own && !shared && !/^[（(]/.test(label) && /如图|见图|下图|右图|左图/.test(words)) missing.push({ label, words: words.replace(/\s+/g, "").slice(0, 20) });
+      if (!deferred && !own && !shared && !/^[（(]/.test(label) && /如图|见图|下图|右图|左图/.test(words)) missing.push({ label, words: words.replace(/\s+/g, "").slice(0, 20), id: node.attrs?.id });
       shared ||= node.type === "questionGroup" && own;
     }
     for (const child of node?.content ?? []) visit(child, shared, deferred);

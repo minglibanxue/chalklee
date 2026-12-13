@@ -216,7 +216,7 @@ Word 保留结构化内容、基础文字格式、图片、表格、常见公式
 ```text
 conversion_guide → conversion_open({ path })
   → 对照原稿修改返回的底稿 start.folder，或直接读取 source 自己做整份文档（文件夹或工作区外的 .chalklee）
-  ⇄ conversion_deliver({ sessionId, document, preview: true }) 查看真实页面、分页与漏字
+  ⇄ conversion_deliver({ sessionId, document, preview: true }) 查看真实页面、分页与要处理的问题
   → conversion_deliver({ sessionId, document }) → 返回 tagging → conversion_deliver({ ..., tags })
 ```
 
@@ -224,12 +224,12 @@ conversion_guide → conversion_open({ path })
 - **底稿**：原稿的文字能直接读取时（Word、LaTeX、Markdown 和有文字层的 PDF），`conversion_open` 另返回 `start`：ChalkLee 按规则转换（与界面上的“按规则转换”相同，含老师设置的题号标记，不调用模型）整理出的文档，写成文件夹 `start.folder`（`document.json` 每段一行，图片在 `assets/`）。扫描页在用户为外部 AI 选用了文字识别时先用它识别（每次建立会话最多识别约 45 秒，识别过的页按原稿内容缓存，`document_ocr` 再读不再调用识别服务），识别出的页列在 `ocrPages`，也按规则整理进底稿；没来得及识别的页整页保留成图片。`start` 还列出整页保留成图片的页 `imagePages`、截成图片的公式和表格 `formulaPictures`、`tablePictures`，以及程序没把握的地方 `unsure`（带所在题目的 `nodeId`）。推荐外部 AI 对照原稿修改它后交付，能力强的应用也可以不用。没有底稿时（如整份扫描件而没有选用文字识别）返回 `startNote`。
 - **底稿放在哪里**：默认写在系统临时目录，7 天后清理。应用只能读写自己的任务文件夹时，`conversion_open` 传 `startIn`（本机文件夹的绝对路径），底稿新建在其中，不覆盖已有文件夹；在工作区中时文件夹名以“.”开头，不出现在目录中，完整交付后删除。
 - **从原稿裁图**：PDF 原稿交文件夹时，`document.json` 中的图片可以写 `{"type":"image","page":5,"crop":[x,y,宽,高]}`（整页 0–1000，可加 `alt`、`widthPt`），ChalkLee 按转换自己裁图的做法从原稿页面裁出：裁框贴合图形边缘、避开旁边的文字，宽高按原稿上的大小，保存时按打印分辨率从 PDF 重画。`preview: true` 的结果中 `cuts` 列出每张实际裁的范围。
-- **没把握处提醒一次**：底稿中规则没把握的题，正式交付时仍与底稿一模一样的，先返回 `unsure`（带 `chk_` id）提醒一次；改好再交，或在 `keep` 中写明核对结果。再次交付时不再拦，没有核对的列在文档顶部供用户核对。
+- **没把握处**：底稿中规则没把握的题，正式交付时仍与底稿一模一样的，在 `unsure`（带 `chk_` id）中返回，和检查发现的问题一起退回一次，见下面的“完成交付”。
 - **自己读原稿、做好整份文档**：外部 AI 也可以直接从 `source` 路径读取原稿，渲染、OCR、解析文档、切题、裁图或重画题图（SVG `graphic`）、用代码核对都由自己决定，不需要经过 ChalkLee 读取原稿（没有本地解析工具时也可用通用工具 `document_preview` 查看原稿页面）。结果放在工作区外（如临时目录），可以是文件夹或 `.chalklee`。
 - **交文件夹**：`document` 可以是含 `document.json`（与 `.chalklee` 中的写法相同）和 `assets/` 的文件夹，ChalkLee 把它打包成 `.chalklee` 后照常检查：清单、图片长度和摘要由程序生成；没有 `manifest.json` 时图片文件名去掉扩展名就是 `assetId`（留有 `manifest.json` 时按其中的对应关系），只收文档引用的图片；没写 `id` 的节点自动补上，缺 `schemaVersion`、`appearance`、日期或标题时按默认值补。
 - **用 ChalkLee 的文字识别读扫描页**：用户在 ChalkLee 设置的“外部 AI 连接”中为外部 AI 选用文字识别服务（没选过时沿用 ChalkLee AI 转换所用的服务，那边不用 OCR 时用已添加的第一个），PDF 原稿的 `conversion_open` 另返回 `ocr`（服务名称）。`document_ocr({ path, pages })` 用这个服务识别 PDF 页面，每次 1–5 页，省略 `pages` 时识别前 3 页；每页返回 `markdown`（公式写成 `$...$`，`[[figure_N]]` 标出题图位置）和 `figures`（题图范围 `crop`，按整页 0–1000 计的 `[x, y, 宽, 高]`），识别失败的页返回 `error`。识别过的页按原稿内容和识别服务缓存在本机，再次识别同一页不会调用识别服务。识别结果不经核对，仍要对照原稿页面检查。没有可用的文字识别服务或选了“不用 OCR”时返回说明。
-- **预览检查**：交付前用 `conversion_deliver({ sessionId, document, preview: true })` 查看文档在 ChalkLee 中的真实页面，返回截图、总页数、`audit`、全部页面的分页报告 `layout`，以及原稿中在文档里找不到的文字 `missing`；格式或结构有误时报出与正式交付相同的原因。`html: true` 另返回实际卷面 HTML，便于写文档 CSS。
-- **完成交付**：`conversion_deliver({ sessionId, document })` 检查格式、结构、图片引用和真实排版，并按原稿文字层（DOC、DOCX、LaTeX、Markdown 按原文段落）核对文字是否都在文档中及题号顺序，有问题时返回原因。找不到的文字带 `chk_` 开头的 ID：补进文档，或确实不该收的（页眉页脚、水印、印在图里的字等）在 `keep` 中写 ID 和原因，这些地方会列给用户核对。通过后，文档有题目时先返回 `tagging`，用题目自己的 ID 标好题型、难度和标签（只从 `tagging` 给出的标签中选，对不上的题不打），带 `tags` 再调用一次；都不标传 `tags: { tags: {} }`。没认出学段学科时 `tagging.course` 为 `null`，按题目内容从 `tagging.courses` 中选一个写在 `tags.course`。
+- **预览检查**：交付前用 `conversion_deliver({ sessionId, document, preview: true })` 查看文档在 ChalkLee 中的真实页面，返回截图、总页数、`audit`、全部页面的分页报告 `layout`，以及交付时的检查会问到的地方 `problems`；格式有误时报出与正式交付相同的原因。预览和交付的都是程序修补后的文档，修补改动了文档时另返回 `settledNote`。`html: true` 另返回实际卷面 HTML，便于写文档 CSS。
+- **完成交付**：`conversion_deliver({ sessionId, document })` 先像 ChalkLee AI 转换时一样修补文档（合并解析版中重复的题、把题干开头印着的题号写成题号、把各小问的答案解析放到小问下、读出分值等），再检查格式、图片引用和真实排版，格式有误或排版显示不出来时返回原因。然后按原稿文字层（DOC、DOCX、LaTeX、Markdown 按原文段落）核对文字是否都在文档中，并检查题号顺序和题目结构（像是几题共用材料却不在题组里的正文、说到图却没有图的题、没有对应小题的空、显示不出来的公式等）。发现的问题带 `chk_` 开头的 ID 在 `problems` 中返回，和 `unsure` 一起只退回一次：改好再交，或确实不用改的（页眉页脚、水印、印在图里的字、原稿就是这样印的等）在 `keep` 中写 ID 和原因；再交时没有处理的，连同写明的原因，逐处列在文档顶部供用户核对。通过后，文档有题目时先返回 `tagging`，用题目自己的 ID 标好题型、难度和标签（只从 `tagging` 给出的标签中选，对不上的题不打），带 `tags` 再调用一次；都不标传 `tags: { tags: {} }`。没认出学段学科时 `tagging.course` 为 `null`，按题目内容从 `tagging.courses` 中选一个写在 `tags.course`。
 - **保存与定位**：结果保存在原稿所在的文件夹；原稿已有转换出的 ChalkLee 时写回那一份，用户改过的内容保留，否则新建，重名时生成副本；原稿来源由 ChalkLee 写入，完整结果在目录中代替原稿。`provenance.anchors` 中 `sourceId` 为 `"original"` 的锚点保留，可用于对比原稿时按段落定位。
 - **待核对与草稿**：扫描件没有文字层，公式和数字是否正确也不在核对之列，仍由 AI 自己对照原稿。没把握的地方写进 `checks`（`nodeId`、`question` 或 `page`，加 `reason`），用户在文档顶部逐处核对，交付后 `document_questions` 的 `toCheck` 也带着这些说明。`draft: true` 保存未完成的结果，原稿照常显示；之后在同一会话交完整的文档，写进同一份文档。
 - **交付后**：结果是工作区里的普通 ChalkLee，可以用文档工具继续查看和修改；再交一份整份文档时，按校对规则更新同一份文档，保留用户改过的题。

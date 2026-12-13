@@ -5,21 +5,12 @@ import { createHash } from "node:crypto";
 import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula, questionsWithoutFigures } from "../../../shared/conversion/importDocument";
 import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { ImportImage, ImportNotice, PreparedImport, SourceFragmentRevision } from "../../../shared/conversion/types";
-import { prepareReply, normalizeImportLayout } from "../documentImport";
+import { prepareReply } from "../documentImport";
 import { boxOfRef, onSheet } from "../sourceBoxes";
 import { wordPaperContext } from "../wordPlan";
-import { placePartSolutions } from "../partSolutions";
-import { dropRepeatedEndings } from "../repeatedEndings";
-import { missingChoiceNotices } from "../missingChoices";
-import { joinBrokenLines } from "../brokenLines";
-import { takeBackChoices } from "../strayChoices";
-import { splitSecondChoiceRuns } from "../secondChoices";
 import { skippedNumbers } from "../skippedNumbers";
-import { groupMaterials } from "../materials";
-import { arrangePictureRows } from "../pictureRows";
 import { isUnmatchedAnswerTitle, misprintedAnswerKeys, reconcileImportAnswers, settleRepeatedAnswers, type ImportAnswerEntry } from "../answers";
 import { partialOriginal } from "../partMerge";
-import { applyImportScores } from "../scores";
 import { normalizeImportStructuredContent } from "../structuredContent";
 import { importCropRect, cutCropEdges, overlappingCropInk, cropAssetMatches } from "../crop";
 import { cropImportFigure } from "../sharpFigures";
@@ -31,6 +22,7 @@ import { drawFiguresWithText } from "../printedFigures";
 import { auditImportContent, captureImportContent, importQuestionInventory } from "../contentAudit";
 import { workingReferenceInput } from "../referenceSources";
 import { reconcileRepeatedQuestions, type ImportQuestionSource } from "../repeatedQuestions";
+import { settleOrganizedDocument } from "../organizedDocument";
 
 export const AUTONOMOUS_IMPORT_VERSION = "chalklee-autonomous-5";
 export interface AutonomousFragment {
@@ -238,17 +230,9 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   doubts.push(...repeatedAnswers.doubts);
   const contentAudit = auditImportContent(transcription, document.content);
   // Nothing is missing: what is printed under a question for each of its parts goes to them, whoever organized the paper.
-  placePartSolutions(document);
-  for (const [latex, count] of dropRepeatedEndings(document)) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
-  document.content.content = document.content.content.flatMap(ungroupBareQuestions);
-  takeBackChoices(document);
-  // Two sets of choices in one question mean the number of the next question went unread: it is put back as a question.
-  notices.push(...splitSecondChoiceRuns(document));
-  groupMaterials(document);
-  applyImportScores(document); applyAutonomousLayout(document, draft.layout); normalizeImportLayout(document, input);
-  joinBrokenLines(document);
-  // Last, when the pictures have their sizes and the page its columns.
-  arrangePictureRows(document, input); notices.push(...answerResult.notices, ...missingChoiceNotices(document));
+  const settled = settleOrganizedDocument(document, input, paper => applyAutonomousLayout(paper, draft.layout));
+  for (const [latex, count] of settled.removedFormulas) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
+  notices.push(...answerResult.notices, ...settled.notices);
   const ids = new Set<string>(), usedAssets = new Set<string>();
   const summary = { mainQuestions: [] as string[], subquestions: 0, options: 0, tables: 0, formulas: 0, images: 0 };
   const visit = (node: any, parent?: string): void => {
@@ -269,20 +253,6 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   document.provenance!.anchors = document.provenance!.anchors!.filter(anchor => ids.has(anchor.nodeId));
   for (const id of usedAssets) if (!assets.has(id)) throw new Error(`图片 ${id} 不存在。请先裁图，或使用 read_source 列出的原生图片ID。`);
   return { document, assets: [...assets.values()].filter(asset => usedAssets.has(asset.id)), notices, answers: answerResult.report, summary, contentAudit, repeated, doubts, fragmentOf, sourceNodes, inventory: importQuestionInventory(document.content) };
-}
-
-/**
- * The parts of a question whose beginning isn't here, as on a page after one that could not be read, may be written as a
- * group with nothing in common: no number, material, options, answer or analysis. That is no group, and can't be saved
- * as one; its questions stand on their own. One that has no words of its own needs the group, so the group is kept.
- */
-function ungroupBareQuestions(block: ChalkLeeDocument["content"]["content"][number]): ChalkLeeDocument["content"]["content"] {
-  if (block.type !== "questionGroup" || block.attrs.number.mode === "fixed") return [block];
-  const regions = block.content as { type: string; content?: any[] }[];
-  const questions = regions.find(region => region.type === "subQuestionList")?.content ?? [];
-  if (!questions.length || regions.some(region => region.type !== "subQuestionList" && (region.type !== "questionMaterial" || region.content?.length))) return [block];
-  const opens = (question: any) => !!question.content?.find((region: any) => region.type === "questionStem" || region.type === "questionMaterial")?.content?.length;
-  return questions.every(opens) ? questions : [block];
 }
 
 const REGION_NAMES: Record<string, string> = {
@@ -469,17 +439,9 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
     issues.push(`原稿答案仍有 ${compiled.answers.unmatched} 个未关联、${compiled.answers.conflicting} 个归属冲突，请检查题号、父题号和章节标题。`);
     issues.push(...compiled.notices.filter(notice => notice.message.includes("已保留在原答案位置待核对")).slice(0, 12).map(notice => notice.message));
   }
-  walkAutonomous(compiled.document.content, node => {
-    if (node.type === "questionGroup" && ["cloze", "grammar-fill", "sentence-restoration"].includes(node.attrs.kind)) {
-      const numbers = new Set<string>((node.content.find((region: any) => region.type === "subQuestionList")?.content ?? []).map((question: any) => question.attrs.number?.label ?? ""));
-      const missing = new Set<string>();
-      walkAutonomous(node.content.filter((region: any) => region.type === "questionMaterial"), child => {
-        if (child.type === "blank" && child.attrs.label && !numbers.has(child.attrs.label)) missing.add(child.attrs.label);
-      });
-      for (const number of missing) issues.push(`题目结构校验未通过：材料中有第${number}空，但题组尚未建立对应小题；请按原稿编号补全 questions，不要删除原有填空。`);
-    }
-    if (["mathInline", "blockMath"].includes(node.type) && !isPlausibleImportFormula(node.attrs.latex)) issues.push(`公式转义或语法无效：${node.attrs.latex.slice(0, 100)}`);
-  });
+  const faults = paperFaults(compiled.document.content);
+  for (const { number } of faults.blanks) issues.push(`题目结构校验未通过：材料中有第${number}空，但题组尚未建立对应小题；请按原稿编号补全 questions，不要删除原有填空。`);
+  for (const { latex } of faults.formulas) issues.push(`公式转义或语法无效：${latex.slice(0, 100)}`);
   for (const { label, words } of questionsWithoutFigures(compiled.document.content.content)) issues.push(`${label ? `第${label}题` : `无题号的题目（${words}…）`}引用配图，但题干或共享材料中没有图。`);
   const nativeFormulas = new Map<string, number>(), actualFormulas = new Map<string, number>();
   const references = new Map<string, number>();
@@ -583,8 +545,8 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
  * figures, that says which questions it is for ("…据此完成3~4题。") when exactly those questions follow. Figures whose
  * captions name their own questions (`captioned` asset ids) are not counted.
  */
-export function sharedMaterialIssues(blocks: any[], captioned: ReadonlySet<string> = new Set()): string[] {
-  const issues: string[] = [];
+export function sharedMaterialRuns(blocks: any[], captioned: ReadonlySet<string> = new Set()): SharedMaterialRun[] {
+  const runs: SharedMaterialRun[] = [];
   const label = (node: any) => node.attrs?.number?.mode === "fixed" ? node.attrs.number.label : "";
   const ownFigure = (block: any) => block.type === "paragraph" && !!block.content?.length
     && block.content.every((node: any) => node.type === "imageInline" ? captioned.has(node.attrs.assetId) : node.type === "text" && !node.text.trim());
@@ -604,18 +566,23 @@ export function sharedMaterialIssues(blocks: any[], captioned: ReadonlySet<strin
     if (named && !following) last = end + size;
     // An answer left where the key printed it is pointed out on its own: what follows it to the next questions is not theirs.
     if (lines.some(isUnmatchedAnswerTitle)) { start = Math.max(last, start + 1); continue; }
-    if ((paragraphs >= 3 || named) && last - end >= 2) issues.push(`第${label(blocks[end])}–${label(blocks[last - 1])}题前有 ${paragraphs} 段正文不在任何题目中，像是这几题共用的${named ? "材料" : "阅读材料"}：整理为一个题组，材料${named ? "和配图" : ""}放 material，这几题放 questions；确属独立说明时保持原样再次 finish。`);
+    if ((paragraphs >= 3 || named) && last - end >= 2) runs.push({ first: label(blocks[end]), last: label(blocks[last - 1]), paragraphs, named, id: blocks[start].attrs?.id });
     start = Math.max(last, start + 1);
   }
-  return issues;
+  return runs;
+}
+/** Paragraphs before a run of questions that read as their shared material (`sharedMaterialRuns`): the first, the last question, and where they begin. */
+export interface SharedMaterialRun { first: string; last: string; paragraphs: number; named: boolean; id?: string }
+export function sharedMaterialIssues(blocks: any[], captioned: ReadonlySet<string> = new Set()): string[] {
+  return sharedMaterialRuns(blocks, captioned).map(run => `第${run.first}–${run.last}题前有 ${run.paragraphs} 段正文不在任何题目中，像是这几题共用的${run.named ? "材料" : "阅读材料"}：整理为一个题组，材料${run.named ? "和配图" : ""}放 material，这几题放 questions；确属独立说明时保持原样再次 finish。`);
 }
 
 /**
  * A combination choice prints its statements "①…④" between the stem and the options. Put after the options as a
  * question of their own with the same number, they read as a second question 12; ask to move them into the stem.
  */
-export function splitStatementIssues(blocks: any[]): string[] {
-  const issues: string[] = [];
+export function splitStatements(blocks: any[]): { number: string; marks: string; id?: string }[] {
+  const found: { number: string; marks: string; id?: string }[] = [];
   const label = (node: any) => node?.attrs?.number?.mode === "fixed" ? node.attrs.number.label : undefined;
   const region = (node: any, type: string) => (node?.content ?? []).find((child: any) => child.type === type);
   const visit = (siblings: any[]) => siblings.forEach((node, i) => {
@@ -623,11 +590,37 @@ export function splitStatementIssues(blocks: any[]): string[] {
     const previous = siblings[i - 1];
     if (node?.type !== "question" || previous?.type !== "question" || !label(node) || label(node) !== label(previous) || region(node, "optionGroup") || !region(previous, "optionGroup")) return;
     const lines = (region(node, "questionStem")?.content ?? []).map((child: any) => importText(child).trim()).filter(Boolean);
-    if (lines.length >= 2 && lines.every((line: string) => /^[①-⑳]/.test(line)))
-      issues.push(`第${label(node)}题的${lines.map((line: string) => line[0]).join("")}说法被单独放成了一道同号题：它们属于前一道第${label(node)}题，按原稿顺序放进它的题干（题干文字之后、选项之前），删去多出的这道题。`);
+    if (lines.length >= 2 && lines.every((line: string) => /^[①-⑳]/.test(line))) found.push({ number: label(node), marks: lines.map((line: string) => line[0]).join(""), id: node.attrs?.id });
   });
   visit(blocks);
-  return issues;
+  return found;
+}
+export function splitStatementIssues(blocks: any[]): string[] {
+  return splitStatements(blocks).map(({ number, marks }) => `第${number}题的${marks}说法被单独放成了一道同号题：它们属于前一道第${number}题，按原稿顺序放进它的题干（题干文字之后、选项之前），删去多出的这道题。`);
+}
+
+/**
+ * What a paper cannot be delivered with, however it was organized: a blank a cloze or a fill-in passage numbers without a
+ * question of its group for it, and a formula that cannot be shown. Each with the block it is in.
+ */
+export function paperFaults(content: unknown): { blanks: { number: string; id?: string }[]; formulas: { latex: string; id?: string }[] } {
+  const blanks: { number: string; id?: string }[] = [], formulas: { latex: string; id?: string }[] = [];
+  const visit = (node: any, id?: string): void => {
+    if (!node || typeof node !== "object") return;
+    const own = typeof node.attrs?.id === "string" ? node.attrs.id : id;
+    if (node.type === "questionGroup" && ["cloze", "grammar-fill", "sentence-restoration"].includes(node.attrs?.kind)) {
+      const numbers = new Set<string>((node.content.find((region: any) => region.type === "subQuestionList")?.content ?? []).map((question: any) => question.attrs.number?.label ?? ""));
+      const missing = new Set<string>();
+      walkAutonomous(node.content.filter((region: any) => region.type === "questionMaterial"), child => {
+        if (child.type === "blank" && child.attrs.label && !numbers.has(child.attrs.label)) missing.add(child.attrs.label);
+      });
+      for (const number of missing) blanks.push({ number, id: own });
+    }
+    if (["mathInline", "blockMath"].includes(node.type) && !isPlausibleImportFormula(node.attrs.latex)) formulas.push({ latex: node.attrs.latex, id: own });
+    (Array.isArray(node) ? node : node.content ?? []).forEach((child: any) => visit(child, own));
+  };
+  visit(content);
+  return { blanks, formulas };
 }
 
 /**

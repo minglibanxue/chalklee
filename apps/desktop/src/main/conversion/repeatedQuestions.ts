@@ -179,6 +179,8 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
   // A question's first paragraph, its stem's (or its material's): where it starts, and what answerFor points to.
   const firstRef = new Map(sources.flatMap(source => source.refs.length ? [[source.nodeId, source.refs[0]] as const] : []));
   const issues: string[] = [], links: ImportAnswerReport["links"] = [], notices: ImportNotice[] = [];
+  // The copies that may be the same as a question before them, kept both: what whoever organized the paper is asked about.
+  const kept: { id: string; number: string }[] = [];
   const removed = new Map<string, string>();
   const originals: { node: Node; paper: string }[] = [];
   let paper = "", masthead = false, printedAgain = false, continuing = !!scope?.continued;
@@ -189,6 +191,7 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     const from = original && firstRef.get(original.attrs.id), copy = firstRef.get(node.attrs.id);
     issues.push(issue + (from || copy ? `（${[from && `原题题干从 ${from} 起`, copy && `解析版这道题从 ${copy} 起`].filter(Boolean).join("，")}）` : ""));
     notices.push({ message: `第${number(node)}题与前面的同号题目可能是同一道题，未能合并，两处均已保留。`, questionIds: [node.attrs.id] });
+    kept.push({ id: node.attrs.id, number: number(node) });
     originals.push({ node, paper });
   };
   const conflict = (left: Node, right: Node): boolean => {
@@ -310,6 +313,6 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
   document.content.content = blocks.filter(node => !removed.has(node.attrs.id));
   if (document.provenance?.anchors) document.provenance.anchors = document.provenance.anchors.map(anchor => ({ ...anchor, nodeId: removed.get(anchor.nodeId) ?? anchor.nodeId }));
   const after = new Set<string>(), afterFormulas = new Map<string, number>(); inspect(document.content, after, afterFormulas);
-  return { issues, links, notices, removedIds: [...before].filter(id => !after.has(id)),
+  return { issues, links, notices, unresolved: kept.filter(copy => after.has(copy.id)), removedIds: [...before].filter(id => !after.has(id)),
     removedFormulas: new Map([...beforeFormulas].map(([latex, count]) => [latex, count - (afterFormulas.get(latex) ?? 0)])) };
 }

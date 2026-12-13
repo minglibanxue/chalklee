@@ -44,6 +44,15 @@ describe("what of the original a document made outside ChalkLee leaves out", () 
     expect(gaps[0].lines).toHaveLength(3);
   });
 
+  it("asks once about a solved copy the program could not join, and checks the order of the paper before it", () => {
+    const question = (id: string, label: string, words: string) => ({ type: "question", attrs: { id, number: { mode: "fixed", label } }, content: [{ type: "questionStem", attrs: { id: `${id}_s` }, content: [paragraph(text(words))] }] });
+    // The paper's 1 and 3 printed in the wrong order, then its solved copy, whose 2 and 3 were not joined.
+    const document = paper(question("q1", "1", "甲"), question("q3", "3", "丙"), question("q2", "2", "乙"), question("c2", "2", "乙"), question("c3", "3", "丙"), question("c1", "1", "甲"));
+    const gaps = ownDocumentGaps([], document, [{ id: "c2", number: "2" }, { id: "c3", number: "3" }]);
+    expect(gaps.map(gap => gap.issue)).toEqual([expect.stringContaining("第3题排在了第2题前面"), expect.stringContaining("第2、3题和前面的同号题目像是同一道题")]);
+    expect(gaps[1]).toMatchObject({ nodeId: "c2", place: expect.stringContaining("两处都保留了") });
+  });
+
   it("compares a Word original by its paragraphs, and leaves a scan alone", () => {
     const word: ImportUnit = { id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
       paragraph(text("阅读短文，完成下面的练习题目。")), paragraph(text("春天来了，小草从地下探出头来。"))] as any };
