@@ -76,6 +76,8 @@ export interface WorkspaceFileNode {
   unreadable?: boolean;
   /** An original the teacher keeps for reading, such as a textbook: left out of conversion counts and batches. */
   noConversion?: boolean;
+  /** Teacher-selected originals beside this paper. An empty list disables automatic matching. */
+  answerPaths?: string[];
   /** Device and inode, to recognise the same file after it is moved or renamed outside ChalkLee. */
   identity?: string;
 }
@@ -303,7 +305,7 @@ export interface ChalkLeeDesktopApi {
   getConversionRules(): Promise<MarkerRuleSet>;
   saveConversionRules(rules: MarkerRuleSet): Promise<MarkerRuleSet>;
   /** What converting by rules would make of the whole original with these markers, nothing saved; null when newer markers came first. */
-  previewRuleConversion(sourcePath: string, rules: MarkerRuleSet): Promise<RulePreview | null>;
+  previewRuleConversion(sourcePath: string, rules: MarkerRuleSet, joined?: string[]): Promise<RulePreview | null>;
   /** Done trying markers: the PDF pages read for it are let go. */
   endRuleConversionPreview(): Promise<void>;
   /** How far reading a PDF for trying markers has got. */
@@ -408,6 +410,7 @@ export interface ChalkLeeDesktopApi {
   /** Opens a file ChalkLee cannot read, such as an EE document, with the program the system opens it with. */
   openInDefaultApp(path: string): Promise<void>;
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
+  setAnswerLinks(paper: string, answers: string[]): Promise<WorkspaceSnapshot>;
   setOriginalConversionNeeded(path: string, needed: boolean): Promise<WorkspaceSnapshot>;
   copyWorkspacePath(path: string, relative?: boolean): Promise<void>;
   /** Folders and files kept in 收藏夹 above the tree, as absolute paths; some may no longer be there. */

@@ -23,6 +23,7 @@ import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readW
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, documentKind, inspectWorkspaceDocument, openPaperHistoryId, PREVIEW_PAPER_BYTES, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
+import { setAnswerLinks } from "./workspace/answerLinks";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
 import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
@@ -1074,13 +1075,13 @@ function registerIpc(): void {
   });
   // What converting by rules would make of a whole original with these markers, nothing saved. A PDF's pages are read
   // once and kept while the teacher tries markers; a Word or Markdown original is read again, its reading depending on them.
-  handleDesktop("conversion:rule-preview", async (_event, sourcePath: string, rules: unknown): Promise<RulePreview | null> => {
+  handleDesktop("conversion:rule-preview", async (_event, sourcePath: string, rules: unknown, joined?: string[]): Promise<RulePreview | null> => {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     const turn = ++rulePreviewTurn;
     const splitRules = compileMarkerRules(normalizeMarkerRules(rules));
-    const source = await snapshotConversionSource(workspaceRoot, { sourcePath, method: "rules" });
+    const source = await snapshotConversionSource(workspaceRoot, { sourcePath, method: "rules", joined });
     let prepared: PreparedImport;
-    if (source.source.extension === "pdf") {
+    if (source.source.extension === "pdf" && !source.joined?.length) {
       const key = `${source.source.path}\n${source.sourceHash}`;
       if (rulePreview?.key !== key) {
         rulePreview?.controller.abort();
@@ -1275,6 +1276,16 @@ function registerIpc(): void {
     if (entry.kind !== "file" || !isUnsupportedKind(documentKind(entry.path) ?? "")) throw new Error("这个文件请在 ChalkLee 中打开。");
     const error = await shell.openPath(entry.path);
     if (error) throw new Error(`无法打开：${error}`);
+  });
+
+  handleDesktop("workspace:set-answer-links", async (_event, paper: string, answers: string[]) => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (!Array.isArray(answers)) throw new Error("请选择答案和解析。");
+    const entries = await Promise.all([paper, ...answers].map(file => resolveWorkspaceEntry(root, file)));
+    if (entries.some(entry => entry.kind !== "file")) throw new Error("请选择文件。");
+    await setAnswerLinks(root, entries[0].path, entries.slice(1).map(entry => entry.path));
+    return scanWorkspace(root);
   });
 
   handleDesktop("workspace:set-conversion-needed", async (_event, entryPath: string, needed: boolean) => {

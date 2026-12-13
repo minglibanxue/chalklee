@@ -689,6 +689,7 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
   let scope = 0;
   const questionAnswers = wordQuestionAnswerLabels(blocks);
   const marks = strayAnswerMarks(blocks);
+  let analysisKey = false;
   const answerTitle = (block: ChalkLeeBlockNode, text: string) => isImportAnswerHeading(text) && !questionAnswers.has(block.attrs.id) && !marks.has(block.attrs.id);
   const scopes = blocks.map(block => {
     const text = wordSourceText(block);
@@ -800,7 +801,10 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     const heading = answerHeading || answerSection && isImportPartTitle(text) || exampleHeading || scoringHeading || answerNote || (answerSection && /^\s*(?:[·•-]\s*)?[A-H]\s*篇\s*[:：]?\s*$/.test(text)) || block.type === "heading" || (/^[A-H]$/.test(text.trim()) && block.type === "paragraph" && block.attrs.textAlign === "center") || !!importSectionLabel(text);
     if (answerHeading || exampleHeading || importSectionLabel(text)) scoringSection = false;
     if (scoringHeading) scoringSection = true;
-    if (answerHeading) answerSection = true;
+    if (answerHeading) {
+      answerSection = true;
+      analysisKey = /^试题解析$/.test(text.replace(/\s/g, ""));
+    }
     // An explicit new paper title ends a preceding answer key in a compilation; "测试题" over a part of the key does not.
     else if (heading && !isImportPartTitle(text) && /试卷|试题|测试卷|练习卷/.test(text) && !/答案|解析/.test(text)) answerSection = scoringSection = false;
     // Inside a solution, a number lower than its question's that the paper already used for a question is one of the
@@ -810,7 +814,7 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
       && Number(numbered[index]) < Number(questionNumber) && askedNumbers.has(numbered[index]) && !/^(?:[A-H]{1,4}|.{0,3})$/.test(text.replace(/^\s*\d{1,3}\s*[.．、]/, "").trim());
     const item = listed.has(index) || backward;
     const again = restated.has(index) && !item;
-    if (heading || numbered[index] && !item && !again) role = answerSection ? "answer" : "body";
+    if (heading || numbered[index] && !item && !again) role = answerSection ? analysisKey ? "analysis" : "answer" : "body";
     if (heading) questionNumber = undefined;
     // "阅读下面的文字，完成18～22题。" starts the next questions' material, ending the answer before it.
     if (!heading && isImportQuestionLeadIn(text)) { role = "body"; questionNumber = undefined; }

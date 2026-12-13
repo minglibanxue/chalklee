@@ -12,6 +12,8 @@ import { outOfBalance, type TopUpPlace } from "./topUp";
 import { useConversionClock } from "./hooks";
 import { EXTERNAL, ExternalHandOffButton, handOffErrorText as errorText, useExternalHandOff, type ExternalConnection } from "./ExternalHandOff";
 import { CONVERSION_METHOD_LABELS, setConversionMethod, useConversionMethod, type ConversionMethodChoice } from "./conversionMethod";
+import { AnswerLinkButton, type AnswerSelection } from "./AnswerLinks";
+import type { ConversionItem } from "../../../shared/conversion/answerConversions";
 import { AppSelect } from "../ui/AppSelect";
 
 export { externalConnectionOf, type ExternalConnection } from "./ExternalHandOff";
@@ -22,7 +24,8 @@ export { externalConnectionOf, type ExternalConnection } from "./ExternalHandOff
  * "按规则转换" reads the original by the markers it prints, without a model. One button offers the way used last; the
  * others are under its arrow.
  */
-export function SourceConversionBanner({ file, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, fallback, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onConvertByRules }: {
+export function SourceConversionBanner({ file, answerItem, onAnswers, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, fallback, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onConvertByRules }: {
+  answerItem?: ConversionItem; onAnswers?(selection: AnswerSelection): void;
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
   /** How many pages the PDF on show has; 0 until it is known. */
   pageCount?: number;
@@ -117,7 +120,7 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
   const inParts = !!pages?.left.length;
   // A long PDF is first tried on a few pages. One too long to convert at once can only be converted in parts.
   const tooLong = isPdf && pageCount > MAX_PART_PAGES;
-  const partsFirst = isPdf && (askPart || pageCount > LONG_ORIGINAL_PAGES);
+  const partsFirst = isPdf && (askPart || !answerItem?.joined && pageCount > LONG_ORIGINAL_PAGES);
   // A long scan read page by page by the model takes several times as long as with OCR: suggested where its pages are chosen.
   const suggestOcr = isPdf && scanned && ocrMissing && !!conversionModel && pageCount > LONG_ORIGINAL_PAGES;
   const status = error ? "暂时无法转换"
@@ -230,6 +233,8 @@ export function SourceConversionBanner({ file, task, pageCount = 0, scanned = fa
         : notNeeded ? onSetConversionNeeded ? <button type="button" disabled={disabled} title="重新计入待转换的原稿，之后可以转换"
             onClick={() => mark(true)}>需要转换</button> : null
         : <>
+          {answerItem && onAnswers && !tooLong && !partly && (!task || unavailableResult || task.method === "rules") ?
+            <AnswerLinkButton item={answerItem} onOpen={onAnswers} disabled={disabled || submitting} /> : null}
           {/* A note whose ChalkLee is gone may go back to being a note. */}
           {onSetConversionNeeded && (!task || task.method === "rules" || (note && unavailableResult)) && (canSkipConversion(file.extension) || note) ? <button type="button" className="is-quiet" disabled={disabled || submitting}
             title={note ? "只在这里编辑，不转换为 ChalkLee；以后仍可转换" : "课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"}

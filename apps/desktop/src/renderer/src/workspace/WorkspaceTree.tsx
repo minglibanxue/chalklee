@@ -213,6 +213,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   const naming = Boolean(creationControls || renameControls);
   const contextFavorites = favorites ? { ...favorites, onSet: (nodes: WorkspaceNode[], favorite: boolean) => { clearSelection(); favorites.onSet(nodes, favorite); } } : undefined;
   const contextConversion = conversion?.onConvertEntries ? { ...conversion, onConvertEntries: (nodes: WorkspaceNode[]) => { clearSelection(); conversion.onConvertEntries!(outermostEntries(nodes)); },
+    onJoinEntries: conversion.onJoinEntries && ((files: WorkspaceFileNode[]) => { clearSelection(); conversion.onJoinEntries!(files); }),
     countEntries: (nodes: WorkspaceNode[]) => conversion.countEntries?.(outermostEntries(nodes)) ?? 0 } : conversion;
   const contextItems = !contextMenu ? [] : contextMenu.nodes
     ? workspaceSelectionMenuItems({ nodes: contextMenu.nodes, naming, fileActions: contextFileActions, conversion: contextConversion, favorites: contextFavorites })

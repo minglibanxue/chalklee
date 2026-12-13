@@ -8,6 +8,7 @@ import { lstat, mkdir, open, readdir, readFile, realpath, rename, stat, unlink, 
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { linkWorkspaceConversions } from "../conversion/workspaceLinks";
+import { applyAnswerLinks } from "./answerLinks";
 import { markOriginalsNotNeedingConversion } from "./conversionMarks";
 import { latexSubfiles, pruneWorkspaceNodes } from "./latexSubfiles";
 import { readChalkLeeArchiveMetadata } from "@chalklee/format";
@@ -138,6 +139,7 @@ export async function scanWorkspace(rootPath: string, { workspaceRoot = rootPath
   await Promise.all([
     ...(verifyLinks ? [linkWorkspaceConversions(files, { archiveCache, verifyArchive, skillsFolder: path.join(canonicalWorkspaceRoot, SKILLS_FOLDER) }, workspaceRoot === rootPath).then(() => archiveCache?.save())] : []),
     markSkills(canonicalWorkspaceRoot, files),
+    applyAnswerLinks(canonicalWorkspaceRoot, files).catch(error => console.warn("[workspace] 无法读取答案关联", error)),
     // A damaged marks file must not stop the folder from opening.
     markOriginalsNotNeedingConversion(canonicalRoot, files).catch(error => console.warn("[workspace] 无法读取不需要转换的原稿记录", error))
   ]);

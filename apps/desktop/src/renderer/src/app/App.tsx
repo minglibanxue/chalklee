@@ -73,7 +73,9 @@ import { SourceQuestionFrames, type FollowUpFrameRequest } from "../conversion/S
 import { WordSourceFrames } from "../conversion/WordSourceFrames";
 import type { FrameHandOffApi } from "../conversion/FrameSendBar";
 import { BatchConversionDialog, conversionTargets, convertingPaths, importedConversionTargets, selectedConversionTargets, type ConversionTargets } from "../conversion/folderConversion";
-import { conversionItemFor, type ConversionItem } from "../../../shared/conversion/answerConversions";
+import { AnswerLinkDialog, selectedPaper, type AnswerSelection } from "../conversion/AnswerLinks";
+import { canLinkAnswers, folderOf } from "../../../shared/conversion/answerFiles";
+import { conversionItemFor, conversionItems, type ConversionItem } from "../../../shared/conversion/answerConversions";
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
 import { DocumentVersionsControls } from "../workspace/DocumentVersions";
@@ -379,6 +381,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const aboutBrandTitle = updateNoticeVersion ? `关于 ChalkLee（发现新版本 ${updateNoticeVersion}）` : "关于 ChalkLee";
   // The theme menu belongs to the top bar behind the settings window.
   useEffect(() => { if (settingsPage) setThemeMenuOpen(false); }, [settingsPage]);
+  const [answerSelection, setAnswerSelection] = useState<AnswerSelection | null>(null);
   // The originals a folder or the task list offers to convert together, with the model they will use.
   const [batchConversion, setBatchConversion] = useState<{ targets: ConversionTargets; model?: string } | null>(null);
   // The latest organisation in this workspace, by the assistant or an external agent, until undone, dismissed or a file is handled by hand.
@@ -541,7 +544,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // A conversion speaks for the original as it was converted: once the file has changed since, its banner offers to convert
   // again. Only a copy kept under .chalklee/sources by older versions is shown as it was, whatever its time.
   const keptCopy = !!sourceConversion && sourceConversion.snapshot.path !== sourceConversion.source.path && sourceConversion.snapshot.path === activeTab?.file.path;
-  const currentSourceConversion = sourceConversion && (keptCopy || sourceConversion.source.modifiedAt === (activeTab?.loadedModifiedAt ?? activeTab?.file.modifiedAt)) ? sourceConversion : undefined;
+  const joinedTask = activeTab && conversionTasks.find(task => conversionIsActive(task) && task.joined?.some(entry => entry.source.path === activeTab.file.path));
+  const currentSourceConversion = joinedTask ?? (sourceConversion && (keptCopy || sourceConversion.source.modifiedAt === (activeTab?.loadedModifiedAt ?? activeTab?.file.modifiedAt)) ? sourceConversion : undefined);
   // A converted paper whose first draft still waits for the teacher's decision, or is being proofread.
   const proofreadTask = activeTab?.file.extension === "chalklee" ? proofreadTaskFor(conversionTasks, activeTab.file.path) : undefined;
   // A document whose conversion stopped short, or is continuing into it.
@@ -1604,12 +1608,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /** The originals a conversion waiting for a model was to convert, handed to an AI app outside ChalkLee instead. */
-  function conversionHandOff(items: ReadonlyArray<{ path: string; answers?: string }>) {
+  function conversionHandOff(items: ReadonlyArray<{ path: string; answers?: string[] }>) {
     const root = workspaceRootRef.current;
     if (!root || !items.length) return undefined;
     if (items.length === 1 && !items[0].answers) return () => window.chalkLee.copyConversionInstruction(items[0].path, false);
     const relative = (file: string) => workspaceRelativePath(root, file);
-    return () => window.chalkLee.copyText(conversionBatchInstruction(items.map(item => ({ path: relative(item.path), ...(item.answers ? { answers: relative(item.answers) } : {}) }))));
+    return () => window.chalkLee.copyText(conversionBatchInstruction(items.map(item => ({ path: relative(item.path), ...(item.answers ? { answers: item.answers.map(relative) } : {}) }))));
+  }
+
+  function handOffItems(items: ConversionItem[]) {
+    return conversionHandOff(items.map(({ file, joined }) => ({ path: file.path, answers: joined?.map(entry => entry.path) })));
   }
 
   function closeSettings() {
@@ -1627,28 +1635,28 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   async function startConversion(request: StartConversionRequest) {
+    request = withAnswerFile(request);
     // Converting by rules asks no model.
     if (request.method !== "rules") {
       const settings = await window.chalkLee.getAiSettings();
       // An outside app converts an original whole: not a part of one. The rest of an original nothing was converted of yet is all of it.
       const whole = !request.into && (request.part === undefined
         || request.part === "rest" && !conversionTasks.some(task => task.source.path === request.sourcePath && task.part));
-      if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error))), true, whole ? conversionHandOff([{ path: request.sourcePath }]) : undefined); return; }
+      if (!settings.ready) { setUpModel(() => void startConversion(request).catch(error => notify(errorMessage(error))), true, whole ? conversionHandOff([{ path: request.sourcePath, answers: request.joined }]) : undefined); return; }
     }
-    await window.chalkLee.startConversion(withAnswerFile(request));
+    await window.chalkLee.startConversion(request);
   }
 
   /**
-   * A paper started by itself takes its answer file beside it along, and an answer file goes after its paper. The rules
-   * convert the original they are given, alone.
+   * A paper started by itself takes its answer file beside it along, and an answer file goes after its paper.
    */
   function withAnswerFile(request: StartConversionRequest): StartConversionRequest {
     const file = workspaceIndex.byPath.get(request.sourcePath);
-    if (!file || request.method === "rules" || request.joined || request.part !== undefined || request.batch || request.retryOf) return request;
+    if (!file || request.joined || request.part !== undefined || request.batch || request.retryOf) return request;
     const item = conversionItemFor(file, workspaceIndex.files, convertingPaths(conversionTasks));
     if (!item.joined) return request;
     const moved = item.file.path !== file.path;
-    return { ...request, sourcePath: item.file.path, joined: [item.joined.path], ...(moved ? { expectedModifiedAt: item.file.modifiedAt } : {}),
+    return { ...request, sourcePath: item.file.path, joined: item.joined.map(entry => entry.path), ...(moved ? { expectedModifiedAt: item.file.modifiedAt } : {}),
       ...(item.into && !request.into ? { into: item.into } : {}), ...(moved && item.into ? { fromJoined: true } : {}) };
   }
 
@@ -1759,7 +1767,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function resumeConversion(id: string) {
     const settings = await window.chalkLee.getAiSettings();
     const task = conversionTasks.find(item => item.id === id);
-    if (!settings.ready) { setUpModel(() => void resumeConversion(id).catch(error => notify(errorMessage(error))), true, task && !task.part ? conversionHandOff([{ path: task.source.path }]) : undefined); return; }
+    if (!settings.ready) { setUpModel(() => void resumeConversion(id).catch(error => notify(errorMessage(error))), true, task && !task.part ? conversionHandOff([{ path: task.source.path, answers: task.joined?.map(entry => entry.source.path) }]) : undefined); return; }
     await window.chalkLee.resumeConversion(id);
   }
 
@@ -3643,6 +3651,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onConvert: node => convertTargets(conversionTargets(node, conversionTasks)),
       onConvertPart: node => { openFile(node); setPartAskedFor(node.path); },
       countEntries: nodes => workspace ? selectedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks)?.start.length ?? 0 : 0,
+      onJoinEntries: files => setAnswerSelection(selectedPaper(files)),
       onConvertEntries: nodes => { const targets = workspace && selectedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks); if (targets) convertTargets(targets); },
       onSetNeeded: (node, needed) => { void setOriginalConversionNeeded(node.path, needed).catch(error => notify(errorMessage(error))); }
     }
@@ -3676,6 +3685,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     } catch (error) { notify(errorMessage(error)); }
   }
 
+  async function saveAnswerLinks(paper: WorkspaceFileNode, paths: string[], convert: boolean) {
+    const root = workspace?.root.path;
+    if (!root || !workspaceIndex.byPath.has(paper.path)) throw new Error("找不到试卷，请重新选择。");
+    const folder = folderOf(paper);
+    const outside = paths.filter(path => folderOf({ path }) !== folder);
+    let joined = paths;
+    if (outside.length) {
+      const inside = outside.some(path => workspacePathContains(root, path));
+      const result = await mutateTreeEntry(inside ? root : outside[0], inside, () => window.chalkLee.importWorkspaceEntries(outside, folder), () => null);
+      if (!result || result.imported.length !== outside.length) throw new Error("部分文件未能导入，请检查试卷所在文件夹。");
+      joined = paths.map(path => outside.includes(path) ? result.imported[outside.indexOf(path)] : path);
+    }
+    if (workspaceRootRef.current !== root) return;
+    const snapshot = await window.chalkLee.setAnswerLinks(paper.path, joined);
+    if (workspaceRootRef.current !== root) return;
+    setWorkspace(snapshot);
+    setAnswerSelection(null);
+    if (convert) await startConversion({ sourcePath: paper.path, expectedModifiedAt: paper.modifiedAt, joined, priority: true }).catch(error => notify(errorMessage(error)));
+  }
+
   /** One original starts at once, as from its banner; several are confirmed first. */
   function convertTargets(targets: ConversionTargets) {
     if (targets.start.length === 1) {
@@ -3688,7 +3717,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function openBatchConversion(targets: ConversionTargets) {
     try {
       const settings = await window.chalkLee.getAiSettings();
-      if (!settings.ready) { setUpModel(() => void openBatchConversion(targets), true, conversionHandOff(targets.start.map(file => ({ path: file.path })))); return; }
+      if (!settings.ready) { setUpModel(() => void openBatchConversion(targets), true, handOffItems(conversionItems(targets.start, workspaceIndex.files, convertingPaths(conversionTasks)))); return; }
       setBatchConversion({ targets, model: settings.serviceName ? `${settings.serviceName} · ${settings.model}` : settings.model });
     } catch (error) { notify(errorMessage(error)); }
   }
@@ -3698,7 +3727,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!settings.ready) {
       setBatchConversion(null);
       setUpModel(() => void startBatchConversion(items).catch(error => notify(errorMessage(error))), true,
-        conversionHandOff(items.map(({ file, joined }) => ({ path: file.path, ...(joined ? { answers: joined.path } : {}) }))));
+        handOffItems(items));
       return;
     }
     const batch = crypto.randomUUID();
@@ -3709,7 +3738,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         // A note converts what is on disk, so its open edits are saved first, as from its toolbar.
         const note = isMarkdownKind(file.extension);
         if (note) (await prepareWorkspaceEditors(file.path, true))();
-        await window.chalkLee.startConversion({ sourcePath: file.path, ...(note ? {} : { expectedModifiedAt: file.modifiedAt }), batch, ...(joined ? { joined: [joined.path] } : {}), ...(into ? { into, fromJoined: true } : {}) });
+        await window.chalkLee.startConversion({ sourcePath: file.path, ...(note ? {} : { expectedModifiedAt: file.modifiedAt }), batch, ...(joined ? { joined: joined.map(entry => entry.path) } : {}), ...(into ? { into, fromJoined: true } : {}) });
         started++;
       }
       catch (error) { failed.push(`${file.name}：${errorMessage(error)}`); }
@@ -3963,6 +3992,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   ) : null;
   const sourceConversionStatus = currentSourceConversion?.status;
   const sourceFile = activeTab ? workspaceIndex.byPath.get(activeTab.file.path) : undefined;
+  const answerItem = useMemo(() => sourceFile && canLinkAnswers(sourceFile)
+    ? conversionItemFor(sourceFile, workspaceIndex.files, convertingPaths(conversionTasks)) : undefined, [sourceFile, workspaceIndex, conversionTasks]);
   const sourceNotNeeded = Boolean(sourceFile?.noConversion);
   const sourceResultFile = currentSourceConversion?.result ? workspaceIndex.byPath.get(currentSourceConversion.result.file.path) : undefined;
   // A note that reads like a paper, not yet converted as it is, is worth offering to convert.
@@ -4626,6 +4657,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 {/* A note saves as the teacher types, which is no reason to start the banner over. */}
                 {activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
                   noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
+                  answerItem={answerItem} onAnswers={setAnswerSelection}
                   pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
                   scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp} fallback={conversionFallback(currentSourceConversion)}
                   onSetUpOcr={() => { ocrReturnRef.current = activeTab.file.path; setSettingsAiSection("ocr"); setSettingsPage("ai"); }}
@@ -4640,7 +4672,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
                   onCheckConnection={async () => externalConnectionOf(await window.chalkLee.getMcpSettings())}
-                  onCopyInstruction={resume => window.chalkLee.copyConversionInstruction(activeTab.file.path, resume)}
+                  onCopyInstruction={resume => !resume && answerItem?.joined
+                    ? handOffItems([answerItem])!()
+                    : window.chalkLee.copyConversionInstruction(activeTab.file.path, resume)}
                   onEnableConnection={async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true))} /> : null}
                 {activeTab && (activeTab.file.extension !== "chalklee" && !isMarkdownKind(activeTab.file.extension) || activeTab.loading || activeTab.error || !activeTab.content) ? (
                   <SourceChangeBanner tab={activeTab} onReload={() => reloadTab(activeTab)} />
@@ -5005,7 +5039,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {rulesShown && rulesFor && activeTab ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
-            <RuleConversionPanel key={rulesFor.path} sourcePath={rulesFor.path} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
+            <RuleConversionPanel key={rulesFor.path} sourcePath={answerItem?.file.path ?? rulesFor.path} joined={answerItem?.joined?.map(entry => entry.path)} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
               onLocate={locateInOriginal} onClose={closeRulesPanel} onConvert={async () => {
                 await startSavedConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules" });
                 closeRulesPanel();
@@ -5028,6 +5062,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
       </section>
       {unsavedCloseDialog}
+      {answerSelection && workspace ? <AnswerLinkDialog selection={answerSelection} files={workspaceIndex.files} busy={convertingPaths(conversionTasks)}
+        onClose={() => setAnswerSelection(null)} onSave={saveAnswerLinks} /> : null}
       {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} converting={convertingPaths(conversionTasks)} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
       {!documentOnly && workspace && activeTab && !activeTab.layoutSample && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={versionsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
         paperId={historyPaper?.id} relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}

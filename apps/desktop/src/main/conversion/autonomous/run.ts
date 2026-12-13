@@ -338,11 +338,19 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       ocr: ocrChoice?.ocr, nextOcr });
     if (result) return result;
   }
-  const pdfReferences = input.units.every(unit => unit.page) && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
-    input, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
+  const pages = input.units.filter(unit => unit.page);
+  const pdfReferences = pages.length > 0 && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
+    input: { ...input, units: pages }, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
     ocr: proofreading ? undefined : ocrChoice?.ocr, nextOcr,
   }) : undefined;
-  if (pdfReferences) { input = pdfReferences.input; session.input = input; }
+  if (pdfReferences) {
+    if (pages.length === input.units.length) input = pdfReferences.input;
+    else {
+      const prepared = new Map(pdfReferences.input.units.map(unit => [unit.id, unit]));
+      input = { ...pdfReferences.input, units: input.units.map(unit => prepared.get(unit.id) ?? unit) };
+    }
+    session.input = input;
+  }
   const prepareMs = Date.now() - preparing;
   const editableInput = pdfReferences && proofreading ? { ...input, units: input.units.map(unit => ({ ...unit, nativeReferences: false })) } : undefined;
   const hasRefs = (value: any): boolean => Boolean(value && typeof value === "object" && (typeof value.ref === "string" || Object.values(value).some(hasRefs)));

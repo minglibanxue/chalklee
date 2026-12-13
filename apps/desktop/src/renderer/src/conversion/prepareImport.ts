@@ -38,11 +38,28 @@ const hashOf = async (data: ArrayBuffer) => Array.from(new Uint8Array(await cryp
 
 /** `joined`: originals converted after this one into the same ChalkLee, as its answers printed in a file of their own. */
 export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart,
-  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules, fetchImage?: FetchRemoteImage): Promise<PreparedImport> {
+  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules, fetchImage?: FetchRemoteImage, answersOnly = false): Promise<PreparedImport> {
   if ([data, ...joined.map(item => item.data)].reduce((sum, item) => sum + item.byteLength, 0) > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
   const sourceHash = await hashOf(data);
   const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [], ...(splitRules ? { splitRules } : {}) };
   const check = () => signal.throwIfAborted();
+  // Keep the PDF page numbers continuous and Word references unique. Convert each format with its
+  // own reader, then give the organizer one sequence, paper first, with provenance in selection order.
+  const pdfFile = (item: { sourcePath: string }) => /\.pdf$/i.test(item.sourcePath);
+  if (joined.some(item => pdfFile(item) !== pdfFile(result))) {
+    const files = [{ sourcePath, data }, ...joined];
+    const [pdf, ...pdfs] = files.filter(pdfFile), [word, ...words] = files.filter(item => !pdfFile(item));
+    const pages = await prepareImport(pdf.sourcePath, pdf.data, signal, progress, undefined, undefined, pdfs, splitRules, undefined, !pdfFile(result));
+    const text = await prepareImport(word.sourcePath, word.data, signal, progress, undefined, undefined, words, splitRules);
+    const sources = [
+      { sourcePath: pdf.sourcePath, sourceHash: pages.sourceHash, firstPage: 1, pageCount: pages.pageCount }, ...pages.joined ?? [],
+      { sourcePath: word.sourcePath, sourceHash: text.sourceHash }, ...text.joined ?? []
+    ];
+    const first = pdfFile(result) ? pages : text, next = first === pages ? text : pages;
+    return { ...first, units: [...first.units, ...next.units], warnings: [...first.warnings, ...next.warnings],
+      mathType: text.mathType, printedBodyPt: pages.printedBodyPt,
+      joined: joined.map(item => sources.find(source => source.sourcePath === item.sourcePath)!) };
+  }
   if (/\.pdf$/i.test(sourcePath)) {
     const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0), ...PDF_DECODERS }));
     const abort = () => { for (const task of tasks) void task.destroy(); };
@@ -59,7 +76,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       if (pages) result.part = { from: pages.from, to: pages.to, context: pages.context.filter(page => page >= 1 && page <= pdf.numPages && (page < pages.from || page > pages.to)) };
       // Pages keep their numbers in the original, so a part is placed and compared with it like a whole conversion.
       // The answers' pages come after, numbered on from the paper's as if printed at its end.
-      const entries = Array.from({ length: pdf.numPages }, (_, index) => ({ pdf, pageNumber: index + 1, numbered: index + 1, name: "" }))
+      const entries = Array.from({ length: pdf.numPages }, (_, index) => ({ pdf, pageNumber: index + 1, numbered: index + 1, name: answersOnly ? "答案" : "" }))
         .filter(({ pageNumber: page }) => !result.part || page >= result.part.from && page <= result.part.to || result.part.context.includes(page));
       let offset = pdf.numPages;
       for (const [index, item] of more.entries()) {
@@ -180,7 +197,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           const figures = images.filter(image => image.id !== `page_${pageNumber}`);
           const pdfText = extractPdfNativeText(text, geometry, pageNumber, figures);
           // Converting by rules reads the page apart, keeping figures and whatever the text layer cannot hold as printed.
-          const byRules = scanned ? undefined : readPdfPageByRules(text, geometry, pageNumber, figures);
+          const byRules = scanned && !entry.name ? undefined : readPdfPageByRules(text, geometry, pageNumber, figures);
           if (byRules) pdfText.local = byRules;
           result.units.push({
             id: `page_${pageNumber}`, label: `${entry.name}第 ${entry.pageNumber} 页`, page: pageNumber, blocks: [],

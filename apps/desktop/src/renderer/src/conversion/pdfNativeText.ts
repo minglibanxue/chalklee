@@ -395,7 +395,9 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     return true;
   });
   const plain = items.map(i => i.str).join("");
-  if (pdfTextLayerThin(plain)) return result;
+  // A separate key can be just a title and a few choices, far shorter than a page of questions.
+  const shortKey = local && /^(?:参考答案|标准答案|答案|试题解析)\d{1,3}[.．、]/.test(plain.replace(/\s/g, ""));
+  if (pdfTextLayerThin(plain) && !shortKey) return result;
   if (geometry.invisibleText || geometry.fullPageImage) return { ...result, reason: "整页图像或隐藏文字层，需核对扫描原稿" };
   let positioned: PdfRun[] = items.map(item => {
     const matrix = multiply(geometry.transform, item.transform);

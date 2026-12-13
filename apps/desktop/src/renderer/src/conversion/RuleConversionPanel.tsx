@@ -24,8 +24,8 @@ export interface RulePanelPoint { page: number; x: number; y: number; seq: numbe
  * places the conversion will list for checking. A line clicked here is shown in the original, and a line read wrong
  * can be marked from itself. The markers are the workspace's, kept as they are written.
  */
-export function RuleConversionPanel({ sourcePath, modifiedAt, point, onLocate, onConvert, onUseAi, onClose }: {
-  sourcePath: string;
+export function RuleConversionPanel({ sourcePath, joined, modifiedAt, point, onLocate, onConvert, onUseAi, onClose }: {
+  sourcePath: string; joined?: string[];
   /** The original as last saved: a Markdown changed in its editor is read again. */
   modifiedAt: number;
   point?: RulePanelPoint;
@@ -76,14 +76,14 @@ export function RuleConversionPanel({ sourcePath, modifiedAt, point, onLocate, o
     const mine = ++turn.current;
     setReading(true);
     const timer = setTimeout(() => {
-      window.chalkLee.previewRuleConversion(sourcePath, set).then(value => {
+      window.chalkLee.previewRuleConversion(sourcePath, set, joined).then(value => {
         if (mine !== turn.current || value === null) return;
         setPreview(value); setReading(false); setError("");
       }, cause => { if (mine === turn.current) { setReading(false); setError(messageOf(cause, "没能读取原稿，请重试。")); } });
     }, preview ? 350 : 0);
     return () => clearTimeout(timer);
     // `set` changes with every keystroke; what it means is what is read.
-  }, [meaning, sourcePath, modifiedAt, rows === null]);
+  }, [meaning, sourcePath, modifiedAt, rows === null, JSON.stringify(joined)]);
 
   // Markers are the workspace's: kept as they are written, as settings are.
   useEffect(() => {

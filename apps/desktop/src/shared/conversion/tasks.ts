@@ -322,10 +322,10 @@ export function conversionInstruction(relativePath: string, resume = false, sess
  * Several originals at once for an AI app outside ChalkLee, one after another as ChalkLee AI converts a batch; an answer
  * file that goes with a paper is read into the paper's document, as ChalkLee AI does.
  */
-export function conversionBatchInstruction(items: ReadonlyArray<{ path: string; answers?: string }>): string {
-  if (items.length === 1 && !items[0].answers) return conversionInstruction(items[0].path);
+export function conversionBatchInstruction(items: ReadonlyArray<{ path: string; answers?: string[] }>): string {
+  if (items.length === 1 && !items[0].answers?.length) return conversionInstruction(items[0].path);
   return [`请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的这 ${items.length} 份原稿逐份转换为 ChalkLee，转完一份再转下一份：`,
-    ...items.map(item => `- 「./${item.path}」${item.answers ? `，答案在「./${item.answers}」，写进这份的题目里` : ""}`)].join("\n");
+    ...items.map(item => `- 「./${item.path}」${item.answers?.length ? `，答案和解析在${item.answers.map(file => `「./${file}」`).join("、")}，写进这份的题目里` : ""}`)].join("\n");
 }
 /**
  * What ChalkLee AI's own conversion left undone, when it stopped short and saved a document: stopped by the model (its

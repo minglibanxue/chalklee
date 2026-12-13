@@ -60,6 +60,7 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   const displayedError = error || historyError && messageOf(new Error(historyError)) || "";
   const convert = async () => {
     if (!history?.source || busy || disabled) return;
+    if (history.joined?.some(entry => !entry)) { setError("找不到原来关联的答案或解析，请把原稿放回试卷旁边再转换。"); return; }
     setBusy(true); setError("");
     // Converted with its answer file, it goes on with it.
     const joined = history.joined?.filter((entry): entry is WorkspaceFileNode => !!entry).map(entry => entry.path);

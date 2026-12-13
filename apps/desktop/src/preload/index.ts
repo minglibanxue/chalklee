@@ -72,7 +72,7 @@ const api: ChalkLeeDesktopApi = {
   fetchRemoteImage: url => ipcRenderer.invoke("remote-image:fetch", url),
   getConversionRules: () => ipcRenderer.invoke("conversion:rules"),
   saveConversionRules: rules => ipcRenderer.invoke("conversion:save-rules", rules),
-  previewRuleConversion: (sourcePath, rules) => ipcRenderer.invoke("conversion:rule-preview", sourcePath, rules),
+  previewRuleConversion: (sourcePath, rules, joined) => ipcRenderer.invoke("conversion:rule-preview", sourcePath, rules, joined),
   endRuleConversionPreview: () => ipcRenderer.invoke("conversion:rule-preview-end"),
   onRuleConversionPreviewProgress: listener => {
     const handler = (_event: Electron.IpcRendererEvent, progress: { sourcePath: string; message: string }) => listener(progress);
@@ -161,6 +161,7 @@ const api: ChalkLeeDesktopApi = {
   refreshWorkspace: () => ipcRenderer.invoke("workspace:refresh"),
   revealWorkspaceEntry: path => ipcRenderer.invoke("workspace:reveal-entry", path),
   openInDefaultApp: path => ipcRenderer.invoke("workspace:open-in-default-app", path),
+  setAnswerLinks: (paper, answers) => ipcRenderer.invoke("workspace:set-answer-links", paper, answers),
   setOriginalConversionNeeded: (path, needed) => ipcRenderer.invoke("workspace:set-conversion-needed", path, needed),
   copyWorkspacePath: (path, relative = false) => ipcRenderer.invoke("workspace:copy-path", path, relative),
   listWorkspaceFavorites: () => ipcRenderer.invoke("workspace:favorites"),

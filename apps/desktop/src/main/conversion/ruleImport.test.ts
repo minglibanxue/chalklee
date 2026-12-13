@@ -354,3 +354,25 @@ describe("converting by rules", () => {
     expect(preview.lines[1]).toMatchObject({ page: 2, box: [100, 420, 200, 120] });
   });
 });
+
+it("attaches separately numbered keys and explanations to a complete paper with an ordinary title", async () => {
+  root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-answers-")));
+  const files = await Promise.all(["周测", "速查表", "讲评稿"].map(async name => {
+    const sourcePath = path.join(root, name + ".docx");
+    await writeFile(sourcePath, name);
+    return { sourcePath, sourceHash: createHash("sha256").update(name).digest("hex") };
+  }));
+  const signal = new AbortController().signal;
+  const text = ["数学周测", "1．计算 2 + 3。", "2．计算 4 + 6。", "参考答案", "1．5", "2．10", "试题解析", "1．【解析】从二开始向后数三次。", "2．【解析】四和六可以凑十。"];
+  const document = parseMarkdownDocument(new TextEncoder().encode(text.join("\n\n")).buffer as ArrayBuffer, signal);
+  const input = await prepareStructuredImport({ ...files[0], joined: files.slice(1), page: importAppearance().page,
+    units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) }, { ...document, format: "docx" }, signal, async () => null);
+  const result = await importDocumentByRules(root, input, signal, () => {});
+  const archive = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+  expect(archive.document.provenance?.sources.map(source => source.fileName)).toEqual(["周测.docx", "速查表.docx", "讲评稿.docx"]);
+  const blocks = archive.document.content.content;
+  expect(blocks.map(block => block.type)).toEqual(["paragraph", "question", "question"]);
+  expect(blocks.flatMap(block => block.type === "question" ? block.content.filter(region =>
+    region.type === "questionAnswer" || region.type === "questionAnalysis").map(region => importText(region).trim()) : []))
+    .toEqual(["5", "从二开始向后数三次。", "10", "四和六可以凑十。"]);
+});
