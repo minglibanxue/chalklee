@@ -178,6 +178,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     ? null
     : questionMoveAvailability(editor, position);
   const properties = useChalkLeePropertiesToggle();
+  // The icon tools come first, the basket leading: it is the one used most, and it keeps its place whether replace shows or not.
+  const leadingTools = replaceable || (basketAvailable && !picks?.picking) || properties.propertiesAvailable !== false;
   // A question on the page itself can go into a box; one in a box can come out. Subquestions stay in their group.
   const canPutInBox = actionsOpen && position !== false && !!editor.schema.nodes.box && editor.state.doc.resolve(position).depth === 0;
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
@@ -393,15 +395,16 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
         {/* Seen without opening the question, so a teacher picking from a paper can tell what is already in the basket. */}
         <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
-          {editor.isEditable ? <>
-            <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} strokeWidth={1.9} aria-hidden="true" />上移</button>
-            <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} strokeWidth={1.9} aria-hidden="true" />下移</button>
-            <i className="chalklee-question-bar-divider" aria-hidden="true" />
-          </> : null}
+          {basketAvailable && !picks?.picking ? <button
+            type="button"
+            className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
+            title={inBasket ? "已在选题篮，点击移出" : takenAlone ? "单独加入选题篮，题组的材料一起带上" : "加入选题篮，之后可插入其他文档"}
+            aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"}
+            aria-pressed={inBasket}
+            disabled={basketBusy}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
+          /> : null}
           {replaceable ? <button
             type="button"
             className={`chalklee-question-bar-replace${replaceTarget ? " selected" : ""}`}
@@ -414,16 +417,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               if (request) replace!.open(request);
             }, true, false)}
           ><Replace size={14} strokeWidth={1.9} /></button> : null}
-          {basketAvailable && !picks?.picking ? <button
-            type="button"
-            className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
-            title={inBasket ? "已在选题篮，点击移出" : takenAlone ? "单独加入选题篮，题组的材料一起带上" : "加入选题篮，之后可插入其他文档"}
-            aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"}
-            aria-pressed={inBasket}
-            disabled={basketBusy}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
-          /> : null}
           {properties.propertiesAvailable !== false ? <button
             type="button"
             className={properties.shownTab === "question" ? "selected" : undefined}
@@ -431,6 +424,16 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => properties.showProperties("question"), true)}
           ><SlidersHorizontal size={14} strokeWidth={1.9} /></button> : null}
+          {editor.isEditable ? <>
+            {leadingTools ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
+            <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} strokeWidth={1.9} aria-hidden="true" />上移</button>
+            <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} strokeWidth={1.9} aria-hidden="true" />下移</button>
+            <i className="chalklee-question-bar-divider" aria-hidden="true" />
+          </> : null}
           {editor.isEditable ? <button
             type="button"
             className="chalklee-question-bar-delete"
