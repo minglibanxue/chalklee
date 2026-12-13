@@ -25,7 +25,7 @@ import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidati
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
-import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, setConversionTags, switchConversionForBalance } from "./settings/ai";
+import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
 import type { AboutInfo, McpLaunchConfig, McpSettingsView } from "../shared/settings/app";
@@ -78,6 +78,8 @@ import { startWorkspaceWatcher } from "./workspace/watcher";
 import { systemTrash } from "./workspace/systemTrash";
 import { WorkspaceArchiveValidationService } from "./workspace/archiveValidationService";
 import type { VerifyWorkspaceArchive } from "./workspace/archiveValidation";
+import { backfillTags } from "./questionBank/tagBackfill";
+import { undoTagEdit } from "./agent/tools/questionTags";
 import { setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
 import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
@@ -256,10 +258,9 @@ const questionBank = new QuestionBankService(() => createQuestionBankWorker({ wo
 // Conversions tag questions; in the open workspace the tag groups they add go through its index and show at once.
 setConversionTagStore({
   read: async root => {
-    const preferences = await readWorkspaceTaggingPreferences(root);
+    const preferences = await readWorkspaceTaggingPreferences(root).then(withLegacyTagPreference);
     if (root !== workspaceRoot) return { tree: await readWorkspaceTagTree(root), used: [], preferences };
-    return { tree: await questionBank.readTagTree(), used: (await questionBank.search({ query: "", limit: 1 })).facets.tagTree?.used ?? [], preferences,
-      questionsTagged: tags => questionBank.questionsTagged(tags) };
+    return { tree: await questionBank.readTagTree(), used: (await questionBank.search({ query: "", limit: 1 })).facets.tagTree?.used ?? [], preferences };
   },
   update: async (root, change) => {
     if (root !== workspaceRoot) return writeWorkspaceTagTree(root, change(await readWorkspaceTagTree(root)));
@@ -859,7 +860,6 @@ function registerSettingsIpc(): void {
   ipcMain.handle("ai:reveal-key", (event, id: unknown) => { fromWindow(event); return revealAiKey(String(id)); });
   ipcMain.handle("ai:select-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model)); });
   ipcMain.handle("ai:select-conversion-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model), "conversion"); });
-  ipcMain.handle("ai:set-conversion-tags", (event, enabled: unknown) => { fromWindow(event); return setConversionTags(enabled === true); });
   ipcMain.handle("ai:set-conversion-fallback", (event, enabled: unknown) => { fromWindow(event); return setConversionFallback(enabled === true); });
   ipcMain.handle("ai:set-conversion-requirements", (event, text: unknown) => { fromWindow(event); return setConversionRequirements(typeof text === "string" ? text : ""); });
   ipcMain.handle("ai:set-reasoning", (event, level: unknown) => { fromWindow(event); return setAiReasoning(String(level) as AiReasoning); });
@@ -1817,15 +1817,37 @@ function registerIpc(): void {
   handleDesktop("question-bank:set-removed", (_event, questions: unknown, removed: unknown) => questionBank.setRemoved(questions, removed));
   handleDesktop("question-tags:read", () => questionBank.readTagTree());
   handleDesktop("question-tags:write", (_event, tree: unknown) => questionBank.writeTagTree(tree));
-  handleDesktop("question-tagging:read", () => workspaceRoot ? readWorkspaceTaggingPreferences(workspaceRoot) : DEFAULT_TAGGING_PREFERENCES);
-  handleDesktop("question-tagging:update", (_event, change: unknown) => {
+  let tagBackfill: { root: string; controller: AbortController } | null = null;
+  handleDesktop("question-tagging:backfill", async (_event, root: unknown, course: unknown, ids: unknown) => {
+    if (!workspaceRoot || root !== workspaceRoot) throw new Error("工作区已切换。");
+    if (tagBackfill) throw new Error("正在给已有题目打标签。");
+    if (typeof course !== "string" || !Array.isArray(ids) || !ids.every(id => typeof id === "string")) throw new Error("请选择分类。");
+    const controller = new AbortController();
+    tagBackfill = { root, controller };
+    try {
+      const papers = await questionBank.taggingPapers();
+      return await backfillTags(root, course, ids, papers, libraryDocuments(root), await getAiCredentials("conversion"), controller.signal);
+    } finally { tagBackfill = null; }
+  });
+  handleDesktop("question-tagging:stop", (_event, root: unknown) => {
+    if (tagBackfill && tagBackfill.root === root) tagBackfill.controller.abort();
+  });
+  handleDesktop("question-tagging:undo", (_event, root: unknown, id: unknown) => queueLibraryEdit(async () => {
+    if (!workspaceRoot || root !== workspaceRoot || typeof id !== "string") throw new Error("工作区已切换。");
+    const { restored, kept = [] } = await undoTagEdit({ surface: "assistant", root, documents: libraryDocuments(root) }, id, "backfill");
+    return { restored, kept } satisfies QuestionAttributeUndoResult;
+  }));
+  handleDesktop("question-tagging:read", () => workspaceRoot ? readWorkspaceTaggingPreferences(workspaceRoot).then(withLegacyTagPreference) : DEFAULT_TAGGING_PREFERENCES);
+  handleDesktop("question-tagging:update", (_event, change: unknown, root: unknown) => {
+    if (root !== workspaceRoot) throw new Error("工作区已切换。");
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const value = change && typeof change === "object" ? change as Record<string, unknown> : {};
     return updateWorkspaceTaggingPreferences(workspaceRoot, {
-      ...(typeof value.onlyExisting === "boolean" ? { onlyExisting: value.onlyExisting } : {}),
+      ...(typeof value.supplementKnowledge === "boolean" ? { supplementKnowledge: value.supplementKnowledge } : {}),
+      ...(value.choices && typeof value.choices === "object" ? { choices: value.choices as Record<string, Record<string, boolean>> } : {}),
       ...(Array.isArray(value.addPresets) ? { addPresets: value.addPresets.filter((id): id is string => typeof id === "string") } : {}),
       ...(Array.isArray(value.removePresets) ? { removePresets: value.removePresets.filter((id): id is string => typeof id === "string") } : {})
-    });
+    }).then(withLegacyTagPreference);
   });
 
   handleDesktop("document:create-chalklee", async (_event, directoryPath: string, fileName: string, data: ArrayBuffer) => {

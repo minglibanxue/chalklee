@@ -5048,7 +5048,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         state={previewState}
         controller={viewerController}
       /> : null}
-      {settingsPage ? <SettingsDialog initialPage={settingsPage} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
+      {settingsPage ? <SettingsDialog workspaceRoot={workspace?.root.path ?? null} initialPage={settingsPage} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
         updateState={appUpdate}
         onUpdateState={setAppUpdate}
         appearance={{

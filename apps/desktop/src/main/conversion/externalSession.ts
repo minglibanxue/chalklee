@@ -1,3 +1,5 @@
+import { isQuestionContextTag } from "../../shared/questionBank/search";
+import { agentQuestionInventory } from "../../shared/agent/editing";
 import { conversionTaggingRequest, type ExternalConversionTags } from "./tagging";
 import { conversionRequirements } from "../settings/ai";
 import { sourceFormat } from "../../shared/document/kinds";
@@ -784,7 +786,15 @@ export class ExternalImportService {
       const pageCount = await this.renderOwn(mine.bytes);
       if (!draft && !proofreading && !tags) {
         const tagging = await conversionTaggingRequest(session.root, mine.document, path.relative(session.root, session.input.sourcePath), true);
-        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题标注题型、难度和标签，再调用 conversion_deliver，document 不变，传 tags:{types:{\"题目id\":\"题型\"},difficulty:{\"题目id\":\"medium\"},tags:{\"题目id\":[\"标签\"]}}；都不标传 tags:{tags:{}}。" };
+        if (tagging) return { delivered: false, tagging, next: `文档已通过检查。按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{types:{"题目id":"题型"},difficulty:{"题目id":"medium"},tags:{"题目id":["标签名"]}}。都不标传 tags:{tags:{}}。` };
+      }
+      // The agent's own draft cannot bypass the vocabulary by embedding labels in the question nodes.
+      // Existing editor changes are preserved separately by the proofread merge.
+      for (const { node } of agentQuestionInventory(mine.document)) {
+        if (!node.attrs.tags?.length) continue;
+        const context = node.attrs.tags.filter(isQuestionContextTag);
+        if (context.length) node.attrs.tags = context;
+        else delete node.attrs.tags;
       }
       const places = [...checks.followUp?.items ?? [], ...keptPlaces, ...doubtPlaces];
       const followUp: ImportFollowUp | undefined = !draft && !proofreading && places.length ? { questions: checks.followUp?.questions ?? [], pages: [], items: places } : undefined;

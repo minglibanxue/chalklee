@@ -42,7 +42,7 @@ export interface KnowledgeOutline {
 /** About eight thousand tokens a part: a long book is read in several requests, a handout in one. */
 export const KNOWLEDGE_OUTLINE_PART = 24_000;
 
-export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, budget = KNOWLEDGE_OUTLINE_PART): KnowledgeOutline {
+export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, budget = KNOWLEDGE_OUTLINE_PART, selected?: ReadonlySet<string>): KnowledgeOutline {
   const nodes = document.content.content as unknown as JsonNode[];
   const lines: Array<{ text: string; heading: boolean }> = [];
   const labels = new Map<string, number>();
@@ -58,7 +58,7 @@ export function knowledgeOutline(document: Pick<ChalkLeeDocument, "content">, bu
   const countTags = (node: JsonNode, into: Map<string, number>) => {
     if (isQuestion(node)) {
       for (const tag of new Set<unknown>(Array.isArray(node.attrs?.tags) ? node.attrs!.tags : [])) {
-        if (typeof tag === "string" && tag && !isQuestionContextTag(tag)) into.set(tag, (into.get(tag) ?? 0) + 1);
+        if (typeof tag === "string" && tag && (!selected || selected.has(tag)) && !isQuestionContextTag(tag)) into.set(tag, (into.get(tag) ?? 0) + 1);
       }
       return;
     }

@@ -43,8 +43,6 @@ export type ImportCredentials = {
   provider?: string;
   /** Proxy-aware transport; omitted uses Node's direct fetch. */
   fetch?: typeof fetch;
-  /** False when the teacher turned off tags while converting; types and difficulty are judged all the same. */
-  tagQuestions?: boolean;
   /** The teacher's 转换要求, which tidy each converted paper once it is done. */
   requirements?: string;
   /** Without a reasoning effort, leave thinking and temperature to the service instead of switching thinking off. */

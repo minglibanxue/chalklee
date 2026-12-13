@@ -303,8 +303,6 @@ export interface AiServicesView {
   current: { serviceId: string; model: string } | null;
   /** The model chosen in settings for converting originals. */
   conversion: { serviceId: string; model: string } | null;
-  /** Whether converting also tags each question with knowledge points. */
-  conversionTags: boolean;
   /** Whether a conversion goes on with another model when the conversion model's balance runs out. */
   conversionFallback: boolean;
   /** The teacher's 转换要求, by which each converted paper is tidied; empty when there are none. */

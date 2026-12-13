@@ -1,3 +1,4 @@
+import { tagChoices, TagCourse } from "./automaticTags";
 import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
@@ -284,9 +285,10 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_tags", label: "整理标签", surfaces: BOTH, kind: "destructive",
-    description: "整理题库的标签树（与题库左侧标签树相同：分组像文件夹，可多层嵌套，一个标签只在一个位置；题目上只存标签名）。list 查看全部分组（path 如 \"知识点/函数\"，后附每个标签的题数）和未归组的标签。edit 一次提交完整方案，按顺序执行：rename 给标签改名或合并，tags 中的标签在所有文档的题目上改为 to，to 已存在即合并，改名后的标签沿用原来在树中的位置；groups 新建分组（parent 省略为最外层，已有同名分组则沿用）；renameGroups 给分组改名；place 把标签（tags）或分组（groups）归入 into 分组，into 为 null 移到最外层，标签不存在时新建；removeGroups 删除分组，其中题目用到的标签移到最外层，没用到的随分组删除，不改动题目。分组可用 list 返回的 id、路径或唯一的名称指定。改名、合并会跨多份文档写入，先请用户在卡片上确认；写入前保存未保存的修改并保留版本，已打开的文档可撤销。只改分组不需要确认。结果中的 tagEditId 用于撤销：undo 传 tagEditId 或 \"last\"，把那次整理改过的题目标签和标签分组恢复原样（之后又改过的保持不动）。只给个别题目加减标签用 question_update。",
+    description: "整理题库的标签树（与题库左侧标签树相同：分组像文件夹，可多层嵌套，一个标签只在一个位置；题目上只存标签名）。给题目或知识打标签时 list 加 course（如“初中数学”），只返回老师选定的标签范围。整理标签树时 list 不传 course，查看全部分组（path 如 \"知识点/函数\"，后附每个标签的题数）和未归组的标签。edit 一次提交完整方案，按顺序执行：rename 给标签改名或合并，tags 中的标签在所有文档的题目上改为 to，to 已存在即合并，改名后的标签沿用原来在树中的位置；groups 新建分组（parent 省略为最外层，已有同名分组则沿用）；renameGroups 给分组改名；place 把标签（tags）或分组（groups）归入 into 分组，into 为 null 移到最外层，标签不存在时新建；removeGroups 删除分组，其中题目用到的标签移到最外层，没用到的随分组删除，不改动题目。分组可用 list 返回的 id、路径或唯一的名称指定。改名、合并会跨多份文档写入，先请用户在卡片上确认；写入前保存未保存的修改并保留版本，已打开的文档可撤销。只改分组不需要确认。结果中的 tagEditId 用于撤销：undo 传 tagEditId 或 \"last\"，把那次整理改过的题目标签和标签分组恢复原样（之后又改过的保持不动）。只给个别题目加减标签用 question_update。",
     notes: { mcp: "改名或合并前先用 edit 加 preview:true 取得方案，在对话中给用户看，用户同意后再用相同参数执行。" },
     parameters: Type.Object({
+      course: TagCourse,
       action: Type.Optional(Type.Union([Type.Literal("list"), Type.Literal("edit"), Type.Literal("undo")], { default: "list" })),
       rename: Type.Optional(Type.Array(Type.Object({
         tags: Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 50, description: "要改名或并入的标签" }),
@@ -304,12 +306,13 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       undo: Type.Optional(Type.String({ minLength: 1, description: "action 为 undo 时：tagEditId 或 \"last\"" }))
     }, strict),
     confirm: async ({ action, undo: _undo, preview, ...request }, host) => action === "edit" && !preview ? tagEditConfirmation(await planTagEdit(host, request)) : null,
-    execute: async ({ action, undo, preview, ...request }, host) => {
+    execute: async ({ action, undo, preview, course, ...request }, host) => {
       if (action === "undo") {
         const result = await undoTagEdit(host, undo ?? "last");
         return output(result, { summary: `已撤销标签整理，恢复 ${result.restored} 道题` });
       }
       if (action !== "edit") {
+        if (course) return output(await tagChoices(host, course));
         const listing = await tagTreeListing(host);
         return output(listing, { summary: `${listing.groups.length} 个分组` });
       }

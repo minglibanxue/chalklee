@@ -1,4 +1,4 @@
-import { ArchiveX, Check, ChevronDown, CircleDashed, Ellipsis, FolderMinus, FolderPlus, LibraryBig, Minus, Pencil, Search, Sparkles, Tags, Trash2, X } from "lucide-react";
+import { ArchiveX, Check, ChevronDown, CircleDashed, Ellipsis, FolderMinus, FolderPlus, LibraryBig, Minus, Pencil, Search, Sparkles, Trash2, X } from "lucide-react";
 import { ListChevronsDownUp, ListChevronsUpDown, TagPlus } from "../ui/lucideBackports";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -27,9 +27,10 @@ import { loadTagTreeSort, sortTagNodes, TAG_TREE_SORT_KEY, type TagTreeSort } fr
 import { TagTreeSortMenu } from "./TagTreeSortMenu";
 import type { QuestionLibrary } from "./useQuestionLibrary";
 import { TagPresetDialog, type PresetAddition } from "./tagPresets/TagPresetDialog";
-import { planPresetMerge, type PresetNode } from "../../../shared/questionBank/tagPresets/tagPresetMerge";
-import { loadPresetCourse, PRESET_COURSES, type PresetStage } from "../../../shared/questionBank/tagPresets/tagPresets";
-import { DEFAULT_TAGGING_PREFERENCES, KNOWLEDGE_GROUP, subjectTagging, type TaggingPreferences } from "../../../shared/questionBank/taggingScope";
+import { planPresetMerge } from "../../../shared/questionBank/tagPresets/tagPresetMerge";
+import { type PresetStage } from "../../../shared/questionBank/tagPresets/tagPresets";
+import { afterGroupRemoval, DEFAULT_TAGGING_PREFERENCES, groupTaggingToggle, KNOWLEDGE_KEY, KNOWLEDGE_GROUP, type TagBackfillResult, type TaggingChange } from "../../../shared/questionBank/taggingScope";
+import { useQuestionTagging } from "./useQuestionTagging";
 import { AppSelect } from "../ui/AppSelect";
 
 const DRAG_TYPE = "application/x-chalklee-tag-node";
@@ -59,9 +60,7 @@ type Drop = { key: string; position: "before" | "after" | "inside" };
  * After a preset is added: what it did, its undo while nothing else has changed the tree, the tags still outside every
  * group, and the groups recorded as the teacher's (forgotten again on undo).
  */
-interface PresetNotice { id: number; label: string; text: string; before: QuestionTagTree; after: QuestionTagTree; remaining: number; course: string; recorded: string[] }
-
-const presetLeaves = (nodes: readonly PresetNode[]): number => nodes.reduce((sum, node) => sum + (typeof node === "string" ? 1 : presetLeaves(node[1])), 0);
+interface PresetNotice { id: number; label: string; text: string; before: QuestionTagTree; after: QuestionTagTree; remaining: number; course: string; recorded: string[]; previous: Record<string, boolean>; groups: string[]; changed: string[] }
 
 /** The stage most of the workspace's questions are graded in. */
 function likelyStage(grades: ReadonlyArray<{ value: number; count: number }>): PresetStage {
@@ -92,9 +91,12 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   const [pendingDelete, setPendingDelete] = useState<QuestionTagGroup | null>(null);
   const [presetOpen, setPresetOpen] = useState(false);
   const [presetNotice, setPresetNotice] = useState<PresetNotice | null>(null);
-  // Deleting a subject's 知识点 group that conversions would grow again: said where it happens, with the way to stop it.
-  const [regrowNotice, setRegrowNotice] = useState<{ id: number } | null>(null);
-  const [tagging, setTagging] = useState<TaggingPreferences>(DEFAULT_TAGGING_PREFERENCES);
+  const [confirmBackfill, setConfirmBackfill] = useState<PresetNotice | null>(null);
+  const [backfill, setBackfill] = useState<"running" | TagBackfillResult | null>(null);
+  const rootRef = useRef(library.workspaceRoot);
+  rootRef.current = library.workspaceRoot;
+  const { preferences, save: saveTagging } = useQuestionTagging(picker ? null : library.workspaceRoot);
+  const tagging = preferences ?? DEFAULT_TAGGING_PREFERENCES;
   const noticeIdRef = useRef(0);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [sort, setSort] = useState<TagTreeSort>(loadTagTreeSort);
@@ -171,30 +173,28 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   useEffect(() => { setMenu(null); }, [tagTree]);
   // The undo only holds while the tree is still as the add left it.
   useEffect(() => { if (presetNotice && tagTree !== presetNotice.after && tagTree !== presetNotice.before) setPresetNotice(null); }, [tagTree]);
-  useEffect(() => { setPresetNotice(null); setRegrowNotice(null); setPresetOpen(false); }, [library.workspaceRoot]);
-  useEffect(() => {
-    let live = true;
-    setTagging(DEFAULT_TAGGING_PREFERENCES);
-    if (library.workspaceRoot && !picker) window.chalkLee.readQuestionTagging?.().then(value => { if (live) setTagging(value); }, () => { /* The defaults stand. */ });
-    return () => { live = false; };
-  }, [library.workspaceRoot, picker]);
+  useEffect(() => { setPresetNotice(null); setPresetOpen(false); setConfirmBackfill(null); setBackfill(null); }, [library.workspaceRoot]);
   const tagCounts = useMemo(() => new Map((counts?.tags ?? []).map(entry => [entry.value, entry.count])), [counts]);
   const usedList = useMemo(() => counts?.used ?? [], [counts]);
 
-  function changeTagging(change: { onlyExisting?: boolean; addPresets?: string[]; removePresets?: string[] }) {
-    const update = window.chalkLee.updateQuestionTagging;
-    if (!update) return;
-    void update(change).then(setTagging, error => notify?.(error instanceof Error ? error.message : "未能保存这项设置"));
+  function changeTagging(change: TaggingChange) {
+    void saveTagging(change).catch(error => notify?.(error instanceof Error ? error.message : "未能保存这项设置"));
   }
 
   function addPreset(addition: PresetAddition) {
     let plan: ReturnType<typeof planPresetMerge> | null = null;
-    const done = editTagTree(current => (plan = planPresetMerge(current, usedList, addition.parts, addition.excluded)).tree);
+    const course = addition.parts[0].path[0];
+    const done = editTagTree(current => (plan = planPresetMerge(current, usedList, addition.parts, addition.excluded)).tree,
+      () => changeTagging({ addPresets: recorded, choices: { [course]: next } }));
     if (!done || !plan) return;
     const result = plan as ReturnType<typeof planPresetMerge>;
     // The groups it added to are the teacher's classification from now on, a 知识点 group too.
     const recorded = [...new Set(result.pathIds.map(ids => ids.at(-1)).filter((id): id is string => !!id && !tagging.presets.includes(id)))];
-    if (recorded.length) changeTagging({ addPresets: recorded });
+    const groups = result.pathIds.flatMap(ids => ids.at(-1) ?? []);
+    const changed = addition.parts[0].path[1] === KNOWLEDGE_GROUP ? [KNOWLEDGE_KEY] : groups;
+    const previous = tagging.choices?.[course] ?? {};
+    const next = { ...previous };
+    for (const id of changed) next[id] = true;
     setPresetOpen(false);
     setFilter(""); setFilterOpen(false);
     // The path opens; the preset's own groups start folded so its first level reads at a glance.
@@ -203,30 +203,57 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
     const grouped = new Set(result.tree.groups.flatMap(tagsInGroup));
     const remaining = usedList.filter(tag => !grouped.has(tag)).length;
     const parts = [`已添加“${addition.label}”`, result.merged.length ? `并入 ${result.merged.length} 个已有标签` : "", remaining && onAskAssistant ? `还有 ${remaining} 个未归组` : ""].filter(Boolean);
-    setPresetNotice({ id: ++noticeIdRef.current, label: addition.label, text: parts.join("，"), before: result.before, after: result.tree, remaining, course: addition.parts[0]?.path[0] ?? addition.label, recorded });
+    setPresetNotice({ id: ++noticeIdRef.current, label: addition.label, text: parts.join("，"), before: result.before, after: result.tree, remaining, course, recorded, groups, previous, changed });
     const top = result.pathIds[0]?.[0];
     if (top) window.requestAnimationFrame(() => scrollRef.current?.querySelector(`[data-tag-row="g:${CSS.escape(top)}"]`)?.scrollIntoView({ block: "nearest" }));
   }
 
+  async function runBackfill(notice: PresetNotice) {
+    const root = library.workspaceRoot;
+    if (!root || !window.chalkLee.backfillQuestionTags) return;
+    setConfirmBackfill(null);
+    setPresetNotice(null);
+    setBackfill("running");
+    try {
+      const result = await window.chalkLee.backfillQuestionTags(root, notice.course, notice.groups);
+      if (root === rootRef.current) setBackfill(result);
+    } catch (reason) {
+      if (root !== rootRef.current) return;
+      setBackfill(null);
+      setPresetNotice(notice);
+      notify?.(reason instanceof Error ? reason.message : "未能给已有题目打标签");
+    }
+  }
+
+  async function undoBackfill(id: string) {
+    if (!library.workspaceRoot || !window.chalkLee.undoTagBackfill) return;
+    try {
+      const result = await window.chalkLee.undoTagBackfill(library.workspaceRoot, id);
+      setBackfill(null);
+      notify?.(result.kept.length ? `已恢复 ${result.restored} 道题，${result.kept.join("，")}` : `已恢复 ${result.restored} 道题的标签`);
+    } catch (reason) { notify?.(reason instanceof Error ? reason.message : "未能撤销"); }
+  }
+
   function undoPreset(notice: PresetNotice) {
     setPresetNotice(null);
-    const undone = editTagTree(current => {
+    editTagTree(current => {
       if (current !== notice.after) throw new Error("标签目录之后又改动过，无法撤销这次添加");
       return notice.before;
+    }, () => {
+      const next = { ...tagging.choices?.[notice.course] };
+      for (const id of notice.changed) {
+        if (next[id] === false) continue;
+        if (Object.hasOwn(notice.previous, id)) next[id] = notice.previous[id]; else delete next[id];
+      }
+      changeTagging({ removePresets: notice.recorded, choices: { [notice.course]: next } });
     });
-    if (undone && notice.recorded.length) changeTagging({ removePresets: notice.recorded });
   }
 
   function deleteGroup(group: QuestionTagGroup) {
-    const after = removeTagGroup(tagTree, group.id, usedTags);
-    if (!editTagTree(current => removeTagGroup(current, group.id, usedTags))) return;
-    const course = group.name === KNOWLEDGE_GROUP ? tagTree.groups.find(top => top.children.includes(group))?.name : undefined;
-    if (!course || tagging.onlyExisting || !PRESET_COURSES.some(item => item.id === course)) return;
-    // Would conversions grow it again? As they will tell, the tag counts standing in for the questions.
-    void loadPresetCourse(course).then(data => subjectTagging(after, course, tagging,
-      { knowledge: presetLeaves(data.knowledge), textbooks: new Set(data.textbooks.map(book => `${book.version} ${book.volume}`)) },
-      tags => tags.reduce((sum, tag) => sum + (tagCounts.get(tag) ?? 0), 0)))
-      .then(scope => { if (scope.knowledge === "catalog") setRegrowNotice({ id: ++noticeIdRef.current }); }, () => { /* No notice. */ });
+    const change = afterGroupRemoval(tagTree, group, tagging);
+    editTagTree(current => removeTagGroup(current, group.id, usedTags), () => {
+      if (Object.keys(change.choices ?? {}).length || change.removePresets?.length) changeTagging(change);
+    });
   }
 
   /** Where header-made tags and groups land: the 只看 group, a 只看 tag's group, else the top level. */
@@ -314,9 +341,17 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
     if (!row) return [newTag, newTop, preset];
     if (row.ref.kind === "group") {
       const group = row.node as QuestionTagGroup;
+      const toggle = preferences && groupTaggingToggle(tagTree, group, preferences);
+      const automatic: AppContextMenuItem[] = toggle ? [{
+        value: "automatic", label: "参与自动打标签", separatorBefore: true, checked: toggle.state,
+        ...(toggle.shared ? { shortcut: "所有学科" } : {}),
+        icon: toggle.state === "mixed" ? <Minus size={14} /> : toggle.state ? <Check size={14} /> : <span />,
+        onSelect: () => changeTagging({ choices: toggle.choices })
+      }] : [];
       return [
         { value: "new-sub", label: "新建子分组", icon: <FolderPlus size={14} />, onSelect: () => startNaming({ kind: "group", parentId: group.id }) },
         { value: "new-tag", label: "新建标签", icon: <TagPlus size={14} />, onSelect: () => startNaming({ kind: "tag", groupId: group.id }) },
+        ...automatic,
         { value: "rename", label: "重命名", icon: <Pencil size={14} />, shortcut: "F2", separatorBefore: true, onSelect: () => startNaming({ kind: "rename", groupId: group.id }) },
         { value: "delete", label: "删除分组", icon: <Trash2 size={14} />, tone: "danger", onSelect: () => { setMenu(null); setPendingDelete(group); } }
       ];
@@ -471,17 +506,11 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
             </button>
             <button ref={filterToggleRef} type="button" title="搜索标签名" aria-label="搜索标签名" disabled={!library.workspaceRoot}
               onClick={() => setFilterOpen(true)}><Search size={15} /></button>
-            <AppSelect className="pane-sort-select pane-more-select" label="更多" title={tagging.onlyExisting ? "更多：已设为只用已有标签" : "更多"} disabled={!library.workspaceRoot}
-              triggerIcon={<><Ellipsis size={15} aria-hidden="true" />{tagging.onlyExisting ? <span className="pane-more-dot" aria-hidden="true" /> : null}</>}
-              menuWidth={180} menuAlign="end" value="" selectedValues={tagging.onlyExisting ? ["only-existing"] : []}
-              options={[
-                { value: "add-preset", label: "添加标签体系", action: true },
-                { value: "only-existing", label: "只用已有标签", title: "ChalkLee AI 打标签时只从已有标签中选，不新建标签", toggle: true, group: "" }
-              ]}
-              onChange={value => {
-                if (value === "add-preset") setPresetOpen(true);
-                else if (value === "only-existing") changeTagging({ onlyExisting: !tagging.onlyExisting });
-              }} />
+            <AppSelect className="pane-sort-select" label="更多" title="更多" disabled={!library.workspaceRoot}
+              triggerIcon={<Ellipsis size={15} aria-hidden="true" />}
+              menuWidth={180} menuAlign="end" value=""
+              options={[{ value: "add-preset", label: "添加标签体系", action: true }]}
+              onChange={() => setPresetOpen(true)} />
           </div>
         </header>
       )}
@@ -505,6 +534,20 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
           editTagTree(current => ref.kind === "group" ? moveTagGroup(current, ref.id, null) : moveTag(current, ref.name, null));
           dragRef.current = null; setDrop(null);
         }}>
+        {backfill && !query && <div className="question-tag-notice" role="status">
+          <div className="question-tag-notice-text">
+            <Sparkles size={14} aria-hidden="true" />
+            <span>{backfill === "running" ? "正在给已有题目打标签" :
+              (backfill.stopped ? "已停止，" : "") + `已给 ${backfill.tagged} 道题补充标签`}</span>
+            {backfill !== "running" && <button className="question-tag-notice-close" type="button" aria-label="关闭提示" onClick={() => setBackfill(null)}><X size={13} /></button>}
+          </div>
+          {backfill !== "running" && backfill.skippedPapers > 0 && <div>跳过未识别学科的 {backfill.skippedPapers} 份文档</div>}
+          {backfill !== "running" && backfill.problem && <div role="alert">{backfill.problem}</div>}
+          <div className="question-tag-notice-actions">
+            {backfill === "running" ? <button type="button" onClick={() => void window.chalkLee.stopTagBackfill?.(library.workspaceRoot!)}>停止</button>
+              : backfill.undoId && <button type="button" onClick={() => void undoBackfill(backfill.undoId!)}>撤销</button>}
+          </div>
+        </div>}
         {presetNotice && !query ? (
           <div key={presetNotice.id} className="question-tag-notice" role="status">
             <div className="question-tag-notice-text">
@@ -514,25 +557,15 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
             </div>
             <div className="question-tag-notice-actions">
               <button type="button" title="移除这次添加的分组和标签，已有标签回到原处" onClick={() => undoPreset(presetNotice)}>撤销</button>
+              {window.chalkLee.backfillQuestionTags && !backfill && response?.status.questionCount ? (
+                <button type="button" onClick={() => setConfirmBackfill(presetNotice)}>给已有题目打标签</button>
+              ) : null}
               {presetNotice.remaining && onAskAssistant ? (
                 <button type="button" title={`把还没归组的 ${presetNotice.remaining} 个标签交给 ChalkLee AI：意思相同的并入体系中的标签，其余放进最合适的分组；改动题目前会先请你确认`}
                   onClick={() => { const notice = presetNotice; setPresetNotice(null); onAskAssistant(`把还没归组的 ${notice.remaining} 个标签整理进“${notice.course}”标签体系：意思相同的并入体系中的标签，其余放进最合适的分组`); }}>
                   <Sparkles size={12} aria-hidden="true" />用 ChalkLee AI 归入
                 </button>
               ) : null}
-            </div>
-          </div>
-        ) : null}
-        {regrowNotice && !query ? (
-          <div key={regrowNotice.id} className="question-tag-notice" role="status">
-            <div className="question-tag-notice-text">
-              <Tags size={14} aria-hidden="true" />
-              <span>以后转换还会按常用知识点打标签</span>
-              <button type="button" className="question-tag-notice-close" aria-label="关闭提示" title="关闭" onClick={() => setRegrowNotice(null)}><X size={13} /></button>
-            </div>
-            <div className="question-tag-notice-actions">
-              <button type="button" title="ChalkLee AI 打标签时只从已有标签中选，不新建标签；可在“更多”菜单中改回"
-                onClick={() => { setRegrowNotice(null); changeTagging({ onlyExisting: true }); }}>只用已有标签</button>
             </div>
           </div>
         ) : null}
@@ -631,6 +664,15 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
             <button type="button" className="danger" onClick={() => { const group = pendingDelete; setPendingDelete(null); deleteGroup(group); }}>删除分组</button>
           </footer>
         </ImportDialog>, document.body) : null}
+      {confirmBackfill && createPortal(
+        <ImportDialog title="给已有题目打标签？" onClose={() => setConfirmBackfill(null)}>
+          <p>用 ChalkLee AI 按“{confirmBackfill.label}”给题库中已识别为{confirmBackfill.course}的题目补充标签，会消耗模型额度。</p>
+          <p>保留已有标签，跳过已按这套分类标注的题目。可随时停止，整批可撤销。</p>
+          <footer>
+            <button type="button" onClick={() => setConfirmBackfill(null)}>取消</button>
+            <button type="button" className="primary" onClick={() => void runBackfill(confirmBackfill)}>开始打标签</button>
+          </footer>
+        </ImportDialog>, document.body)}
       {presetOpen ? <TagPresetDialog tagTree={tagTree} usedTags={usedList} tagCounts={tagCounts} defaultStage={likelyStage(response?.facets.grades ?? [])}
         onAdd={addPreset} onClose={() => setPresetOpen(false)} /> : null}
     </section>

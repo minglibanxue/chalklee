@@ -99,3 +99,13 @@ describe("ChalkLee AI marking knowledge", () => {
     expect(mayHoldKnowledge(reviewed)).toBe(true);
   });
 });
+
+
+it("does not reuse a question's old labels when its classification is unchecked", async () => {
+  const ask = vi.fn(async () => '{"knowledge":[{"start":"b2","end":"b3","points":["分式方程的定义"]}]}');
+  const items = await findDocumentKnowledge(handout(), [], ask, new AbortController().signal);
+  expect(items[0].tags).toBeUndefined();
+  const sent = JSON.parse((ask.mock.calls[0] as unknown as string[])[1]);
+  expect(sent.documentTags).toEqual([]);
+  expect(sent.outline).not.toContain("[分式方程的定义]");
+});

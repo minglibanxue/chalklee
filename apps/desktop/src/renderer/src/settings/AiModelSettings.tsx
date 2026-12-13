@@ -11,6 +11,8 @@ import { OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, type OcrProviderId, type Oc
 import {
   DEFAULT_SEARCH_PROVIDER, SEARCH_BUILT_IN_LABELS, SEARCH_CHAT_MODEL, SEARCH_NONE, SEARCH_SERVICE_LABELS, supportsBuiltInWebSearch, type SearchProviderId, type SearchSettingsView
 } from "../../../shared/settings/webSearch";
+import { supplementsKnowledge } from "../../../shared/questionBank/taggingScope";
+import { useQuestionTagging } from "../questionBank/useQuestionTagging";
 import { AppSelect } from "../ui/AppSelect";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
@@ -52,7 +54,8 @@ export function defaultConfigName(label: string, others: readonly Pick<AiService
   return uniqueName(label, others.map(service => service.name));
 }
 
-export function AiModelSettings({ services, loadError, route, conversionGuide = false, onReady, onExternalApps, conversionHandOff, onRoute, onServices, onSaved, leaveGuard }: {
+export function AiModelSettings({ workspaceRoot, services, loadError, route, conversionGuide = false, onReady, onExternalApps, conversionHandOff, onRoute, onServices, onSaved, leaveGuard }: {
+  workspaceRoot: string | null;
   services: AiServicesView | null;
   loadError?: string;
   route: AiRoute;
@@ -125,7 +128,7 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
   const service = route.view === "edit" ? services.services.find(item => item.id === route.serviceId) : undefined;
   if (service) return <ConfigForm key={service.id} service={service} services={services.services} initialProvider={service.provider} conversionGuide={conversionGuide} onExternalApps={onExternalApps} conversionHandOff={conversionHandOff} jobs={jobsOf("model", service.id)}
     onBack={back} onServices={onServices} onSaved={onSaved} onNotice={setSaveNotice} leaveGuard={leaveGuard} />;
-  return <Overview services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice}
+  return <Overview workspaceRoot={workspaceRoot} services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice}
     onExternalApps={onExternalApps} conversionHandOff={conversionHandOff}
     onRoute={navigate} onServices={onServices} onOcr={setOcr} onSearch={setSearch} onDismissNotice={() => setSaveNotice(null)} />;
 }
@@ -180,12 +183,33 @@ function ConversionHandOff({ handOff, onExternalApps }: { handOff(): Promise<voi
 const CONVERSION_READY = "模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。";
 const modelValue = (serviceId: string, model: string) => `${serviceId}\u0000${model}`;
 
-function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, onExternalApps, conversionHandOff, onRoute, onServices, onOcr, onSearch, onDismissNotice }: {
+/** The same workspace choice is available to teachers who use external AI only. */
+export function KnowledgeTagSetting({ id, root }: { id: string; root: string | null }) {
+  const { preferences, error, save } = useQuestionTagging(root);
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const change = async (enabled: boolean) => {
+    setSaving(true);
+    setProblem("");
+    try { await save({ supplementKnowledge: enabled }); }
+    catch (reason) { setProblem(settingsErrorMessage(reason)); }
+    finally { setSaving(false); }
+  };
+  const label = "自动补充内置知识点标签";
+  return <SettingsRow id={id} label={label} error={problem || error}
+    description={root ? "关闭后，只使用当前工作区已有的标签" : "打开工作区后可设置"}>
+    <SettingsSwitch checked={preferences ? supplementsKnowledge(preferences) : false} label={label}
+      disabled={!preferences || saving} onChange={enabled => void change(enabled)} />
+  </SettingsRow>;
+}
+
+function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuide, saveNotice, onExternalApps, conversionHandOff, onRoute, onServices, onOcr, onSearch, onDismissNotice }: {
+  workspaceRoot: string | null;
   services: AiServicesView; ocr: OcrSettingsView | null; search: SearchSettingsView | null; errors: { ocr?: string; search?: string }; conversionGuide: boolean; saveNotice: string | null;
   onExternalApps?(): void; conversionHandOff?(): Promise<void>;
   onRoute(route: AiRoute): void; onServices(view: AiServicesView): void; onOcr(view: OcrSettingsView): void; onSearch(view: SearchSettingsView): void; onDismissNotice(): void;
 }) {
-  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; tags?: string; fallback?: string }>({});
+  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; fallback?: string }>({});
   const add = (provider?: string) => onRoute({ view: "new", ...(provider ? { provider } : {}) });
   const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps, conversionHandOff) : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
   // Each row opens its own form; a tag beside the name says what kind it is, the line below where it comes from.
@@ -210,7 +234,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
     </SettingsGroup>
     {added.length ? <SettingsGroup id="ai-services" title="模型和服务">{added}</SettingsGroup> : null}
   </>;
-  const set = (kind: "ocr" | "search" | "tags" | "fallback", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
+  const set = (kind: "ocr" | "search" | "fallback", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
   const chooseOcr = (choice: string) => { set("ocr"); window.chalkLee.chooseOcr(choice).then(onOcr, error => set("ocr", settingsErrorMessage(error))); };
   const chooseSearch = (choice: string) => { set("search"); window.chalkLee.chooseSearch(choice).then(onSearch, error => set("search", settingsErrorMessage(error))); };
   const chatModel = services.services.find(item => item.id === services.current?.serviceId);
@@ -239,11 +263,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" error={chooseError.ocr || errors.ocr}
         none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由转换模型直接识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => add(newOcrProvider(ocr))} />
-      {/* Types and difficulty are always judged: they add nothing to the tag tree. */}
-      <SettingsRow id="ai-conversion-tags" label="自动打标签" description="按题库已有的分类打，还没有分类时按常用知识点" error={chooseError.tags || undefined}>
-        <SettingsSwitch checked={services.conversionTags} label="自动打标签"
-          onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
-      </SettingsRow>
+      <KnowledgeTagSetting key={workspaceRoot} id="ai-conversion-knowledge" root={workspaceRoot} />
       <SettingsRow id="ai-conversion-fallback" label="余额不足时自动切换" description="转换模型或文字识别余额用完时，改用已添加的其他配置继续转换" error={chooseError.fallback || undefined}>
         <SettingsSwitch checked={services.conversionFallback} label="余额不足时自动切换"
           onChange={enabled => { set("fallback"); window.chalkLee.setConversionFallback(enabled).then(onServices, error => set("fallback", settingsErrorMessage(error))); }} />

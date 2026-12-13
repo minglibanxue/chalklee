@@ -107,7 +107,6 @@ const api: ChalkLeeDesktopApi = {
   revealAiKey: id => ipcRenderer.invoke("ai:reveal-key", id),
   selectAiModel: (serviceId, model) => ipcRenderer.invoke("ai:select-model", serviceId, model),
   selectConversionModel: (serviceId, model) => ipcRenderer.invoke("ai:select-conversion-model", serviceId, model),
-  setConversionTags: enabled => ipcRenderer.invoke("ai:set-conversion-tags", enabled),
   setConversionFallback: enabled => ipcRenderer.invoke("ai:set-conversion-fallback", enabled),
   setConversionRequirements: text => ipcRenderer.invoke("ai:set-conversion-requirements", text),
   setAiReasoning: level => ipcRenderer.invoke("ai:set-reasoning", level),
@@ -254,8 +253,11 @@ const api: ChalkLeeDesktopApi = {
   setQuestionsRemoved: (questions, removed) => ipcRenderer.invoke("question-bank:set-removed", questions, removed),
   readQuestionTagTree: () => ipcRenderer.invoke("question-tags:read"),
   writeQuestionTagTree: tree => ipcRenderer.invoke("question-tags:write", tree),
+  backfillQuestionTags: (root, course, ids) => ipcRenderer.invoke("question-tagging:backfill", root, course, ids),
+  stopTagBackfill: root => ipcRenderer.invoke("question-tagging:stop", root),
+  undoTagBackfill: (root, id) => ipcRenderer.invoke("question-tagging:undo", root, id),
   readQuestionTagging: () => ipcRenderer.invoke("question-tagging:read"),
-  updateQuestionTagging: change => ipcRenderer.invoke("question-tagging:update", change),
+  updateQuestionTagging: (change, root) => ipcRenderer.invoke("question-tagging:update", change, root),
   onQuestionTagTreeChange: listener => {
     const handler = (_event: Electron.IpcRendererEvent, tree: QuestionTagTree) => listener(tree);
     ipcRenderer.on("question-tags:changed", handler);

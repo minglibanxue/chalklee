@@ -1,74 +1,75 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TAGGING_PREFERENCES, normalizeTaggingPreferences, subjectTagging, taggingGroups, type TaggingPreferences } from "./taggingScope";
-import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
+import { afterGroupRemoval, chooseBranches, DEFAULT_TAGGING_PREFERENCES as defaults, groupTaggingToggle, KNOWLEDGE_KEY, normalizeTaggingPreferences, subjectTagging, supplementsKnowledge } from "./taggingScope";
+import { removeTagGroup, tagsInGroup, type QuestionTagGroup } from "./tagTree";
 
-const catalog = { knowledge: 300, textbooks: new Set(["人教版 七年级上册", "人教版 八年级上册"]) };
 const group = (id: string, name: string, children: QuestionTagGroup["children"]): QuestionTagGroup => ({ id, name, children });
-const tags = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index + 1}`);
-/** `tagged`: questions carrying each tag, as if none carried two. */
-const scopeOf = (tree: QuestionTagTree, tagged: Record<string, number> = {}, preferences: TaggingPreferences = DEFAULT_TAGGING_PREFERENCES, course: string | null = "初中数学") =>
-  subjectTagging(tree, course, preferences, catalog, list => list.reduce((sum, tag) => sum + (tagged[tag] ?? 0), 0));
+const book = group("b", "人教版 七年级上册", [group("a", "第一章", ["1.1 正数与负数"]), group("d", "第二章", ["2.1 有理数"])]);
+const knowledge = group("k", "知识点", ["数轴", "绝对值"]);
+const math = "初中数学";
+const tree = { groups: [group("m", math, [book, group("t", "跨章节专题", ["综合"]), knowledge])], tags: ["旧标签"] };
+const scope = (choices = {}) => subjectTagging(tree, math, { ...defaults, choices: { [math]: choices } });
 
-describe("what a subject's questions are tagged with", () => {
-  it("offers the knowledge points to a workspace without classifications", async () => {
-    expect(await scopeOf({ groups: [], tags: ["随手标签"] })).toEqual({ teacherInUse: false, grown: null, knowledge: "catalog" });
-    // Grown ones keep growing while nothing of the teacher's is in use.
-    const grown = group("k", "知识点", ["一次函数"]);
-    expect(await scopeOf({ groups: [group("c", "初中数学", [grown])], tags: [] })).toMatchObject({ teacherInUse: false, grown, knowledge: "catalog" });
+describe("automatic tagging by subject", () => {
+  it("supplements by default with no groups, textbooks, custom groups or a manually added knowledge preset", () => {
+    expect(supplementsKnowledge(defaults)).toBe(true);
+    expect(subjectTagging({ groups: [], tags: [] }, math, defaults).catalog).toBe(true);
+    expect(subjectTagging({ groups: [group("m", math, [book])], tags: [] }, math, defaults).catalog).toBe(true);
+    expect(subjectTagging({ groups: [group("g", "专题", ["专题一"])], tags: [] }, math, defaults).catalog).toBe(true);
+    expect(subjectTagging(tree, math, { ...defaults, presets: ["k"] }).catalog).toBe(true);
+    expect(subjectTagging(tree, "初中物理", defaults).catalog).toBe(true);
+    expect(subjectTagging(tree, null, defaults).groups).toEqual([]);
+    expect(subjectTagging(tree, "小学道德与法治", defaults).catalog).toBe(false);
   });
-
-  it("counts a textbook added from the preset as in use, and leaves a few grown knowledge points alone", async () => {
-    const grown = group("k", "知识点", ["一次函数", "平方根"]);
-    const tree = { groups: [group("c", "初中数学", [group("b", "人教版 八年级上册", ["16.1.1 同底数幂的乘法"]), grown])], tags: [] };
-    const scope = await scopeOf(tree, { "16.1.1 同底数幂的乘法": 4000, 一次函数: 3, 平方根: 2 });
-    expect(scope).toEqual({ teacherInUse: true, grown, knowledge: "off" });
-    expect(taggingGroups(tree, "初中数学", scope)).toEqual([group("c", "初中数学", [group("b", "人教版 八年级上册", ["16.1.1 同底数幂的乘法"])])]);
+  it("includes existing knowledge alongside textbooks until the teacher turns supplementation off", () => {
+    expect(scope()).toMatchObject({ catalog: true, loose: false });
+    expect(scope().groups.flatMap(tagsInGroup)).toEqual(["1.1 正数与负数", "2.1 有理数", "综合", "数轴", "绝对值"]);
+    const disabled = { ...defaults, supplementKnowledge: false };
+    const current = subjectTagging(tree, math, disabled);
+    expect(current).toMatchObject({ catalog: false, loose: false });
+    expect(current.groups.flatMap(tagsInGroup)).toEqual(["1.1 正数与负数", "2.1 有理数", "综合"]);
+    expect(groupTaggingToggle(tree, knowledge, disabled)?.state).toBe(false);
+    const existing = subjectTagging(tree, math, { ...disabled, choices: { [math]: { $knowledge: true, $loose: true } } });
+    expect(existing).toMatchObject({ catalog: false, loose: true });
+    expect(existing.groups.flatMap(tagsInGroup)).toContain("数轴");
   });
-
-  it("keeps knowledge points in use beside a textbook added later", async () => {
-    const tree = { groups: [group("c", "初中数学", [group("b", "人教版 七年级上册", []), group("k", "知识点", ["一次函数"])])], tags: [] };
-    expect(await scopeOf(tree, { 一次函数: 500 })).toMatchObject({ teacherInUse: true, knowledge: "catalog" });
+  it("keeps the workspace switch independent from the group shortcut and respects a teacher's exclusions", () => {
+    const enabled = { ...defaults, supplementKnowledge: true };
+    const disabled = { ...defaults, supplementKnowledge: false };
+    expect(subjectTagging(tree, math, enabled).catalog).toBe(true);
+    expect(subjectTagging({ groups: [], tags: [] }, math, disabled).catalog).toBe(false);
+    const included = groupTaggingToggle(tree, knowledge, disabled)!;
+    const current = subjectTagging(tree, math, { ...disabled, choices: included.choices });
+    expect(current.catalog).toBe(false);
+    expect(current.groups.flatMap(tagsInGroup)).toContain("数轴");
+    const excluded = groupTaggingToggle(tree, knowledge, enabled)!;
+    const limited = subjectTagging(tree, math, { ...enabled, choices: excluded.choices });
+    expect(limited.catalog).toBe(false);
+    expect(limited.groups.flatMap(tagsInGroup)).not.toContain("数轴");
+    expect(subjectTagging(tree, math, { ...enabled, onlyExisting: true }).catalog).toBe(true);
+    expect(subjectTagging(tree, math, { ...disabled, presets: ["k"] }).groups.flatMap(tagsInGroup)).toContain("数轴");
   });
-
-  it("counts a classification the teacher built as in use once it is sizeable, even before any question is tagged", async () => {
-    const review = group("r", "一轮复习", tags("专题", 15));
-    expect(await scopeOf({ groups: [review], tags: [] })).toMatchObject({ teacherInUse: true, knowledge: "off" });
-    // A few groups tried out are not; nor are a few tags used on a few questions.
-    const tried = { groups: [group("f", "函数", ["一次函数", "反比例函数"]), group("e", "易错题", ["粗心"])], tags: [] };
-    expect(await scopeOf(tried, { 一次函数: 5 })).toMatchObject({ teacherInUse: false, knowledge: "catalog" });
-    // Used on many questions, it is.
-    expect(await scopeOf(tried, { 一次函数: 15, 粗心: 6 })).toMatchObject({ teacherInUse: true, knowledge: "off" });
+  it("remembers nested choices, including a child turned back on and no groups at all", () => {
+    const off = chooseBranches({}, scope().branches, false);
+    expect(scope(off)).toMatchObject({ catalog: false, loose: false, groups: [] });
+    const partial = chooseBranches(off, [scope(off).branches[0].children[1]], true);
+    expect(scope(partial).groups.flatMap(tagsInGroup)).toEqual(["2.1 有理数"]);
+    expect(scope(partial).branches[0].state).toBe("mixed");
+    const all = chooseBranches(partial, [scope(partial).branches[0]], true);
+    expect(scope(all).groups.flatMap(tagsInGroup)).toEqual(tagsInGroup(book));
+    const toggled = groupTaggingToggle(tree, book, defaults)!;
+    expect(scope(toggled.choices[math]).groups.flatMap(tagsInGroup)).toEqual(["综合", "数轴", "绝对值"]);
   });
-
-  it("treats knowledge points the teacher added as theirs: picked from as they are, never grown", async () => {
-    const added = group("k", "知识点", ["一次函数"]);
-    const tree = { groups: [group("c", "初中数学", [added])], tags: [] };
-    expect(await scopeOf(tree, {}, { onlyExisting: false, presets: ["k"] })).toEqual({ teacherInUse: true, grown: null, knowledge: "off" });
-    expect(taggingGroups(tree, "初中数学", await scopeOf(tree, {}, { onlyExisting: false, presets: ["k"] }))).toEqual(tree.groups);
-    // Most of the catalog, as an add from before adds were recorded.
-    const whole = { groups: [group("c", "初中数学", [group("k", "知识点", tags("点", 150))])], tags: [] };
-    expect(await scopeOf(whole)).toMatchObject({ teacherInUse: true, grown: null, knowledge: "off" });
+  it("does not regenerate a deleted knowledge branch even without a textbook", () => {
+    const original = { groups: [group("m", math, [knowledge])], tags: [] };
+    const after = removeTagGroup(original, "k", new Set(["数轴"]));
+    const saved = afterGroupRemoval(original, knowledge, defaults);
+    expect(saved.choices?.[math][KNOWLEDGE_KEY]).toBe(false);
+    expect(subjectTagging(after, math, { ...defaults, choices: saved.choices })).toMatchObject({ catalog: false, loose: false });
+    expect(after.tags).toEqual(["数轴"]);
   });
-
-  it("offers only the knowledge points already grown when the teacher asked for no new tags", async () => {
-    const grown = group("k", "知识点", ["一次函数"]);
-    const tree = { groups: [group("c", "初中数学", [grown])], tags: [] };
-    const scope = await scopeOf(tree, {}, { onlyExisting: true, presets: [] });
-    expect(scope.knowledge).toBe("existing");
-    expect(taggingGroups(tree, "初中数学", scope)).toEqual(tree.groups);
-  });
-
-  it("decides subject by subject, showing a paper only its subject's groups and the teacher's own", async () => {
-    const tree = { groups: [group("m", "初中数学", [group("b", "人教版 八年级上册", [])]), group("p", "初中物理", [group("pk", "知识点", ["力"])]), group("o", "我的专题", ["压轴"])], tags: [] };
-    expect(await scopeOf(tree, {}, DEFAULT_TAGGING_PREFERENCES, "初中物理")).toMatchObject({ teacherInUse: false, knowledge: "catalog" });
-    const physics = await scopeOf(tree, {}, DEFAULT_TAGGING_PREFERENCES, "初中物理");
-    expect(taggingGroups(tree, "初中物理", physics).map(item => item.name)).toEqual(["我的专题"]);
-    // Not knowing the subject, every group is shown and no knowledge point offered.
-    expect(await scopeOf(tree, {}, DEFAULT_TAGGING_PREFERENCES, null)).toMatchObject({ knowledge: "off" });
-  });
-
-  it("reads saved choices defensively", () => {
-    expect(normalizeTaggingPreferences({ onlyExisting: "yes", presets: ["a", "a", 3, "bad id!"] })).toEqual({ onlyExisting: false, presets: ["a"] });
-    expect(normalizeTaggingPreferences(null)).toEqual(DEFAULT_TAGGING_PREFERENCES);
+  it("keeps legacy restrictions and rejects malformed choices", () => {
+    const saved = normalizeTaggingPreferences({ onlyExisting: true, presets: ["a", "a", 3, "bad id!"], choices: { [math]: { b: false, c: 1 }, Bad: { d: true } } });
+    expect(saved).toEqual({ onlyExisting: true, presets: ["a"], choices: { [math]: { b: false } } });
+    expect(subjectTagging(tree, "初中物理", saved).catalog).toBe(false);
   });
 });

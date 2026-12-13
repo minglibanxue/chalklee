@@ -8,6 +8,7 @@ import {
   AI_CLI_DEFAULT_MODEL, AI_PROXY_MODES, AI_THINKING_ORDER, aiProviderPreset, balanceFallback, defaultAiServiceName, isAiCliProvider,
   type AiApiStyle, type AiReasoning, type AiProxyMode, type AiServiceConfig, type AiServiceDraft, type AiServicesView
 } from "../../shared/settings/aiProviders";
+import type { TaggingPreferences } from "../../shared/questionBank/taggingScope";
 import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
 import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
@@ -18,7 +19,7 @@ import { addCompanionSearch } from "./search";
 type StoredService = AiServiceConfig & { encryptedApiKey?: string };
 /**
  * `activeId`/`activeModel` are the AI panel's model; `conversionId`/`conversionModel` the one chosen for converting originals.
- * `conversionTags: false` turns off tags while converting (types and difficulty are still judged); absent, they are on.
+ * Legacy `conversionTags: false` only supplies a fallback for workspaces without a knowledge preference.
  * `conversionFallback: true` lets a conversion go on with another model when the conversion model's balance runs out.
  * `conversionRequirements` is the teacher's 转换要求, by which each converted paper is tidied; absent, nothing is.
  * `reasoning` is the thinking level chosen in the AI panel, kept while a model that lacks it uses the nearest one;
@@ -164,11 +165,16 @@ async function view(settings: StoredSettings): Promise<AiServicesView> {
   const { thinking, reasoning } = await panelThinking(settings);
   return {
     ...chosen(settings),
-    conversionTags: settings.conversionTags !== false,
     conversionFallback: settings.conversionFallback === true,
     conversionRequirements: settings.conversionRequirements ?? "",
     reasoning, reasoningLevels: ["default", ...thinking?.levels ?? []]
   };
+}
+
+/** Respect the old app-wide opt-out until the teacher makes a workspace choice. Existing tags remain eligible. */
+export async function withLegacyTagPreference(preferences: TaggingPreferences): Promise<TaggingPreferences> {
+  if (preferences.supplementKnowledge !== undefined || preferences.onlyExisting) return preferences;
+  return (await readSettings()).conversionTags === false ? { ...preferences, supplementKnowledge: false } : preferences;
 }
 
 export async function listAiServices(): Promise<AiServicesView> {
@@ -356,16 +362,6 @@ export function setConversionFallback(enabled: boolean): Promise<AiServicesView>
   });
 }
 
-/** Chosen in settings: whether converting also tags each question with knowledge points. */
-export function setConversionTags(enabled: boolean): Promise<AiServicesView> {
-  return serialized(async () => {
-    const { conversionTags: _tags, ...settings } = await readSettings();
-    const next: StoredSettings = enabled ? settings : { ...settings, conversionTags: false };
-    await writeSettings(next);
-    return view(next);
-  });
-}
-
 /** Written in settings, or by ChalkLee AI when the teacher asks: the 转换要求 each converted paper is tidied by. */
 export function setConversionRequirements(text: string): Promise<AiServicesView> {
   return serialized(async () => {
@@ -447,7 +443,7 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   const { model: thinking } = await modelThinking(active, model);
   return {
     ...credentials, ...(thinking ? { thinking } : {}),
-    ...(settings.conversionTags === false ? { tagQuestions: false } : {}), ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
+    ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
   };
 }
 

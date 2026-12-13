@@ -3,6 +3,7 @@ import type { Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiServiceDraft, AiServicesView } from "../../../shared/settings/aiProviders";
+import type { TaggingChange, TaggingPreferences } from "../../../shared/questionBank/taggingScope";
 import type { AppUpdateState } from "../../../shared/settings/app";
 import { activeChoice } from "../../../shared/settings/addedServices";
 import { DEFAULT_FETCH_BASE_URL, DEFAULT_SEARCH_BASE_URL, SEARCH_SERVICE_LABELS, searchProviderEndpoints, type SearchConfigDraft, type SearchConfigView, type SearchSettingsView } from "../../../shared/settings/webSearch";
@@ -18,7 +19,7 @@ const { SettingsDialog } = await import("./SettingsDialog");
 let root: Root;
 let container: HTMLElement;
 const services: AiServicesView = {
-  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionTags: true, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"],
+  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"],
   services: [{ id: "s1", provider: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", api: "openai-completions", models: ["deepseek-v4-flash", "deepseek-v4-pro"], proxy: "direct", hasApiKey: true }]
 };
 /**
@@ -96,6 +97,8 @@ const api = (deepSeek = false) => ({
   deleteAiService: vi.fn(async (_id: string) => services),
   selectAiModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, current: { serviceId, model } })),
   selectConversionModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, conversion: { serviceId, model } })),
+  readQuestionTagging: vi.fn(async (): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [] })),
+  updateQuestionTagging: vi.fn(async (change: TaggingChange, _root: string): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [], ...change })),
   setConversionRequirements: vi.fn(async (text: string) => ({ ...services, conversionRequirements: text.trim() })),
   listAiModels: vi.fn(async () => [] as string[]),
   revealAiKey: vi.fn(async () => "sk-saved-123"),
@@ -140,7 +143,7 @@ async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string
 const appearance = () => ({ mode: "light" as const, color: "blue" as const, appearance: "light" as const, onMode: vi.fn(), onColor: vi.fn() });
 async function mount(chalkLee = api(), onClose = vi.fn(), initialTarget: "general" | "ai" | "search" = "ai", theme = appearance(), conversionGuide = false, onReady?: () => void) {
   Object.assign(window, { chalkLee });
-  act(() => root.render(<SettingsDialog initialPage={initialTarget === "search" ? "ai" : initialTarget} initialAiSection={initialTarget === "search" ? "search" : undefined} conversionGuide={conversionGuide} logoSrc="logo.svg" appearance={theme} onReady={onReady} onClose={onClose} />));
+  act(() => root.render(<SettingsDialog workspaceRoot="/math" initialPage={initialTarget === "search" ? "ai" : initialTarget} initialAiSection={initialTarget === "search" ? "search" : undefined} conversionGuide={conversionGuide} logoSrc="logo.svg" appearance={theme} onReady={onReady} onClose={onClose} />));
   await flush();
   return { chalkLee, onClose, theme };
 }
@@ -204,13 +207,27 @@ describe("settings window", () => {
     expect(container.querySelector("h1")?.textContent).toBe("外部 AI 连接");
   });
 
+  it("keeps the workspace knowledge switch visible and preserves the saved choice on failure", async () => {
+    const { chalkLee } = await mount();
+    expect(container.querySelector('[aria-label="自动打标签"]')).toBeNull();
+    const toggle = container.querySelector('[aria-label="自动补充内置知识点标签"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    chalkLee.updateQuestionTagging.mockRejectedValueOnce(new Error("无法保存"));
+    await click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("无法保存");
+    await click(toggle);
+    expect(chalkLee.updateQuestionTagging).toHaveBeenLastCalledWith({ supplementKnowledge: false }, "/math");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("groups search under conversations and OCR and tags under conversion, every option with an icon", async () => {
     const { chalkLee } = await mount(api(true));
     expect(Array.from(container.querySelectorAll(".settings-nav button")).map(item => item.textContent)).toEqual(["通用", "ChalkLee AI", "外部 AI 连接", "关于"]);
     expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["对话", "转换原稿", "模型和服务"]);
     const rowsIn = (group: string) => Array.from(container.querySelectorAll(`[data-setting-id="${group}"] .settings-row`)).map(row => row.getAttribute("data-setting-id"));
     expect(rowsIn("ai-chat")).toEqual(["ai-chat-model", "ai-search"]);
-    expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-tags", "ai-conversion-fallback", "ai-conversion-requirements"]);
+    expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-knowledge", "ai-conversion-fallback", "ai-conversion-requirements"]);
     expect(["ai-chat-model", "ai-conversion-model", "ai-conversion-ocr", "ai-search"].map(id => trigger(id).textContent)).toEqual(["DeepSeek", "DeepSeek", "DeepSeek OCR", "DeepSeek 搜索"]);
     expect((await menu("ai-chat-model")).at(-1)).toBe("添加 AI 大模型…");
     expect(menuOptions()[0].querySelector(".app-select-check")).not.toBeNull();
@@ -337,6 +354,43 @@ describe("settings window", () => {
     await pick("由外部 AI 自己识别");
     await flush();
     expect(edit()).toBeNull();
+  });
+
+  it("finds the workspace choice by its old name in external AI without a configured model", async () => {
+    const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
+    const { chalkLee } = await mount({ ...api(), listAiServices: vi.fn(async () => empty) });
+    const search = container.querySelector<HTMLInputElement>('[aria-label="搜索设置"]')!;
+    await type(search, "自动打标签");
+    const hits = container.querySelectorAll(".settings-result");
+    expect(hits).toHaveLength(1);
+    expect(hits[0].textContent).toContain("外部 AI");
+    await click(hits[0]);
+    await flush();
+    const section = container.querySelector('[data-setting-id="mcp-conversion"]')!;
+    expect(section.querySelector('[aria-label="自动打标签"]')).toBeNull();
+    const toggle = section.querySelector('[aria-label="自动补充内置知识点标签"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await click(toggle);
+    expect(chalkLee.updateQuestionTagging).toHaveBeenCalledWith({ supplementKnowledge: false }, "/math");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shares the workspace knowledge choice between external AI and ChalkLee AI in either direction", async () => {
+    const state: TaggingPreferences = { onlyExisting: false, presets: [] };
+    await mount({
+      ...api(),
+      readQuestionTagging: vi.fn(async () => ({ ...state })),
+      updateQuestionTagging: vi.fn(async (change: TaggingChange, _root: string) => ({ ...Object.assign(state, change) }))
+    });
+    const toggle = () => container.querySelector('[aria-label="自动补充内置知识点标签"]')!;
+    await click(toggle());
+    await click(button("外部 AI 连接"));
+    await flush();
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    await click(toggle());
+    await click(button("ChalkLee AI"));
+    await flush();
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 
   it("shares 转换要求 between 外部 AI 连接 and ChalkLee AI, even without an AI model configured", async () => {
@@ -631,7 +685,7 @@ describe("settings window", () => {
   });
 
   it("explains the model and next step when built-in conversion opens settings", async () => {
-    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionTags: true, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
+    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
     await mount(empty, vi.fn(), "ai", appearance(), true);
     const guide = "转换需要先接上 AI 大模型，接好后会接着转换。不想配置的话，也可以在外部 AI 连接中接入 WorkBuddy 等应用，用它们自己的模型转换。";
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
@@ -692,7 +746,7 @@ describe("settings window", () => {
     expect(row().querySelector(".app-select-trigger")?.textContent).toBe("百炼");
     // Another model has no OCR picked for it: the row says so rather than naming that model.
     expect(ocrRow().textContent).toBe("不用 OCR");
-    expect(container.querySelector('[data-setting-id="ai-conversion-tags"]')).not.toBeNull();
+    expect(container.querySelector('[data-setting-id="ai-conversion-knowledge"]')).not.toBeNull();
   });
 
   it("asks in the middle of the window whether to save, wherever the person leaves from", async () => {
@@ -985,7 +1039,7 @@ describe("settings window", () => {
 
   it("opens an existing Token Plan configuration under Bailian without changing its saved settings", async () => {
     const chalkLee = api();
-    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionTags: true, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
+    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
       name: "百炼套餐", baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", api: "openai-completions", models: ["qwen3.8-flash"], proxy: "direct", hasApiKey: true }] });
     await mount(chalkLee);
     await click(container.querySelector(".settings-service-row")!);
@@ -1002,7 +1056,7 @@ describe("settings window", () => {
   it("keeps an earlier generated name until the form changes, then follows the model until a name is typed", async () => {
     const chalkLee = api();
     const claude = { ...services.services[0], provider: "anthropic" as const, baseUrl: "https://api.anthropic.com", api: "anthropic-messages" as const };
-    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionTags: true, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
+    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
       { ...claude, id: "auto", name: "claude-sonnet-5-Anthropic", models: ["claude-sonnet-5"], nameIsCustom: false },
       { ...claude, id: "other", name: "claude-opus-5-5", models: ["claude-opus-5-5"] }
     ] };

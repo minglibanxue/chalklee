@@ -57,7 +57,7 @@ describe("external-agent conversion sessions", () => {
       own.provenance!.sources[0].sha256 = "0".repeat(64);
       own.provenance!.anchors = [{ nodeId: "q1_p", sourceId: "original", locator: { kind: "pdf", page: 1, box: [80, 120, 600, 40] } }];
       own.content.content = [
-        { type: "question", attrs: { id: "q1", kind: "solution", number: { mode: "fixed", label: "1" } }, content: [{ type: "questionStem", attrs: { id: "q1_stem" }, content: [
+        { type: "question", attrs: { id: "q1", kind: "solution", number: { mode: "fixed", label: "1" }, tags: ["底稿里未选的标签"] }, content: [{ type: "questionStem", attrs: { id: "q1_stem" }, content: [
           { type: "paragraph", attrs: { id: "q1_p" }, content: [{ type: "text", text: "火柴摆成的算式 " }, { type: "mathInline", attrs: { latex: "5+7=12" } }] },
           { type: "graphic", attrs: { id: "q1_g", svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><line x1="0" y1="10" x2="40" y2="10" stroke="black"/></svg>', widthPercent: 40 } }
         ] }] }

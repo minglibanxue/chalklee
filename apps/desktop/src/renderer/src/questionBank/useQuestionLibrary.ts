@@ -273,7 +273,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   }, [active, workspaceRoot, searchState.root, currentId, kind, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, limit, revision, treeSaves, waitingForGroups]);
 
   /** Applies a tag-group edit at once and saves it; a failed save puts the saved tree back. */
-  const editTagTree = useCallback((edit: (tree: QuestionTagTree) => QuestionTagTree): boolean => {
+  const editTagTree = useCallback((edit: (tree: QuestionTagTree) => QuestionTagTree, onSaved?: () => void): boolean => {
     let next: QuestionTagTree;
     try { next = edit(tagTreeRef.current); }
     catch (reason) { notify(reason instanceof Error ? reason.message : String(reason)); return false; }
@@ -283,10 +283,13 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     treeWriteRef.current = write.catch(() => undefined);
     const root = treeRootRef.current;
     write.then(saved => {
+      if (root !== treeRootRef.current) return;
+      onSaved?.();
       savedTreeRef.current = saved; setTreeSaves(value => value + 1);
       if (root) savedTrees.dispatchEvent(new CustomEvent<SavedTree>("saved", { detail: { root, tree: saved, from: treeOwner } }));
     })
       .catch(reason => {
+        if (root !== treeRootRef.current) return;
         notify(`未能保存标签分组：${reason instanceof Error ? reason.message : String(reason)}`);
         tagTreeRef.current = savedTreeRef.current;
         setTagTree(savedTreeRef.current);

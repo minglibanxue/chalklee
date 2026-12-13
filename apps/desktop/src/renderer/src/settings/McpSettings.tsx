@@ -9,7 +9,7 @@ import qwenWorkLogo from "../assets/external-apps/qwen-work.png";
 import type { McpClientTab } from "./settingsSearch";
 import type { AiServicesView } from "../../../shared/settings/aiProviders";
 import { OCR_NONE, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
-import { ConversionRequirementsRow, type LeaveGuard } from "./AiModelSettings";
+import { ConversionRequirementsRow, KnowledgeTagSetting, type LeaveGuard } from "./AiModelSettings";
 import { ChoiceRow, OCR_PREFIX } from "./addedServices";
 import { newOcrProviderId, OcrForm, ocrJobs } from "./OcrSettings";
 import { SettingsBackLink, SettingsCopyBlock, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage, useCopy } from "./settingsControls";
@@ -52,12 +52,13 @@ function ClientIcon({ logo, framed, tile, size = "row" }: { logo?: string; frame
     : <span className={`${cls} generic`} aria-hidden="true"><Ellipsis size={size === "header" ? 14 : 16} /></span>;
 }
 
-export function McpSettings({ settings, loadError, client, onClient, onSettings, requirements, onServices, leaveGuard }: {
+export function McpSettings({ settings, loadError, client, onClient, onSettings, workspaceRoot, requirements, onServices, leaveGuard }: {
   settings: McpSettingsView | null;
   loadError?: string;
   client: McpClientTab | null;
   onClient(client: McpClientTab | null): void;
   onSettings(view: McpSettingsView): void;
+  workspaceRoot: string | null;
   requirements?: string;
   onServices(view: AiServicesView): void;
   leaveGuard: MutableRefObject<LeaveGuard | null>;
@@ -237,6 +238,7 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
         <SettingsSwitch checked={ocr?.externalFallback ?? false} disabled={!ocr} label="余额不足时自动切换"
           onChange={enabled => { setFallbackError(""); window.chalkLee.setExternalOcrFallback(enabled).then(setOcr, error => setFallbackError(settingsErrorMessage(error))); }} />
       </SettingsRow>
+      <KnowledgeTagSetting key={workspaceRoot} id="mcp-conversion-knowledge" root={workspaceRoot} />
       <ConversionRequirementsRow id="mcp-conversion-requirements"
         description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），与 ChalkLee AI 共用"
         saved={requirements} onServices={onServices} />

@@ -36,13 +36,12 @@ function paper(title: string, content: unknown[]): ChalkLeeDocument {
   return document;
 }
 const credentials = { baseUrl: "https://example.test", model: "m", apiKey: "k" };
+const noSupplement = { preferences: { onlyExisting: false, presets: [], supplementKnowledge: false } };
 const names = (node: any): unknown => typeof node === "string" ? node : [node.name, node.children.map(names)];
 
-function memoryStore(tree: QuestionTagTree, used: string[] = [], options: { preferences?: TaggingPreferences; tagged?: Record<string, number> } = {}) {
+function memoryStore(tree: QuestionTagTree, used: string[] = [], options: { preferences?: TaggingPreferences } = {}) {
   const state = { tree };
-  // `tagged`: how many questions carry each tag, as if no question carried two of them.
-  const questionsTagged = (tags: readonly string[]) => tags.reduce((sum, tag) => sum + (options.tagged?.[tag] ?? 0), 0);
-  setConversionTagStore({ read: async () => ({ tree: state.tree, used, preferences: options.preferences, questionsTagged }), update: async (_root, change) => { state.tree = change(state.tree); } });
+  setConversionTagStore({ read: async () => ({ tree: state.tree, used, preferences: options.preferences }), update: async (_root, change) => { state.tree = change(state.tree); } });
   return state;
 }
 
@@ -114,9 +113,9 @@ describe("tagging reply", () => {
   });
 
   it("keeps only the tags offered, written as offered", () => {
-    const choose = tagChooser(["函数的图像", "16.1.1 同底数幂的乘法"], ["16.1 幂的运算"]);
+    const choose = tagChooser(["函数的图像", "16.1.1 同底数幂的乘法"]);
     const tags = parseTaggingReply('{"tags":{"q1":["函数的图像","16.1.1同底数幂的乘法","16.1 幂的运算","自拟的考点"]}}', new Set(["q1"]), tag => tag, choose);
-    expect(tags.tags.get("q1")).toEqual(["函数的图像", "16.1.1 同底数幂的乘法", "16.1 幂的运算"]);
+    expect(tags.tags.get("q1")).toEqual(["函数的图像", "16.1.1 同底数幂的乘法"]);
   });
 
   it("turns a tag written as a path into its own name, unless the teacher keeps that name", () => {
@@ -158,6 +157,19 @@ describe("types and difficulty", () => {
 });
 
 describe("tagging converted questions", () => {
+  it("discards a late suggestion when the teacher disables supplementation during conversion", async () => {
+    const tree = { groups: [], tags: [] };
+    memoryStore(tree);
+    const document = paper("七年级数学练习", [question("q1", "求平方根", ["旧标签"])]);
+    runImportAgent.mockImplementationOnce(async () => {
+      memoryStore(tree, [], noSupplement);
+      return JSON.stringify({ tags: { q1: ["平方根"] }, difficulty: { q1: "easy" } });
+    });
+    const result = await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
+    expect(result).toMatchObject({ tagged: 0, knowledgeTags: [], rated: 1 });
+    expect(document.content.content[0]).toMatchObject({ attrs: { tags: ["旧标签"], difficulty: "easy" } });
+  });
+
   it("tags independent batches concurrently while preserving every question and deterministic group choices", async () => {
     memoryStore({ groups: [], tags: [] });
     const document = paper("九年级数学练习", Array.from({ length: 121 }, (_, i) => question(`q${i}`, "求平方根", ["老师标签"])));
@@ -326,25 +338,25 @@ describe("tagging converted questions", () => {
   });
 
   it("without a classification of the teacher's in use, offers the subject's knowledge points and files those used under the subject", async () => {
-    const state = memoryStore({ groups: [], tags: ["反比例函数"] }, ["配方法"]);
+    const state = memoryStore({ groups: [], tags: [] });
     runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["平方根"], q2: ["反比例函数", "函数"], q3: ["配方法", "数形结合"] } }));
     const document = paper("九年级数学期中试卷", [question("q1", "4 的平方根是____", ["老师的标签"]), question("q2", "y=k/x 过点(1,2)"), question("q3", "用配方法解方程")]);
 
     const tagging = await tagConvertedQuestions("/w", document, "期中.pdf", credentials, new AbortController().signal);
 
     const input = JSON.parse(runImportAgent.mock.calls[0][1]);
-    expect(input).toMatchObject({ course: "初中数学", tagTree: [], otherTags: ["反比例函数", "配方法"], knowledgePoints: [{ 数与式: [{ 实数: ["平方根", "立方根"] }, "代数式"] }, { 函数: ["一次函数", "反比例函数"] }] });
+    expect(input).toMatchObject({ course: "初中数学", tagTree: [], otherTags: [], knowledgePoints: [{ 数与式: [{ 实数: ["平方根", "立方根"] }, "代数式"] }, { 函数: ["一次函数", "反比例函数"] }] });
     expect(input.questions.map((entry: { id: string }) => entry.id)).toEqual(["q1", "q2", "q3"]);
-    expect((document.content.content as any[]).map(node => node.attrs.tags)).toEqual([["老师的标签", "平方根"], ["反比例函数", "函数"], ["配方法"]]);
-    expect(tagging).toMatchObject({ course: "初中数学", tagged: 3, knowledgeTags: ["平方根", "反比例函数", "函数"], groupTags: [] });
+    expect((document.content.content as any[]).map(node => node.attrs.tags)).toEqual([["老师的标签", "平方根"], ["反比例函数"], undefined]);
+    expect(tagging).toMatchObject({ course: "初中数学", tagged: 2, knowledgeTags: ["平方根", "反比例函数"] });
 
     await placeConversionTags("/w", tagging!);
-    expect(names(state.tree.groups[0])).toEqual(["初中数学", [["知识点", [["数与式", [["实数", ["平方根"]]]], ["函数", ["函数", "反比例函数"]]]]]]);
+    expect(names(state.tree.groups[0])).toEqual(["初中数学", [["知识点", [["数与式", [["实数", ["平方根"]]]], ["函数", ["反比例函数"]]]]]]);
     expect(state.tree.tags).toEqual([]);
   });
 
-  it("picks the teacher's own tags where they fit, and knowledge points beside a classification not yet in use", async () => {
-    const state = memoryStore({ groups: [{ id: "g", name: "代数", children: [{ id: "g2", name: "方程", children: ["配方法"] }, "反比例函数"] }], tags: [] }, ["配方法"]);
+  it("uses only custom tags when the teacher turns supplementation off", async () => {
+    const state = memoryStore({ groups: [{ id: "g", name: "代数", children: [{ id: "g2", name: "方程", children: ["配方法"] }, "反比例函数"] }], tags: [] }, ["配方法"], noSupplement);
     runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["平方根"], q2: ["反比例函数"], q3: ["配方法", "数形结合"] } }));
     const document = paper("九年级数学期中试卷", [question("q1", "4 的平方根是____"), question("q2", "y=k/x 过点(1,2)"), question("q3", "用配方法解方程")]);
 
@@ -352,16 +364,16 @@ describe("tagging converted questions", () => {
 
     const input = JSON.parse(runImportAgent.mock.calls[0][1]);
     expect(input).toMatchObject({ tagTree: [{ 代数: [{ 方程: ["配方法"] }, "反比例函数"] }], otherTags: [] });
-    expect(input.knowledgePoints).toBeDefined();
-    expect(tagging).toMatchObject({ knowledgeTags: ["平方根"], groupTags: [] });
+    expect(input.knowledgePoints).toBeUndefined();
+    expect(tagging).toMatchObject({ knowledgeTags: [] });
     await placeConversionTags("/w", tagging!);
-    expect(state.tree.groups.map(names)).toEqual([["代数", [["方程", ["配方法"]], "反比例函数"]], ["初中数学", [["知识点", [["数与式", [["实数", ["平方根"]]]]]]]]]);
+    expect(state.tree.groups.map(names)).toEqual([["代数", [["方程", ["配方法"]], "反比例函数"]]]);
   });
 
-  it("with the teacher's textbook in use, tags only into it: no knowledge points, and the grown ones left alone", async () => {
+  it("uses only textbooks and ignores previously generated knowledge when supplementation is off", async () => {
     const book = { id: "book", name: "人教版 八年级上册", children: [{ id: "ch16", name: "第十六章 整式的乘法", children: [{ id: "s161", name: "16.1 幂的运算", children: ["16.1.1 同底数幂的乘法", "16.1.2 幂的乘方与积的乘方"] }] }] };
     const grown = { id: "grown", name: "知识点", children: [{ id: "fn", name: "函数", children: ["一次函数"] }] };
-    const state = memoryStore({ groups: [{ id: "c", name: "初中数学", children: [book, grown] }], tags: [] });
+    const state = memoryStore({ groups: [{ id: "c", name: "初中数学", children: [book, grown] }], tags: [] }, [], noSupplement);
     runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["16.1.1 同底数幂的乘法"], q2: ["16.1 幂的运算"], q3: ["一次函数"], q4: ["平方根"] } }));
     const document = paper("八年级数学期中试卷", [question("q1", "a²·a³"), question("q2", "幂的运算综合"), question("q3", "一次函数"), question("q4", "平方根")]);
 
@@ -370,17 +382,16 @@ describe("tagging converted questions", () => {
     const input = JSON.parse(runImportAgent.mock.calls[0][1]);
     expect(input.knowledgePoints).toBeUndefined();
     expect(input.tagTree).toEqual([{ 初中数学: [{ "人教版 八年级上册": [{ "第十六章 整式的乘法": [{ "16.1 幂的运算": ["16.1.1 同底数幂的乘法", "16.1.2 幂的乘方与积的乘方"] }] }] }] }]);
-    expect((document.content.content as any[]).map(node => node.attrs.tags ?? null)).toEqual([["16.1.1 同底数幂的乘法"], ["16.1 幂的运算"], null, null]);
-    expect(tagging).toMatchObject({ tagged: 2, knowledgeTags: [], groupTags: [["16.1 幂的运算", "s161"]] });
+    expect((document.content.content as any[]).map(node => node.attrs.tags ?? null)).toEqual([["16.1.1 同底数幂的乘法"], null, null, null]);
+    expect(tagging).toMatchObject({ tagged: 1, knowledgeTags: [] });
     await placeConversionTags("/w", tagging!);
-    // A section's own name goes first in that section, never out to the subject.
-    expect(names(state.tree.groups[0])).toEqual(["初中数学", [["人教版 八年级上册", [["第十六章 整式的乘法", [["16.1 幂的运算", ["16.1 幂的运算", "16.1.1 同底数幂的乘法", "16.1.2 幂的乘方与积的乘方"]]]]]], ["知识点", [["函数", ["一次函数"]]]]]]);
+    expect(state.tree.groups[0].children).toEqual([book, grown]);
   });
 
-  it("keeps growing the knowledge points once they are in use, beside the teacher's textbook", async () => {
+  it("offers the catalog alongside a textbook by default", async () => {
     const book = { id: "book", name: "人教版 八年级上册", children: ["16.1.1 同底数幂的乘法"] };
     const grown = { id: "grown", name: "知识点", children: [{ id: "fn", name: "函数", children: ["一次函数"] }] };
-    memoryStore({ groups: [{ id: "c", name: "初中数学", children: [book, grown] }], tags: [] }, [], { tagged: { 一次函数: 30 } });
+    memoryStore({ groups: [{ id: "c", name: "初中数学", children: [book, grown] }], tags: [] });
     runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["16.1.1 同底数幂的乘法", "平方根"] } }));
     const document = paper("八年级数学期中试卷", [question("q1", "a²·a³ 与平方根")]);
     const tagging = await tagConvertedQuestions("/w", document, "期中.pdf", credentials, new AbortController().signal);
@@ -401,9 +412,9 @@ describe("tagging converted questions", () => {
     expect(tagging).toMatchObject({ knowledgeTags: [] });
   });
 
-  it("treats knowledge points the teacher added as their own classification, picked from as they are", async () => {
+  it("keeps knowledge points the teacher added even with supplementation off", async () => {
     const added = { id: "added", name: "知识点", children: [{ id: "fn", name: "函数", children: ["一次函数"] }] };
-    memoryStore({ groups: [{ id: "c", name: "初中数学", children: [added] }], tags: [] }, [], { preferences: { onlyExisting: false, presets: ["added"] } });
+    memoryStore({ groups: [{ id: "c", name: "初中数学", children: [added] }], tags: [] }, [], { preferences: { onlyExisting: false, presets: ["added"], supplementKnowledge: false } });
     runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["一次函数", "平方根"] } }));
     const document = paper("八年级数学期中试卷", [question("q1", "一次函数与平方根")]);
     await tagConvertedQuestions("/w", document, "期中.pdf", credentials, new AbortController().signal);
@@ -460,10 +471,10 @@ describe("a paper that does not name its course", () => {
     expect(document.metadata.subject).toBeUndefined();
     expect(JSON.parse(runImportAgent.mock.calls.find(call => call[4] !== COURSE_PROMPT)![1]).knowledgePoints).toBeUndefined();
     // No subject's group by its name, nor a knowledge point without the subject's.
-    expect((document.content.content as any[])[0].attrs.tags).toEqual(["一次函数综合", "函数专题"]);
-    expect(tagging).toMatchObject({ course: null, tagged: 1, groupTags: [["函数专题", "fn"]] });
+    expect((document.content.content as any[])[0].attrs.tags).toEqual(["一次函数综合"]);
+    expect(tagging).toMatchObject({ course: null, tagged: 1, knowledgeTags: [] });
     await placeConversionTags("/w", tagging!);
-    expect(state.tree.groups.map(names)).toEqual([["我的专题", [["函数专题", ["函数专题", "一次函数综合"]]]], ["初中数学", [["知识点", []]]]]);
+    expect(state.tree.groups.map(names)).toEqual([["我的专题", [["函数专题", ["一次函数综合"]]]], ["初中数学", [["知识点", []]]]]);
   });
 
   it("is asked about once when the paper was tagged while it was organized", async () => {
@@ -517,17 +528,17 @@ describe("saving a converted paper", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
-  it("judges only types and difficulty when the teacher turned tags off", async () => {
+  it("judges types and difficulty when the workspace offers no eligible tags", async () => {
     const root = await realRoot();
     try {
-      memoryStore({ groups: [], tags: [] });
+      memoryStore({ groups: [], tags: [] }, [], noSupplement);
       runImportAgent.mockResolvedValue(JSON.stringify({ tags: { q1: ["平方根"] }, difficulty: { q1: "easy" } }));
       const sourcePath = path.join(root, "九年级数学期中.pdf");
       await writeFile(sourcePath, "%PDF-1.4");
       const input = { sourcePath, sourceHash: "a".repeat(64), page: createEmptyChalkLeeDocument("").appearance.page, units: [], warnings: [] } as any;
       const document = makeDocument("九年级数学期中", input, "九年级数学期中.pdf");
       document.content.content = [question("q1", "4 的平方根是____")] as ChalkLeeDocument["content"]["content"];
-      const result = await saveImportDocument({ root, input, credentials: { ...credentials, tagQuestions: false }, title: "九年级数学期中", sourceName: "九年级数学期中.pdf" }, document, [], [],
+      const result = await saveImportDocument({ root, input, credentials, title: "九年级数学期中", sourceName: "九年级数学期中.pdf" }, document, [], [],
         { strategy: "autonomous-v1", status: "converted", structureModel: "m", calls: [], cachedUnits: 0 }, new AbortController().signal, () => {});
       expect(runImportAgent).toHaveBeenCalledTimes(1);
       const [, request, , , prompt] = runImportAgent.mock.calls[0];
@@ -580,18 +591,18 @@ describe("external conversion tagging", () => {
 describe("knowledge points for a handout's knowledge", () => {
   it("offers the subject's knowledge points when the document names its course, else the one the tag tree holds", async () => {
     memoryStore({ groups: [], tags: [] });
-    expect(await knowledgeVocabulary("/w", paper("九年级数学 实数知识清单", []), "数学/实数.chalklee")).toEqual({ course: "初中数学", points: ["数与式", "实数", "平方根", "立方根", "代数式", "函数", "一次函数", "反比例函数"], tags: [] });
+    expect(await knowledgeVocabulary("/w", paper("九年级数学 实数知识清单", []), "数学/实数.chalklee")).toEqual({ course: "初中数学", points: ["平方根", "立方根", "代数式", "一次函数", "反比例函数"], tags: [] });
     // 数学 alone may be any stage: the subject the teacher's tags already have.
     expect((await knowledgeVocabulary("/w", paper("实数", []), "数学/实数.chalklee")).course).toBeNull();
     memoryStore({ groups: [{ id: "g", name: "初中数学", children: [] }], tags: [] });
     expect((await knowledgeVocabulary("/w", paper("实数", []), "数学/实数.chalklee")).course).toBe("初中数学");
   });
 
-  it("offers no knowledge points and none of the grown ones while the teacher's textbook is in use", async () => {
+  it("omits new and previously generated knowledge points from handouts when supplementation is off", async () => {
     const book = { id: "book", name: "人教版 八年级上册", children: ["16.1.1 同底数幂的乘法"] };
     const grown = { id: "grown", name: "知识点", children: ["一次函数"] };
-    memoryStore({ groups: [{ id: "c", name: "初中数学", children: [book, grown] }], tags: ["散标签"] });
-    expect(await knowledgeVocabulary("/w", paper("八年级数学 知识清单", []), "数学/清单.chalklee")).toEqual({ course: "初中数学", points: [], tags: ["16.1.1 同底数幂的乘法", "散标签"] });
+    memoryStore({ groups: [{ id: "c", name: "初中数学", children: [book, grown] }], tags: ["散标签"] }, [], noSupplement);
+    expect(await knowledgeVocabulary("/w", paper("八年级数学 知识清单", []), "数学/清单.chalklee")).toEqual({ course: "初中数学", points: [], tags: ["16.1.1 同底数幂的乘法"] });
   });
 
   it("files the knowledge points knowledge first uses under the subject and leaves its other tags alone", async () => {
@@ -604,3 +615,34 @@ describe("knowledge points for a handout's knowledge", () => {
   });
 });
 
+
+
+describe("workspace limits on automatic tagging", () => {
+  it("rates questions without adding tags in an empty workspace with supplementation off", async () => {
+    memoryStore({ groups: [], tags: [] }, [], noSupplement);
+    const document = paper("初中数学练习", [question("q1", "求值", ["原标签"])]);
+    expect(await conversionTaggingRequest("/w", document, "八年级数学.pdf")).not.toHaveProperty("knowledgePoints");
+    await applyExternalConversionTags("/w", document, "八年级数学.pdf", { tags: { question_1: ["平方根"] }, difficulty: { question_1: "easy" } });
+    expect(document.content.content[0].attrs).toMatchObject({ tags: ["原标签"], difficulty: "easy" });
+  });
+
+  it("keeps the teacher's knowledge tags but refuses additions when the workspace switch is off", async () => {
+    const state = memoryStore({ groups: [{ id: "m", name: "初中数学", children: [{ id: "k", name: "知识点", children: ["一次函数"] }] }], tags: [] }, [],
+      { preferences: { onlyExisting: false, presets: ["k"], supplementKnowledge: false } });
+    const document = paper("七年级数学", [question("q1", "求值")]);
+    expect(await conversionTaggingRequest("/w", document, "数学.pdf")).not.toHaveProperty("knowledgePoints");
+    await applyExternalConversionTags("/w", document, "数学.pdf", { tags: { question_1: ["一次函数", "平方根"] } });
+    expect(document.content.content[0]).toMatchObject({ attrs: { tags: ["一次函数"] } });
+    await placeConversionTags("/w", { course: "初中数学", knowledgeTags: ["平方根"] });
+    expect(JSON.stringify(state.tree)).not.toContain("平方根");
+  });
+
+  it("does not reintroduce a disabled group through the catalog or other tags", async () => {
+    memoryStore({ groups: [{ id: "b", name: "复习", children: ["平方根"] }], tags: ["立方根"] }, ["立方根", "平方根"],
+      { preferences: { onlyExisting: false, presets: [], supplementKnowledge: true, choices: { 初中数学: { b: false, $loose: false } } } });
+    const document = paper("七年级数学", [question("q1", "求值")]);
+    const result = await applyExternalConversionTags("/w", document, "七年级数学.pdf", { tags: { question_1: ["平方根", "立方根", "一次函数"] } });
+    expect(result?.knowledgeTags).toEqual(["一次函数"]);
+    expect(document.content.content[0]).toMatchObject({ attrs: { tags: ["一次函数"] } });
+  });
+});

@@ -49,7 +49,8 @@ const OTHER_TAGS = 600, DOCUMENT_TAGS = 150, PARTS_AT_ONCE = 3;
  */
 export async function findDocumentKnowledge(document: ChalkLeeDocument, workspaceTags: readonly string[], ask: KnowledgeAsk, signal: AbortSignal,
   subjectPoints: readonly string[] = []): Promise<KnowledgeMarkItem[]> {
-  const outline = knowledgeOutline(document);
+  const selected = new Set([...workspaceTags, ...subjectPoints]);
+  const outline = knowledgeOutline(document, undefined, selected);
   if (!outline.parts.length) return [];
   const documentTags = outline.documentTags.slice(0, DOCUMENT_TAGS);
   const own = new Set(documentTags);

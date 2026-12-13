@@ -4,7 +4,7 @@ import path from "node:path";
 import { chalkLeeGraphicSvgFile, openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument, type ChalkLeeImageAttrs } from "@chalklee/format";
 import type { WorkspaceDirectoryNode } from "../../shared/contracts";
 import { documentNote } from "../../shared/document/note";
-import { DEFAULT_TAGGING_PREFERENCES, normalizeTaggingPreferences, type TaggingPreferences } from "../../shared/questionBank/taggingScope";
+import { DEFAULT_TAGGING_PREFERENCES, KNOWLEDGE_KEY, normalizeTaggingPreferences, subjectKnowledgeGroup, type TaggingChange, type TaggingPreferences } from "../../shared/questionBank/taggingScope";
 import { chalkLeeContentHasMath } from "../../shared/document/bodyFonts";
 import {
   assignDuplicateGroups,
@@ -663,12 +663,14 @@ export class QuestionBankIndex {
     });
   }
 
-  /** How many questions carry any of these tags, for telling whether a classification is in use. */
-  questionsTagged(tags: readonly string[]): number {
-    const wanted = new Set(tags);
-    let count = 0;
-    for (const document of this.documents.values()) for (const question of document.questions) if (question.tags.some(tag => wanted.has(tag))) count++;
-    return count;
+  /** Only saved questions still in the library are eligible for retroactive tagging. */
+  taggingPapers() {
+    this.requireRoot();
+    if (this.status.state !== "ready") throw new Error("题库还在整理中，请稍后再试。");
+    return [...this.documents].flatMap(([file, document]) => {
+      const ids = document.questions.filter(item => !this.isRemoved(item)).map(item => item.questionId);
+      return ids.length ? [{ file, ids }] : [];
+    });
   }
 
   /** The teacher's tag groups for this workspace; empty until any is made. */
@@ -1470,8 +1472,12 @@ export async function writeWorkspaceTagTree(root: string, tagTree: QuestionTagTr
 const TAGGING_PREFERENCES_VERSION = 1;
 let taggingPreferencesWrite: Promise<unknown> = Promise.resolve();
 
-/** The workspace's choices about tagging: whether ChalkLee AI adds no tags, and which groups came from a preset. */
 export async function readWorkspaceTaggingPreferences(root: string): Promise<TaggingPreferences> {
+  await taggingPreferencesWrite;
+  return loadTaggingPreferences(root);
+}
+
+async function loadTaggingPreferences(root: string): Promise<TaggingPreferences> {
   try {
     const file = path.join(await workspaceStorageDirectory(root, ["question-bank"], false), "tagging.json");
     const parsed = JSON.parse(await readFile(file, "utf8"));
@@ -1481,12 +1487,25 @@ export async function readWorkspaceTaggingPreferences(root: string): Promise<Tag
 }
 
 /** Changes them one change at a time, so recording a preset's groups and turning a choice on never lose each other. */
-export function updateWorkspaceTaggingPreferences(root: string, change: { onlyExisting?: boolean; addPresets?: readonly string[]; removePresets?: readonly string[] }): Promise<TaggingPreferences> {
+export function updateWorkspaceTaggingPreferences(root: string, change: TaggingChange): Promise<TaggingPreferences> {
   const next = taggingPreferencesWrite.then(async () => {
-    const current = await readWorkspaceTaggingPreferences(root);
+    const current = await loadTaggingPreferences(root);
+    const choices = { ...current.choices, ...change.choices };
+    // An explicit opt-in can restart a deleted branch. Keep exclusions for groups that still exist.
+    if (change.supplementKnowledge === true) {
+      const tree = await readWorkspaceTagTree(root);
+      for (const [course, choice] of Object.entries(choices)) {
+        if (choice?.[KNOWLEDGE_KEY] === false && !subjectKnowledgeGroup(tree, course)) {
+          choices[course] = { ...choice };
+          delete choices[course][KNOWLEDGE_KEY];
+        }
+      }
+    }
     const updated = normalizeTaggingPreferences({
-      onlyExisting: typeof change.onlyExisting === "boolean" ? change.onlyExisting : current.onlyExisting,
-      presets: [...current.presets, ...(Array.isArray(change.addPresets) ? change.addPresets : [])].filter(id => !change.removePresets?.includes(id))
+      ...current,
+      ...(typeof change.supplementKnowledge === "boolean" ? { supplementKnowledge: change.supplementKnowledge } : {}),
+      choices,
+      presets: [...current.presets, ...(change.addPresets ?? [])].filter(id => !change.removePresets?.includes(id))
     });
     const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
     await writeAtomic(path.join(directory, "tagging.json"), JSON.stringify({ version: TAGGING_PREFERENCES_VERSION, ...updated }));

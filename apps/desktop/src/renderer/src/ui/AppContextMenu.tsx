@@ -6,6 +6,7 @@ export interface AppContextMenuItem extends AppSelectOption {
   icon: ReactNode;
   separatorBefore?: boolean;
   shortcut?: string;
+  checked?: boolean | "mixed";
   tone?: "danger";
   onSelect(): void;
 }
@@ -102,7 +103,7 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     }}>
     {items.map((item, index) => <div key={item.value} role="none">
       {item.separatorBefore ? <div className="app-context-menu-separator" role="separator" /> : null}
-      <button type="button" className="app-select-option" role="menuitem" tabIndex={-1} id={`${id}-item-${index}`}
+      <button type="button" className="app-select-option" role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={item.checked} tabIndex={-1} id={`${id}-item-${index}`}
         data-option-index={index} data-action={item.value} data-highlighted={index === activeIndex} data-tone={item.tone} disabled={item.disabled}
         onPointerMove={() => { if (!item.disabled) setActiveIndex(index); }}
         onClick={() => commit(index)}>

@@ -99,9 +99,3 @@
 .app-shell .sidebar-pane-header .pane-sort-select > .app-select-trigger[aria-expanded="true"] {
   color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
-/* A tag tree set to use only its existing tags: a small dot on its 更多 button, the setting being out of sight. */
-.pane-more-select > .app-select-trigger { position: relative; }
-.pane-more-dot {
-  position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%;
-  background: var(--cm-theme-accent); pointer-events: none;
-}

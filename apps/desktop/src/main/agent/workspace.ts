@@ -617,6 +617,25 @@ export class AgentWorkspaceService {
     }, ids);
     return { ...result, changes };
   }
+  /** Add the matches for one revision in a single undoable edit, without changing any other attribute. */
+  async appendQuestionTags(candidate: string, revision: string, additions: ReadonlyMap<string, string[]>) {
+    const changes: TagChange[] = [], ids: string[] = [];
+    const result = await this.updateDocument(candidate, revision, document => {
+      for (const { id, node } of agentQuestionInventory(document)) {
+        const tags = additions.get(id);
+        if (!tags?.length) continue;
+        const before = node.attrs.tags ?? [];
+        const after = [...new Set([...before, ...tags])];
+        if (after.length === before.length) continue;
+        node.attrs.tags = after;
+        changes.push({ questionId: id, before: [...before], after });
+        ids.push(id);
+      }
+      return document;
+    }, ids);
+    return { ...result, changes };
+  }
+
   /** Puts back tags {@link renameTags} changed, on questions that still have them as it left them; returns the ids left alone. */
   async restoreTags(candidate: string, changes: readonly TagChange[]) {
     const kept: string[] = [], ids: string[] = [];

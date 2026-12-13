@@ -18,7 +18,7 @@ vi.mock("electron", () => ({
 const {
   deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices,
   parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning,
-  conversionModelInUse, setConversionFallback, switchConversionForBalance
+  conversionModelInUse, setConversionFallback, switchConversionForBalance, withLegacyTagPreference
 } = await import("./ai");
 const { getOcrSettings } = await import("./ocr");
 
@@ -33,6 +33,16 @@ beforeEach(async () => { electron.userData = await mkdtemp(path.join(tmpdir(), "
 afterEach(async () => { await rm(electron.userData, { recursive: true, force: true }); vi.unstubAllGlobals(); });
 
 describe("AI service settings", () => {
+  it("uses the former opt-out only as a fallback for the workspace's knowledge choice", async () => {
+    const preferences = { onlyExisting: false, presets: [] };
+    await saveAiService(draft({ apiKey: "sk-one" }));
+    expect(await withLegacyTagPreference(preferences)).toEqual(preferences);
+    await writeFile(path.join(electron.userData, "ai-settings.json"), JSON.stringify({ ...await stored(), conversionTags: false }));
+    expect(await withLegacyTagPreference(preferences)).toEqual({ ...preferences, supplementKnowledge: false });
+    expect(await withLegacyTagPreference({ ...preferences, supplementKnowledge: true })).toMatchObject({ supplementKnowledge: true });
+    expect(await getAiCredentials("conversion")).not.toHaveProperty("tagQuestions");
+  });
+
   it("starts empty, makes the first saved service current and switches models chosen in the AI panel", async () => {
     expect(await getAiSettings()).toMatchObject({ ready: false, hasApiKey: false });
     await expect(getAiCredentials()).rejects.toThrow("添加模型服务");

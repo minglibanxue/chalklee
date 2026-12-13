@@ -1137,9 +1137,8 @@ export async function saveImportDocument(
   // them, so a later proofread sees them as added after the draft and keeps them, as it keeps the teacher's.
   // They read only the text, so they are chosen while the figures are rendered again.
   const tagged = structuredClone(finalized.document);
-  // Types and difficulty always; tags unless the teacher turned them off.
   const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey) ? (async () => {
-    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: externalTags || credentials.tagQuestions !== false ? "正在标注题型、难度和标签" : "正在标注题型和难度" });
+    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在标注题型、难度和标签" });
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
     return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal, earlyTags) };
   })().catch(error => ({ error })) : (earlyTags?.cancel(), Promise.resolve({ value: null }));
@@ -1147,13 +1146,13 @@ export async function saveImportDocument(
   // lists it named as they are. It reads only the outline, while the copy is tidied and its figures sharpened; a test
   // paper, holding none, is not asked about.
   const knowledgeCalls: ImportModelCall[] = [];
-  // Knowledge is marked with tags by the same rule as the questions, and without any when the teacher turned tags off.
+  // Knowledge and questions use the same workspace vocabulary.
   const knowledgeRun: Promise<{ value: KnowledgeMarkItem[] | null; subject?: { course: string | null; points: string[] } } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && !externalTags && credentials.apiKey
     ? taggingRun.then(async () => {
       if (!mayHoldKnowledge(tagged)) return { value: null };
       const thoughtless = { ...credentials, reasoningEffort: undefined, serviceThinking: false };
       // A 知识清单 has no questions to take points from: its subject's knowledge points name its knowledge instead.
-      const subject = credentials.tagQuestions !== false ? await knowledgeVocabulary(root, tagged, path.relative(root, input.sourcePath).split(path.sep).join("/")) : { course: null, points: [], tags: [] };
+      const subject = await knowledgeVocabulary(root, tagged, path.relative(root, input.sourcePath).split(path.sep).join("/"));
       return { subject, value: await findDocumentKnowledge(structuredClone(tagged), subject.tags,
         (instructions, prompt, abort) => runImportAgent(thoughtless, prompt, [], abort, instructions, call => knowledgeCalls.push(call), "knowledge", "json"), signal, subject.points) };
     }).catch((error: unknown) => ({ error }))

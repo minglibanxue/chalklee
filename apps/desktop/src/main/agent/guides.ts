@@ -28,9 +28,9 @@ export const REWRITE_GUIDE = `老师要求“降低／提高这道题的难度�
  * How tags are chosen wherever ChalkLee AI or an outside agent tags questions or knowledge, by the rule converting
  * follows: from the teacher's own classifications, making up none.
  */
-export const TAG_CHOICE = `标签按老师的分类打：先用 question_tags 的 list 看题库标签树，逐字选用其中最贴切的、最末一级的标签（每套分类一个，考到同一套里的两处时两个），不拿分组名代替；只按题目内容选，不选“易错题”“好题”这类要老师判断用途的标签；对不上的不打。这个学科在标签树里还没有分类时，可以用本学科常用的知识点名称。老师明确要求新建某个标签时照做。`;
+export const TAG_CHOICE = `自动打标签先用 question_tags 的 list 加 course（如“初中数学”），只从返回的标签和常用知识点中逐字选，不用分组名。每套分类选最贴切的一项，跨两个小节可以选两项。不要推断“好题”“易错题”等用途。写入时带上同一 course，对不上的留空。仅当老师明确指定标签名或要求删除标签时传 teacherTags:true。`;
 /** A question kept in the library carries its answer, a solution and tags. */
-export const COLLECT_FILL = `截图带答案的照填并加 given:true，没有的自己解答并写分步解析（标为“答案（AI）”）；打上 tags：${TAG_CHOICE}图上看得到的年级、年份（如“初三”“2024”）和出处（如“深圳中考”）也写成 tags。`;
+export const COLLECT_FILL = `截图带答案的照填并加 given:true，没有的自己解答并写分步解析（标为“答案（AI）”）；打上 tags：${TAG_CHOICE}图上看得到的年级、年份（如“初三”“2024”）也写成 tags，出处（如“深圳中考”）写在题干开头。`;
 /** A question already in the library is not kept twice. */
 export const COLLECT_DEDUPE = `存之前先用 question_search 按题干关键词查重，题库已有同一道题时告诉老师在哪份文档第几题，不再存，老师坚持时再存。`;
 /** How a workspace folder is arranged by default. */

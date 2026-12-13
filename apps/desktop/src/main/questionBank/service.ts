@@ -70,7 +70,7 @@ export class QuestionBankService {
   writeBasket(...args: QuestionBankArguments<"writeBasket">) { return this.call("writeBasket", ...args); }
   documentNotes() { return this.call("documentNotes"); }
   documentsWithTags(...args: QuestionBankArguments<"documentsWithTags">) { return this.call("documentsWithTags", ...args); }
-  questionsTagged(...args: QuestionBankArguments<"questionsTagged">) { return this.call("questionsTagged", ...args); }
+  taggingPapers() { return this.call("taggingPapers"); }
   readTagTree() { return this.call("readTagTree"); }
   writeTagTree(...args: QuestionBankArguments<"writeTagTree">) { return this.call("writeTagTree", ...args); }
   readRemoved() { return this.call("readRemoved"); }
