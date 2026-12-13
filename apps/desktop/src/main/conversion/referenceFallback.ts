@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { opensUnclaimedQuestion } from "./secondChoices";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
+import { importNumberedFirstOption, importOptionAnchors, importPrintedExampleLabel, importPunctuatedQuestionStart, importQuestionAnchors, importQuestionLabel, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
 import { compileOptionalSplitRules, headingLevelAt, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
@@ -44,6 +44,11 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
   let open: Candidate | undefined, listNext: string | undefined;
   entries.forEach((entry, at) => {
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
+    // "习题1：计算…" in a question that shows two exercises, "习题2 中第三步应为…" in its solution: a label of the paper's own
+    // exercises (习题1, 练习2, 第3题), not the teacher's marker nor a worked example's, on a line the reading gives the
+    // question open, is that question speaking of them, as the reading has it.
+    const spoken = !!open && entry.questionNumber === open.number && !importPunctuatedQuestionStart(entry.text)
+      && !importPrintedExampleLabel(importQuestionLabel(entry.text)?.label ?? "") && !compiled?.questionPrefixes.some(pattern => pattern.exec(entry.text)?.index === 0);
     // A teacher's marker opens a question even where the lines after a solution were all read as that solution
     // ("【解答】…", then "例2 …"), unless the line itself opens with an answer label.
     const marked = compiled && entry.role !== "body" && !wordAnswerLabel.test(entry.text) && matchQuestionPrefix(entry.text, compiled) ? questionStartAt(entry.text, compiled) : undefined;
@@ -53,7 +58,7 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     const listed = !marked && !!printed && /^\d{1,2}$/.test(printed) && (printed === listNext
       || !!before && before.role === "body" && !placed.has(before.ref) && new RegExp(`[：:]\\s*${Number(printed) - 1}\\s*[.．、]\\s*\\S`).test(before.text));
     listNext = listed ? String(Number(printed) + 1) : undefined;
-    if (listed) printed = undefined;
+    if (listed || spoken) printed = undefined;
     if (printed) {
       // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
       // is taken off as printed.

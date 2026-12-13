@@ -3,7 +3,7 @@ import type { ChalkLeeBlockNode } from "@chalklee/format";
 import { assertImportDocument, importAppearance, importText } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { compileOptionalSplitRules, type SplitRules } from "../../shared/conversion/splitRules";
-import { compileMarkerRules, markerRuleFromExample } from "../../shared/conversion/markerRules";
+import { compileMarkerRules, markerRuleFromExample, normalizeMarkerRules } from "../../shared/conversion/markerRules";
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./documentImport";
@@ -228,6 +228,18 @@ describe("organizing what the agent left", () => {
     const { document } = compileUnfinishedReferenceDraft(input, base, filled.draft);
     expect(questions(document).map(block => block.attrs.number.label)).toEqual(["1", "2", "3", "4"]);
     expect(importText(questions(document)[2])).not.toMatch(/^\s*3/);
+  });
+
+  it("keeps the exercises a question shows in it, as the reading does, rather than start a question at their labels", () => {
+    const input = prepared(["14. 计算：1+1．", "【答案】2", "15. 在数学课上，老师展示两道习题的解答过程：", "习题1：计算：1+2．解：原式=4", "习题2：解方程：x+1=2．解：x=3",
+      "（1）习题 1 从第 ________ 步开始出现错误；", "（2）任选其中一个习题写出正确的解答过程．", "【答案】（1）一", "【解析】习题1中第二步去括号出错；", "习题2 中第三步应为 x-2=±3；",
+      "16. 计算：2+2．", "【答案】4"]), base = template(input);
+    expect(input.units[0].sourceQuestionNumbers).toMatchObject({ source_4: "15", source_5: "15" });
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, base, newAutonomousDraft());
+    const { document } = compileUnfinishedReferenceDraft(input, base, filled.draft);
+    expect(questions(document).map(block => block.attrs.number.label)).toEqual(["14", "15", "16"]);
+    expect(importText(questions(document)[1])).toContain("习题2：解方程");
+    expect(importText(questions(document)[1])).toContain("第三步应为");
   });
 
   it("does not take a question whose options are interrupted", () => {
