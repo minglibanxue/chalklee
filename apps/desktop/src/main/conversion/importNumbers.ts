@@ -3,10 +3,17 @@ import { importLetteredLabel, importPrintedExampleLabel, importQuestionLabel, im
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
+/** Line breaks a paragraph begins with, as a Word paragraph can: they come before its words, not among them. */
+const leadingBreaks = (paragraph: Node) => {
+  let count = 0;
+  while (paragraph.content?.[count]?.type === "hardBreak") count++;
+  return count;
+};
+
 /** Leading text nodes of a paragraph, up to the first formula, picture or other inline node. */
 export const leadingText = (paragraph: Node) => {
   let text = "";
-  for (const node of paragraph.content ?? []) {
+  for (const node of (paragraph.content ?? []).slice(leadingBreaks(paragraph))) {
     if (node.type !== "text") break;
     text += node.text ?? "";
   }
@@ -16,7 +23,7 @@ export const leadingText = (paragraph: Node) => {
 /** Takes the first `length` characters, all in leading text nodes, off a paragraph, and the space after them. */
 export function dropLeadingText(paragraph: Node, length: number) {
   let left = length;
-  const content = [...paragraph.content ?? []];
+  const content = [...paragraph.content ?? []].slice(leadingBreaks(paragraph));
   while (content.length && content[0].type === "text") {
     const text = content[0].text ?? "";
     if (left >= text.length) { left -= text.length; content.shift(); continue; }
@@ -72,9 +79,16 @@ export function numberImportPrintedLabels(document: ChalkLeeDocument) {
     if (number?.mode === "fixed") {
       const fixed = String(number.label ?? "").trim(), lettered = fixed.match(LETTERED_NUMBER);
       if (lettered) count(lettered[1], Number(lettered[2]));
-      if (!opening || !fixed || /^\d+$/.test(fixed)) continue;
-      const printed = importQuestionLabel(text)?.label ?? text.match(LETTERED_PRINTED)?.[0];
-      if (printed && sameLabel(printed, fixed)) found.push({ node, ...opening, length: text.indexOf(printed.trim()) + printed.trim().length, label: fixed });
+      // A number given to a question whose words begin with the label the original prints was counted out, not printed:
+      // a plain one (3 for 【典例1】……), or the label's own numbers (1-1 for 【变式1-1】……). The printed label is its number.
+      const printed = opening ? importQuestionLabel(text) : undefined, example = printed && importPrintedExampleLabel(printed.label);
+      if (opening && (/^\d+$/.test(fixed) || example && example.sub !== undefined && fixed === `${example.number}-${example.sub}`)) {
+        if (example) found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example) });
+        continue;
+      }
+      if (!opening || !fixed) continue;
+      const shown = printed?.label ?? text.match(LETTERED_PRINTED)?.[0];
+      if (shown && sameLabel(shown, fixed)) found.push({ node, ...opening, length: text.indexOf(shown.trim()) + shown.trim().length, label: fixed });
       continue;
     }
     if ((number && number.mode !== "none") || !opening) continue;

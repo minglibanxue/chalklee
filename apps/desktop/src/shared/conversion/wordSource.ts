@@ -1,5 +1,5 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
-import { importQuestionAnchors } from "./questionAnchors";
+import { importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel } from "./questionAnchors";
 import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "./splitRules";
 import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading } from "./answerSource";
 
@@ -675,6 +675,9 @@ export function strayAnswerMarks(blocks: ChalkLeeBlockNode[]): Set<string> {
   return marks;
 }
 
+/** Whether a line opens with a printed example or exercise label: 【典例1】, 例2, 变式1-1. */
+const printedExample = (text: string) => { const label = importQuestionLabel(text); return !!label && !!importPrintedExampleLabel(label.label); };
+
 /** `rules`: the teacher's own markers for a conversion by rules; without them only the built-in reading applies. */
 export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules) {
   let role: "answer" | "analysis" | "body" = "body";
@@ -813,6 +816,9 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     if (!heading && isImportQuestionLeadIn(text)) { role = "body"; questionNumber = undefined; }
     if (again) questionNumber = numbered[index];
     else if (numbered[index] && !item) questionNumber = answerSection || occurrences.get(`${scopes[index]}/${numbered[index]}`) === 1 ? numbered[index] : undefined;
+    // A worked example or exercise printed with its label (【典例1】, 例2, 变式1-1) is a question of its own: the number
+    // before it, as of a numbered point of knowledge, is not its. Converting by rules numbers it by its label itself.
+    else if (!rules && !item && !answerSection && printedExample(text)) questionNumber = undefined;
     // "【4 题详解】", "【24题答案】" name their question; "【1~3 题答案】" belongs to the group of them.
     const labelled = text.match(/^\s*【\s*(\d{1,3})\s*(?:[~～—–-]\s*(\d{1,3})\s*)?题\s*(?:答案|解析|详解|分析)\s*】/);
     const analysisNumber = labelled && !labelled[2] ? labelled[1] : undefined;
