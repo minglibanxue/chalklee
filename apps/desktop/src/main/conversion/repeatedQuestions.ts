@@ -131,6 +131,23 @@ export interface RepeatScope {
   continued: boolean;
 }
 
+/** Titles printed again at the end of the paper, with nothing after them, once the whole original is here: what they
+ * headed has gone to the paper's questions. */
+export function dropTrailingRepeatedTitles(document: ChalkLeeDocument) {
+  const blocks = document.content.content as Node[], seen = new Set<string>(), repeated = new Set<Node>();
+  for (const node of blocks) {
+    const text = ["heading", "paragraph"].includes(node.type) ? headerKey(printedLine(node)) : "";
+    if (text && seen.has(text)) repeated.add(node);
+    else if (text) seen.add(text);
+  }
+  let end = blocks.length;
+  while (end > 0 && repeated.has(blocks[end - 1])) end--;
+  if (end === blocks.length) return;
+  const gone = new Set(blocks.slice(end).map(node => node.attrs.id));
+  document.content.content = blocks.slice(0, end);
+  if (document.provenance?.anchors) document.provenance.anchors = document.provenance.anchors.filter(anchor => !gone.has(anchor.nodeId));
+}
+
 /** Fold a repeated solved question into its original, while retaining both source
  * references. Without the agent's answerFor link, text, mathematics, options and
  * child questions must agree exactly, or the copy must be printed under the paper's
@@ -138,8 +155,8 @@ export interface RepeatScope {
  * its figures, cropped from another page, need only be as many. With
  * the link, a copy that differs only slightly (a misprint or misrecognition in one of
  * them) is joined as well. Either way the original keeps its wording and the teacher
- * is told what differs. */
-export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], sources: ImportQuestionSource[] = [], scope?: RepeatScope) {
+ * is told what differs. `more`: pages of the original are still to be converted. */
+export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], sources: ImportQuestionSource[] = [], scope?: RepeatScope, more = false) {
   const hashes = new Map(assets.map(asset => [asset.id, createHash("sha256").update(asset.data).digest("hex")]));
   // Solutions are excluded, so merging answers into a question keeps its print valid.
   const prints = new WeakMap<Node, QuestionPrint>();
@@ -269,6 +286,9 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
   }
   // A repeated masthead/section can disappear only when every question in its
   // following section has moved. Unique instructions and scoring notes survive.
+  // With pages still to come, the last section title stays: what they bring is
+  // printed under it, and its answers are found in that section.
+  const lastSection = more ? blocks.findLastIndex(node => ["heading", "paragraph"].includes(node.type) && !!importSectionLabel(importText(node))) : -1;
   const knownHeaders = new Set<string>();
   for (let at = 0; at < blocks.length; at++) {
     const node = blocks[at];
@@ -284,7 +304,7 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
       while (next < blocks.length && !question(blocks[next])) next++;
       if (next < blocks.length) following.push(blocks[next]);
     }
-    if (text && knownHeaders.has(text) && following.length && following.every(item => removed.has(item.attrs.id))) removed.set(node.attrs.id, removed.get(following[0].attrs.id)!);
+    if (text && knownHeaders.has(text) && at !== lastSection && following.length && following.every(item => removed.has(item.attrs.id))) removed.set(node.attrs.id, removed.get(following[0].attrs.id)!);
     else if (text) knownHeaders.add(text);
   }
   document.content.content = blocks.filter(node => !removed.has(node.attrs.id));

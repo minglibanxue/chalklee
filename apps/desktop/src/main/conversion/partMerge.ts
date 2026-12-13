@@ -5,7 +5,7 @@ import { isImportAnswerHeading } from "../../shared/conversion/answerSource";
 import { joinPageRanges, pageRangesInclude, partlyConverted, remainingPages } from "../../shared/conversion/parts";
 import type { ImportAnswerReport, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportPart, ImportPendingAnswer, ImportRecord, PartialOriginal } from "../../shared/conversion/types";
 import { reconcileImportAnswers, type ImportAnswerEntry } from "./answers";
-import { reconcileRepeatedQuestions } from "./repeatedQuestions";
+import { dropTrailingRepeatedTitles, reconcileRepeatedQuestions } from "./repeatedQuestions";
 
 type Node = any;
 const isQuestion = (node: Node) => node.type === "question" || node.type === "questionGroup";
@@ -168,18 +168,18 @@ export function composeConvertedPart(base: ConvertedPages, next: ConvertedPages,
     for (const region of answer.regions) at += 1 + region.blocks;
     own.slice(index, at).forEach(block => waiting.add(block.attrs?.id));
   }
-  const repeated = reconcileRepeatedQuestions(document, [], [], { added: new Set(own.map(block => block.attrs.id).filter(id => !waiting.has(id))), continued });
+  const converted = recordConvertedPart(document, added, part, pageCount, finished && !own.length, finished);
+  const complete = !remainingPages(pageCount, converted).length;
+  const repeated = reconcileRepeatedQuestions(document, [], [], { added: new Set(own.map(block => block.attrs.id).filter(id => !waiting.has(id))), continued }, !complete);
   notices.push(...repeated.notices.map(notice => ({ message: notice.message, ...(notice.questionIds?.length ? { nodeId: notice.questionIds[0] } : {}), page: part.from })));
   const kept = new Set(idsIn(document.content));
 
-  const converted = recordConvertedPart(document, added, part, pageCount, finished && !own.length, finished);
-  const complete = !remainingPages(pageCount, converted).length;
   const [first] = joinPageRanges(converted);
   const answers = [...base.pending, ...pendingNext].filter(answer => kept.has(answer.nodeId));
   const settled = settlePendingAnswers(document, answers, complete ? undefined : { through: first?.from === 1 ? first.to : 0 });
   settled.report.links.push(...repeated.links);
   const titles = [...new Set([...keyTitles, ...settled.keyTitles])];
-  if (complete) dropEmptyKeyTitles(document, new Set(titles));
+  if (complete) { dropEmptyKeyTitles(document, new Set(titles)); dropTrailingRepeatedTitles(document); }
   return { document, pending: settled.pending, keyTitles: titles, report: settled.report, notices: [...notices, ...settled.notices], extended, renamed: clashes, complete };
 }
 

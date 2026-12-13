@@ -4,6 +4,7 @@ import { importAppearance, importText } from "../../shared/conversion/importDocu
 import { partlyConverted } from "../../shared/conversion/parts";
 import { reconcileImportAnswers, type ImportAnswerEntry } from "./answers";
 import { composeConvertedPart, keepConvertedParts, partialOriginal, recordConvertedPart, separatePartAssets, type ConvertedPages } from "./partMerge";
+import { reconcileRepeatedQuestions } from "./repeatedQuestions";
 
 let serial = 0;
 /** Recognized text keeps the id its page gave it, the same each time the page is used. */
@@ -22,7 +23,7 @@ function convert(blocks: any[], part: { from: number; to: number; context?: numb
       node.content?.forEach(walk);
     };
     walk(block);
-    if (block.answerOnly) { delete block.answerOnly; entries.push({ nodeId: block.attrs.id, parents: [], continuesPrevious: false, unit: "", unitIndex: 0 }); }
+    if (block.answerOnly) { entries.push({ nodeId: block.attrs.id, parents: block.parents ?? [], continuesPrevious: false, unit: "", unitIndex: 0 }); delete block.answerOnly; delete block.parents; }
   }
   const document: ChalkLeeDocument = { schemaVersion: "chalklee/0.3", id: "doc", metadata: { title: "书", createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z" }, appearance: importAppearance(),
     content: { type: "doc", content: blocks }, provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "书.pdf", sha256: "a".repeat(64) }], anchors } };
@@ -193,6 +194,25 @@ describe("adding a converted part to the document", () => {
       const result = add(base, [answer("3", text(5, "a3", "答案三")), answer("4", text(5, "a4", "答案四")), solved("2", text(5, "2", read), text(5, "a", "7"))], { from: 5, to: 6 }, 6);
       expect(lines(result)).toEqual(["2025学年九年级数学", "第一题 答案一", `${printed} 7`, "第三题 答案三", "第四题 答案四"]);
       expect(result.pending).toEqual([]);
+    });
+    it("finds the answers on these pages in the section the copy had reached, though its questions there had joined the paper", () => {
+      const part = (label: string, value: string) => question(label, text(2, `p${label}`, value));
+      const group: any = { type: "questionGroup", attrs: { id: `node_${++serial}`, kind: "composite", number: { mode: "fixed", label: "18" } }, content: [
+        { type: "questionMaterial", attrs: { id: `node_${++serial}` }, content: [text(2, "18", "如图，AB 是直径。")] },
+        { type: "subQuestionList", attrs: { id: `node_${++serial}` }, content: [part("(1)", "求证：CD 是切线；"), part("(2)", "求 BC 的长。")] }] };
+      const pages = first([title(1, "s1", "一、选择题"), question("7", text(1, "7", "新定义：对于二次函数 y=x² 和 y=2x²。")), title(2, "s3", "三、解答题"),
+        question("17", text(2, "17", "计算：1+2+3。")), group,
+        title(3, "s1", "一、选择题"), solved("7", text(3, "7", "新定义：对于二次函数和，若顶点在上方。"), text(3, "a7", "C")), title(3, "s3", "三、解答题"),
+        solved("17", text(4, "17", "计算：1+2+3。"), text(4, "a17", "6"))], { from: 1, to: 4 }, 6);
+      // The copy's questions on these pages join the paper as they are converted, its title over them kept for the pages to come.
+      reconcileRepeatedQuestions(pages.document, [], [], undefined, true);
+      expect(lines(pages)).toEqual(["一、选择题", expect.any(String), "三、解答题", "计算：1+2+3。 6", expect.any(String), "一、选择题", expect.any(String), "三、解答题"]);
+      const parts = [{ ...answer("(1)", text(5, "a1", "证明：连接 OC。")), parents: ["18"] }, { ...answer("(2)", text(5, "a2", "BC=4。")), parents: ["18"] }];
+      const result = add(pages, parts, { from: 5, to: 6 }, 6);
+      expect(result.pending).toEqual([]);
+      expect(result.report.unmatched).toBe(0);
+      expect(lines(result)).toEqual(["一、选择题", expect.any(String), "三、解答题", "计算：1+2+3。 6", "如图，AB 是直径。 求证：CD 是切线； 证明：连接 OC。 求 BC 的长。 BC=4。",
+        "一、选择题", expect.stringContaining("新定义")]);
     });
     it("keeps both and says so when the pages before did not end in such a copy", () => {
       // Each question has its answer under it: the last one's on the page before is its own.

@@ -217,11 +217,11 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     if (!leftOut) throw error;
     leftOut.set(written.key, error instanceof Error ? error.message : String(error));
   }
+  const partial = partialOriginal(input);
   const repeated = incompleteSource ? { issues: [], links: [], notices: [], removedIds: [], removedFormulas: new Map<string, number>() }
-    : reconcileRepeatedQuestions(document, [...assets.values()], questionSources);
+    : reconcileRepeatedQuestions(document, [...assets.values()], questionSources, undefined, !!partial);
   for (const id of repeated.removedIds) transcription.delete(id);
   notices.push(...repeated.notices);
-  const partial = partialOriginal(input);
   const answerResult = reconcileImportAnswers(document, answers, incompleteSource, partial);
   if (partial) Object.assign(answerResult.report, { pending: answerResult.pending, keyTitles: answerResult.keyTitles });
   answerResult.report.entries += repeated.links.length;
