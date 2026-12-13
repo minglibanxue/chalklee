@@ -684,6 +684,44 @@ describe("workspace question bank index", () => {
     expect((await afterDelete.readBasket())[0]).toMatchObject({ questionId: "q1", status: "missing", entry: null });
   });
 
+  it("takes a subquestion into the basket by itself, with its group's material and its share of the summary answer", async () => {
+    const paper = path.join(root, "一年级", "第十三周练习.chalklee");
+    const sub = (id: string, label: string, stem: string) => ({ type: "question", attrs: { id, number: { mode: "fixed", label } },
+      content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text(stem))] }] });
+    const worksheet = (second: string) => ({ type: "questionGroup", attrs: { id: "g1", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "g1_m" }, content: [paragraph("g1_mp", text("选一选。画“√”。"))] },
+      { type: "subQuestionList", attrs: { id: "g1_l" }, content: [sub("s1", "(1)", "猜一猜，下图中哪个点是 17？"), sub("s2", "(2)", second)] },
+      { type: "questionAnswer", attrs: { id: "g1_a" }, content: [paragraph("g1_ap", text("（1）乙（2）17"))] }
+    ] });
+    await writePaper(paper, [question("q0", "数一数"), worksheet("小玲用 7 颗珠子表示一个数，这个数是多少？")]);
+    const index = await openIndex();
+    const entry = (await index.entry(paper, "s2"))!;
+    expect(entry).toMatchObject({ questionId: "s2", partOf: "g1", number: "2(2)", group: true, subQuestionCount: 1, answer: expect.stringContaining("17") });
+    expect(entry.answer).not.toContain("乙");
+    const [item] = await index.writeBasket([{ relativePath: entry.relativePath, questionId: "s2", groupId: "g1", contentHash: entry.contentHash, addedAt: 1, insertedInto: [] }]);
+    expect(item).toMatchObject({ status: "ready", groupId: "g1", entry: { questionId: "s2", partOf: "g1" } });
+
+    const snapshot = await index.snapshot(paper, "s2", true, true);
+    expect(snapshot.contentHash).toBe(entry.contentHash);
+    expect(snapshot.node.type).toBe("questionGroup");
+    const list = (snapshot.node.content as Array<{ type: string; content?: Array<{ attrs: { id: string } }> }>).find(child => child.type === "subQuestionList")!;
+    expect(list.content!.map(child => child.attrs.id)).toEqual(["s2"]);
+    // Read without `part`, a subquestion is still itself alone, as the whiteboard shows it.
+    expect((await index.snapshot(paper, "s2")).node.type).toBe("question");
+
+    const moved = path.join(root, "第十三周练习.chalklee");
+    await rename(paper, moved);
+    const afterMove = await openIndex();
+    const followed = await afterMove.readBasket();
+    expect(followed[0]).toMatchObject({ status: "ready", relativePath: "第十三周练习.chalklee", groupId: "g1" });
+    // The app saves the basket as it now reads.
+    await afterMove.writeBasket(followed);
+    await writePaper(moved, [question("q0", "数一数"), worksheet("小玲用 8 颗珠子表示一个数，这个数是多少？")]);
+    expect((await (await openIndex()).readBasket())[0]).toMatchObject({ status: "changed", relativePath: "第十三周练习.chalklee" });
+    await writePaper(moved, [question("q0", "数一数")]);
+    expect((await (await openIndex()).readBasket())[0]).toMatchObject({ status: "missing", entry: null });
+  });
+
   it("keeps knowledge in the basket among its questions, saved where a version knowing only questions passes it over", async () => {
     const lecture = path.join(root, "初三", "函数讲义.chalklee");
     await writePaper(lecture, [

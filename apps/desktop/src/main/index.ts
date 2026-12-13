@@ -1345,8 +1345,8 @@ function registerIpc(): void {
   handleDesktop("question-bank:search-if-changed", (_event, request: unknown, version: string) => questionBank.searchIfChanged(request, version));
   handleDesktop("question-bank:overview", () => questionBank.overview());
   handleDesktop("question-bank:document-notes", () => questionBank.documentNotes());
-  handleDesktop("question-bank:snapshot", (_event, filePath: string, questionId: string, includeSolutionAssets?: boolean) =>
-    questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false));
+  handleDesktop("question-bank:snapshot", (_event, filePath: string, questionId: string, includeSolutionAssets?: boolean, part?: boolean) =>
+    questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false, part === true));
   handleDesktop("question-bank:search-knowledge", (_event, request: unknown) => questionBank.searchKnowledge(request));
   handleDesktop("question-bank:knowledge-snapshot", (_event, filePath: string, knowledgeId: string) => questionBank.knowledgeSnapshot(String(filePath), String(knowledgeId)));
   const figureRedraws = new Map<string, AbortController>();

@@ -9,6 +9,7 @@ import { chalkLeeContentHasMath } from "../../shared/document/bodyFonts";
 import {
   assignDuplicateGroups,
   extractDraftQuestionEntry,
+  extractQuestionBankEntries,
   isQuestionCollectionPath,
   joinWorkspacePath,
   normalizeQuestionBankRequest,
@@ -50,7 +51,8 @@ import { documentFingerprint, documentKind, inspectWorkspaceDocument } from "../
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
-import { collectAssetIds, findQuestionNode, snapshotFromArchive } from "../../shared/questionBank/snapshot";
+import { collectAssetIds, findQuestionNode, snapshotFromArchive, standaloneSubquestion } from "../../shared/questionBank/snapshot";
+import { findSubquestion, subquestionNumber } from "../../shared/questionBank/groupPart";
 import { workspacePapers, type WorkspacePaper } from "./workspacePapers";
 import { DuplicatePartitions } from "./duplicatePartitions";
 import { DocumentQuestionStorage, type CachedSearchData } from "./packedQuestions";
@@ -508,13 +510,16 @@ export class QuestionBankIndex {
     return { ...value };
   }
 
-  /** The saved question with its referenced images, read fresh from disk for preview or insertion. */
-  async snapshot(filePath: string, questionId: string, includeSolutionAssets = true): Promise<QuestionSnapshot> {
+  /**
+   * The saved question with its referenced images, read fresh from disk for preview or insertion. `part` reads
+   * subquestion `questionId` by itself with its group's material, as the basket holds one.
+   */
+  async snapshot(filePath: string, questionId: string, includeSolutionAssets = true, part = false): Promise<QuestionSnapshot> {
     const root = this.requireRoot();
     if (documentKind(filePath) !== "chalklee") throw new Error("只能从 ChalkLee 中读取题目。");
     const archive = await this.readArchive(root, filePath);
-    const number = this.findEntry(filePath, questionId)?.number ?? "";
-    return snapshotFromArchive(archive, { path: filePath, relativePath: this.relative(filePath), documentTitle: documentTitle(filePath), questionId, number }, includeSolutionAssets);
+    const number = part ? this.partNumber(filePath, archive.document, questionId) : this.findEntry(filePath, questionId)?.number ?? "";
+    return snapshotFromArchive(archive, { path: filePath, relativePath: this.relative(filePath), documentTitle: documentTitle(filePath), questionId, number }, includeSolutionAssets, part);
   }
 
   /** The question's first figure, stem first, for compact basket rows; null when it has none. */
@@ -577,11 +582,41 @@ export class QuestionBankIndex {
     return { ready: true, total: seen.size, questions };
   }
 
+  /** A saved question or group as the library lists it; for a subquestion, the part the basket takes of its group. */
   async entry(filePath: string, questionId: string): Promise<QuestionBankEntry | null> {
     this.requireRoot();
     await this.update(filePath);
     const question = this.findEntry(filePath, questionId);
-    return question ? publicQuestionBankEntry(question) : null;
+    return question ? publicQuestionBankEntry(question) : this.partEntry(filePath, questionId);
+  }
+
+  /** How the paper names a subquestion with its group, as 1(2). */
+  private partNumber(filePath: string, document: ChalkLeeDocument, subId: string) {
+    const found = findSubquestion(document.content.content as never, subId);
+    if (!found) return "";
+    const group = typeof found.group.attrs?.id === "string" ? this.findEntry(filePath, found.group.attrs.id) : undefined;
+    return subquestionNumber(found.group, subId, group?.number ?? "");
+  }
+
+  /**
+   * Subquestion `subId` of a saved paper as the basket lists it taken by itself: its group's material with only it,
+   * read from the file, since the library indexes whole questions and groups. Null when the paper has no such
+   * subquestion that stands alone, or cannot be read.
+   */
+  private async partEntry(filePath: string, subId: string): Promise<QuestionBankEntry | null> {
+    const root = this.requireRoot();
+    if (documentKind(filePath) !== "chalklee") return null;
+    let archive: ChalkLeeArchiveReader;
+    try { archive = await this.readArchive(root, filePath); } catch { return null; }
+    const relativePath = this.relative(filePath);
+    const taken = standaloneSubquestion(archive.document, relativePath, subId);
+    if (!taken) return null;
+    const alone = { ...archive.document, content: { ...archive.document.content, content: [taken.node] } } as ChalkLeeDocument;
+    const assetHashes = new Map(archive.manifest.assets.map(asset => [asset.id, asset.sha256]));
+    const [entry] = extractQuestionBankEntries(alone, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes });
+    if (!entry) return null;
+    const group = this.findEntry(filePath, taken.groupId);
+    return { ...entry, questionId: subId, partOf: taken.groupId, number: this.partNumber(filePath, archive.document, subId), order: group?.order ?? entry.order };
   }
 
   async readBasket(): Promise<QuestionBasketItem[]> {
@@ -593,13 +628,13 @@ export class QuestionBankIndex {
       const parsed = JSON.parse(await readFile(file, "utf8"));
       if (parsed?.version === BASKET_VERSION && Array.isArray(parsed.items)) references = sanitizeBasket(parsed.items);
     } catch { /* No basket yet, or an unreadable one: start empty. */ }
-    return this.resolveBasketItems(references);
+    return await this.resolveBasketItems(references);
   }
 
   async writeBasket(items: unknown): Promise<QuestionBasketItem[]> {
     const root = this.requireRoot();
     const references = sanitizeBasket(items);
-    const resolved = this.resolveBasketItems(references);
+    const resolved = await this.resolveBasketItems(references);
     const write = this.basketWrite.then(async () => {
       const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
       // Knowledge is kept without a question id, which a version knowing only questions passes over;
@@ -748,7 +783,7 @@ export class QuestionBankIndex {
     this.tagRevision++;
   }
 
-  private resolveBasketItems(references: QuestionBasketReference[]) {
+  private async resolveBasketItems(references: QuestionBasketReference[]): Promise<QuestionBasketItem[]> {
     // For renamed papers, look through the library once for just the IDs and
     // saved contents the basket needs. Keep the first match in document order.
     let moved: Map<string, Map<string, IndexedQuestion | null>> | undefined;
@@ -756,7 +791,7 @@ export class QuestionBankIndex {
       if (!moved) {
         moved = new Map();
         for (const item of references) {
-          if (item.knowledgeId || item.draft) continue;
+          if (item.knowledgeId || item.draft || item.groupId) continue;
           let hashes = moved.get(item.questionId);
           if (!hashes) moved.set(item.questionId, hashes = new Map());
           hashes.set(item.contentHash, null);
@@ -768,7 +803,30 @@ export class QuestionBankIndex {
       }
       return moved.get(reference.questionId)?.get(reference.contentHash);
     };
-    return references.map(reference => this.resolveBasketItem(reference, findMoved));
+    return Promise.all(references.map(reference => reference.groupId && !reference.knowledgeId && !reference.draft
+      ? this.resolveBasketPart(reference)
+      : this.resolveBasketItem(reference, findMoved)));
+  }
+
+  /** A subquestion taken by itself, read from its paper; a paper renamed or moved is followed by its group's id. */
+  private async resolveBasketPart(reference: QuestionBasketReference): Promise<QuestionBasketItem> {
+    const filePath = joinWorkspacePath(this.root ?? "", reference.relativePath);
+    let entry = await this.partEntry(filePath, reference.questionId);
+    if (!entry) {
+      for (const [other, document] of this.documents) {
+        if (other === filePath || !document.questions.some(question => question.questionId === reference.groupId)) continue;
+        const moved = await this.partEntry(other, reference.questionId);
+        if (moved?.contentHash === reference.contentHash) { entry = moved; break; }
+      }
+    }
+    if (!entry) return { ...reference, status: this.status.state === "ready" ? "missing" : "pending", entry: null };
+    return {
+      ...reference,
+      relativePath: entry.relativePath,
+      groupId: entry.partOf ?? reference.groupId,
+      status: entry.contentHash === reference.contentHash ? "ready" : "changed",
+      entry
+    };
   }
 
   private resolveBasketItem(reference: QuestionBasketReference,
@@ -1371,7 +1429,7 @@ function sanitizeBasket(items: unknown): QuestionBasketReference[] {
   const result: QuestionBasketReference[] = [];
   for (const item of items.slice(0, MAX_BASKET_ITEMS)) {
     if (!item || typeof item !== "object") continue;
-    const { relativePath, questionId, knowledgeId, contentHash, addedAt, insertedInto, draft } = item as Record<string, unknown>;
+    const { relativePath, questionId, knowledgeId, contentHash, addedAt, insertedInto, draft, groupId } = item as Record<string, unknown>;
     if (typeof relativePath !== "string" || !relativePath || relativePath.length > 1000 || relativePath.split("/").includes("..") || path.isAbsolute(relativePath)) continue;
     if (typeof contentHash !== "string" || contentHash.length > 64) continue;
     // A piece of knowledge, or a question.
@@ -1381,11 +1439,13 @@ function sanitizeBasket(items: unknown): QuestionBasketReference[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const parsedDraft = knowledge ? undefined : sanitizeBasketDraft(draft);
+    const part = !knowledge && !parsedDraft && typeof groupId === "string" && groupId && groupId.length <= 200 ? groupId : null;
     result.push({
       relativePath, questionId: knowledge ? "" : questionId as string, contentHash,
       addedAt: typeof addedAt === "number" && Number.isFinite(addedAt) ? addedAt : Date.now(),
       insertedInto: Array.isArray(insertedInto) ? [...new Set(insertedInto.filter((value): value is string => typeof value === "string" && value.length <= 1000))].slice(0, 50) : [],
       ...(parsedDraft ? { draft: parsedDraft } : {}),
+      ...(part ? { groupId: part } : {}),
       ...(knowledge ? { knowledgeId: knowledge } : {})
     });
   }

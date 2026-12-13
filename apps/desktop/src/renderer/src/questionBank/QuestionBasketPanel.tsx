@@ -75,6 +75,12 @@ async function compactThumbnail(blob: Blob): Promise<Blob> {
 }
 
 /** A staged question's first drawn figure, stem first, as an SVG picture; null when it has none. */
+/** A row's words: a subquestion taken by itself says itself after its group's material, which alone says only 选一选. */
+function basketRowText(entry: QuestionBankEntry) {
+  const [sub] = entry.partOf ? entry.subQuestions : [];
+  return sub ? `${entry.stem} ${sub.number} ${sub.text}` : entry.stem;
+}
+
 export function draftFigureSvg(node: QuestionBasketDraft["node"]): string | null {
   type Part = { type?: string; attrs?: { svg?: unknown }; content?: unknown[] };
   const find = (parts: readonly unknown[] | undefined): string | null => {
@@ -312,12 +318,12 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
                     ) : expandedOpen && draft ? (
                       <DraftPreview draft={draft} questionId={item.questionId} relativePath={item.relativePath} hasSolutions={hasSolutionText(entry)} />
                     ) : expandedOpen && entry && location ? (
-                      <QuestionPreview path={location.path} questionId={location.questionId} contentHash={`${location.contentHash} ${entry.renderHash}`} fallback={entry.stem} highlight={NO_HIGHLIGHT} hasSolutions={hasSolutionText(entry)} />
+                      <QuestionPreview path={location.path} questionId={location.questionId} part={Boolean(item.groupId)} contentHash={`${location.contentHash} ${entry.renderHash}`} fallback={basketRowText(entry)} highlight={NO_HIGHLIGHT} hasSolutions={hasSolutionText(entry)} />
                     ) : (
                       <div className="question-basket-stem-row">
                         <div className="question-basket-stem">
                           {/* As on the card and in the paper it goes into, the citation is printed before the stem. */}
-                          {entry ? <>{entry.citation ? printedCitation(entry.citation) : null}<QuestionBankText text={entry.stem} highlight={NO_HIGHLIGHT} /></> : item.status === "pending" ? "正在读取…" : "原题已删除"}
+                          {entry ? <>{entry.citation ? printedCitation(entry.citation) : null}<QuestionBankText text={basketRowText(entry)} highlight={NO_HIGHLIGHT} /></> : item.status === "pending" ? "正在读取…" : "原题已删除"}
                         </div>
                         {!draft && entry && location && entry.imageCount > 0 ? <BasketThumb path={location.path} questionId={location.questionId} contentHash={`${location.contentHash} ${entry.renderHash}`} /> : null}
                         {draft && draftSvg ? <img className="question-basket-thumb" src={chalkLeeGraphicPicture(draftSvg)} alt="" /> : null}

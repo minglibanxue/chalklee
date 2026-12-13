@@ -155,6 +155,11 @@ export interface QuestionBankEntry {
   figures: string[];
   /** Position within its document, used for stable ordering. */
   order: number;
+  /**
+   * Set on a subquestion taken by itself into the basket: its group's id. The entry is then the group's material
+   * with only this subquestion, named after both, as 1(2); the library itself lists whole questions and groups.
+   */
+  partOf?: string;
 }
 
 export interface QuestionBankFilters {
@@ -342,6 +347,8 @@ export interface QuestionBasketReference {
   insertedInto: string[];
   /** Present when the question is staged directly (e.g. from AI similar questions) rather than read from a paper. */
   draft?: QuestionBasketDraft;
+  /** Present for a subquestion taken by itself, `questionId` naming it: the group it was in when added. */
+  groupId?: string;
   /**
    * A piece of knowledge rather than a question, by its first block. It is saved without `questionId`, so a version
    * that knows only questions passes over it rather than listing a question that cannot be found.

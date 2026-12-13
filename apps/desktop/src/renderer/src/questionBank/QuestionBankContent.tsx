@@ -274,10 +274,14 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
   return <div className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;
 }
 
-/** The saved question read fresh from disk, answers and analysis folded; `children` adds actions below. */
-export function QuestionPreview({ path, questionId, contentHash, fallback, highlight, hasSolutions, children }: {
+/**
+ * The saved question read fresh from disk, answers and analysis folded; `children` adds actions below. `part` reads
+ * subquestion `questionId` with its group's material, as the basket holds one taken by itself.
+ */
+export function QuestionPreview({ path, questionId, part = false, contentHash, fallback, highlight, hasSolutions, children }: {
   path: string;
   questionId: string;
+  part?: boolean;
   contentHash: string;
   fallback: string;
   highlight: QuestionBankHighlight;
@@ -290,11 +294,11 @@ export function QuestionPreview({ path, questionId, contentHash, fallback, highl
   useEffect(() => {
     let cancelled = false;
     setSnapshot(null); setError(null);
-    window.chalkLee.readQuestionSnapshot(path, questionId)
+    window.chalkLee.readQuestionSnapshot(path, questionId, true, part)
       .then(result => { if (!cancelled) setSnapshot(result); })
       .catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { cancelled = true; };
-  }, [path, questionId, contentHash]);
+  }, [path, questionId, part, contentHash]);
   return (
     <div className="question-bank-preview">
       {error ? <p className="question-bank-preview-error">{error}</p>

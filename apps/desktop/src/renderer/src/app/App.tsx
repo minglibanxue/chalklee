@@ -16,6 +16,7 @@ import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionRepl
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
+import { joinBasketGroupParts } from "../questionBank/basketGroupParts";
 import { QuestionPickContext, addPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
@@ -3011,8 +3012,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const version = ++questionBasketVersionRef.current;
     questionBasketRef.current = next;
     setQuestionBasket(next);
-    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft, knowledgeId }) => ({
-      relativePath, questionId, contentHash, addedAt, insertedInto, ...(draft ? { draft } : {}), ...(knowledgeId ? { knowledgeId } : {})
+    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft, knowledgeId, groupId }) => ({
+      relativePath, questionId, contentHash, addedAt, insertedInto, ...(draft ? { draft } : {}), ...(knowledgeId ? { knowledgeId } : {}), ...(groupId ? { groupId } : {})
     }));
     window.chalkLee.writeQuestionBasket(references)
       .then(items => { if (questionBasketVersionRef.current === version) setQuestionBasket(items); })
@@ -3079,9 +3080,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
       const current = questionBasketRef.current;
       if (current.some(item => item.relativePath === entry.relativePath && item.questionId === questionId)) return;
+      // A subquestion goes in by itself with its group's material, and remembers the group.
       persistQuestionBasket([...current, {
         relativePath: entry.relativePath, questionId, contentHash: entry.contentHash,
-        addedAt: Date.now(), insertedInto: [], status: "ready", entry
+        addedAt: Date.now(), insertedInto: [], status: "ready", entry, ...(entry.partOf ? { groupId: entry.partOf } : {})
       }]);
     } catch (error) {
       notify(`未能加入选题篮：${errorMessage(error)}`);
@@ -3358,7 +3360,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         } else {
           const entry = entryByKey.get(pickKey(item.path, item.questionId));
           if (!entry || current.some(existing => !existing.knowledgeId && existing.relativePath === entry.relativePath && existing.questionId === item.questionId)) continue;
-          additions.push({ relativePath: entry.relativePath, questionId: item.questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready", entry });
+          additions.push({ relativePath: entry.relativePath, questionId: item.questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready", entry, ...(entry.partOf ? { groupId: entry.partOf } : {}) });
         }
       }
       if (additions.length) persistQuestionBasket([...current, ...additions]);
@@ -3395,7 +3397,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         if (!read || !item.knowledge) throw new Error("这条知识无法读取");
         return { kind: "knowledge", snapshot: await read(item.knowledge.path, item.knowledgeId) };
       }
-      return { kind: "question", snapshot: item.draft ? draftQuestionSnapshot(item.draft, item.questionId, item.relativePath) : await window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId) };
+      return { kind: "question", snapshot: item.draft ? draftQuestionSnapshot(item.draft, item.questionId, item.relativePath) : await window.chalkLee.readQuestionSnapshot(item.entry!.path, item.questionId, true, Boolean(item.groupId)) };
     }));
     return items.flatMap((item, index) => {
       const result = results[index];
@@ -3441,7 +3443,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         notify("选题篮中的内容都已无法读取，请重新搜索");
         return;
       }
-      const parts = read.map(entry => entry.part);
+      const parts = joinBasketGroupParts(read);
       const withKnowledge = parts.some(part => part.kind === "knowledge");
       if (withKnowledge && !controller.insertBasket) {
         notify("这份文档不能插入知识");
@@ -3508,7 +3510,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         notify("选题篮中的内容都已无法读取，请重新搜索");
         return;
       }
-      const created = await createComposedPaper(read.map(entry => entry.part));
+      const created = await createComposedPaper(joinBasketGroupParts(read));
       if (!created || workspaceRootRef.current !== rootPath) return;
       const { name, entry } = created;
       noteBasketPlaced(read, workspaceRelativePath(rootPath, entry.path), false);
@@ -4146,7 +4148,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         if (current.some(item => matches(item, question)) || additions.some(item => item.entry?.path === question.path && item.questionId === question.questionId)) continue;
         const entry = await window.chalkLee.readQuestionBankEntry(question.path, question.questionId).catch(() => null);
         if (!entry) { skipped.push(question.questionId); continue; }
-        additions.push({ relativePath: entry.relativePath, questionId: question.questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready", entry });
+        additions.push({ relativePath: entry.relativePath, questionId: question.questionId, contentHash: entry.contentHash, addedAt: Date.now(), insertedInto: [], status: "ready", entry, ...(entry.partOf ? { groupId: entry.partOf } : {}) });
       }
       const next = [...questionBasketRef.current, ...additions];
       if (additions.length) persistQuestionBasket(next);
@@ -4165,7 +4167,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     await waitUntil(() => activeTabIdRef.current === file.fileId && viewerOwnerIdRef.current === file.fileId && Boolean(viewerControllerRef.current?.insertQuestions),
       20_000, "文档未能及时打开，请稍后重试。");
     const knowledgeSnapshot = action.knowledge ? await window.chalkLee.readKnowledgeSnapshot!(action.knowledge.path, action.knowledge.knowledgeId) : null;
-    const results = await Promise.allSettled(action.questions.map(question => window.chalkLee.readQuestionSnapshot(question.path, question.questionId)));
+    // A subquestion the basket holds by itself goes in with its group's material, as from the basket beside the paper.
+    const basketRoot = workspace?.root.path ?? "";
+    const takenAlone = (question: { path: string; questionId: string }) => questionBasketRef.current.some(item =>
+      Boolean(item.groupId) && item.questionId === question.questionId && basketItemPath(basketRoot, item) === question.path);
+    const results = await Promise.allSettled(action.questions.map(question => window.chalkLee.readQuestionSnapshot(question.path, question.questionId, true, takenAlone(question))));
     const snapshots = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
     if (!snapshots.length && !knowledgeSnapshot) throw new Error("这些题目都无法读取，可能尚未保存或已被删除。");
     const controller = viewerControllerRef.current;

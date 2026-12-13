@@ -487,7 +487,8 @@ export interface ChalkLeeDesktopApi {
   readQuestionBankOverview(): Promise<QuestionBankOverview>;
   /** Saved ChalkLee documents with a note, so the file tree can find a document by it. */
   readDocumentNotes?(): Promise<Array<{ path: string; note: string }>>;
-  readQuestionSnapshot(path: string, questionId: string, includeSolutionAssets?: boolean): Promise<QuestionSnapshot>;
+  /** `part` reads subquestion `questionId` by itself with its group's material, as a basket item with `groupId`. */
+  readQuestionSnapshot(path: string, questionId: string, includeSolutionAssets?: boolean, part?: boolean): Promise<QuestionSnapshot>;
   /** Explanations under headings and in boxes of the saved ChalkLee documents, for the library's 知识. */
   searchKnowledge?(request: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse>;
   readKnowledgeSnapshot?(path: string, knowledgeId: string): Promise<KnowledgeSnapshot>;

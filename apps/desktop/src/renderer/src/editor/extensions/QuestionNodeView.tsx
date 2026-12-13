@@ -63,12 +63,30 @@ export function chalkLeeQuestionStemPresentation(node: ProseMirrorNode) {
   };
 }
 
-/** Only top-level questions and groups are basket entries; sub-questions travel with their group. */
+/** A subquestion, which the library lists with its group. */
 function isNestedQuestion(editor: Editor, position: number) {
   const resolved = editor.state.doc.resolve(position);
   for (let depth = resolved.depth; depth > 0; depth--) {
     const type = resolved.node(depth).type.name;
     if (type === "question" || type === "questionGroup") return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a subquestion means something by itself, so it can go into the basket alone with its group's material,
+ * as each of 1. 选一选's (1)(2)(3) does; one answered in a blank of the material or sharing the group's options does
+ * not (see groupPart).
+ */
+function subquestionStandsAloneAt(editor: Editor, position: number, node: ProseMirrorNode) {
+  const resolved = editor.state.doc.resolve(position);
+  for (let depth = resolved.depth; depth > 0; depth--) {
+    const ancestor = resolved.node(depth);
+    if (ancestor.type.name === "question") return false;
+    if (ancestor.type.name !== "questionGroup") continue;
+    let sharesOptions = false;
+    ancestor.forEach(child => { if (child.type.name === "optionGroup" && child.childCount) sharesOptions = true; });
+    return !sharesOptions && !(typeof node.attrs.sourceBlankId === "string" && node.attrs.sourceBlankId);
   }
   return false;
 }
@@ -106,7 +124,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const liveNode = root?.node ?? (position === false ? null : editor.state.doc.nodeAt(position));
   const node = liveNode?.type === publishedNode.type && liveNode.attrs.id === publishedNode.attrs.id ? liveNode : publishedNode;
   const wholeQuestion = !!root || position !== false && !isNestedQuestion(editor, position);
-  const basketAvailable = Boolean(basket) && wholeQuestion;
+  const takenAlone = !wholeQuestion && position !== false && Boolean(basket) && subquestionStandsAloneAt(editor, position, node);
+  const basketAvailable = Boolean(basket) && (wholeQuestion || takenAlone);
   const [basketBusy, setBasketBusy] = useState(false);
   // Whole questions and groups can be ticked, like basket entries; once anything is ticked every one shows its box.
   const pickable = Boolean(picks) && wholeQuestion;
@@ -383,10 +402,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               if (request) replace!.open(request);
             }, true, false)}
           ><Replace size={14} strokeWidth={1.9} /></button> : null}
-          {basketAvailable && !picking ? <button
+          {basketAvailable && !picks?.picking ? <button
             type="button"
             className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
-            title={inBasket ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
+            title={inBasket ? "已在选题篮，点击移出" : takenAlone ? "单独加入选题篮，题组的材料一起带上" : "加入选题篮，之后可插入其他文档"}
             aria-label={inBasket ? "已在选题篮，点击移出" : "加入选题篮"}
             aria-pressed={inBasket}
             disabled={basketBusy}
