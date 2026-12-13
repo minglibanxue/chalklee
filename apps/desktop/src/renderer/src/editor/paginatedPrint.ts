@@ -18,7 +18,8 @@ export function createChalkLeePaginatedPrintRoot(
     || options.answers !== undefined && options.answers === paper.classList.contains("hide-answers")
     || options.analysis !== undefined && options.analysis === paper.classList.contains("hide-analysis")
     || options.answerSpace !== undefined && options.answerSpace === paper.classList.contains("hide-answer-space")
-    || options.notes !== undefined && options.notes === paper.classList.contains("hide-notes") && paper.querySelector(".chalklee-question-note") !== null) return null;
+    || options.notes !== undefined && options.notes === paper.classList.contains("hide-notes") && paper.querySelector(".chalklee-question-note") !== null
+    || options.aiMarks !== undefined && options.aiMarks === paper.classList.contains("hide-ai-marks") && paper.querySelector('[data-origin="ai"]') !== null) return null;
   const sheets = Array.from(paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheets > .chalklee-paper-sheet"));
   if (!sheets.length) return null;
   const selected = options.pages?.length

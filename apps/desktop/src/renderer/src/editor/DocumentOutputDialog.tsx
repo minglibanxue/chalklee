@@ -18,7 +18,7 @@ const VERSIONS: { value: OutputVersion; label: string }[] = [
  * goes out. With answers or analysis in it, the teacher first picks whose paper it is; a PDF or Word file can bring the
  * student's version with the teacher's. Only what the picked paper can vary is offered under it.
  */
-export function DocumentOutputDialog({ action, view, paired, solutionsPresent, withNotes = false, withAnswerSpace = true, pageCount, currentPage, note, onView, onConfirm, onClose }: {
+export function DocumentOutputDialog({ action, view, paired, solutionsPresent, withNotes = false, withAiMarks = false, withAnswerSpace = true, pageCount, currentPage, note, onView, onConfirm, onClose }: {
   action: DocumentOutputAction;
   /** The paper as shown when the dialog opens. */
   view: PaperView;
@@ -28,6 +28,8 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   solutionsPresent?: { answers: boolean; analysis: boolean };
   /** Some question has the teacher's note, which can go with the teacher's paper. */
   withNotes?: boolean;
+  /** Some answer or analysis ChalkLee AI wrote waits to be checked, labelled “答案（AI）” unless the teacher's paper leaves it out. */
+  withAiMarks?: boolean;
   /** The document itself holds an answer area, aside from rooms added for the current view. */
   withAnswerSpace?: boolean;
   /** Pages of the paper as it shows now; left out while it is laid out again. */
@@ -41,7 +43,7 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   onConfirm(options: DocumentOutputOptions, choice: OutputChoice): void;
   onClose(): void;
 }) {
-  const present = { ...(solutionsPresent ?? { answers: true, analysis: true }), notes: withNotes };
+  const present = { ...(solutionsPresent ?? { answers: true, analysis: true }), notes: withNotes, aiMarks: withAiMarks };
   const hasSolutions = outputSolutionsShown(present);
   const printing = action === "print";
   // A PDF or Word file can bring the student's version with it; printing and Markdown put out one paper.
@@ -75,6 +77,10 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
     ? <label key="notes"><input type="checkbox" checked={shown.notes}
       disabled={shown.notes && changePaperView(shown, { notes: false }, present) === shown}
       onChange={event => change({ notes: event.target.checked })} />备注</label> : null;
+  // Markdown writes 【答案】 for every answer, so only the other outputs say which ChalkLee AI wrote.
+  const aiMarks = withAiMarks && teacher && hasSolutions && action !== "md"
+    ? <label key="aiMarks" title="AI 写的答案和解析还没核对时，标签写作“答案（AI）”"><input type="checkbox" checked={shown.aiMarks}
+      onChange={event => change({ aiMarks: event.target.checked })} />AI 标记</label> : null;
   const contents = (legend: string, items: ReactNode[], className?: string) => items.some(Boolean) ? <fieldset className={className}><legend>{legend}</legend>{items}</fieldset> : null;
   const placement = teacher && hasSolutions ? <label className="chalklee-output-placement"><span>答案与解析位置</span>
     <AppSelect value={shown.placement} label="答案与解析位置"
@@ -139,8 +145,8 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
       </div> : null}
       {version === "both"
         // Two files: teacher's group (contents + placement) separated from the student's copy below.
-        ? <>{contents("教师版包含", [solution("answers", "答案"), solution("analysis", "解析"), room, notes])}{placement}{contents("学生版包含", [studentRoom], "chalklee-output-student-group")}</>
-        : <>{contents("包含内容", [solution("answers", "答案"), solution("analysis", "解析"), room, notes])}{placement}{pageSelector}</>}
+        ? <>{contents("教师版包含", [solution("answers", "答案"), solution("analysis", "解析"), room, notes, aiMarks])}{placement}{contents("学生版包含", [studentRoom], "chalklee-output-student-group")}</>
+        : <>{contents("包含内容", [solution("answers", "答案"), solution("analysis", "解析"), room, notes, aiMarks])}{placement}{pageSelector}</>}
       {pairNote ? <p className="chalklee-output-note">{pairNote}</p> : null}
       {note ? <p className="chalklee-output-note">{note}</p> : null}
       <footer>

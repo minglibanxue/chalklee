@@ -34,6 +34,21 @@ export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boole
   return found;
 }
 
+/** Whether some answer or analysis ChalkLee AI wrote waits for the teacher to check it, so its label says “（AI）”. */
+export function chalkLeeAiSolutionsPresent(doc: ProseMirrorNode): boolean {
+  let found = false;
+  doc.descendants(node => {
+    if (found) return false;
+    const name = node.type.name;
+    if (name === "questionAnswer" || name === "questionAnalysis") {
+      if (node.attrs.origin === "ai" && hasContent(node)) found = true;
+      return false;
+    }
+    return !(node.isTextblock || name === "table" || name === "questionStem" || name === "optionGroup" || name === "outputAppendix");
+  });
+  return found;
+}
+
 /** Whether the document itself holds any answer space (excluding transient rooms added for the current view). */
 export function chalkLeeOwnAnswerSpacePresent(doc: ProseMirrorNode): boolean {
   let found = false;

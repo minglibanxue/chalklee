@@ -9,7 +9,7 @@ import { changePaperView, outputHasVersions, outputSolutionsShown, paperViewDeta
 
 const usePopoverLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
+function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean; aiMarks?: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
   if (!customized) return "显示设置";
   if (view.version === "student") return "显示设置（学生版不含作答区）";
   const hasSolutions = outputSolutionsShown(present);
@@ -19,6 +19,7 @@ function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysi
   if (present.analysis && view.analysis) parts.push("解析");
   if (teacherOffersAnswerSpace(view, present, ownAnswerSpace) && view.answerSpace) parts.push("作答区");
   if (notes && view.notes) parts.push("备注");
+  if (present.aiMarks && view.aiMarks) parts.push("AI 标记");
   parts.push(view.placement === "end" ? "文档末尾" : "每道题后");
   return `显示设置（教师版：${parts.join("、")}）`;
 }
@@ -29,7 +30,8 @@ function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysi
  */
 function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, customized, disabled, onChange }: {
   view: PaperView;
-  present: { answers: boolean; analysis: boolean };
+  /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
+  present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
   notes: boolean;
   ownAnswerSpace: boolean;
   customized: boolean;
@@ -135,6 +137,9 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
     }) : null,
     notes ? chip("notes", "备注", view.notes, () => onChange({ version: "teacher", notes: !view.notes }), {
       disabled: view.notes && changePaperView(view, { notes: false }, fullPresent) === view
+    }) : null,
+    present.aiMarks && hasSolutions ? chip("aiMarks", "AI 标记", view.aiMarks, () => onChange({ version: "teacher", aiMarks: !view.aiMarks }), {
+      title: "AI 写的答案和解析还没核对时，标签写作“答案（AI）”"
     }) : null
   ].filter(Boolean);
 
@@ -195,7 +200,8 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
  */
 function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disabled, onChange, onStripes }: {
   view: PaperView;
-  present: { answers: boolean; analysis: boolean };
+  /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
+  present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
   /** Some question has a note. */
   notes: boolean;
   /** The document itself holds an answer area, aside from rooms added for the view. */
@@ -321,7 +327,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
       {file?.extension === "chalklee" && state.paperView ? (
-        <PaperViewSwitches view={state.paperView} present={state.solutionsPresent ?? { answers: false, analysis: false }} notes={Boolean(state.notesPresent)}
+        <PaperViewSwitches view={state.paperView} present={{ ...state.solutionsPresent ?? { answers: false, analysis: false }, aiMarks: state.aiMarksPresent }} notes={Boolean(state.notesPresent)}
           ownAnswerSpace={Boolean(state.answerSpacePresent)}
           stripes={state.showQuestionStripes} disabled={!controller}
           onChange={change => controller?.changePaperView?.(change)}

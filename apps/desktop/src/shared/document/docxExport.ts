@@ -569,13 +569,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         return region?.type === type && outputSolutionHasContent(region) ? [{ owner, index, region }] : [];
       });
       if (!shown.length) continue;
-      // As on the paper: ChalkLee AI's unchecked answers say so, under one label when it wrote them all.
-      const allAi = shown.every(({ region }) => region.attrs.origin === "ai");
+      // As on the paper: ChalkLee AI's unchecked answers say so, under one label when it wrote them all, unless the
+      // teacher's paper leaves the marks out.
+      const marked = ({ region }: { region: { attrs: { origin?: string } } }) => options.aiMarks !== false && region.attrs.origin === "ai";
+      const allAi = shown.every(marked);
       let label = bracketed(regionLabel(type, shown[0].region.attrs.styleRef), allAi);
       const named = shown.map(({ owner, index, region }) => {
         if (owner === node) return { region, name: "" };
         const name = numberText(owner as Question, true, continued) || `(${index})`;
-        return { region, name: `${name}${!allAi && region.attrs.origin === "ai" ? "（AI）" : ""}` };
+        return { region, name: `${name}${!allAi && marked({ region }) ? "（AI）" : ""}` };
       });
       // Short answers, as letters or numbers, share the line; longer ones each start their own paragraph.
       const short = async ({ region }: { region: { content: ChalkLeeBlockNode[] } }) =>

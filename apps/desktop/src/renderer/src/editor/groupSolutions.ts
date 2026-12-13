@@ -123,11 +123,13 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
     questionId: {default:null, parseHTML: element => element.getAttribute("data-solution-question")},
     label: {default:"", parseHTML: element => element.getAttribute("data-label") ?? ""},
     heading: {default:"", parseHTML: element => element.getAttribute("data-heading") ?? ""},
+    // The heading stands for answers or analyses ChalkLee AI wrote, all of them, not checked yet: it says “答案（AI）”.
+    aiHeading: {default:false, parseHTML: element => element.hasAttribute("data-heading-ai")},
     regionType: {default:"", parseHTML: element => element.getAttribute("data-solution-region") ?? ""}
   }),
   parseHTML: () => [{tag: "section[data-chalklee-solution]"}],
   renderHTML: ({node}) => ["section", {"data-chalklee-solution":"", "data-node-id":node.attrs.id, "data-solution-question":node.attrs.questionId, "data-label":node.attrs.label,
-    "data-heading":node.attrs.heading, "data-solution-region":node.attrs.regionType, style:`--chalklee-solution-number: ${JSON.stringify(node.attrs.label)}`, class:"chalklee-group-solution"}, 0],
+    "data-heading":node.attrs.heading, "data-heading-ai":node.attrs.aiHeading ? "" : undefined, "data-solution-region":node.attrs.regionType, style:`--chalklee-solution-number: ${JSON.stringify(node.attrs.label)}`, class:"chalklee-group-solution"}, 0],
   addNodeView: () => ({node}) => {
     const dom = document.createElement("section");
     dom.className = "chalklee-group-solution";
@@ -141,6 +143,8 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
       dom.dataset.solutionQuestion = next.attrs.questionId;
       dom.dataset.label = next.attrs.label;
       dom.dataset.heading = next.attrs.heading;
+      if (next.attrs.aiHeading) dom.dataset.headingAi = "";
+      else delete dom.dataset.headingAi;
       dom.dataset.solutionRegion = next.attrs.regionType;
       dom.style.setProperty("--chalklee-solution-number", JSON.stringify(next.attrs.label));
       return true;

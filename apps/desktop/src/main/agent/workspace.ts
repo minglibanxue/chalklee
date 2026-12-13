@@ -1095,7 +1095,8 @@ export class AgentWorkspaceService {
       const bytes = await render(await createChalkLeeArchive(current.document, assets), { answers: options.answers, analysis: options.analysis,
         ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}),
         ...(options.pages?.length ? { pages: options.pages } : {}),
-        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true });
+        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true,
+        ...(options.aiMarks === false ? { aiMarks: false } : {}) });
       const base = path.basename(current.info.path, path.extname(current.info.path));
       const suffix = options.answers && options.analysis ? EXPORT_SUFFIX : !options.answers && !options.analysis ? "（学生版）" : options.answers ? "（无解析）" : "（无答案）";
       const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx)$/i, ""), "directory");

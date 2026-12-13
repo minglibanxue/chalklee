@@ -19,13 +19,14 @@ const layout = () => new Plugin({ appendTransaction: (transactions, _old, state)
 const state = (...nodes: ReturnType<typeof question>[]) => EditorState.create({ schema, doc: schema.nodeFromJSON(projectChalkLeeGroupSolutions(schema.nodes.doc.create(null, nodes).toJSON())), plugins: [layout()] });
 const headings = (current: EditorState) => {
   const found: string[] = [];
-  current.doc.descendants(node => { if (node.type.name === "questionSolution" && node.attrs.heading) found.push(node.attrs.heading); });
+  // As the paper shows it: the stylesheet adds “（AI）” to a heading marked as ChalkLee AI's.
+  current.doc.descendants(node => { if (node.type.name === "questionSolution" && node.attrs.heading) found.push(`${node.attrs.heading}${node.attrs.aiHeading ? "（AI）" : ""}`); });
   return found;
 };
 
 describe("answers ChalkLee AI wrote", () => {
   it("label a question's answer, and a group's summary only when ChalkLee AI wrote every item", () => {
-    expect(schema.nodes.questionAnswer.spec.toDOM!(region("questionAnswer", "x", "ai"))).toEqual(expect.arrayContaining([expect.objectContaining({ "data-label": "答案（AI）", "data-origin": "ai" })]));
+    expect(schema.nodes.questionAnswer.spec.toDOM!(region("questionAnswer", "x", "ai"))).toEqual(expect.arrayContaining([expect.objectContaining({ "data-label": "答案", "data-origin": "ai" })]));
     expect(headings(state(group([question("a", "ai"), question("b", "ai")])))).toEqual(["答案（AI）"]);
     expect(headings(state(group([question("a", "ai"), question("b", null)])))).toEqual(["答案"]);
   });

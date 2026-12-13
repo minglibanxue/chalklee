@@ -8,7 +8,6 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ChalkLeeQuestionSolutionNode } from "../groupSolutions";
 import { editableBlockView } from "./editableBlockView";
 import { commonIdAttribute } from "./nodes";
-import { chalkLeeSolutionLabel } from "../solutionLabel";
 import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
@@ -131,7 +130,8 @@ function regionNode(name: string, content: string, region: string) {
       "data-chalklee-region": region,
       "data-node-id": node.attrs.id,
       "data-empty": node.childCount === 0 ? "true" : undefined,
-      "data-label": chalkLeeSolutionLabel(node.attrs.runtimeLabel ?? defaultLabel, node.attrs.origin),
+      // The stylesheet adds “（AI）” after the label, unless the paper leaves the marks out (styles/app/question-regions.css).
+      "data-label": node.attrs.runtimeLabel ?? defaultLabel,
       "data-origin": node.attrs.origin === "ai" ? "ai" : undefined,
       style: node.attrs.runtimeCss
     }, 0]

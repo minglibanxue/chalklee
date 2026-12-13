@@ -139,7 +139,7 @@ import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
 import { changePaperView, initialPaperView, paperViewFromOptions, paperViewOptions, revealPaperView, type PaperView, type TeacherContentPresent } from "./outputChoice";
-import { chalkLeeOwnAnswerSpacePresent, chalkLeeSolutionsPresent } from "./paperSolutions";
+import { chalkLeeAiSolutionsPresent, chalkLeeOwnAnswerSpacePresent, chalkLeeSolutionsPresent } from "./paperSolutions";
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
@@ -939,12 +939,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   solutionsPresentRef.current = solutionsPresent;
   // The note switch shows only on a paper whose questions have notes; a paper with notes also separates teacher/student versions.
   const hasQuestionNotes = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasQuestionNotes(editorDoc)), [editorDoc]);
-  const teacherContent = useMemo<TeacherContentPresent>(() => ({ ...solutionsPresent, notes: hasQuestionNotes }), [solutionsPresent, hasQuestionNotes]);
+  // The switch for the “（AI）” labels shows only while some answer or analysis ChalkLee AI wrote waits to be checked.
+  const hasAiSolutions = useMemo(() => Boolean(editorDoc && chalkLeeAiSolutionsPresent(editorDoc)), [editorDoc]);
+  const teacherContent = useMemo<TeacherContentPresent>(() => ({ ...solutionsPresent, notes: hasQuestionNotes, aiMarks: hasAiSolutions }),
+    [solutionsPresent, hasQuestionNotes, hasAiSolutions]);
   teacherContentRef.current = teacherContent;
   // What the paper shows, as it prints and exports.
   const shownOutput = useMemo(() => paperViewOptions(paperView, teacherContent), [paperView, teacherContent]);
   const showAnswers = shownOutput.answers !== false, showAnalysis = shownOutput.analysis !== false;
   const showAnswerSpace = shownOutput.answerSpace !== false, showNotes = shownOutput.notes !== false;
+  const showAiMarks = shownOutput.aiMarks !== false;
   // The room the paper gives worked questions while it prints no solutions under them, on the paper as it prints.
   const transientRoomsShown = showAnswerSpace && !layoutSample && outputAnswerSpaceByDefault(solutionsPresent, shownOutput);
   const transientRooms = useCallback<ChalkLeeTransientRooms>(doc => studentAnswerRooms(
@@ -3113,7 +3117,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     paginationSchedulerRef.current?.schedule();
-  }, [showAnalysis, showAnswers, showAnswerSpace, showNotes, reflowPagination]);
+  }, [showAnalysis, showAnswers, showAnswerSpace, showNotes, showAiMarks, reflowPagination]);
 
   useLayoutEffect(() => {
     const anchor = pendingZoomAnchorRef.current;
@@ -4346,8 +4350,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
-      paperView, solutionsPresent, notesPresent: hasQuestionNotes, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
-  }, [active, onState, pageMetrics, paginationReady, paperView, solutionsPresent, hasQuestionNotes, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
+      paperView, solutionsPresent, notesPresent: hasQuestionNotes, aiMarksPresent: hasAiSolutions, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
+  }, [active, onState, pageMetrics, paginationReady, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -4477,6 +4481,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         paired={outputPairedRef.current}
         solutionsPresent={outputDialogSolutions}
         withNotes={hasQuestionNotes}
+        withAiMarks={hasAiSolutions}
         withAnswerSpace={hasOwnAnswerSpace}
         pageCount={paginationReady ? pageMetrics.pageCount : undefined}
         currentPage={paginationReady ? pageMetrics.currentPage : undefined}
@@ -5100,7 +5105,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               ref={paperRef}
               data-chalklee-design={designScope}
               data-layout-sample={isSample ? "true" : undefined}
-              className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${layout?.hideCitations ? " hide-citations" : ""}`}
+              className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,
                 ...questionNumberPaper.style,

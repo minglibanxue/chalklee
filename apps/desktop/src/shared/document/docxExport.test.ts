@@ -583,6 +583,10 @@ describe("editable Word export", () => {
     expect(lines).toContain("It's _____1_____ to blind boxes.");
     expect(lines).toContain("(1)\tA. 甲\tB. 乙");
     expect(lines).toContain("【答案（AI）】(1) 正确答案甲");
+    // The teacher's paper put out without the marks, for others to read.
+    const unmarked = text(await parseDocx(await createChalkLeeDocx(await archive(document), { analysis: false, aiMarks: false }, reader)));
+    expect(unmarked).toContain("【答案】(1) 正确答案甲");
+    expect(unmarked).not.toContain("（AI）");
   });
 
   it("lists a question a numbered box names by the box's title among the solutions at the end", async () => {
