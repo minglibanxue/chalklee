@@ -1506,3 +1506,5 @@ function chalkLeeNodeEndPosition(editor: Editor, element: HTMLElement, type: str
     return null;
   }
 }
+
+export { chalkLeeFlowItems as measurePaperRows, chalkLeeStringSignature as paperHeaderSignature };

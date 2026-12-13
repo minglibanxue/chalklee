@@ -19,9 +19,11 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   const host = surface.cloneNode(false) as HTMLElement;
   Object.assign(host.style, {
     position: "absolute", left: "0", right: "0", top: "0", opacity: "0",
-    pointerEvents: "none", height: "1px", overflow: "clip", clipPath: "none"
+    visibility: "hidden", contain: "strict", pointerEvents: "none", height: "1px", overflow: "clip", clipPath: "none"
   });
+  host.dataset.paperMeasurement = "";
   host.setAttribute("aria-hidden", "true");
+  const scroller = surface.closest<HTMLElement>(".chalklee-editor-scroll");
   host.inert = true;
   surface.appendChild(host);
   let measure: PaperEditor;
@@ -71,6 +73,8 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       if (stale()) return false;
       await chalkLeeLayoutAssetsLoading(content);
       if (stale()) return false;
+      // Keep local line coordinates precise even a thousand pages down.
+      if (scroller) host.style.top = Math.round(scroller.scrollTop / scale) + "px";
       chooseChalkLeeOptionColumns(Array.from(content.querySelectorAll('[data-chalklee-options][data-layout="auto"]')));
       fitChalkLeeWideFormulas(content, scale);
       syncChalkLeeMatchingPaginationLayout(content, scale, height);

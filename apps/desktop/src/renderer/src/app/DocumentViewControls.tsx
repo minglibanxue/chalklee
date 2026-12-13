@@ -323,7 +323,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">
         <button type="button" title="上一页" aria-label="上一页" disabled={!controller || displayedPage <= 1} onClick={() => stepPage(-1)}><ChevronLeft size={12} /></button>
-        <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={`第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.pageCount || "—"}</span>
+        <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={state.partialPages ? `正在分页，已排好 ${state.pageCount} 页` : `第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.partialPages ? "正在分页…" : state.pageCount || "—"}</span>
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
       {file?.extension === "chalklee" && state.paperView ? (

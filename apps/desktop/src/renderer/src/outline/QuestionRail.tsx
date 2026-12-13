@@ -128,7 +128,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     let index: { outline: readonly OutlineItem[]; elements: OutlineElements } | undefined;
     // The bar is always mounted. Its parent decides when it is active, so
     // cache candidates only and check their current state on each frame.
-    const controls = new Set(scroller.querySelectorAll<HTMLElement>(CONTROL_TARGET));
+    const controls = new Set([...scroller.querySelectorAll<HTMLElement>(CONTROL_TARGET)].filter(node => !node.closest(MEASUREMENT)));
     const schedule = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
@@ -331,6 +331,7 @@ function paintRailVisibility(
   }
 }
 
+const MEASUREMENT = "[data-paper-measurement]";
 const OUTLINE_TARGET = "[data-node-id]";
 type OutlineElements = Map<string, Set<HTMLElement>>;
 
@@ -343,6 +344,7 @@ function findOutlineElements(scroller: HTMLElement, outline: readonly OutlineIte
   }
   // A node broken across pages shows as several pieces carrying the same id.
   for (const element of scroller.querySelectorAll<HTMLElement>(OUTLINE_TARGET)) {
+    if (element.closest?.(MEASUREMENT)) continue;
     const id = element.dataset.nodeId;
     if (id) elements.get(id)?.add(element);
   }
@@ -371,6 +373,7 @@ function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], ele
     changed = true;
   };
   for (const record of records) {
+    if ((record.target as HTMLElement).closest?.(MEASUREMENT)) continue;
     if (record.type === "attributes") {
       const target = record.target as HTMLElement;
       if (record.oldValue && elements?.get(record.oldValue)?.delete(target)) changed = true;
@@ -379,6 +382,7 @@ function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], ele
       for (const node of [...record.removedNodes, ...record.addedNodes]) {
         if (node.nodeType !== 1) continue;
         const element = node as HTMLElement;
+        if (element.matches(MEASUREMENT)) continue;
         update(element);
         if (element.childElementCount) {
           for (const child of element.querySelectorAll<HTMLElement>(`${OUTLINE_TARGET}, ${CONTROL_TARGET}`)) update(child);
@@ -413,11 +417,14 @@ function measureOutlineVisibility(scroller: HTMLElement, outline: readonly Outli
   }
   // A section includes ordinary paragraphs and source-page images as well as
   // structured questions. Its heading stays current until the next peer or ancestor.
+  const firstBlock = Number(scroller.querySelector<HTMLElement>("[data-paper-from]")?.dataset.paperFrom);
   const sectionsInView = new Set<string>();
   const nextSections: { level: number; top: number }[] = [];
   for (let index = outline.length - 1; index >= 0; index--) {
     const item = outline[index];
-    const top = item.kind !== "question" ? geometry.get(item.id)?.top : undefined;
+    if (item.kind === "question") continue;
+    // The currently visible paragraphs can belong to an unmounted section.
+    const top = geometry.get(item.id)?.top ?? (item.headingBlock !== undefined && item.headingBlock < firstBlock ? -Infinity : undefined);
     if (top === undefined) continue;
     while (nextSections.length && nextSections.at(-1)!.level > item.level) nextSections.pop();
     const next = nextSections.at(-1);

@@ -6,17 +6,20 @@ import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
  * The polygon joins the page rectangles outside the viewport so controls can
  * still extend into paper margins. Hit testing also passes through each gap.
  */
-export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: number, pageCount: number): string {
+export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: number, pageCount: number, firstPage = 1, lastPage = pageCount): string {
   if (pageCount <= 1) return "none";
   const left = "-100vw";
   const right = "calc(100% + 100vw)";
-  const points = [`${left} -100vh`, `${right} -100vh`];
-  for (let page = 1; page < pageCount; page += 1) {
+  const pitch = pageHeightPx + DOCUMENT_PAGE_GAP_PX;
+  const start = firstPage <= 1 ? "-100vh" : `${(firstPage - 1) * pitch - marginTopPx}px`;
+  const end = lastPage === pageCount ? "calc(100% + 100vh)" : `${lastPage * pitch - DOCUMENT_PAGE_GAP_PX - marginTopPx}px`;
+  const points = [`${left} ${start}`, `${right} ${start}`];
+  for (let page = firstPage; page < lastPage; page += 1) {
     const bottom = page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX) - DOCUMENT_PAGE_GAP_PX - marginTopPx;
     const nextTop = bottom + DOCUMENT_PAGE_GAP_PX;
     points.push(`${right} ${bottom}px`, `${left} ${bottom}px`, `${left} ${nextTop}px`, `${right} ${nextTop}px`);
   }
-  points.push(`${right} calc(100% + 100vh)`, `${left} calc(100% + 100vh)`);
+  points.push(`${right} ${end}`, `${left} ${end}`);
   return `polygon(${points.join(", ")})`;
 }
 

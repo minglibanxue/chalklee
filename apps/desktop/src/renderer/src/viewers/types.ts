@@ -17,6 +17,8 @@ export interface OutlineItem {
   label: string;
   level: number;
   kind?: "heading" | "question";
+  /** Root block containing a section, even when its title is off screen. */
+  headingBlock?: number;
   parentId?: string;
   questionGroup?: boolean;
   childQuestionIds?: string[];
@@ -37,6 +39,7 @@ export function outlinesEqual(current: OutlineItem[], next: OutlineItem[]): bool
       && item.label === candidate.label
       && item.level === candidate.level
       && item.kind === candidate.kind
+      && item.headingBlock === candidate.headingBlock
       && item.number === candidate.number
       && item.parentId === candidate.parentId
       && item.questionGroup === candidate.questionGroup
@@ -52,6 +55,8 @@ export interface PreviewState {
   zoomMode: "manual" | "fit-width";
   currentPage: number;
   pageCount: number;
+  /** Only the measured prefix of a long paper is available. */
+  partialPages?: boolean;
   /** A long PDF whose pages are mostly scans; known a moment after it opens, left out for anything else. */
   scanned?: boolean;
   /** ChalkLee only: how the paper shows, which is what it prints and exports as. */

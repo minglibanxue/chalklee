@@ -175,7 +175,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     const attempt = () => {
       if (connection.busy) { timer = window.setTimeout(attempt, 1000); return; }
       const saved = controllerRef.current?.captureDormantView?.();
-      if (saved) { dormantView.current = saved; setState(DEFAULT_PREVIEW_STATE); setSleeping(true); }
+      if (saved) { dormantView.current = saved; setOutline([]); setState(DEFAULT_PREVIEW_STATE); setSleeping(true); }
     };
     timer = window.setTimeout(attempt, 5000);
     return () => window.clearTimeout(timer);

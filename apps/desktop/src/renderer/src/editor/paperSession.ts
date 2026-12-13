@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { paperRangeOrigin } from "./paperRange";
+import { paperViewport } from "./paperViewport";
 import type { PaperWindow } from "./paperWindow";
 import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "./solutionsAppendix";
 
@@ -37,8 +38,10 @@ export function paperSnapshot(editor: Editor): Node {
  * still belong to this revision and this click after its page is ready. */
 export function prepareOutlineTarget(editor: Editor, id: string): Promise<boolean> | undefined {
   const session = sessions.get(editor);
-  if (!session) return;
-  const request = ++session.request;
+  const viewport = paperViewport(editor);
+  const target = viewport ?? session;
+  if (!target) return;
+  const request = ++target.request;
   const mounted = () => editor.view.dom.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
   if (mounted()) return;
   const doc = paperSnapshot(editor);
@@ -52,7 +55,18 @@ export function prepareOutlineTarget(editor: Editor, id: string): Promise<boolea
     return node.isBlock && node.type.name !== "question";
   });
   if (position === undefined) return Promise.resolve(false);
-  const current = () => !editor.isDestroyed && session.request === request && session.paper.doc === doc;
+  const current = () => !editor.isDestroyed && target.request === request &&
+    (session ? !session.failed && session.paper.doc === doc : editor.state.doc === doc);
+  if (viewport) {
+    const pos = position;
+    return (async () => {
+      while (current() && paperViewport(editor) === viewport && !viewport.reveal?.(pos, false))
+        await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return current() && Boolean(mounted());
+    })();
+  }
+  if (!session) return;
   return session.mount(doc, position, current).then(() => {
     if (!current()) return false;
     if (!mounted()) throw new Error("未找到目录对应的内容。");

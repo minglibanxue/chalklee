@@ -1,10 +1,11 @@
 import { getSchema } from "@tiptap/core";
+import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
-import { chalkLeeCitationDecorations, chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
+import { ChalkLeeQuestionCitationExtension, chalkLeeCitationDecorations, chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { patchAgentQuestions } from "../../../shared/agent/editing";
 
@@ -48,6 +49,24 @@ describe("question citations on the paper", () => {
     const shown = schema.nodes.doc.create({ runtimeLayout: { showDifficulty: true } }, content);
     expect(marks(shown)).toEqual(["difficulty:q1:★★★", "citation:q1:（2018 蛟川二模）", "difficulty:q2:★★★★★"]);
     expect(chalkLeeDocumentHasDifficulty(schema.nodes.doc.create(null, [content[2]]))).toBe(false);
+  });
+
+  it("preserves prefix marks during typing, replacing a whole line and deleting a preceding question", () => {
+    const plugins = ChalkLeeQuestionCitationExtension.config.addProseMirrorPlugins!.call({} as never);
+    const doc = schema.nodes.doc.create(null, Array.from({ length: 400 }, (_, n) => question("q" + n, "原题", "来源" + n)));
+    let state = EditorState.create({ doc, plugins });
+    const check = () => {
+      const marks = plugins[0].getState(state);
+      expect(marks.find()).toHaveLength(state.doc.childCount);
+      expect(marks.eq(chalkLeeCitationDecorations(state.doc))).toBe(true);
+    };
+    check();
+    state = state.apply(state.tr.insertText("新", 3));
+    check();
+    state = state.apply(state.tr.insertText("替换", 3, 6));
+    check();
+    state = state.apply(state.tr.delete(0, state.doc.child(0).nodeSize));
+    check();
   });
 
   it("lets ChalkLee AI write and remove a whole question's citation, not a subquestion's", () => {

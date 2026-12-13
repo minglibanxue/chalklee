@@ -27,6 +27,8 @@ import { keepReplacedQuestionPlace, prepareBasketInsertion, prepareQuestionInser
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
+import { virtualizePaper, paperViewport } from "./paperViewport";
+import { paginateViewport, suspendPaperPagination } from "./paperPagination";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { chalkLeeElementScale } from "./viewport";
@@ -513,6 +515,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [zoomScheduler]);
   const [zoomMode, setZoomMode] = useState<PreviewState["zoomMode"]>(initialDormantView?.zoomMode ?? "fit-width");
   const [pageMetrics, setPageMetrics] = useState({ currentPage: 1, pageCount: 1 });
+  const [partialPages, setPartialPages] = useState(false);
   const [paginationReady, setPaginationReady] = useState(false);
   const [fitReady, setFitReady] = useState(false);
   // The paper first shows once it is at its fitted width and paginated, instead of jumping from 100%.
@@ -617,7 +620,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     immediatelyRender: false,
     extensions,
     content: editorContent,
-    onBeforeCreate: ({ editor: nextEditor }) => installNodeViewPortals(nextEditor),
+    onBeforeCreate: ({ editor: nextEditor }) => {
+      installNodeViewPortals(nextEditor);
+      const layout = editorContent.attrs?.runtimeLayout;
+      if (!isSample && !initialSolutionVisibility && !designSource && !layout?.cover && !layout?.tableOfContents
+        && (editorContent.content?.length ?? 0) >= MIN_ISOLATED_PAPER_BLOCKS && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1)
+        virtualizePaper(nextEditor, editorContent);
+    },
     onDestroy: () => {
       // Pictures redrawn on after the document is closed still need their originals; they are let go of afterwards.
       if (!redrawsBehindRef.current) imageDisplayUrls.clear();
@@ -708,10 +717,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       textUiTimerRef.current = undefined;
       const inlineImageEdit = !textEdit && pagination && paginatedDocRef.current && !nextDesign?.css
         && nextDoc.childCount >= 128 && chalkLeeEditedInlineImageStem(transaction.before, nextDoc) !== null;
-      const deferOutline = textEdit || inlineImageEdit || nextEditor.view.composing || transaction.getMeta("composition") != null
+      const deferOutline = Boolean(paperViewport(nextEditor)) || textEdit || inlineImageEdit || nextEditor.view.composing || transaction.getMeta("composition") != null
         || chalkLeeEditedTopLevelText(transaction.before, nextDoc) != null;
       if (deferOutline) {
-        if (textEdit) {
+        if (textEdit || pagination && paperViewport(nextEditor)) {
           paginationReadyRevisionRef.current = nextRevision;
           pagination.schedule("edit");
         } else {
@@ -745,7 +754,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const previous = lastEditorStateRef.current;
       const next = current.state;
       lastEditorStateRef.current = next;
-      const textOnlyEdit = transaction.docChanged && chalkLeeEditedTopLevelStem(transaction.before, next.doc) !== null;
+      const textOnlyEdit = transaction.docChanged && (chalkLeeEditedTopLevelStem(transaction.before, next.doc) !== null
+        || Boolean(paperViewport(current)) && chalkLeeEditedTopLevelText(transaction.before, next.doc) !== null);
       if (!previous || chalkLeeSelectionControlsChanged(previous, next, textOnlyEdit)) refreshSelectionControls(value => value + 1);
       const region = transaction.getMeta(CHALKLEE_REVEAL_QUESTION_REGION_META);
       if (region === "questionAnswer" || region === "questionAnalysis") {
@@ -1246,9 +1256,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, isSample, knowledgeTitle, knowledgePath]);
   useEffect(() => {
     if (!editor || isSample) { setKnowledgePieces(current => current.length ? [] : current); return; }
-    const timer = window.setTimeout(readKnowledge, 300);
+    if (!active) return;
+    const timer = window.setTimeout(readKnowledge, paperViewport(editor) ? 800 : 300);
     return () => window.clearTimeout(timer);
-  }, [editor, editor?.state.doc, isSample, readKnowledge]);
+  }, [active, editor, editor?.state.doc, isSample, readKnowledge]);
   const knowledgeSpansRef = useRef<ChalkLeeKnowledgePiece[]>([]);
   const knowledgeSpans = useMemo(() => {
     const next = editor ? chalkLeeKnowledgeSpans(editor.state.doc, knowledgePieces) : [];
@@ -1298,7 +1309,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (heading) {
         const level = Number(heading.attrs.level);
         let others = 0;
-        editor.state.doc.descendants(child => { if (child.type.name === "heading") { if (Number(child.attrs.level) === level) others++; return false; } });
+        editor.state.doc.descendants(child => {
+          if (others > 1) return false;
+          if (child.type.name === "heading" && Number(child.attrs.level) === level) others++;
+          return !child.isTextblock;
+        });
         const look = others > 1 ? chalkLeeHeadingLevelLookOf(heading) : null;
         if (look) next = { level, look };
       }
@@ -2698,6 +2713,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, exportingMd, exportingDocx, exportingPdf, printing, filePath]);
 
   const waitForPrintLayout = useCallback(async () => {
+    if (editor && paperViewport(editor)) {
+      paperViewport(editor)?.expand();
+      paginationReadyRef.current = false;
+      paginationSchedulerRef.current?.schedule();
+    }
     lookForMathNowRef.current?.();
     if (editor) { flushChalkLeeTransientRooms(editor); flushChalkLeeSolutionsAppendix(editor); }
     await nextPaint();
@@ -2748,7 +2768,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       currentDocument.metadata.title || fileNameWithoutExtension(filePath)
     );
     try {
-      if (roomsMoved || paginatedDocRef.current !== editor.state.doc || chalkLeeColumnLayout(currentDocument.appearance.page).count > 1) {
+      if (paperViewport(editor) || roomsMoved || paginatedDocRef.current !== editor.state.doc || chalkLeeColumnLayout(currentDocument.appearance.page).count > 1) {
         await waitForPrintLayout();
       } else {
         // The pages on screen are the ones printed, so edits still waiting for a pause are paginated first.
@@ -3025,6 +3045,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const scale = chalkLeeElementScale(paper);
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
+    if (paperViewport(editor)) {
+      const layout = editor.state.doc.attrs.runtimeLayout;
+      if (ordinaryFlow && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
+        if (paginateViewport(editor, layoutDocument, (pageCount, complete) => {
+          if (editor.isDestroyed) return;
+          setPartialPages(!complete);
+          if (complete) paginatedDocRef.current = editor.state.doc;
+          appliedPageCountRef.current = pageCount;
+          paginationReadyRef.current = true;
+          setPaginationReady(true);
+          const currentPage = Math.min(pageCount, pageMetricsRef.current.currentPage);
+          pageMetricsRef.current = { currentPage, pageCount };
+          setPageMetrics(old => old.currentPage === currentPage && old.pageCount === pageCount ? old : { currentPage, pageCount });
+        })) return;
+      } else {
+        paperViewport(editor)?.expand();
+        return;
+      }
+    }
     const previous = paginatedDocRef.current;
     // Focus may have moved to the sidebar during the typing pause. A single
     // text line can still be checked against the geometry on the paper.
@@ -3100,6 +3139,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     pageMetricsRef.current = { currentPage, pageCount };
     paginationReadyRef.current = true;
     setPaginationReady(true);
+    setPartialPages(false);
     setPageMetrics((current) => current.currentPage === currentPage && current.pageCount === pageCount
       ? current
       : { currentPage, pageCount });
@@ -3107,7 +3147,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // every text mutation whose page positions stayed the same.
     paper.dispatchEvent(new Event("chalklee:pagination-change"));
     return measured;
-  }, [designSource, designStyles, editor, layoutDocument]);
+  }, [designSource, designStyles, editor, layoutDocument, solutionsAtEnd]);
+
+  useLayoutEffect(() => {
+    if (editor) suspendPaperPagination(editor, !active, () =>
+      !pendingEditorDraftsRef.current.size && !fileOperationPausedRef.current && !savingRef.current &&
+      !insertingImage && !printing && !exportingPdf && !exportingDocx && !exportingMd);
+  }, [active, editor, insertingImage, printing, exportingPdf, exportingDocx, exportingMd]);
 
   useLayoutEffect(() => {
     if (contentRevision <= paginationReadyRevisionRef.current) return;
@@ -3237,6 +3283,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       content.addEventListener("chalklee:image-layout-ready", pictureChanged);
       content.addEventListener("chalklee:image-load", imageLoaded);
     }
+    paper.addEventListener("chalklee:full-layout", scheduleFull);
     const columnFonts = document.fonts;
     columnFonts?.addEventListener("loadingdone", scheduleFull);
     const pane = scroller.closest<HTMLElement>(".chalklee-editor-pane");
@@ -3267,6 +3314,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         discardChalkLeeColumnQuestionMeasurer(content);
         discardChalkLeeFlowMeasurements(content);
       }
+      paper.removeEventListener("chalklee:full-layout", scheduleFull);
       columnFonts?.removeEventListener("loadingdone", scheduleFull);
       scroller.removeEventListener("scroll", handleScroll);
       pane?.removeAttribute("data-scrolled");
@@ -3522,7 +3570,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return () => scroller.removeEventListener("scroll", remember);
   }, [active, initialDormantView]);
   useLayoutEffect(() => {
-    if (!initialDormantView || restoredDormantScroll.current || !active || !layoutVisible || !paginationReady || !scrollerRef.current) return;
+    if (!initialDormantView || restoredDormantScroll.current || !active || !layoutVisible || !paginationReady || partialPages || !scrollerRef.current) return;
     restoredDormantScroll.current = true;
     const scale = zoomRef.current / initialDormantView.zoom;
     const scroller = scrollerRef.current;
@@ -3530,7 +3578,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     scroller.scrollLeft = initialDormantView.scrollLeft * scale;
     lastViewportScroll.current = { top: scroller.scrollTop, left: scroller.scrollLeft };
     updateViewportPage();
-  }, [active, initialDormantView, layoutVisible, paginationReady, updateViewportPage]);
+  }, [active, initialDormantView, layoutVisible, paginationReady, partialPages, updateViewportPage]);
   const captureDormantView = useRef<() => DormantPaperView | null>(() => null);
   captureDormantView.current = () => {
     if (!editor || editor.isDestroyed || !paginationReadyRef.current || editRevisionRef.current !== 0 || dirtyRef.current || savingRef.current
@@ -4329,7 +4377,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: target } }));
         }
       }
-      const byId = (id: string) => Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+      const byId = (id: string) => Array.from(editor?.view.dom.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
         .find((candidate) => candidate.dataset.nodeId === id);
       const element = byId(target);
       if (element?.getClientRects().length) { element.scrollIntoView({ block: "start", behavior: "smooth" }); return; }
@@ -4349,9 +4397,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [controller, editor, onController]);
 
   useLayoutEffect(() => {
-    if (active) onState({ zoom, zoomMode, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
+    if (active) onState({ zoom, zoomMode, partialPages, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
       paperView, solutionsPresent, notesPresent: hasQuestionNotes, aiMarksPresent: hasAiSolutions, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
-  }, [active, onState, pageMetrics, paginationReady, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
+  }, [active, onState, pageMetrics, paginationReady, partialPages, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -4359,7 +4407,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const pageMarginTop = layoutDocument.appearance.page.marginsPt.top * 4 / 3;
   // Changing the page count updates the surface without invalidating inherited
   // styles for every text run and formula in the editor.
-  const editorSurfaceStyle = useMemo(() => ({ clipPath: chalkLeePageContentClipPath(pageHeight, pageMarginTop, pageMetrics.pageCount) }),
+  const editorSurfaceStyle = useMemo(() => ({ clipPath: `var(--chalklee-mounted-pages, ${chalkLeePageContentClipPath(pageHeight, pageMarginTop, pageMetrics.pageCount)})` }),
     [pageHeight, pageMarginTop, pageMetrics.pageCount]);
   const pageBackground = useMemo(() => pageBackgroundStyle(layoutDocument, backgroundUrl), [layoutDocument, backgroundUrl]);
   const sheets = useMemo(() => Array.from({ length: pageMetrics.pageCount }, (_, index) => (
@@ -5143,7 +5191,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 const target = event.target as HTMLElement;
                 const blankPaper = target === event.currentTarget
                   || target.matches(".chalklee-paper-sheets, .chalklee-paper-sheet, .chalklee-editor-surface");
-                if (!editor || event.button !== 0 || !blankPaper || event.clientY < editor.view.dom.getBoundingClientRect().bottom) return;
+                if (!editor || (paperViewport(editor)?.end ?? editor.state.doc.content.size) < editor.state.doc.content.size || event.button !== 0 || !blankPaper || event.clientY < editor.view.dom.getBoundingClientRect().bottom) return;
                 const { state } = editor.view;
                 const end = Selection.atEnd(state.doc);
                 editor.view.dispatch(state.tr.setSelection(event.shiftKey ? TextSelection.between(state.selection.$anchor, end.$head) : end));

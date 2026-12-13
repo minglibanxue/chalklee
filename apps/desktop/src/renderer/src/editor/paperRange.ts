@@ -21,6 +21,13 @@ export function hasFollowingPaperBlocks(doc: Node) {
   return !!origin && origin.to < origin.paper.childCount;
 }
 
+export function paperBlockOffset(doc: Node, index: number) {
+  const starts = offsets.get(doc) ?? [0];
+  for (let i = starts.length - 1; i < index; i++) starts.push(starts[i] + doc.child(i).nodeSize);
+  offsets.set(doc, starts);
+  return starts[index];
+}
+
 /** A contiguous range of whole root blocks. Positions inside the range differ
  * from paper positions by a constant even for operations with multiple steps. */
 export function paperRange(doc: Node, from: number, to: number) {
@@ -29,10 +36,7 @@ export function paperRange(doc: Node, from: number, to: number) {
   const content = doc.content.content;
   const local = doc.copy(Fragment.fromArray(content.slice(from, to)));
   // Advance the index once when measuring consecutive ranges of a long paper.
-  const starts = offsets.get(doc) ?? [0];
-  for (let i = starts.length - 1; i < from; i++) starts.push(starts[i] + content[i].nodeSize);
-  offsets.set(doc, starts);
-  const offset = starts[from];
+  const offset = paperBlockOffset(doc, from);
   origins.set(local, { paper: doc, from, to, offset, initial: local });
   return { from, to, offset, doc: local };
 }

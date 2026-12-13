@@ -118,6 +118,31 @@ describe("outline rail on the paper's edge", () => {
     expect(document.querySelector(".question-rail")).toBeNull();
   });
 
+  it("keeps an unmounted section highlighted over its ordinary paragraphs", () => {
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 200 }) as DOMRect;
+    const paper = document.createElement("div");
+    paper.dataset.paperFrom = "30";
+    scroller.append(paper);
+    const titles: OutlineItem[] = [0, 20, 40].map(headingBlock => ({
+      id: String(headingBlock), label: "标题", kind: "heading", level: 1, headingBlock
+    }));
+    expect(visibleOutlineIds(scroller, titles)).toEqual(new Set(["20"]));
+  });
+
+  it("ignores a hidden copy while a background range is being measured", () => {
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 200 }) as DOMRect;
+    const copy = document.createElement("div");
+    copy.dataset.paperMeasurement = "";
+    const question = document.createElement("div");
+    question.dataset.nodeId = "q2";
+    question.getBoundingClientRect = () => ({ top: 50, bottom: 100, height: 50 }) as DOMRect;
+    copy.appendChild(question);
+    scroller.appendChild(copy);
+    expect(visibleOutlineIds(scroller, outline)).toEqual(new Set());
+    scroller.appendChild(question);
+    expect(visibleOutlineIds(scroller, outline).has("q2")).toBe(true);
+  });
+
   it("highlights the new paper's visible questions when the two papers share question IDs", () => {
     const second = scroller.cloneNode() as HTMLElement;
     shell.appendChild(second);

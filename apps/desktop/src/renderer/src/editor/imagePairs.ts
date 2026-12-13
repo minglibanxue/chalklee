@@ -1,3 +1,4 @@
+import { AUTOMATIC, PAIRED, imageRowKinds } from "./imageContent";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -69,25 +70,6 @@ export const ChalkLeeImagePairsExtension = Extension.create({
     return [chalkLeeImagePairPlugin()];
   }
 });
-
-// ProseMirror shares unchanged blocks between revisions. A book with only
-// inline pictures needs neither pair repair nor automatic row decoration.
-// Check stale pair IDs on inline images too, so a paste can still be repaired.
-const imageRows = new WeakMap<ProseMirrorNode, number>();
-const PAIRED = 1, AUTOMATIC = 2;
-function imageRowKinds(node: ProseMirrorNode): number {
-  if (node.isLeaf) {
-    if (node.type.name !== "image" && node.type.name !== "imageInline") return 0;
-    if (node.attrs.imagePairId) return PAIRED;
-    return node.type.name === "image" && node.attrs.layout == null ? AUTOMATIC : 0;
-  }
-  const cached = imageRows.get(node);
-  if (cached !== undefined) return cached;
-  let kinds = 0;
-  node.forEach(child => { kinds |= imageRowKinds(child); });
-  imageRows.set(node, kinds);
-  return kinds;
-}
 
 export function chalkLeeImagePairPlugin() {
   const decorationsByDocument = new WeakMap<ProseMirrorNode, DecorationSet>();

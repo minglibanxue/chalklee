@@ -1,10 +1,13 @@
 import { Extension, Node } from "@tiptap/core";
 import { ReactNodeViewRenderer, type ReactNodeViewRendererOptions } from "@tiptap/react";
-import { ReplaceStep } from "@tiptap/pm/transform";
+import { AttrStep, ReplaceStep } from "@tiptap/pm/transform";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { QuestionNumberStep, removedPaperQuestions } from "../questionNumberStep";
+import { chalkLeeInlineProseEdit } from "../paragraphEdits";
+import { paperViewport } from "../paperViewport";
 import { ChalkLeeQuestionSolutionNode } from "../groupSolutions";
 import { editableBlockView } from "./editableBlockView";
 import { commonIdAttribute } from "./nodes";
@@ -174,7 +177,9 @@ export const ChalkLeeRegionStyleExtension = Extension.create({
   addProseMirrorPlugins() {
     return [new Plugin({
       key: new PluginKey("chalkLeeRegionStyles"),
-      appendTransaction: (transactions, _oldState, state) => transactions.some(transaction => transaction.docChanged) ? chalkLeeRegionStyleTransaction(state) : null
+      // Inline text cannot create a region or change its style reference.
+      appendTransaction: (transactions, _oldState, state) =>
+        transactions.some(tr => tr.docChanged && !chalkLeeInlineProseEdit(tr)) ? chalkLeeRegionStyleTransaction(state) : null
     })];
   }
 });
@@ -186,13 +191,17 @@ export const ChalkLeeRegionStyleExtension = Extension.create({
 export const ChalkLeeEmptyRegionExtension = Extension.create({
   name: "chalkLeeEmptyRegions",
   addProseMirrorPlugins() {
+    const editor = this.editor;
     return [new Plugin({
       key: new PluginKey("chalkLeeEmptyRegions"),
       props: {
         decorations(state) {
           const decorations: Decoration[] = [];
           const { from, to } = state.selection;
-          state.doc.descendants((node, position) => {
+          // These are transient controls. The view asks for them again on
+          // every range change, even when the selection hasn't moved.
+          const [start, end] = paperViewport(editor)?.bounds(state.doc) ?? [0, state.doc.content.size];
+          state.doc.nodesBetween(start, end, (node, position) => {
             if (node.isTextblock) return false;
             if (node.type.name !== "questionAnswer" && node.type.name !== "questionAnalysis") return;
             const first = node.firstChild;
@@ -291,7 +300,12 @@ export const chalkLeeStructuralExtensions = [
 /** Typing or erasing text within a single text block cannot add an ID or
  * change the last block. Structural paste and inline objects still need repair. */
 function preservesIdsAndTail(transaction: Transaction) {
+  if (removedPaperQuestions(transaction)) {
+    const last = transaction.doc.lastChild;
+    return Boolean(last && !needsTrailingEditingParagraph(last.type.name));
+  }
   return transaction.steps.every((step, index) => {
+    if (step instanceof QuestionNumberStep || step instanceof AttrStep && step.attr === "number") return true;
     if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd ||
         step.slice.content.content.some(node => !node.isText)) return false;
     const from = transaction.docs[index].resolve(step.from);
@@ -305,6 +319,27 @@ export const ChalkLeeStableIdExtension = Extension.create({
     const verified = new WeakSet<ProseMirrorNode>();
     return [new Plugin({
       key: new PluginKey("chalkLeeStableIds"),
+      // Check a virtual document before its first input. Missing or duplicate
+      // IDs and an unfinished tail still take the regular repair path.
+      state: {
+        init: (_, state) => {
+          const doc = state.doc;
+          if (paperViewport(this.editor) && doc.lastChild && !needsTrailingEditingParagraph(doc.lastChild.type.name)) {
+            const seen = new Set<string>();
+            let valid = true;
+            doc.descendants(node => {
+              if (!valid) return false;
+              if (!node.type.spec.attrs?.id) return;
+              const id = node.attrs.id;
+              if (typeof id !== "string" || !id || seen.has(id)) valid = false;
+              else seen.add(id);
+            });
+            if (valid) verified.add(doc);
+          }
+          return null;
+        },
+        apply: () => null
+      },
       // Numbering, heading context and stripes need the same range before
       // plugins calculate their decorations, including for appended repairs.
       filterTransaction(transaction) {
