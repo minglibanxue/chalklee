@@ -481,7 +481,10 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       const numbered = prefix.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）,，]|\s))/);
       // A (1)/(2) inside question 15 is source content, not question 15's label; "(1) 15." is, with a mark misprinted before it.
       const after = prefix.match(/^\s*[（(]\s*\d{1,2}\s*[）)]\s*(\d{1,3})\s*[.．、]\s*$/)?.[1];
-      if (numbered && normalizeImportNumber(number ?? "") !== (after ?? numbered[1] ?? numbered[2]) && !misprintedHere(numbered[2])
+      // A key prints a part's answer with its question's number before the part's, "15.⑴" or "15.(1)": the part's own label.
+      const keyed = prefix.match(/^\s*\d{1,3}\s*[.．、]\s*(?:([⑴-⒇])|[（(]\s*(\d{1,2})\s*[）)])\s*$/);
+      const keyedPart = keyed && (keyed[1] ? String(keyed[1].codePointAt(0)! - 0x2473) : keyed[2]);
+      if (numbered && normalizeImportNumber(number ?? "") !== (after ?? numbered[1] ?? numbered[2]) && !misprintedHere(numbered[2]) && !(keyedPart && normalizeImportNumber(number ?? "") === keyedPart)
         // "3，因为…" in the answer of question 3 is the answer.
         || /^\s*\d+\s*[,，]\s*$/.test(prefix) && !questionOpenings.has(node)) delete node.stripPrefix;
       // "①" and "②" in part (1) are steps or statements of it; taken off as numbers, they would be lost without a word.
@@ -734,6 +737,13 @@ export function plainTitlesInQuestions(blocks: any[], unit: ImportUnit): any[] {
  * at the end, which may vouch for a blank whose number was not recognized, is not in it.
  */
 export interface WordPaperContext { answered: Set<string> }
+/** The longest paragraph a citation may leave out, as a running header or "第 3 页 共 7 页" is. */
+export const OMITTED_LINE_LIMIT = 40;
+
+/** Whether a citation may leave its paragraph out: page furniture only, a short line cited with nothing besides. */
+export const mayOmit = (entry: { type: string; text: string }, citation: object) =>
+  ["paragraph", "heading"].includes(entry.type) && entry.text.trim().length <= OMITTED_LINE_LIMIT && Object.keys(citation).length <= 2;
+
 export const wordPaperContext = (entries: { role: string; questionNumber?: string }[]): WordPaperContext =>
   ({ answered: new Set(entries.filter(entry => entry.role === "answer" && entry.questionNumber).map(entry => entry.questionNumber!)) });
 
@@ -867,7 +877,7 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
       if (value.join !== undefined && value.join !== true && !(value.join === "row" && entry.type === "table")) throw new Error(`${entry.ref} 的 join 只能是 true；跨页表格首行接续上一表末行时可用 "row"。`);
       if (value.omit !== undefined && value.omit !== true) throw new Error(`${entry.ref} 的 omit 只能写 true。`);
       // Only page furniture such as a running header or "第 3 页 共 7 页" may be left out, never a question's words.
-      if (value.omit && (!["paragraph", "heading"].includes(entry.type) || entry.text.trim().length > 40 || Object.keys(value).length > 2)) throw new Error(`${entry.ref} 不能省略：omit 只用于页码、页眉页脚这类不超过 40 字的段落，不能删除作答横线、表格或图片，且不与其他设置同用。`);
+      if (value.omit && !mayOmit(entry, value)) throw new Error(`${entry.ref} 不能省略：omit 只用于页码、页眉页脚这类不超过 ${OMITTED_LINE_LIMIT} 字的段落，不能删除作答横线、表格或图片，且不与其他设置同用。`);
       if (value.blanks !== undefined && (!Array.isArray(value.blanks) || !value.blanks.length || value.blanks.some((label: unknown) => typeof label !== "string" || !/^\d{1,3}$/.test(label)))) throw new Error(`${entry.ref} 的 blanks 必须是题号字符串数组，如 ["46"]。`);
       return;
     }

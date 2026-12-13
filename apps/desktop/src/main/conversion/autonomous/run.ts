@@ -29,7 +29,7 @@ import { chosenConversionOcr } from "../../settings/ocr";
 import { conversionOcrFallback } from "../ocrFallback";
 import { readMarkerRules } from "../../workspace/conversionRules";
 import { compileMarkerRules } from "../../../shared/conversion/markerRules";
-import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, startReferencePlan, withOriginalParagraphs, type EarlyReferencePlan } from "../referenceAgent";
+import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, withOriginalParagraphs } from "../referenceAgent";
 import { collectSourceRefs, structureConcerns } from "../referenceDraft";
 import { followUpInDocument, recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp } from "../referenceFallback";
 
@@ -338,12 +338,9 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       ocr: ocrChoice?.ocr, nextOcr });
     if (result) return result;
   }
-  let earlyPlan: EarlyReferencePlan | undefined;
   const pdfReferences = input.units.every(unit => unit.page) && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
     input, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
     ocr: proofreading ? undefined : ocrChoice?.ocr, nextOcr,
-    // Questions are organized while the figures are still being checked.
-    textReady: draftOnly ? early => { earlyPlan = startReferencePlan(early, session.sourceName, session.credentials, signal); } : undefined
   }) : undefined;
   if (pdfReferences) { input = pdfReferences.input; session.input = input; }
   const prepareMs = Date.now() - preparing;
@@ -434,7 +431,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const run = await draftWithReferences({
       // Reference assembly already has the complete source. Keep the chosen
       // reasoning setting instead of the visual-agent loop safeguard above.
-      input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal, earlyPlan,
+      input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal,
       // Types, difficulty and knowledge points are chosen for these while the rest is organized and checked.
       questionsReady: tagsEarly ? ready => {
         try { earlyTags = startEarlyTagging(session.root, compileAutonomousDraft(input, template, ready).document, relativePath, session.credentials, signal); }

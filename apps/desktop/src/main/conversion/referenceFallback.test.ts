@@ -323,6 +323,20 @@ describe("organizing what the agent left", () => {
       // A figure with no caption stays where the draft put it, as does a draft whose captions already match.
       expect(settleCaptionedFigures(input, base, settled)).toBe(settled);
     });
+
+    it("go to their questions from a question made of nothing but them, which then goes", () => {
+      const input = paper(), base = template(input);
+      const draft = { ...newAutonomousDraft(), seenUnits: ["part_1"], sourceChecks: [], fragments: [
+        fragment("q5", 0, [question("5", [{ ref: "source_1", stripPrefix: "5." }])]), fragment("q6", 1, [question("6", [{ ref: "source_2", stripPrefix: "6." }])]),
+        fragment("q8", 2, [question("8", [{ ref: "source_3", stripPrefix: "8." }]), question("5", [{ ref: "source_4" }]), question("6", [{ ref: "source_5" }]), { ref: "source_6" }]),
+        fragment("q9", 4, [question("9", [{ ref: "source_7", stripPrefix: "9." }, { ref: "source_8" }])])
+      ] };
+      const settled = settleCaptionedFigures(input, base, draft as any);
+      const numbers = settled.fragments.flatMap(item => item.blocks.flatMap((block: any) => block.type === "question" ? [block.number] : []));
+      expect(numbers).toEqual(["5", "6", "8", "9"]);
+      const stems = Object.fromEntries(settled.fragments.map(item => [item.key, (item.blocks[0] as any).stem.map((part: any) => part.ref)]));
+      expect(stems).toEqual({ q5: ["source_1", "source_4"], q6: ["source_2", "source_5"], q8: ["source_3", "source_6"], q9: ["source_7", "source_8"] });
+    });
   });
 
   describe("an example numbered like a question", () => {

@@ -23,6 +23,11 @@ vi.mock("../pdfReferences", () => ({ preparePdfReferences: async () => undefined
 vi.mock("../pageAgentImport", () => ({ illustratedScan: async () => false, importIllustratedPages: async () => undefined }));
 // Knowledge-point tagging has its own tests; these count the conversion's own model calls.
 vi.mock("../tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
+// A Word original is organized in one way, its agent kept for a long one: the tests of that agent say so.
+vi.mock("../referenceRoute", async importOriginal => {
+  const actual = await importOriginal<typeof import("../referenceRoute")>();
+  return { ...actual, organizedInOneWay: vi.fn(actual.organizedInOneWay) };
+});
 vi.mock("../previewHost", () => ({ ImportPreviewHost: class {
   async render() { previewRenders++; return { pdf: Buffer.from("%PDF-test"), pageCount: previewPageCount, audit: { expected: {}, actual: {}, issues: [...previewAuditIssues] } }; }
   async pages(_pdf: Buffer, pages: number[]) { return { count: previewPageCount, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }; }
@@ -37,6 +42,7 @@ import { prepareWordImport } from "../../../shared/conversion/prepareWord";
 import { readImportHistory } from "../documentImport";
 import { importSingleDocument, makeDocument } from "../documentImport";
 import { runImportAgent } from "../model";
+import { organizedInOneWay, PAGED_SOURCE } from "../referenceRoute";
 import { getAiCredentials } from "../../settings/ai";
 import { compactAutonomousContext, proofreadAutonomousDocument } from "./run";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./state";
@@ -53,6 +59,7 @@ beforeEach(async () => {
   const bytes = Buffer.from("immutable source"); const sourcePath = path.join(root, "test.pdf"); await writeFile(sourcePath, bytes);
   input = { sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, warnings: [], units: [1, 2].map(page => ({ id: `page_${page}`, label: `第${page}页`, page, blocks: [], images: [{ id: `page_${page}`, dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] })) };
   vi.mocked(runImportAgent).mockReset().mockResolvedValue('{"status":"pass","issues":[]}');
+  vi.mocked(organizedInOneWay).mockImplementation((book, length) => !book && length <= PAGED_SOURCE);
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const question = (text = "计算 $1+1$") => ({ type: "question", number: "1", kind: "solution", stem: [text] });
@@ -83,19 +90,17 @@ const proofread = (signal = new AbortController().signal) => proofreadAutonomous
 const chalkLeeFiles = async () => (await readdir(root)).filter(name => !name.startsWith(".") && name.endsWith(".chalklee"));
 
 describe("whole-document autonomous import", () => {
-  it("converts actual binary DOC through the Word agent, preserving source bytes and an existing result", async () => {
+  it("converts actual binary DOC, preserving source bytes and an existing result", async () => {
     const bytes = Uint8Array.from(await readFile(new URL("../../../../../../packages/word/test-fixtures/sample.doc", import.meta.url))).buffer;
     const sourcePath = path.join(root, "lesson.DOC");
     await writeFile(sourcePath, new Uint8Array(bytes));
     input = await prepareWordImport({ sourcePath, sourceHash: createHash("sha256").update(new Uint8Array(bytes)).digest("hex"), page: importAppearance().page, units: [], warnings: [] }, bytes, new AbortController().signal,
       async (asset, width = 100, height = 50, role) => ({ dataUrl: `data:${asset.mime};base64,${Buffer.from(asset.bytes).toString("base64")}`, widthPt: width * .75, heightPt: height * .75, role }));
     await writeFile(path.join(root, "lesson.chalklee"), "existing work");
-    exercise = async options => {
-      expect(options.initialState!.tools!.map(tool => tool.name)).toEqual(["read_sources", "preview_document", "write_fragments", "read_draft", "finish"]);
-      const written = await call(options, "write_fragments", { fragments: input.units.map(unit => ({ key: unit.id, blocks: unit.blocks.map(block => ({ ref: block.attrs.id })) })) });
-      expect(written.isError).not.toBe(true);
-      expect(content(await call(options, "finish", { summary: "原稿内容已整理" })).completed).toBe(true);
-    };
+    exercise = async () => { throw new Error("不应启动 Agent"); };
+    // The model sets out every paragraph as it is.
+    vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan"
+      ? JSON.stringify({ fragments: input.units.map(unit => ({ key: unit.id, blocks: unit.blocks.map(block => ({ ref: block.attrs.id })) })) }) : '{"status":"pass","issues":[]}');
     const result = await importSingleDocument(root, input, new AbortController().signal, () => {});
     const archive = await readChalkLeeArchive(await readFile(result.file.path));
     expect(result.record.conversion).toMatchObject({ status: "converted" });
@@ -152,8 +157,9 @@ describe("whole-document autonomous import", () => {
     options: [{ label: "A", content: [{ ref: "s3", stripPrefix: "A." }] }, { label: "B", content: [{ ref: "s4", stripPrefix: "B." }] }], answer: [{ ref: "s5", stripPrefix: "【答案】" }] }] };
   const solutionSection = { key: "sec2", blocks: [{ ref: "s6" }, { type: "questionGroup", number: "2", kind: "solution", material: [{ ref: "s7", stripPrefix: "2." }], questions: [
     { type: "question", number: "(1)", kind: "solution", stem: [{ ref: "s8", stripPrefix: "(1)" }] }, { type: "question", number: "(2)", kind: "solution", stem: [{ ref: "s9", stripPrefix: "(2)" }] }] }] };
-  it("converts a Word original with a light agent that structures the extracted paper by reference, final without a proofread", async () => {
+  it("converts a long Word original with a light agent that structures the extracted paper by reference, final without a proofread", async () => {
     await useWordSource();
+    vi.mocked(organizedInOneWay).mockReturnValue(false);
     exercise = async options => {
       expect(options.initialState!.tools!.map(tool => tool.name)).toEqual(["read_sources", "preview_document", "write_fragments", "read_draft", "finish"]);
       expect(options.initialState!.systemPrompt).toContain("只组织结构和版式，不抄写内容");
@@ -192,8 +198,9 @@ describe("whole-document autonomous import", () => {
     expect(group).toMatchObject({ type: "questionGroup", attrs: { number: { label: "2" } } });
     expect(importText(group)).toContain("求面积。");
   });
-  it("lets the Word agent lay out original paragraphs without changing their words", async () => {
+  it("lets the agent of a long Word original lay out original paragraphs without changing their words", async () => {
     await useWordSource();
+    vi.mocked(organizedInOneWay).mockReturnValue(false);
     const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
     input.units = [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
       { type: "heading", attrs: { id: "t1", level: 1 }, content: [{ type: "text", text: "期中试卷" }] },

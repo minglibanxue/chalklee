@@ -1,4 +1,5 @@
 import { questionsOutOfOrder } from "../questionOrder";
+import { FIGURE_CAPTION_ROW, placedByCaption } from "../../../shared/conversion/questionAnchors";
 import { sourceFormat } from "../../../shared/document/kinds";
 import { createHash } from "node:crypto";
 import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula } from "../../../shared/conversion/importDocument";
@@ -511,12 +512,13 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
   for (const fragment of draft.fragments) for (const block of fragment.blocks as any[]) {
     if (["question", "questionGroup"].includes(block?.type)) {
       const refs: string[] = []; body(block, refs);
-      const at = refs.flatMap(ref => printed.has(ref) ? [printed.get(ref)!.at] : []);
+      // A picture or a row of captions goes by its caption, wherever it is printed: it does not stretch the question it is in.
+      const at = refs.flatMap(ref => printed.has(ref) && !placedByCaption(printed.get(ref)!.text) ? [printed.get(ref)!.at] : []);
       if (at.length) spans.push({ number: String(block.number ?? ""), from: Math.min(...at), to: Math.max(...at) });
     } else if (typeof block?.ref === "string" && !block.omit) outside.push(block.ref);
   }
   for (const ref of outside) {
-    const source = printed.get(ref), owner = source && spans.find(span => span.from < source.at && source.at < span.to);
+    const source = printed.get(ref), owner = source && !FIGURE_CAPTION_ROW.test(source.text.trim()) && spans.find(span => span.from < source.at && source.at < span.to);
     if (owner) issues.push(`原稿顺序校验未通过：${ref}（${source.text.slice(0, 30)}）在原稿中位于第${owner.number}题之内，须按原稿顺序放回该题：共享表格、图表放进题组材料 material，其余放进对应题干 stem，不能留在题目之外。`);
   }
   for (const unit of input.units.filter(unit => unit.nativeReferences)) walkAutonomous(unit.blocks, node => {

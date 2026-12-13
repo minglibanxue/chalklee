@@ -243,13 +243,17 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
     if (numbers.size === 1 && number) captions.set(block.attrs.id, key(number));
   }
   if (!captions.size) return draft;
+  const entries = new Map(referenceSourceEntries(working).map(entry => [entry.ref, entry]));
   const fragments = draft.fragments.map(fragment => structuredClone(fragment));
+  // A question of nothing but figures captioned for questions, as the model may make of a row of them printed away from
+  // their questions, is not one of them: its figures go to the questions their captions name, and it goes.
+  const figuresOnly = (block: any) => ["question", "questionGroup"].includes(block?.type) && !block.options?.length && !block.questions?.length && !block.answer?.length && !block.analysis?.length
+    && collectSourceRefs([block]).length > 0 && collectSourceRefs([block]).every(ref => captions.has(ref) || FIGURE_CAPTION.test(entries.get(ref)?.text.trim() ?? ""));
   const owners = new Map<string, { fragment: AutonomousFragment; block: any } | null>();
   for (const fragment of fragments) for (const block of fragment.blocks as any[]) {
-    if (!["question", "questionGroup"].includes(block?.type) || !key(block.number)) continue;
+    if (!["question", "questionGroup"].includes(block?.type) || !key(block.number) || figuresOnly(block)) continue;
     owners.set(key(block.number), owners.has(key(block.number)) ? null : { fragment, block });
   }
-  const entries = new Map(referenceSourceEntries(working).map(entry => [entry.ref, entry]));
   const moves: { item: any; from: any[]; to: { fragment: AutonomousFragment; block: any } }[] = [];
   const consider = (item: any, from: any[], within?: string) => {
     const number = typeof item?.ref === "string" && !item.type ? captions.get(item.ref) : undefined;
@@ -257,10 +261,11 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
     if (to) moves.push({ item, from, to });
   };
   for (const fragment of fragments) for (const block of fragment.blocks as any[]) {
-    if (["question", "questionGroup"].includes(block?.type)) for (const list of [block.stem, block.material]) (Array.isArray(list) ? [...list] : []).forEach(item => consider(item, list, key(block.number)));
+    if (["question", "questionGroup"].includes(block?.type)) for (const list of [block.stem, block.material]) (Array.isArray(list) ? [...list] : []).forEach(item => consider(item, list, figuresOnly(block) ? undefined : key(block.number)));
     else consider(block, fragment.blocks);
   }
   if (!moves.length) return draft;
+  const emptied = new Set(fragments.flatMap(fragment => (fragment.blocks as any[]).filter(figuresOnly)));
   for (const { item, from, to } of moves) {
     from.splice(from.indexOf(item), 1);
     const region = to.block.type === "questionGroup" ? "material" : "stem";
@@ -268,6 +273,9 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
     const unit = entries.get(item.ref)?.unitId;
     if (unit && !to.fragment.unitIds.includes(unit)) to.fragment.unitIds.push(unit);
   }
+  // What is left of a question of figures, a row of their captions, stays where it was printed, as text.
+  for (const fragment of fragments) fragment.blocks = (fragment.blocks as any[]).flatMap(block => !emptied.has(block) ? [block]
+    : [...Array.isArray(block.stem) ? block.stem : [], ...Array.isArray(block.material) ? block.material : []]);
   const kept = fragments.filter(fragment => fragment.blocks.length);
   const settled = { ...draft, fragments: kept, sourceChecks: draft.sourceChecks.map(check => ({ ...check, fragmentKeys: kept.filter(fragment => fragment.unitIds.includes(check.unitId)).map(fragment => fragment.key) })) };
   try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, settled), true).document); return settled; }

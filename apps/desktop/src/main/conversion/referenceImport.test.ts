@@ -24,6 +24,11 @@ vi.mock("./pdfNativeText", () => ({ checkPdfNativeText: vi.fn() }));
 vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfTextFidelity")>(),
   checkPdfTranscriptText: async (_credentials: unknown, transcript: unknown) => transcript }));
 vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
+// Most tests here drive the agent, as a book or a long original is organized; those of the one way for other originals say so.
+vi.mock("./referenceRoute", async importOriginal => {
+  const actual = await importOriginal<typeof import("./referenceRoute")>();
+  return { ...actual, organizedInOneWay: vi.fn(actual.organizedInOneWay) };
+});
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
   async render() { renders++; return { pdf: Buffer.from("%PDF-test"), pageCount: 1, audit: { expected: {}, actual: {}, issues: [...renderIssues] } }; }
   async pages() { return { count: 1, images: [{ page: 1, dataUrl: "data:image/png;base64,aW1hZ2U=" }] }; }
@@ -41,7 +46,9 @@ import { importSingleDocument, makeDocument } from "./documentImport";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { proofreadAutonomousDocument } from "./autonomous/run";
-import { draftWithReferences, referenceAgentSource } from "./referenceAgent";
+import { draftWithReferences } from "./referenceAgent";
+import { organizedInOneWay, PAGED_SOURCE } from "./referenceRoute";
+import { collectSourceRefs as collectRefs } from "./referenceDraft";
 
 const call = (options: AgentOptions, name: string, args: unknown = {}) => options.initialState!.tools!.find(tool => tool.name === name)!.execute("call", args) as Promise<any>;
 const content = (result: any) => JSON.parse(result.content[0].text);
@@ -64,6 +71,7 @@ beforeEach(async () => {
     ? JSON.stringify({ markdown: "续页条件 $x^2$。\n\n2. 原稿第二题。\n\n参考答案\n\n1. 结果为 $a-b$。", figures: [], uncertainties: [], warnings: [] })
     : stage === "reference-plan" ? '{"fragments":[],"corrections":[]}' : '{"status":"pass","issues":[]}');
   renders = 0; renderIssues = [];
+  vi.mocked(organizedInOneWay).mockReturnValue(false);
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const section = { key: "section", blocks: [
@@ -668,7 +676,7 @@ describe("shared reference conversion", () => {
     expect(result.record.conversion).toMatchObject({ status: "converted", answers: { matched: 1 }, agent: { rounds: 0 } });
     const repair = vi.mocked(runImportAgent).mock.calls.find(call => call[6] === "reference-plan-repair")!;
     expect(repair[1]).toMatch(/原因：.*引用原稿段落[\s\S]*"key":"rest"/);
-    expect(repair[1]).toContain("已保存的片段（不要重复输出，其中的 ref 已经使用）：title");
+    expect(repair[1]).toContain("已保存的片段（其中的 ref 已经使用）：title。已保存的片段不要输出。");
   });
 
   it("leaves out a first-pass fragment whose paragraphs are all placed already instead of sending it back", async () => {
@@ -716,13 +724,14 @@ describe("shared reference conversion", () => {
     expect(result.record.conversion?.agent?.actions[1]).toMatchObject({ tool: "rules", ok: false });
   });
 
-  describe("rules first, for an original read exactly", () => {
+  describe("organized in one way, for an original that is not a book", () => {
+    beforeEach(() => { vi.mocked(organizedInOneWay).mockImplementation((book, length) => !book && length <= PAGED_SOURCE); });
     const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
     const texts: Record<string, string> = { title: "七年级英语期中", passage: "Tom lives in a small town. Every morning he walks to school with his sister, and they talk about the books they read.", q1: "1. Where does Tom live?",
       q1a: "A. In a town.", q1b: "B. In a city.", q2: "2. How does Tom go to school?", q2a: "A. On foot.", q2b: "B. By bus." };
     // Made in each test: `input` is set before each one.
     const paper = () => ({ ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: Object.entries(texts).map(([id, text]) => paragraph(id, text)),
-      sourceRoles: Object.fromEntries(Object.keys(texts).map(id => [id, "body" as const])), sourceQuestionNumbers: { q1: "1", q1a: "1", q1b: "1", q2: "2", q2a: "2", q2b: "2" } }] });
+      sourceRoles: Object.fromEntries(Object.keys(texts).map(id => [id, "body" as const])), sourceQuestionNumbers: { q1: "1", q1a: "1", q1b: "1", q2: "2", q2a: "2", q2b: "2" } as Record<string, string> }] });
     const run = (words: ReturnType<typeof paper>, actions: any[] = [], preview?: () => Promise<{ content: any[]; issues: string[] }>, questionsReady?: (draft: any) => void) => draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions, resumed: false,
       credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {}, preview, questionsReady });
     const stages = () => vi.mocked(runImportAgent).mock.calls.map(call => call[6]);
@@ -732,176 +741,191 @@ describe("shared reference conversion", () => {
         options: [{ label: "A", content: [{ ref: a, stripPrefix: "A." }] }, { label: "B", content: [{ ref: b, stripPrefix: "B." }] }] }] }))] };
     const questionsIn = (group: any): any[] => group.content.flatMap((region: any) => region.type === "subQuestionList" ? region.content : []);
 
-    it("has the model check the rules' reading and write only what is wrong", async () => {
-      exercise = async () => { throw new Error("不应启动 Agent"); };
+    const reply = (plan: (prompt: string) => unknown, repair: (prompt: string) => unknown = () => ({ fragments: [] })) => {
       const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
+      vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan" ? JSON.stringify(plan(args[1]))
+        : args[6] === "reference-plan-repair" ? JSON.stringify(repair(args[1])) : recognize(...args));
+    };
+    const compiledOf = (words: ReturnType<typeof paper>, made: any) => compileAutonomousDraft(words, makeDocument("试卷", words, "paper.docx"), made).document.content.content as any[];
+
+    it("writes the paper in shorthand from the rules' reading and delivers it without the agent", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
       let shown = "";
-      const ready: string[][] = [];
-      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
-        if (args[6] !== "reference-review") return recognize(...args);
-        expect(ready).toHaveLength(1);
-        shown = args[1];
-        return JSON.stringify({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
-          { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R1~R2" }] }] }] });
-      });
-      // The rules' questions are told before the model checks them, so their tags can be chosen meanwhile.
-      const words = paper(), result = await run(words, [], undefined, draft => ready.push(draft.fragments.filter((fragment: any) => fragment.blocks[0]?.type === "question").map((fragment: any) => fragment.blocks[0].number)));
-      expect(ready).toEqual([["1", "2"]]);
+      reply(prompt => { shown = prompt; return { fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R1~R2" }] }] }] }; });
+      const words = paper(), result = await run(words);
       expect(shown).toContain("[q1 第1题 R1题干] 1. Where does Tom live?");
       expect(shown).toContain("[q2b 第2题 R2选项B] B. By bus.");
       expect(result.failure).toBe("");
       expect(result.rounds).toBe(0);
-      expect(stages()).not.toContain("reference-plan");
-      const compiled = compileAutonomousDraft(words, makeDocument("试卷", words, "paper.docx"), result.draft).document.content.content as any[];
+      expect(stages().filter(stage => String(stage).startsWith("reference"))).toEqual(["reference-plan"]);
+      const compiled = compiledOf(words, result.draft);
       expect(compiled.map(block => block.type)).toEqual(["heading", "questionGroup"]);
       expect(questionsIn(compiled[1]).map(question => question.attrs.number.label)).toEqual(["1", "2"]);
     });
 
-    it("sends a refused correction back once in shorthand, then leaves its lines to the rules", async () => {
+    it("has the questions the model wrote tagged while the paper is checked, not the rules' reading before", async () => {
       exercise = async () => { throw new Error("不应启动 Agent"); };
-      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-      const prompts: string[] = [];
-      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
-        if (args[6] === "reference-review") return JSON.stringify({ fragments: [{ key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R9" }] }] }] });
-        if (args[6] === "reference-review-repair") { prompts.push(args[1]); return JSON.stringify({ fragments: [] }); }
-        return recognize(...args);
-      });
-      const actions: any[] = [], result = await run(paper(), actions);
-      expect(prompts[0]).toContain("原因：没有程序整理的 R9");
-      expect(prompts[0]).toContain('{"key":"reading","blocks":[{"type":"questionGroup","number":"","kind":"reading","material":[{"refs":"passage~passage"}],"questions":[{"rules":"R9"}]}]}');
+      const told: string[] = [];
+      let toldBeforePlan = true, toldBeforeCheck = false;
+      reply(() => { toldBeforePlan = told.length > 0; return { fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ ref: "passage" }], questions: [{ rules: "R1~R2" }] }] }] }; });
+      const result = await run(paper(), [], async () => { toldBeforeCheck = told.length > 0; return { content: [], issues: [] }; },
+        draft => told.push(...collectRefs(draft.fragments.flatMap((fragment: any) => fragment.blocks))));
       expect(result.failure).toBe("");
-      expect(stages()).not.toContain("reference-plan");
-      expect(actions.find(action => action.tool === "review")).toMatchObject({ ok: true, args: { revisions: 1 } });
-      const compiled = compileAutonomousDraft(paper(), makeDocument("试卷", paper(), "paper.docx"), result.draft).document.content.content as any[];
-      expect(compiled.filter(block => block.type === "question").map(block => block.attrs.number.label)).toEqual(["1", "2"]);
+      expect(toldBeforePlan).toBe(false);
+      expect(toldBeforeCheck).toBe(true);
+      expect(told).toEqual(expect.arrayContaining(["passage", "q1", "q2b"]));
     });
 
-    it("asks once more about what the rules were not sure of and the model left, and delivers as it was if the answer breaks the paper", async () => {
+    it("takes a paragraph cited as a block of its kind as the citation it means, with no repair", async () => {
       exercise = async () => { throw new Error("不应启动 Agent"); };
-      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-      const inline = paper();
-      // Options printed on the question's line stay in its stem by the rules, and are pointed out.
-      inline.units[0].blocks = inline.units[0].blocks.filter((block: any) => !["q1a", "q1b"].includes(block.attrs.id)).map((block: any) => block.attrs.id === "q1"
-        ? paragraph("q1", "1. Where does Tom live? A. In a town. B. In a city.") : block);
-      const asked: string[] = [];
-      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
-        if (args[6] === "reference-review") return JSON.stringify({ fragments: [] });
-        // An answer that leaves question 2 outside every question.
-        if (args[6] === "reference-review-repair") { asked.push(args[1]); return JSON.stringify({ fragments: [{ key: "loose", blocks: [{ ref: "q2" }, { ref: "q2a" }, { ref: "q2b" }] }] }); }
-        return recognize(...args);
-      });
-      const actions: any[] = [], result = await run(inline, actions);
-      expect(asked).toHaveLength(1);
-      expect(asked[0]).toContain("第1题附近：选项写在了题干里，没有分开，请核对");
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ type: "heading", ref: "title", level: 1, align: "center" }] },
+        { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ type: "paragraph", ref: "passage" }], questions: [{ rules: "R1~R2" }] }] }] }));
+      const words = paper(), result = await run(words);
       expect(result.failure).toBe("");
-      expect(stages()).not.toContain("reference-plan");
-      expect(actions.find(action => action.tool === "review")).toMatchObject({ ok: true, args: { revisions: 1 } });
-      const compiled = compileAutonomousDraft(inline, makeDocument("试卷", inline, "paper.docx"), result.draft).document.content.content as any[];
-      expect(compiled.filter(block => block.type === "question").map(block => block.attrs.number.label)).toEqual(["1", "2"]);
-      expect(result.doubts.map(doubt => doubt.number)).toEqual(["1"]);
+      expect(stages()).not.toContain("reference-plan-repair");
+      const compiled = compiledOf(words, result.draft);
+      expect(compiled.map(block => [block.type, block.attrs.level, block.attrs.textAlign])).toEqual([["heading", 1, "center"], ["questionGroup", undefined, undefined]]);
     });
 
-    it("keeps the answer about what the rules were not sure of when it makes the questions a group", async () => {
+    it("keeps a passage it left out where it was written, with no repair", async () => {
       exercise = async () => { throw new Error("不应启动 Agent"); };
-      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-      const inline = paper();
-      inline.units[0].blocks = inline.units[0].blocks.filter((block: any) => !["q1a", "q1b"].includes(block.attrs.id)).map((block: any) => block.attrs.id === "q1"
-        ? paragraph("q1", "1. Where does Tom live? A. In a town. B. In a city.") : block);
-      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
-        if (args[6] === "reference-review") return JSON.stringify({ fragments: [] });
-        if (args[6] === "reference-review-repair") return JSON.stringify({ fragments: [{ key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ ref: "passage" }], questions: [{ rules: "R1~R2" }] }] }] });
-        return recognize(...args);
-      });
-      const result = await run(inline);
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ ref: "passage", omit: true }], questions: [{ rules: "R1~R2" }] }] }] }));
+      const words = paper(), result = await run(words);
       expect(result.failure).toBe("");
-      const compiled = compileAutonomousDraft(inline, makeDocument("试卷", inline, "paper.docx"), result.draft).document.content.content as any[];
-      expect(compiled.map(block => block.type)).toEqual(["paragraph", "questionGroup"]);
-      expect(questionsIn(compiled[1]).map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+      expect(stages()).not.toContain("reference-plan-repair");
+      expect(JSON.stringify(compiledOf(words, result.draft)[1].content[0])).toContain("Tom lives in a small town.");
     });
 
-    it("stops after two revisions when the paper still cannot be delivered, and organizes it as before", async () => {
-      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-      // Nothing the rules or the model write can be delivered until the agent has the paper.
-      let issues = ["实际编辑器中的公式内容或数量与 ChalkLee 不一致。"];
-      vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-review" || args[6] === "reference-review-repair" ? JSON.stringify({ fragments: [] })
-        : args[6] === "reference-plan" ? JSON.stringify(whole) : recognize(...args));
-      exercise = async options => {
-        issues = [];
-        expect(content(await call(options, "finish", { summary: "已按原稿整理" })).completed).toBe(true);
-      };
-      const actions: any[] = [], result = await run(paper(), actions, async () => ({ content: [], issues }));
-      expect(stages().filter(stage => String(stage).startsWith("reference-"))).toEqual(["reference-review", "reference-review-repair", "reference-review-repair", "reference-plan"]);
-      expect(actions.find(action => action.tool === "review")).toMatchObject({ ok: false, args: { revisions: 2 } });
-      expect(result.failure).toBe("");
-    });
-
-    it("organizes the paper as before when part of the check does not come back, keeping nothing of the rules'", async () => {
+    it("asks once about a printed question set out as text, then keeps it and tells the teacher", async () => {
       exercise = async () => { throw new Error("不应启动 Agent"); };
-      const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-      vi.mocked(runImportAgent).mockImplementation(async (...args) => {
-        if (args[6] === "reference-review") throw new Error("连接中断");
-        return args[6] === "reference-plan" ? JSON.stringify(whole) : recognize(...args);
-      });
-      const actions: any[] = [], result = await run(paper(), actions);
+      const asText = { key: "notes", blocks: [{ ref: "q1" }, { ref: "q1a" }, { ref: "q1b" }] };
+      const repairs: string[] = [];
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] }, { key: "passage", blocks: [{ ref: "passage" }] }, asText, { key: "q2", blocks: [{ rules: "R2" }] }] }),
+        prompt => { repairs.push(prompt); return { fragments: [asText] }; });
+      const words = paper(), result = await run(words);
+      expect(repairs).toHaveLength(1);
+      expect(repairs[0]).toContain("程序按印的题号认出的 R1（第1题）在这里写成了正文");
       expect(result.failure).toBe("");
-      expect(actions.map(action => [action.tool, action.ok])).toEqual([["review", false], ["plan", true]]);
-      expect(result.draft.fragments.map(fragment => fragment.key).sort()).toEqual(["passage", "q1", "q2", "title"]);
+      expect(result.concerns.join("\n")).toContain("第1题写成了正文");
+      expect(compiledOf(words, result.draft).filter(block => block.type === "question").map(block => block.attrs.number.label)).toEqual(["2"]);
     });
-  });
 
-  it("points the teacher to a question the rules kept whole, its parts not divided", async () => {
-    const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
-    const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [],
-      blocks: [paragraph("title", "期末练习"), paragraph("q1", "1. 已知 a=2。"), paragraph("p1", "⑴求 a+1；"), paragraph("p2", "⑵求 a+2。"), paragraph("q2", "2. 计算 3+4。")],
-      sourceRoles: { title: "body" as const, q1: "body" as const, p1: "body" as const, p2: "body" as const, q2: "body" as const }, sourceQuestionNumbers: { q1: "1", p1: "1", p2: "1", q2: "2" } }] };
-    exercise = async () => { throw new Error("不应启动 Agent"); };
-    const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-    // The model leaves both questions out, and its repair writes nothing more.
-    vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan-repair" ? JSON.stringify({ fragments: [] }) : recognize(...args));
-    const texts = { title: "期末练习", q1: "1. 已知 a=2。", p1: "⑴求 a+1；", p2: "⑵求 a+2。", q2: "2. 计算 3+4。" };
-    const run = await draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
-      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {},
-      earlyPlan: { source: referenceAgentSource(words), entries: Object.entries(texts).map(([ref, text]) => ({ ref, text })), calls: [], cancel: () => {},
-        plan: Promise.resolve({ fragments: [{ key: "title", blocks: [{ ref: "title" }], part: 0 }], failures: [], ranges: [{ from: 0, to: 5 }], outputs: [] }) } });
-    expect(run.failure).toBe("");
-    expect(run.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "program_1_1", "program_2_4"]);
-    expect(run.doubts).toEqual([{ number: "1", ref: "q1", reason: "小问没有分开，整道题写在了一起，请核对", whole: true }]);
-    // A worked example's "解：" read the parts after it as the solution: the teacher is shown them as well.
-    const solved = { ...words, units: [{ ...words.units[0], sourceRoles: { ...words.units[0].sourceRoles, p1: "analysis" as const, p2: "analysis" as const } }] };
-    const again = await draftWithReferences({ input: solved, template: makeDocument("试卷", solved, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
-      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {},
-      earlyPlan: { source: referenceAgentSource(solved), entries: Object.entries(texts).map(([ref, text]) => ({ ref, text })), calls: [], cancel: () => {},
-        plan: Promise.resolve({ fragments: [{ key: "title", blocks: [{ ref: "title" }], part: 0 }], failures: [], ranges: [{ from: 0, to: 5 }], outputs: [] }) } });
-    expect(again.doubts).toEqual([{ number: "1", ref: "q1", reason: "解析里有小问编号，请核对小问是否写进了解析", whole: true }]);
-  });
-
-  it("reuses a first pass started before figures were final, except fragments whose paragraphs changed since", async () => {
-    const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
-    const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [paragraph("q", "1. 计算 1+1"), paragraph("a", "【答案】2"), paragraph("note", "注意书写工整。")],
-      sourceRoles: { q: "body" as const, a: "answer" as const, note: "body" as const }, sourceQuestionNumbers: { q: "1", a: "1" } }] };
-    const question = { key: "q1", blocks: [{ type: "question", number: "1", kind: "free-response", stem: [{ ref: "q", stripPrefix: "1." }], answer: [{ ref: "a", stripPrefix: "【答案】" }] }], part: 0 };
-    const note = { key: "note", blocks: [{ ref: "note" }], part: 0 };
-    const run = (source: string, texts: Record<string, string>) => draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
-      credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {},
-      earlyPlan: { source, entries: Object.entries(texts).map(([ref, text]) => ({ ref, text })), plan: Promise.resolve({ fragments: [question, note], failures: [], ranges: [{ from: 0, to: 3 }], outputs: [] }), calls: [], cancel: () => {} } });
-    const texts = { q: "1. 计算 1+1", a: "【答案】2", note: "注意书写工整。" };
-    exercise = async () => { throw new Error("不应启动 Agent"); };
-    const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
-    const repairs: string[] = [];
-    vi.mocked(runImportAgent).mockImplementation(async (...args) => {
-      if (args[6] !== "reference-plan-repair") return recognize(...args);
-      repairs.push(args[1]);
-      return JSON.stringify({ fragments: [{ key: "note", blocks: [{ ref: "note" }] }] });
+    it("lets the question that takes a line set out on its own have it, though the line was all of its fragment", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] }, { key: "intro", blocks: [{ ref: "passage" }] },
+        { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ ref: "passage" }], questions: [{ rules: "R1~R2" }] }] }] }));
+      const words = paper(), result = await run(words);
+      expect(result.failure).toBe("");
+      expect(stages()).not.toContain("reference-plan-repair");
+      expect(result.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "reading"]);
     });
-    expect((await run(referenceAgentSource(words), texts)).failure).toBe("");
-    expect(repairs).toHaveLength(0);
-    // A figure check changed another line: the question is kept and only that line is organized again.
-    const kept = await run("页面文字有变化", { ...texts, note: "注意书写。" });
-    expect(kept.failure).toBe("");
-    expect(kept.draft.fragments.map(fragment => fragment.key).sort()).toEqual(["note", "q1"]);
-    expect(repairs).toHaveLength(1);
-    expect(repairs[0]).toContain("已保存的片段（不要重复输出，其中的 ref 已经使用）：q1");
-    expect(vi.mocked(runImportAgent).mock.calls.filter(call => call[6] === "reference-plan")).toHaveLength(0);
+
+    it("puts a question's printed first line, left out just before it, back at the start of its words", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const lines: Record<string, string> = { title: "七年级数学练习", q1: "1. 计算下列各题（8 分）。", q1x: "(1) 3+4；", q1y: "(2) 5×6。", q2: "2. 解方程 x+1=3。" };
+      const words = { ...paper(), units: [{ ...paper().units[0], blocks: Object.entries(lines).map(([id, text]) => paragraph(id, text)),
+        sourceRoles: Object.fromEntries(Object.keys(lines).map(id => [id, "body" as const])), sourceQuestionNumbers: { q1: "1", q1x: "1", q1y: "1", q2: "2" } }] };
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "work", blocks: [{ type: "question", number: "1", kind: "free-response", stem: [{ ref: "q1x" }, { ref: "q1y" }] }, { type: "question", number: "2", kind: "free-response", stem: [{ ref: "q2", stripPrefix: "2." }] }] }] }));
+      const actions: any[] = [], result = await run(words, actions);
+      expect(result.failure).toBe("");
+      // Put back by the program, not organized again by the rules.
+      expect(actions.some(action => action.tool === "rules")).toBe(false);
+      const compiled = compiledOf(words, result.draft);
+      expect(compiled.filter(block => block.type === "paragraph")).toEqual([]);
+      const first = compiled.find(block => block.attrs?.number?.label === "1");
+      expect(JSON.stringify(first)).toContain("计算下列各题（8 分）。");
+      expect(JSON.stringify(first)).not.toContain("1. 计算");
+    });
+
+    it("gives a printed question written without its number the number the rules read", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const lines: Record<string, string> = { title: "七年级数学练习", q1: "1. 计算下列各题（8 分）。", q1x: "(1) 3+4；", q1y: "(2) 5×6。", q2: "2. 解方程 x+1=3。" };
+      const words = { ...paper(), units: [{ ...paper().units[0], blocks: Object.entries(lines).map(([id, text]) => paragraph(id, text)),
+        sourceRoles: Object.fromEntries(Object.keys(lines).map(id => [id, "body" as const])), sourceQuestionNumbers: { q1: "1", q1x: "1", q1y: "1", q2: "2" } }] };
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "work", blocks: [{ type: "questionGroup", number: "", kind: "composite", material: [{ ref: "q1" }], questions: [{ number: "(1)", kind: "free-response", stem: [{ ref: "q1x", stripPrefix: "(1)" }] },
+          { number: "(2)", kind: "free-response", stem: [{ ref: "q1y", stripPrefix: "(2)" }] }] }, { type: "question", number: "2", kind: "free-response", stem: [{ ref: "q2", stripPrefix: "2." }] }] }] }));
+      const result = await run(words);
+      expect(result.failure).toBe("");
+      expect(result.concerns).toEqual([]);
+      const group = compiledOf(words, result.draft).find(block => block.type === "questionGroup");
+      expect(group.attrs.number).toEqual({ mode: "fixed", label: "1" });
+      expect(JSON.stringify(group.content[0])).not.toContain("1. 计算");
+    });
+
+    it("keeps a saved fragment when writing it again would leave out one of its paragraphs", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const repairs: string[] = [];
+      reply(() => ({ fragments: whole.fragments.filter(fragment => fragment.key !== "passage") }), prompt => {
+        repairs.push(prompt);
+        // The passage taken into question 1, which loses its option B on the way.
+        return { fragments: [{ key: "q1", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ ref: "passage" }], questions: [
+          { type: "question", number: "1", kind: "choice", stem: [{ ref: "q1", stripPrefix: "1." }], options: [{ label: "A", content: [{ ref: "q1a", stripPrefix: "A." }] }] }] }] }] };
+      });
+      const words = paper(), result = await run(words);
+      expect(repairs[0]).toMatch(/其中 (?:title、)?q1 可以用原来的 key 输出改好的完整片段/);
+      expect(result.failure).toBe("");
+      const compiled = compiledOf(words, result.draft);
+      const first = compiled.find(block => block.type === "question" && block.attrs.number.label === "1");
+      expect(importText(first)).toContain("In a city.");
+      expect(importText({ type: "doc", content: compiled } as any)).toContain("Tom lives in a small town.");
+    });
+
+    it("gives each part the lines of the answer printed for it, the parts still in the question's words", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      const lines: Record<string, string> = { title: "期中练习", q15: "15. 解方程组。", p1: "(1) 写出第一步；", p2: "(2) 求出它的解。", head: "参考答案", a1: "15.⑴ 先消去 y；", a2: "⑵解得 x = 1，", a3: "所以 y = 2。" };
+      const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: Object.entries(lines).map(([id, text]) => paragraph(id, text)),
+        sourceRoles: { title: "body" as const, q15: "body" as const, p1: "body" as const, p2: "body" as const, head: "heading" as const, a1: "answer" as const, a2: "answer" as const, a3: "answer" as const },
+        sourceQuestionNumbers: { q15: "15", p1: "15", p2: "15", a1: "15", a2: "15", a3: "15" } }] };
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 1 }] },
+        { key: "q15", blocks: [{ type: "question", number: "15", kind: "free-response", stem: [{ ref: "q15", stripPrefix: "15." }, { ref: "p1" }, { ref: "p2" }] }] },
+        { key: "answers", blocks: [{ ref: "head", as: "heading", level: 2 }, { type: "answerEntry", number: "15", answer: [{ ref: "a1", stripPrefix: "15." }, { ref: "a2" }, { ref: "a3" }] }] }] }));
+      const result = await run(words as any);
+      expect(result.failure).toBe("");
+      expect(stages()).not.toContain("reference-plan-repair");
+      const group = compiledOf(words as any, result.draft).find(block => block.attrs?.number?.label === "15");
+      expect(group.type).toBe("questionGroup");
+      expect(group.content.map((region: any) => region.type)).not.toContain("questionAnswer");
+      expect(questionsIn(group).map(part => importText(part.content.find((region: any) => region.type === "questionAnswer")))).toEqual(["先消去 y；", "解得 x = 1， 所以 y = 2。"]);
+    });
+
+    it("keeps the rules' organization as unfinished when nothing the model wrote can be used, and continues it without the agent", async () => {
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      reply(() => ({ fragments: [] }), () => ({ fragments: [] }));
+      const words = paper(), first = await run(words);
+      expect(first.failure).toBe("题目还没整理完，进度已保存");
+      expect(collectRefs(first.draft.fragments.flatMap(fragment => fragment.blocks)).sort()).toEqual(Object.keys(texts).sort());
+      const plans = stages().filter(stage => stage === "reference-plan").length;
+      const continued = await draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: first.draft, actions: [], resumed: true,
+        credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {} });
+      expect(continued.failure).toBe("");
+      expect(stages().filter(stage => stage === "reference-plan")).toHaveLength(plans);
+      expect(continued.rounds).toBe(0);
+    });
+
+    it("points the teacher to a question the rules kept whole, its parts not divided", async () => {
+      const paragraph = (id: string, text: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
+      const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [],
+        blocks: [paragraph("title", "期末练习"), paragraph("q1", "1. 已知 a=2。"), paragraph("p1", "⑴求 a+1；"), paragraph("p2", "⑵求 a+2。"), paragraph("q2", "2. 计算 3+4。")],
+        sourceRoles: { title: "body" as const, q1: "body" as const, p1: "body" as const, p2: "body" as const, q2: "body" as const }, sourceQuestionNumbers: { q1: "1", p1: "1", p2: "1", q2: "2" } }] };
+      exercise = async () => { throw new Error("不应启动 Agent"); };
+      // The model leaves both questions out, and its repair writes nothing more.
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title" }] }] }));
+      const run = await draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
+        credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {} });
+      expect(run.failure).toBe("");
+      expect(run.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "program_1_1", "program_2_4"]);
+      expect(run.doubts).toEqual([{ number: "1", ref: "q1", reason: "小问没有分开，整道题写在了一起，请核对", whole: true }]);
+      // A worked example's "解：" read the parts after it as the solution: the teacher is shown them as well.
+      const solved = { ...words, units: [{ ...words.units[0], sourceRoles: { ...words.units[0].sourceRoles, p1: "analysis" as const, p2: "analysis" as const } }] };
+      const again = await draftWithReferences({ input: solved, template: makeDocument("试卷", solved, "paper.docx"), draft: newAutonomousDraft(), actions: [], resumed: false,
+        credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {} });
+      expect(again.doubts).toEqual([{ number: "1", ref: "q1", reason: "解析里有小问编号，请核对小问是否写进了解析", whole: true }]);
+    });
   });
 
   it("resumes unfinished structure without repeating recognition and blocks a broken render", async () => {

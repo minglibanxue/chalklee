@@ -153,4 +153,29 @@ describe("reference plan repair", () => {
     expect(vi.mocked(runImportAgent).mock.calls.length).toBe(3);
     expect(fragments.map(fragment => fragment.key).sort()).toEqual(refused.map(item => item.fragment.key).sort());
   });
+
+  it("leaves room in a repair's reply for the saved fragments it may write again whole", async () => {
+    // A small refused fragment beside a saved section of 80 paragraphs that holds the line it repeats.
+    const section = Array.from({ length: 80 }, (_, ref) => ({ ref: `s${ref + 2}` }));
+    const owners = new Map(section.map(item => [item.ref, { key: "section3", number: "20" }]));
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ fragments: [] }));
+    await repairReferenceFragments({ entries: paper(100), source: "原文", sourceName: "数学卷", systemPrompt: "", accepted: ["section3"], owners, current: key => key === "section3" ? section : undefined,
+      refused: [{ fragment: { key: "answers", blocks: [{ ref: "s2", as: "heading" }, { ref: "s0" }] }, error: "段落 s2 被重复引用（已在片段 section3 中），每个ref只能使用一次。" }], missing: ["s1"],
+      credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal, outputs: [] });
+    const [credentials, prompt] = vi.mocked(runImportAgent).mock.calls[0];
+    expect(String(prompt)).toContain("其中 section3 可以用原来的 key 输出改好的完整片段");
+    expect((credentials as { maxOutputTokens: number }).maxOutputTokens).toBeGreaterThanOrEqual(80 * 60);
+  });
+
+  it("gives a refused fragment's paragraphs to its own batch only, not again as paragraphs left out", async () => {
+    const refused = Array.from({ length: 2 }, (_, index) => ({ fragment: { key: `answers_${index}`, blocks: Array.from({ length: 90 }, (_, ref) => ({ ref: `s${index * 90 + ref}` })) }, error: "原因" }));
+    const missing = [...Array.from({ length: 180 }, (_, index) => `s${index}`), "s200"];
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ fragments: [] }));
+    await repairReferenceFragments({ entries: paper(260), source: "原文", sourceName: "数学卷", systemPrompt: "", accepted: [], refused, missing,
+      credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal, outputs: [] });
+    const prompts = vi.mocked(runImportAgent).mock.calls.map(call => String(call[1]));
+    // Each paragraph is in one request: the fragment it was refused in, or the list of what is left out.
+    expect(prompts.flatMap(prompt => [...prompt.matchAll(/^- (s\d+)/gm)].map(match => match[1]))).toEqual(["s200"]);
+    for (const ref of ["s5", "s95"]) expect(prompts.filter(prompt => prompt.includes(`"${ref}"`))).toHaveLength(1);
+  });
 });

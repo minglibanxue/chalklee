@@ -141,5 +141,11 @@ export function importOptionAnchors(text: string): RegExpMatchArray[] {
 
 /** A caption that only names the question a figure belongs to, e.g. “第6题图”, or “题1图” in primary-school papers. */
 export const QUESTION_CAPTION = /^[（(【]?\s*(?:第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?|题\s*(\d{1,3})\s*图)\s*[）)】]?$/;
+/** A line of only pictures, and a line of only their captions ("第5题图  第6题图"): where such a line is printed does not
+ * say which question it is in, its captions do. */
+export const PICTURE_ONLY_LINE = /^(?:\s*(?:\[图片 [^\]]+\]|\[图片：[^\]]*\]\s*\(\S+\)))+\s*$/;
+const ONE_FIGURE_CAPTION = `(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})`;
+export const FIGURE_CAPTION_ROW = new RegExp(`^${ONE_FIGURE_CAPTION}(?:\\s*${ONE_FIGURE_CAPTION})*$`);
+export const placedByCaption = (text: string | undefined) => !!text && (PICTURE_ONLY_LINE.test(text) || FIGURE_CAPTION_ROW.test(text.trim()));
 /** The question number a caption such as “第6题图” or “题1图” names. */
 export const questionCaptionNumber = (text: string) => { const match = text.match(QUESTION_CAPTION); return match ? match[1] ?? match[2] : undefined; };

@@ -18,7 +18,11 @@ vi.mock("./bookReadings", async importOriginal => ({ ...await importOriginal<typ
   readBook: (...values: unknown[]) => { book.read(...values); return { chaptered: book.chaptered, page: book.page, part: async () => undefined, usualType: async () => 20 }; } }));
 vi.mock("./ocrPageCheck", async importOriginal => ({ ...await importOriginal<typeof import("./ocrPageCheck")>(),
   checkOcrPage: vi.fn(async (recognition: unknown) => ({ recognition, doubts: [] })) }));
-vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ toBitmap: () => Buffer.alloc(16, 255), getSize: () => ({ width: 2, height: 2 }) }) } }));
+vi.mock("electron", () => {
+  const image: any = { toBitmap: () => Buffer.alloc(16, 255), getSize: () => ({ width: 2, height: 2 }), crop: () => image, resize: () => image,
+    toDataURL: () => "data:image/png;base64,aW1hZ2U=", toPNG: () => Buffer.from("image") };
+  return { nativeImage: { createFromDataURL: () => image, createFromBuffer: () => image, createFromBitmap: () => image } };
+});
 const { BOOK_PAGES } = await import("./bookStructure");
 const { OcrError } = await import("./ocrReference");
 const { checkOcrPage } = await import("./ocrPageCheck");

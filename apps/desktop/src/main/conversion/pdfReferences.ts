@@ -161,12 +161,6 @@ export async function preparePdfReferences(options: {
    * none, and the conversion model reads the rest of the pages.
    */
   nextOcr?(): Promise<{ ocr: ConversionOcr } | undefined>;
-  /**
-   * Called once every page's text is settled, while figure checks may still run: questions can be organized
-   * meanwhile. The final pages usually have the same text; where a line changed, only what was organized
-   * from unchanged lines is kept.
-   */
-  textReady?: (input: PreparedImport) => void;
 }): Promise<PdfReferences | undefined> {
   const { input, cacheDirectory, credentials, signal: parentSignal, progress } = options;
   // What a service says may quote the Key; diagnosis files and repair requests never carry it.
@@ -215,8 +209,6 @@ export async function preparePdfReferences(options: {
   const calls: ImportModelCall[] = [], units: ImportUnit[] = [], reports: PdfReferences["units"] = [], warnings = [...input.warnings], failedUnits: string[] = [];
   let cachedUnits = 0, completed = 0, next = 0, cacheMissing = false, failure = "", modelDown = "", turnedAway = 0;
   const observe = (call: ImportModelCall) => calls.push(call);
-  const settled: (ImportUnit | undefined)[] = [];
-  let announced = false;
   /** The page as organizing sees it, from the page image and what recognition kept. */
   const pageUnit = (original: ImportUnit, page: ImportUnit["images"][number], blocks: ImportUnit["blocks"], images: ImportUnit["images"], answerStartRef: string | undefined, visual: boolean): ImportUnit => {
     const { drawings: _drawings, ...rest } = original;
@@ -226,14 +218,6 @@ export async function preparePdfReferences(options: {
       restoreScannedWritingLines(unit);
     }
     return unit;
-  };
-  const settle = (index: number, unit: ImportUnit) => {
-    settled[index] ??= unit;
-    if (announced || !options.textReady || input.units.some((_, at) => !settled[at])) return;
-    announced = true;
-    const early = settled.map(unit => ({ ...unit! }));
-    assignPdfSourceRoles(early);
-    options.textReady({ ...input, units: early });
   };
   /**
    * Whether a line is printed on this page and on no other, by the text layer: a running header repeats over the
@@ -369,11 +353,6 @@ export async function preparePdfReferences(options: {
             let transcript = await checkPdfTranscriptFigures(credentials, whole, figureSource, signal, observe);
             transcript = usePdfDrawings(groupAdjacentPdfFigures(transcript, figureSource), figureSource);
             pageFigures = Math.max(pageFigures, transcript.figures.length);
-            // The text is settled; the checks below change figures, and only rarely a line beside one.
-            if (transcript.figures.length) {
-              const early = pdfTranscriptReferences(figureSource, structuredClone(transcript));
-              settle(index, pageUnit(original, page, early.blocks, early.images.filter(image => image.id !== original.id), early.answerStartRef, true));
-            }
             let figureIssue = "";
             // A figure still found wrong after its repairs keeps its crop and is pointed out to the teacher; the
             // check passes it over from then on, and the page's other figures go on being repaired.
@@ -845,7 +824,6 @@ export async function preparePdfReferences(options: {
     const sourceBoxes = saved.sourceBoxes || Object.keys(framed.places).length ? { ...saved.sourceBoxes, ...framed.places } : undefined;
     units[index] = { ...pageUnit(original, page, framed.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"), ...(sourceBoxes ? { sourceBoxes } : {}),
       ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}), ...(saved.textDoubts?.length ? { textDoubts: saved.textDoubts } : {}) };
-    settle(index, units[index]);
     warnings.push(...saved.warnings);
     reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason, ...(saved.ocr ? { ocr: saved.ocr } : {}) };
     completed++;
