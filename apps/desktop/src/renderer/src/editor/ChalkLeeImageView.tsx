@@ -1,12 +1,13 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIcon, LayoutTemplate, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { imageBoxStyle } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
@@ -25,6 +26,24 @@ const NO_STEPS: readonly FigureStep[] = [];
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
 const alignTitles = { left: "图片左对齐", center: "图片居中", right: "图片右对齐" } as const;
 const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
+
+const imageLayouts = [
+  { value: "block", label: "独占一行", title: "文字排在图片的上方和下方",
+    lines: "M1 2h30M1 20h30", x: 9, y: 4, size: 14 },
+  { value: "wrap", label: "文字绕排", title: "文字和选项可以排在图片旁边",
+    lines: "M1 3h13M1 8h13M1 13h13M1 19h30", x: 17, y: 1, size: 14 },
+  { value: "inline", label: "嵌入文字", title: "图片放在字间，随文字换行",
+    lines: "M1 3h30M1 13h9M22 13h9M1 19h30", x: 11, y: 5, size: 10 }
+] as const;
+
+function imageLayoutPreview({ value }: { value: string }) {
+  const preview = imageLayouts.find(item => item.value === value);
+  if (!preview) return null;
+  return <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true">
+    <path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" d={preview.lines} />
+    <ImageIcon x={preview.x} y={preview.y} size={preview.size} absoluteStrokeWidth strokeWidth={1.15} />
+  </svg>;
+}
 
 export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const inline = node.type.name === "imageInline";
@@ -62,9 +81,15 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const next = owner && candidates?.find(i => i.index === owner.index + 1);
   // A picture in a row of pictures has no alignment of its own.
   const placement = placed && !node.attrs.imagePairId && !slot ? chalkLeeImageAlignment(editor.state.doc, position) : null;
-  const applyLayout = (value: ChalkLeeImageLayout | "wrap") => {
+  // A shared row has no individual layout. Leaving all three choices available
+  // lets the teacher take a picture out of the row with "独占一行".
+  const currentLayout = slot || node.attrs.imagePairId ? "" : role === "figure" || layout === "auto" ? "block"
+    : layout.startsWith("wrap-") ? "wrap" : layout;
+  const applyLayout = (value: string) => {
+    const mode = imageLayouts.find(item => item.value === value)?.value;
+    if (!mode) return;
     // Wrapped pictures usually sit on the right; one the teacher aligned left stays on the left.
-    const chosen = value === "wrap" ? role === "block" && node.attrs.textAlign === "left" ? "wrap-left" : "wrap-right" : value;
+    const chosen = mode === "wrap" ? role === "block" && node.attrs.textAlign === "left" ? "wrap-left" : "wrap-right" : mode;
     const transaction = chalkLeeImageLayoutTransaction(editor.state, String(node.attrs.id), chosen);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
@@ -349,7 +374,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       observer.disconnect(); window.removeEventListener("resize", relayout); paper?.removeEventListener("chalklee:viewport-change", relayout); scroller?.removeEventListener("scroll", scrolled);
       for (const bar of covered) delete bar.dataset.underImageTools;
     };
-  }, [editable, crop !== null, node.attrs.textAlign, slot, layout]);
+  }, [editable, crop !== null, node.attrs.textAlign, node.attrs.insetPt, node.attrs.offsetYPt, slot, layout]);
 
   const content = <>
       <span className="chalklee-image-surface" style={{ marginLeft: alignment === "left" ? undefined : "auto", marginRight: alignment === "right" ? undefined : "auto" }}>
@@ -395,12 +420,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         <button type="button" className="primary" title="完成（Enter），可撤销" onClick={() => applyCrop(crop)}>完成</button>
       </span> : null}
       {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
-        <AppSelect label="图片排版" value={slot?.closest("[data-image-pair]") ? "paired" : role === "figure" ? "block" : layout.startsWith("wrap-") ? "wrap" : layout} menuWidth={180} onChange={value => applyLayout(value as ChalkLeeImageLayout | "wrap")} options={[
-          { value: "auto", label: "自动排列", title: "同一题目区域内的连续图片，在空间足够时并排" },
-          { value: "block", label: "单独一行" }, { value: "inline", label: "嵌入文字", title: "像一个文字一样，随段落换行" },
-          { value: "wrap", label: "文字环绕", title: "图片在一侧，文字绕在旁边" },
-          ...(slot?.closest("[data-image-pair]") ? [{ value: "paired", label: "跨题并排", disabled: true }] : [])
-        ]} />
+        <AppSelect className="chalklee-image-layout" label="图片排版" title="图片排版" value={currentLayout}
+          triggerIcon={<><LayoutTemplate size={14} strokeWidth={1.9} aria-hidden="true" /><span>排版</span><ChevronDown size={12} aria-hidden="true" /></>}
+          options={imageLayouts} renderOptionIcon={imageLayoutPreview} menuWidth={148} onChange={applyLayout} />
         <AppSelect label="图片尺寸" value={width} onChange={value => {
           const widths = { auto: null, small: 180, medium: 300, large: 430 };
           const preset = value as keyof typeof widths | "custom";
@@ -413,7 +435,8 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {(layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
             const Icon = alignIcons[value];
             const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
-            return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={14} strokeWidth={1.9} /></button>;
+            const active = !node.attrs.insetPt && placement === value;
+            return <button key={value} type="button" className={active ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={active} onClick={() => align(value)}><Icon size={14} strokeWidth={1.9} /></button>;
           })}
         </span> : null}
         {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
@@ -440,12 +463,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
       </span> : null}
   </>;
-  const style: CSSProperties = {
-    width: "fit-content", maxWidth: layout.startsWith("wrap-") ? "55%" : "100%", textAlign: alignment,
-    marginLeft: alignment === "left" ? undefined : "auto", marginRight: alignment === "right" ? undefined : "auto",
-    marginTop: node.attrs.spaceBeforePt == null ? undefined : `${node.attrs.spaceBeforePt}pt`,
-    marginBottom: node.attrs.spaceAfterPt == null ? undefined : `${node.attrs.spaceAfterPt}pt`
-  };
+  const style = imageBoxStyle(node.attrs, layout, alignment);
   const className = `chalklee-image-node${editable ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`;
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
@@ -454,7 +472,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       data-image-layout="block" contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
-    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} contentEditable={false}
+    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }
 
@@ -468,7 +486,10 @@ function fitChalkLeeImageTools(toolbar: HTMLElement, room: number) {
   toolbar.style.width = "";
   const style = getComputedStyle(toolbar);
   const edges = toolbar.offsetWidth - toolbar.clientWidth + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-  const widths = Array.from(toolbar.children, child => child.getBoundingClientRect().width);
+  const widths = Array.from(toolbar.children, child => {
+    const item = getComputedStyle(child);
+    return child.getBoundingClientRect().width + (parseFloat(item.marginLeft) || 0) + (parseFloat(item.marginRight) || 0);
+  });
   const row = chalkLeeBalancedRowWidth(widths, parseFloat(style.columnGap) || 0, room - edges);
   if (row !== null) toolbar.style.width = `${row + edges}px`;
 }

@@ -730,7 +730,11 @@ function measureChalkLeeAtom(
   // whole maps to its first paragraph the same way, and would start the next page inside itself, under its title.
   const pos = rootPosition ?? (inline ? indexedPosition?.(element) : undefined) ?? chalkLeeNodeStartPosition(editor, element, inline ? "mathInline" : table ? "table" : element.matches(".chalklee-box") ? "box" : undefined);
   if (pos == null) return;
-  useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top: rect.top, bottom: rect.bottom });
+  // An offset belongs to the picture. Breaking in that space would move the
+  // anchor to the next page and apply the same offset a second time.
+  const anchor = element.hasAttribute("data-image-offset") && element.parentElement?.matches(".node-image") ? element.parentElement : null;
+  const top = anchor ? Math.min(rect.top, anchor.getBoundingClientRect().top) : rect.top;
+  useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top, bottom: rect.bottom });
 }
 
 function chalkLeeFlowItems(

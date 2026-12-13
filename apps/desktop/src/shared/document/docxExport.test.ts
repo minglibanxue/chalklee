@@ -529,7 +529,7 @@ describe("editable Word export", () => {
     expect(await (await JSZip.loadAsync(bytes)).file("word/styles.xml")!.async("string")).toContain('<w:name w:val="选项"/>');
   });
 
-  it("floats a picture the words flow around and starts what follows below it, as the paper's region holds it", async () => {
+  it("fits choices beside a stem picture, then clears the picture before the answer", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     const wrapped = question("q1");
     wrapped.content[0] = { type: "questionStem", attrs: { id: "q1-stem" }, content: [paragraph("q1-p", "如图，正比例函数的图象经过点 A"),
@@ -541,11 +541,49 @@ describe("editable Word export", () => {
     expect(XMLValidator.validate(body)).toBe(true);
     // Anchored in the words after it, at the column's right, with square wrapping.
     expect(body).toMatch(/<wp:anchor [^>]*>.*<wp:align>right<\/wp:align>.*<wp:wrapSquare wrapText="left"\/>.*<\/wp:anchor><\/w:drawing><\/w:r><w:r><w:t xml:space="preserve">下列说法正确的是/s);
-    // The words beside it are shorter than the picture: the choices start below it.
-    expect(body).toContain('下列说法正确的是</w:t></w:r><w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p>');
+    // Reserve the picture and 12pt of breathing room, keeping both choices in the remaining width.
+    expect(body).toContain('下列说法正确的是</w:t></w:r></w:p>');
+    expect(body).toContain('<w:ind w:left="360" w:right="2240"/>');
+    expect(body).toContain('乙</w:t></w:r><w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p>');
     // With no words after it, the picture stands at its side in a line of its own.
     expect(body.match(/<wp:anchor /g)).toHaveLength(1);
     expect(body).toContain('<w:ind w:left="360"/></w:pPr><w:r><w:drawing><wp:inline');
+  });
+
+  it("keeps the stem with its number, adjusts the option tabs for a left picture and clears a wide picture first", async () => {
+    const document = createEmptyChalkLeeDocument("配图选择题");
+    for (const [id, widthPt] of [["small", 84], ["large", 250]] as const) {
+      const node = question(id);
+      node.content[0] = { type: "questionStem", attrs: { id: id + "-stem" }, content: [
+        { type: "image", attrs: { id: id + "-pic", assetId: "picture", widthPt, insetPt: 12, layout: "wrap-left" } },
+        paragraph(id + "-p", id === "small" ? "如图所示" : "观察大图")
+      ] };
+      document.content.content.push(node);
+    }
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(text(await parseDocx(bytes))).toContain("1.\t如图所示");
+    expect(body).toContain('观察大图</w:t></w:r><w:r><w:br w:type="textWrapping" w:clear="all"/>');
+    const rows = body.split("<w:p>").filter(row => row.includes('<w:pStyle w:val="ChalkLeeOption"/>'));
+    expect(rows[0]).toContain('<w:ind w:left="2520"/>');
+    expect(rows[1]).toContain('<w:ind w:left="360"/>');
+    const tab = (row: string) => Number(row.match(/<w:tab w:val="left" w:pos="(\d+)"/)?.[1]);
+    expect(tab(rows[0]) - tab(rows[1])).toBe(1080);
+  });
+
+  it("carries picture offsets into a Word anchor and an editable standalone paragraph", async () => {
+    const document = createEmptyChalkLeeDocument("配图");
+    document.content.content.push(
+      { type: "image", attrs: { id: "float", assetId: "picture", widthPt: 100, layout: "wrap-left", insetPt: 32, offsetYPt: 14 } },
+      paragraph("words", "读图并回答。"),
+      { type: "image", attrs: { id: "block", assetId: "picture", widthPt: 90, layout: "block", textAlign: "right", insetPt: 26, offsetYPt: 18 } }
+    );
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toContain('<wp:positionH relativeFrom="column"><wp:posOffset>406400</wp:posOffset>');
+    expect(body).toContain('<wp:positionV relativeFrom="paragraph"><wp:posOffset>177800</wp:posOffset>');
+    expect(body).toContain('<w:spacing w:before="360"/><w:ind w:right="520"/><w:jc w:val="right"/>');
   });
 
   it("puts two questions' paired pictures in one row after the second's choices, each captioned with its question", async () => {

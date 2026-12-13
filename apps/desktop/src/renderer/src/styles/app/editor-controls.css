@@ -124,6 +124,19 @@
 .chalklee-image-tools .app-select { width: 108px; flex: none; }
 .chalklee-image-tools .app-select > .app-select-trigger { height: 24px; padding: 0 5px 0 6px; border: 0; border-radius: 5px; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
 .chalklee-image-tools .app-select > .app-select-trigger[aria-expanded="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-image-tools .chalklee-image-layout { width: max-content; }
+.chalklee-image-tools .chalklee-image-layout > .app-select-trigger { gap: 4px; }
+.chalklee-image-layout > .app-select-trigger > svg { margin: 0; color: var(--cm-ui-muted); }
+.chalklee-image-layout > .app-select-trigger[aria-expanded="true"] > svg { color: inherit; }
+/* Tiptap recognises a button target as a control. Clicking its drawing must not refocus the paper. */
+.chalklee-image-layout button > * { pointer-events: none; }
+.chalklee-image-layout .app-select-menu .app-select-option { height: 36px; gap: 8px; }
+.chalklee-image-tools .chalklee-image-layout .app-select-menu .app-select-option[aria-selected="true"]:not(:disabled) {
+  color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-image-layout .app-select-option > .app-select-check { margin: 0; }
+.chalklee-image-layout .app-select-option-icon { width: 32px; height: 22px; }
+.chalklee-image-layout .app-select-option:not([aria-selected="true"]) .app-select-option-icon { color: var(--cm-ui-muted); }
 @media print { .app-select-menu { display: none !important; } }
 
 .chalklee-font-settings-menu,

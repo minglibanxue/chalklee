@@ -5,6 +5,8 @@ import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, type PointerEvent } from "react";
 import { chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
+import { createImageDropPreview } from "./imageDropPreview";
+import { IMAGE_EDGE_SNAP, placeImageAt, type DragPicture } from "./imagePlacement";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeeImageRowRange } from "./imagePairs";
 
@@ -106,18 +108,51 @@ function boundaryBox(view: EditorView, doc: PMNode, line: { pos: number; node: P
   return { left: column.left, top: y - 1, width: column.right - column.left, height: 2 };
 }
 
-/** Where a picture lands if released at (x, y), with the hint that shows exactly that place.
- * A picture line goes between blocks, beside a wide text block's right third (wrapping), or
- * beside another picture (a row or a cross-question pair). A picture in running text moves
- * between characters. */
-export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id: string, x: number, y: number, size: { width: number; height: number }): ChalkLeeImageDropPreview | null {
+/** Compare with pictures in the same region, without scanning the whole paper. */
+function nearbyPictures(anchor: HTMLElement, id: string) {
+  const region = anchor.closest("[data-chalklee-region], td, [data-chalklee-option]");
+  const roots = region ? [region] : [anchor.previousElementSibling, anchor.nextElementSibling];
+  const nearby: DOMRect[] = [];
+  for (const root of roots) {
+    if (!root) continue;
+    for (const image of root.querySelectorAll<HTMLElement>("[data-chalklee-image]")) {
+      if (image.dataset.nodeId === id || image.closest(".chalklee-image-preview")) continue;
+      const rect = image.getBoundingClientRect();
+      if (rect.width && rect.height) nearby.push(rect);
+    }
+  }
+  return nearby;
+}
+
+/** Follow adjacent paragraphs within the same region and column. The pointer
+ * can still be over the original picture when its top edge crosses several lines. */
+function paragraphBeside(view: EditorView, doc: PMNode, pos: number, before: boolean, x: number) {
+  const edge = doc.resolve(pos);
+  const node = before ? edge.nodeBefore : edge.nodeAfter;
+  if (node?.type.name !== "paragraph" || chalkLeePictureParagraph(node)) return null;
+  const start = before ? pos - node.nodeSize : pos;
+  const element = view.nodeDOM(start) as HTMLElement | null;
+  if (!element || element.getClientRects().length !== 1 || element.querySelector(".chalklee-page-gap")) return null;
+  const rect = element.getBoundingClientRect();
+  if (!rect.height || x < rect.left || x > rect.right) return null;
+  return { start, end: start + node.nodeSize, rect, node };
+}
+
+/** Hit the paper as it looked at pickup. Character, row and pair targets take priority
+ * over a free position in the column. */
+export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id: string, x: number, y: number, size: DragPicture): ChalkLeeImageDropPreview | null {
   const source = findChalkLeeImage(state.doc, id);
   const bounds = view.dom.getBoundingClientRect();
-  if (!source || x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+  if (!source || x < bounds.left || x > bounds.right || y < bounds.top) return null;
   const role = chalkLeeImageRole(state.doc, source.pos);
   const valid = (drop: ChalkLeeImageDrop) => chalkLeeDropImageTransaction(state, id, drop) ? drop : null;
   // Columns are measured one at a time; pairs across questions are not shown in columns.
-  const columns = Math.max(1, Number(view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1);
+  const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
+  const columns = Math.max(1, Number(paper?.dataset.columnCount) || 1);
+  const scale = chalkLeeElementScale(view.dom);
+  // The editable content can end well before the last sheet's bottom margin.
+  const tail = y > bounds.bottom;
+  if (tail && (!paper || columns > 1 || role === "text" || y > paper.getBoundingClientRect().bottom)) return null;
   // A picture that lands next to unformatted pictures is shown in their row: point at its place there.
   const atLine = (pos: number, lineBox: () => Box): ChalkLeeImageDropPreview | null => {
     const drop: ChalkLeeImageDrop = { kind: "line", pos };
@@ -132,10 +167,11 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   };
   const target = view.dom.ownerDocument.elementFromPoint(x, y);
   const over = target?.closest<HTMLElement>("[data-chalklee-image]");
-  if (over?.dataset.nodeId === id) return null;
+  const onSource = over?.dataset.nodeId === id;
+  if (onSource && (role === "text" || role === "row" || over.closest("[data-image-pair], [data-automatic-image-row]"))) return null;
   const otherId = over?.dataset.nodeId;
   const other = otherId ? findChalkLeeImage(state.doc, otherId) : null;
-  if (over && other && role !== "text") {
+  if (!onSource && over && other && role !== "text") {
     const r = over.getBoundingClientRect();
     // The sides of another picture join it; its centre remains an ordinary line target.
     if (Math.abs(x - (r.left + r.width / 2)) > r.width * .2) {
@@ -177,20 +213,99 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   }
   const $source = state.doc.resolve(source.pos);
   const own = role === "figure" ? [$source.before(), $source.after()] : role === "block" ? [source.pos, source.pos + source.node.nodeSize] : [];
+  const pageHeight = paper && parseFloat(getComputedStyle(paper).getPropertyValue("--chalklee-page-content-height")) || Infinity;
+  const place = (pos: number, anchor: HTMLElement, column: { left: number; right: number }, top: number, wrap: boolean): ChalkLeeImageDropPreview | null => {
+    if (column.right <= column.left || size.width <= 0) return null;
+    let pointerY = y;
+    if (tail && paper) {
+      const bottom = paper.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(paper).paddingBottom) || 0) * scale;
+      const after = (wrap ? 6 : source.node.attrs.spaceAfterPt || 0) * scale / .75;
+      // Don't create a new page just because part of the picture below the cursor crossed the margin.
+      pointerY = Math.min(y, bottom - after - size.height * (1 - (size.grabY ?? .5)) - 1);
+    }
+    const { placement, box } = placeImageAt(x, pointerY, size, column, top, wrap, scale, pageHeight, nearbyPictures(anchor, id));
+    // A snapped position can equal the original. Keep showing the full-size
+    // preview there, even though releasing it needs no document transaction.
+    const drop = { kind: "place", pos, placement } as const;
+    if (!(role === "block" && pos === source.pos) && !valid(drop)) return null;
+    return { drop, hint: { kind: "box", box } };
+  };
+  const last = state.doc.lastChild;
+  const lastPos = state.doc.content.size - (last?.type.name === "paragraph" && !last.content.size ? last.nodeSize : 0);
+  // Only closing tokens between this picture and the final blank line means
+  // it ends its question too. Extending that space keeps the same owner.
+  const wrapped = String(source.node.attrs.layout).startsWith("wrap-");
+  const next = wrapped ? state.doc.resolve(source.pos + source.node.nodeSize).nodeAfter : null;
+  const endOfFigure = own[1] + (next?.type.name === "paragraph" ? next.nodeSize : 0);
+  const atEnd = own.length && lastPos - endOfFigure === $source.depth - (role === "figure" ? 1 : 0);
+  const blank = columns === 1 && lastPos < state.doc.content.size && view.nodeDOM(lastPos)?.nodeName === "P"
+    ? shownRect(view, lastPos) : null;
+  const lineEnd = tail || (blank && y >= blank.top);
+  if (lineEnd && !atEnd) return place(lastPos, view.dom, bounds, blank?.top ?? bounds.bottom, false);
   let line = lineAt(view, state.doc, x, y);
+  // Within a picture's own column, follow its top edge rather than the cursor.
+  if (own.length && !source.node.attrs.imagePairId) {
+    const anchor = view.nodeDOM(own[0]) as HTMLElement | null;
+    const picture = anchor?.querySelector<HTMLElement>("[data-chalklee-image] img")?.getBoundingClientRect();
+    if (anchor && picture?.width) {
+      const rect = anchor.getBoundingClientRect();
+      const block = { pos: own[0], node: state.doc.nodeAt(own[0])! };
+      const column = textColumn(view, block, rect);
+      const top = picture.top - (source.node.attrs.offsetYPt || 0) * scale / .75;
+      const desiredTop = y - (size.grabY ?? .5) * size.height;
+      const inColumn = x >= rect.left && x <= rect.right;
+      const overOwn = lineEnd || onSource || line?.pos === own[0] || (y >= picture.top && y <= picture.bottom);
+      const text = line?.node.type.name === "paragraph" && sameRegion(state.doc, source.pos, line.pos) ? line : null;
+      if (inColumn && (overOwn || text) && !anchor.closest("td, th") && rect.width >= bounds.width / columns * .5) {
+        if (desiredTop < top - 5 && size.width <= (column.right - column.left) * .55) {
+          let pos = own[0], edge = top;
+          while (desiredTop < edge - 5) {
+            const previous = paragraphBeside(view, state.doc, pos, true, x);
+            if (!previous || !previous.node.textContent.trim() || previous.rect.bottom < edge - 32 * scale) break;
+            pos = previous.start;
+            edge = previous.rect.top;
+          }
+          if (pos !== own[0] && (overOwn || text && pos <= text.pos)) return place(pos, anchor, column, edge, true);
+        }
+        if (!wrapped && desiredTop > picture.top + 5) {
+          // A standalone picture pushes the following paragraphs down. Compare
+          // with their positions once its own line and offset have been removed.
+          let pos = own[1], edge = top, previousBottom = rect.bottom;
+          while (edge < desiredTop) {
+            const following = paragraphBeside(view, state.doc, pos, false, x);
+            if (!following || following.rect.top - previousBottom > 32 * scale) break;
+            const gap = pos === own[1] ? 0 : following.rect.top - previousBottom;
+            const bottom = edge + gap + following.rect.height;
+            if (desiredTop < bottom - Math.min(IMAGE_EDGE_SNAP, following.rect.height / 2)) break;
+            pos = following.end;
+            edge = bottom;
+            previousBottom = following.rect.bottom;
+          }
+          if (pos !== own[1] && (overOwn || text && pos > text.pos)) return place(pos, anchor, column, edge, false);
+        }
+      }
+      if (inColumn && overOwn) return place(own[0], anchor, column, top, wrapped);
+    }
+  }
   while (line) {
     const rect = shownRect(view, line.pos);
     if (rect) {
-      if (line.node.isTextblock && line.node.textContent.trim() && !chalkLeePictureParagraph(line.node) && rect.width >= bounds.width / columns * .5) {
-        const side = x >= rect.left + rect.width * .62 ? "right" : x <= rect.left + rect.width * .38 && source.node.attrs.layout === "wrap-left" ? "left" : null;
-        const drop = side && valid({ kind: "wrap", pos: line.pos, side });
-        if (drop) {
-          const column = textColumn(view, line, rect);
-          const width = Math.min(size.width, (column.right - column.left) * .55), height = size.width > 0 ? size.height * width / size.width : size.height;
-          return { drop, hint: { kind: "box", box: { left: side === "right" ? column.right - width : column.left, top: rect.top, width, height } } };
+      const anchor = view.nodeDOM(line.pos) as HTMLElement | null;
+      if (anchor && line.node.type.name === "paragraph" && !chalkLeePictureParagraph(line.node)
+        && rect.width >= bounds.width / columns * .5 && !anchor.closest("td, th")
+        && anchor.getClientRects().length === 1) {
+        const column = textColumn(view, line, rect);
+        const beside = x < column.left + (column.right - column.left) / 3 || x > column.right - (column.right - column.left) / 3;
+        const inText = y > rect.top + 5 && y < rect.bottom - 5;
+        if (line.node.textContent.trim() && (inText || beside && y >= rect.top && y <= rect.bottom)) {
+          const result = place(line.pos, anchor, column, rect.top, true);
+          if (result) return result;
+        } else if (y >= rect.top - 8 && y <= rect.bottom + 8) {
+          const before = y < rect.top + rect.height / 2;
+          const pos = before ? line.pos : line.pos + line.node.nodeSize;
+          const result = place(pos, anchor, column, before ? rect.top : rect.bottom, false);
+          if (result) return result;
         }
-        // Already wrapped beside this text on that side.
-        if (side && source.node.attrs.layout === `wrap-${side}` && own[1] === line.pos) return null;
       }
       const { first, split } = fragments(view, line, rect);
       // A block split across columns: its first piece's upper half is before it, the rest after it.
@@ -228,7 +343,10 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     const figure = typeof handle.closest === "function" ? handle.closest<HTMLElement>("[data-chalklee-image]") : null;
     const picture = figure?.querySelector<HTMLImageElement>("img") ?? null;
     const shown = picture?.getBoundingClientRect();
-    const size = shown && shown.width > 0 && shown.height > 0 ? { width: shown.width, height: shown.height } : { width: 120, height: 90 };
+    const size: DragPicture = shown && shown.width > 0 && shown.height > 0 ? {
+      width: shown.width, height: shown.height, grabX: (startX - shown.left) / shown.width, grabY: (startY - shown.top) / shown.height
+    } : { width: 120, height: 90 };
+    let flow: ReturnType<typeof createImageDropPreview> | undefined;
     const scale = Math.min(1, 112 / Math.max(size.width, size.height));
     const ghost = ownerDocument.createElement("div");
     ghost.className = "chalklee-image-drag-ghost";
@@ -252,7 +370,10 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       ghost.style.left = `${last.x + 14}px`;
       ghost.style.top = `${last.y + 14}px`;
     };
-    const locate = () => editor.isDestroyed ? null : locateChalkLeeImageDrop(editor.view, editor.state, id, last.x, last.y, size);
+    const locate = () => {
+      flow?.hide();
+      return editor.isDestroyed ? null : locateChalkLeeImageDrop(editor.view, editor.state, id, last.x, last.y, size);
+    };
     // The question a picture will land in shows its frame, so a line on the border between two questions is never ambiguous.
     let framed: HTMLElement | null = null;
     let editingQuestions: HTMLElement[] = [];
@@ -264,35 +385,61 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       framed = next;
       framed?.classList.add("is-image-drop-target");
     };
-    const update = () => {
-      moveGhost();
+    const update = (): ChalkLeeImageDrop | null => {
       const preview = locate();
       frame(preview);
-      if (!preview) { hint.style.display = "none"; return; }
+      if (preview?.drop.kind === "place" && picture && figure) {
+        const source = findChalkLeeImage(editor.state.doc, id)!;
+        const singleLine = chalkLeeImageRole(editor.state.doc, source.pos) === "figure";
+        flow ??= createImageDropPreview(editor, figure, picture, singleLine);
+        const line = singleLine ? editor.state.doc.resolve(source.pos).parent.attrs : null;
+        const attrs = source.node.attrs;
+        const placed = flow.show(preview.drop, {
+          ...attrs, spaceBeforePt: line?.spaceBeforePt ?? attrs.spaceBeforePt, spaceAfterPt: line?.spaceAfterPt ?? attrs.spaceAfterPt
+        }, preview.hint.box.top);
+        if (placed) {
+          ghost.style.display = hint.style.display = "none";
+          return placed;
+        }
+      }
+      flow?.clear();
+      moveGhost();
+      ghost.style.display = "";
+      if (!preview) { hint.style.display = "none"; return null; }
       const { kind, box, label } = preview.hint;
       hint.dataset.kind = kind;
       hint.textContent = label ?? "";
       Object.assign(hint.style, { display: "block", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+      return preview.drop;
     };
+    let previewed: { x: number; y: number; doc: PMNode; drop: ChalkLeeImageDrop | null } | undefined;
     const scroll = () => {
       if (scroller) {
         const r = scroller.getBoundingClientRect();
         const dy = last.y < r.top + 45 ? -10 : last.y > r.bottom - 45 ? 10 : 0;
         if (dy) { scroller.scrollTop += dy; previewPending = true; }
       }
-      if (previewPending) { previewPending = false; update(); }
+      if (previewPending && !editor.isDestroyed) {
+        previewPending = false;
+        previewed = { ...last, doc: editor.state.doc, drop: update() };
+      }
       scrollFrame = requestAnimationFrame(scroll);
     };
     const finish = (save: boolean) => {
       // Decide before the toolbar comes back under the pointer.
-      const preview = save && started ? locate() : null;
+      let drop: ChalkLeeImageDrop | null = null;
+      if (save && started && !editor.isDestroyed && editor.isEditable) {
+        drop = previewed && !previewPending && previewed.x === last.x && previewed.y === last.y && previewed.doc === editor.state.doc
+          ? previewed.drop : update();
+      }
       controller.abort(); cancelAnimationFrame(scrollFrame); hint.remove(); ghost.remove(); frame(null);
-      figure?.classList.remove("is-drag-source");
       cleanupRef.current = null;
+      flow?.clear();
+      figure?.classList.remove("is-drag-source");
       for (const question of editingQuestions) question.classList.remove("is-image-drag-origin");
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       if (save && started && !editor.isDestroyed) {
-        const tr = preview ? chalkLeeDropImageTransaction(editor.state, id, preview.drop) : null;
+        const tr = drop ? chalkLeeDropImageTransaction(editor.state, id, drop) : null;
         if (tr) { editor.view.dispatch(tr); editor.view.dispatch(closeHistory(editor.state.tr)); }
         editor.view.focus();
       }

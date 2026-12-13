@@ -188,6 +188,8 @@
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
+            "insetPt": { "$ref": "#/$defs/nonNegative" },
+            "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
@@ -228,6 +230,8 @@
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
+            "insetPt": { "$ref": "#/$defs/nonNegative" },
+            "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }

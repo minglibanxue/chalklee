@@ -33,6 +33,8 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
 #chalklee-print-root :is(h1, h2, h3, h4, h5, h6) { break-after: avoid-page; }`;
   root.append(printStyle);
   const clone = paper.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll(".chalklee-image-preview").forEach(element => element.remove());
+  clone.querySelectorAll(".is-drag-source").forEach(element => element.classList.remove("is-drag-source", "is-drag-previewing", "is-drag-single-line"));
   for (const question of clone.querySelectorAll<HTMLElement>('.chalklee-question-object[data-pagination-keep-together="true"]')) {
     // Imported question styles may set break-inside:auto inline. Apply the
     // measured screen constraint at that same cascade level in the print copy.

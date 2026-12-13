@@ -1,11 +1,42 @@
-/* Images participate in document flow; floats are contained by their owning region. */
+/* Images participate in document flow. */
 [data-chalklee-image][data-image-layout="inline"] { display: inline-block; vertical-align: middle; margin: 0 2pt !important; line-height: normal; }
-[data-chalklee-image][data-image-layout="wrap-left"] { float: left; margin: 0 12pt 6pt 0 !important; clear: both; }
-[data-chalklee-image][data-image-layout="wrap-right"] { float: right; margin: 0 0 6pt 12pt !important; clear: both; }
+[data-chalklee-image][data-image-layout="wrap-left"] { float: left; margin: 0 12pt 6pt 0; clear: both; }
+[data-chalklee-image][data-image-layout="wrap-right"] { float: right; margin: 0 0 6pt 12pt; clear: both; }
+/* Keep a deliberate gap above a standalone picture from collapsing into a paragraph margin. */
+.node-image:has(> [data-image-layout="block"][data-image-offset]) { display: flow-root; clear: both; }
 /* In a numbered stem, pictures are placed within the stem text, as its paragraphs are, and leave the number its column. */
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > :is(.node-image, .chalklee-auto-image-row) { box-sizing: border-box; padding-left: var(--chalklee-number-slot, 18pt); }
 .chalklee-editor-content [data-chalklee-region]:has([data-image-layout^="wrap-"]),
 .chalklee-editor-content [data-chalklee-option]:has([data-image-layout^="wrap-"]) { display: flow-root; }
+/* A stem picture and its choices share the available width. A new formatting
+   context on the choices keeps the entire grid beside the float or, when
+   there is too little room, sends it below. Answers always clear both. */
+.chalklee-question-object:not(.group) > .chalklee-question-object-content > [data-node-view-content-react]:has(> [data-chalklee-options]):has(> [data-chalklee-region="stem"] > .node-image > [data-image-layout^="wrap-"]) {
+  display: flow-root;
+
+  & > [data-chalklee-region="stem"] {
+    display: block;
+    padding-bottom: var(--chalklee-question-gap, 0px);
+  }
+  & > [data-chalklee-options] {
+    display: flow-root;
+    --chalklee-option-indent: var(--chalklee-number-slot, 18pt);
+    margin-inline-start: var(--chalklee-option-indent);
+    min-width: min(calc(100% - var(--chalklee-option-indent)), max(50%, 12em));
+    /* A left float already reserves the number slot. A margin, unlike grid
+       padding, shares that space with the float. */
+    & > .chalklee-option-grid { padding-left: 0; }
+  }
+  & > [data-chalklee-options]:is([data-inline-number="true"] *) {
+    --chalklee-option-indent: 0px;
+  }
+  & > .chalklee-page-gap { display: block; }
+  & > [data-chalklee-options] ~ *,
+  & > .chalklee-page-gap {
+    clear: both;
+    --chalklee-question-gap: 0px;
+  }
+}
 .chalklee-editor-content > .node-question,
 .chalklee-editor-content > .node-questionGroup,
 .chalklee-editor-content > h1, .chalklee-editor-content > h2, .chalklee-editor-content > h3,
@@ -28,6 +59,12 @@
 .chalklee-image-drop-hint[style*="display: none"] { display: none !important; }
 .chalklee-image-drag-ghost { position: fixed; z-index: 10001; pointer-events: none; overflow: hidden; border-radius: 3px; opacity: .6; background: var(--chalklee-page-background, var(--cm-ui-surface)); box-shadow: 0 6px 18px rgb(var(--cm-theme-shadow-rgb) / .18); }
 .chalklee-image-drag-ghost img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* The widget replaces the source visually only, and takes part in the same text flow as the final picture. */
+.chalklee-image-preview { pointer-events: none; }
+.chalklee-image-preview > figure { outline: .5px dashed rgb(var(--cm-theme-accent-rgb) / .8); outline-offset: 2px; opacity: .85; }
+.chalklee-image-node.is-drag-previewing,
+.node-image:has(> .is-drag-previewing),
+p:has(.is-drag-single-line) { display: none !important; }
 /* While a picture is carried, its controls step aside so every drop place stays visible. */
 .chalklee-image-node.is-drag-source img { opacity: .35; cursor: grabbing; }
 .chalklee-image-node.is-drag-source .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grabbing; }
@@ -41,7 +78,7 @@
   .chalklee-image-drop-hint, .chalklee-image-drag-ghost { display: none !important; }
   .chalklee-print-image-pair { break-inside: avoid; }
   .chalklee-print-image-wrap { display: flow-root; break-inside: avoid; }
-  #chalklee-print-root [data-chalklee-region]:has([data-image-layout^="wrap-"]) { display: flow-root; }
+  :where(#chalklee-print-root) [data-chalklee-region]:has([data-image-layout^="wrap-"]) { display: flow-root; }
 }
 
 @media print {

@@ -110,6 +110,8 @@ export const ChalkLeeImageNode = Node.create({
     alt: { default: null, parseHTML: element => element.getAttribute("data-image-alt") },
     caption: { default: null, parseHTML: element => element.getAttribute("data-image-caption") },
     layout: { default: null, parseHTML: element => { const value = element.getAttribute("data-image-layout"); return value === "auto" ? null : value === "wrap-left" || value === "wrap-right" ? value : "block"; } },
+    insetPt: { default: null, parseHTML: element => imageDistance(element, "data-image-inset") },
+    offsetYPt: { default: null, parseHTML: element => imageDistance(element, "data-image-offset-y") },
     imagePairId: { default: null },
     redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
     widthPt: { default: null, parseHTML: element => element.hasAttribute("data-image-width") ? Number(element.getAttribute("data-image-width")) : null },
@@ -400,11 +402,17 @@ function paragraphStyle(attrs: Record<string, unknown>) {
   return styles.join(";") || undefined;
 }
 
+function imageDistance(element: HTMLElement, name: string) {
+  const value = Number(element.getAttribute(name));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
 function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
   // Clipboard HTML carries image metadata; row membership stays in the source document.
   return { "data-chalklee-image": "", "data-node-id": attrs.id, "data-asset-id": attrs.assetId,
     "data-image-alt": attrs.alt, "data-image-caption": attrs.caption, "data-image-align": attrs.textAlign,
     "data-image-width": attrs.widthPt, "data-image-height": attrs.heightPt,
+    "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt,
     "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
     "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
 }

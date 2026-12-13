@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { chalkLeeImagePairs, chalkLeeRepairImagePairs } from "./imageLayout";
+import { imageDropPreviewPlugin } from "./imageDropPreview";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 
 export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
@@ -67,7 +68,7 @@ function trackImageSlots(content: HTMLElement) {
 export const ChalkLeeImagePairsExtension = Extension.create({
   name: "chalkLeeImagePairs",
   addProseMirrorPlugins() {
-    return [chalkLeeImagePairPlugin()];
+    return [chalkLeeImagePairPlugin(), imageDropPreviewPlugin];
   }
 });
 

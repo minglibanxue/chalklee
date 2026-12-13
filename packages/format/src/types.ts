@@ -182,6 +182,10 @@ export type ChalkLeeImageAttrs = {
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   layout?: "block" | "wrap-left" | "wrap-right";
+  /** Distance inward from the aligned edge of the text column, in points. */
+  insetPt?: number;
+  /** Space above the picture at its flow position, in points. */
+  offsetYPt?: number;
   /** Presentation only: images remain children of their own questions. */
   imagePairId?: ChalkLeeId;
   /** Shown, printed and exported instead of the original, which `assetId` keeps. */
