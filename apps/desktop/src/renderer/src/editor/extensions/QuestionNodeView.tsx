@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, Settings2, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -17,7 +17,8 @@ import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
 import { chalkLeeQuestionReplaceRequest, useChalkLeeQuestionReplace } from "../questionReplace";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
-import { chalkLeePressOnQuestionNumber, useChalkLeeQuestionDrag } from "../questionDrag";
+import { chalkLeePressOnQuestionNumber } from "../questionDrag";
+import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
@@ -36,7 +37,7 @@ import { chalkLeeQuestionContextTransaction, chalkLeeQuestionTagsTransaction, ty
 import { isQuestionContextTag, questionContextOf, type QuestionContext } from "../../../../shared/questionBank/search";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
-import { chalkLeeAddOptionTransaction, chalkLeeQuestionReorderTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
+import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
 const answeredByParts = (group: ProseMirrorNode) => group.type.name === "questionGroup" && group.content.content.some(child => child.type.name === "subQuestionList"
@@ -170,30 +171,45 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";
   const materialHasNumber = isGroup && !!fixedNumber && [".", "．", "、"].some(mark => materialStart.startsWith(`${fixedNumber}${mark}`));
   const [actionsOpen, setActionsOpen] = useState(false);
-  const moveAvailability = !actionsOpen || position === false
+  const [editing, setEditing] = useState(false);
+  // The bar shows only on the question being worked on, which alone needs to know where it can move.
+  const barShown = editing || selected || actionsOpen || replaceTarget;
+  const moveAvailability = !barShown || position === false
     ? null
     : questionMoveAvailability(editor, position);
+  const properties = useChalkLeePropertiesToggle();
   // A question on the page itself can go into a box; one in a box can come out. Subquestions stay in their group.
   const canPutInBox = actionsOpen && position !== false && !!editor.schema.nodes.box && editor.state.doc.resolve(position).depth === 0;
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
-  const [editing, setEditing] = useState(false);
   const [deletePreview, setDeletePreview] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const wrapper = controlsRef.current?.parentElement?.parentElement;
     if (wrapper) return observePaperQuestionViewport(editor, wrapper, getPos);
   }, [editor, getPos]);
-  const questionDrag = useChalkLeeQuestionDrag(editor, String(node.attrs.id), currentPosition, (targetId, after) => {
-    setActionsOpen(false);
-    const transaction = chalkLeeQuestionReorderTransaction(editor.state, String(node.attrs.id), targetId, after);
-    if (!transaction) return;
-    editor.view.dispatch(transaction);
-    editor.view.dispatch(closeHistory(editor.state.tr));
-    editor.view.focus();
-  });
   useEffect(() => observeActiveQuestion(editor.view.dom, String(node.attrs.id), setEditing), [editor, node.attrs.id]);
+  // While the teacher types, the bars step aside: they ride over the lines around the question, and would catch a click
+  // meant for them. Moving the pointer brings them back.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (!editing) { setTyping(false); return; }
+    const dom = editor.view.dom;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || ["Shift", "Alt", "Meta", "Control", "CapsLock", "Escape"].includes(event.key)) return;
+      setTyping(true);
+    };
+    const onPointer = () => setTyping(false);
+    dom.addEventListener("keydown", onKey);
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("pointerdown", onPointer, { passive: true });
+    return () => {
+      dom.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  }, [editor, editing]);
   useEffect(() => {
     if (!actionsOpen) return;
     const dismiss = (event: PointerEvent) => {
@@ -283,6 +299,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       as="section"
       className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-node-id={node.attrs.id}
+      data-typing={typing ? "true" : undefined}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
       data-question-style={typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined}
@@ -306,12 +323,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         if (selectWholeQuestion()) editor.view.focus();
       }}
       onPointerDown={(event: React.PointerEvent<HTMLElement>) => {
-        // The printed number is the question's handle: a click takes the whole question, a drag moves it.
+        // A click on the printed number takes the whole question, as on its margin.
         if (event.button !== 0 || event.shiftKey || event.altKey || isPickModifier(event) || !editor.isEditable) return;
         if (!chalkLeePressOnQuestionNumber(event.currentTarget, event.target, event.clientX, event.clientY)) return;
         event.preventDefault();
         if (selectWholeQuestion()) editor.view.focus();
-        questionDrag.onPointerDown(event);
       }}
     >
       {/* Keep the editable text before its absolute-positioned controls in DOM order.
@@ -375,7 +391,18 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
+        {/* Seen without opening the question, so a teacher picking from a paper can tell what is already in the basket. */}
+        {inBasket ? <i className="chalklee-question-basket-badge" role="img" title="已在选题篮" aria-label="已在选题篮" /> : null}
         <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
+          {editor.isEditable ? <>
+            <button type="button" title="上移" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} strokeWidth={1.9} /></button>
+            <button type="button" title="下移" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} strokeWidth={1.9} /></button>
+            <i className="chalklee-question-bar-divider" aria-hidden="true" />
+          </> : null}
           {replaceable ? <button
             type="button"
             className={`chalklee-question-bar-replace${replaceTarget ? " selected" : ""}`}
@@ -398,6 +425,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => { event.preventDefault(); event.stopPropagation(); toggleBasket(); }}
           /> : null}
+          {properties.propertiesAvailable !== false ? <button
+            type="button"
+            className={properties.shownTab === "question" ? "selected" : undefined}
+            title="题目属性" aria-label="题目属性" aria-pressed={properties.shownTab === "question"}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => properties.showProperties("question"), true)}
+          ><SlidersHorizontal size={14} strokeWidth={1.9} /></button> : null}
           {editor.isEditable ? <button
             type="button"
             className="chalklee-question-bar-delete"
@@ -456,13 +490,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               if (transaction) editor.view.dispatch(transaction);
             })}><Check size={14} strokeWidth={1.9} /><span>核对无误</span></button> : null}
         </div> : null}
-        {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}
-          propertiesAction={inspector => inspector.propertiesAvailable !== false && inspector.shownTab !== "question" ? <button
-            type="button" title="题目属性" aria-label="题目属性"
-            onClick={run(() => inspector.showProperties("question"), true)}><Settings2 size={14} /><span>属性</span></button> : null}>
+        {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
-          <button type="button" title="整题上移" aria-label="整题上移" disabled={!moveAvailability?.up} onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} /><span>上移</span></button>
-          <button type="button" title="整题下移" aria-label="整题下移" disabled={!moveAvailability?.down} onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} /><span>下移</span></button>
           {pickable && !picking ? (
             <button type="button" title={`${pickModifierLabel()} 点击题目也可多选`} aria-label="多选"
               onClick={run(() => picks!.toggle(String(node.attrs.id)), true, false)}>

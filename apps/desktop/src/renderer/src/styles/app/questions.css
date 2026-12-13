@@ -86,7 +86,8 @@
 }
 
 /* One Lucide drawing reused on every question. The button provides its own name. */
-.chalklee-question-basket-mark::before {
+.chalklee-question-basket-mark::before,
+.chalklee-question-basket-badge::before {
   content: "";
   flex: none;
   width: 14px;
@@ -119,14 +120,27 @@
 }
 .chalklee-question-object[data-question-drop="before"]::after { top: -3px; }
 .chalklee-question-object[data-question-drop="after"]::after { bottom: -3px; }
-/* The printed number is the question's handle: a click takes the whole question, a drag moves it. */
+/* A click on the printed number takes the whole question: the arrow says it is not text to type into. */
 .ProseMirror[contenteditable="true"] .chalklee-question-object-head .chalklee-question-number,
 .ProseMirror[contenteditable="true"] .chalklee-question-object:not(.group):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
 .ProseMirror[contenteditable="true"] .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
-  cursor: grab;
+  cursor: default;
 }
-.chalklee-question-object[data-dragging="true"],
-.chalklee-question-object[data-dragging="true"] * { cursor: grabbing !important; }
+
+/* A question in the basket keeps a small basket in the right margin beside its first line, on screen only. */
+.chalklee-question-basket-badge {
+  position: absolute;
+  top: .15em;
+  left: calc(100% + var(--chalklee-question-padding-right, 0px) + 6px);
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--cm-ui-selected-fg);
+  pointer-events: auto;
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
+  transform-origin: left top;
+}
 /* A basket question dragged onto the paper shows the same line, drawn over the paper. */
 .chalklee-basket-drop-line {
   position: absolute;
@@ -153,14 +167,15 @@
   box-shadow: 0 2px 7px rgb(var(--cm-theme-shadow-rgb) / .12);
 }
 
-/* Whole-question icon bar riding the question's top border: replace · basket · delete · more. Leaves both paper
-   margins empty, and starts where the text does, so the numbers in the column on the left stay in reach: the number
-   is the question's handle (see below), and a subquestion's bar would otherwise cover its group's number.
+/* The icon bar of the question being worked on: up · down | replace · basket · properties · delete · more.
+   It rides the top border at the right, as a box's bar does: there it covers the tail of the line above, often blank,
+   and never the column of numbers on the left, where a bar lined up with the number sat right on the number of a
+   one-line question above and caught the click meant to select it. Leaves both paper margins empty.
    Concentric radii: 8px bar = 5px button + 3px padding. */
 .chalklee-question-bar {
   position: absolute;
   z-index: 10;
-  left: calc(var(--chalklee-number-slot, 18pt) - 4px);
+  right: -3.5px;
   top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 26px);
   display: inline-flex;
   align-items: center;
@@ -179,20 +194,11 @@
   transition: opacity .12s ease;
   /* Like every bar over the paper, it keeps its screen size at any zoom, about the edge facing what it belongs to. */
   transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
-  transform-origin: left bottom;
+  transform-origin: right bottom;
 }
 
-/* Transparent bridge down to the question top so moving the pointer upward never drops :hover. */
-.chalklee-question-bar::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: 10px;
-}
-
-.chalklee-question-object:hover:not(:has(.chalklee-question-object:hover)) > .chalklee-question-object-head > .chalklee-question-bar,
+/* Only on the question being worked on: the one with the caret, selected, or whose menu is open. Showing a bar on
+   every question the pointer passes made the paper busy. */
 .chalklee-question-object.selected > .chalklee-question-object-head > .chalklee-question-bar,
 .chalklee-question-object.is-editing > .chalklee-question-object-head > .chalklee-question-bar,
 .chalklee-question-object.is-replace-target > .chalklee-question-object-head > .chalklee-question-bar,
@@ -200,6 +206,12 @@
 .chalklee-question-bar:focus-within {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* Typing in the question: its bars step aside until the pointer moves. */
+.chalklee-question-object[data-typing="true"] > .chalklee-question-object-head > :is(.chalklee-question-bar, .chalklee-question-add) {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .chalklee-question-bar-divider {
@@ -210,10 +222,7 @@
   background: var(--cm-ui-border);
 }
 
-.chalklee-question-bar-replace,
-.chalklee-question-bar .chalklee-question-basket-mark,
-.chalklee-question-bar-delete,
-.chalklee-question-bar-more {
+.chalklee-question-bar > button {
   position: static;
   width: 24px;
   height: 24px;
@@ -231,19 +240,22 @@
   transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
 
-.chalklee-question-bar-replace.selected,
-.chalklee-question-bar-more[aria-expanded="true"] {
+.chalklee-question-bar > button.selected,
+.chalklee-question-bar > button[aria-expanded="true"] {
   color: var(--cm-ui-selected-fg);
   background: var(--cm-ui-selected-bg);
   box-shadow: var(--cm-ui-selected-shadow);
 }
 
-.chalklee-question-bar-replace:hover:not(.selected),
-.chalklee-question-bar .chalklee-question-basket-mark:hover:not(.selected):not(:disabled),
-.chalklee-question-bar-more:hover:not([aria-expanded="true"]) {
+.chalklee-question-bar > button:hover:not(.selected):not([aria-expanded="true"]):not(.chalklee-question-bar-delete):not(:disabled) {
   color: var(--cm-theme-hover-fg);
   background: var(--cm-theme-hover-bg);
   box-shadow: none;
+}
+
+.chalklee-question-bar > button:disabled {
+  opacity: .4;
+  cursor: default;
 }
 
 .chalklee-question-bar-delete:hover,

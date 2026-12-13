@@ -59,17 +59,7 @@
   transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
   transform-origin: right bottom;
 }
-/* Transparent bridge down to the box top edge so moving the pointer upward never drops hover. */
-.chalklee-box-bar::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: 10px;
-}
-.chalklee-box:is([data-pointed="true"], .selected) > .chalklee-box-head > .chalklee-box-bar,
-.chalklee-box-bar:hover,
+.chalklee-box:is([data-current="true"], .selected) > .chalklee-box-head > .chalklee-box-bar,
 .chalklee-box-bar:focus-within {
   opacity: 1;
   pointer-events: auto;

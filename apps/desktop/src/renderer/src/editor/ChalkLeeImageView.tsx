@@ -1,10 +1,10 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Crop, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
-import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
@@ -23,27 +23,8 @@ const noSubscription = () => () => {};
 const NO_STEPS: readonly FigureStep[] = [];
 
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
-const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as const;
 const alignTitles = { left: "图片左对齐", center: "图片居中", right: "图片右对齐" } as const;
 const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
-
-/** A move redraws the picture, so the move handle is focused again once it is back. */
-/** A moved picture can mount twice, in its place and then in a row of pictures: keep the handle focused
- * through both, unless focus has gone somewhere other than the paper. */
-function focusMoveHandle(editor: NodeViewProps["editor"], id: string, frames = 8) {
-  requestAnimationFrame(() => {
-    if (editor.isDestroyed) return;
-    const ownerDocument = editor.view.dom.ownerDocument, active = ownerDocument.activeElement;
-    if (active && active !== ownerDocument.body && !editor.view.dom.contains(active)) return;
-    const handle = ownerDocument.querySelector<HTMLButtonElement>(`[data-chalklee-image][data-node-id="${CSS.escape(id)}"] .chalklee-image-tools button[aria-label="拖动图片"]`);
-    if (handle && active !== handle) {
-      // The toolbar shows only while the paper has focus.
-      editor.view.focus();
-      handle.focus({ preventScroll: true });
-    }
-    if (frames > 1) focusMoveHandle(editor, id, frames - 1);
-  });
-}
 
 export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const inline = node.type.name === "imageInline";
@@ -414,18 +395,6 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         <button type="button" className="primary" title="完成（Enter），可撤销" onClick={() => applyCrop(crop)}>完成</button>
       </span> : null}
       {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
-        <button type="button" className="icon grip" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
-          if (!(event.key in arrows)) return;
-          event.preventDefault(); event.stopPropagation();
-          const transaction = chalkLeeNudgeImageTransaction(editor.state, String(node.attrs.id), arrows[event.key as keyof typeof arrows]);
-          if (!transaction) return;
-          // Hand focus to the paper before the handle is removed with the moved picture: a removed focused
-          // element lets the browser put a caret beside it, which would replace the picture's selection.
-          editor.view.focus();
-          editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr));
-          focusMoveHandle(editor, String(node.attrs.id));
-        }}><GripVertical size={14} strokeWidth={1.9} /></button>
-        <i className="chalklee-image-tools-divider" aria-hidden="true" />
         <AppSelect label="图片排版" value={slot?.closest("[data-image-pair]") ? "paired" : role === "figure" ? "block" : layout.startsWith("wrap-") ? "wrap" : layout} menuWidth={180} onChange={value => applyLayout(value as ChalkLeeImageLayout | "wrap")} options={[
           { value: "auto", label: "自动排列", title: "同一题目区域内的连续图片，在空间足够时并排" },
           { value: "block", label: "单独一行" }, { value: "inline", label: "嵌入文字", title: "像一个文字一样，随段落换行" },

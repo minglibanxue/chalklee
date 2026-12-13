@@ -1,7 +1,7 @@
 import { Extension, Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Palette, PanelTopDashed, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "../inspectorContext";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -81,8 +81,25 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const isTemplate = Boolean(useChalkLeeInspector().template);
   const properties = useChalkLeePropertiesToggle();
   const [deletePreview, setDeletePreview] = useState(false);
-  // Only when the pointer is on the box itself, not on a question in it, so their bars never fight.
-  const [pointed, setPointed] = useState(false);
+  // The bar shows only on the box being worked on: selected, or with the caret in its own text rather than in one of
+  // its questions, whose own bar shows instead. Not on hover: bars over everything the pointer passed made the paper busy.
+  const [current, setCurrent] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      const at = typeof getPos === "function" ? getPos() : undefined;
+      const { $from } = editor.state.selection;
+      let inside = false;
+      if (typeof at === "number") for (let depth = $from.depth; depth > 0; depth--) {
+        const ancestor = $from.node(depth);
+        if (ancestor.type.name === "question" || ancestor.type.name === "questionGroup") break;
+        if (ancestor.type.name === "box") { inside = $from.before(depth) === at; break; }
+      }
+      setCurrent(inside);
+    };
+    sync();
+    editor.on("selectionUpdate", sync);
+    return () => { editor.off("selectionUpdate", sync); };
+  }, [editor, getPos]);
   const position = () => { const value = typeof getPos === "function" ? getPos() : undefined; return typeof value === "number" ? value : null; };
   // Clicking a box control keeps the box selected.
   const selectBox = () => {
@@ -112,16 +129,11 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
       className={`chalklee-box${selected ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-chalklee-box=""
       data-node-id={id}
-      data-pointed={pointed ? "true" : undefined}
+      data-current={current ? "true" : undefined}
       data-box-style={styleName}
       data-question-frame={frame.labelPosition ?? "top-left"}
       data-frame-design={frame.design}
       style={(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) ?? undefined}
-      onPointerMove={(event: React.PointerEvent<HTMLElement>) => {
-        const own = (event.target as Element).closest?.(".chalklee-question-object, .chalklee-box") === event.currentTarget;
-        if (own !== pointed) setPointed(own);
-      }}
-      onPointerLeave={() => setPointed(false)}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         // A click on the frame or padding, outside the text and the title, selects the whole box. The editor
         // leaves clicks on this element to the node view, so the caret would otherwise land in the nearest text.

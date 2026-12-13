@@ -14,8 +14,6 @@ type Mark = { id: string; top: number; left: number } | null;
 
 /** Room between the paper's text and the frame, as a question's editing frame has it. */
 const FRAME_X = 10, FRAME_Y = 4;
-/** How far into the left margin the pointer still counts as over a piece, as a question's handle strip does. */
-const MARGIN = 48;
 
 /**
  * The fragments a piece of knowledge shows as on the paper, in the paper's own unscaled pixels: one per page and column
@@ -88,7 +86,6 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   const tagRef = useRef<HTMLDivElement>(null);
   const spansRef = useRef(spans);
   spansRef.current = spans;
-  const [hovered, setHovered] = useState<string | null>(null);
   const [caret, setCaret] = useState<{ id: string; whole: boolean } | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [deletePreview, setDeletePreview] = useState(false);
@@ -112,35 +109,9 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
     return () => { editor.off("selectionUpdate", sync); editor.off("update", sync); };
   }, [editor, shown, spans]);
 
-  // The piece under the pointer, also with the pointer in the margin beside it.
-  useEffect(() => {
-    const paper = paperRef.current;
-    if (!shown || !paper) { setHovered(null); return; }
-    let frame = 0, last: PointerEvent | null = null;
-    const find = () => {
-      frame = 0;
-      const event = last;
-      if (!event || editor.isDestroyed) return;
-      if (tagRef.current?.contains(event.target as Node)) return;
-      const box = editor.view.dom.getBoundingClientRect();
-      if (event.clientX < box.left - MARGIN * scale || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) { setHovered(null); return; }
-      const at = editor.view.posAtCoords({ left: Math.min(Math.max(event.clientX, box.left + 2), box.right - 2), top: event.clientY });
-      const span = at ? chalkLeeKnowledgeAt(spansRef.current, editor.state.doc.resolve(at.inside >= 0 ? at.inside : at.pos).index(0)) : null;
-      setHovered(span?.id ?? null);
-    };
-    const move = (event: PointerEvent) => { last = event; if (!frame) frame = window.requestAnimationFrame(find); };
-    const leave = (event: PointerEvent) => { if (!tagRef.current?.contains(event.relatedTarget as Node)) setHovered(null); };
-    paper.addEventListener("pointermove", move, { passive: true });
-    paper.addEventListener("pointerleave", leave);
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      paper.removeEventListener("pointermove", move);
-      paper.removeEventListener("pointerleave", leave);
-    };
-  }, [editor, shown, paperRef, scale]);
-
   const framedId = caret?.id ?? null;
-  const taggedId = menu ?? hovered ?? framedId;
+  // Only the piece being worked on shows its frame and bar, as questions and boxes do; not the one under the pointer.
+  const taggedId = menu ?? framedId;
   // Drawn after the paper is laid out, and again as it changes under them.
   useLayoutEffect(() => {
     const paper = paperRef.current;

@@ -194,8 +194,6 @@
 .chalklee-image-tools > button, .chalklee-image-tools-group > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .chalklee-image-tools > button > svg, .chalklee-image-tools-group > button > svg { flex: none; margin: 0; color: var(--cm-ui-muted); }
 .chalklee-image-tools > button.icon, .chalklee-image-tools-group > button.icon { width: 24px; padding: 0; color: var(--cm-ui-muted); }
-.chalklee-image-tools > button.icon.grip { width: 22px; cursor: grab; }
-.chalklee-image-tools > button.icon.grip:active { cursor: grabbing; }
 .chalklee-image-tools > button.icon > svg, .chalklee-image-tools-group > button.icon > svg,
 .chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg,
 .chalklee-image-tools > button.danger:hover > svg { color: currentColor; }

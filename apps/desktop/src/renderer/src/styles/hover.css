@@ -116,8 +116,8 @@
     .chalklee-line-insert-trigger[aria-expanded="true"],
     .app-global-zoom-controls button[aria-pressed="true"],
     .chalklee-question-grip[aria-expanded="true"],
-    .chalklee-question-bar-more[aria-expanded="true"],
-    .chalklee-question-bar-replace.selected,
+    .chalklee-question-bar > button[aria-expanded="true"],
+    .chalklee-question-bar > button.selected,
     .chalklee-box-bar > button.selected,
     .chalklee-knowledge-bar > button.selected,
     .chalklee-knowledge-bar-more[aria-expanded="true"],
@@ -282,9 +282,7 @@
 @media screen {
   :root[data-appearance] body :is(
     .chalklee-question-grip:not([aria-expanded="true"]),
-    .chalklee-question-bar-replace:not(.selected),
-    .chalklee-question-basket-mark:not(.selected),
-    .chalklee-question-bar-more:not([aria-expanded="true"]),
+    .chalklee-question-bar > button:not(.selected):not([aria-expanded="true"]):not(.chalklee-question-bar-delete),
     .chalklee-box-bar > button:not(.selected):not(.chalklee-box-bar-delete),
     .chalklee-knowledge-bar > button:not(.selected):not([aria-expanded="true"]):not(.chalklee-knowledge-bar-delete),
     .chalklee-question-add > button
