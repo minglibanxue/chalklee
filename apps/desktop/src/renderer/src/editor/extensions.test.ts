@@ -13,7 +13,7 @@ import { chalkLeeStructuralExtensions, insertChalkLeeParagraphAtGap } from "./ex
 import { chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction, chalkLeeMathEditorShouldStopKeyPropagation, readChalkLeeMathFieldValue, requestSelectedChalkLeeMathEdit, setChalkLeeMathFieldValue } from "./mathEditing";
 import { chalkLeeOptionHasRenderableContent, chalkLeeOptionPreview } from "./extensions/authoringShared";
 import { distributeChalkLeeTablePaste, handleChalkLeeTablePaste, normalizeChalkLeeTableRepeatHeaders, parseChalkLeeTablePaste, splitChalkLeeCells, wholeChalkLeeCellSelection } from "./extensions/tableCommands";
-import { renumberFixedQuestionsAfterDeletion, duplicateQuestion, isChalkLeeGapCursorValid, makeChalkLeeSequentialNumbersAuto, moveQuestion } from "./extensions/questionCommands";
+import { chalkLeeDeleteQuestionInTransaction, renumberFixedQuestionsAfterDeletion, duplicateQuestion, isChalkLeeGapCursorValid, makeChalkLeeSequentialNumbersAuto, moveQuestion } from "./extensions/questionCommands";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -585,6 +585,39 @@ describe("ChalkLee pasted question numbers", () => {
     expect(state.doc.childCount).toBe(63);
     expect(state.doc.lastChild!.textContent).toContain("甲");
     expect(state.doc.lastChild!.attrs.number).toEqual(fixed("163"));
+  });
+
+  it("keeps a deleted group and the remaining fixed run together through undo and redo", () => {
+    const items = numberedPaper(...Array.from({ length: 15 }, (_, i) => fixed("例" + (i + 10))), fixed("例1"));
+    const group = questionSchema.nodes.questionGroup.create({ id: "group", number: fixed("例10") }, [
+      questionSchema.nodes.questionMaterial.create({ id: "material" }, questionSchema.nodes.paragraph.create({ id: "body" })),
+      questionSchema.nodes.subQuestionList.create({ id: "list" }, items.child(0))
+    ]);
+    const doc = items.copy(items.content.replaceChild(0, group));
+    let state = EditorState.create({ doc, plugins: [history(), chalkLeeFixedNumberRunsPlugin()] });
+    const apply = (tr: Transaction) => { state = state.apply(tr); };
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, 0, true)).toBe(true);
+    apply(closeHistory(tr));
+    const deleted = state.doc;
+    expect(deleted.firstChild!.attrs.number).toEqual(fixed("例10"));
+    expect(deleted.child(13).attrs.number).toEqual(fixed("例23"));
+    expect(deleted.lastChild).toBe(items.lastChild);
+    expect(undo(state, apply)).toBe(true);
+    expect(state.doc.eq(doc)).toBe(true);
+    expect(redo(state, apply)).toBe(true);
+    expect(state.doc.eq(deleted)).toBe(true);
+  });
+
+  it("includes additional removals made before the deletion is dispatched", () => {
+    const doc = numberedPaper(fixed("A4"), fixed("A5"), fixed("A6"), fixed("A7"));
+    const state = EditorState.create({ doc, plugins: [chalkLeeFixedNumberRunsPlugin()] });
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, 0, true)).toBe(true);
+    tr.delete(0, tr.doc.firstChild!.nodeSize);
+    const next = state.apply(tr);
+    expect(next.doc.firstChild!.attrs.number).toEqual(fixed("A4"));
+    expect(next.doc.lastChild!.attrs.number).toEqual(fixed("A5"));
   });
 
   it("follow a fixed-number excerpt through inserting, deleting, undo and redo", () => {

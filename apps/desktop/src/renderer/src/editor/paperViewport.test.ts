@@ -1,4 +1,4 @@
-import { Editor, getSchema } from "@tiptap/core";
+import { Editor, getSchema, Node } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { parseHTML } from "linkedom";
@@ -65,6 +65,39 @@ describe("paged editor", () => {
       mounted.expand();
       expect(view.dom.querySelectorAll("p")).toHaveLength(120);
       expect(paperSnapshot(editor).eq(edited)).toBe(true);
+    } finally {
+      editor?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([true, false])("keeps the caret mounted when deleting before a group spanning another page (%s)", spansNextPage => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    let editor: Editor | undefined;
+    try {
+      const group = Node.create({
+        name: "questionGroup", group: "block", content: "paragraph+", renderHTML: () => ["section", 0]
+      });
+      const content = { type: "doc", content: [...[0, 1, 2, 3].map(i => ({ type: "questionGroup", content: [paragraph(i).toJSON()] })), paragraph(4).toJSON()] };
+      editor = new Editor({
+        element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit, group], content,
+        onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+      });
+      const view = editor.view, doc = view.state.doc, mounted = paperViewport(editor)!;
+      mounted.show(1, 3, spansNextPage);
+      const at = doc.child(0).nodeSize;
+      const tr = view.state.tr.delete(at, at + doc.child(1).nodeSize);
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 2)));
+      expect(view.dom.textContent).toBe(spansNextPage ? "第2段" : "第2段第3段");
+      view.dispatch(view.state.tr.insertText("写"));
+      expect(view.dom.textContent).toContain("写第2段");
+      mounted.show(1, 3);
+      expect(view.dom.textContent).toBe("写第2段第3段");
+      expect(paperSnapshot(editor).textContent).toBe("第0段写第2段第3段第4段");
     } finally {
       editor?.destroy();
       vi.unstubAllGlobals();

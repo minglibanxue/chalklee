@@ -109,6 +109,22 @@ function questionLists(doc: ProseMirrorNode, rootOnly: boolean) {
  */
 export const CHALKLEE_PRINTED_NUMBERS_KEPT = "chalkLeePrintedNumbersKept";
 
+// A whole-paper command can finish numbering before plugins compute decorations
+// and history. Only skip the append hook for that exact, unmodified revision.
+const numberedDeletions = new WeakMap<Transaction, ProseMirrorNode>();
+
+export function finishPaperQuestionDeletion(transaction: Transaction) {
+  const deletion = removedPaperQuestions(transaction);
+  if (deletion?.removed.childCount !== 1 || transaction.steps.length !== 1) return false;
+  // Only a removed fixed number can leave a gap in an existing fixed run.
+  if (deletion.removed.firstChild!.attrs.number?.mode !== "fixed" ||
+    !applyChalkLeeFixedNumberRuns(transaction, transaction.before, undefined, true)) {
+    syncChalkLeeFixedQuestionBlankLabels(transaction);
+  }
+  numberedDeletions.set(transaction, transaction.doc);
+  return true;
+}
+
 /** Inserting, pasting and deleting questions by any means; undo and redo restore numbers with the edit. */
 export function chalkLeeFixedNumberRunsPlugin() {
   return new Plugin({
@@ -120,6 +136,7 @@ export function chalkLeeFixedNumberRunsPlugin() {
       // Dropping whole root questions cannot move a surviving question into
       // another group or change the order of any remaining subquestion list.
       const changes = transactions.filter(tr => tr.docChanged);
+      if (changes.length === 1 && numberedDeletions.get(changes[0]) === state.doc) return null;
       const rootDeletion = changes.length === 1 && Boolean(removedPaperQuestions(changes[0]));
       if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc, undefined, rootDeletion)) return null;
       if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);

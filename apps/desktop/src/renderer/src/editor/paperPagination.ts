@@ -127,7 +127,9 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     }
     viewport.showPages(Math.max(0, first - 1), last + 1);
     const token = ++paint;
-    const mount = () => viewport.show(from, to);
+    const spansNextPage = dense && to > from + 1 && to < through && doc.child(to - 1).type.name === "questionGroup"
+      && root(bottom + 1) === to - 1;
+    const mount = () => viewport.show(from, to, spansNextPage);
     if (dense) {
       const tasks = collectPaperFormulas(editor, mount);
       for (const drawFormula of tasks) drawFormula();

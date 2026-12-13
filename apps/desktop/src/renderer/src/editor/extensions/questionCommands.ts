@@ -4,8 +4,9 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
+import { paperViewport } from "../paperViewport";
 import { setQuestionNumbers, type QuestionNumberChange } from "../questionNumberStep";
-import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
+import { applyChalkLeeFixedNumberRuns, finishPaperQuestionDeletion, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberShowsPosition } from "../../../../shared/document/numbering";
@@ -290,7 +291,8 @@ export function duplicateQuestion(editor: Editor, position: number) {
 export function chalkLeeDeleteQuestionInTransaction(
   state: EditorState,
   transaction: Transaction,
-  position: number
+  position: number,
+  inlineNumbering = false
 ): boolean {
   const current = state.doc.nodeAt(position);
   if (!current || !isQuestionObject(current.type.name)) return false;
@@ -323,13 +325,15 @@ export function chalkLeeDeleteQuestionInTransaction(
     transaction.setSelection(Selection.near(transaction.doc.resolve(clamped)));
   }
   if (inSubQuestionList) applyChalkLeeFixedNumberRuns(transaction, state.doc);
-  else renumberFixedQuestionsAfterDeletion(transaction, mappedPosition, deletedFixedNumber);
+  else if (!inlineNumbering || deletedFixedNumber !== null || !finishPaperQuestionDeletion(transaction)) {
+    renumberFixedQuestionsAfterDeletion(transaction, mappedPosition, deletedFixedNumber);
+  }
   return true;
 }
 
 export function deleteQuestion(editor: Editor, position: number) {
   const transaction = editor.state.tr;
-  if (!chalkLeeDeleteQuestionInTransaction(editor.state, transaction, position)) return;
+  if (!chalkLeeDeleteQuestionInTransaction(editor.state, transaction, position, Boolean(paperViewport(editor)))) return;
   editor.view.dispatch(closeHistory(transaction).scrollIntoView());
   editor.view.dispatch(closeHistory(editor.state.tr));
 }

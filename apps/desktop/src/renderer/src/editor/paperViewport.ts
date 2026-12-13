@@ -1,7 +1,8 @@
-import type { Content, Editor } from "@tiptap/core";
+import type { Content, Editor, EditorEvents } from "@tiptap/core";
 import { Fragment, Schema, type Node } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
+import { removedPaperQuestions } from "./questionNumberStep";
 import { paperBlockOffset } from "./paperRange";
 import { trackMeasurementImages } from "./imageDisplayUrls";
 
@@ -58,7 +59,7 @@ export type PaperViewport = {
   readonly start: number;
   readonly end: number;
   bounds(doc: Node): [number, number];
-  show(from: number, to: number): void;
+  show(from: number, to: number, spansNextPage?: boolean): void;
   expand(): void;
   reveal?: (position: number, queue?: boolean) => boolean;
   request: number;
@@ -99,6 +100,19 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     return update.call(this, doc, ...args);
   };
   let from = 0, to = 32, start = 0, end = 0, changed = true;
+  let spansNextPage = false;
+  const beforeTransaction = ({ transaction, nextState }: EditorEvents["beforeTransaction"]) => {
+    if (!spansNextPage || nextState.doc === transaction.before) return;
+    spansNextPage = false;
+    // A surviving group already fills the next page. Keep that boundary
+    // until reflow instead of constructing another offscreen group on delete.
+    const deletion = removedPaperQuestions(transaction);
+    if (!deletion || deletion.index < from || deletion.index >= to - 1 || deletion.removed.childCount !== 1
+      || nextState.doc.childCount !== transaction.before.childCount - 1 || view.composing) return;
+    const { $from, $to } = nextState.selection;
+    if ($from.index(0) >= from && $to.index(0) < to - 1 &&
+      nextState.doc.child(to - 2).content === transaction.before.child(to - 1).content) to--;
+  };
   function indices(doc: Node) {
     const left = Math.min(from, Math.max(0, doc.childCount - 1));
     return [left, to === 0 ? 0 : Math.min(Math.max(to, left + 1), doc.childCount)];
@@ -156,8 +170,10 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
       const [left, right] = indices(doc);
       return [paperBlockOffset(doc, left), paperBlockOffset(doc, right)];
     },
-    show(left, right) {
-      if (view.composing || view.isDestroyed || from === left && to === right) return;
+    show(left, right, overflow = false) {
+      if (view.composing || view.isDestroyed) return;
+      spansNextPage = overflow;
+      if (from === left && to === right) return;
       from = left;
       to = right;
       changed = true;
@@ -165,6 +181,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     },
     expand() {
       if (!windows.delete(editor)) return;
+      editor.off("beforeTransaction", beforeTransaction);
       changed = true;
       delete view.dom.dataset.paperFrom;
       root.update = update;
@@ -185,6 +202,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
   const onTransaction = () => {
     if (!view.isDestroyed && rootOf(view) !== root) viewport.expand();
   };
+  editor.on("beforeTransaction", beforeTransaction);
   editor.on("transaction", onTransaction);
   editor.on("selectionUpdate", locateSelection);
   const controller = new AbortController();
@@ -195,6 +213,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     windows.delete(editor);
     controller.abort();
     editor.off("selectionUpdate", locateSelection);
+    editor.off("beforeTransaction", beforeTransaction);
     editor.off("transaction", onTransaction);
   });
 }
