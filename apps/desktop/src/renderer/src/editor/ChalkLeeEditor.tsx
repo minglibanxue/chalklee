@@ -309,6 +309,17 @@ function selectionNodeIds(selection: EditorState["selection"]): string[] {
 
 const QUESTION_PICK_ESCAPE_KEY = new PluginKey("chalkLeeQuestionPickEscape");
 
+// Keep one physical sheet per page for scrolling, page lookup and print.
+// When the page count changes React only reconciles the affected batches.
+const SHEETS_PER_BATCH = 32;
+const PaperSheets = memo(function PaperSheets({ start, count, background, height }: {
+  start: number; count: number; background: React.CSSProperties; height: number;
+}) {
+  return <>{Array.from({ length: count }, (_, i) =>
+    <div key={start + i} className="chalklee-paper-sheet" style={{ ...background, top: (start + i) * (height + DOCUMENT_PAGE_GAP_PX) }} />
+  )}</>;
+});
+
 export const ChalkLeeEditorPane = memo(function ChalkLeeEditorPane({ data, onError, ...props }: ChalkLeeEditorProps & { data: ArrayBuffer }) {
   const [editableArchive, setEditableArchive] = useState<EditableChalkLeeArchive | null>(null);
 
@@ -4422,9 +4433,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const editorSurfaceStyle = useMemo(() => ({ clipPath: `var(--chalklee-mounted-pages, ${chalkLeePageContentClipPath(pageHeight, pageMarginTop, pageMetrics.pageCount)})` }),
     [pageHeight, pageMarginTop, pageMetrics.pageCount]);
   const pageBackground = useMemo(() => pageBackgroundStyle(layoutDocument, backgroundUrl), [layoutDocument, backgroundUrl]);
-  const sheets = useMemo(() => Array.from({ length: pageMetrics.pageCount }, (_, index) => (
-    <div key={index} className="chalklee-paper-sheet" style={{ ...pageBackground, top: index * (pageHeight + DOCUMENT_PAGE_GAP_PX) }} />
-  )), [pageMetrics.pageCount, pageBackground, pageHeight]);
+  const sheets = useMemo(() => Array.from({ length: Math.ceil(pageMetrics.pageCount / SHEETS_PER_BATCH) }, (_, index) => {
+    const start = index * SHEETS_PER_BATCH;
+    return <PaperSheets key={start} start={start} count={Math.min(SHEETS_PER_BATCH, pageMetrics.pageCount - start)}
+      background={pageBackground} height={pageHeight} />;
+  }), [pageMetrics.pageCount, pageBackground, pageHeight]);
   const { families: localFontFamilies, load: loadLocalFontFamilies } = useLocalFontFamilies();
   const activeTextStyle = editor?.getAttributes("textStyle") ?? {};
   const activeFontFamily = typeof activeTextStyle.fontFamily === "string" ? activeTextStyle.fontFamily : "";

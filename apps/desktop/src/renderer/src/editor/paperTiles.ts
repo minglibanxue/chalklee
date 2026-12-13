@@ -6,6 +6,7 @@ import { measurePaperRows, paperHeaderSignature } from "./paginationMeasure";
 import { paginateChalkLeeFlow, type ChalkLeePaginationBreak as PageBreak, type ChalkLeePaginationFlowItem as Line, type ChalkLeeRepeatedTableHeader as Header } from "./pagination";
 import { yieldToEditorInput } from "./editing";
 
+const TILE_BUDGET = 800;
 const costs = new WeakMap<Node, number>();
 function cost(block: Node) {
   const previous = costs.get(block);
@@ -21,8 +22,10 @@ function cost(block: Node) {
 }
 
 export function hasDenseContent(doc: Node, from: number, to: number) {
+  // Keep at most four measurement batches' worth of work mounted around
+  // the viewport before switching to the visible pages and formula prefetch.
   let weight = 0;
-  for (let i = from; i < to; i++) if ((weight += cost(doc.child(i))) > 5000) return true;
+  for (let i = from; i < to; i++) if ((weight += cost(doc.child(i))) > 4 * TILE_BUDGET) return true;
   return false;
 }
 
@@ -36,11 +39,49 @@ type Tile = {
   rows: Line[];
 };
 
+type MeasuredLayout = {
+  content: Node["content"];
+  scale: number;
+  offsets: number[];
+  breaks: PageBreak[];
+  tiles: Tile[];
+};
+
 /** A tile owns whole blocks and reads neighbours for spacing and keep rules.
  * Key by immutable nodes, not indices. A deletion near the start of a book
  * can shift every subsequent position without invalidating its line boxes. */
 export class PaperTiles {
   private saved = new WeakMap<Node, Tile>();
+  private recent: MeasuredLayout[] = [];
+
+  // A change of width, style or device pixel ratio replaces this PaperTiles.
+  // Retain the last few completed layouts within that same measuring context.
+  // Keeping fragments instead of documents lets per-document indexes expire.
+  rememberLayout(layout: MeasuredLayout, reusedBlocks: number) {
+    if (reusedBlocks < layout.content.childCount / 2) this.recent.length = 0;
+    this.recent.unshift(layout);
+    if (this.recent.length > 4) this.recent.pop();
+  }
+
+  clearHistory() { this.recent.length = 0; }
+
+  restoreLayout(doc: Node, scale: number) {
+    const index = this.recent.findIndex(entry => entry.scale === scale && entry.content.eq(doc.content));
+    if (index === -1) return;
+    const [entry] = this.recent.splice(index, 1);
+    this.recent.unshift(entry);
+    // History can recreate equivalent nodes with new identities. Rebind their
+    // neighbouring contexts too so that the next edit uses the restored rows.
+    let start = 0;
+    for (const tile of entry.tiles) {
+      if (this.lookup(doc, start)?.rows !== tile.rows) {
+        const left = start - tile.before;
+        this.remember(doc, start, start + tile.count, left, left + tile.context.length, tile.rows, tile.height);
+      }
+      start += tile.count;
+    }
+    return entry;
+  }
 
   lookup(doc: Node, index: number) {
     const tile = this.saved.get(doc.child(index));
@@ -59,7 +100,7 @@ export class PaperTiles {
 
   range(doc: Node, i: number) {
     let end = i + 1, weight = cost(doc.child(i));
-    while (end < doc.childCount && end - i < 96 && weight + cost(doc.child(end)) <= 800 && !this.lookup(doc, end)) {
+    while (end < doc.childCount && end - i < 96 && weight + cost(doc.child(end)) <= TILE_BUDGET && !this.lookup(doc, end)) {
       weight += cost(doc.child(end++));
     }
     // Never anchor two measurements to a fractional collapsed table border.
@@ -77,19 +118,30 @@ function translate(item: Line, offset: number, top: number): Line {
 }
 
 export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperTiles, scale: number, height: number,
-  current: () => boolean, publish: (offsets: number[], rows: Line[], through: number) => void, progressive: boolean) {
+  current: () => boolean, publish: (offsets: number[], rows: Line[], through: number, restored?: PageBreak[]) => PageBreak[] | undefined,
+  progressive: boolean) {
+  // Borderline lines can round differently at a distant scroll position.
+  // An exact undo must recover the same page breaks, including table headers.
+  const restored = tiles.restoreLayout(doc, scale);
+  if (restored) {
+    publish(restored.offsets, [], doc.childCount, restored.breaks);
+    return;
+  }
+  const used: Tile[] = [];
+  let reusedBlocks = 0;
   const offsets: number[] = [];
   doc.forEach((_node, pos) => offsets.push(pos));
   offsets.push(doc.content.size);
   const units = 64 * devicePixelRatio;
   let batch: ReturnType<typeof createPaperMeasurer> | undefined;
-  let y = 0, last = 0;
+  let y = 0, last = 0, slice = performance.now();
   const rows: Line[] = [];
   try {
     for (let i = 0; i < doc.childCount;) {
       if (!current()) return;
       let tile = tiles.lookup(doc, i);
-      if (!tile) {
+      if (tile) reusedBlocks += tile.count;
+      else {
         const { left, right, end } = tiles.range(doc, i);
         const range = paperRange(doc, left, right);
         batch ??= createPaperMeasurer(editor, range.doc);
@@ -113,12 +165,23 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
         await yieldToEditorInput();
         if (!current()) return;
       }
+      used.push(tile);
       for (const row of tile.rows) rows.push(translate(row, offsets[i], y));
       y += tile.height;
       i += tile.count;
+      // Reusing a thousand pages can still translate tens of thousands of
+      // line boxes. Let scrolling paint between measurement and final reflow.
+      if (!progressive && performance.now() - slice >= 5) {
+        await new Promise(requestAnimationFrame);
+        await yieldToEditorInput();
+        if (!current()) return;
+        slice = performance.now();
+      }
       if (i === doc.childCount || progressive && rows.length && (!last || performance.now() - last > 900)) {
         const opening = !last;
-        publish(offsets, rows, i);
+        const breaks = publish(offsets, rows, i);
+        if (i === doc.childCount && breaks && current())
+          tiles.rememberLayout({ content: doc.content, scale, offsets, breaks, tiles: used }, reusedBlocks);
         last = performance.now();
         // The first visible page needs its own paint and focus cycle before
         // mounting the next batch of formulas and images in the background.

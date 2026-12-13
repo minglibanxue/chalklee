@@ -5,11 +5,15 @@ import {
   CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeChineseFaces, chalkLeeLatinFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
+
+const noSubscription = () => () => {};
+const fullPaper = () => undefined;
 
 type Place = "header" | "footer";
 /** The header repeats on every sheet; only the one clicked is edited. */
@@ -73,6 +77,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
 }) {
   const margins = paper.marginsPt;
   const [editing, setEditing] = useState<Editing | null>(null);
+  const viewport = editor && paperViewport(editor);
+  const range = useSyncExternalStore(viewport?.subscribePages ?? noSubscription, () => viewport?.pages, fullPaper);
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", ");
   // The cover and contents come before the body: they have no header or footer, and the body counts its pages from 1.
@@ -123,11 +129,20 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
       </div>
     );
   };
+  // Keep the first target of Insert and the active input mounted even when
+  // they are outside the visible pages. Expanding for print restores every line.
+  const first = range?.first ?? 0, last = Math.min(pageCount - 1, range?.last ?? pageCount - 1);
+  const pages = new Set<number>();
+  if (first > 0 && pageCount) pages.add(0);
+  if (first > 1 && headerFooter.differentFirstPage && pageCount > 1) pages.add(1);
+  if (editing && editing.page < first && editing.page < pageCount) pages.add(editing.page);
+  for (let page = first; page <= last; page++) pages.add(page);
+  if (editing && editing.page > last && editing.page < pageCount) pages.add(editing.page);
   return (
     <div className="chalklee-paper-running" aria-label="页眉页脚">
       {/* A watermark sits over the text and blends under it; side drawings are drawn with the paper, below the controls. */}
       <ChalkLeePageDecorationLayer layout={layout} page={paper} title={title} pageCount={pageCount} front={front} pageHeightPx={pageHeightPx} places={["content"]} />
-      {Array.from({ length: pageCount }, (_, page) => [sheet("header", page), sheet("footer", page)])}
+      {[...pages].flatMap(page => [sheet("header", page), sheet("footer", page)])}
     </div>
   );
 });

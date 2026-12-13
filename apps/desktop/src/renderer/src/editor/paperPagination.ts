@@ -10,6 +10,7 @@ import { chalkLeeGapPlacement, fitChalkLeeWideFormulas, syncQuestionPaginationLa
 import { collectPaperFormulas, preparePaperFormulas } from "./paperFormulas";
 import { hasDenseContent, measurePaperTiles, paginatePaperRows, PaperTiles } from "./paperTiles";
 import { paperViewport, type PaperViewport } from "./paperViewport";
+import { yieldToEditorInput } from "./editing";
 import { chalkLeeElementScale } from "./viewport";
 
 type Geometry = { doc: Node; offsets: number[]; through: number; breaks: ChalkLeePaginationBreak[] };
@@ -124,6 +125,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       first = last = -1;
       return;
     }
+    viewport.showPages(Math.max(0, first - 1), last + 1);
     const token = ++paint;
     const mount = () => viewport.show(from, to);
     if (dense) {
@@ -219,15 +221,21 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     }
     paper.dataset.paginating = "true";
     async function waitForInput() {
+      // Let the live editor paint a deletion or drop before constructing
+      // another set of node views for off-screen measurement.
+      if (previous && previous.doc !== doc) {
+        await frame();
+        await yieldToEditorInput();
+      }
       while (current() && (editor.view.composing || performance.now() < editingUntil)) await frame();
       if (!current()) return;
-      await measurePaperTiles(editor, doc, tiles, scale, modelHeight, current, (offsets, rows, through) => {
+      await measurePaperTiles(editor, doc, tiles, scale, modelHeight, current, (offsets, rows, through, restored) => {
         if (!current()) return;
         const complete = through === doc.childCount;
         if (!complete && geometry && through < geometry.through) return;
         // The measurement overlap extends at most eight blocks into a neighbour.
         const changedAt = offsets[Math.max(0, unchanged - 8)];
-        const breaks = paginatePaperRows(rows, modelHeight, scale, paper, previous?.breaks, changedAt);
+        const breaks = restored ?? paginatePaperRows(rows, modelHeight, scale, paper, previous?.breaks, changedAt);
         const refresh = !geometry || geometry.doc !== doc || last >= geometry.breaks.length - 1;
         geometry = { doc, offsets, through, breaks };
         const margins = layout.appearance.page.marginsPt;
@@ -238,6 +246,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
         if (requested !== undefined) void frame().then(() => {
           if (current() && requested !== undefined) reveal(requested);
         });
+        return breaks;
       }, !geometry || geometry.through < geometry.doc.childCount);
     }
     void waitForInput().then(() => {
@@ -265,6 +274,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
         idle = window.setTimeout(() => {
           if (!suspended || !live() || !canFold() || editor.view.composing || editor.view.hasFocus()
             || content.querySelector(".is-resizing,.is-drag-source,.chalklee-math-editor")) return;
+          tiles.clearHistory();
           if (warm !== discardTiles) warm?.();
           warm = discardTiles;
           first = last = -1;

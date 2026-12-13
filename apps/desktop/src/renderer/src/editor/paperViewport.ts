@@ -50,6 +50,9 @@ function rootOf(view: EditorView) {
 }
 
 export type PaperViewport = {
+  readonly pages: { first: number; last: number } | undefined;
+  subscribePages(listener: () => void): () => void;
+  showPages(first: number, last: number): void;
   readonly from: number;
   readonly to: number;
   readonly start: number;
@@ -132,8 +135,21 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     }
     return range;
   };
+  const pageListeners = new Set<() => void>();
+  let pages: PaperViewport["pages"] = { first: 0, last: 15 };
   const viewport: PaperViewport = {
     request: 0,
+    get pages() { return pages; },
+    subscribePages(listener) {
+      pageListeners.add(listener);
+      return () => { pageListeners.delete(listener); };
+    },
+    showPages(first, last) {
+      if (!pages || first >= pages.first && last <= pages.last) return;
+      // Update running lines in batches so a small scroll keeps the same DOM.
+      pages = { first: Math.max(0, first - 8), last: last + 8 };
+      pageListeners.forEach(listener => listener());
+    },
     get from() { return from; }, get to() { return to; },
     get start() { return start; }, get end() { return end; },
     bounds(doc) {
@@ -156,6 +172,8 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
       root.parseRange = parseRange;
       if (!view.isDestroyed) view.updateState(view.state);
       root.matchesNode = matchesNode;
+      pages = undefined;
+      pageListeners.forEach(listener => listener());
       viewport.layout?.();
     }
   };

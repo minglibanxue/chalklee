@@ -83,6 +83,25 @@ describe("paged editor", () => {
     expect(resumePaperFlow(after, original, 1).prefix).toHaveLength(0);
   });
 
+  it("restores page breaks and line positions only for equivalent content at the measured scale", () => {
+    const tiles = new PaperTiles();
+    const offsets = Array.from({ length: original.childCount + 1 }, (_, i) => paperBlockOffset(original, i));
+    const first = tiles.remember(original, 0, 60, 0, 61, [{ pos: 1, top: 0, bottom: 20 }], 1200);
+    const last = tiles.remember(original, 60, 120, 59, 120, [{ pos: 1, top: 0, bottom: 20 }], 0);
+    const breaks = [{ pos: offsets[60], startPx: 1200, fillPx: 1 }];
+    tiles.rememberLayout({ content: original.content, scale: .83, offsets, breaks, tiles: [first, last] }, 0);
+    const changed = original.replace(offsets[60], offsets[61], original.slice(offsets[61], offsets[62]));
+    expect(tiles.restoreLayout(changed, .83)).toBeUndefined();
+    tiles.remember(changed, 0, 60, 0, 61, [], 1199);
+    const restored = schema.nodeFromJSON(original.toJSON());
+    expect(tiles.restoreLayout(restored, 1)).toBeUndefined();
+    expect(tiles.restoreLayout(restored, .83)?.breaks).toEqual(breaks);
+    expect(tiles.lookup(restored, 0)?.height).toBe(1200);
+    expect(tiles.lookup(restored, 60)?.rows).toEqual(last.rows);
+    tiles.clearHistory();
+    expect(tiles.restoreLayout(restored, .83)).toBeUndefined();
+  });
+
   it("reuses measured lines after an earlier deletion and invalidates edits in their spacing context", () => {
     const tiles = new PaperTiles();
     const tile = tiles.remember(original, 35, 40, 33, 42, [{ pos: 1, top: 0, bottom: 20 }], 100);
