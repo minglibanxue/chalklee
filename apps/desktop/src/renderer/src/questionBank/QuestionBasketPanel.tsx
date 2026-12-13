@@ -370,7 +370,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
         </footer>
       </> : (
         <PanelEmptyNote icon={<ShoppingBasket size={20} />} title="选题篮是空的">
-          <p>在卷面题目左侧的六点手柄下方点 <ShoppingBasket size={12} aria-label="选题篮按钮" /> 加入，或在题库的题目和知识上点<span className="nowrap">“加入选题篮”</span>。攒好后一起插入正在编辑的文档。</p>
+          <p>在卷面题目上方的工具条点 <ShoppingBasket size={12} aria-label="选题篮按钮" /> 加入，或在题库的题目和知识上点<span className="nowrap">“加入选题篮”</span>。攒好后一起插入正在编辑的文档。</p>
           <button type="button" className="question-bank-button" onClick={onSearch}><SquareLibrary size={13} />去题库选题</button>
         </PanelEmptyNote>
       )}

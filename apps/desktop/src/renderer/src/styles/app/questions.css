@@ -85,19 +85,15 @@
   transition: color .12s ease, opacity .12s ease, background-color .12s ease, border-color .12s ease, box-shadow .12s ease;
 }
 
-/* Reuse the same two Lucide drawings across the paper. The buttons provide their own names. */
-.chalklee-question-bar .chalklee-question-grip::before,
+/* One Lucide drawing reused on every question. The button provides its own name. */
 .chalklee-question-basket-mark::before {
   content: "";
   flex: none;
   width: 14px;
   height: 14px;
   background-color: currentColor;
-  mask: url("../../assets/lucide/grip-vertical.svg") center / contain no-repeat;
+  mask: url("../../assets/lucide/shopping-basket.svg") center / contain no-repeat;
   forced-color-adjust: none;
-}
-.chalklee-question-basket-mark::before {
-  mask-image: url("../../assets/lucide/shopping-basket.svg");
 }
 .chalklee-question-grip { cursor: grab; }
 .chalklee-question-grip:active { cursor: grabbing; }
@@ -123,6 +119,14 @@
 }
 .chalklee-question-object[data-question-drop="before"]::after { top: -3px; }
 .chalklee-question-object[data-question-drop="after"]::after { bottom: -3px; }
+/* The printed number is the question's handle: a click takes the whole question, a drag moves it. */
+.ProseMirror[contenteditable="true"] .chalklee-question-object-head .chalklee-question-number,
+.ProseMirror[contenteditable="true"] .chalklee-question-object:not(.group):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
+.ProseMirror[contenteditable="true"] .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
+  cursor: grab;
+}
+.chalklee-question-object[data-dragging="true"],
+.chalklee-question-object[data-dragging="true"] * { cursor: grabbing !important; }
 /* A basket question dragged onto the paper shows the same line, drawn over the paper. */
 .chalklee-basket-drop-line {
   position: absolute;
@@ -149,13 +153,14 @@
   box-shadow: 0 2px 7px rgb(var(--cm-theme-shadow-rgb) / .12);
 }
 
-/* Top-left whole-question icon bar riding the question's top border:
-   grip | replace · basket · delete · more. Compact ~135px width; leaves both paper margins empty.
+/* Whole-question icon bar riding the question's top border: replace · basket · delete · more. Leaves both paper
+   margins empty, and starts where the text does, so the numbers in the column on the left stay in reach: the number
+   is the question's handle (see below), and a subquestion's bar would otherwise cover its group's number.
    Concentric radii: 8px bar = 5px button + 3px padding. */
 .chalklee-question-bar {
   position: absolute;
   z-index: 10;
-  left: -2px;
+  left: calc(var(--chalklee-number-slot, 18pt) - 4px);
   top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 26px);
   display: inline-flex;
   align-items: center;
@@ -205,7 +210,6 @@
   background: var(--cm-ui-border);
 }
 
-.chalklee-question-bar .chalklee-question-grip,
 .chalklee-question-bar-replace,
 .chalklee-question-bar .chalklee-question-basket-mark,
 .chalklee-question-bar-delete,
@@ -226,9 +230,6 @@
   pointer-events: auto;
   transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
-.chalklee-question-bar .chalklee-question-grip { width: 22px; cursor: grab; }
-.chalklee-question-bar .chalklee-question-grip:active,
-.chalklee-question-bar .chalklee-question-grip[data-dragging="true"] { cursor: grabbing; }
 
 .chalklee-question-bar-replace.selected,
 .chalklee-question-bar-more[aria-expanded="true"] {
@@ -237,7 +238,6 @@
   box-shadow: var(--cm-ui-selected-shadow);
 }
 
-.chalklee-question-bar .chalklee-question-grip:hover,
 .chalklee-question-bar-replace:hover:not(.selected),
 .chalklee-question-bar .chalklee-question-basket-mark:hover:not(.selected):not(:disabled),
 .chalklee-question-bar-more:hover:not([aria-expanded="true"]) {

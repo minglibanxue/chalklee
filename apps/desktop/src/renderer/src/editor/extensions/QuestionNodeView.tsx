@@ -17,7 +17,7 @@ import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
 import { chalkLeeQuestionReplaceRequest, useChalkLeeQuestionReplace } from "../questionReplace";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
-import { useChalkLeeQuestionDrag } from "../questionDrag";
+import { chalkLeePressOnQuestionNumber, useChalkLeeQuestionDrag } from "../questionDrag";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
@@ -305,6 +305,14 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         event.preventDefault();
         if (selectWholeQuestion()) editor.view.focus();
       }}
+      onPointerDown={(event: React.PointerEvent<HTMLElement>) => {
+        // The printed number is the question's handle: a click takes the whole question, a drag moves it.
+        if (event.button !== 0 || event.shiftKey || event.altKey || isPickModifier(event) || !editor.isEditable) return;
+        if (!chalkLeePressOnQuestionNumber(event.currentTarget, event.target, event.clientX, event.clientY)) return;
+        event.preventDefault();
+        if (selectWholeQuestion()) editor.view.focus();
+        questionDrag.onPointerDown(event);
+      }}
     >
       {/* Keep the editable text before its absolute-positioned controls in DOM order.
           Chromium can lose the first composition range after a leading noneditable header. */}
@@ -368,28 +376,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
         <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
-          {!picking ? <>
-            <button
-              type="button"
-              className="chalklee-question-grip"
-              draggable={false}
-              onPointerDown={questionDrag.onPointerDown}
-              onDragStart={(event) => event.preventDefault()}
-              aria-label={`拖动排序${questionLabel}`}
-              title={pickable ? `拖动排序，点击选中整题，${pickModifierLabel()} 点击多选` : "拖动排序，点击选中整题"}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (questionDrag.suppressClick.current) return;
-                if (pickable && (isPickModifier(event) || picking && event.shiftKey)) {
-                  picks!.toggle(String(node.attrs.id), event.shiftKey);
-                  return;
-                }
-                if (selectWholeQuestion()) editor.view.focus();
-              }}
-            />
-            <i className="chalklee-question-bar-divider" aria-hidden="true" />
-          </> : null}
           {replaceable ? <button
             type="button"
             className={`chalklee-question-bar-replace${replaceTarget ? " selected" : ""}`}
