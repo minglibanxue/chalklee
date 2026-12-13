@@ -394,12 +394,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         {/* Seen without opening the question, so a teacher picking from a paper can tell what is already in the basket. */}
         <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
           {editor.isEditable ? <>
-            <button type="button" title="上移" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
+            <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} strokeWidth={1.9} /></button>
-            <button type="button" title="下移" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}>上移</button>
+            <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} strokeWidth={1.9} /></button>
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}>下移</button>
             <i className="chalklee-question-bar-divider" aria-hidden="true" />
           </> : null}
           {replaceable ? <button

@@ -223,6 +223,14 @@
   transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
 
+/* Up and down are words: bare arrows on a question read as going to the previous or next question. */
+.chalklee-question-bar > button.text {
+  width: auto;
+  padding: 0 6px;
+  font: inherit;
+  white-space: nowrap;
+}
+
 .chalklee-question-bar > button.selected,
 .chalklee-question-bar > button[aria-expanded="true"] {
   color: var(--cm-ui-selected-fg);
