@@ -2,8 +2,8 @@ import type { TSchema } from "typebox";
 import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure } from "../../shared/conversion/failure";
 import type { SplitRules } from "../../shared/conversion/splitRules";
 import { compileMarkerRules, normalizeMarkerRules } from "../../shared/conversion/markerRules";
-import { assertImportDocument, importText } from "../../shared/conversion/importDocument";
-import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
+import { assertImportDocument, importSchemaErrors, importText } from "../../shared/conversion/importDocument";
+import { validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportModelCall, ImportReviewAction, PreparedImport } from "../../shared/conversion/types";
 import type { ImportCredentials } from "./model";
 import { assessAutonomousDraft, autonomousFragmentBlocks, compileAutonomousDraft, STRUCTURE_DOUBT, walkAutonomous, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
@@ -334,7 +334,7 @@ export async function draftWithReferences(options: {
     let compiled: ReturnType<typeof compileAutonomousDraft>;
     try { compiled = compileAutonomousDraft(input, template, draft); } catch { return; }
     const blocks = compiled.document.content.content as any[], out = new Map<string, Map<number, string[]>>();
-    const found = [...chalkLeeSchemaErrors(compiled.document).map(error => ({ error, at: error.match(/^\/content\/content\/(\d+)(?:\/content\/(\d+))?/) })),
+    const found = [...importSchemaErrors(compiled.document).map(error => ({ error, at: error.match(/^\/content\/content\/(\d+)(?:\/content\/(\d+))?/) })),
       ...validateChalkLeeSemantics(compiled.document).map(issue => ({ error: issue.message, at: issue.path.match(/^content\.content\[(\d+)\](?:\.content\[(\d+)\])?/) }))];
     for (const { error, at } of found) {
       const block = at ? blocks[Number(at[1])] : undefined, key = block && compiled.fragmentOf.get(block.attrs?.id);

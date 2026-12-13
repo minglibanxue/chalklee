@@ -1,4 +1,5 @@
-import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
+import { validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
+import { importSchemaErrors } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft } from "./autonomous/state";
@@ -55,7 +56,7 @@ export function unsavedFragments(input: PreparedImport, template: ChalkLeeDocume
     if (index !== undefined) walk(blocks[index]);
     return key;
   };
-  const found = [...chalkLeeSchemaErrors(compiled.document).map(error => ({ error, at: error.match(/^\/content\/content\/(\d+)/)?.[1] })),
+  const found = [...importSchemaErrors(compiled.document).map(error => ({ error, at: error.match(/^\/content\/content\/(\d+)/)?.[1] })),
     ...validateChalkLeeSemantics(compiled.document).map(issue => ({ error: issue.message, at: issue.path.match(/^content\.content\[(\d+)\]/)?.[1] }))];
   for (const { error, at } of found) {
     const key = owner(at === undefined ? undefined : Number(at));

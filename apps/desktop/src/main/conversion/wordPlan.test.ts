@@ -120,20 +120,21 @@ it("takes a question's number off with the comma misprinted after it, and no num
 });
 
 it("keeps a group's own line in it, though a mark is misprinted before its number, and never all of its material elsewhere", () => {
-  const texts: [string, string][] = [["main", "(1) 22. 网格画图，在图中用直尺画图。"], ["hint", "保留作图痕迹。"], ["a", "（1）画中线 BF；"], ["b", "（2）找到一点 M；"]];
-  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+  const source = (main: string): any => ({ id: "part", label: "原稿", images: [], nativeReferences: true,
+    blocks: [["main", main], ["hint", "保留作图痕迹。"], ["a", "（1）画中线 BF；"], ["b", "（2）找到一点 M；"]].map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) });
+  let printed = "(1) 22. 网格画图，在图中用直尺画图。";
   const plan = (material: object[]) => normalizeWordImportPlan([{ type: "questionGroup", number: "22", kind: "composite", material, questions: [
-    { type: "question", number: "(1)", stem: [{ ref: "a", stripPrefix: "（1）" }] }, { type: "question", number: "(2)", stem: [{ ref: "b", stripPrefix: "（2）" }] }] }], source)[0];
+    { type: "question", number: "(1)", stem: [{ ref: "a", stripPrefix: "（1）" }] }, { type: "question", number: "(2)", stem: [{ ref: "b", stripPrefix: "（2）" }] }] }], source(printed))[0];
   const group = plan([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]);
   expect(group.material).toEqual([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]);
   expect(group.questions.map((question: any) => question.stem)).toEqual([[{ ref: "a", stripPrefix: "（1）" }], [{ ref: "b", stripPrefix: "（2）" }]]);
   // Only its own number is taken off with the mark, and never the first part of a decimal.
-  source.blocks[0].content[0].text = "(1) 23. 网格画图。";
+  printed = "(1) 23. 网格画图。";
   expect(plan([{ ref: "main", stripPrefix: "(1) 23." }, { ref: "hint" }]).material[0]).toEqual({ ref: "main" });
-  source.blocks[0].content[0].text = "(1) 22.5 米长的绳子。";
+  printed = "(1) 22.5 米长的绳子。";
   expect(plan([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]).material[0]).toEqual({ ref: "main" });
   // Another number than its own after the mark says nothing, but nothing would be left of the material.
-  source.blocks[0].content[0].text = "(1) 如图，在图中用直尺画图。";
+  printed = "(1) 如图，在图中用直尺画图。";
   expect(plan([{ ref: "main" }, { ref: "hint" }]).material.map((ref: any) => ref.ref)).toEqual(["main", "hint"]);
 });
 

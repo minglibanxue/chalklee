@@ -106,7 +106,9 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
     if (depth > 40) throw new Error("转换结果的嵌套层数过多。");
     if (Array.isArray(value)) return value.map(child => hydrate(child, depth + 1));
     if (!value || typeof value !== "object") return value;
-    let node = structuredClone(value) as Record<string, any>;
+    // The reply is copied whole once, below: each node of the copy is its own, and a copy of it per level would copy
+    // what is under it again at every level.
+    let node = { ...value } as Record<string, any>;
     if (node.ref) {
       const ref = String(node.ref);
       const original = originals.get(node.ref);
@@ -199,7 +201,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   // Whatever kind names the model used, the document keeps the one vocabulary.
   // Which node each block of the original became, so the node can be found where the block is printed.
   const sourceNodes = new Map<string, string>();
-  let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks),
+  let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(structuredClone(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks)),
     undefined, (before, after) => { if (originals.has(before)) sourceNodes.set(after, before); })) as ChalkLeeBlockNode[];
   const answers = plan.entries.map(({ index, parents, rootOnly }) => ({ nodeId: blocks[index].attrs.id, parents, ...(rootOnly ? { rootOnly } : {}), continuesPrevious: index === 0 && reply.continuesPrevious, unit: unit.id, unitIndex }));
   const questions = plan.blocks.flatMap((block: any, index) => {

@@ -50,11 +50,38 @@ export function regenerateImportIds(value: unknown, createId: () => string = () 
   return result;
 }
 
+/**
+ * Document shells and blocks seen to pass the schema, as their JSON with the program's node ids made alike: a paper is
+ * checked again and again while it is organized, mostly unchanged. The schema puts nothing on a document's blocks
+ * together, so a paper passes when its shell and each of its blocks do; one that does not is checked whole, for the
+ * errors as they are.
+ */
+const passing = { document: new Set<string>(), fragment: new Set<string>() };
+let passingLength = 0;
+const NODE_ID = /node_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+export function importSchemaErrors(document: ChalkLeeDocument, fragment = false): string[] {
+  const blocks = document.content?.content;
+  if (!Array.isArray(blocks) || blocks.length < 2) return chalkLeeSchemaErrors(document, { fragment });
+  const seen = passing[fragment ? "fragment" : "document"];
+  if (passingLength > 40_000_000) { passing.document.clear(); passing.fragment.clear(); passingLength = 0; }
+  const shell = { ...document, content: { ...document.content, content: [] } };
+  const bare = { ...shell, ...document.provenance ? { provenance: { ...document.provenance, anchors: [] } } : {} };
+  const passes = (value: ChalkLeeDocument, key: string) => {
+    if (seen.has(key)) return true;
+    if (chalkLeeSchemaErrors(value, { fragment }).length) return false;
+    seen.add(key); passingLength += key.length;
+    return true;
+  };
+  const whole = passes(shell, JSON.stringify(shell).replace(NODE_ID, "node_"))
+    && blocks.every(block => passes({ ...bare, content: { ...bare.content, content: [block] } }, JSON.stringify(block).replace(NODE_ID, "node_")));
+  return whole ? [] : chalkLeeSchemaErrors(document, { fragment });
+}
+
 export function assertImportDocument(document: ChalkLeeDocument, fragment = false, subject = "转换内容"): void {
   // A page can end in the middle of a stem or reading material. Keep those
   // fragments unmodified until their continuation arrives; the saved file must
   // still pass the complete ChalkLee schema.
-  const errors = chalkLeeSchemaErrors(document, { fragment });
+  const errors = importSchemaErrors(document, fragment);
   if (errors.length) throw new Error(`${subject}未通过格式校验：${errors.join("；")}`);
   const issues = validateChalkLeeSemantics(document).filter(issue => !fragment || !["missing-question-stem", "missing-question-material", "missing-subquestion-list"].includes(issue.code));
   if (issues.length) throw new Error(`${subject}未通过结构校验：${issues.slice(0, 4).map(issue => issue.message).join("；")}`);

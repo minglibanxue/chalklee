@@ -681,8 +681,25 @@ export function strayAnswerMarks(blocks: ChalkLeeBlockNode[]): Set<string> {
 /** Whether a line opens with a printed example or exercise label: 【典例1】, 例2, 变式1-1. */
 const printedExample = (text: string) => { const label = importQuestionLabel(text); return !!label && !!importPrintedExampleLabel(label.label); };
 
+/**
+ * The built-in reading of a unit, kept with its blocks: a paper is read again at every check. Blocks split in place, or
+ * roles and numbers given in place (a book's answers told apart), read anew; the words of a block are not changed in place.
+ */
+const readings = new WeakMap<ChalkLeeBlockNode[], { roles?: object; numbers?: object; stamp: string; entries: readonly WordSourceEntry[] }[]>();
+export type WordSourceEntry = ReturnType<typeof readWordSourceEntries>[number];
+
 /** `rules`: the teacher's own markers for a conversion by rules; without them only the built-in reading applies. */
-export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules) {
+export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules): WordSourceEntry[] {
+  if (answerStarts.size || rules) return readWordSourceEntries(blocks, roles, numbers, answerStarts, rules);
+  const stamp = `${blocks.length}|${JSON.stringify(roles ?? null)}|${JSON.stringify(numbers ?? null)}`;
+  const read = (readings.get(blocks) ?? []).filter(reading => reading.roles !== roles || reading.numbers !== numbers || reading.stamp === stamp);
+  readings.set(blocks, read);
+  let found = read.find(reading => reading.roles === roles && reading.numbers === numbers);
+  if (!found) read.push(found = { roles, numbers, stamp, entries: readWordSourceEntries(blocks, roles, numbers).map(entry => Object.freeze(entry)) });
+  return [...found.entries];
+}
+
+function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules) {
   let role: "answer" | "analysis" | "body" = "body";
   // "【答案】（1）" with nothing but a part number after it: the worked lines that follow ("解：∵…", "证明：…") are that answer.
   let workedAnswer = false;
