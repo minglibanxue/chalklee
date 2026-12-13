@@ -31,6 +31,14 @@ describe("rules first, corrections after", () => {
       questions: ["41", "42", "43"].map(number => ({ type: "question", number, kind: "fill-blank", stem: [] })) }]);
   });
 
+  it("sets out the questions of a group that shares nothing as questions of their own", () => {
+    const { fragments } = expandReview([{ key: "topic", blocks: [{ type: "questionGroup", number: "", kind: "grammar-fill", material: [], questions: [{ rules: "R2~R3" }] }] }], items, order);
+    expect(fragments[0].blocks).toEqual([items[1].blocks[0], items[2].blocks[0]]);
+    // A question printed with parts and nothing above them is the model's to put right.
+    const parts = expandReview([{ key: "q8", blocks: [{ type: "questionGroup", number: "", kind: "composite", questions: [{ type: "question", number: "(1)", stem: [{ ref: "s3" }] }, { type: "question", number: "(2)", stem: [{ ref: "s4" }] }] }] }], items, order);
+    expect((parts.fragments[0].blocks[0] as any).type).toBe("questionGroup");
+  });
+
   it("puts figures given a field of their own and printed solutions written as the answer where they belong", () => {
     const roles = new Map([["s6", "answer"], ["s7", "analysis"], ["s8", "analysis"]]);
     const { fragments } = expandReview([{ key: "q8", blocks: [{ type: "questionGroup", number: "8", kind: "composite", material: [{ ref: "s1" }], images: [{ ref: "s2" }],

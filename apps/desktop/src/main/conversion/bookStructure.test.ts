@@ -121,6 +121,13 @@ describe("the structure a chaptered book prints", () => {
     expect(bookOutline(book(...["一", "二", "三"].map(number => [`# 第${number}讲 比较`, "# 练习题", ...choices])))).toBeUndefined();
   });
 
+  it("leaves a compilation of topics, each numbered under its title and keyed after it, to the usual way", () => {
+    const topic = (name: string) => [`# ${name}`, ...Array.from({ length: 6 }, (_, index) => `${index + 1}. He ____ (be) at home yesterday.`),
+      "# 参考答案", ...Array.from({ length: 6 }, (_, index) => `${index + 1}．【答案】was`)];
+    const names = ["专题01 宾语从句100题", "专题02 状语从句100题", "专题03 动词时态100题"];
+    expect(bookOutline(book(["# 目录", ...names.map((name, index) => `${name} ${index * 10 + 3}`)], ...names.map(topic)))).toBeUndefined();
+  });
+
   it("takes three chapters on a few pages for no book either", () => {
     const pages = ["加法", "减法", "乘法"].map((name, index) => chapter(`第${"一二三"[index]}讲 ${name}`, ...exercises));
     expect(bookOutline(pagesOf(pages))).toBeUndefined();

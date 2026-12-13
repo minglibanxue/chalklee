@@ -78,6 +78,15 @@ function settleQuestion(block: Record<string, unknown>, roles: ReadonlyMap<strin
 }
 
 /**
+ * A group with no number of its own and nothing its questions share, no material and no options, as a hundred numbered
+ * questions written into one "grammar-fill" group: what it holds are questions of their own, in the order written. Parts
+ * printed (1), (2) are a question's, and stay where they are to be sent back.
+ */
+const unshared = (block: any): block is { questions: unknown[] } => block?.type === "questionGroup" && !String(block.number ?? "").trim()
+  && Array.isArray(block.questions) && block.questions.length > 0 && !(Array.isArray(block.material) && block.material.length) && !(Array.isArray(block.options) && block.options.length)
+  && !block.questions.some((child: any) => /^\s*(?:[（(]\s*\d{1,2}\s*[)）]|[①-⑳])\s*$/.test(String(child?.number ?? "")));
+
+/**
  * The model's corrections written out in full: `{"rules":"R21~R25"}` is the rules' items as they are, `{"refs":"source_40~source_46"}`
  * every paragraph from one to the other, `{"blanks":"41~50"}` questions with no stem for a passage's numbered blanks.
  * A fragment whose shorthand names nothing that exists comes back with the reason, as a fragment the checks refuse.
@@ -94,7 +103,7 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
   const expand = (value: unknown): unknown => {
     if (shorthand(value)) return expand([value]);
     if (Array.isArray(value)) return value.flatMap(entry => {
-      if (!shorthand(entry)) return [expand(entry)];
+      if (!shorthand(entry)) { const written = expand(entry); return unshared(written) ? written.questions : [written]; }
       if (typeof entry.refs === "string") {
         const [from, to] = span(entry.refs).map(known), first = position.get(from), last = position.get(to);
         if (first === undefined || last === undefined || last < first) throw new Error(`段落范围 ${entry.refs} 不对：两头要是原稿中先后出现的 ref`);

@@ -212,6 +212,24 @@ describe("organizing what the agent left", () => {
     expect(importText(document.content)).toContain("用黑色笔作答");
   });
 
+  it("keeps a list begun inside a question's line as that question's, numbered on after it", () => {
+    const input = prepared(["1. 下列正确的是（ ）", "A. 甲", "B. 乙", "【答案】A", "2. 书面表达。请以“Shenzhen is calling”为题写一篇短文。要求：1．简单介绍它的地理位置；",
+      "2．景点或者物产；", "3．你对深圳的评价。", "Shenzhen is calling", "3. 计算 1+1。", "【答案】2"]), base = template(input);
+    const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
+    const { document } = compileUnfinishedReferenceDraft(input, base, filled.draft);
+    expect(questions(document).map(block => block.attrs.number.label)).toEqual(["1", "2", "3"]);
+    expect(importText(questions(document)[1])).toContain("你对深圳的评价");
+  });
+
+  it("starts the question the reading gives a line whose number is oddly punctuated, rather than run on into the one before", () => {
+    const input = prepared(["1. He ____ (be) at home.", "2. She ____ (go) to school.", "3 。It ____ (rain) now.", "4. They ____ (play) football."]), base = template(input);
+    expect(input.units[0].sourceQuestionNumbers).toMatchObject({ source_3: "3" });
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules({ version: 1, rules: [] }) }, base, newAutonomousDraft());
+    const { document } = compileUnfinishedReferenceDraft(input, base, filled.draft);
+    expect(questions(document).map(block => block.attrs.number.label)).toEqual(["1", "2", "3", "4"]);
+    expect(importText(questions(document)[2])).not.toMatch(/^\s*3/);
+  });
+
   it("does not take a question whose options are interrupted", () => {
     const input = prepared(["1. 选择（ ）", "A. 甲", "一段不属于选项的文字", "B. 乙", "【答案】A"]), base = template(input);
     const filled = organizeRemainingReferences(input, base, newAutonomousDraft());

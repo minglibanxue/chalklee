@@ -494,11 +494,11 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       try { concerns = structureConcerns(assessAutonomousDraft(input, withOriginalParagraphs(input, filled.draft), compiled), compiled.notices); }
       catch { concerns = []; }
     }
-    const places = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false, failure ? [] : run.doubts) : undefined;
+    const places = !failure || delivering ? referenceFollowUp(input, [...run.organized ?? [], ...filled?.places ?? []], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false, failure ? [] : run.doubts) : undefined;
     const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
     return saveImportDocument(session, compiled.document, compiled.assets, compiled.notices, {
       strategy: "autonomous-v1", status: failure && !delivering ? "draft" : "converted", ...(followUp ? { followUp } : {}), ...(pdfReferences ? { sourceReferences: true } : {}), ...(run.draft.sourceRevisions?.length ? { sourceRevisions: run.draft.sourceRevisions } : {}), structureModel: credentials.model, calls: [...calls, ...run.calls],
-      cachedUnits: pdfReferences?.cachedUnits ?? (resumed ? draft.sourceChecks.length : 0), answers: compiled.answers, agent: { rounds: run.rounds, resumed, actions, previewPages: preview?.pageCount ?? 0, ...(run.kept.length ? { kept: run.kept } : {}) },
+      cachedUnits: pdfReferences?.cachedUnits ?? (resumed ? draft.sourceChecks.length : 0), answers: compiled.answers, agent: { rounds: 0, resumed, actions, previewPages: preview?.pageCount ?? 0 },
       timing: { prepareMs, assembleMs },
       units: input.units.map(unit => {
         // A run that stopped as a whole leaves every page open; otherwise only the pages that stayed as images are.

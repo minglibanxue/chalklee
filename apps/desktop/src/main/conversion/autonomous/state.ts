@@ -2,7 +2,7 @@ import { questionsOutOfOrder } from "../questionOrder";
 import { FIGURE_CAPTION_ROW, placedByCaption } from "../../../shared/conversion/questionAnchors";
 import { sourceFormat } from "../../../shared/document/kinds";
 import { createHash } from "node:crypto";
-import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula } from "../../../shared/conversion/importDocument";
+import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula, questionsWithoutFigures } from "../../../shared/conversion/importDocument";
 import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { ImportImage, ImportNotice, PreparedImport, SourceFragmentRevision } from "../../../shared/conversion/types";
 import { prepareReply, normalizeImportLayout } from "../documentImport";
@@ -74,7 +74,30 @@ export function autonomousFigureImage(input: PreparedImport, figure: AutonomousF
 
 /** Rebuild from replaceable fragments, so any earlier question/answer can be
  * revised without replaying an irreversible append or losing later work. */
-export function compileAutonomousDraft(input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft, incompleteSource = false) {
+// A draft is compiled again on every write and every check, and a long paper has thousands of fragments: one found right
+// once is not checked again while it reads the same. Its nodes get new ids every time, so they are told apart by where
+// each first comes.
+const sound = new Set<string>(), shells = new WeakMap<ChalkLeeDocument, string>();
+function assertFragment(document: ChalkLeeDocument, blocks: unknown[]): void {
+  if (!shells.has(document)) shells.set(document, JSON.stringify({ ...document, content: undefined, provenance: undefined }));
+  const order = new Map<string, number>();
+  const shape = JSON.stringify(blocks).replace(/node_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, id => {
+    if (!order.has(id)) order.set(id, order.size);
+    return `#${order.get(id)}`;
+  });
+  const key = createHash("sha1").update(shells.get(document)!).update(shape).digest("base64");
+  if (sound.has(key)) return;
+  assertImportDocument({ ...document, content: { type: "doc", content: blocks as ChalkLeeDocument["content"]["content"] }, provenance: { ...document.provenance!, anchors: [] } }, true);
+  if (sound.size > 200_000) sound.clear();
+  sound.add(key);
+}
+
+/**
+ * `leftOut`, when given, takes each fragment that cannot be compiled, with why, instead of the whole draft failing: every
+ * such fragment is found in one compile. What is compiled then is only for naming them, as a fragment left out may have
+ * set things down before it failed; the draft without them is compiled again as usual.
+ */
+export function compileAutonomousDraft(input: PreparedImport, template: ChalkLeeDocument, draft: AutonomousDraft, incompleteSource = false, leftOut?: Map<string, string>) {
   input = workingReferenceInput(input, draft.sourceRevisions);
   const document = structuredClone(template);
   document.content.content = []; document.provenance!.anchors = [];
@@ -112,7 +135,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     if (typeof cell?.ref === "string" && sourceTables.has(cell.ref)) return cell;
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrapSourceTable(child)]));
   };
-  for (const [index, written] of [...draft.fragments].sort((a, b) => a.order - b.order || a.key.localeCompare(b.key)).entries()) {
+  for (const [index, written] of [...draft.fragments].sort((a, b) => a.order - b.order || a.key.localeCompare(b.key)).entries()) try {
     const fragment = { ...written, blocks: unwrapSourceTable(written.blocks) };
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(fragment.key) || keys.has(fragment.key) || !Number.isFinite(fragment.order)) throw new Error("文档片段编号或顺序无效。");
     keys.add(fragment.key);
@@ -155,7 +178,7 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     questionSources.push(...prepared.questions);
     walkAutonomous(prepared.blocks, node => { if (node.attrs?.id) fragmentOf.set(node.attrs.id, fragment.key); });
     for (const [id, value] of captureImportContent(prepared.blocks, new Set(prepared.answers.map(entry => entry.nodeId)))) transcription.set(id, value);
-    assertImportDocument({ ...document, content: { type: "doc", content: prepared.blocks }, provenance: { ...document.provenance!, anchors: [] } }, true);
+    assertFragment(document, prepared.blocks);
     if (!appendImportBlocks(document.content.content, prepared.blocks, reply.continuesPrevious)) throw new Error(`片段 ${fragment.key} 不能接入前一题，请修正顺序或续题归属。`);
     answers.push(...prepared.answers.filter(entry => document.content.content.some(block => block.attrs?.id === entry.nodeId)));
     for (const asset of prepared.assets) assets.set(asset.id, asset);
@@ -190,6 +213,9 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     });
     for (const [nodeId, locator] of placed) document.provenance!.anchors!.push({ nodeId, sourceId: "original", locator });
     notices.push(...fragment.warnings.map(message => ({ message, ...(units[0].page ? { page: units[0].page } : {}) })));
+  } catch (error) {
+    if (!leftOut) throw error;
+    leftOut.set(written.key, error instanceof Error ? error.message : String(error));
   }
   const repeated = incompleteSource ? { issues: [], links: [], notices: [], removedIds: [], removedFormulas: new Map<string, number>() }
     : reconcileRepeatedQuestions(document, [...assets.values()], questionSources);
@@ -453,14 +479,8 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
       for (const number of missing) issues.push(`题目结构校验未通过：材料中有第${number}空，但题组尚未建立对应小题；请按原稿编号补全 questions，不要删除原有填空。`);
     }
     if (["mathInline", "blockMath"].includes(node.type) && !isPlausibleImportFormula(node.attrs.latex)) issues.push(`公式转义或语法无效：${node.attrs.latex.slice(0, 100)}`);
-    if (node.type === "question" || node.type === "questionGroup") {
-      const regions = node.content.filter((region: any) => !["subQuestionList", "questionAnswer", "questionAnalysis"].includes(region.type));
-      if (node.type === "questionGroup" || !/^[(（]/.test(node.attrs.number?.label ?? "")) {
-        let hasImage = false; walkAutonomous(regions, child => { if (["image", "imageInline"].includes(child.type)) hasImage = true; });
-        if (/如图|下图|右图|左图/.test(importText({ content: regions })) && !hasImage) issues.push(`${node.attrs.number?.mode === "fixed" ? `第${node.attrs.number.label}题` : `无题号的题目（${importText({ content: regions }).replace(/\s+/g, "").slice(0, 20)}…）`}引用配图，但题干或共享材料中没有图。`);
-      }
-    }
   });
+  for (const { label, words } of questionsWithoutFigures(compiled.document.content.content)) issues.push(`${label ? `第${label}题` : `无题号的题目（${words}…）`}引用配图，但题干或共享材料中没有图。`);
   const nativeFormulas = new Map<string, number>(), actualFormulas = new Map<string, number>();
   const references = new Map<string, number>();
   const regions = new Map<string, Set<string>>();

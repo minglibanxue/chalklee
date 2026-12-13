@@ -174,7 +174,7 @@ describe("an illustrated scan converted page by page", () => {
     // Question 2's figure is at the top of the next page, so only question 1 lacks one.
     expect(record.followUp.items).toEqual([
       { question: "2", page: 1, reason: "数字看不清，请核对" },
-      { question: "1", page: 1, reason: "题目写着“如图”，但没有图，请核对" },
+      { question: "1", page: 1, reason: "题目提到图，这里没有图" },
       { question: "4", page: 2, reason: "第 3 题可能漏了，请核对" }
     ]);
     expect(record.followUp.questions).toEqual(["2", "1", "4"]);

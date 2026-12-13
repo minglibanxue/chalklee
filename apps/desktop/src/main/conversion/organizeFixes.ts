@@ -192,7 +192,8 @@ export interface RuleQuestion { id: string; number: string; refs: string[]; bloc
 export function asksForAnswer(item: RuleQuestion, textOf: (ref: string) => string | undefined): boolean {
   const block = item.block;
   if (block?.options?.length || block?.questions?.length || block?.answer?.length || block?.analysis?.length) return true;
-  if (importPrintedExampleLabel(item.number)) return true;
+  // An example, and a question of printed parts (1) to (n) to work, ask for answers however their words end: “1. 计算：”.
+  if (importPrintedExampleLabel(item.number) || stemParts(block, textOf)) return true;
   const words = collectSourceRefs([block]).map(ref => textOf(ref) ?? "").join("\n");
   return /_{2,}|＿{2,}|[（(]\s*[）)]|[？?]/.test(words);
 }

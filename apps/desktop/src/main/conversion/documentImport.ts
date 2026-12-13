@@ -9,7 +9,7 @@ import { readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
 import { compactConvertedPictures } from "./compactPictures";
-import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
+import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, questionsWithoutFigures, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKind, canonicalChalkLeeKinds, readChalkLeeArchive } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { MAX_IMPORT_UNITS } from "../../shared/conversion/parts";
@@ -525,19 +525,7 @@ function clearStrayOptionMarks(group: Record<string, any>): void {
  * unfinished question may receive its figure on the next page; saving never
  * bypasses this check. */
 function assertQuestionFigures(blocks: ChalkLeeBlockNode[], unfinished?: ChalkLeeBlockNode): void {
-  const missing: string[] = [];
-  const visit = (node: any, shared = false, deferred = false) => {
-    deferred ||= node === unfinished;
-    if (node.type === "question" || node.type === "questionGroup") {
-      const regions = (node.content ?? []).filter((region: any) => !["subQuestionList", "questionAnswer", "questionAnalysis"].includes(region.type));
-      let own = false;
-      walk(regions, child => { if (["image", "imageInline"].includes(child.type)) own = true; });
-      if (!deferred && /如图|下图|右图|左图/.test(importText({ content: regions })) && !own && !shared) missing.push(node.attrs?.number?.label ?? "无题号");
-      shared ||= node.type === "questionGroup" && own;
-    }
-    for (const child of node.content ?? []) visit(child, shared, deferred);
-  };
-  blocks.forEach(block => visit(block));
+  const missing = questionsWithoutFigures(blocks, unfinished).map(question => question.label || "无题号");
   if (missing.length) throw new Error(`第 ${missing.join("、")} 题引用了题图，但所属题干或共享材料缺图。请保留各题自己的题图，不用其他题的图片代替；跨页题图应先合并续题。`);
 }
 

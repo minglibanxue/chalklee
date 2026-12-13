@@ -171,6 +171,9 @@ it("preserves exercise numbers after a Word line break and times beside answer l
     expect(wordSourceText({ content: time })).toContain(`4${separator}30`);
     expect(time.filter(node => node.type === "blank").every(node => !node.attrs.label)).toBe(true);
   }
+  // Questions are numbered from 1: a "0" between answer lines is a misprint in the words.
+  const misprint = normalizeNumberedBlanks([{ type: "text", text: "Most animals in the zo____0____ (require) a lot of care." }], () => `blank_${++id}`, true);
+  expect(misprint.filter(node => node.type === "blank").every(node => !node.attrs.label)).toBe(true);
 });
 
 it("keeps the worked lines under an answer label that only names a part as that answer", () => {

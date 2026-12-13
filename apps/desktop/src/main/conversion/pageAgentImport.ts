@@ -4,13 +4,14 @@ import path from "node:path";
 import { nativeImage } from "electron";
 import { chalkLeePageSize, type ChalkLeeArchiveAssetInput, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportFollowUpItem, ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
-import { validatedImportArchive } from "../../shared/conversion/importDocument";
+import { questionsWithoutFigures, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { printedDocumentBodySize } from "../../shared/conversion/printedText";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
 import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
+import { unsavedFragments } from "./referenceDraft";
 import { autonomousLayoutDefaults } from "./autonomous/layout";
 import { drawFiguresWithText } from "./printedFigures";
 import { pageAgentDocumentBlocks, pageBlockIssues, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
@@ -115,17 +116,16 @@ interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; fig
  */
 export function assembledDoubts(fragments: { unitIds: string[]; blocks: unknown[] }[], pageOf: (unitId: string) => number | undefined, kept: (unitId: string) => boolean): ImportFollowUpItem[] {
   const items: ImportFollowUpItem[] = [];
-  const text = (node: any): string => node?.type === "text" ? node.text : (node?.content ?? []).map(text).join("");
-  const pictured = (node: any): boolean => ["image", "imageInline"].includes(node?.type) || (node?.content ?? []).some(pictured);
   let previous: number | undefined;
   for (const fragment of fragments) {
     if (fragment.unitIds.some(kept)) { previous = undefined; continue; }
     const page = pageOf(fragment.unitIds[0]);
+    // Worded as the same check is for other originals.
+    for (const { label } of questionsWithoutFigures(fragment.blocks)) items.push({ ...(label ? { question: label } : {}), ...(page ? { page } : {}), reason: "题目提到图，这里没有图" });
     for (const node of fragment.blocks as any[]) {
       if (!["question", "questionGroup"].includes(node?.type)) continue;
       const label = node.attrs?.number?.mode === "fixed" ? String(node.attrs.number.label ?? "").trim() : "";
       const at = { ...(label ? { question: label } : {}), ...(page ? { page } : {}) };
-      if (/如图|见图/.test(text(node)) && !pictured(node)) items.push({ ...at, reason: "题目写着“如图”，但没有图，请核对" });
       const number = /^\d{1,3}[.．、]?$/.test(label) ? parseInt(label, 10) : undefined;
       if (number === undefined) continue;
       if (previous !== undefined && number - previous >= 2 && number - previous <= 3)
@@ -296,15 +296,14 @@ export async function importIllustratedPages(options: {
     }
     return draft;
   };
-  // Pages whose content the document cannot take are kept as their images too, rather than failing the whole
-  // workbook; the pages are put together again without them, so none shows both its content and its image.
+  // Pages whose content the document cannot take or save are kept as their images too, rather than failing the whole
+  // workbook, as other originals leave out the fragments that cannot be saved; the pages are put together again without
+  // them, so none shows both its content and its image.
   let draft = assemble();
   for (let pass = 0; pass < 3; pass++) {
-    const refused = draft.fragments.flatMap(fragment => {
-      const used = JSON.stringify(fragment.blocks);
-      try { compileAutonomousDraft(input, template, { ...draft, fragments: [fragment], figures: draft.figures.filter(figure => used.includes(`"${figure.id}"`)) }); return []; }
-      catch (error) { return fragment.unitIds.filter(unitId => records.has(unitId)).map(unitId => ({ unitId, reason: error instanceof Error ? error.message : String(error) })); }
-    });
+    const failing = unsavedFragments(input, template, draft, false);
+    const refused = draft.fragments.filter(fragment => failing?.has(fragment.key))
+      .flatMap(fragment => fragment.unitIds.filter(unitId => records.has(unitId)).map(unitId => ({ unitId, reason: failing!.get(fragment.key)! })));
     if (!refused.length) break;
     for (const { unitId, reason } of refused) {
       const unit = units.find(item => item.id === unitId)!;

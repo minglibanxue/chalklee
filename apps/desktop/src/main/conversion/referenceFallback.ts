@@ -8,7 +8,7 @@ import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../s
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnalysisLabel, wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
-import { collectSourceRefs, referenceSourceEntries, withOriginalParagraphs } from "./referenceDraft";
+import { collectSourceRefs, referenceSourceEntries, takenItems, unsavedFragments, withOriginalParagraphs } from "./referenceDraft";
 import { workingReferenceInput } from "./referenceSources";
 import { captionedFigures } from "./pdfReferenceSource";
 import { answerKeyLines, misprintedAnswerNumbers } from "./answers";
@@ -41,13 +41,19 @@ const solutionRef = (entry: Entry) => {
 /** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints, or by the teacher's rules. */
 function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules): Candidate[] {
   const found: Candidate[] = [];
-  let open: Candidate | undefined;
+  let open: Candidate | undefined, listNext: string | undefined;
   entries.forEach((entry, at) => {
-    if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; return; }
+    if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
     // A teacher's marker opens a question even where the lines after a solution were all read as that solution
     // ("【解答】…", then "例2 …"), unless the line itself opens with an answer label.
     const marked = compiled && entry.role !== "body" && !wordAnswerLabel.test(entry.text) && matchQuestionPrefix(entry.text, compiled) ? questionStartAt(entry.text, compiled) : undefined;
-    const printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
+    let printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
+    // "要求：1．简单介绍…" and then "2．景点或者物产；": a list begun inside a line goes on in the lines after it, as its items.
+    const before = entries[at - 1];
+    const listed = !marked && !!printed && /^\d{1,2}$/.test(printed) && (printed === listNext
+      || !!before && before.role === "body" && !placed.has(before.ref) && new RegExp(`[：:]\\s*${Number(printed) - 1}\\s*[.．、]\\s*\\S`).test(before.text));
+    listNext = listed ? String(Number(printed) + 1) : undefined;
+    if (listed) printed = undefined;
     if (printed) {
       // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
       // is taken off as printed.
@@ -70,6 +76,15 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       return;
     }
     if (!open) return;
+    // A line the reading gives another question is not this one's, which could not be saved with it: it opens that question
+    // where its number begins the line, however it is punctuated ("50 。It's reported…").
+    const owner = entry.questionNumber;
+    if (owner && owner !== open.number && /^\d{1,3}$/.test(owner) && /^\d{1,3}$/.test(open.number)) {
+      const prefix = entry.role === "body" ? entry.text.match(new RegExp(`^\\s*${owner}(?!\\d)\\s*[。.．、,，]?`))?.[0].trim() : undefined;
+      open = prefix ? { number: owner, at, entries: [entry], stem: [{ ref: entry.ref, stripPrefix: prefix }], options: [], answer: [], analysis: [] } : undefined;
+      if (open) found.push(open);
+      return;
+    }
     open.entries.push(entry);
     if (entry.role === "answer") open.answer.push(solutionRef(entry));
     else if (entry.role === "analysis") open.analysis.push(solutionRef(entry));
@@ -365,19 +380,11 @@ export function settleLeftLines(input: PreparedImport, template: ChalkLeeDocumen
     }
     return trial;
   };
-  const compiles = (trial: AutonomousDraft) => {
-    try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, trial), true).document); return true; }
-    catch { return false; }
-  };
-  const accepted: typeof moves = [];
-  const take = (group: typeof moves) => {
-    if (!group.length) return;
-    if (compiles(apply([...accepted, ...group]))) { accepted.push(...group); return; }
-    if (group.length === 1) return;
-    const middle = Math.ceil(group.length / 2);
-    take(group.slice(0, middle)); take(group.slice(middle));
-  };
-  take(moves.filter(move => move.kind === "answer" ? answerWith(draft.fragments, move.number, move.next!) : find(draft.fragments, move.number)));
+  const target = (move: (typeof moves)[number]) => (move.kind === "answer" ? answerWith(draft.fragments, move.number, move.next!) : find(draft.fragments, move.number))?.fragment.key;
+  // A move the compiler cannot take is left out; which one, among those into the same fragment.
+  const accepted = takenItems(moves.filter(target), move => target(move)!,
+    group => { try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, apply(group)), true).document); return undefined; } catch (error) { return error instanceof Error ? error.message : String(error); } },
+    group => unsavedFragments(input, template, withOriginalParagraphs(input, apply(group))));
   return accepted.length ? apply(accepted) : draft;
 }
 
@@ -546,17 +553,10 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     return [{ key: `program_section_${at}`, order: at, unitIds: [entry.unitId], blocks: [{ ref: entry.ref, as: "heading", level: marked ?? 2 }], continuesPrevious: false, warnings: [] }];
   });
   const withFragments = (fragments: AutonomousFragment[]) => ({ ...base, fragments: [...base.fragments, ...sections, ...fragments] });
-  // A question the compiler cannot take stays as text and does not hold back the others. Halving finds it in a few
-  // compiles, and the time limit keeps a very long paper from holding up the app.
-  const accepted: Candidate[] = [], deadline = Date.now() + MAX_ORGANIZE_MS;
-  const take = (group: Candidate[]) => {
-    if (!group.length || Date.now() > deadline) return;
-    if (compiles(withFragments([...accepted, ...group].map(fragment)))) { accepted.push(...group); return; }
-    if (group.length === 1) return;
-    const middle = Math.ceil(group.length / 2);
-    take(group.slice(0, middle)); take(group.slice(middle));
-  };
-  take(candidates);
+  // A question the compiler cannot take stays as text and does not hold back the others; the time limit keeps a very long
+  // paper from holding up the app.
+  const accepted = takenItems(candidates, candidate => fragment(candidate).key, group => compiles(withFragments(group.map(fragment))) ? undefined : "不能保存",
+    group => unsavedFragments(input, template, withOriginalParagraphs(input, withFragments(group.map(fragment)))), undefined, Date.now() + MAX_ORGANIZE_MS);
   const draft = withFragments(accepted.map(fragment));
   const covered = new Set(draft.fragments.flatMap(item => collectSourceRefs(item.blocks)));
   const rest = candidates.filter(candidate => !accepted.includes(candidate));

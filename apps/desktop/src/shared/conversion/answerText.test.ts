@@ -382,6 +382,20 @@ describe("source-only compact answers", () => {
     expect(compactImportAnswers("7. 1, 6, 1. 7", true)).toBeUndefined();
   });
 
+  it("ends a part's key at the next part's title when that part has a key of its own, whatever the title's style", () => {
+    const entries = (texts: string[]) => wordSourceEntries(texts.map((text, i) => ({ type: "paragraph", attrs: { id: `s${i}` }, content: [{ type: "text", text }] })) as any)
+      .map(entry => [entry.text.slice(0, 6), entry.role, entry.questionNumber]);
+    const topic = (title: string, verbs: string[]) => [title, ...verbs.map((verb, i) => `${i + 1}. He ________ (${verb}) every day.`), "参考答案：",
+      ...verbs.flatMap((verb, i) => [`${i + 1}. ${verb}s`, "【详解】句意：……"])];
+    expect(entries([...topic("专题01 一般现在时", ["walk", "run"]), ...topic("专题02 现在进行时", ["swim", "read"])]).slice(8)).toEqual([
+      ["专题02 现", "heading", undefined], ["1. He ", "body", "1"], ["2. He ", "body", "2"], ["参考答案：", "heading", undefined],
+      ["1. swi", "answer", "1"], ["【详解】句意", "analysis", "1"], ["2. rea", "answer", "2"], ["【详解】句意", "analysis", "2"]
+    ]);
+    // A key at the end of the book, by chapters: the chapters' titles in it are the key's.
+    expect(entries(["第一章 一般现在时", "1. He ________ (walk) every day.", "第二章 现在进行时", "1. He ________ (swim) now.", "参考答案：", "第一章", "1. walks", "第二章", "1. is swimming"]).slice(5))
+      .toEqual([["第一章", "heading", undefined], ["1. wal", "answer", "1"], ["第二章", "heading", undefined], ["1. is ", "answer", "1"]]);
+  });
+
   it("keeps a solution's points in an answer paper whose title opens an answer section", () => {
     const entries = (texts: string[]) => wordSourceEntries(texts.map((text, i) => ({ type: "paragraph", attrs: { id: `s${i}` }, content: [{ type: "text", text }] })) as any)
       .map(entry => [entry.role, entry.questionNumber]);
