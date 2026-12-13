@@ -1,4 +1,4 @@
-import { PICTURE, imageRowKinds } from "./imageContent";
+import { PICTURE, blockContentKinds } from "./blockContent";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
@@ -70,7 +70,7 @@ function figureIndex(doc: ProseMirrorNode): FigureIndex {
   if (!index) {
     const found: FigureIndex["found"] = new Map(), ids = new Set<string>();
     doc.descendants((node, position) => {
-      if (!(imageRowKinds(node) & PICTURE)) return false;
+      if (!(blockContentKinds(node) & PICTURE)) return false;
       if (node.type.name !== "image" && node.type.name !== "imageInline") return true;
       if (!found.has(node.attrs.id)) found.set(node.attrs.id, { node, position });
       if (node.attrs.id && node.attrs.assetId) ids.add(String(node.attrs.id));

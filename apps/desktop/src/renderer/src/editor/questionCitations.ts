@@ -5,6 +5,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { printedCitation, questionCitation } from "../../../shared/document/citation";
 import { printedDifficulty } from "../../../shared/document/printedDifficulty";
 import { blockDecorationSet } from "./blockDecorations";
+import { onlyQuestionNumbersChanged } from "./questionNumberStep";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -81,7 +82,7 @@ export const ChalkLeeQuestionCitationExtension = Extension.create({
       state: {
         init: (_config, state) => chalkLeeCitationDecorations(state.doc),
         apply: (transaction, current) => {
-          if (!transaction.docChanged) return current;
+          if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return current;
           // Inserting prose at the start of a stem leaves its prefix widgets
           // on the left. Neither the owner nor the first block type changes.
           return chalkLeeInlineProseEdit(transaction)

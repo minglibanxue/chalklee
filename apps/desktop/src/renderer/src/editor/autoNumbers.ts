@@ -3,7 +3,7 @@ import { removedPaperQuestions } from "./questionNumberStep";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { paperRangeOrigin } from "./paperRange";
-import { chalkLeeInlineProseEdit } from "./paragraphEdits";
+import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
@@ -159,7 +159,7 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
         init: (_config, state) => chalkLeeAutoNumberDecorations(state.doc),
         apply: (transaction, decorations) => {
           if (!transaction.docChanged) return decorations;
-          if (chalkLeeInlineProseEdit(transaction)) return decorations.map(transaction.mapping, transaction.doc);
+          if (chalkLeeQuestionBodyEdit(transaction)) return decorations.map(transaction.mapping, transaction.doc);
           if (paperRangeOrigin(transaction.doc)) return chalkLeeAutoNumberDecorations(transaction.doc);
           return mapFixedPaperSpacing(transaction, decorations) ?? chalkLeeAutoNumberDecorations(transaction.doc);
         }

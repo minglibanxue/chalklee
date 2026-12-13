@@ -264,17 +264,17 @@ export function chalkLeeQuestionMoveSourceBlankIds(
     : [null, null];
 }
 
+export function recordFixedBlankLabel(labels: Map<string, string>, attrs: JSONContent["attrs"]) {
+  const id = attrs?.sourceBlankId, number = attrs?.number;
+  if (typeof id !== "string" || !id || number?.mode !== "fixed") return;
+  const label = String(number.label ?? "");
+  if (/^\d+$/.test(label)) labels.set(id, label);
+}
+
 export function chalkLeeFixedQuestionBlankLabels(questions: JSONContent[]): Record<string, string> {
-  const entries = questions.flatMap((question) => {
-    if (question.type !== "question") return [];
-    const sourceBlankId = typeof question.attrs?.sourceBlankId === "string" ? question.attrs.sourceBlankId : "";
-    const number = question.attrs?.number;
-    const label = number && typeof number === "object" && (number as { mode?: unknown }).mode === "fixed"
-      ? String((number as { label?: unknown }).label ?? "")
-      : "";
-    return sourceBlankId && /^\d+$/.test(label) ? [[sourceBlankId, label] as const] : [];
-  });
-  return Object.fromEntries(entries);
+  const labels = new Map<string, string>();
+  for (const question of questions) if (question.type === "question") recordFixedBlankLabel(labels, question.attrs);
+  return Object.fromEntries(labels);
 }
 
 /** A value for a text style attribute, or how to make it from the span's own: a font keeps the span's other script. */

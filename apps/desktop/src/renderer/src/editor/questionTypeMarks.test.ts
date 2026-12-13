@@ -7,14 +7,16 @@ import type { DecorationSet } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
 import { setQuestionNumbers } from "./questionNumberStep";
 import { createQuestionTemplate } from "./editing";
-import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { chalkLeeDropImageTransaction, findChalkLeeImage } from "./imageLayout";
+import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
+import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
   ChalkLeeDocumentNode,
-  ChalkLeeParagraphNode,
+  ChalkLeeParagraphNode, ChalkLeeBlankNode, ChalkLeeInlineImageNode, ChalkLeeTableNode, ChalkLeeTableRowNode, ChalkLeeTableCellNode,
   ...chalkLeeStructuralExtensions
 ]);
 
@@ -52,6 +54,27 @@ const position = (doc: ProseMirrorNode, found: (node: ProseMirrorNode, parent: P
 };
 
 describe("question type marks while editing", () => {
+  it("follows a picture moved into a table and still detects a new blank in the same cell", () => {
+    const { nodes } = schema;
+    const image = nodes.imageInline.create({ id: "picture", assetId: "asset" });
+    const line = nodes.paragraph.create({ id: "figure" }, image);
+    const cell = nodes.tableCell.create(null, nodes.paragraph.create({ id: "cell-text" }, schema.text("内容")));
+    const table = nodes.table.create(null, nodes.tableRow.create(null, cell));
+    const stem = nodes.questionStem.create(null, [nodes.paragraph.create(), line, table]);
+    const doc = nodes.doc.create(null, [nodes.question.create({ id: "first" }, stem), schema.nodeFromJSON(question("next"))]);
+    let state = EditorState.create({ schema, doc, plugins: [chalkLeeQuestionTypePlugin()] });
+    const target = position(doc, node => node.attrs.id === "cell-text");
+    state = state.apply(chalkLeeDropImageTransaction(state, "picture", { kind: "line", pos: target })!);
+    const at = findChalkLeeImage(state.doc, "picture")!.pos;
+    expect(state.doc.resolve(at).node(-1).type.name).toBe("tableCell");
+    expect(marks(state).kept).toEqual(marks(state).read);
+    const before = chalkLeeQuestionTypeMark(state, "first");
+    state = state.apply(state.tr.replaceWith(at, at + 1, nodes.blank.create({ id: "blank" })));
+    expect(findChalkLeeImage(state.doc, "picture")).toBeNull();
+    expect(chalkLeeQuestionTypeMark(state, "first")).not.toEqual(before);
+    expect(marks(state).kept).toEqual(marks(state).read);
+  });
+
   it("drops a deleted question from the type map and keeps the following question under its heading", () => {
     const first = paper();
     const start = first.doc.child(0).nodeSize, question = first.doc.child(1);

@@ -1,3 +1,4 @@
+import { blockContentKinds, QUESTION } from "./blockContent";
 import { chalkLeeQuestionNames } from "./questionNames";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -70,7 +71,7 @@ interface IndexedQuestion {
   betweenIsolatingBlocks: boolean;
   duplicate?: boolean;
 }
-interface QuestionIndex { found: Map<unknown, IndexedQuestion>; names?: Map<string, string> }
+interface QuestionIndex { found: Map<unknown, IndexedQuestion>; names?: ReadonlyMap<string, string> }
 const questionIndexes = new WeakMap<ProseMirrorNode, QuestionIndex>();
 
 /** The questions of a document, read once for each version of it: the editor looks up the selected question several
@@ -90,7 +91,7 @@ function questionIndex(doc: ProseMirrorNode): QuestionIndex {
             betweenIsolatingBlocks: atRoot && !!node.type.spec.isolating && !!next?.type.spec.isolating });
         }
       }
-      return !node.isTextblock;
+      return Boolean(blockContentKinds(node) & QUESTION);
     });
     index = { found };
     questionIndexes.set(doc, index);

@@ -22,7 +22,8 @@ import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
-import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
+import { AI_SOLUTION, blockContentKinds } from "../blockContent";
+import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
 import { chalkLeeCanUnmarkQuestion, chalkLeeUnmarkQuestionTransaction } from "../questionMarking";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
@@ -236,7 +237,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     ? !isGroup && optionCount < 8
     : !solutions.content.content.some(child => child.type.name === part) && !(part === "questionAnswer" && answeredByParts(solutions))) : [];
   // An answer ChalkLee AI wrote says “答案（AI）” until the teacher, working on this question, says it is right.
-  const aiToCheck = offering && chalkLeeAiSolutionPositions(editor.state.doc, String(node.attrs.id)).length > 0;
+  // The restored question already includes its summary and its children's
+  // solutions. Resolving their document positions can wait for the click.
+  const aiToCheck = offering && Boolean(blockContentKinds(solutions) & AI_SOLUTION);
   // A whole question can carry the teacher's note, a slip under it; a group's note speaks for its subquestions.
   const hasNote = typeof node.attrs.note === "string" && node.attrs.note.length > 0;
   const [noteOpen, setNoteOpen] = useState(false);

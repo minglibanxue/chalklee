@@ -1,4 +1,4 @@
-import { AUTOMATIC, imageRowKinds } from "./imageContent";
+import { AUTOMATIC, blockContentKinds } from "./blockContent";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 
@@ -17,7 +17,7 @@ export function chalkLeeAutomaticImageRows(doc: PMNode, availableWidthPt?: numbe
   const maxHeight = page ? chalkLeePageSizePt(page).height - page.marginsPt.top - page.marginsPt.bottom - 18 : 700;
   const rows: ChalkLeeAutomaticImageRow[] = [];
   doc.descendants((parent, parentPos) => {
-    if (!(imageRowKinds(parent) & AUTOMATIC)) return false;
+    if (!(blockContentKinds(parent) & AUTOMATIC)) return false;
     if (!["questionStem", "questionMaterial", "questionAnswer", "questionAnalysis"].includes(parent.type.name)) return;
     let images: ChalkLeeAutomaticImageRow["images"] = [], used = 0;
     const flush = () => {

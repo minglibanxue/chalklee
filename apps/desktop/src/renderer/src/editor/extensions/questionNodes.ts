@@ -6,7 +6,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { QuestionNumberStep, removedPaperQuestions } from "../questionNumberStep";
-import { chalkLeeInlineProseEdit } from "../paragraphEdits";
+import { chalkLeeExistingPictureEdit, chalkLeeQuestionBodyEdit } from "../paragraphEdits";
 import { paperViewport } from "../paperViewport";
 import { ChalkLeeQuestionSolutionNode } from "../groupSolutions";
 import { editableBlockView } from "./editableBlockView";
@@ -179,7 +179,7 @@ export const ChalkLeeRegionStyleExtension = Extension.create({
       key: new PluginKey("chalkLeeRegionStyles"),
       // Inline text cannot create a region or change its style reference.
       appendTransaction: (transactions, _oldState, state) =>
-        transactions.some(tr => tr.docChanged && !chalkLeeInlineProseEdit(tr)) ? chalkLeeRegionStyleTransaction(state) : null
+        transactions.some(tr => tr.docChanged && !chalkLeeQuestionBodyEdit(tr)) ? chalkLeeRegionStyleTransaction(state) : null
     })];
   }
 });
@@ -298,8 +298,9 @@ export const chalkLeeStructuralExtensions = [
 ];
 
 /** Typing or erasing text within a single text block cannot add an ID or
- * change the last block. Structural paste and inline objects still need repair. */
+ * change the last block. A picture resized in place also keeps its original ID. */
 function preservesIdsAndTail(transaction: Transaction) {
+  if (chalkLeeExistingPictureEdit(transaction)) return true;
   if (removedPaperQuestions(transaction)) {
     const last = transaction.doc.lastChild;
     return Boolean(last && !needsTrailingEditingParagraph(last.type.name));

@@ -72,19 +72,26 @@ export class QuestionNumberStep extends Step {
 Step.jsonID("chalkleeQuestionNumbers", QuestionNumberStep);
 
 export function setQuestionNumbers(transaction: Transaction, changes: QuestionNumberChange[]) {
-  if (changes.length < 8) {
+  // Each AttrStep copies the entire root fragment. Even a short sequence
+  // of changed labels in a book should share a single copy and inverse.
+  if (changes.length < 2 || changes.length < 8 && transaction.doc.childCount < 1024) {
     for (const { pos, number } of changes) transaction.setNodeAttribute(pos, "number", number);
   } else {
     transaction.step(new QuestionNumberStep(changes.sort((left, right) => left.pos - right.pos)));
   }
 }
 
+const changesNumber = (step: Step) => step instanceof QuestionNumberStep || step instanceof AttrStep && step.attr === "number";
+
+export function onlyQuestionNumbersChanged(transaction: Transaction) {
+  return transaction.steps.every(changesNumber);
+}
+
 /** The only structural edit is removal of whole root questions. Numbers may
  * be updated in the same transaction without moving the surviving content. */
 export function removedPaperQuestions(transaction: Transaction) {
   const [first, ...rest] = transaction.steps;
-  if (!(first instanceof ReplaceStep) || first.slice.size || !rest.every(step =>
-    step instanceof QuestionNumberStep || step instanceof AttrStep && step.attr === "number")) return;
+  if (!(first instanceof ReplaceStep) || first.slice.size || !rest.every(changesNumber)) return;
   const from = transaction.before.resolve(first.from), to = transaction.before.resolve(first.to);
   if (from.depth || to.depth) return;
   const removed = transaction.before.slice(first.from, first.to).content;

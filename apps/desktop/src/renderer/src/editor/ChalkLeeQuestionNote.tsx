@@ -5,6 +5,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import { CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
 import { X } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { blockContentKinds, QUESTION_NOTE } from "./blockContent";
 import { questionNote } from "../../../shared/document/note";
 import { chalkLeeQuestionRegionTransaction } from "./editorContext";
 
@@ -38,13 +39,7 @@ function questionPosition(doc: ProseMirrorNode, id: string) {
 
 /** Whether any question of the paper has a note, for showing the note switch. */
 export function chalkLeeDocumentHasQuestionNotes(doc: ProseMirrorNode) {
-  let found = false;
-  doc.descendants(node => {
-    if (found) return false;
-    if ((node.type.name === "question" || node.type.name === "questionGroup") && typeof node.attrs.note === "string" && node.attrs.note.trim()) found = true;
-    return !node.isTextblock;
-  });
-  return found;
+  return Boolean(blockContentKinds(doc) & QUESTION_NOTE);
 }
 
 /**

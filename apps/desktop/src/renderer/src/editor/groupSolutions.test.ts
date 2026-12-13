@@ -11,6 +11,8 @@ import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolu
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent } from "./editing";
 import { chalkLeeQuestionRegionTransaction, selectedChalkLeeQuestionContext, findChalkLeeQuestionContext } from "./editorContext";
+import { editorQuestionStats } from "./paperSolutions";
+import { chalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { setQuestionRegion } from "./extensions/questionCommands";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
@@ -25,6 +27,20 @@ const layoutPlugin = () => new Plugin({appendTransaction: (transactions, _old, s
 const editingState = (node = group("g")) => EditorState.create({schema, doc:schema.nodeFromJSON(projectChalkLeeGroupSolutions(schema.nodes.doc.create(null, node).toJSON())), plugins:[history(), layoutPlugin()]});
 
 describe("question group answer and analysis summaries", () => {
+  it("counts current answers and keeps missing IDs in paper order after a group moves and an answer is cleared", () => {
+    const first = editingState(group("g", [question("a", "1", []), question("b")])).doc.firstChild!;
+    const empty = question("empty", "4", []);
+    const lines = Array.from({ length: 130 }, () => schema.nodes.paragraph.create());
+    let state = EditorState.create({ doc: schema.nodes.doc.create(null, [empty, ...lines, first]) });
+    expect(editorQuestionStats(state.doc)).toEqual(chalkLeeQuestionStats(state.doc));
+    state = state.apply(state.tr.delete(0, empty.nodeSize).insert(state.doc.content.size - empty.nodeSize, empty));
+    expect(editorQuestionStats(state.doc)).toEqual(chalkLeeQuestionStats(state.doc));
+    const solution = chalkLeeSolutionForQuestion(state.doc, "b", "questionAnalysis")!;
+    state = state.apply(state.tr.delete(solution.position, solution.position + solution.node.nodeSize));
+    expect(editorQuestionStats(state.doc)).toEqual(chalkLeeQuestionStats(state.doc));
+    expect(editorQuestionStats(state.doc).withoutAnalysisIds).toEqual(["g", "empty"]);
+  });
+
   it("saves grouped answers and marks from the revision where a long save began", async () => {
     const paragraph = schema.nodes.paragraph.create(null, schema.text("paper ".repeat(600), [schema.marks.bold.create()]));
     const blocks = [...Array.from({length: 12}, () => paragraph), group("group")];

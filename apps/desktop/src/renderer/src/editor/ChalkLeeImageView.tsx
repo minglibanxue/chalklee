@@ -53,13 +53,13 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const editable = selected && editor.isEditable;
   // Pairs across questions are not shown in columns, so columns offer none.
   const columns = editable ? Number(editor.view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1 : 0;
-  const candidates = columns === 1 ? chalkLeePairCandidates(editor.state.doc) : undefined;
-  const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
-  const previous = owner && candidates?.find(i => i.index === owner.index - 1);
-  const next = owner && candidates?.find(i => i.index === owner.index + 1);
   const position = editable ? getPos() : undefined;
   const placed = typeof position === "number" && editor.state.doc.nodeAt(position)?.attrs.id === node.attrs.id;
   const role = placed ? chalkLeeImageRole(editor.state.doc, position) : inline ? "text" : "block";
+  const candidates = columns === 1 && (role === "figure" || role === "block") ? chalkLeePairCandidates(editor.state.doc) : undefined;
+  const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
+  const previous = owner && candidates?.find(i => i.index === owner.index - 1);
+  const next = owner && candidates?.find(i => i.index === owner.index + 1);
   // A picture in a row of pictures has no alignment of its own.
   const placement = placed && !node.attrs.imagePairId && !slot ? chalkLeeImageAlignment(editor.state.doc, position) : null;
   const applyLayout = (value: ChalkLeeImageLayout | "wrap") => {

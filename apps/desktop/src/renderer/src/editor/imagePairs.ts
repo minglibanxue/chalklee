@@ -1,4 +1,4 @@
-import { AUTOMATIC, PAIRED, imageRowKinds } from "./imageContent";
+import { AUTOMATIC, PAIRED, blockContentKinds } from "./blockContent";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -76,13 +76,13 @@ export function chalkLeeImagePairPlugin() {
     return new Plugin({
       key: new PluginKey("chalkLeeImagePairs"),
       appendTransaction(transactions, _old, state) {
-        return transactions.some(tr => tr.docChanged) && (imageRowKinds(state.doc) & PAIRED) ? chalkLeeRepairImagePairs(state) : null;
+        return transactions.some(tr => tr.docChanged) && (blockContentKinds(state.doc) & PAIRED) ? chalkLeeRepairImagePairs(state) : null;
       },
       props: {
         decorations(state) {
           const cached = decorationsByDocument.get(state.doc);
           if (cached) return cached;
-          const kinds = imageRowKinds(state.doc);
+          const kinds = blockContentKinds(state.doc);
           const pairs = kinds & PAIRED ? chalkLeeImagePairs(state.doc) : [];
           const decorations = pairs.map(pair => Decoration.widget(pair.rowAt, () => {
             const row = document.createElement("div");

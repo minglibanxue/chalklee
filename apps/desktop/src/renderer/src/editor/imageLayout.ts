@@ -1,3 +1,4 @@
+import { blockContentKinds, PICTURE } from "./blockContent";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
@@ -14,7 +15,10 @@ export function findChalkLeeImage(doc: PMNode, id: string) {
   const cached = lastImage.get(doc);
   if (cached && cached.node.attrs.id === id) return cached;
   let result: { node: PMNode; pos: number } | null = null;
-  doc.descendants((node, pos) => { if (isChalkLeeImage(node) && node.attrs.id === id) result = { node, pos }; });
+  doc.descendants((node, pos) => {
+    if (!(blockContentKinds(node) & PICTURE)) return false;
+    if (isChalkLeeImage(node) && node.attrs.id === id) result = { node, pos };
+  });
   if (result) lastImage.set(doc, result);
   return result as { node: PMNode; pos: number } | null;
 }

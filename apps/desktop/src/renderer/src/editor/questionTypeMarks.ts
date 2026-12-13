@@ -2,8 +2,8 @@ import { Extension } from "@tiptap/core";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
-import { chalkLeeInlineProseEdit } from "./paragraphEdits";
-import { removedPaperQuestions } from "./questionNumberStep";
+import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
+import { onlyQuestionNumbersChanged, removedPaperQuestions } from "./questionNumberStep";
 import { paperRangeOrigin } from "./paperRange";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -119,22 +119,29 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
     apply: (transaction, value) => {
       const course = transaction.getMeta(questionTypesKey) as string | null | undefined;
       if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
-      if (!transaction.docChanged) return value;
+      if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return value;
       // Typing in a book would otherwise read all of its questions again on each key.
-      if (chalkLeeInlineProseEdit(transaction, (before, after) =>
+      if (chalkLeeQuestionBodyEdit(transaction, (before, after) =>
         questionTypeFromHeading(headingText(before), value.course) === questionTypeFromHeading(headingText(after), value.course))) {
         return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
       }
       const deletion = removedPaperQuestions(transaction);
-      // Mapping across the boundary of a nested set makes ProseMirror rebuild
-      // all root marks. Recompute with the grouped builder in that case.
-      const next = deletion && transaction.doc.maybeChild(deletion.index);
-      const touchesNested = next?.type.name === "box" || next?.type.name === "questionGroup" ||
-        deletion?.removed.content.some(node => node.type.name === "questionGroup");
-      if (deletion && !touchesNested) {
+      if (deletion) {
         const marks = new Map(value.marks);
         deletion.removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });
-        return { ...value, marks, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+        // At a nested boundary ordinary mapping rebuilds the root set by
+        // scanning every mark for every block. Map the surviving nodes once.
+        const next = transaction.doc.maybeChild(deletion.index);
+        const nested = next?.type.name === "box" || next?.type.name === "questionGroup" ||
+          deletion.removed.content.some(node => node.type.name === "questionGroup");
+        const decorations = nested
+          ? blockDecorationSet(transaction.doc, value.decorations.find().flatMap(mark => {
+            if (mark.to <= deletion.from) return mark;
+            const size = deletion.removed.size;
+            return mark.from < deletion.from + size ? [] : Decoration.node(mark.from - size, mark.to - size, {}, mark.spec);
+          }))
+          : value.decorations.map(transaction.mapping, transaction.doc);
+        return { ...value, marks, decorations };
       }
       return { course: value.course, ...questionTypeMarks(transaction.doc, value.course) };
     }

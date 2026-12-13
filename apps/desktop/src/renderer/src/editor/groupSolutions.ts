@@ -2,13 +2,27 @@ import { Extension, Node } from "@tiptap/core";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { blockContentKinds, SOLUTION } from "./blockContent";
+
+type Solution = { node: PMNode; position: number };
+const solutionsByOwner = new WeakMap<PMNode, Map<string, Solution[]>>();
 
 export function chalkLeeSolutionsForQuestion(doc: PMNode, questionId: string) {
-  const result: { node: PMNode; position: number }[] = [];
-  doc.descendants((node, position) => {
-    if (node.type.name === "questionSolution" && node.attrs.questionId === questionId) result.push({node, position});
-  });
-  return result;
+  let owners = solutionsByOwner.get(doc);
+  if (!owners) {
+    const index = new Map<string, Solution[]>();
+    doc.descendants((node, position) => {
+      if (node.type.name === "questionSolution") {
+        const owner = node.attrs.questionId;
+        const items = index.get(owner) ?? [];
+        items.push({ node, position });
+        index.set(owner, items);
+      }
+      return Boolean(blockContentKinds(node) & SOLUTION);
+    });
+    solutionsByOwner.set(doc, owners = index);
+  }
+  return owners.get(questionId)?.slice() ?? [];
 }
 
 export function chalkLeeSolutionForQuestion(doc: PMNode, questionId: string, regionType?: string) {

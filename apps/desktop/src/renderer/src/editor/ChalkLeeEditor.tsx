@@ -142,7 +142,7 @@ import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
 import { changePaperView, initialPaperView, paperViewFromOptions, paperViewOptions, revealPaperView, type PaperView, type TeacherContentPresent } from "./outputChoice";
-import { chalkLeeAiSolutionsPresent, chalkLeeOwnAnswerSpacePresent, chalkLeeSolutionsPresent } from "./paperSolutions";
+import { chalkLeeAiSolutionsPresent, chalkLeeOwnAnswerSpacePresent, chalkLeeSolutionsPresent, editorQuestionStats } from "./paperSolutions";
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
@@ -151,7 +151,8 @@ import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTIO
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
-import { chalkLeeQuestionStats, nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
+import { chalkLeeExistingPictureEdit } from "./paragraphEdits";
+import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
 import { setSelectedBlockStyle, isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } from "./imageFiles";
@@ -610,8 +611,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [archive.document]);
   useEffect(() => { modifiedAtRef.current = modifiedAt; }, [modifiedAt]);
 
+  const outlinedDoc = useRef<ProseMirrorNode>();
   const reportOutline = useCallback((editor: Editor) => {
-    onOutline(buildChalkLeeOutline(paperSnapshot(editor)));
+    const doc = paperSnapshot(editor);
+    if (outlinedDoc.current === doc) return;
+    outlinedDoc.current = doc;
+    onOutline(buildChalkLeeOutline(doc));
   }, [onOutline]);
   useEffect(() => () => window.clearTimeout(textUiTimerRef.current), []);
 
@@ -711,17 +716,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       // Other revisions wait for the React commit to finish updating the paper.
       // A deletion can already be on screen while its pagination is pending. Classify the
       // keystroke against its own transaction; reflow compares against the last measured paper.
-      const textEdit = pagination && paginatedDocRef.current && !nextDesign?.css
+      const viewport = paperViewport(nextEditor);
+      // Pictures do not contribute to section titles or question excerpts.
+      // A pending text edit or an appended repair must still reach the rail.
+      if (viewport && outlinedDoc.current === transaction.before && nextDoc === transaction.doc && chalkLeeExistingPictureEdit(transaction))
+        outlinedDoc.current = nextDoc;
+      const textEdit = !viewport && pagination && paginatedDocRef.current && !nextDesign?.css
         && paginationReadyRevisionRef.current === nextRevision - 1
         && chalkLeeEditedTopLevelStem(transaction.before, nextDoc) !== null;
       window.clearTimeout(textUiTimerRef.current);
       textUiTimerRef.current = undefined;
-      const inlineImageEdit = !textEdit && pagination && paginatedDocRef.current && !nextDesign?.css
+      const inlineImageEdit = !viewport && !textEdit && pagination && paginatedDocRef.current && !nextDesign?.css
         && nextDoc.childCount >= 128 && chalkLeeEditedInlineImageStem(transaction.before, nextDoc) !== null;
-      const deferOutline = Boolean(paperViewport(nextEditor)) || textEdit || inlineImageEdit || nextEditor.view.composing || transaction.getMeta("composition") != null
+      const deferOutline = Boolean(viewport) || textEdit || inlineImageEdit || nextEditor.view.composing || transaction.getMeta("composition") != null
         || chalkLeeEditedTopLevelText(transaction.before, nextDoc) != null;
       if (deferOutline) {
-        if (textEdit || pagination && paperViewport(nextEditor)) {
+        if (textEdit || pagination && viewport) {
           paginationReadyRevisionRef.current = nextRevision;
           pagination.schedule("edit");
         } else {
@@ -996,7 +1006,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const questionStatsRef = useRef<ChalkLeeQuestionStats>();
   const questionStats = useMemo(() => {
     if (!active || !editorDoc || !inspector.propertiesVisible) return undefined;
-    const counted = chalkLeeQuestionStats(editorDoc);
+    const counted = editorQuestionStats(editorDoc);
     if (!sameQuestionStats(questionStatsRef.current, counted)) questionStatsRef.current = counted;
     return questionStatsRef.current;
   }, [active, editorDoc, inspector.propertiesVisible]);
@@ -1026,7 +1036,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
    */
   const revealQuestionWithout = useCallback((region: "answer" | "analysis") => {
     if (!editor) return;
-    const stats = chalkLeeQuestionStats(editor.state.doc);
+    const stats = editorQuestionStats(editor.state.doc);
     const id = nextQuestionAmong(stats, region === "answer" ? stats.withoutAnswerIds : stats.withoutAnalysisIds, lastWithoutRef.current[region]);
     if (!id) return;
     lastWithoutRef.current[region] = id;

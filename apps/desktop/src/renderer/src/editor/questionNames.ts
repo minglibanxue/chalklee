@@ -7,7 +7,7 @@ import { chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestio
  * group itself being 第 33–36 题. A question shown without a number is 题目, such a group 题组; the one a box numbered
  * by its title holds alone is named as the box is, as 例1.
  */
-export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string> {
+export function chalkLeeQuestionNames(doc: ProseMirrorNode): ReadonlyMap<string, string> {
   return questionNumbers(doc).names;
 }
 
@@ -15,11 +15,15 @@ export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string>
  * The number each question and group prints, by id, as written in its label or counted: "3", "例1", a subquestion's
  * "2"; null where none is printed, as for a group that continues the paper's numbers or a question its box names.
  */
-export function chalkLeeQuestionShownLabels(doc: ProseMirrorNode): Map<string, string | null> {
+export function chalkLeeQuestionShownLabels(doc: ProseMirrorNode): ReadonlyMap<string, string | null> {
   return questionNumbers(doc).labels;
 }
 
+const numbersByDoc = new WeakMap<ProseMirrorNode, { names: Map<string, string>; labels: Map<string, string | null> }>();
+
 function questionNumbers(doc: ProseMirrorNode) {
+  const cached = numbersByDoc.get(doc);
+  if (cached) return cached;
   const names = new Map<string, string>(), labels = new Map<string, string | null>(), counter = chalkLeeQuestionCounter();
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
   // The number a question shows: its own label, its place, or none.
@@ -58,5 +62,7 @@ function questionNumbers(doc: ProseMirrorNode) {
     }
   });
   visit(doc);
-  return { names, labels };
+  const numbers = { names, labels };
+  numbersByDoc.set(doc, numbers);
+  return numbers;
 }

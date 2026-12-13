@@ -1,12 +1,13 @@
-import { Extension, type JSONContent } from "@tiptap/core";
+import { Extension } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { chalkLeeInlineProseEdit } from "./paragraphEdits";
-import { setQuestionNumbers, type QuestionNumberChange } from "./questionNumberStep";
+import { BLANK, blockContentKinds, LINKED_QUESTION } from "./blockContent";
+import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
+import { removedPaperQuestions, setQuestionNumbers, type QuestionNumberChange } from "./questionNumberStep";
 import { chalkLeeBoxNamedQuestionIds } from "./boxNumbering";
 import { chalkLeeFixedNumberRunChanges } from "../../../shared/document/numbering";
-import { chalkLeeFixedQuestionBlankLabels } from "./editing";
+import { recordFixedBlankLabel } from "./editing";
 
 /**
  * Keeps each run of fixed question numbers (an excerpt numbered 4, 5, 6, 7)
@@ -14,14 +15,14 @@ import { chalkLeeFixedQuestionBlankLabels } from "./editing";
  * chalkLeeFixedNumberRunChanges. The paper's questions and each group's
  * subquestions are numbered separately. Returns whether any number changed.
  */
-export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set()) {
-  const before = questionLists(previousDoc);
+export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set(), rootDeletion = false) {
+  const before = questionLists(previousDoc, rootDeletion);
   const changes: QuestionNumberChange[] = [];
   let continuing: Set<string> | null = null;
-  for (const [container, questions] of questionLists(transaction.doc)) {
+  for (const [container, questions] of questionLists(transaction.doc, rootDeletion)) {
     const previous = before.get(container) ?? [];
     if (!moved.size && previous.length === questions.length && previous.every((question, index) => question.id === questions[index].id)) continue;
-    continuing ??= continuingQuestionIds(transaction.doc);
+    continuing ??= rootDeletion ? new Set() : continuingQuestionIds(transaction.doc);
     for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved, continuing)) {
       const { node, position } = questions[index];
       changes.push({ pos: position, number: { ...node.attrs.number, mode: "fixed", label } });
@@ -35,14 +36,16 @@ export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousD
 
 /** Blanks in a passage show the fixed number of the question that answers them. */
 export function syncChalkLeeFixedQuestionBlankLabels(transaction: Transaction) {
-  const questions: JSONContent[] = [];
+  const kinds = blockContentKinds(transaction.doc);
+  if (!(kinds & LINKED_QUESTION) || !(kinds & BLANK)) return;
+  const blankLabels = new Map<string, string>();
   const blanks: Array<{ node: ProseMirrorNode; position: number }> = [];
   transaction.doc.descendants((node, position) => {
-    if (node.type.name === "question" && node.attrs.sourceBlankId) questions.push({ type: "question", attrs: node.attrs });
+    if (node.type.name === "question") recordFixedBlankLabel(blankLabels, node.attrs);
     if (node.type.name === "blank") blanks.push({ node, position });
+    return Boolean(blockContentKinds(node) & (BLANK | LINKED_QUESTION));
   });
-  if (!questions.length || !blanks.length) return;
-  const blankLabels = new Map(Object.entries(chalkLeeFixedQuestionBlankLabels(questions)));
+  if (!blankLabels.size) return;
   blanks.forEach(({ node, position }) => {
     const label = blankLabels.get(String(node.attrs.id ?? ""));
     if (label && node.attrs.label !== label) {
@@ -66,7 +69,7 @@ function continuingQuestionIds(doc: ProseMirrorNode) {
 type ListedQuestion = { id: string; number: unknown; adjacentToPrevious: boolean; node: ProseMirrorNode; position: number };
 
 /** The paper's questions, boxes included (key "doc"), and each group's subquestions (key: the list's id). */
-function questionLists(doc: ProseMirrorNode) {
+function questionLists(doc: ProseMirrorNode, rootOnly: boolean) {
   const lists = new Map<string, ListedQuestion[]>();
   const named = chalkLeeBoxNamedQuestionIds(doc);
   const collect = (container: ProseMirrorNode, key: string, contentStart: number) => {
@@ -81,7 +84,7 @@ function questionLists(doc: ProseMirrorNode) {
           questions.push({ id: String(node.attrs.id ?? ""), number: node.attrs.number, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, node, position });
           onlyEmptyLines = true;
         }
-        node.forEach((child, childOffset) => {
+        if (!rootOnly) node.forEach((child, childOffset) => {
           if (child.type.name === "subQuestionList") collect(child, String(child.attrs.id ?? ""), position + 1 + childOffset + 1);
         });
       } else if (node.type.name === "box") {
@@ -111,10 +114,14 @@ export function chalkLeeFixedNumberRunsPlugin() {
   return new Plugin({
     key: new PluginKey("chalkLeeFixedNumberRuns"),
     appendTransaction: (transactions, oldState, state) => {
-      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeInlineProseEdit(transaction)) || transactions.some(isHistoryTransaction)
+      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeQuestionBodyEdit(transaction)) || transactions.some(isHistoryTransaction)
         || transactions.some(transaction => transaction.getMeta(CHALKLEE_PRINTED_NUMBERS_KEPT))) return null;
       const transaction = state.tr;
-      if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc)) return null;
+      // Dropping whole root questions cannot move a surviving question into
+      // another group or change the order of any remaining subquestion list.
+      const changes = transactions.filter(tr => tr.docChanged);
+      const rootDeletion = changes.length === 1 && Boolean(removedPaperQuestions(changes[0]));
+      if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc, undefined, rootDeletion)) return null;
       if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);
       return transaction;
     }
