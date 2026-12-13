@@ -597,8 +597,8 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
   context: ChalkLeeQuestionContext;
   /** The paper's stage and subject (初中物理), which decides the types offered. */
   typeCourse?: string | null;
-  /** The paper's years and grades, set in its properties or read from it, which its questions take by default. */
-  paperContext?: QuestionContext;
+  /** The paper's years, grades and citation, set in its properties or read from it. */
+  paperContext?: QuestionContext & { citation?: string | null };
 }) {
   const withQuestion = (action: (position: number, node: ProseMirrorNode) => void) => {
     const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
@@ -621,8 +621,8 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     questionType={questionType}
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
-    // A question of the paper says where it comes from; a subquestion's is its group's.
-    // A question of the paper counts for a year and grade in the library; a subquestion for its group's.
+    // Subquestions share their group's citation, year and grade.
+    paperCitation={paperContext?.citation}
     yearAndGrade={paperLevel && paperContext ? questionContextOf(Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [], context.node.attrs.citation, paperContext) : undefined}
     onYearOrGradeChange={(kind, value) => {
       if (editor.isDestroyed) return;
@@ -674,6 +674,7 @@ function QuestionSettings({
   onReturnToEditor,
   questionType,
   onTypeChange,
+  paperCitation,
   onCitationChange,
   yearAndGrade,
   onYearOrGradeChange,
@@ -696,6 +697,7 @@ function QuestionSettings({
   /** Shown for a question of the paper, not for a subquestion. */
   questionType?: ChalkLeeQuestionTypeChoice;
   onTypeChange?(typeName: string | null): void;
+  paperCitation?: string | null;
   /** Shown for a question of the paper, not for a subquestion. */
   onCitationChange?(citation: string | null): void;
   /** For a question of the paper: the years and grades it is tagged with, and what it takes without such tags. */
@@ -789,8 +791,8 @@ function QuestionSettings({
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
           {yearAndGrade && onYearOrGradeChange ? <ChalkLeeQuestionContextRows own={yearAndGrade.own} auto={yearAndGrade.auto} onChange={onYearOrGradeChange} /> : null}
-          {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} empty="未设置" label="题目出处"
-            title="印在题号后面，如 2018 蛟川二模" onChange={onCitationChange} /> : null}
+          {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} inherited={paperCitation} empty="未设置" label="题目出处"
+            title="单独填写的出处印在题号后面，如 2018 蛟川二模" onChange={onCitationChange} /> : null}
           {/* Year and grade tags show as the rows above. */}
           <ChalkLeeQuestionTags tags={(Array.isArray(node.attrs.tags) ? node.attrs.tags as string[] : []).filter(tag => !yearAndGrade || !isQuestionContextTag(tag))} isGroup={isGroup}
             onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />

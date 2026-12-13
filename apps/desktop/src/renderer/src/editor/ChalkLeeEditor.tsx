@@ -21,7 +21,7 @@ import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
-import { questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { detectedPaperCitation, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
 import { keepReplacedQuestionPlace, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
@@ -1209,11 +1209,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // do not know, so the paper looks as it is put out.
   const answerSpaceSubject = paperSettings.subject ?? questionSubjectFrom(paperLead, "", "");
   useEffect(() => { if (editor && !editor.isDestroyed) setChalkLeeAnswerSpaceSubject(editor, answerSpaceSubject); }, [editor, answerSpaceSubject]);
-  // The year and grade the paper's questions take unless they say otherwise, read as document properties read them.
+  // The year, grade and citation the paper's questions take by default, read as document properties read them.
   const paperPath = inspector.workspaceRoot ? workspaceRelativePath(inspector.workspaceRoot, filePath) : filePath.split(/[\\/]/).pop() ?? "";
   const documentTags = archive.document.metadata.tags;
-  const paperContext = useMemo(() => questionPaperSettled(questionPaperDetected(paperLead, paperPath, documentTags), paperSettings),
-    [paperLead, paperPath, documentTags, paperSettings]);
+  const paperContext = useMemo(() => ({
+    ...questionPaperSettled(questionPaperDetected(paperLead, paperPath, documentTags), paperSettings),
+    citation: paperSettings.citation ?? detectedPaperCitation(paperLead, paperPath)
+  }), [paperLead, paperPath, documentTags, paperSettings]);
   // The box the caret is in, or selected text, shows in ChalkLee AI's message box like a selected question.
   const [pointedAt, setPointedAt] = useState<AssistantPointedAt | null>(null);
   useEffect(() => {
