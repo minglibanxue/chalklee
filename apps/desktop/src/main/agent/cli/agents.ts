@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import type { AiCliProviderId, AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import { AI_CLI_DEFAULT_MODEL, aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliDialect } from "./events";
@@ -6,6 +9,11 @@ import type { CliDialect } from "./events";
 export const CLI_MCP_SERVER = "chalklee";
 /** Codex reads the run's connection token from this variable instead of the command line. */
 export const CLI_TOKEN_ENV = "CHALKLEE_AI_TOKEN";
+/**
+ * The run's server in Codex, under a name of its own: Codex refuses an address for a server of the person's config
+ * that starts a program, as the "chalklee" one added for ChalkLee as an AI app outside it does.
+ */
+const CODEX_SERVER = `${CLI_MCP_SERVER}_run`;
 /** Asking the teacher to confirm a step can take a while; the tools must not give up on the call meanwhile. */
 const TOOL_TIMEOUT_SECONDS = 30 * 60;
 
@@ -26,6 +34,8 @@ export interface CliRunInput {
   tools: readonly string[];
   /** An empty folder of the run's own, so project settings and instructions elsewhere do not apply. */
   directory: string;
+  /** MCP servers in the person's Codex config, switched off for the run as other tools leave theirs out. */
+  codexServers?: readonly string[];
 }
 
 export interface CliLaunch {
@@ -42,6 +52,22 @@ export interface CliLaunch {
 
 const useModel = (model: string) => model.trim() && model !== AI_CLI_DEFAULT_MODEL ? model.trim() : undefined;
 const toml = (value: string) => JSON.stringify(value);
+const tomlKey = (name: string) => /^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name);
+
+/** The MCP servers a Codex config file sets up, by their table names. */
+export function codexConfigServers(config: string): string[] {
+  const names = new Set<string>();
+  for (const match of config.matchAll(/^\s*\[\s*mcp_servers\s*\.\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*\]\s*(?:#.*)?$/gm)) {
+    names.add(match[1] !== undefined ? JSON.parse(`"${match[1]}"`) as string : match[2] ?? match[3]);
+  }
+  return [...names];
+}
+
+/** What the person's Codex config sets up, read where Codex reads it; nothing when there is none. */
+export async function readCodexServers(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const home = env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  try { return codexConfigServers(await readFile(path.join(home, "config.toml"), "utf8")); } catch { return []; }
+}
 
 /** Tools that cannot take a system prompt get it at the head of the message, as the instructions to follow. */
 function withInstructions(input: CliRunInput) {
@@ -85,10 +111,12 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
         "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral",
         ...[
           // No commands, web or local pictures: workspace files are reached only through ChalkLee's tools.
-          "features.shell_tool=false", `web_search="disabled"`, "tools.view_image=false", `developer_instructions=${toml(input.systemPrompt)}`,
-          `mcp_servers.${CLI_MCP_SERVER}.url=${toml(input.mcp.url)}`, `mcp_servers.${CLI_MCP_SERVER}.bearer_token_env_var=${toml(CLI_TOKEN_ENV)}`,
-          `mcp_servers.${CLI_MCP_SERVER}.required=true`, `mcp_servers.${CLI_MCP_SERVER}.startup_timeout_sec=30`,
-          `mcp_servers.${CLI_MCP_SERVER}.tool_timeout_sec=${TOOL_TIMEOUT_SECONDS}`, `mcp_servers.${CLI_MCP_SERVER}.default_tools_approval_mode="approve"`,
+          // Codex since 0.170 refuses settings it no longer has, such as the one that switched its picture viewer off.
+          "features.shell_tool=false", `web_search="disabled"`, `developer_instructions=${toml(input.systemPrompt)}`,
+          ...(input.codexServers ?? []).filter(name => name !== CODEX_SERVER).map(name => `mcp_servers.${tomlKey(name)}.enabled=false`),
+          `mcp_servers.${CODEX_SERVER}.url=${toml(input.mcp.url)}`, `mcp_servers.${CODEX_SERVER}.bearer_token_env_var=${toml(CLI_TOKEN_ENV)}`,
+          `mcp_servers.${CODEX_SERVER}.required=true`, `mcp_servers.${CODEX_SERVER}.startup_timeout_sec=30`,
+          `mcp_servers.${CODEX_SERVER}.tool_timeout_sec=${TOOL_TIMEOUT_SECONDS}`, `mcp_servers.${CODEX_SERVER}.default_tools_approval_mode="approve"`,
           ...(input.reasoning && input.reasoning !== "off" ? [`model_reasoning_effort=${toml(input.reasoning)}`] : [])
         ].flatMap(value => ["-c", value]),
         ...(model ? ["--model", model] : []), ...input.images.flatMap(image => ["--image", image.path]), "-"
@@ -141,7 +169,7 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
 /** Tool names as each tool prints them, back to ChalkLee's own: `mcp__chalklee__x`, `chalklee_x`, `chalklee:x`, `chalklee-x`. */
 export function cliToolName(name: string, known: ReadonlySet<string>): string {
   if (known.has(name)) return name;
-  const bare = name.replace(new RegExp(`^(?:mcp__)?${CLI_MCP_SERVER}(?:__|[_:.\\-/])`), "");
+  const bare = name.replace(new RegExp(`^(?:mcp__)?${CLI_MCP_SERVER}(?:_run)?(?:__|[_:.\\-/])`), "");
   return known.has(bare) ? bare : name;
 }
 
