@@ -100,12 +100,19 @@ function questionLists(doc: ProseMirrorNode) {
   return lists;
 }
 
+/**
+ * Set on a transaction that changes which blocks are questions while every number stays as printed, as 设为题目 and 不是题目
+ * do: the number moves between the words and the question, so no run is renumbered.
+ */
+export const CHALKLEE_PRINTED_NUMBERS_KEPT = "chalkLeePrintedNumbersKept";
+
 /** Inserting, pasting and deleting questions by any means; undo and redo restore numbers with the edit. */
 export function chalkLeeFixedNumberRunsPlugin() {
   return new Plugin({
     key: new PluginKey("chalkLeeFixedNumberRuns"),
     appendTransaction: (transactions, oldState, state) => {
-      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeInlineProseEdit(transaction)) || transactions.some(isHistoryTransaction)) return null;
+      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeInlineProseEdit(transaction)) || transactions.some(isHistoryTransaction)
+        || transactions.some(transaction => transaction.getMeta(CHALKLEE_PRINTED_NUMBERS_KEPT))) return null;
       const transaction = state.tr;
       if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc)) return null;
       if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);

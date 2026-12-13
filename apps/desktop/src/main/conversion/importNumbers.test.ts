@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { validateChalkLeeSemantics } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { importPrintedExampleLabel, numberImportPrintedLabels } from "./importNumbers";
+import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
+import { numberImportPrintedLabels } from "./importNumbers";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 let ids = 0;

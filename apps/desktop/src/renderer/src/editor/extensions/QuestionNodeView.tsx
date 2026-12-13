@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Pilcrow, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -24,6 +24,7 @@ import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { chalkLeeAiSolutionPositions, chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
+import { chalkLeeCanUnmarkQuestion, chalkLeeUnmarkQuestionTransaction } from "../questionMarking";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT, chalkLeeAddAnswerSpaceTransaction, chalkLeeQuestionOffersAnswerSpace } from "../answerSpaceInsert";
 import { AppSelect } from "../../ui/AppSelect";
@@ -185,6 +186,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
+  // Read as a question by mistake, as a handout's "1.一次函数综合" can be: it goes back to words, its number in them.
+  const unmarkable = actionsOpen && editor.isEditable && wholeQuestion && position !== false && chalkLeeCanUnmarkQuestion(editor.state, position);
   const [deletePreview, setDeletePreview] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -507,7 +510,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
-          {canPutInBox || inBox || (openWhiteboard && wholeQuestion) || removable
+          {canPutInBox || inBox || (openWhiteboard && wholeQuestion) || removable || unmarkable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
           {canPutInBox ? <button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
             const transaction = chalkLeePutQuestionInBoxTransaction(editor.state, value);
@@ -530,6 +533,18 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                   : numberMode === "fixed" || frameNumber ? questionLabel : isGroup ? "这道题组" : "这道题");
               }, true)}>
               {removedFromLibrary ? <ArchiveRestore size={14} /> : <ArchiveX size={14} />}<span>{removedFromLibrary ? "放回题库" : "移出题库"}</span>
+            </button>
+          ) : null}
+          {unmarkable ? (
+            <button type="button" title="不再算作题目，题号和内容留在原处" aria-label="不是题目"
+              onClick={run(() => withPosition(value => {
+                const transaction = chalkLeeUnmarkQuestionTransaction(editor.state, value);
+                if (!transaction) return;
+                editor.view.dispatch(closeHistory(transaction));
+                editor.view.dispatch(closeHistory(editor.state.tr));
+                dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-unmarked");
+              }), true)}>
+              <Pilcrow size={14} /><span>不是题目</span>
             </button>
           ) : null}
           {askAssistant ? (

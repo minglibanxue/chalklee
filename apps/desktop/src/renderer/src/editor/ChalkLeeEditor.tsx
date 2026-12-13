@@ -65,7 +65,8 @@ import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
-import { ChalkLeeKnowledgeLayer, ChalkLeeKnowledgeMarkButton } from "./ChalkLeeKnowledgeLayer";
+import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
+import { ChalkLeeSelectionMarks } from "./ChalkLeeSelectionMarks";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
 import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
@@ -1734,7 +1735,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "question-deleted": "已删除整道题；可撤销恢复",
         "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
         "questions-merged": "已合成一道题；可撤销",
-        "group-split": "已拆成单独的题；可撤销"
+        "group-split": "已拆成单独的题；可撤销",
+        "question-unmarked": "已改为正文，内容留在原处；可撤销"
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
@@ -5260,7 +5262,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor && !isSample ? <ChalkLeePartDeleteButton editor={editor} active={active} /> : null}
         {editor && !isSample ? <ChalkLeeIndentRuler editor={editor} active={active && layoutVisible} paperRef={paperRef} /> : null}
         {editor && !isSample ? <ChalkLeeQuestionMergeButton editor={editor} active={active} /> : null}
-        {editor && !isSample ? <ChalkLeeKnowledgeMarkButton editor={editor} active={active} spans={knowledgeSpans} onMark={markKnowledge} /> : null}
+        {editor && !isSample ? <ChalkLeeSelectionMarks editor={editor} active={active} spans={knowledgeSpans} onMarkKnowledge={markKnowledge} onNotice={setEditorNotice} /> : null}
         <div ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />
       </div>

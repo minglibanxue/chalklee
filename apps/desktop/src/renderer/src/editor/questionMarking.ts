@@ -1,0 +1,616 @@
+import type { JSONContent } from "@tiptap/core";
+import { Fragment, type Node as ProseMirrorNode, type ResolvedPos, type Schema } from "@tiptap/pm/model";
+import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { chalkLeeQuestionLabelValue } from "@chalklee/format";
+import {
+  importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel, importWrittenExampleLabel
+} from "../../../shared/conversion/questionAnchors";
+import { wordAnalysisLabel, wordAnalysisRegionLabel, wordAnswerLabel } from "../../../shared/conversion/wordSource";
+import { liftLeadingCitations, printedCitation, questionCitation } from "../../../shared/document/citation";
+import { parseChalkLeeInlineOptionSequence } from "./editing";
+import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
+import { CHALKLEE_PRINTED_NUMBERS_KEPT } from "./fixedNumberRuns";
+import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeQuestionNames, chalkLeeQuestionShownLabels } from "./questionNames";
+
+/**
+ * 设为题目, 并入第 N 题 and 不是题目: how a teacher marks by hand what recognition left as words, or took for a question
+ * that is not one. Selected words become questions read the way 按规则转换 reads a paper (printed numbers and 例1,
+ * options, 【答案】 and 【解析】); the words themselves, with their formulas, pictures, tables and styles, are moved, not
+ * written again, and each paragraph keeps its id, so comparing with the original still finds it. 不是题目 writes a
+ * question out as the words it was read from, its number and labels printed in them, so 设为题目 reads it back.
+ */
+
+const newId = () => `node_${crypto.randomUUID()}`;
+/** What a stem, an option, an answer or an analysis can hold, apart from words. */
+const PLAIN_BLOCKS = new Set(["paragraph", "heading", "image", "graphic", "blockMath", "table", "answerLines"]);
+const QUESTIONS = new Set(["question", "questionGroup"]);
+const LETTERS = "ABCDEFGH";
+/** A placeholder for each position a formula, a picture or another inline node takes in a line's words. */
+const ATOM = "￼";
+const BLANK = /\s/u;
+
+/** A chapter's or a section's title, as "一、选择题（每题 3 分）" and "第二部分": it ends a question and stays out of it. */
+const SECTION_TITLE = /^\s*(?:[一二三四五六七八九十百]+\s*[、.．]|第\s*[一二三四五六七八九十]+\s*(?:部分|节|章|单元|大题))\s*\S/u;
+/** "第一步", "步骤2": a numbered step of a solution, not a question. */
+const NUMBERED_STEP = /^(?:第[一二三四五六七八九十百\d]+步(?:骤)?|步骤?)/;
+/** A single option at the start of a line: "A．", "（A）", "A " before words. */
+const OPTION_START = /^\s*(?:[（(]\s*)?([A-HＡ-Ｈ])\s*[.．、:：)）]\s*/u;
+/** An analysis printed after an answer on its line: "【答案】B【解析】…". */
+const INLINE_ANALYSIS = /【\s*(?:解\s*析|分\s*析|详\s*解|解\s*答|点\s*睛|点\s*评|点\s*拨)\s*】|(?<=\s)(?:解析|分析|详解)\s*[:：]/u;
+
+type Section = "stem" | "options" | "answer" | "analysis";
+type Number = { mode: "fixed"; label: string } | { mode: "none" };
+
+interface Line {
+  node: ProseMirrorNode;
+  /** Its words, one character for each position its content takes; null for a picture, table or other block. */
+  text: string | null;
+  /** A title the paper prints, by its kind or its words. */
+  title: boolean;
+  /** The number an ordered list draws before it, which its words do not hold. */
+  listNumber: number | null;
+}
+
+/** Part of a line: its words from `from` to `to`, or the whole block. */
+interface Piece { line: number; from?: number; to?: number }
+
+interface ReadOption { label: string; pieces: Piece[]; /** Already the question's, with nothing in it when empty. */ existing?: { empty: boolean } }
+
+interface Reading {
+  stem: Piece[];
+  options: ReadOption[];
+  answer: Piece[] | null;
+  analysis: Piece[] | null;
+}
+
+type Start = { value: number | null; label: string; length: number };
+
+/** Where a question starts on a line: its printed number ("5．", "（ ）5．") or label (例1, 【变式1-2】), and how long it is. */
+function questionStart(line: Line): Start | null {
+  if (line.text === null) return null;
+  if (line.listNumber !== null) return { value: line.listNumber, label: String(line.listNumber), length: 0 };
+  const text = line.text;
+  const named = importQuestionLabel(text), example = named && importPrintedExampleLabel(named.label);
+  if (named && example) return { value: null, label: importWrittenExampleLabel(example), length: text.indexOf(named.label) + named.label.length };
+  const anchor = importQuestionAnchors(text).find(match => match.index === 0);
+  if (!anchor || !/[.．、]/.test(anchor[0])) return null;
+  const value = Number(anchor[1]);
+  return value > 0 ? { value, label: String(value), length: anchor[0].length } : null;
+}
+
+const answerLabel = (text: string) => wordAnswerLabel.exec(text);
+const analysisLabel = (text: string) => wordAnalysisLabel.exec(text);
+const labelLine = (line: Line) => line.text !== null && Boolean(answerLabel(line.text) || analysisLabel(line.text));
+const optionLine = (line: Line) => line.text !== null && (OPTION_START.test(line.text)
+  || (parseChalkLeeInlineOptionSequence(line.text, "A")?.options.length ?? 0) >= 2);
+const isEmpty = (line: Line) => line.text !== null && !line.text.replace(/\s/gu, "");
+
+/** The words of a paragraph or heading, one character for each position: formulas and pictures are placeholders. */
+function lineText(node: ProseMirrorNode) {
+  let text = "";
+  node.forEach(child => { text += child.isText ? child.text! : ATOM.repeat(child.nodeSize); });
+  return text;
+}
+
+/** The number each ordered list item draws, as the paper shows it. */
+function readLines(blocks: readonly ProseMirrorNode[]): Line[] {
+  let listed = 0;
+  return blocks.map(node => {
+    const words = node.isTextblock;
+    const ordered = words && node.attrs.listType === "ordered";
+    listed = ordered ? (typeof node.attrs.listStart === "number" ? node.attrs.listStart : listed + 1) : 0;
+    const text = words ? lineText(node) : null;
+    return {
+      node, text, listNumber: ordered ? listed : null,
+      title: node.type.name === "heading" || (text !== null && SECTION_TITLE.test(text) && text.length <= 60)
+    };
+  });
+}
+
+/**
+ * Which lines start a question, in order, as 整卷粘贴 reads numbers: a number that goes back or a numbered step does
+ * not, nor, after an answer or analysis, a number other than the next with no options or labels of its own to show it
+ * is a question.
+ */
+function questionStarts(lines: readonly Line[], from: number, before?: { value: number | null; solved: boolean }) {
+  const candidates = lines.flatMap((line, index) => {
+    if (index < from) return [];
+    const start = questionStart(line);
+    return start ? [{ index, start }] : [];
+  });
+  const accepted: Array<{ index: number; start: Start }> = [];
+  let last = before?.value ?? null, previous = from, solved = before?.solved ?? false;
+  candidates.forEach(({ index, start }, at) => {
+    const between = lines.slice(previous, index);
+    const titled = between.some(line => line.title);
+    solved ||= between.some(labelLine);
+    const rest = lines[index].text!.slice(start.length);
+    if (start.value !== null && !titled && (NUMBERED_STEP.test(rest) || (last !== null && start.value <= last))) return;
+    // The next number of the paper is a question even right after a solution; another number there is a step of it.
+    if (solved && !titled && !(start.value !== null && last !== null && start.value === last + 1)) {
+      const next = candidates[at + 1]?.index ?? lines.length;
+      const own = lines.slice(index, next);
+      if (!own.some(line => optionLine(line) || labelLine(line))) return;
+    }
+    accepted.push({ index, start });
+    if (start.value !== null) last = start.value;
+    previous = index;
+    solved = false;
+  });
+  return accepted;
+}
+
+/** The part of `text` from `from` to `to` without the blank space at either end, or null when nothing is left. */
+function trimmedPiece(line: number, text: string, from: number, to = text.length): Piece | null {
+  while (from < to && BLANK.test(text[from])) from++;
+  while (to > from && BLANK.test(text[to - 1])) to--;
+  return from < to ? { line, from, to } : null;
+}
+
+/**
+ * Reads the lines of one question into its parts, from `state` as far as it is read: the stem, then options, then
+ * an answer and an analysis, each opened by its label. A picture after an option goes with it when another option
+ * follows or the option has nothing else; after the last option it is the question's own, at the end of its stem.
+ */
+function readQuestion(lines: readonly Line[], indexes: readonly number[], skip: number, state: Reading & { section: Section }, allowOptions: boolean): Reading {
+  const reading: Reading = { stem: [...state.stem], options: state.options.map(option => ({ ...option, pieces: [...option.pieces] })), answer: state.answer && [...state.answer], analysis: state.analysis && [...state.analysis] };
+  let section = state.section;
+  let pending: Piece[] = [];
+  const lastOption = () => reading.options[reading.options.length - 1];
+  const optionEmpty = (option: ReadOption) => !option.pieces.length && (!option.existing || option.existing.empty);
+  // Pictures after the options: the last option's when it is empty or another option follows, else the stem's.
+  const settle = (optionFollows: boolean) => {
+    if (!pending.length) return;
+    const option = lastOption();
+    if (option && (optionFollows || optionEmpty(option))) option.pieces.push(...pending);
+    else reading.stem.push(...pending);
+    pending = [];
+  };
+  const add = (piece: Piece | null) => {
+    if (!piece) return;
+    if (section === "answer") reading.answer!.push(piece);
+    else if (section === "analysis") reading.analysis!.push(piece);
+    else if (section === "options" && lastOption()) lastOption().pieces.push(piece);
+    else reading.stem.push(piece);
+  };
+  indexes.forEach((index, at) => {
+    const line = lines[index];
+    if (line.text === null) {
+      if (section === "options") pending.push({ line: index });
+      else add({ line: index });
+      return;
+    }
+    if (isEmpty(line)) return;
+    const text = line.text, from = at === 0 ? skip : 0, rest = text.slice(from);
+    const answer = answerLabel(rest);
+    if (answer) {
+      settle(false);
+      section = "answer";
+      reading.answer ??= [];
+      const after = from + answer[0].length, inline = INLINE_ANALYSIS.exec(text.slice(after));
+      if (!inline) { add(trimmedPiece(index, text, after)); return; }
+      add(trimmedPiece(index, text, after, after + inline.index));
+      section = "analysis";
+      reading.analysis ??= [];
+      add(trimmedPiece(index, text, after + inline.index + inline[0].length));
+      return;
+    }
+    const analysis = analysisLabel(rest);
+    if (analysis) {
+      settle(false);
+      section = "analysis";
+      reading.analysis ??= [];
+      // 【解析】 and 分析： are labels; 解： and 证明： start the solution's own words.
+      const label = wordAnalysisRegionLabel.exec(rest);
+      add(trimmedPiece(index, text, from + (label ? label[0].length : 0)));
+      return;
+    }
+    if (allowOptions && (section === "stem" || section === "options") && reading.options.length < LETTERS.length) {
+      const expected = LETTERS[reading.options.length];
+      const inline = parseChalkLeeInlineOptionSequence(rest, expected);
+      if (inline && inline.options.length >= (reading.options.length ? 1 : 2) && inline.options.every(option => option.contentTo > option.contentFrom)) {
+        const prefix = trimmedPiece(index, text, from, from + inline.prefixTo);
+        if (prefix) { settle(false); add(prefix); }
+        settle(true);
+        for (const option of inline.options) {
+          const piece = trimmedPiece(index, text, from + option.contentFrom, from + option.contentTo);
+          reading.options.push({ label: option.label, pieces: piece ? [piece] : [] });
+        }
+        section = "options";
+        return;
+      }
+      const single = OPTION_START.exec(rest);
+      if (single && single[1].normalize("NFKC").toUpperCase() === expected) {
+        settle(true);
+        const piece = trimmedPiece(index, text, from + single[0].length);
+        reading.options.push({ label: expected, pieces: piece ? [piece] : [] });
+        section = "options";
+        return;
+      }
+    }
+    if (section === "options") settle(true);
+    add(trimmedPiece(index, text, from));
+  });
+  settle(false);
+  return reading;
+}
+
+/** Reads a question, keeping lone "A．" lines in the words: only two options or more are a choice. */
+function readWhole(lines: readonly Line[], indexes: readonly number[], skip: number, state: Reading & { section: Section }) {
+  const reading = readQuestion(lines, indexes, skip, state, true);
+  const added = reading.options.filter(option => !option.existing).length;
+  return added === 1 && !reading.options.some(option => option.existing) ? readQuestion(lines, indexes, skip, state, false) : reading;
+}
+
+const EMPTY_STATE = (): Reading & { section: Section } => ({ stem: [], options: [], answer: null, analysis: null, section: "stem" });
+
+/** What 设为题目 makes of the lines: blocks left as they are, and questions with their numbers, in order. */
+type Plan = Array<{ keep: number } | { question: Reading; number: Number }>;
+
+function planQuestions(lines: readonly Line[]): Plan | null {
+  const plan: Plan = [];
+  let at = 0;
+  // A title or blank line the selection starts on stays a line of its own.
+  while (at < lines.length && (isEmpty(lines[at]) || (lines[at].title && !questionStart(lines[at])))) plan.push({ keep: at++ });
+  let end = lines.length;
+  while (end > at && isEmpty(lines[end - 1])) end--;
+  if (at >= end) return null;
+  const starts = questionStarts(lines.slice(0, end), at);
+  const segments: Array<{ from: number; to: number; start: Start | null }> = [];
+  if (!starts.length) segments.push({ from: at, to: end, start: null });
+  else {
+    for (; at < starts[0].index; at++) plan.push({ keep: at });
+    starts.forEach(({ index, start }, which) => segments.push({ from: index, to: starts[which + 1]?.index ?? end, start }));
+  }
+  for (const { from, to, start } of segments) {
+    // "二、解答题" ends the question above it; it and what follows before the next question stay as they are.
+    let stop = to;
+    for (let index = from + 1; index < to; index++) if (lines[index].title && !questionStart(lines[index])) { stop = index; break; }
+    const indexes = Array.from({ length: stop - from }, (_, offset) => from + offset);
+    const question = readWhole(lines, indexes, start?.length ?? 0, EMPTY_STATE());
+    if (!question.stem.length && !question.options.length && !question.answer?.length && !question.analysis?.length) return null;
+    plan.push({ question, number: start ? { mode: "fixed", label: start.label } : { mode: "none" } });
+    for (let index = stop; index < to; index++) plan.push({ keep: index });
+  }
+  for (let index = end; index < lines.length; index++) plan.push({ keep: index });
+  return plan;
+}
+
+interface Run {
+  from: number;
+  to: number;
+  blocks: Array<{ node: ProseMirrorNode; position: number }>;
+}
+
+/**
+ * The blocks a selection covers in the body or a box, from the first it reaches into to the last, leaving out one it
+ * only touches at its edge. One block counts only when all its words are selected.
+ */
+function selectedRun(state: EditorState): Run | null {
+  const { selection, doc } = state;
+  if (selection.empty) return null;
+  const { $from, $to } = selection;
+  let depth = $from.sharedDepth($to.pos);
+  while (depth > 0 && $from.node(depth).type.name !== "box") depth--;
+  const parent = $from.node(depth);
+  const contentStart = depth === 0 ? 0 : $from.start(depth);
+  const childStart = (index: number) => {
+    let position = contentStart;
+    for (let child = 0; child < index; child++) position += parent.child(child).nodeSize;
+    return position;
+  };
+  let fromIndex = $from.index(depth);
+  let toIndex = $to.depth === depth ? $to.index(depth) - 1 : $to.index(depth);
+  if (toIndex > fromIndex) {
+    const inside = Selection.findFrom(doc.resolve(childStart(toIndex)), 1, true);
+    if (inside && $to.pos <= inside.from) toIndex--;
+  }
+  if (fromIndex < toIndex) {
+    const inside = Selection.findFrom(doc.resolve(childStart(fromIndex + 1)), -1, true);
+    if (inside && $from.pos >= inside.from) fromIndex++;
+  }
+  if (toIndex < fromIndex || toIndex >= parent.childCount) return null;
+  const blocks = Array.from({ length: toIndex - fromIndex + 1 }, (_, offset) => {
+    const index = fromIndex + offset;
+    return { node: parent.child(index), position: childStart(index) };
+  });
+  if (blocks.length === 1) {
+    const [{ node, position }] = blocks;
+    if (!node.isTextblock || $from.pos > position + 1 || $to.pos < position + node.nodeSize - 1) return null;
+  }
+  const last = blocks[blocks.length - 1];
+  return { from: blocks[0].position, to: last.position + last.node.nodeSize, blocks };
+}
+
+/** The question the selection's words follow on from, and those words: what 并入 adds to it. */
+function joinTarget(run: Run) {
+  const [first, ...rest] = run.blocks;
+  if (first.node.type.name !== "question" || !rest.length || !rest.every(({ node }) => PLAIN_BLOCKS.has(node.type.name))) return null;
+  return { question: first, rest };
+}
+
+/** A part with nothing in it but empty lines. */
+function emptyPart(node: ProseMirrorNode) {
+  let empty = true;
+  node.forEach(child => { if (child.type.name !== "paragraph" || child.content.size) empty = false; });
+  return empty;
+}
+
+function childrenOf(node: ProseMirrorNode) {
+  const children: ProseMirrorNode[] = [];
+  node.forEach(child => { children.push(child); });
+  return children;
+}
+
+function existingState(question: ProseMirrorNode): Reading & { section: Section } {
+  const part = (type: string) => childrenOf(question).find(child => child.type.name === type) ?? null;
+  const group = part("optionGroup");
+  const options: ReadOption[] = (group ? childrenOf(group) : [])
+    .map(option => ({ label: String(option.attrs.label ?? ""), pieces: [], existing: { empty: emptyPart(option) } }));
+  const answer = part("questionAnswer"), analysis = part("questionAnalysis");
+  return {
+    stem: [], options, answer: answer ? [] : null, analysis: analysis ? [] : null,
+    section: analysis ? "analysis" : answer ? "answer" : options.length ? "options" : "stem"
+  };
+}
+
+/** The reading of the words after a question, as more of it, or null when they hold a question of their own. */
+function joinReading(state: EditorState, target: NonNullable<ReturnType<typeof joinTarget>>) {
+  const lines = readLines(target.rest.map(({ node }) => node));
+  if (!lines.some(line => line.text !== null && !isEmpty(line)) || lines.some(line => line.title && !isEmpty(line))) return null;
+  const question = target.question.node;
+  const label = chalkLeeQuestionShownLabels(state.doc).get(String(question.attrs.id)) ?? null;
+  const value = label === null ? null : chalkLeeQuestionLabelValue(label);
+  const before = existingState(question);
+  if (questionStarts(lines, 0, { value, solved: before.answer !== null || before.analysis !== null }).length) return null;
+  const reading = readWhole(lines, lines.map((_, index) => index), 0, before);
+  const something = reading.stem.length || reading.options.some(option => option.pieces.length || !option.existing)
+    || reading.answer?.length || reading.analysis?.length
+    || (before.answer === null && reading.answer !== null) || (before.analysis === null && reading.analysis !== null);
+  return something ? { lines, reading } : null;
+}
+
+/** What the margin beside a selection offers for questions: 设为题目, 并入 a question, or nothing. */
+export type ChalkLeeQuestionMarkOffer = { kind: "make"; from: number; lastFrom: number } | { kind: "join"; from: number; lastFrom: number; name: string };
+
+export function chalkLeeQuestionMarkOffer(state: EditorState): ChalkLeeQuestionMarkOffer | null {
+  const run = selectedRun(state);
+  if (!run) return null;
+  const lastFrom = run.blocks[run.blocks.length - 1].position;
+  const join = joinTarget(run);
+  if (join) {
+    if (!joinReading(state, join)) return null;
+    const name = chalkLeeQuestionNames(state.doc).get(String(join.question.node.attrs.id)) ?? "题目";
+    return { kind: "join", from: run.from, lastFrom, name: name === "题目" ? "这道题" : name };
+  }
+  if (!run.blocks.every(({ node }) => PLAIN_BLOCKS.has(node.type.name))) return null;
+  const lines = readLines(run.blocks.map(({ node }) => node));
+  if (!lines.some(line => line.text !== null && !isEmpty(line) && !line.title) && !lines.some(line => questionStart(line))) return null;
+  return planQuestions(lines) ? { kind: "make", from: run.from, lastFrom } : null;
+}
+
+/** Builds the blocks of pieces: words cut from their paragraph, which keeps its id on its first piece. */
+function pieceBuilder(schema: Schema, lines: readonly Line[]) {
+  const used = new Set<number>();
+  return (pieces: readonly Piece[]) => pieces.map(({ line, from, to }) => {
+    const { node } = lines[line];
+    const first = !used.has(line);
+    used.add(line);
+    if (!node.isTextblock) return node;
+    const attrs = { ...node.attrs, id: first ? node.attrs.id : newId(), knowledge: null, listType: node.attrs.listType === "ordered" ? null : node.attrs.listType, listStart: null };
+    const content = from === undefined ? node.content : node.content.cut(from, to);
+    return schema.nodes.paragraph.create(attrs, content, node.type === schema.nodes.paragraph ? node.marks : undefined);
+  });
+}
+
+const emptyParagraph = (schema: Schema) => schema.nodes.paragraph.create({ id: newId() });
+
+function region(schema: Schema, type: string, nodes: readonly ProseMirrorNode[]) {
+  return schema.nodes[type].create({ id: newId() }, nodes.length ? nodes : [emptyParagraph(schema)]);
+}
+
+function buildQuestion(schema: Schema, reading: Reading, number: Number, build: ReturnType<typeof pieceBuilder>) {
+  const parts = [region(schema, "questionStem", build(reading.stem))];
+  if (reading.options.length) parts.push(schema.nodes.optionGroup.create({ id: newId(), layout: "auto" },
+    reading.options.map(option => schema.nodes.option.create({ id: newId(), label: option.label }, option.pieces.length ? build(option.pieces) : [emptyParagraph(schema)]))));
+  if (reading.answer) parts.push(region(schema, "questionAnswer", build(reading.answer)));
+  if (reading.analysis) parts.push(region(schema, "questionAnalysis", build(reading.analysis)));
+  const question = schema.nodes.question.create({ id: newId(), number }, parts);
+  // "（2018 蛟川二模）" at the start of its words is the question's source, printed after its number, as converting reads it.
+  const json = question.toJSON() as JSONContent;
+  liftLeadingCitations({ content: { type: "doc", content: [json] } } as never);
+  const lifted = schema.nodeFromJSON(json);
+  lifted.check();
+  return lifted;
+}
+
+/** Puts what was read after a question into it: more stem, options, answer and analysis after what it has. */
+function joinQuestion(schema: Schema, question: ProseMirrorNode, reading: Reading, build: ReturnType<typeof pieceBuilder>) {
+  const parts: ProseMirrorNode[] = [];
+  const byType = new Map(childrenOf(question).map(child => [child.type.name, child]));
+  // An empty part gives up its empty line to what is added.
+  const append = (node: ProseMirrorNode, nodes: readonly ProseMirrorNode[]) =>
+    nodes.length ? node.copy(Fragment.fromArray([...(emptyPart(node) ? [] : childrenOf(node)), ...nodes])) : node;
+  parts.push(append(byType.get("questionStem")!, build(reading.stem)));
+  const options = reading.options;
+  if (options.length) {
+    const existing = byType.get("optionGroup");
+    const children = existing ? childrenOf(existing) : [];
+    const nodes = options.map((option, index) => {
+      const own = children[index];
+      if (own) return append(own, build(option.pieces));
+      return schema.nodes.option.create({ id: newId(), label: option.label }, option.pieces.length ? build(option.pieces) : [emptyParagraph(schema)]);
+    });
+    parts.push(existing ? existing.copy(Fragment.fromArray(nodes)) : schema.nodes.optionGroup.create({ id: newId(), layout: "auto" }, nodes));
+  }
+  for (const [type, pieces] of [["questionAnswer", reading.answer], ["questionAnalysis", reading.analysis]] as const) {
+    const own = byType.get(type);
+    if (own) parts.push(append(own, build(pieces ?? [])));
+    else if (pieces) parts.push(region(schema, type, build(pieces)));
+  }
+  const joined = question.copy(Fragment.fromArray(parts));
+  joined.check();
+  return joined;
+}
+
+const caretAt = (transaction: Transaction, position: number) =>
+  transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(position, transaction.doc.content.size)), 1));
+
+/** The position of the paragraph with this id after a transaction, to put the caret where moved words went. */
+function positionOf(doc: ProseMirrorNode, id: unknown, from: number, to: number) {
+  let found: number | null = null;
+  doc.nodesBetween(from, Math.min(to, doc.content.size), (node, position) => {
+    if (found !== null) return false;
+    if (node.isTextblock && node.attrs.id === id) { found = position + 1; return false; }
+    return true;
+  });
+  return found;
+}
+
+/**
+ * 设为题目 or 并入第 N 题 on the selection: one step to undo, the numbers the paper printed kept. The notice says what
+ * the teacher now has.
+ */
+export function chalkLeeMarkQuestionsTransaction(state: EditorState): { transaction: Transaction; notice: string } | null {
+  const run = selectedRun(state);
+  if (!run) return null;
+  const { schema } = state;
+  const join = joinTarget(run);
+  if (join) {
+    const found = joinReading(state, join);
+    if (!found) return null;
+    const build = pieceBuilder(schema, found.lines);
+    let joined: ProseMirrorNode;
+    try { joined = joinQuestion(schema, join.question.node, found.reading, build); } catch { return null; }
+    const name = chalkLeeQuestionNames(state.doc).get(String(join.question.node.attrs.id)) ?? "题目";
+    const transaction = state.tr.replaceWith(run.from, run.to, joined).setMeta(CHALKLEE_PRINTED_NUMBERS_KEPT, true);
+    const firstId = join.rest.find(({ node }) => node.isTextblock)?.node.attrs.id;
+    const caret = positionOf(transaction.doc, firstId, run.from, run.from + joined.nodeSize);
+    caretAt(transaction, caret ?? run.from + 1).scrollIntoView();
+    return { transaction, notice: `已并入${name === "题目" ? "这道题" : name}；可撤销` };
+  }
+  if (!run.blocks.every(({ node }) => PLAIN_BLOCKS.has(node.type.name))) return null;
+  const lines = readLines(run.blocks.map(({ node }) => node));
+  const plan = planQuestions(lines);
+  if (!plan) return null;
+  const build = pieceBuilder(schema, lines);
+  const nodes: ProseMirrorNode[] = [];
+  try {
+    for (const step of plan) nodes.push("keep" in step ? lines[step.keep].node : buildQuestion(schema, step.question, step.number, build));
+  } catch {
+    return null;
+  }
+  const transaction = state.tr.replaceWith(run.from, run.to, nodes).setMeta(CHALKLEE_PRINTED_NUMBERS_KEPT, true);
+  const size = nodes.reduce((total, node) => total + node.nodeSize, 0);
+  // Numbers that carry on the paper's 1, 2, 3… follow later edits like typed ones, as pasted ones do.
+  makeChalkLeeSequentialNumbersAuto(transaction, { from: run.from, to: run.from + size });
+  let first: number | null = null, offset = run.from;
+  const made: string[] = [];
+  for (const node of nodes) {
+    if (node.type.name === "question") { first ??= offset; made.push(String(node.attrs.id)); }
+    offset += node.nodeSize;
+  }
+  caretAt(transaction, (first ?? run.from) + 1).scrollIntoView();
+  const names = chalkLeeQuestionNames(transaction.doc);
+  const name = made.length === 1 ? names.get(made[0]) ?? "题目" : "";
+  return { transaction, notice: made.length > 1 ? `已设为 ${made.length} 道题；可撤销` : `已设为${name === "题目" ? "一道题" : name}；可撤销` };
+}
+
+/* 不是题目 */
+
+const textNode = (text: string): JSONContent => ({ type: "text", text });
+
+/** Prints `prefix` before a part's first words, in a line of its own when it starts with a picture or a table. */
+function printedBefore(blocks: readonly JSONContent[], prefix: string): JSONContent[] {
+  if (!prefix) return [...blocks];
+  const [first, ...rest] = blocks;
+  if (first?.type === "paragraph") return [{ ...first, content: [textNode(prefix), ...(first.content ?? [])] }, ...rest];
+  return [{ type: "paragraph", attrs: { id: newId() }, content: [textNode(prefix.trimEnd())] }, ...blocks];
+}
+
+const emptyRegion = (node?: JSONContent) => !node?.content?.length
+  || node.content.every(block => block.type === "paragraph" && !block.content?.length);
+
+const partOf = (node: JSONContent, type: string) => node.content?.find(child => child.type === type);
+
+/** A number as words print it: "5．", a subquestion's "（2）", a label as it is, "例1．", "【例1】". */
+function numberText(label: string | null | undefined, sub: boolean) {
+  if (!label) return "";
+  const value = chalkLeeQuestionLabelValue(label);
+  if (value !== null) return sub ? `（${value}）` : `${value}．`;
+  return /[】\]）)．.、:：]$/.test(label) ? label : `${label}．`;
+}
+
+function solutionBlocks(node: JSONContent): JSONContent[] {
+  const answer = partOf(node, "questionAnswer"), analysis = partOf(node, "questionAnalysis");
+  return [
+    ...(emptyRegion(answer) ? [] : printedBefore(answer!.content!, "【答案】")),
+    ...(emptyRegion(analysis) ? [] : printedBefore(analysis!.content!, "【解析】"))
+  ];
+}
+
+function optionBlocks(node: JSONContent): JSONContent[] {
+  return (partOf(node, "optionGroup")?.content ?? []).flatMap(option =>
+    printedBefore(option.content?.length ? option.content : [{ type: "paragraph", attrs: { id: newId() } }], `${String(option.attrs?.label ?? "")}．`));
+}
+
+/** Whether the words already begin with this number, as when a line was taken for a question with its number kept. */
+function printedAlready(blocks: readonly JSONContent[], label: string | null | undefined) {
+  const first = blocks[0]?.type === "paragraph" ? blocks[0].content?.[0] : undefined;
+  if (!label || first?.type !== "text" || !first.text) return false;
+  const value = chalkLeeQuestionLabelValue(label)?.toString() ?? label.replace(/[【】\[\]（）()．.、:：\s]/g, "");
+  if (!value) return false;
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^\\s*(?:[（(【\\[]\\s*)?${escaped}\\s*[.．、:：)）】\\]]`, "u").test(first.text);
+}
+
+function questionWords(node: JSONContent, labels: ReadonlyMap<string, string | null>, sub: boolean): JSONContent[] {
+  const citation = questionCitation(node.attrs?.citation);
+  const label = labels.get(String(node.attrs?.id));
+  const opening = partOf(node, node.type === "questionGroup" ? "questionMaterial" : "questionStem");
+  const number = printedAlready(emptyRegion(opening) ? [] : opening!.content!, label) ? "" : numberText(label, sub);
+  const lead = `${number}${citation ? printedCitation(citation) : ""}`;
+  if (node.type === "questionGroup") {
+    const continues = (node.attrs?.number as { mode?: string } | undefined)?.mode === "continue";
+    const material = partOf(node, "questionMaterial");
+    return [
+      ...printedBefore(emptyRegion(material) ? [] : material!.content!, lead),
+      ...optionBlocks(node),
+      ...(partOf(node, "subQuestionList")?.content ?? []).flatMap(question => questionWords(question, labels, !continues)),
+      ...solutionBlocks(node)
+    ];
+  }
+  const stem = partOf(node, "questionStem");
+  return [...printedBefore(emptyRegion(stem) ? [] : stem!.content!, lead), ...optionBlocks(node), ...solutionBlocks(node)];
+}
+
+/** Whether 不是题目 is offered for the node at `position`: a question or group of the paper, not a subquestion. */
+export function chalkLeeCanUnmarkQuestion(state: EditorState, position: number) {
+  const node = state.doc.nodeAt(position);
+  if (!node || !QUESTIONS.has(node.type.name)) return false;
+  const $position: ResolvedPos = state.doc.resolve(position);
+  return $position.parent.type.name === "doc" || $position.parent.type.name === "box";
+}
+
+/**
+ * 不是题目: the question at `position` goes back to the words it was read from, its number, options' letters and
+ * 【答案】【解析】 printed in them, its paragraphs keeping their ids. What only a question has (tags, difficulty, score,
+ * note) goes with it; one step undoes it. The numbers of the questions around it stay as printed.
+ */
+export function chalkLeeUnmarkQuestionTransaction(state: EditorState, position: number): Transaction | null {
+  if (!chalkLeeCanUnmarkQuestion(state, position)) return null;
+  const node = state.doc.nodeAt(position)!;
+  const labels = chalkLeeQuestionShownLabels(state.doc);
+  const saved = restoreChalkLeeGroupSolutions(node.toJSON() as JSONContent);
+  let blocks: ProseMirrorNode[];
+  try {
+    const words = questionWords(saved, labels, false);
+    blocks = (words.length ? words : [{ type: "paragraph", attrs: { id: newId() } }]).map(block => state.schema.nodeFromJSON(block));
+    blocks.forEach(block => block.check());
+  } catch {
+    return null;
+  }
+  const transaction = state.tr.replaceWith(position, position + node.nodeSize, blocks).setMeta(CHALKLEE_PRINTED_NUMBERS_KEPT, true);
+  return caretAt(transaction, position + 1).scrollIntoView();
+}

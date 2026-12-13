@@ -67,6 +67,9 @@ describe("knowledge on the paper", () => {
     // A selection over a question cannot be knowledge.
     state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, starts[2] + 1, starts[4] + 3)));
     expect(chalkLeeKnowledgeSelection(state)).toBeNull();
+    // Dragged on to the first place in the question after it, it ends before that question.
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, starts[1] + 1, starts[3] + 3)));
+    expect(chalkLeeKnowledgeSelection(state)).toMatchObject({ firstId: "k1", lastId: "k1p" });
 
     state = apply(state, document => withKnowledgeDetails(document, "物理/第03讲.chalklee", "k2p", { title: "短路", tags: ["短路"] }));
     expect(chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "").find(piece => piece.id === "k2p")).toMatchObject({ title: "短路", ownTitle: "短路", tags: ["短路"], ownTags: true });

@@ -84,6 +84,29 @@ export function importQuestionLabel(text: string): { label: string; number: stri
 }
 
 /**
+ * What worked examples and the practice after them are printed with: 例1, 【典例2】, 变式1-1, 跟踪训练3, 【练2】, and a
+ * handout's 辨1 (辨析) and 拓2 (拓展). Plain exercise numbers (练习4, 习题5, 第6题) are the paper's own numbering, not a kind
+ * of question of their own.
+ */
+const NAMES = "典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练|辨析?|拓展?";
+const PRINTED = new RegExp(`^([【\\[〔]?)\\s*(${NAMES})\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*([】\\]〕]?)\\s*[.．、:：]?$`);
+
+export interface ImportPrintedLabel { name: string; number: number; sub?: number; brackets: boolean }
+
+/** 例1, 【例1】, 例 1．, 变式1-2: the kind of question a label names and its number as printed. */
+export function importPrintedExampleLabel(text: string): ImportPrintedLabel | undefined {
+  const found = PRINTED.exec(text.normalize("NFKC").trim());
+  if (!found || !found[1] !== !found[5]) return undefined;
+  return { name: found[2], number: Number(found[3]), ...(found[4] ? { sub: Number(found[4]) } : {}), brackets: Boolean(found[1]) };
+}
+
+/** A label as a question's number prints it: 例1, 【例1】, 变式1-1, without the stop after it. */
+export const importWrittenExampleLabel = (label: ImportPrintedLabel) => {
+  const name = `${label.name}${label.number}${label.sub !== undefined ? `-${label.sub}` : ""}`;
+  return label.brackets ? `【${name}】` : name;
+};
+
+/**
  * "A1 解不等式…", "B2．…": a question numbered with a letter, as handouts number homework by level (A 组, B 组). The
  * letter is a capital written against its number ("A 1" is a choice and its value), and the number is set off from the
  * words. Only a run of them is a numbering (`withLetteredRuns`): a line that opens "H2 在空气中燃烧" is words.

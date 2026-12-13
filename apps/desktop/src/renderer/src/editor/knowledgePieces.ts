@@ -121,8 +121,11 @@ export function chalkLeeKnowledgeSelection(state: EditorState): { firstId: strin
   const wholeBox = selection instanceof NodeSelection && selection.node.type.name === "box";
   // A box selected whole ends where it does: its end is the start of the next block.
   let to = wholeBox && selection.$from.depth === 0 ? from : selection.$to.index(0);
-  // Dragged to the very start of the next block, it ends before it.
-  if (to > from && selection.$to.depth >= 1 && selection.$to.pos === selection.$to.start(1)) to--;
+  // Dragged to the very start of the next block, as to the first line of the question after it, it ends before it.
+  if (to > from && selection.$to.depth >= 1) {
+    const inside = Selection.findFrom(doc.resolve(selection.$to.before(1)), 1, true);
+    if (inside && selection.$to.pos <= inside.from) to--;
+  }
   if (to >= doc.childCount || (to === from && !wholeBox)) return null;
   const first = doc.child(from);
   if (!STARTS.has(first.type.name)) return null;

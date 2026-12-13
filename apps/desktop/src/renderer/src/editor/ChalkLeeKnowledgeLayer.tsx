@@ -5,8 +5,7 @@ import type { ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { ChalkLeeObjectActions } from "./ChalkLeeObjectActions";
 import { useChalkLeePropertiesToggle } from "./inspectorContext";
-import { chalkLeeKnowledgeAt, chalkLeeKnowledgeBounds, chalkLeeKnowledgeSelection, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
-import { useChalkLeeSelectionMarginPlace } from "./selectionMarginPlace";
+import { chalkLeeKnowledgeAt, chalkLeeKnowledgeBounds, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 
 type Box = { top: number; left: number; width: number; height: number };
 type Drawn = { id: string; frames: Box[]; whole: boolean } | null;
@@ -228,37 +227,5 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
         <button type="button" title="不再算作知识，内容留在原处" aria-label="不是知识" onClick={run(onDismiss)}><BookX size={14} /><span>不是知识</span></button>
       </ChalkLeeObjectActions> : null}
     </div> : null}
-  </div>;
-}
-
-/**
- * 设为知识: with explanation blocks selected on the paper and no question among them, a button in the right margin
- * beside them makes them one piece of knowledge, taking in the pieces inside, as 合成一道题 does for questions.
- */
-export function ChalkLeeKnowledgeMarkButton({ editor, active, spans, onMark }: {
-  editor: Editor;
-  active: boolean;
-  spans: readonly ChalkLeeKnowledgePiece[];
-  onMark(range: { firstId: string; lastId: string }): void;
-}) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const spansRef = useRef(spans);
-  spansRef.current = spans;
-  const place = useChalkLeeSelectionMarginPlace<{ left: number; top: number; firstId: string; lastId: string }>(editor, active, rootRef, state => {
-    const selected = chalkLeeKnowledgeSelection(state);
-    // Already a piece; or a box selected whole inside one, as after knowledge ending in a box is put in, which is part
-    // of it rather than a piece to make.
-    if (!selected || spansRef.current.some(span => span.from === selected.from && span.to === selected.to
-      || (selected.from === selected.to && span.from <= selected.from && selected.to <= span.to))) return null;
-    const bounds = chalkLeeKnowledgeBounds(state.doc, selected);
-    return bounds ? { from: bounds.from, lastFrom: bounds.to - state.doc.child(selected.to).nodeSize, extra: { firstId: selected.firstId, lastId: selected.lastId } } : null;
-  }, spans);
-  return <div ref={rootRef} className="chalklee-question-add chalklee-question-merge" role="group" aria-label="知识范围"
-    style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden", pointerEvents: "none" }} aria-hidden={place ? undefined : true}>
-    <button type="button" title="把选中的内容设为一段知识，可在题库中搜到，可撤销"
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={(event) => { event.preventDefault(); if (place) onMark({ firstId: place.firstId, lastId: place.lastId }); }}>
-      <BookOpenText size={14} strokeWidth={1.9} /><span>设为知识</span>
-    </button>
   </div>;
 }
