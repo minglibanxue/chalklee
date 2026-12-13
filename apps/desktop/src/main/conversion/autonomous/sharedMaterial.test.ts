@@ -17,6 +17,8 @@ it("asks to group a short material with its figure when it names exactly the que
   expect(sharedMaterialIssues([paragraph("下图为某地地质剖面图，据此完成下面小题。"), image, question("10"), question("11"), paragraph("下一段材料。")])[0]).toContain("第10–11题前");
   // Three paragraphs outside any question still ask, as before.
   expect(sharedMaterialIssues([paragraph("一"), paragraph("二"), paragraph("三"), question("1"), question("2")])[0]).toContain("阅读材料");
+  // An answer the key printed before the next topic, left there for the teacher, is not that topic's material.
+  expect(sharedMaterialIssues([paragraph("第 42 题答案（待关联）"), paragraph("答案"), paragraph("chose"), paragraph("专题02 状语从句100题"), question("1"), question("2")])).toEqual([]);
 });
 
 it("asks to move combination-choice statements split off as a second question back into the stem", () => {

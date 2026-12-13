@@ -17,7 +17,7 @@ import { splitSecondChoiceRuns } from "../secondChoices";
 import { skippedNumbers } from "../skippedNumbers";
 import { groupMaterials } from "../materials";
 import { arrangePictureRows } from "../pictureRows";
-import { misprintedAnswerKeys, reconcileImportAnswers, settleRepeatedAnswers, type ImportAnswerEntry } from "../answers";
+import { isUnmatchedAnswerTitle, misprintedAnswerKeys, reconcileImportAnswers, settleRepeatedAnswers, type ImportAnswerEntry } from "../answers";
 import { partialOriginal } from "../partMerge";
 import { applyImportScores } from "../scores";
 import { normalizeImportStructuredContent } from "../structuredContent";
@@ -602,6 +602,8 @@ export function sharedMaterialIssues(blocks: any[], captioned: ReadonlySet<strin
     const named = following ? last - end >= 2
       : size >= 2 && size <= last - end && blocks.slice(end, end + size).every((question, i) => chalkLeeQuestionLabelValue(label(question)) === Number(range![1]) + i);
     if (named && !following) last = end + size;
+    // An answer left where the key printed it is pointed out on its own: what follows it to the next questions is not theirs.
+    if (lines.some(isUnmatchedAnswerTitle)) { start = Math.max(last, start + 1); continue; }
     if ((paragraphs >= 3 || named) && last - end >= 2) issues.push(`第${label(blocks[end])}–${label(blocks[last - 1])}题前有 ${paragraphs} 段正文不在任何题目中，像是这几题共用的${named ? "材料" : "阅读材料"}：整理为一个题组，材料${named ? "和配图" : ""}放 material，这几题放 questions；确属独立说明时保持原样再次 finish。`);
     start = Math.max(last, start + 1);
   }

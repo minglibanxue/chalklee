@@ -334,6 +334,31 @@ describe("whole-document answer association", () => {
     expect(importText(document.content)).toContain("答案（待关联） 答案 B");
     expect(() => assertImportDocument(document)).not.toThrow();
   });
+  it("gives each key of a compilation numbered afresh under every topic the questions printed since the key before it", () => {
+    const document = doc([p("t1", "专题01 宾语从句100题"), q("x1", "1"), q("x2", "2"), p("k1", "参考答案："), a("a1", "1", "is"), a("a2", "2", "move"),
+      p("t2", "专题02 状语从句100题"), q("y1", "1"), q("y2", "2"), p("k2", "参考答案："), a("b1", "1", "when"), a("b2", "2", "if")]);
+    const result = reconcileImportAnswers(document, ["a1", "a2", "b1", "b2"].map(id => entry(id)));
+    expect(result.report).toMatchObject({ matched: 4, unmatched: 0 });
+    const answer = (id: string) => importText((document.content.content.find(node => node.attrs.id === id) as any).content.find((region: any) => region.type === "questionAnswer"));
+    expect(["x1", "x2", "y1", "y2"].map(answer)).toEqual(["is", "move", "when", "if"]);
+  });
+
+  it("starts a topic's key at its first answer when its title was left out", () => {
+    const document = doc([q("x1", "1"), q("x2", "2"), p("k1", "参考答案："), a("a1", "1", "is"), a("a2", "2", "move"),
+      q("y1", "1"), q("y2", "2"), p("k2", ""), a("b1", "1", "when"), a("b2", "2", "if"), q("z1", "1"), q("z2", "2"), p("k3", "参考答案："), a("c1", "1", "so"), a("c2", "2", "as")]);
+    const result = reconcileImportAnswers(document, ["a1", "a2", "b1", "b2", "c1", "c2"].map(id => entry(id)));
+    expect(result.report).toMatchObject({ matched: 6, unmatched: 0 });
+  });
+
+  it("does not give a topic's answer to another topic's question when its own was not read apart", () => {
+    const document = doc([q("x1", "1"), q("x2", "2"), p("k1", "参考答案："), a("a1", "1", "is"), a("a2", "2", "move"),
+      q("y1", "1"), p("y2", "2. She ____ (go) there. 3. He ____ (be) here."), p("k2", "参考答案："), a("b1", "1", "when"), a("b2", "2", "went"),
+      q("z1", "1"), q("z2", "2"), p("k3", "参考答案："), a("c1", "1", "if"), a("c2", "2", "so")]);
+    const result = reconcileImportAnswers(document, ["a1", "a2", "b1", "b2", "c1", "c2"].map(id => entry(id)));
+    expect(result.report).toMatchObject({ matched: 5, unmatched: 1 });
+    expect(result.notices.map(notice => notice.message)).toEqual(["第 2 题答案未找到唯一对应题目，已保留在原答案位置待核对。"]);
+  });
+
   it("uses a repeated explicit section label and does not apply the last stem section to an unscoped key", () => {
     const document = doc([p("s1", "一、选择题（10分）"), q("q1", "1"), p("s2", "二、填空题"), q("q2", "1"), p("h", "参考答案"), p("as", "一、选择题"), a("a", "1", "C")]);
     expect(reconcileImportAnswers(document, [entry("a")]).report.matched).toBe(1);
