@@ -13,7 +13,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, Eraser, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListChecks, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, Eraser, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListChecks, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, Wand2, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -3141,7 +3141,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!content.getClientRects().length) return;
     const scale = chalkLeeElementScale(paper);
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
-    const ordinaryFlow = !columns && !designStyles && !designSource && !designRef.current?.css;
+    const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
     if (paperViewport(editor)) {
       const layout = editor.state.doc.attrs.runtimeLayout;
       if (ordinaryFlow && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
@@ -3161,8 +3161,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         return;
       }
     }
-=======
-    const ordinaryFlow = !columns && !designStyles && !designRef.current?.css;
     const previous = paginatedDocRef.current;
     // Focus may have moved to the sidebar during the typing pause. A single
     // text line can still be checked against the geometry on the paper.
@@ -3194,11 +3192,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         previous, customLayout, measurementCss: designStyles?.measurementCss ?? ""
       });
       pageCount = columns.pageCount;
-      measured = !previous && !customLayout && !designStyles;
+      measured = !previous && !customLayout && !designSource;
     } else {
       // Measuring everything also keeps what each block measured, so that the first edit after opening the paper
       // or changing it from elsewhere measures only the blocks it changed.
-      const flowMeasurement = !designStyles && !designRef.current?.css
+      const flowMeasurement = !designSource && !designRef.current?.css
         ? editor.isFocused && onlyEdits && !formulasChanged ? "edit" : "full"
         : undefined;
       // Moving a page boundary can move hundreds of sheets. Let the browser
@@ -3253,8 +3251,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       !pendingEditorDraftsRef.current.size && !fileOperationPausedRef.current && !savingRef.current &&
       !insertingImage && !printing && !exportingPdf && !exportingDocx && !exportingMd);
   }, [active, editor, insertingImage, printing, exportingPdf, exportingDocx, exportingMd]);
-=======
-  }, [designStyles, editor, layoutDocument]);
 
   useLayoutEffect(() => {
     if (contentRevision <= paginationReadyRevisionRef.current) return;
