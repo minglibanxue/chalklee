@@ -3,6 +3,7 @@ import type { ImportNotice, PreparedImport } from "../../shared/conversion/types
 import { importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { normalizeImportLayout } from "./documentImport";
 import { placePartSolutions } from "./partSolutions";
+import { moveNamedFiguresToStems } from "./stemFigures";
 import { dropRepeatedEndings } from "./repeatedEndings";
 import { missingChoiceNotices } from "./missingChoices";
 import { joinBrokenLines } from "./brokenLines";
@@ -20,12 +21,13 @@ type Block = ChalkLeeDocument["content"]["content"][number];
  * What the program puts right in a whole paper once it is organized, whoever organized it: solutions printed part by part
  * go to their parts, an answer key's ending that only repeats the paper's beginning goes, a group with nothing in common is
  * no group, choices left after their question go back to it, a question holding two sets of choices is two, a material
- * goes with the questions it says it is for, printed scores are read, and lines broken over a page and pictures printed
- * in a row are put together. `layout` is the paper's own layout, set before the layout is normalized. Returns what is to
+ * goes with the questions it says it is for, a figure the stem names goes to the stem, printed scores are read, and lines
+ * broken over a page and pictures printed in a row are put together. `layout` is the paper's own layout, set before the layout is normalized. Returns what is to
  * be told of the paper and the formulas taken out on purpose, which are not missing from it.
  */
 export function settleOrganizedDocument(document: ChalkLeeDocument, input: PreparedImport, layout?: (document: ChalkLeeDocument) => void) {
   placePartSolutions(document);
+  moveNamedFiguresToStems(document);
   const removedFormulas = dropRepeatedEndings(document);
   document.content.content = document.content.content.flatMap(ungroupBareQuestions);
   takeBackChoices(document);
