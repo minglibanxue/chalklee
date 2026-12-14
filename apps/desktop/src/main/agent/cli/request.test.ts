@@ -55,12 +55,18 @@ describe("a conversion's request as one message to a command-line tool", () => {
     expect(prompt).toContain("下方图片 ID：p1\n[图片 1]\n下方图片 ID：p2\n[图片 2]");
   });
 
-  it("thinks at the tool's level nearest the one asked for, the least when none is", () => {
-    expect(cliReasoning("claude-code", undefined)).toBe("low");
-    expect(cliReasoning("claude-code", "off")).toBe("low");
-    expect(cliReasoning("claude-code", "high")).toBe("high");
-    expect(cliReasoning("codex", "max")).toBe("xhigh");
-    expect(cliReasoning("codebuddy", "high")).toBeUndefined();
+  it("matches effort to the conversion step and avoids forcing high effort for simple checks", () => {
+    const levels = ["low", "medium", "high", "xhigh"] as const;
+    expect(cliReasoning(undefined, levels)).toBe("low");
+    expect(cliReasoning("off", levels)).toBe("low");
+    expect(cliReasoning("high", levels)).toBe("high");
+    expect(cliReasoning("max", levels)).toBe("xhigh");
+    expect(cliReasoning("high")).toBeUndefined();
+    expect(cliReasoning(undefined, ["high"])).toBeUndefined();
+    expect(cliReasoning("high", ["high"])).toBe("high");
+    expect(cliReasoning("off", ["low", "high", "max"])).toBe("low");
+    expect(cliReasoning("medium", ["low", "high", "max"])).toBe("high");
+    expect(cliReasoning("medium", ["low", "medium", "high"])).toBe("medium");
   });
 
   it("says a plan's allowance is used up in the words a conversion knows a spent balance by, and not a rate limit", () => {
@@ -114,7 +120,7 @@ describe.skipIf(process.platform === "win32")("a conversion's request answered b
   let state: string, bin: string, log: string, server: LocalAgentServer;
   const selected = { id: "default", api: "anthropic-messages", provider: "chalklee" };
   const ask = (messages: Message[], json = false) => cliRequestStream({
-    provider: "claude-code", model: "default", json, command: path.join(bin, "claude"),
+    provider: "claude-code", model: "default", levels: ["low", "medium", "high"], json, command: path.join(bin, "claude"),
     // The fake tool is a Node script, so `node` must be found beside it.
     searchPath: [bin, path.dirname(process.execPath)].join(path.delimiter)
   })(selected, { messages });

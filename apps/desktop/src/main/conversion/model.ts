@@ -2,7 +2,7 @@ import type { streamSimple } from "@earendil-works/pi-ai/api/openai-completions"
 import type { Model, AssistantMessage, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ImportUnit, ImportModelCall, ImportExecutionOptions } from "../../shared/conversion/types";
-import type { AiApiStyle, AiCliProviderId } from "../../shared/settings/aiProviders";
+import type { AiApiStyle, AiCliProviderId, AiThinkingLevel } from "../../shared/settings/aiProviders";
 import { runImportWithRecovery } from "./retry";
 import { importVisionImage } from "./visionImage";
 import { RunawayReplyError, runawayRepeat } from "./runaway";
@@ -59,7 +59,7 @@ export type ImportCredentials = {
   /** The AI panel can also ask for the levels above high where the model has them. */
   reasoningEffort?: NonNullable<ImportExecutionOptions["reasoningEffort"]> | "xhigh" | "max";
   /** A command-line tool on this computer runs the AI panel's conversations instead of a model service. */
-  cli?: { provider: AiCliProviderId; command?: string };
+  cli?: { provider: AiCliProviderId; command?: string; reasoning?: AiThinkingLevel; levels?: readonly AiThinkingLevel[] };
   /** Output token budget for this request (falls back to 16000 for conversion or unknown models). */
   maxOutputTokens?: number;
   /** Model context window from the catalog, so conversation compaction matches the chosen model. */
@@ -151,7 +151,7 @@ async function metered(stream: ProviderStream): Promise<ProviderStream> {
 async function requestStream(credentials: ImportCredentials, json: boolean): Promise<ProviderStream> {
   if (credentials.cli) {
     const { cliRequestStream } = await import("../agent/cli/request");
-    const ask = cliRequestStream({ provider: credentials.cli.provider, command: credentials.cli.command, model: credentials.model, reasoning: credentials.reasoningEffort, json });
+    const ask = cliRequestStream({ ...credentials.cli, model: credentials.model, reasoning: credentials.reasoningEffort, json });
     return (selected, context, options) => ask(selected, context as unknown as Parameters<typeof ask>[1], options);
   }
   const api = credentials.api ?? "openai-completions";

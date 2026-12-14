@@ -12,6 +12,7 @@ import type { TaggingPreferences } from "../../shared/questionBank/taggingScope"
 import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
 import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
+import { listCliModels } from "../agent/cli/models";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
 import { addCompanionOcr, selectOcrForConversionModel } from "./ocr";
 import { addCompanionSearch } from "./search";
@@ -429,6 +430,7 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
     // Each step of a conversion asks for its own level of thought, as with a model service. The key only stands in:
     // nothing is sent with it, and code that hides the key from messages needs one that is not empty.
     const credentials = await credentialsOf(active, model, undefined);
+    if (credentials.cli) credentials.cli.levels = (await modelThinking(active, model)).levels;
     return {
       ...credentials, baseUrl: cliAddress(active.provider), apiKey: "chalklee-cli",
       ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
@@ -436,8 +438,13 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   }
   if (isAiCliProvider(active.provider)) {
     const credentials = await credentialsOf(active, model, undefined);
-    const { reasoning } = await panelThinking(settings);
-    return reasoning === "default" || reasoning === "off" ? credentials : { ...credentials, reasoningEffort: reasoning };
+    const { thinking, reasoning } = await panelThinking(settings);
+    if (credentials.cli && reasoning !== "default") {
+      const variant = thinking?.modelByLevel?.[reasoning];
+      if (variant) credentials.model = variant;
+      else credentials.cli.reasoning = reasoning;
+    }
+    return credentials;
   }
   const credentials = await credentialsOf({ ...active, baseUrl: normalizeAiBaseUrl(active.baseUrl, active.api) }, model, active.encryptedApiKey ? decryptKey(active.encryptedApiKey) : undefined);
   if (purpose === "assistant") {
@@ -446,7 +453,7 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
       maxOutputTokens: Math.min(thinking.limits.maxTokens, ASSISTANT_MAX_OUTPUT_TOKENS),
       contextWindow: thinking.limits.contextWindow
     } : {};
-    if (reasoning === "default") return { ...credentials, ...limits, serviceThinking: true };
+    if (reasoning === "default" || reasoning === "ultra" || reasoning === "persistent") return { ...credentials, ...limits, serviceThinking: true };
     return { ...credentials, ...limits, ...(thinking?.model ? { thinking: thinking.model } : {}), ...(reasoning === "off" ? {} : { reasoningEffort: reasoning }) };
   }
   // Each step of a conversion asks for its own level of thought; the catalog says how this model takes it, the nearest
@@ -471,7 +478,7 @@ export async function draftAiCredentials(draft: AiServiceDraft, requireModel: bo
 
 /** Model ids the service reports; services without a list endpoint fall back to manual entry. */
 export async function listAiModels(draft: AiServiceDraft): Promise<string[]> {
-  if (isAiCliProvider(draft.provider)) throw new Error("请直接填写模型名称，留空则使用它自己的设置。");
+  if (isAiCliProvider(draft.provider)) return listCliModels(draft.provider, normalizeCliCommand(draft.command));
   const [credentials] = await draftAiCredentials(draft, false);
   const anthropic = credentials.api === "anthropic-messages";
   const url = anthropic ? `${credentials.baseUrl}/v1/models?limit=1000` : `${credentials.baseUrl}/models`;

@@ -50,8 +50,6 @@ export interface AiCliPreset {
   programs: readonly string[];
   /** What the person runs once to sign in, shown when the tool is not signed in. */
   login: string;
-  /** Model names the tool accepts besides its own default, as hints. */
-  examples?: string;
   /** The tool takes pictures with a request, so it can also convert originals, one request at a time. */
   pictures?: true;
 }
@@ -207,11 +205,11 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   },
   ...cliPresets([
     { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login", pictures: true } },
-    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", examples: "sonnet、opus", pictures: true } },
+    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", pictures: true } },
     { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
-    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli"], login: "qodercli" } }
+    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli", "qoder"], login: "qodercli" } }
   ])
 ];
 
@@ -271,12 +269,14 @@ export function presetModels(preset: AiProviderPreset, baseUrl: string): Pick<Ai
 }
 
 /** Thinking levels as models accept them, from none up; each model accepts its own subset. */
-export const AI_THINKING_ORDER = ["off", "low", "medium", "high", "xhigh", "max"] as const;
+export const AI_API_THINKING_ORDER = ["off", "low", "medium", "high", "xhigh", "max"] as const;
+/** Codex can additionally offer task delegation and persistent work. Only select these modes explicitly. */
+export const AI_THINKING_ORDER = [...AI_API_THINKING_ORDER, "ultra", "persistent"] as const;
 export type AiThinkingLevel = typeof AI_THINKING_ORDER[number];
 /** "default" sends no thinking setting, so the service thinks as it does by default. */
 export type AiReasoning = "default" | AiThinkingLevel;
 export const AI_REASONING_LABELS: Readonly<Record<AiReasoning, string>> = {
-  default: "默认", off: "不思考", low: "低", medium: "中", high: "高", xhigh: "更高", max: "最高"
+  default: "默认", off: "不思考", low: "低", medium: "中", high: "高", xhigh: "更高", max: "最高", ultra: "自动分工", persistent: "持续工作"
 };
 
 export interface AiServiceConfig {

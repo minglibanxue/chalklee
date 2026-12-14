@@ -1137,7 +1137,7 @@ describe("settings window", () => {
     expect(field("ai-key")).toBeNull();
     expect(field("ai-base-url")).toBeNull();
     expect(container.querySelector('[data-setting-id="ai-proxy"]')).toBeNull();
-    expect(field("ai-model")!.placeholder).toBe("默认");
+    expect(field("ai-model")!.placeholder).toBe("跟随 Codex 设置");
     expect(field("ai-name")!.value).toBe("Codex CLI");
     await type(field("ai-command")!, "/opt/tools/codex");
     await click(button("保存"));
@@ -1199,6 +1199,44 @@ describe("settings window", () => {
     clipboardText = "";
     menuEl = await contextMenu(urlInput, 0, 0);
     expect(item(menuEl!, "paste").disabled).toBe(true);
+  });
+
+  it.each([
+    ["codex", "Codex"], ["claude-code", "Claude Code"], ["codebuddy", "CodeBuddy"],
+    ["opencode", "OpenCode"], ["cursor", "Cursor"], ["qoder", "Qoder"]
+  ])("refreshes %s models on open and supports picking a model or following the CLI", async (provider, name) => {
+    const follow = `跟随 ${name} 设置`;
+    const { chalkLee } = await mount();
+    chalkLee.listAiModels.mockResolvedValueOnce(["fast-free", "fast"]).mockResolvedValueOnce(["pro"]);
+    await addFromMenu();
+    await menu("ai-provider"); await pick(`${name} CLI`);
+    const input = container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    expect(input.value).toBe("");
+    expect(chalkLee.listAiModels).not.toHaveBeenCalled();
+    expect(await menu("ai-model")).toEqual([follow, "fast-free", "fast"]);
+    await pick("fast");
+    expect(input.value).toBe("fast");
+    expect(await menu("ai-model")).toEqual([follow, "pro"]);
+    expect(input.value).toBe("fast");
+    await pick(follow);
+    expect(input.value).toBe("");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider, models: [] }));
+  });
+
+  it("keeps a typed model when the configured CodeBuddy cannot return its list", async () => {
+    const { chalkLee } = await mount();
+    chalkLee.listAiModels.mockRejectedValueOnce(new Error("未能读取 CodeBuddy 的模型列表。"));
+    await addFromMenu();
+    await menu("ai-provider"); await pick("CodeBuddy CLI");
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ai-command"] input')!, "/tools/codebuddy");
+    const input = container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    await type(input, "custom-vl");
+    expect(await menu("ai-model")).toContain("未能读取列表，可手动填写");
+    expect(chalkLee.listAiModels).toHaveBeenCalledWith(expect.objectContaining({ provider: "codebuddy", command: "/tools/codebuddy" }));
+    expect(input.value).toBe("custom-vl");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "codebuddy", models: ["custom-vl"] }));
   });
 
   it("allows typing a model ID directly on preset providers before entering an API key and still picking from suggestions", async () => {

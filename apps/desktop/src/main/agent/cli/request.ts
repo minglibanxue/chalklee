@@ -6,7 +6,8 @@ import type { AssistantMessage, ImageContent, Message, TextContent, Tool, ToolCa
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
+import { AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
+import { effectiveThinking } from "../modelThinking";
 import { serviceTurns } from "../../conversion/serviceTurns";
 import { appLog } from "../../diagnostics/log";
 import { version as desktopVersion } from "../../../../package.json";
@@ -28,6 +29,8 @@ export interface CliRequestSetup {
   model: string;
   /** The level of thought the conversion asks for; none is the least the tool has. */
   reasoning?: string;
+  /** Per-model levels read once for this conversion. */
+  levels?: readonly AiThinkingLevel[];
   /** The reply must be a JSON object, which a tool cannot be held to as a service can: it is told so. */
   json?: boolean;
   /** Test seam: where programs are looked up. */
@@ -47,19 +50,13 @@ const CALLS_SETTLE_MS = 150;
 const SILENT_MS = 10 * 60_000;
 const turnAt = serviceTurns(AT_ONCE);
 
-const LEVELS: Partial<Record<AiCliProviderId, readonly AiThinkingLevel[]>> = {
-  "claude-code": ["low", "medium", "high", "xhigh", "max"],
-  codex: ["low", "medium", "high", "xhigh"]
-};
-
-/** The tool's level nearest to the one asked for, no higher; a request that asks for none takes the least. */
-export function cliReasoning(provider: AiCliProviderId, asked: string | undefined): AiThinkingLevel | undefined {
-  const levels = LEVELS[provider];
+/** Match each step to the model as for API calls. Simple checks should never force high effort. */
+export function cliReasoning(asked: string | undefined, levels?: readonly AiThinkingLevel[]): AiThinkingLevel | undefined {
   if (!levels?.length) return undefined;
-  if (!asked || asked === "off" || asked === "minimal") return levels[0];
-  const order: readonly string[] = ["low", "medium", "high", "xhigh", "max"];
-  const wanted = order.indexOf(asked);
-  return [...levels].reverse().find(level => order.indexOf(level) <= wanted) ?? levels[0];
+  if (!asked || asked === "off" || asked === "minimal" || asked === "low") return levels.includes("low") ? "low" : undefined;
+  const target = AI_THINKING_ORDER.find(level => level === asked);
+  const chosen = target && effectiveThinking(target, levels);
+  return chosen === "default" ? undefined : chosen;
 }
 
 const textOf = (content: string | TextContent[] | (TextContent | ImageContent)[]): string =>
@@ -221,7 +218,7 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
         blocks.push({ type: "image", image: { path: file, mimeType: block.mimeType, data: block.data } satisfies CliImage });
       }
       const launch = cliLaunch({
-        provider: setup.provider, model: setup.model, reasoning: cliReasoning(setup.provider, setup.reasoning ?? options?.reasoning),
+        provider: setup.provider, model: setup.model, reasoning: cliReasoning(setup.reasoning ?? options?.reasoning, setup.levels),
         systemPrompt: setup.json ? `${request.systemPrompt}\n\n${JSON_ONLY}` : request.systemPrompt,
         prompt: "", images: [], blocks, mcp: { url: run.url, token: run.token }, tools: request.tools.map(tool => tool.name), directory,
         ...(setup.provider === "codex" ? { codexServers: await readCodexServers() } : {})

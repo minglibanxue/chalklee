@@ -157,7 +157,7 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
         "--settings", JSON.stringify({ enabledMcpjsonServers: [CLI_MCP_SERVER] }),
         // Listing only the MCP tools keeps the built-in file and command tools out.
         "--tools", prefixed.map(name => `NoDefer(${name})`).join(","), ...(prefixed.length ? ["--allowedTools", ...prefixed] : []),
-        ...(model ? ["--model", model] : [])
+        ...(model ? ["--model", model] : []), ...(input.reasoning && input.reasoning !== "off" ? ["--effort", input.reasoning] : [])
       ],
       env: { MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_SECONDS * 1000) }, removeEnv: ["CLAUDECODE"],
       stdin: claudeStdin(input, `${input.systemPrompt}\n\n---\n\n`), dialect: "claude", files: { "mcp.json": mcpServers(input, "http") }
@@ -167,12 +167,13 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
         "--print", "--output-format", "stream-json", "--input-format", "text", "--no-session-persistence",
         "--permission-mode", "dont_ask", "--mcp-config", "mcp.json", "--strict-mcp-config", "--allowed-mcp-server-names", CLI_MCP_SERVER,
         "--setting-sources", "user", "--tools", prefixed.join(","), "--allowed-tools", prefixed.join(","),
-        ...(model ? ["--model", model] : [])
+        ...(model ? ["--model", model] : []), ...(input.reasoning ? ["--reasoning-effort", input.reasoning] : [])
       ],
       env: {}, stdin: withInstructions(input), dialect: "claude", files: { "mcp.json": mcpServers(input, "http") }
     };
     case "opencode": return {
-      args: ["run", "--format", "json", ...(model ? ["--model", model] : [])],
+      args: ["run", "--format", "json", ...(model ? ["--model", model] : []),
+        ...(input.reasoning ? ["--variant", input.reasoning === "off" ? "none" : input.reasoning] : [])],
       env: {
         OPENCODE_DISABLE_PROJECT_CONFIG: "1",
         OPENCODE_CONFIG_CONTENT: JSON.stringify({

@@ -91,6 +91,9 @@ describe("command-line tool output", () => {
     expect(codex.args).toEqual(expect.arrayContaining(["--sandbox", "read-only", "features.shell_tool=false", "--model", "gpt-6.1-sol"]));
     expect(codex.args.join(" ")).not.toContain("secret");
     expect(codex.env).toEqual({ CHALKLEE_AI_TOKEN: "secret" });
+    const buddy = { ...input, provider: "codebuddy" as const, model: "fast" };
+    expect(cliLaunch(buddy).args).not.toContain("--effort");
+    expect(cliLaunch({ ...buddy, reasoning: "low" }).args).toEqual(expect.arrayContaining(["--effort", "low"]));
   });
 
   it("explains a tool that is missing or not signed in", () => {

@@ -20,7 +20,7 @@ import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
 import type { AppToolHost, ToolConfirmation, ToolHost } from "../tools/toolKit";
 import { createAssistantTools } from "./tools";
 import { CHALKLEE_TOOLS, chalkLeeTools, toolArguments } from "../tools/catalog";
-import { aiProviderPreset, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
+import { aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliToolAnswer } from "../cli/runMcp";
 import { readAssistantPicture, removeAssistantPictures, saveAssistantPicture, type AssistantPictureFile } from "./pictures";
 import { appLog } from "../../diagnostics/log";
@@ -874,7 +874,7 @@ export class AssistantService {
     const branch = manager.getBranch();
     await runCliTurn({
       provider: cli.provider, model: credentials.model, ...(cli.command ? { command: cli.command } : {}),
-      ...(credentials.reasoningEffort ? { reasoning: credentials.reasoningEffort as AiThinkingLevel } : {}),
+      reasoning: cli.reasoning,
       systemPrompt: cliSystemPrompt(ASSISTANT_SYSTEM_PROMPT, aiProviderPreset(cli.provider).label, await this.options.memory.prompt() ?? "", skillsPrompt(await readSkills(conversation.root)) ?? ""),
       branch, images: requestImages(branch), tools, signal, openRun: this.options.openCliRun,
       ...(this.options.cliSearchPath !== undefined ? { searchPath: this.options.cliSearchPath } : {}),

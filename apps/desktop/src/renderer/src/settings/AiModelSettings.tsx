@@ -573,20 +573,29 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
     onBack();
   });
 
-  const modelKey = `${form.provider}\n${form.api}\n${form.baseUrl}\n${apiKey.trim()}\n${form.proxy}\n${form.proxyUrl}`;
+  const followCli = `跟随 ${preset.label.replace(/ CLI$/, "")} 设置`;
+  const modelKey = preset.cli ? `${form.provider}\n${form.command.trim()}` : `${form.provider}\n${form.api}\n${form.baseUrl}\n${apiKey.trim()}\n${form.proxy}\n${form.proxyUrl}`;
   const fetchModels = (force: boolean) => {
-    if (models.loading || (!force && models.key === modelKey && !models.error)) return;
+    if (models.key === modelKey && (models.loading || (!force && !models.error))) return;
     const key = modelKey;
-    setModels(current => ({ ...current, loading: true, error: undefined }));
+    setModels({ key, items: models.key === key ? models.items : [], loading: true });
+    const finish = (items: string[], error?: string) =>
+      setModels(current => current.key === key ? { key, items, loading: false, error } : current);
     window.chalkLee.listAiModels(draft())
-      .then(items => setModels({ key, items, loading: false }))
-      .catch(error => setModels({ key, items: [], loading: false, error: settingsErrorMessage(error) }));
+      .then(items => finish(items))
+      .catch(error => finish([], settingsErrorMessage(error)));
   };
   const canFetch = Boolean(form.baseUrl.trim()) && (Boolean(apiKey.trim()) || savedKeyApplies || !preset.keyRequired);
   const selectedModel = form.models[0] ?? "";
   const recommendedModels = presetModels(preset, form.baseUrl).models;
   const fetched = models.key === modelKey ? models.items.filter(id => !recommendedModels.includes(id)) : [];
-  const modelOptions: AppSelectOption[] = [
+  const modelOptions: AppSelectOption[] = preset.cli ? [
+    { value: "", label: followCli },
+    ...fetched.map(id => ({ value: id, label: id })),
+    ...(models.key === modelKey && (models.loading || models.error) ? [{
+      value: FETCH_MODELS, label: models.loading ? "正在读取模型列表…" : "未能读取列表，可手动填写", disabled: true, title: models.error
+    }] : [])
+  ] : [
     ...recommendedModels.map(id => ({ value: id, label: id, group: "推荐模型" })),
     ...fetched.map(id => ({ value: id, label: id, group: "服务提供的模型" })),
     { value: FETCH_MODELS, label: models.loading ? "正在获取模型列表…" : models.key === modelKey && !models.error ? "重新获取模型列表" : "获取服务提供的模型", group: "模型列表", action: true }
@@ -632,9 +641,10 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
           onChange={value => chooseRegion(value as "cn" | "global")} />
       </SettingsRow> : null}
       {preset.custom ? connectionRows : null}
-      {preset.cli ? <SettingsRow id="ai-model" label="模型" hint={preset.cli.examples ? `如 ${preset.cli.examples}，留空用它自己的设置` : "留空用它自己的设置"} htmlFor={`${ids}-model`}>
-        <input id={`${ids}-model`} type="text" className="settings-input" value={selectedModel} maxLength={180} spellCheck={false} autoComplete="off"
-          placeholder="默认" onChange={event => update("models", event.target.value.trim() ? [event.target.value.trim()] : [])} />
+      {preset.cli ? <SettingsRow id="ai-model" label="模型" hint="选择或填写模型 ID" htmlFor={`${ids}-model`}>
+        <AppSelect className="settings-select" editable inputId={`${ids}-model`} maxLength={180} label="模型" placeholder={followCli}
+          value={selectedModel} options={modelOptions} menuWidth={300} onOpen={() => fetchModels(true)}
+          onChange={value => update("models", value.trim() ? [value.trim()] : [])} />
       </SettingsRow> : <>
       <SettingsRow id="ai-key" label="API Key" hint={keyLink} htmlFor={`${ids}-key`}>
         <div className="settings-input-group">
