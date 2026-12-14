@@ -41,7 +41,7 @@ export function AnswerLinkButton({ item, disabled, onOpen }: {
   return <button type="button" className="is-quiet answer-link-button" disabled={disabled} aria-haspopup="dialog"
     title={item.joined ? [item.file.name, ...item.joined.map(file => file.name)].join("\n") : "选择或拖入答案和解析文件"}
     onClick={() => open([])} onDragOver={dragOver} onDrop={event => { if (!disabled) open(drop(event)); }}>
-    <Paperclip size={14} />{paths.length ? `答案和解析（${paths.length}）` : "添加答案和解析"}
+    <Paperclip size={14} />{paths.length ? `答案和解析（${paths.length}）` : "关联答案和解析"}
   </button>;
 }
 
@@ -79,7 +79,7 @@ export function AnswerLinkDialog({ selection, files, busy, onSave, onClose }: {
   const unavailable = files.find(file => paths.includes(file.path) && folderOf(file) === folder && (file.partConversion || file.noConversion));
   const invalid = unavailable ? `《${unavailable.name}》已分批转换或标为不需要转换，请另选文件。` : paths.some(path => !/\.(pdf|docx?)$/i.test(path)) ? "请选择 PDF 或 Word 原稿。"
     : busy.has(paper.path) || paths.some(path => busy.has(path)) ? "有原稿正在转换，请完成后再关联。" : "";
-  return createPortal(<ImportDialog className="answer-links" title={selected ? "合成一份转换" : "答案和解析"} onClose={() => { if (!saving) onClose(); }}>
+  return createPortal(<ImportDialog className="answer-links" title={selected ? "合成一份转换" : "关联答案和解析"} onClose={() => { if (!saving) onClose(); }}>
     <div className="answer-links-paper"><span>试卷</span>
       {selected ? <AppSelect label="试卷" value={paper.path} disabled={saving} options={selected.map(file => ({ label: file.name, value: file.path }))}
         onChange={path => { setPaper(selected.find(file => file.path === path)!); setPaths(selected.filter(file => file.path !== path).map(file => file.path)); }} />
@@ -95,7 +95,7 @@ export function AnswerLinkDialog({ selection, files, busy, onSave, onClose }: {
         {paths.map(path => <div className="answer-links-row" key={path}>
           <DocumentFileIcon kind={/\.pdf$/i.test(path) ? "pdf" : /\.docx$/i.test(path) ? "docx" : "doc"} size={17} />
           <span title={path}>{nameOf(path)}</span>
-          {!selected ? <button type="button" aria-label={`移除${nameOf(path)}`} title="解除关联，保留文件" disabled={saving}
+          {!selected ? <button type="button" aria-label={`解除与《${nameOf(path)}》的关联`} title="解除关联" disabled={saving}
             onClick={() => { setPaths(paths.filter(item => item !== path)); setError(""); }}><X size={14} /></button> : null}
         </div>)}
         {!paths.length ? <div className="answer-links-empty">拖入 PDF 或 Word 文件</div> : null}
@@ -104,7 +104,7 @@ export function AnswerLinkDialog({ selection, files, busy, onSave, onClose }: {
         <div className="answer-links-label">同一文件夹</div>
         {available.length > 6 || search ? <input aria-label="搜索文件" placeholder="搜索文件" value={search} onChange={event => setSearch(event.target.value)} /> : null}
         <div className="answer-links-list">{search && !choices.length ? <small>没有找到文件</small> : null}{choices.map(file => <button className="answer-links-row" type="button" key={file.path} title={file.name} disabled={saving} onClick={() => add([file.path])}>
-          <DocumentFileIcon kind={file.extension} size={17} /><span>{file.name}</span><span>添加</span>
+          <DocumentFileIcon kind={file.extension} size={17} /><span>{file.name}</span><span>关联</span>
         </button>)}</div>
       </> : null}
     </div>
