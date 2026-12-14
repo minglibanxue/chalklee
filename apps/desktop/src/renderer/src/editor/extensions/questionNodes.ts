@@ -68,6 +68,7 @@ const Question = Node.create({
   addAttributes: () => ({
     ...commonIdAttribute,
     number: { default: { mode: "auto" } },
+    category: { default: null },
     sourceBlankId: { default: null },
     runtimeAuthoringSource: { default: null, rendered: false },
     score: { default: null },
@@ -80,7 +81,10 @@ const Question = Node.create({
     answerSpace: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question]" }],
-  renderHTML: ({ node }) => ["section", { "data-chalklee-question": "", "data-node-id": node.attrs.id }, 0],
+  renderHTML: ({ node }) => ["section", {
+    "data-chalklee-question": "", "data-node-id": node.attrs.id,
+    ...(node.attrs.category ? { "data-chalklee-category": node.attrs.category } : {})
+  }, 0],
   addNodeView: () => ReactNodeViewRenderer(QuestionNodeView, questionNodeViewOptions)
 });
 
@@ -94,6 +98,7 @@ const QuestionGroup = Node.create({
   addAttributes: () => ({
     ...commonIdAttribute,
     number: { default: { mode: "auto" } },
+    category: { default: null },
     sourceBlankId: { default: null },
     score: { default: null },
     difficulty: { default: null },
@@ -104,7 +109,10 @@ const QuestionGroup = Node.create({
     citation: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question-group]" }],
-  renderHTML: ({ node }) => ["section", { "data-chalklee-question-group": "", "data-node-id": node.attrs.id }, 0],
+  renderHTML: ({ node }) => ["section", {
+    "data-chalklee-question-group": "", "data-node-id": node.attrs.id,
+    ...(node.attrs.category ? { "data-chalklee-category": node.attrs.category } : {})
+  }, 0],
   addNodeView: () => ReactNodeViewRenderer(QuestionNodeView, questionNodeViewOptions)
 });
 

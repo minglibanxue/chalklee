@@ -29,6 +29,20 @@ export function addPicked(picks: readonly PickedQuestion[], questions: readonly 
   return added.length ? [...picks, ...added] : picks as PickedQuestion[];
 }
 
+/**
+ * 反选: every question of `candidates` (what is listed, or what is on the open paper) that is ticked comes off, every
+ * one that is not goes on; ticks from elsewhere are left as they are.
+ */
+export function invertPicked(picks: readonly PickedQuestion[], candidates: readonly PickedQuestion[]): PickedQuestion[] {
+  const shown = new Map<string, PickedQuestion>();
+  for (const candidate of candidates) shown.set(pickKey(candidate.path, candidate.questionId), candidate);
+  if (!shown.size) return picks as PickedQuestion[];
+  const kept = picks.filter(item => !shown.has(pickKey(item.path, item.questionId)));
+  const ticked = new Set(picks.map(item => pickKey(item.path, item.questionId)));
+  const added = [...shown].filter(([key]) => !ticked.has(key)).map(([, candidate]) => candidate);
+  return added.length || kept.length !== picks.length ? [...kept, ...added] : picks as PickedQuestion[];
+}
+
 export function removePicked(picks: readonly PickedQuestion[], keys: ReadonlySet<string>): PickedQuestion[] {
   const next = picks.filter(item => !keys.has(pickKey(item.path, item.questionId)));
   return next.length === picks.length ? picks as PickedQuestion[] : next;

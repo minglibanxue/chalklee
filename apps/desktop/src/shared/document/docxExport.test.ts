@@ -519,4 +519,84 @@ describe("editable Word export", () => {
     expect(student - teacher).toBeGreaterThanOrEqual(6 - 2);
     expect(await rows({ answers: false, analysis: false, answerSpace: false })).toBeLessThan(teacher);
   });
+
+  it("writes a template's paragraph styles into Word as paragraph formatting", async () => {
+    const document = createEmptyChalkLeeDocument("样式表");
+    document.content.content.push(
+      { type: "heading", attrs: { id: "h2", level: 2 }, content: [{ type: "text", text: "一、知识梳理" }] },
+      paragraph("body", "正文首行缩进两字，行距宽一些。"),
+      { type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: "q-stem" }, content: [paragraph("q-p", "题干加粗")] }
+      ] }
+    );
+    document.appearance.styles = {
+      version: 1,
+      paragraphs: {
+        body: { id: "body", name: "正文", look: { firstLineIndentPt: 21, lineHeight: 1.75, spaceBeforePt: 6 } },
+        h2: { id: "h2", name: "标题 2", look: { fontSizePt: 14, color: "#aa0000", textAlign: "center" } },
+        "q.stem": { id: "q.stem", name: "题干", look: { fontWeight: "bold" } }
+      }
+    };
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    // 正文：首行缩进 21 磅、行距 1.75、段前 6 磅。
+    expect(body).toContain('<w:ind w:left="0" w:right="0" w:firstLine="420"/>');
+    expect(body).toContain('w:line="420" w:lineRule="auto"');
+    expect(body).toContain('w:before="120"');
+    // 标题 2：14 磅、深红、居中。
+    expect(body).toContain('<w:sz w:val="28"/><w:szCs w:val="28"/>');
+    expect(body).toContain('<w:color w:val="aa0000"/>');
+    expect(body).toContain('<w:jc w:val="center"/>');
+    // 题干：加粗落在段落的字上。
+    expect(body).toContain('<w:rPr><w:b/><w:bCs/></w:rPr>');
+    expect(text(await parseDocx(bytes))).toContain("题干加粗");
+  });
+
+  it("gives a question's part the look of what the question is for", async () => {
+    const document = createEmptyChalkLeeDocument("题类");
+    const asked = (id: string, category: "example" | "practice"): ChalkLeeQuestionNode => ({
+      type: "question", attrs: { id, category, number: { mode: "auto" } },
+      content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, `${category} 的题干`)] }]
+    });
+    document.content.content.push(asked("ex", "example"), asked("pr", "practice"));
+    document.appearance.styles = {
+      version: 1,
+      paragraphs: {
+        "q.example.stem": { id: "q.example.stem", name: "例题·题干", look: { fontSizePt: 12 } },
+        "q.practice.stem": { id: "q.practice.stem", name: "练习·题干", look: { fontSizePt: 11, color: "#aa0000" } }
+      }
+    };
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    // 12 磅 for 例题's stem, 11 磅 in 深红 for 练习's.
+    expect(body).toContain('<w:sz w:val="24"/>');
+    expect(body).toContain('<w:sz w:val="22"/>');
+    expect(body).toContain('<w:color w:val="aa0000"/>');
+    // Neither is the body's 10.5 磅, and only 练习 wears the red: its number, its words and its paragraph mark.
+    expect(body.match(/<w:color w:val="aa0000"\/>/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(text(await parseDocx(bytes))).toContain("practice 的题干");
+  });
+
+  it("numbers each category on its own, 例1 and 例2, with the prefix in its own colour", async () => {
+    const document = createEmptyChalkLeeDocument("题类编号");
+    const asked = (id: string, category: "example" | "practice"): ChalkLeeQuestionNode => ({
+      type: "question", attrs: { id, category, number: { mode: "auto" } },
+      content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, `${id} 的题干`)] }]
+    });
+    document.content.content.push(asked("a", "example"), asked("b", "example"), asked("c", "practice"));
+    document.appearance.styles = { version: 1, paragraphs: {}, categories: { example: { labelColor: "#aa0000" } } };
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const words = text(await parseDocx(bytes));
+    // 例题自己数：例1、例2；练习从练习1重数，不受前面例题的影响。
+    expect(words).toContain("例1");
+    expect(words).toContain("例2");
+    expect(words).toContain("练习1");
+    // 前缀用自己设的深红，数字仍用文档的题号颜色。
+    expect(body).toContain('<w:color w:val="aa0000"/>');
+    expect(body).toContain('<w:color w:val="113264"/>');
+  });
 });

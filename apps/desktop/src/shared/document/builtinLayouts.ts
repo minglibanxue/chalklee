@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeHeaderFooter, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle } from "@chalklee/format";
+import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeHeaderFooter, ChalkLeeParagraphLook, ChalkLeeParagraphStyle, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle, ChalkLeeStyleTable } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS } from "./headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 import type { ChalkLeeLayout } from "./layouts";
@@ -127,6 +127,54 @@ const leaf = "#2b8a5e", leafTeal = "#2c7a7b", leafWarm = "#c97a08";
 const cinnabar = "#8b2c2c", bronze = "#9a6b2f";
 const violet = "#5b4bb7", violetRose = "#c2255c", violetTeal = "#0f766e";
 const numbers = (color: string, extra: ChalkLeeQuestionNumbering = {}): ChalkLeeQuestionNumbering => ({ color, ...extra });
+
+/**
+ * 讲义: the look a lesson handout is written in, and the one a new document starts from. 思源宋体 CN throughout, the
+ * headings a blue that deepens as the level rises, the body 两端对齐 under a two-character first-line indent, and
+ * questions counted 例1 and 练1 in the same blue. Every heading takes no space before or after, so the lines of a
+ * handout follow one another closely; the faces after the first are there for a computer without 思源宋体.
+ */
+export const CHALKLEE_DEFAULT_LAYOUT_NAME = "讲义";
+const SERIF_CN = ["Source Han Serif CN", "思源宋体 CN", "Noto Serif CJK SC", "Songti SC", "serif"];
+const handoutHeading = (id: string, name: string, sizePt: number, color: string, extra: Partial<ChalkLeeParagraphLook> = {}): ChalkLeeParagraphStyle =>
+  ({ id, name, look: { fontFamilies: SERIF_CN, fontSizePt: sizePt, fontWeight: "bold", color, textAlign: "left", spaceBeforePt: 0, spaceAfterPt: 0, ...extra } });
+// A question's parts are paragraphs too, so they carry 正文's style key: their own indent of zero keeps 正文's
+// two-character first-line indent off a stem or an answer.
+const handoutQuestionPart = (key: string, name: string): ChalkLeeParagraphStyle =>
+  ({ id: key, name, look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, textAlign: "left", firstLineIndentPt: 0, spaceBeforePt: 0, spaceAfterPt: 0 } });
+const HANDOUT_STYLES: ChalkLeeStyleTable = {
+  version: 1,
+  paragraphs: {
+    h1: handoutHeading("h1", "标题 1", 22, "#2b6092", { textAlign: "center" }),
+    // 标题 2 is a second-level section: as 标题 3 looks, so a paper that skips a level keeps one kind of section head.
+    h2: handoutHeading("h2", "标题 2", 16, "#3b5b92"),
+    h3: handoutHeading("h3", "标题 3", 16, "#3b5b92"),
+    h4: handoutHeading("h4", "标题 4", 12, "#3b5b92"),
+    // 知识点 sits a step below 考点: Medium rather than SemiBold, said in CSS as a look knows only bold and not.
+    h5: {
+      id: "h5", name: "标题 5",
+      look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, textAlign: "left", color: "#3b5b92", spaceBeforePt: 0, spaceAfterPt: 0, css: "font-weight: 500" }
+    },
+    h6: {
+      id: "h6", name: "标题 6",
+      look: { fontFamilies: SERIF_CN, fontSizePt: 9, textAlign: "center", color: "#5478a5", spaceBeforePt: 0, spaceAfterPt: 0 }
+    },
+    // 首行缩进 two characters of 五号, and no space after: paragraphs are told apart by the indent alone.
+    body: {
+      id: "body", name: "正文",
+      look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, color: "#000000", textAlign: "justify", firstLineIndentPt: 21, spaceBeforePt: 0, spaceAfterPt: 0 }
+    },
+    "q.stem": handoutQuestionPart("q.stem", "题干"),
+    "q.option": handoutQuestionPart("q.option", "选项"),
+    "q.answer": handoutQuestionPart("q.answer", "答案"),
+    "q.analysis": handoutQuestionPart("q.analysis", "解析")
+  },
+  // 例题 counted 例1, 练习 counted 练1, both in the headings' blue; 作业 keeps the default 作业1.
+  categories: {
+    example: { label: "例", numberStyle: "plain", color: "#3b5b92", labelColor: "#3b5b92" },
+    practice: { label: "练", numberStyle: "plain", color: "#3b5b92", labelColor: "#3b5b92" }
+  }
+};
 
 /**
  * Shipped with the app and named by how they look, so any paper can take any of them. Boxes and framed questions
@@ -287,5 +335,15 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
     boxStyleRef: "box.violet",
     headerFooter: running({ color: violet, rule: { style: "solid", widthPt: .75, color: "#b3a9e6" } }),
     questionNumbering: numbers(violet)
+  },
+  {
+    // Last among the built-in looks, though it is the one a new document starts from: the gallery keeps 无 first,
+    // and the dialog opens with this one chosen.
+    name: CHALKLEE_DEFAULT_LAYOUT_NAME,
+    styles: HANDOUT_STYLES,
+    // A4 with the margins a printed handout is bound at: 上 1.85cm, 下 1.75cm, 左右 2cm.
+    page: { size: "A4", orientation: "portrait", marginsPt: { top: 52.4, right: 56.7, bottom: 49.6, left: 56.7 } },
+    body: { fontFamilies: SERIF_CN, fontSizePt: 10.5, lineHeight: 1.485714 },
+    questionNumbering: numbers("#3b5b92", { style: "plain", fontWeight: "bold" })
   }
 ];

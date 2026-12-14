@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
+import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeSchemaErrors, chalkLeeStyleTableCss, compileChalkLeeDesignStyles, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_DEFAULT_LAYOUT_NAME, applyChalkLeeLayout, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
 const box = (id: string, attrs: Partial<ChalkLeeBoxNode["attrs"]>, line: string): ChalkLeeBoxNode => ({ type: "box", attrs: { id, ...attrs }, content: [text(`${id}_p`, line)] });
@@ -212,5 +212,36 @@ describe("ChalkLee layouts", () => {
 
   it("ships layouts that pass the document checks", () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) expect([layout.name, valid(applyChalkLeeLayout(handout(), layout))]).toEqual([layout.name, []]);
+  });
+
+  it("starts a lesson in 讲义: A4 at 1.85 / 1.75 / 2 / 2 cm, 思源宋体 CN, and 例1 / 练1 in the headings' blue", () => {
+    const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === CHALKLEE_DEFAULT_LAYOUT_NAME)!;
+    const document = applyChalkLeeLayout(handout(), layout);
+    expect(document.appearance.page.marginsPt).toEqual({ top: 52.4, right: 56.7, bottom: 49.6, left: 56.7 });
+    const looks = document.appearance.styles?.paragraphs ?? {};
+    // 二号 title in 43,96,146, the byline 小五 in 84,120,165, both centred with no space around them.
+    expect(looks.h1.look).toMatchObject({ fontSizePt: 22, fontWeight: "bold", textAlign: "center", color: "#2b6092", spaceBeforePt: 0, spaceAfterPt: 0 });
+    // 标题 2 and 标题 3 are the same section head, so a paper that skips a level does not change how a section looks.
+    expect(looks.h2.look).toMatchObject({ fontSizePt: 16, fontWeight: "bold", textAlign: "left", color: "#3b5b92", spaceBeforePt: 0, spaceAfterPt: 0 });
+    expect(looks.h2.look).toEqual(looks.h3.look);
+    expect(looks.h6.look).toMatchObject({ fontSizePt: 9, textAlign: "center", color: "#5478a5" });
+    // 正文 五号, 两端对齐 under a two-character indent; a question's parts are 五号 flush left.
+    expect(looks.body.look).toMatchObject({ fontSizePt: 10.5, textAlign: "justify", firstLineIndentPt: 21 });
+    expect(looks["q.analysis"].look).toMatchObject({ fontSizePt: 10.5, textAlign: "left", spaceBeforePt: 0, spaceAfterPt: 0 });
+    expect(looks.h1.look.fontFamilies?.[0]).toBe("Source Han Serif CN");
+    // 例题 counts 例1, 练习 counts 练1, both in the blue the headings use.
+    const example = chalkLeeCategoryNumbering(document.appearance.styles, "example")!;
+    expect(chalkLeeCategoryNumberText(example, 1)).toBe("例1");
+    expect(example.color).toBe("#3b5b92");
+    expect(chalkLeeCategoryNumberText(chalkLeeCategoryNumbering(document.appearance.styles, "practice")!, 2)).toBe("练2");
+  });
+
+  it("compiles 讲义's style sheet as the CSS the editor draws its paper with", () => {
+    // The editor compiles the style sheet beside the document's CSS, as the application's own sheet; a category's
+    // numbering writes --chalklee- names, which a check meant for a teacher's own variables would throw on.
+    const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === CHALKLEE_DEFAULT_LAYOUT_NAME)!;
+    const css = chalkLeeStyleTableCss(layout.styles);
+    expect(css).toContain("--chalklee-number-before");
+    expect(() => compileChalkLeeDesignStyles(css, "doc-probe", { ownSheet: true })).not.toThrow();
   });
 });

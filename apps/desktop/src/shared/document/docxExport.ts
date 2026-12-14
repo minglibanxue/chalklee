@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
-import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
+import { chalkLeeAnswerLineRows, chalkLeeCategoryNumberWrapper, chalkLeeCategoryNumbering, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeParagraphLook, chalkLeeParagraphLooks, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeeQuestionStyleKeys, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, chalkLeeStyleKeyFor, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeParagraphLook, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
@@ -132,39 +132,80 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // its marker hanging before the item's text.
   const listMarkerPt = body.fontSizePt * 1.75;
   const listIndentPt = chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering) + listMarkerPt;
-  const paragraph = (contents: string, attrs: Partial<ChalkLeeParagraphAttrs> = {}, extra = "") => {
+  /** The look a style key resolves to; a document without a style table gives every paragraph the template's own. */
+  const styleLook = (key: string | null | undefined): ChalkLeeParagraphLook => key ? chalkLeeParagraphLook(document.appearance.styles, key) : {};
+  /** The look of a run of keys, the last winning: a 练习 stem is all questions' look with 练习's on top. */
+  const styleLooks = (keys: readonly string[]): ChalkLeeParagraphLook => chalkLeeParagraphLooks(document.appearance.styles, keys);
+  const lookStyleBorder = (look: ChalkLeeParagraphLook) => {
+    const border = look.border;
+    if (!border || border.style === "none" || !(border.widthPt > 0)) return "";
+    const val = border.style === "dashed" ? "dashed" : border.style === "dotted" ? "dotted" : "single";
+    return `<w:pBdr>${(["top", "left", "bottom", "right"] as const).map(side => `<w:${side} w:val="${val}" w:sz="${Math.max(2, Math.round(border.widthPt * 8))}" w:space="${Math.max(0, Math.round(look.paddingPt?.[side] ?? 1))}" w:color="${color(border.color)}"/>`).join("")}</w:pBdr>`;
+  };
+  /** A style's face, size, ink, weight, italic and underline, as the paragraph mark carries them. */
+  const lookRunProperties = (look: ChalkLeeParagraphLook) => {
+    if (!look.fontFamilies?.length && look.fontSizePt == null && !look.fontWeight && !look.italic && !look.underline && !look.color) return "";
+    const fonts = look.fontFamilies?.length ? docxRFonts(docxRunFonts(look.fontFamilies, docxRunFonts(body.fontFamilies))) : "";
+    return fonts
+      + (look.fontWeight === "bold" ? "<w:b/><w:bCs/>" : look.fontWeight === "normal" ? '<w:b w:val="0"/><w:bCs w:val="0"/>' : "")
+      + (look.italic ? "<w:i/>" : "") + (look.underline ? '<w:u w:val="single"/>' : "")
+      + (look.fontSizePt ? `<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/><w:szCs w:val="${Math.round(look.fontSizePt * 2)}"/>` : "")
+      + (look.color ? `<w:color w:val="${color(look.color)}"/>` : "");
+  };
+  const paragraph = (contents: string, attrs: Partial<ChalkLeeParagraphAttrs> = {}, extra = "", style: string | ChalkLeeParagraphLook = "") => {
+    // A paragraph's own formatting wins over its style, as on the paper: the style is the look a paragraph takes when
+    // the teacher has not changed it.
+    const look = typeof style === "string" ? styleLook(style) : style;
+    const left = attrs.indentLeftPt ?? look.indentLeftPt ?? 0, right = attrs.indentRightPt ?? look.indentRightPt ?? 0;
+    const first = attrs.firstLineIndentPt ?? look.firstLineIndentPt;
     const indent = attrs.listType
-      ? `<w:ind w:left="${twips((attrs.indentLeftPt ?? 0) + listIndentPt)}" w:right="${twips(attrs.indentRightPt ?? 0)}" w:hanging="${twips(listMarkerPt)}"/>`
-      : `<w:ind w:left="${twips(attrs.indentLeftPt ?? 0)}" w:right="${twips(attrs.indentRightPt ?? 0)}" ${attrs.firstLineIndentPt && attrs.firstLineIndentPt < 0 ? `w:hanging="${twips(-attrs.firstLineIndentPt)}"` : `w:firstLine="${twips(attrs.firstLineIndentPt ?? 0)}"`}/>`;
-    const properties = extra + (extra.includes("<w:spacing") ? "" : `<w:spacing w:before="${twips(attrs.spaceBeforePt ?? 0)}" w:after="${twips(attrs.spaceAfterPt ?? body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round((attrs.lineHeight ?? body.lineHeight) * 240)}" w:lineRule="auto"/>`)
-      + indent + `<w:jc w:val="${attrs.textAlign === "justify" ? "both" : attrs.textAlign ?? "left"}"/>`;
+      ? `<w:ind w:left="${twips(left + listIndentPt)}" w:right="${twips(right)}" w:hanging="${twips(listMarkerPt)}"/>`
+      : `<w:ind w:left="${twips(left)}" w:right="${twips(right)}" ${first && first < 0 ? `w:hanging="${twips(-first)}"` : `w:firstLine="${twips(first ?? 0)}"`}/>`;
+    const spacing = `<w:spacing w:before="${twips(attrs.spaceBeforePt ?? look.spaceBeforePt ?? 0)}" w:after="${twips(attrs.spaceAfterPt ?? look.spaceAfterPt ?? body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round((attrs.lineHeight ?? look.lineHeight ?? body.lineHeight) * 240)}" w:lineRule="auto"/>`;
+    const align = attrs.textAlign ?? look.textAlign ?? "left";
+    // A style may draw a frame and a fill behind the paragraph; Word wants them before the spacing.
+    const framed = `${lookStyleBorder(look)}${look.background ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(look.background, "FFFFFF")}"/>` : ""}`;
+    // The properties open with the paragraph's style, then the flags beside it.
+    const head = /^<w:pStyle w:val="[^"]+"\/>/.exec(extra)?.[0] ?? "", rest = extra.slice(head.length);
+    const flags = `${look.pageBreakBefore === true && !rest.includes("<w:pageBreakBefore") ? "<w:pageBreakBefore/>" : ""}${look.keepWithNext === true && !rest.includes("<w:keepNext") ? "<w:keepNext/>" : ""}`;
+    const tail = rest.includes("<w:spacing") ? rest.replace("<w:spacing", `${framed}<w:spacing`) : `${rest}${framed}${spacing}`;
+    // `rPr` of the paragraph mark sets the paragraph's own face, size, ink and weight, under any run of its own.
+    const own = lookRunProperties(look);
+    const properties = head + flags + tail + indent + `<w:jc w:val="${align === "justify" ? "both" : align}"/>` + (own ? `<w:rPr>${own}</w:rPr>` : "");
+    // A run that says nothing of its own takes the style's face and size; one that does keeps what it says.
+    const styled = own ? contents.replace(/<w:r>(?!<w:rPr>)/g, `<w:r><w:rPr>${own}</w:rPr>`) : contents;
     let marker = "";
     if (attrs.listType === "ordered") { orderedNumber = attrs.listStart ?? orderedNumber + 1; marker = `${orderedNumber}.\t`; }
     else { orderedNumber = 0; if (attrs.listType === "bullet") marker = "•\t"; }
-    return `<w:p><w:pPr>${properties}</w:pPr>${marker ? run(marker) : ""}${contents}</w:p>`;
+    return `<w:p><w:pPr>${properties}</w:pPr>${marker ? run(marker) : ""}${styled}</w:p>`;
   };
   const page = document.appearance.page;
   const { width: pageWidth, height: pageHeight } = chalkLeePageSize(page);
   const contentWidth = (pageWidth - page.marginsPt.left - page.marginsPt.right - ((page.columnCount ?? 1) - 1) * (page.columnGapPt ?? 24)) / (page.columnCount ?? 1);
   const headingNumber = chalkLeeHeadingNumberer(document.appearance.headingNumbering);
   // Questions are numbered through the whole document, boxes included, as on the paper.
-  const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, frames, boxes, categories } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The questions whose box's title opens their stem, with the title written as it prints.
   const titledQuestions = new Map<string, string>();
   // A prefix is plain text, or runs already written, such as a question number in its own look.
   const runsOf = (prefix: string | { runs: string }) => typeof prefix === "string" ? run(prefix) : prefix.runs;
-  const blocks = async (nodes: readonly ChalkLeeBlockNode[], prefix: string | { runs: string } = "", width = contentWidth): Promise<string> => {
+  const blocks = async (nodes: readonly ChalkLeeBlockNode[], prefix: string | { runs: string } = "", width = contentWidth, keys?: readonly string[]): Promise<string> => {
     const parts: string[] = [];
+    // A paragraph the teacher named takes its own style; the rest take the look of the region they sit in.
+    const lookOf = (node: ChalkLeeBlockNode) => {
+      const named = node.type === "paragraph" && typeof node.attrs.role === "string" && node.attrs.role.trim();
+      return styleLooks(named ? [chalkLeeStyleKeyFor(node) ?? ""] : keys ?? [chalkLeeStyleKeyFor(node) ?? ""]);
+    };
     for (const node of nodes) {
       const leading = runsOf(prefix); prefix = "";
-      if (leading && !["paragraph", "heading"].includes(node.type)) parts.push(paragraph(leading));
+      if (leading && !["paragraph", "heading"].includes(node.type)) parts.push(paragraph(leading, {}, "", lookOf(node)));
       switch (node.type) {
-        case "paragraph": parts.push(paragraph(leading + await inline(node.content), node.attrs)); break;
+        case "paragraph": parts.push(paragraph(leading + await inline(node.content), node.attrs, "", lookOf(node))); break;
         case "heading": {
           // Only body headings are numbered, as on the paper.
           const numbered = nodes === document.content.content ? headingNumber(node.attrs.level) : "";
           const label = numbered ? `${numbered}${/[、）.]$/.test(numbered) ? "" : " "}` : "";
-          parts.push(paragraph(leading + run(label) + await inline(node.content), node.attrs, `<w:pStyle w:val="Heading${node.attrs.level}"/><w:keepNext/><w:keepLines/>`));
+          parts.push(paragraph(leading + run(label) + await inline(node.content), node.attrs, `<w:pStyle w:val="Heading${node.attrs.level}"/><w:keepNext/><w:keepLines/>`, chalkLeeStyleKeyFor(node) ?? ""));
           break;
         }
         case "image": parts.push(paragraph(await image(node.attrs), node.attrs)); if (node.attrs.caption) parts.push(paragraph(run(node.attrs.caption), { textAlign: "center" })); break;
@@ -261,6 +302,19 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (!inGroup && frames.has(node.attrs.id)) { const title = titledQuestions.get(node.attrs.id); return title ? { runs: title } : ""; }
     if (node.attrs.number.mode === "none" || chalkLeeGroupContinuesNumbers(node)) return "";
     const paperStyle = !inGroup || continued, style = paperStyle ? numbering.style : numbering.subStyle;
+    // 一类题自带编号（例1、练习1），前缀与其后的数字可以各是一种颜色。
+    const category = paperStyle && node.attrs.number.mode !== "fixed" ? chalkLeeCategoryNumbering(document.appearance.styles, node.attrs.category) : null;
+    const categoryCount = categories.get(node.attrs.id);
+    if (category && categoryCount != null) {
+      const { open, close } = chalkLeeCategoryNumberWrapper(category);
+      const lead = `${open}${category.label}`, digit = chalkLeeQuestionNumberText(category.numberStyle, categoryCount);
+      // 前缀与括注用前缀的颜色，数字用数字的颜色；没另设颜色就都用文档的题号颜色。
+      const leadColor = category.labelColor ?? category.color ?? numbering.color;
+      const tint = (words: string, hex: string) => words ? run(words, [
+        ...(numbering.fontWeight === "bold" ? [{ type: "bold" as const }] : []), { type: "textStyle" as const, attrs: { color: hex } }
+      ]) : "";
+      return { runs: tint(lead, leadColor) + tint(digit, category.color ?? numbering.color) + tint(close, leadColor) + run(" ") };
+    }
     const text = node.attrs.number.mode === "fixed" ? chalkLeeQuestionLabelText(style, node.attrs.number.label) : chalkLeeQuestionNumberText(style, places.get(node.attrs.id) ?? 0);
     if (!text) return "";
     const look = (numbering.fontWeight === "bold" ? "<w:b/><w:bCs/>" : "") + `<w:color w:val="${color(numbering.color)}"/>`
@@ -284,14 +338,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         .filter(region => region?.type === type && outputSolutionHasContent(region)) as Array<{ attrs: { origin?: "ai" } }>;
       // As on the paper: ChalkLee AI's unchecked answers say so, under one heading when it wrote them all.
       const allAi = shown.length > 0 && shown.every(region => region.attrs.origin === "ai");
+      const keys = chalkLeeQuestionStyleKeys(node.attrs.category, type === "questionAnswer" ? "answer" : "analysis");
       let heading = `${type === "questionAnswer" ? "答案" : "解析"}${allAi ? "（AI）" : ""}：`;
-      if (own?.type === type && outputSolutionHasContent(own)) { parts.push(await blocks(own.content, heading, width)); heading = ""; }
+      if (own?.type === type && outputSolutionHasContent(own)) { parts.push(await blocks(own.content, heading, width, keys)); heading = ""; }
       for (let i = 0; i < children.length; i++) {
         const child = children[i], region = child.content.find(part => part.type === type);
         if (region?.type !== type || !outputSolutionHasContent(region)) continue;
         const label = child.attrs.number.mode === "fixed" ? child.attrs.number.label : String(places.get(child.attrs.id) ?? i + 1);
         const ai = !allAi && region.attrs.origin === "ai" ? "（AI）" : "";
-        parts.push(await blocks(region.content, `${heading}${label.replace(/^[（(]/, "").replace(/[）).．、]+$/, "")})${ai} `, width));
+        parts.push(await blocks(region.content, `${heading}${label.replace(/^[（(]/, "").replace(/[）).．、]+$/, "")})${ai} `, width, keys));
         heading = "";
       }
     }
@@ -323,7 +378,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     for (const part of node.content) {
       if (part.type === "questionStem" || part.type === "questionMaterial") {
         const linkedEmpty = node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length);
-        if (!linkedEmpty) parts.push(await blocks(part.content, cited(number(node, inGroup, continued), node, inGroup), width));
+        // The stem takes the 题干 style of the paper and of its category; material keeps the template's own look.
+        if (!linkedEmpty) parts.push(await blocks(part.content, cited(number(node, inGroup, continued), node, inGroup), width,
+          part.type === "questionStem" ? chalkLeeQuestionStyleKeys(node.attrs.category, "stem") : undefined));
       }
       else if (part.type === "optionGroup") {
         // A borderless Word table keeps the option columns aligned and editable.
@@ -337,10 +394,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             const option = part.content[start + i];
             const marker = style?.marker ?? "label";
             const prefix = marker === "none" || marker === "square-after" ? "" : marker === "square" ? "□ " : marker === "circle" ? "○ " : `${option?.attrs.label ?? ""}. `;
-            let text = option ? await blocks(option.content, prefix, width / count) : "<w:p/>";
+            const optionKeys = chalkLeeQuestionStyleKeys(node.attrs.category, "option");
+            let text = option ? await blocks(option.content, prefix, width / count, optionKeys) : "<w:p/>";
             if (option && marker === "square-after") {
               const closing = text.lastIndexOf("</w:p>");
-              text = closing >= 0 ? `${text.slice(0, closing)}${run(" □")}${text.slice(closing)}` : `${text}${paragraph(run("□"))}`;
+              text = closing >= 0 ? `${text.slice(0, closing)}${run(" □")}${text.slice(closing)}` : `${text}${paragraph(run("□"), {}, "", styleLooks(optionKeys))}`;
             }
             cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(width / count)}" w:type="dxa"/></w:tcPr>${text || "<w:p/>"}</w:tc>`);
           }
