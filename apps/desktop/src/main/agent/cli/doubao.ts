@@ -1,12 +1,66 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { appLog } from "../../diagnostics/log";
 import { AI_CLI_DEFAULT_MODEL } from "../../../shared/settings/aiProviders";
 import type { CliRunInput } from "./agents";
 import { cliResultText, type CliEvent } from "./events";
 import { runCliProcess, type CliProcessOptions } from "./process";
 import type { CliAttachments } from "./runHost";
 import bridge from "./doubaoMcp.cjs?raw";
+
+/**
+ * Doubao keeps every session it was asked something in, in the teacher's account, where every Doubao app lists it; a
+ * conversion asks hundreds of times. Unlike the other tools it has no way not to keep one, so each run's session is
+ * deleted once the run ends. Its account ID differs from the ACP one; the run's own folder finds it in the list.
+ * Runs that end together share one look at the list.
+ */
+const leftovers = new Map<string, { program: string; env: NodeJS.ProcessEnv; looks: number }>();
+const LOOKS = 3;
+const LOOK_AGAIN_MS = 5000;
+let sweeping: Promise<void> | undefined;
+
+const samePlace = (folder: string) => folder.replace(/^\/private(?=\/)/, "");
+
+function forgetSession(program: string, env: NodeJS.ProcessEnv, cwd: string) {
+  leftovers.set(samePlace(cwd), { program, env, looks: 0 });
+  sweeping ??= sweep().catch(error => {
+    leftovers.clear();
+    appLog.warn("[doubao-cli] 未能删除豆包会话", error);
+  }).finally(() => { sweeping = undefined; });
+}
+
+async function doubao(program: string, env: NodeJS.ProcessEnv, args: string[]) {
+  const lines: string[] = [];
+  await runCliProcess({ program, env, args, cwd: os.tmpdir(), stdin: "", signal: AbortSignal.timeout(30_000), onLine: line => lines.push(line) });
+  return lines;
+}
+
+async function sweep() {
+  while (leftovers.size) {
+    const sought = [...leftovers];
+    const [[, { program, env }]] = sought;
+    const sessions: { session_id?: unknown; cwd?: unknown }[] = [];
+    for (const line of await doubao(program, env, ["--list", "--limit", "50", "--json"])) {
+      try {
+        const list = JSON.parse(line)?.result?.sessions;
+        if (Array.isArray(list)) sessions.push(...list);
+      } catch { /* Doubao also prints its own log lines. */ }
+    }
+    for (const session of sessions) {
+      const cwd = typeof session.cwd === "string" ? samePlace(session.cwd) : "";
+      const run = leftovers.get(cwd);
+      if (!run || typeof session.session_id !== "string" || !/^\d+$/.test(session.session_id)) continue;
+      leftovers.delete(cwd);
+      await doubao(run.program, run.env, ["delete", session.session_id, "--yes"]);
+    }
+    // A run whose question was turned away keeps no session.
+    for (const [cwd, run] of sought) if (leftovers.get(cwd) === run && ++run.looks >= LOOKS) leftovers.delete(cwd);
+    if (leftovers.size) await delay(LOOK_AGAIN_MS, undefined, { ref: false });
+  }
+}
 
 const rpc = (value: object) => JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n";
 const request = (id: number, method: string, params: object) => rpc({ id, method, params });
@@ -37,7 +91,7 @@ export async function runDoubao(
   const approved = new Map<string, string>();
   let received = !attachments;
   const stop = new AbortController();
-  let session = "", pending = 1, answered = false;
+  let session = "", pending = 1, answered = false, asked = false;
   const exit = await runCliProcess({
     ...processOptions, cwd, signal: AbortSignal.any([processOptions.signal, stop.signal]),
     args: ["acp", "serve", "--permission-mode", "default",
@@ -128,6 +182,7 @@ export async function runDoubao(
           return finish("无法启用豆包的“始终询问”权限模式。");
         }
         session = result.sessionId;
+        asked = true;
         stdin.write(request(++pending, "session/prompt", { sessionId: session, prompt: [{ type: "text", text: prompt }] }));
       } else {
         if (result?.stopReason !== "end_turn") return finish("豆包未完成本次回答。");
@@ -136,6 +191,7 @@ export async function runDoubao(
       }
     }
   });
+  if (asked) forgetSession(processOptions.program, processOptions.env, cwd);
   if (pending && !exit.aborted && exit.code === 0) emit({ type: "error", fatal: true, message: "豆包连接意外中断。" });
   return { ...exit, aborted: processOptions.signal.aborted };
 }

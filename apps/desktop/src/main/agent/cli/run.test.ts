@@ -47,6 +47,20 @@ process.stdin.on("end", async () => {
 // stdio relay against the run's private MCP server, including the confirmation that holds up the call.
 const FAKE_DOUBAO = String.raw`#!/usr/bin/env node
 const assert = require("node:assert/strict");
+// The account's session list and deletion, as the CLI offers them; every session asked something is listed.
+const sessions = process.env.FAKE_CLI_LOG + ".doubao";
+if (process.argv[2] === "delete") {
+  require("node:fs").appendFileSync(sessions, "delete " + process.argv.slice(3).join(" ") + "\n");
+  process.exit(0);
+}
+if (process.argv[2] === "--list") {
+  const asked = require("node:fs").readFileSync(sessions, "utf8").split("\n").filter(line => line.startsWith("asked ")).map(line => line.slice(6));
+  console.log("[cli-chat] {}");
+  console.log(JSON.stringify({type:"result",is_error:false,result:{type:"session_list",sessions:[
+    {session_id:"123",cwd:"/Users/teacher/notes"}, ...asked.map((cwd, index) => ({session_id:String(900 + index),cwd}))
+  ]}}));
+  process.exit(0);
+}
 const { createInterface } = require("node:readline");
 const { spawn } = require("node:child_process");
 const send = value => console.log(JSON.stringify({jsonrpc:"2.0", ...value}));
@@ -56,7 +70,7 @@ const scenario = process.env.FAKE_CLI_SCENARIO;
 const conversion = scenario === "pages" || scenario === "skipped";
 const images = conversion || scenario === "picture";
 const args = images ? {} : {path:"旧试卷.chalklee"};
-let server, relay, replies;
+let server, relay, replies, folder;
 const permission = (id, title) => send({id,method:"session/request_permission",params:{sessionId,
   toolCall:{kind:"other",toolCallId:"step" + id,title,rawInput:args}, options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
 const call = async (id,method,params) => {
@@ -71,6 +85,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
     send({id,result:{protocolVersion:1}});
   } else if (method === "session/new") {
     assert.deepEqual(require("node:fs").readdirSync(params.cwd), []);
+    folder = params.cwd;
     [server] = params.mcpServers;
     relay = spawn(server.command,server.args,{env:Object.fromEntries(server.env.map(({name,value})=>[name,value]))});
     replies = createInterface({input:relay.stdout})[Symbol.asyncIterator]();
@@ -81,6 +96,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
     else assert.ok(listed.includes("file_trash") && !listed.includes("conversion_open"));
     send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});
   } else if (method === "session/prompt") {
+    require("node:fs").appendFileSync(sessions, "asked " + folder + "\n");
     if (images) {
       const prompt = params.prompt[0].text;
       if (conversion) assert.ok(prompt.includes("上页\n[图片 1]\n下页\n[图片 2]") && !prompt.includes("UEFHRQ=="));
@@ -271,6 +287,9 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
         expect(reply.stopReason).toBe("stop");
         expect(reply.content).toEqual([{ type: "text", text: "已看图" }]);
       }
+      // The session Doubao kept for this run is deleted from the teacher's account, and no other.
+      await vi.waitFor(async () => expect(await readFile(`${log}.doubao`, "utf8")).toContain("delete 900 --yes"));
+      expect(await readFile(`${log}.doubao`, "utf8")).not.toContain("delete 123");
     } finally { setCliRunHost(undefined); }
   });
 
