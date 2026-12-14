@@ -92,7 +92,7 @@ describe("ChalkLee answer lines", () => {
     expect(moved.selection.$from.parent.attrs.id).toBe("after");
   });
 
-  it("makes a new area like the nearest one on the paper, ruled when there is none, four rows to write on", () => {
+  it("makes a new area like the nearest one on the paper, ruled when there is none, one row to start on", () => {
     const paragraph = (id: string) => ({ type: "paragraph", attrs: { id } });
     const lines = (attrs: Record<string, unknown>) => ({ type: "answerLines", attrs, content: [line()] });
     const doc = schema.nodeFromJSON({ type: "doc", content: [lines({ id: "a", style: "blank", spacingPt: 32 }), paragraph("p"), lines({ id: "b", spacingPt: 20 }), paragraph("q")] });
@@ -103,7 +103,7 @@ describe("ChalkLee answer lines", () => {
     expect(made(0).attrs).toMatchObject({ style: "blank", spacingPt: 32 });
     const fresh = schema.nodeFromJSON(chalkLeeNewAnswerSpace(schema.nodeFromJSON({ type: "doc", content: [paragraph("p")] }), 0));
     expect(fresh.attrs).toMatchObject({ style: "blank", spacingPt: null });
-    expect(fresh.childCount).toBe(4);
+    expect(fresh.childCount).toBe(1);
     const ruledDoc = schema.nodeFromJSON({ type: "doc", attrs: { runtimeLayout: { answerSpaceStyle: "lines" } }, content: [paragraph("p")] });
     expect(schema.nodeFromJSON(chalkLeeNewAnswerSpace(ruledDoc, 0)).attrs).toMatchObject({ style: null, spacingPt: null });
   });

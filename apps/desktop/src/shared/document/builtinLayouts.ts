@@ -145,24 +145,25 @@ const handoutQuestionPart = (key: string, name: string): ChalkLeeParagraphStyle 
 const HANDOUT_STYLES: ChalkLeeStyleTable = {
   version: 1,
   paragraphs: {
-    h1: handoutHeading("h1", "标题 1", 22, "#2b6092", { textAlign: "center" }),
+    // 行距按标题级别给：大标题松一些、小节紧凑，正文 2 倍，方便学生自己行间做笔记。
+    h1: handoutHeading("h1", "标题 1", 22, "#2b6092", { textAlign: "center", lineHeight: 2.15 }),
     // 标题 2 is a second-level section: as 标题 3 looks, so a paper that skips a level keeps one kind of section head.
-    h2: handoutHeading("h2", "标题 2", 16, "#3b5b92"),
-    h3: handoutHeading("h3", "标题 3", 16, "#3b5b92"),
-    h4: handoutHeading("h4", "标题 4", 12, "#3b5b92"),
+    h2: handoutHeading("h2", "标题 2", 16, "#3b5b92", { lineHeight: 1.7 }),
+    h3: handoutHeading("h3", "标题 3", 16, "#3b5b92", { lineHeight: 1.7 }),
+    h4: handoutHeading("h4", "标题 4", 12, "#3b5b92", { lineHeight: 1.9 }),
     // 知识点 sits a step below 考点: Medium rather than SemiBold, said in CSS as a look knows only bold and not.
     h5: {
       id: "h5", name: "标题 5",
-      look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, textAlign: "left", color: "#3b5b92", spaceBeforePt: 0, spaceAfterPt: 0, css: "font-weight: 500" }
+      look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, textAlign: "left", color: "#3b5b92", lineHeight: 1.4, spaceBeforePt: 0, spaceAfterPt: 0, css: "font-weight: 500" }
     },
     h6: {
       id: "h6", name: "标题 6",
-      look: { fontFamilies: SERIF_CN, fontSizePt: 9, textAlign: "center", color: "#5478a5", spaceBeforePt: 0, spaceAfterPt: 0 }
+      look: { fontFamilies: SERIF_CN, fontSizePt: 9, textAlign: "center", color: "#5478a5", lineHeight: 1.4, spaceBeforePt: 0, spaceAfterPt: 0 }
     },
     // 首行缩进 two characters of 五号, and no space after: paragraphs are told apart by the indent alone.
     body: {
       id: "body", name: "正文",
-      look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, color: "#000000", textAlign: "justify", firstLineIndentPt: 21, spaceBeforePt: 0, spaceAfterPt: 0 }
+      look: { fontFamilies: SERIF_CN, fontSizePt: 10.5, color: "#000000", textAlign: "justify", lineHeight: 2, firstLineIndentPt: 21, spaceBeforePt: 0, spaceAfterPt: 0 }
     },
     "q.stem": handoutQuestionPart("q.stem", "题干"),
     "q.option": handoutQuestionPart("q.option", "选项"),

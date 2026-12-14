@@ -225,6 +225,11 @@ describe("ChalkLee layouts", () => {
     expect(looks.h2.look).toMatchObject({ fontSizePt: 16, fontWeight: "bold", textAlign: "left", color: "#3b5b92", spaceBeforePt: 0, spaceAfterPt: 0 });
     expect(looks.h2.look).toEqual(looks.h3.look);
     expect(looks.h6.look).toMatchObject({ fontSizePt: 9, textAlign: "center", color: "#5478a5" });
+    // 行距按级别给：大标题 2.15 倍，小节 1.7，四级 1.9，最小的两级 1.4，正文 2 倍。
+    expect({
+      h1: looks.h1.look.lineHeight, h2: looks.h2.look.lineHeight, h3: looks.h3.look.lineHeight, h4: looks.h4.look.lineHeight,
+      h5: looks.h5.look.lineHeight, h6: looks.h6.look.lineHeight, body: looks.body.look.lineHeight
+    }).toEqual({ h1: 2.15, h2: 1.7, h3: 1.7, h4: 1.9, h5: 1.4, h6: 1.4, body: 2 });
     // 正文 五号, 两端对齐 under a two-character indent; a question's parts are 五号 flush left.
     expect(looks.body.look).toMatchObject({ fontSizePt: 10.5, textAlign: "justify", firstLineIndentPt: 21 });
     expect(looks["q.analysis"].look).toMatchObject({ fontSizePt: 10.5, textAlign: "left", spaceBeforePt: 0, spaceAfterPt: 0 });

@@ -85,6 +85,9 @@ import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigur
 import { FigureBatch, FigureBatchList } from "./FigureBatch";
 import { ChalkLeeTypeCoverageDialog } from "./ChalkLeeTypeCoverage";
 import { ChalkLeeCleanupDialog } from "./ChalkLeeCleanup";
+import { ChalkLeeLineSteps } from "./ChalkLeeLineSteps";
+import { chalkLeeLineHeightAtCaret, chalkLeeLineHeightTransaction, chalkLeeLineStyleKeyAtCaret } from "./lineHeightSteps";
+import { chalkLeeStyleKeyLabel, chalkLeeStyleLookIn } from "./paragraphStyleEdits";
 import { ChalkLeeFormatBasesDialog } from "./ChalkLeeFormatBases";
 import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
 import { CHALKLEE_SAVE_AS_TEMPLATE_EVENT, takeChalkLeeSaveAsTemplateRequest } from "./templateCommands";
@@ -1274,6 +1277,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
     setEditorNotice(`已把所有标题 ${handHeading.level} 改成这样，可撤销`);
   }, [editor, handHeading]);
+  // 行距按键改的是光标所在的那一类段落：标题、正文或题目的某一部分，全文这类一起变。
+  const lineTargetKey = editor ? chalkLeeLineStyleKeyAtCaret(editor.state) : null;
+  const lineTargetHeight = editor && lineTargetKey ? chalkLeeStyleLookIn(editor.state, lineTargetKey).lineHeight ?? null : null;
+  const stepLineHeight = useCallback((direction: 1 | -1) => {
+    if (!editor || !lineTargetKey) { setEditorNotice("把光标放到要调行距的段落上：标题、正文或题目的某一部分"); return; }
+    const name = chalkLeeStyleKeyLabel(lineTargetKey);
+    // 跟随模板时从纸上真在画的行距走起，不拿标准值当起点，免得“增大”反而变小。
+    const shown = lineTargetHeight ?? chalkLeeLineHeightAtCaret(editor.view);
+    const change = chalkLeeLineHeightTransaction(editor.state, lineTargetKey, direction, shown);
+    if (!change) {
+      setEditorNotice(`「${name}」的行距已经在${direction > 0 ? "最大" : "最小"}值${lineTargetHeight == null ? "" : ` ${lineTargetHeight} 倍`}，不能再${direction > 0 ? "增大" : "减小"}了`);
+      return;
+    }
+    // 一次按键是一步：撤销退回原来的行距，全文这一类一起回去。
+    editor.view.dispatch(closeHistory(change.transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    setEditorNotice(`已把「${name}」的行距设为 ${change.lineHeight} 倍，全文这一类一起变，可撤销`);
+  }, [editor, lineTargetKey, lineTargetHeight]);
   // The document's whole look: its layout, chosen in document properties.
   const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor!.getJSON()) as ChalkLeeRootNode }), [editor]);
   const previewLayout = useCallback((chosen: ChalkLeeLayout | null, previous?: ChalkLeeLayout) => {
@@ -4366,6 +4387,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             <ToolbarButton label="段落类型清单" active={typeCoverageOpen} disabled={!editor} onClick={() => setTypeCoverageOpen(true)}><ListChecks size={15} /></ToolbarButton>
             <ToolbarButton label="整理文档" active={formatBasesOpen} disabled={!editor} onClick={() => setFormatBasesOpen(true)}><Wand2 size={15} /></ToolbarButton>
             <ToolbarButton label="智能清理" active={cleanupOpen} disabled={!editor} onClick={() => setCleanupOpen(true)}><Eraser size={15} /></ToolbarButton>
+            <ChalkLeeLineSteps target={lineTargetKey} lineHeight={lineTargetHeight} onStep={stepLineHeight} />
             <ToolbarButton label="另存为模板" active={Boolean(saveTemplateLayout)} disabled={!editor} onClick={openSaveTemplate}><Save size={15} /></ToolbarButton>
           </>))}
         </div>

@@ -29,7 +29,7 @@ describe("room to write in added beside a question", () => {
     const added = next.doc.child(1);
     expect(added.child(0).lastChild?.type.name).toBe("answerLines");
     expect(added.child(0).lastChild?.attrs.style).toBe("blank");
-    expect(added.child(0).lastChild?.childCount).toBe(4);
+    expect(added.child(0).lastChild?.childCount).toBe(1);
     expect(added.child(1).type.name).toBe("questionAnswer");
     expect(next.selection.$from.parent.type.name).toBe("answerLine");
     expect(next.selection.$from.node(-1)).toBe(added.child(0).lastChild);

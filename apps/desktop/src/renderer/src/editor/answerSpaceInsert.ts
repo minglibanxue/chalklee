@@ -6,8 +6,8 @@ import { findChalkLeeQuestionContext } from "./editorContext";
 /** Asks the paper to show its answer areas again, so one just added is seen as it is written in. */
 export const CHALKLEE_ANSWER_SPACE_SHOW_EVENT = "chalklee-answer-space-show";
 
-/** Rows a new answer area starts with: Enter adds one and Backspace takes one back. */
-const NEW_ANSWER_SPACE_ROWS = 4;
+/** Rows a new answer area starts with: one, and Enter adds one more where more room is needed. */
+const NEW_ANSWER_SPACE_ROWS = 1;
 
 /**
  * A new answer area looks like the nearest one on the paper, the last before `position` or else the first after it:
