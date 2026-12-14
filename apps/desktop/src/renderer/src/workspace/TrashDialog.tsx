@@ -14,7 +14,7 @@ const COUNT_WAIT_MS = 400;
 
 /**
  * Confirms moving tree entries to the trash: names what will go (including folder contents and any originals hidden
- * inside), says what happens to linked originals kept beside deleted ChalkLee files, and offers, ticked, to keep the
+ * inside), says what happens to linked originals kept beside deleted ChalkLee files, and offers to keep the
  * questions only they hold before they leave the library.
  */
 export function TrashDialog({ root, entries, onConfirm, onClose }: {
@@ -26,7 +26,7 @@ export function TrashDialog({ root, entries, onConfirm, onClose }: {
   const documents = entries.some(holdsChalkLee) && Boolean(window.chalkLee.countOrphanQuestions);
   // undefined while counting; null when there is nothing to report or no way to count.
   const [orphans, setOrphans] = useState<{ ready: boolean; count: number; total?: number } | null | undefined>(documents ? undefined : null);
-  const [keep, setKeep] = useState(true);
+  const [keep, setKeep] = useState(false);
   useEffect(() => {
     if (!documents) return;
     let live = true;

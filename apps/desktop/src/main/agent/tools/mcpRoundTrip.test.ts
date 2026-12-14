@@ -241,6 +241,8 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     const result = async (name: string, args: Record<string, unknown>) => JSON.parse(((await windowed.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content[0].text);
     expect(await result("file_trash", { path: "期中.chalklee" })).toEqual({ trashed: "期中.chalklee" });
     expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, "期中.chalklee") });
+    await result("file_trash", { path: "期中.chalklee", keepQuestions: true });
+    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, "期中.chalklee"), keepQuestions: true });
     expect(await result("document_versions", { action: "list", path: "期中.chalklee" })).toMatchObject({ total: 1, versions: [{ id: "v1", label: "AI 修改前", questions: 3 }] });
     await result("question_basket", { action: "order", questions: [{ path: "期中.chalklee", questionId: "q2" }] });
     expect(ui).toHaveBeenLastCalledWith({ action: "basket", operation: "order", questions: [{ path: path.join(root, "期中.chalklee"), questionId: "q2" }] });

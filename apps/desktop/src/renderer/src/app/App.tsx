@@ -4080,8 +4080,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else if (action.operation === "move") await mutateTreeEntry(action.path, false, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "cut")));
       else if (action.operation === "copy") await mutateTreeEntry(action.path, true, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "copy")));
       else {
-        // As in the tree, where keeping them is ticked unless the teacher unticks it.
-        kept = action.keepQuestions === false ? kept : await keepQuestionsOf([action.path]);
+        if (action.keepQuestions) kept = await keepQuestionsOf([action.path]);
         const note = keptQuestionsNote(kept);
         await mutateTreeEntry(action.path, true, track(() => window.chalkLee.trashWorkspaceEntry(action.path)),
           note ? () => `已移到${window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站"}${note}` : undefined);

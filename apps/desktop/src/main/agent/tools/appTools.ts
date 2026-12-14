@@ -158,11 +158,11 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "file_trash", label: "移到废纸篓", surfaces: BOTH, kind: "destructive",
-    description: `把文件或文件夹移到系统废纸篓/回收站（可在系统中恢复），与目录中删除相同：先保存未保存的修改，关联的原稿不删除。移走的 ChalkLee 里别处没有的题会离开题库，默认先把这些题存进“${QUESTION_COLLECTION_FOLDER}”当月文档（与目录中删除时默认勾选的相同），老师说这些题也不要了才传 keepQuestions:false。`,
+    description: `把文件或文件夹移到系统废纸篓/回收站（可在系统中恢复），与目录中删除相同：先保存未保存的修改，关联的原稿不删除。移走的 ChalkLee 里别处没有的题会离开题库，只有老师明确要求保留时才传 keepQuestions:true，将这些题先存进“${QUESTION_COLLECTION_FOLDER}”当月文档。`,
     notes: { assistant: "会先请用户确认。", mcp: "执行前先在对话中说明要移走什么，用户同意后再调用；删除工作区文件请用本工具，不要用命令直接删除。" },
     parameters: Type.Object({
       path: PathParam,
-      keepQuestions: Type.Optional(Type.Boolean({ description: `默认 true：只在这里的题先存进“${QUESTION_COLLECTION_FOLDER}”；false 时这些题随文档离开题库` }))
+      keepQuestions: Type.Optional(Type.Boolean({ description: `默认 false，只在这里的题随文档离开题库。设为 true 时先存进“${QUESTION_COLLECTION_FOLDER}”` }))
     }, strict),
     confirm: async ({ path: candidate, keepQuestions }, host) => {
       const info = await host.documents.info(candidate);
@@ -172,7 +172,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       let questions: string | undefined;
       if (orphans && (!orphans.ready || orphans.count > 0 || total > 0)) {
         if (!orphans.ready) {
-          questions = keepQuestions === false
+          questions = !keepQuestions
             ? `只在${scope}里的题删除后会从题库中消失。`
             : `删除前会先把只在${scope}里的题存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
         } else if (orphans.count === 0) {
@@ -181,7 +181,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
           const intro = total > orphans.count
             ? `${scope}共有 ${total} 道题，其中 ${orphans.count} 道在其他文档里没有，`
             : `${scope}共有 ${orphans.count} 道题，其他文档里都没有，`;
-          questions = keepQuestions === false
+          questions = !keepQuestions
             ? `${intro}删除后会从题库中消失。`
             : `${intro}将先存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
         }
@@ -191,7 +191,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
     },
     execute: async ({ path: candidate, keepQuestions }, host) => {
       const file = await absolute(host, candidate);
-      const result = await requireApp(host).ui<{ keptQuestions?: number; keptIn?: string }>({ action: "file", operation: "trash", path: file, ...(keepQuestions === false ? { keepQuestions } : {}) });
+      const result = await requireApp(host).ui<{ keptQuestions?: number; keptIn?: string }>({ action: "file", operation: "trash", path: file, ...(keepQuestions ? { keepQuestions } : {}) });
       return output({ trashed: relative(host.root, file), ...(result?.keptQuestions ? { keptQuestions: result.keptQuestions, keptIn: result.keptIn } : {}) });
     }
   }),
