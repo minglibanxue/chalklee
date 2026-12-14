@@ -296,15 +296,36 @@ export const conversionMethodText = (model?: string, models?: readonly string[])
   !model ? "" : model.startsWith("external:") ? "用外部 AI 应用转换" : model === "rules" ? "按规则转换" : `用 ChalkLee AI 转换，模型 ${(models?.length ? models : [model]).join("、")}`;
 /** What a page read with OCR says of how it was read; records made before they named the service tell it by this alone. */
 export const OCR_READ_NOTE = "已用 OCR 模型识别";
-/** The OCR services a conversion read pages of its original with, and how many pages each; an older record names none. */
-export function conversionOcrUse(conversion: ImportRecord["conversion"]): { service?: string; pages: number }[] {
-  const pages = new Map<string | undefined, number>();
+/** A spread may be read in halves, and an external AI may ask two services to read the same page. */
+function* ocrReadings(conversion: ImportRecord["conversion"]) {
   for (const unit of conversion?.units ?? []) {
     const service = unit.ocr ?? (unit.recognitionReason?.includes(OCR_READ_NOTE) ? "" : undefined);
-    if (service !== undefined) pages.set(service || undefined, (pages.get(service || undefined) ?? 0) + 1);
+    if (service !== undefined) yield { service, page: unit.page ?? unit.id };
   }
-  for (const { service, pages: read } of conversion?.ocrPages ?? []) if (read.length) pages.set(service, (pages.get(service) ?? 0) + read.length);
-  return [...pages].map(([service, count]) => ({ ...(service ? { service } : {}), pages: count }));
+  for (const { service, pages } of conversion?.ocrPages ?? []) for (const page of pages) yield { service, page };
+}
+/** The OCR services a conversion read pages of its original with, and how many pages each; an older record names none. */
+export function conversionOcrUse(conversion: ImportRecord["conversion"]): { service?: string; pages: number }[] {
+  const pages = new Map<string, Set<number | string>>();
+  for (const { service, page } of ocrReadings(conversion)) {
+    const read = pages.get(service) ?? new Set<number | string>();
+    read.add(page);
+    pages.set(service, read);
+  }
+  return [...pages].map(([service, read]) => ({ ...(service ? { service } : {}), pages: read.size }));
+}
+/** Only a delivered result belongs to this attempt. A stopped retry can still have the preceding result. */
+export function conversionTaskOcrText(task: Pick<ConversionTask, "status" | "result">): string[] {
+  if (!["completed", "drafted", "draft"].includes(task.status)) return [];
+  const record = task.result?.record;
+  if (!record) return [];
+  const pages = new Set<number | string>();
+  for (const { page } of ocrReadings(record.conversion)) pages.add(page);
+  // Earlier conversions recorded the handover only in their notices.
+  const fallback = record.conversion?.units?.some(unit => unit.ocrFallback) || record.warnings?.some(({ message }) =>
+    (message.includes("的 OCR 识别未完成（") || message.startsWith("OCR 模型不可用（")) && message.endsWith("改用转换模型识别。"));
+  if (!pages.size) return fallback ? ["OCR 未成功", "已改用转换模型"] : [];
+  return [`OCR 识别 ${pages.size} 页`, ...(fallback ? ["部分页面改用转换模型"] : [])];
 }
 /**
  * Text a person pastes into their own agent; the agent resolves the workspace-relative path through ChalkLee MCP.

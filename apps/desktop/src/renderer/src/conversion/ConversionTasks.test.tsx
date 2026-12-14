@@ -4,6 +4,7 @@ import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import type { ConversionTask } from "../../../shared/conversion/tasks";
+import type { ImportRecord, ImportUnitResult } from "../../../shared/conversion/types";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "./ConversionTasks";
 
 let root: Root;
@@ -43,6 +44,34 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 describe("workspace conversion tasks", () => {
+  it("reports the pages OCR read once each, with any fallback, only for the delivered attempt", async () => {
+    const unit = (page: number, patch: Partial<ImportUnitResult> = {}): ImportUnitResult =>
+      ({ id: `page_${page}`, label: `第 ${page} 页`, page, status: "converted", ...patch });
+    const finished = (conversion: Partial<NonNullable<ImportRecord["conversion"]>>, warnings: ImportRecord["warnings"] = []) =>
+      task("卷", "/current", { status: "completed", elapsedMs: 180_000,
+        result: { file: file("/current/卷.chalklee"), record: { conversion, warnings } } as ConversionTask["result"] });
+    const mixed = finished({ units: [
+      unit(1, { id: "page_1_left", ocr: "DeepSeek OCR" }), unit(1, { id: "page_1_right", ocr: "DeepSeek OCR" }),
+      unit(2, { ocr: "Doc2X" }), unit(3, { recognition: "native-text" }), unit(4, { ocrFallback: true })
+    ] });
+    const status = () => document.querySelector(".conversion-task-row small")!.textContent;
+    initialTasks = [mixed];
+    await render("/current");
+    expect(status()).toBe("转换完成，用时 3 分钟，OCR 识别 2 页，部分页面改用转换模型");
+    emit([{ ...mixed, status: "running", progress: { sourcePath: mixed.source.path, completed: 0, total: 4, message: "正在用 Doc2X 识别第 1 页" } }]);
+    expect(status()).toBe("已用 3 分钟，正在用 Doc2X 识别第 1 页");
+    emit([{ ...mixed, status: "stopped" }]);
+    expect(status()).not.toContain("OCR");
+    emit([finished({ units: [unit(1, { ocrFallback: true })] })]);
+    expect(status()).toBe("转换完成，用时 3 分钟，OCR 未成功，已改用转换模型");
+    emit([finished({ units: [unit(1, { recognition: "native-text" })] })]);
+    expect(status()).toBe("转换完成，用时 3 分钟");
+    emit([{ ...finished({ ocrPages: [{ service: "Doc2X", pages: [1, 2] }, { service: "DeepSeek OCR", pages: [2, 3] }] }), agent: "WorkBuddy" }]);
+    expect(status()).toBe("转换完成，用时 3 分钟，OCR 识别 3 页");
+    emit([finished({ units: [unit(1, { recognitionReason: "已用 OCR 模型识别" })] }, [{ message: "第 2 页的 OCR 识别未完成（超时），已改用转换模型识别。" }])]);
+    expect(status()).toContain("OCR 识别 1 页，部分页面改用转换模型");
+  });
+
   it("tells what an unfinished conversion left and continues it, opening the original when nothing came out", async () => {
     const result = (questionCount: number) => ({ file: file("/current/卷.chalklee"), record: { questionCount, conversion: { units: [{ status: "source-preserved", page: 3 }, { status: "converted", page: 4 }] } } }) as unknown as ConversionTask["result"];
     initialTasks = [task("卷", "/current", { status: "draft", result: result(12) })];

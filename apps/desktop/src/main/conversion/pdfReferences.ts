@@ -7,7 +7,7 @@ import { CHALKLEE_SCHEMA_VERSION, chalkLeeSchemaErrors } from "@chalklee/format"
 import { textWithName } from "../../shared/settings/aiProviders";
 import { BALANCE_PROBLEM, conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure } from "../../shared/conversion/failure";
 import { importAppearance } from "../../shared/conversion/importDocument";
-import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from "../../shared/conversion/types";
+import type { ImportModelCall, ImportProgress, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
 import { modelPdfText } from "../../shared/conversion/types";
 import { OCR_READ_NOTE } from "../../shared/conversion/tasks";
 import { checkPdfNativeText } from "./pdfNativeText";
@@ -90,9 +90,10 @@ const UNREAD_LINES = 40;
 /** Fewer printed shapes than this, and a page is blank, or not a page. */
 const LEAST_PRINT = 20;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+type PdfReading = Pick<ImportUnitResult, "ocr" | "ocrFallback"> & { recognition: "native-text" | "visual"; recognitionReason: string };
 export interface PdfReferences {
   input: PreparedImport; calls: ImportModelCall[]; cachedUnits: number;
-  units: { id: string; recognition: "native-text" | "visual"; recognitionReason: string; ocr?: string }[];
+  units: (PdfReading & { id: string })[];
   failure: string;
   /** Pages that stay as images until the conversion continues. */
   failedUnits: string[];
@@ -244,7 +245,7 @@ export async function preparePdfReferences(options: {
     const fingerprint = hash([VERSION, original.id, modelPdfText(original.pdfText), original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image),
       ...original.drawings?.length ? [original.drawings.map(({ dataUrl: _pixels, ...image }) => image)] : []]);
     const file = path.join(cacheDirectory, `${original.id}-${fingerprint}-references.json`);
-    let saved: { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; recognition: "native-text" | "visual"; recognitionReason: string; ocr?: string; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"] } | undefined;
+    let saved: PdfReading & { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"] } | undefined;
     try {
       if ((await lstat(file)).isSymbolicLink()) throw new Error("原稿识别缓存不能是符号链接。");
       const value = JSON.parse(await readFile(file, "utf8"));
@@ -310,7 +311,9 @@ export async function preparePdfReferences(options: {
           placed = source!.pdfText!.lines.map(line => ({ ref: line.ref, text: line.text, box: line.box }));
         }
         else {
-          stage = "正在识别"; emit(`正在识别${original.label}的文字、公式和配图`);
+          stage = "正在识别";
+          const readingStep = (service: string) => textWithName("正在用", service, `识别${original.label}`);
+          emit(readBy && !ocrUnavailable ? readingStep(readBy) : `正在识别${original.label}的文字、公式和配图`);
           const figureSource = pdfFigureRepairCandidates(original);
           const figureAudits = new Set<string>();
           const figureRounds: { attempt: number; repairing: boolean; reason: string }[] = [];
@@ -557,6 +560,7 @@ export async function preparePdfReferences(options: {
           // Read again from the start with another OCR when the balance of this one ran out on this page.
           for (let tries = 0; !recognized && currentOcr && !ocrUnavailable && tries < 4; tries++) {
             const recognizer = currentOcr;
+            if (ocrService && readBy !== ocrService) emit(readingStep(ocrService));
             readBy = ocrService;
             let reading = "";
             try {
@@ -701,6 +705,7 @@ export async function preparePdfReferences(options: {
             break;
           }
           if (!recognized) {
+            if (readBy && !correctedOcr) emit(readingStep("转换模型"));
             // A model reading a page from its picture leaves a character out or puts down the word it expects now and
             // then; its halves read on their own go wrong elsewhere. Where the two differ the teacher looks.
             halvesRead ??= readPageHalves(credentials, page, signal, observe);
@@ -775,7 +780,7 @@ export async function preparePdfReferences(options: {
         }
         saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
           recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；${OCR_READ_NOTE}` : correctedOcr ? `${decision.reason}；${OCR_READ_NOTE}，转换模型对照原页修正` : decision.reason,
-          ...(recognizedByOcr || correctedOcr) && readBy ? { ocr: readBy } : {},
+          ...(!decision.useNative && readBy ? recognizedByOcr || correctedOcr ? { ocr: readBy } : { ocrFallback: true as const } : {}),
           ...(figureDoubts?.length ? { figureDoubts } : {}), ...(textDoubts?.length ? { textDoubts } : {}) };
         // OCR's places are fitted to the page's rows of print; a text layer's are exact. Read by a model from the page's
         // picture, a page with a text layer still has it where its words are printed, though not all of them (its formulas,
@@ -825,7 +830,8 @@ export async function preparePdfReferences(options: {
     units[index] = { ...pageUnit(original, page, framed.blocks, saved.images, saved.answerStartRef, saved.recognition === "visual"), ...(sourceBoxes ? { sourceBoxes } : {}),
       ...(saved.figureDoubts?.length ? { figureDoubts: saved.figureDoubts } : {}), ...(saved.textDoubts?.length ? { textDoubts: saved.textDoubts } : {}) };
     warnings.push(...saved.warnings);
-    reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason, ...(saved.ocr ? { ocr: saved.ocr } : {}) };
+    reports[index] = { id: original.id, recognition: saved.recognition, recognitionReason: saved.recognitionReason,
+      ...(saved.ocr ? { ocr: saved.ocr } : saved.ocrFallback === true ? { ocrFallback: true } : {}) };
     completed++;
     progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message: failedUnits.includes(original.id) ? `${original.label}未转好，已保留原稿` : `${original.label}内容已准备` });
   };

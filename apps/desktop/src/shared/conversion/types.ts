@@ -271,6 +271,8 @@ export interface ImportUnitResult {
   recognitionReason?: string;
   /** The OCR service the page's text was read with, by its name among the providers. */
   ocr?: string;
+  /** The conversion model read the page from its picture after OCR could not read it. */
+  ocrFallback?: true;
 }
 
 export interface ImportAnswerReport {

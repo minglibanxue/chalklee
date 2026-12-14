@@ -70,11 +70,13 @@ describe("which originals are laid out page by page", () => {
 describe("an illustrated scan converted page by page", () => {
   let cache = "";
   let calls: ImportModelCall[] = [];
+  const progress = vi.fn();
+  beforeEach(() => { progress.mockClear(); });
   beforeEach(async () => { cache = await mkdtemp(path.join(tmpdir(), "page-agent-")); vi.mocked(runPageAgent).mockReset(); vi.mocked(preparePage).mockReset(); calls = []; });
   afterEach(() => rm(cache, { recursive: true, force: true }));
   const run = (units: ImportUnit[], options: { deliverUnfinished?: boolean; ocr?: boolean } = {}, save = vi.fn(async () => ({ saved: true }) as any), using: typeof credentials = credentials) => importIllustratedPages({
     session: {} as any, input: { ...paper(units), ...options }, template: { ...createEmptyChalkLeeDocument("小学报"), provenance: { method: "import", sources: [{ id: "original", type: "pdf", fileName: "workbook.pdf" }], anchors: [] } },
-    credentials: using, cacheDirectory: cache, signal: new AbortController().signal, progress: () => {}, calls, save,
+    credentials: using, cacheDirectory: cache, signal: new AbortController().signal, progress, calls, save,
     ...(options.ocr ? { ocr: { provider: "deepseek" as const, connection: { apiKey: "test-only" } } } : {}) }).then(result => ({ result, save }));
   const pages = (count: number) => Array.from({ length: count }, (_, index) => page(index + 1));
   const saved = (save: ReturnType<typeof vi.fn>) => { const [, document, , notices, record] = save.mock.calls[0] as any[]; return { content: document.content.content, notices, record }; };
@@ -111,9 +113,12 @@ describe("an illustrated scan converted page by page", () => {
     vi.mocked(runPageAgent).mockImplementation(async ({ unit, observe }) => { observe?.({ stage: "page-agent" } as ImportModelCall); return laidOut(unit.id); });
     const { record } = saved((await run(pages(4), { ocr: true })).save);
     expect(record.status).toBe("converted");
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ message: "正在用 DeepSeek OCR 识别第 1 页" }));
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ message: "正在用转换模型识别第 2 页" }));
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => [options.unit.id, options.prepared]).sort()).toEqual([["page_1", prepared], ["page_2", undefined], ["page_3", undefined], ["page_4", prepared]]);
     // The record names the service on the pages it read.
     expect(record.units.map((unit: { ocr?: string }) => unit.ocr ?? null)).toEqual(["DeepSeek OCR", null, null, "DeepSeek OCR"]);
+    expect(record.units.filter((unit: { ocrFallback?: true }) => unit.ocrFallback).map((unit: ImportUnit) => unit.page)).toEqual([2, 3]);
     // Each call is kept with its page.
     expect(calls.map(call => call.unit).sort()).toEqual(["page_1", "page_2", "page_3", "page_4"]);
   });
@@ -125,7 +130,9 @@ describe("an illustrated scan converted page by page", () => {
     expect(preparePage).toHaveBeenCalledTimes(1);
     await rm(cache, { recursive: true, force: true }); cache = await mkdtemp(path.join(tmpdir(), "page-agent-"));
     vi.mocked(preparePage).mockReset();
-    expect(saved((await run(pages(2))).save).record.status).toBe("converted");
+    const { record } = saved((await run(pages(2))).save);
+    expect(record.status).toBe("converted");
+    expect(record.units.some((unit: { ocrFallback?: true }) => unit.ocrFallback)).toBe(false);
     expect(preparePage).not.toHaveBeenCalled();
   });
 

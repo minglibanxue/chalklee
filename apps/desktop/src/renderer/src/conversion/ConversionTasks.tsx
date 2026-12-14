@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronRight, Clock3, FileText, ListTodo, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionBatchEndedText, conversionDeletable, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, newlySwitchedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionBatchEndedText, conversionDeletable, conversionDurationText, conversionFollowUp, conversionFollowUpText, conversionIdleText, conversionIsActive, conversionIsRunning, conversionOpenTarget, conversionStatusText, conversionTaskOcrText, conversionUnfinished, currentConversionBatch, newlyEndedConversions, newlySwitchedConversions, proofreadPending, type ConversionBatchAction, type ConversionBatchSummary, type ConversionTask } from "../../../shared/conversion/tasks";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { useConversionClock, useCopiedFlag } from "./hooks";
@@ -112,7 +112,8 @@ export function ConversionTasksPanel({ tasks, onOpenTask, onStop, onResume, onDe
     // ChalkLee's own conversion needs no 转换中 of its own.
     // Active tasks keep that line to one, cut short with an ellipsis; ended ones wrap between phrases.
     const followUp = conversionFollowUp(task);
-    const status = [activity && task.phase !== "proofread" ? "" : conversionStatusText(task), idle, activity?.time, activity?.step, conversionDurationText(task), followUp ? conversionFollowUpText(followUp) : ""].filter(Boolean);
+    const status = [activity && task.phase !== "proofread" ? "" : conversionStatusText(task), idle, activity?.time, activity?.step,
+      conversionDurationText(task), ...conversionTaskOcrText(task), followUp ? conversionFollowUpText(followUp) : ""].filter(Boolean);
     const statusLine = status.join("，");
     const problem = task.status === "draft" || task.status === "failed" && task.phase !== "proofread" ? conversionUnfinished(task).detail : task.status === "interrupted" ? "" : task.error;
     // Actions sit under the text, so a narrow pane still shows the file name and status in full.

@@ -7,6 +7,7 @@ import type { ImportFollowUpItem, ImportModelCall, ImportProgress, ImportResult,
 import { questionsWithoutFigures, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { printedDocumentBodySize } from "../../shared/conversion/printedText";
+import { textWithName } from "../../shared/settings/aiProviders";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
 import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
@@ -107,7 +108,7 @@ const UNFINISHED = "没有在限定轮数内整理完";
 
 interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; rounds?: string[]; note?: string; doubts?: PageDoubt[];
   /** The OCR service the page was read with before it was laid out. */
-  ocr?: string }
+  ocr?: string; ocrFallback?: true }
 
 /**
  * Places in the assembled questions worth the teacher's look, found without a model: a question that points at a figure
@@ -200,6 +201,7 @@ export async function importIllustratedPages(options: {
   const read = async (unit: ImportUnit): Promise<{ prepared?: PreparedPage; by?: string } | undefined> => {
     for (let tries = 0; recognizer && tries < 4; tries++) {
       const reader = recognizer, by = readingBy;
+      report(textWithName("正在用", by ?? "OCR", `识别${unit.label}`));
       try { const prepared = await preparePage(reader, unit, signal); return prepared ? { prepared, by } : undefined; }
       catch (error) {
         signal.throwIfAborted();
@@ -218,13 +220,15 @@ export async function importIllustratedPages(options: {
   const queue = units.filter(unit => !records.has(unit.id));
   const done = new Set<string>();
   const convert = async (unit: ImportUnit, written?: () => void) => {
-    report(`正在整理${unit.label}`);
     try {
       const reading = await read(unit), prepared = reading?.prepared;
+      const fallback = !!options.ocr && !prepared;
+      report(fallback ? `正在用转换模型识别${unit.label}` : `正在整理${unit.label}`);
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push({ ...call, unit: unit.id }), preview: preview(unit), progress: report, written, ...(prepared ? { prepared } : {}) });
       if (!result.finished) throw new Error(UNFINISHED);
       const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.rounds ? { rounds: result.rounds } : {}),
-        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}), ...(reading?.by ? { ocr: reading.by } : {}) };
+        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}),
+        ...(reading?.by ? { ocr: reading.by } : fallback ? { ocrFallback: true } : {}) };
       records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
     } catch (error) {
@@ -341,6 +345,7 @@ export async function importIllustratedPages(options: {
     units: input.units.map(unit => ({ id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), recognition: "visual" as const,
       recognitionReason: "图文混排的扫描页，由 ChalkLee AI 逐页看图整理",
       ...(typeof records.get(unit.id)?.ocr === "string" ? { ocr: records.get(unit.id)!.ocr } : {}),
+      ...(records.get(unit.id)?.ocrFallback === true ? { ocrFallback: true as const } : {}),
       ...(records.has(unit.id) ? { status: "converted" as const } : { status: "source-preserved" as const, stage: "agent" as const, reason: failed.get(unit.id) ?? "识别未完成" }) }))
   }, signal, options.progress);
 }
