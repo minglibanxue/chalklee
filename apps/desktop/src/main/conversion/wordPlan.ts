@@ -609,21 +609,26 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
         const split = (leadingIsMain: boolean) => {
           const material: any[] = [], questions: any[] = [];
           let region = material;
+          // A title printed over a part ("【探究证明】" over "(2)…") goes with that part.
+          let titles: any[] = [];
           for (const ref of node.stem) {
+            if (/^\s*【[^】\n]{1,24}】\s*$/.test(source.get(ref.ref) ?? "")) { titles.push(ref); continue; }
             const match = source.get(ref.ref)?.match(/^\s*([（(][ \t]*(\d{1,2}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])[ \t]*[）)])\s*/i);
             // A paper may bracket the main number too. Its leading source
             // paragraph belongs to the material, not the first child in a run.
             if (match && !material.length && !questions.length && (ref.stripPrefix || leadingIsMain)
-              && normalizeImportNumber(match[2]) === normalizeImportNumber(String(node.number))) { material.push(ref.stripPrefix ? ref : { ...ref, stripPrefix: match[1] }); continue; }
+              && normalizeImportNumber(match[2]) === normalizeImportNumber(String(node.number))) { material.push(...titles, ref.stripPrefix ? ref : { ...ref, stripPrefix: match[1] }); titles = []; continue; }
             // "（ⅰ）" or "(i)" after "(2)" is a part of (2) and stays in its stem: a part cannot hold parts of its own.
             const inner = (label: string) => /^(?:[ⅰ-ⅻ]+|[ivx]+)$/.test(label);
-            if (match && questions.length && inner(match[2]) && !inner(questions.at(-1)!.number.slice(1, -1))) { region.push(ref); continue; }
+            if (match && questions.length && inner(match[2]) && !inner(questions.at(-1)!.number.slice(1, -1))) { region.push(...titles, ref); titles = []; continue; }
             if (match) {
               const child = { type: "question", number: `(${match[2]})`, kind: kind === "fill-blank" ? "blank" : "solution", stem: [] as any[] };
               questions.push(child); region = child.stem;
-              region.push({ ...ref, stripPrefix: match[1] });
-            } else region.push(ref);
+              region.push(...titles, { ...ref, stripPrefix: match[1] });
+            } else region.push(...titles, ref);
+            titles = [];
           }
+          region.push(...titles);
           const label = /^\s*[（(][ \t]*(?:\d{1,2}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])[ \t]*[）)]\s*$/i;
           const under = questions.every(question => label.test(source.get(question.stem[0].ref) ?? "")) && numbersUnderPictures(node.stem.map((ref: any) => {
             const text = source.get(ref.ref) ?? "";

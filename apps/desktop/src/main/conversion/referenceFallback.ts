@@ -40,6 +40,29 @@ const solutionRef = (entry: Entry) => {
 };
 
 /** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints, or by the teacher's rules. */
+/**
+ * "【问题提出】", "【拓展运用】": a short title in brackets, as printed over the stages of an investigation question. One
+ * numbered ("【知识点二】", "【考点1】") is a section of the paper.
+ */
+const INNER_TITLE = /^\s*【[^】\d一二三四五六七八九十]{2,8}】\s*$/;
+/** "(1)", "（2）", "⑶": a line opening a part of a question. */
+const PART_LINE = /^\s*(?:[（(]\s*\d{1,2}\s*[)）]|[⑴-⒇])/;
+
+/**
+ * Whether the bracketed title at `at` is printed inside the question above it: a part of that question ("(1)") follows,
+ * past its words, figures and other such titles, before another question, section or solution.
+ */
+function titleInQuestion(entries: Entry[], at: number, placed: Set<string>): boolean {
+  if (!INNER_TITLE.test(entries[at].text)) return false;
+  for (const entry of entries.slice(at + 1)) {
+    if (placed.has(entry.ref) || entry.role === "heading" && !INNER_TITLE.test(entry.text)) return false;
+    if (entry.role === "heading") continue;
+    if (entry.role !== "body" || importPunctuatedQuestionStart(entry.text) || importSectionLabel(entry.text)) return false;
+    if (PART_LINE.test(entry.text)) return true;
+  }
+  return false;
+}
+
 function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules): Candidate[] {
   const found: Candidate[] = [];
   let open: Candidate | undefined, listNext: string | undefined, opening = true;
@@ -48,6 +71,10 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
   const front = new Set<string>(), words = (entry: Entry) => entry.text.replace(/\s/g, "");
   entries.forEach((entry, at) => {
     opening &&= !found.length && !importSectionLabel(entry.text) && !/^\s*[A-H]\s*[.．、]/.test(entry.text);
+    // The stages of a question that runs on in parts are titled inside it: it stays open across them.
+    if (open && entry.role === "heading" && !placed.has(entry.ref) && !open.options.length && !open.answer.length && !open.analysis.length && titleInQuestion(entries, at, placed)) {
+      open.entries.push(entry); open.stem.push({ ref: entry.ref }); return;
+    }
     if ((entry.role === "heading" || opening) && words(entry).length >= 4) front.add(words(entry));
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
     // Printed again, as over its answers or a copy with them, it ends the question before it.

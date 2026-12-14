@@ -444,6 +444,35 @@ describe("organizing what the agent left", () => {
     });
   });
 
+  describe("titles printed over the stages of a question", () => {
+    const paper = (lines: string[]) => {
+      const input = prepared(lines, compileMarkerRules(normalizeMarkerRules(undefined))), unit = input.units[0];
+      unit.sourceRoles = { ...unit.sourceRoles, ...Object.fromEntries(lines.flatMap((line, index) => /^【[^】]+】$/.test(line) ? [[`source_${index + 1}`, "heading"]] : [])) };
+      return input;
+    };
+    const organized = (input: PreparedImport) => {
+      const base = template(input);
+      return compileUnfinishedReferenceDraft(input, base, organizeRemainingReferences(input, base, newAutonomousDraft()).draft).document;
+    };
+
+    it("keep the question open, each going with the part printed under it", () => {
+      const document = organized(paper(["1. 探究矩形内互相垂直的线段。", "【问题提出】", "对两条互相垂直的线段进行探究。", "【图特殊化】", "(1) 正方形中求比值；",
+        "【探究证明】", "(2) 矩形中求证；", "2. 下一题。"]));
+      expect(document.content.content.filter((block: any) => block.type === "heading")).toHaveLength(0);
+      const [group, next] = questions(document);
+      expect(importText(group.content.find((region: any) => region.type === "questionMaterial"))).toMatch(/问题提出[\s\S]*两条互相垂直/);
+      const parts = group.content.find((region: any) => region.type === "subQuestionList").content;
+      expect(parts.map((part: any) => importText(part))).toEqual([expect.stringMatching(/^\s*【图特殊化】[\s\S]*正方形/), expect.stringMatching(/^\s*【探究证明】[\s\S]*矩形中求证/)]);
+      expect(next.attrs.number.label).toBe("2");
+    });
+
+    it("end it where no part of it follows, or where they are numbered", () => {
+      expect(importText(questions(organized(paper(["1. 求抛物线的顶点。", "【方法】", "配方即可。", "2. 下一题。"])))[0])).not.toContain("配方");
+      // A numbered title is a section of the paper, whatever follows it.
+      expect(importText(questions(organized(paper(["1. 求抛物线的顶点。", "【知识点二】", "二次函数的图象是抛物线。", "(1) 开口方向由 a 决定。", "2. 下一题。"])))[0])).not.toContain("知识点");
+    });
+  });
+
   describe("a part placed after its question", () => {
     const lines = ["20. 探究矩形内互相垂直的线段。", "(1) 正方形中求比值；", "(2) 矩形中求证；", "(3) 折叠后求折痕长；", "【拓展运用】", "(4) 四边形中求比值。", "21. 下一题。", "【答案】(1) 1 (4) 4/5"];
     const paper = () => {
