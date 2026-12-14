@@ -9,15 +9,15 @@
 ## 流程
 
 ```text
-conversion_guide({part:"document"|"schema"})              ← 首次按需读取 document.json 的写法与 Schema
+conversion_guide({part:"document"|"schema"|"plan"})       ← 首次按需读取 document.json、plan.json 的写法与 Schema
   → conversion_open({path, startIn?})                     ← 建立会话：sessionId、原稿路径 source、底稿 start
-  → 对照原稿修改底稿（没有底稿时自己写）
+  → 对照原稿修改底稿（有 start.plan 时改 plan.json；没有底稿时自己写）
   → conversion_deliver({sessionId, document, preview:true}) ← 看 ChalkLee 真实渲染、分页与要处理的问题
   → conversion_deliver({sessionId, document})             ← 校验通过后返回 tagging，带 tags 再交一次完成保存
   → document_show({path})                                 ← 在 ChalkLee 中打开结果（窗口未开时返回浏览器地址）
 ```
 
-`document` 传本机绝对路径：一个文件夹（`document.json` 加 `assets/`，如底稿文件夹），或工作区外的一个 `.chalklee` 文件。
+`document` 传本机绝对路径：一个文件夹（`document.json` 加 `assets/`，如底稿文件夹），工作区外的一个 `.chalklee` 文件，或底稿的 `plan.json`（`start.plan`）。
 
 ## 推荐做法
 
@@ -42,6 +42,7 @@ ChalkLee AI 转了一部分就停下（如模型余额不足）、原稿旁留�
 - `start.imagePages`：读不出文字、也没有识别的页，整页保留成一张图片（在 `assets/pages/`），要转成文字和题目；返回了 `ocr` 时可以先用 `document_ocr` 识别这些页。
 - `start.formulaPictures`、`start.tablePictures`：文字层存不下、截成图片的公式和表格有几处，图片在 `assets/formulas/`、`assets/tables/`，要看图改写成公式和表格。
 - `start.unsure`：程序没把握的地方（题号、页码、那一行的开头、原因，`nodeId` 是它在 `document.json` 中所在的题目），先看这些。交付时这些题还和底稿一模一样的，会提醒你一次。
+- `start.plan`、`start.source`：每页都读出了文字时才有。`source.txt` 是原稿清单，每段一行，标着程序的整理；`plan.json` 只写结构，引用清单中的段落，原样交付就是这份底稿。推荐改它交付：结构对的部分不动，分错的结构改几行，读错的字写进 `corrections`，比改整份 `document.json` 快得多。写法见 `conversion_guide({part:"plan"})`。
 
 没有 `start` 时（整份扫描件而老师没有选用文字识别等，`startNote` 会说明），自己建一个文件夹，照 `conversion_guide({part:"document"})` 的“最小示例”写 `document.json`（只写 `document.json` 的内容，不必写 `manifest.json`），图片放进 `assets/`。扫描页的文字：返回了 `ocr` 时用 `document_ocr` 识别（每页返回带 `$...$` 公式的文字和题图范围 `crop`，按整页 0–1000 计），否则看 `document_preview` 的页面截图转写；题图照下文“从原稿裁图”写。
 
@@ -53,7 +54,9 @@ ChalkLee AI 转了一部分就停下（如模型余额不足）、原稿旁留�
 - 从底稿开始时，`problems` 里多半是截成图片的公式条中的文字：把图片改写成文字和公式后就不再报。
 - 预览和交付的是 ChalkLee 程序修补后的文档（返回 `settledNote` 时）：合并解析版中重复的题、把题干开头印着的题号写成题号等，和 ChalkLee AI 转换时一样，不用在自己的文件里照着改。
 
-### 4. 修改 document.json
+### 4. 修改 plan.json 或 document.json
+
+有 `start.plan` 时推荐照 `conversion_guide({part:"plan"})` 改 `plan.json`，预览和交付时 `document` 传它的路径；程序像 ChalkLee AI 转换时一样组装、修补和检查。下面是改 `document.json` 的做法，用于没有 `start.plan`、要转写整页图片或改截成图片的表格时。
 
 - 底稿的 `document.json` 每段文字占一行，可以按题号或文字搜到要改的地方，用文本编辑工具直接改，也可以写脚本改；文件较大时不必整份读进来。
 - 常见的改法：

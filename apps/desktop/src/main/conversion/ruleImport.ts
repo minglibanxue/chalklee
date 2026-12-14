@@ -211,6 +211,16 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
   return { lines, questions: filled.organized.length };
 }
 
+const withMarkers = (prepared: PreparedImport): PreparedImport => prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) };
+
+/**
+ * An original as the rules read it for its starting document, each paragraph a ref the starting plan cites: the pages a
+ * text layer holds read from it, a scan's from what recognized them. `undefined` when no page can be read.
+ */
+export function ruleStartInput(prepared: PreparedImport, sourcePath: string, title: string, recognized?: RecognizedPages): PreparedImport | undefined {
+  return organizeByRules(withMarkers(prepared), sourcePath, title, true, recognized)?.input;
+}
+
 /**
  * A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why,
  * and the question it went in (or the block, outside any question).
@@ -224,7 +234,7 @@ export interface RuleStartPlace { question?: string; page?: number; text?: strin
  * `undefined` when no page can be read, as with a scan.
  */
 export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal, recognized?: RecognizedPages) {
-  const organized = organizeByRules(prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, sourcePath, title, true, recognized);
+  const organized = organizeByRules(withMarkers(prepared), sourcePath, title, true, recognized);
   if (!organized) return undefined;
   const { input, kept, template, filled } = organized;
   const compiled = compileUnfinishedReferenceDraft(input, template, filled.draft);
@@ -259,7 +269,7 @@ export async function ruleStartDocument(root: string, prepared: PreparedImport, 
     const page = pages.get(line.unitId), node = compiled.sourceNodes.get(doubt.ref), nodeId = node && owners.get(node);
     return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}) }];
   });
-  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure };
+  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure, input };
 }
 
 /**

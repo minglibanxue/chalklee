@@ -196,6 +196,48 @@ describe("external-agent conversion sessions", () => {
     expect(scan.startNote).toContain("扫描件");
   });
 
+  it("takes a plan written over the rules' reading, as ChalkLee AI's model writes one, and organizes it with the same checks", async () => {
+    const sourcePath = path.join(root, "期中.docx");
+    await writeFile(sourcePath, "word bytes");
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] }) as any;
+    input = { ...input, sourcePath, sourceHash: createHash("sha256").update("word bytes").digest("hex"), units: [{ id: "part_1", label: "第 1 部分", nativeReferences: true, images: [], blocks: [
+      paragraph("s1", "一、选择题"), paragraph("s2", "1．下列各数中，最小的数是（　　）"), paragraph("s3", "A．-2　　B．0　　C．1　　D．3"),
+      paragraph("s4", "2．一个三角形的两个内角分别是 4O° 和 60°，第三个内角是多少度？")] }] };
+    const opened: any = await service.openDocument("期中.docx");
+    expect(opened.start).toMatchObject({ plan: path.join(opened.start.folder, "plan.json"), source: path.join(opened.start.folder, "source.txt") });
+    // The listing is the one ChalkLee AI's model reads, the rules' items named in it; the plan cites them.
+    const source = await readFile(opened.start.source, "utf8");
+    expect(source).toContain("[s2 第1题 R2题干] 1．下列各数中");
+    const plan = JSON.parse(await readFile(opened.start.plan, "utf8"));
+    expect(plan.corrections).toEqual([]);
+    expect(plan.fragments.map((fragment: any) => fragment.blocks)).toContainEqual([{ rules: "R2" }]);
+    // Delivered as it is, it is the rules' document.
+    expect(await service.previewOwn(opened.sessionId, opened.start.plan)).toMatchObject({ pageCount: 2 });
+    expect((await service.previewOwn(opened.sessionId, opened.start.plan) as any).problems).toBeUndefined();
+    // A fragment the checks refuse is sent back once, said the way it is put right in the plan; its paragraphs are organized by the rules meanwhile.
+    const written = { corrections: [{ ref: "s4", text: "2．一个三角形的两个内角分别是 $40^{\\circ}$ 和 60°，第三个内角是多少度？" }],
+      fragments: [...plan.fragments.filter((fragment: any) => JSON.stringify(fragment.blocks) !== JSON.stringify([{ rules: "R3" }])),
+        { key: "q2", blocks: [{ type: "question", number: "2", kind: "solution", stem: [{ ref: "s4", stripPrefix: "2．" }, { ref: "s404" }] }] }] };
+    const planFile = opened.start.plan as string;
+    await writeFile(planFile, JSON.stringify(written));
+    const sent: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile });
+    expect(sent).toMatchObject({ delivered: false, problems: [{ id: expect.stringMatching(/^chk_/), issue: expect.stringContaining("片段 q2 没有收下") }] });
+    expect(sent.next).toContain("plan.json");
+    written.fragments[written.fragments.length - 1].blocks[0].stem.pop();
+    await writeFile(planFile, JSON.stringify(written));
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ delivered: false, tagging: expect.anything() });
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile }, false, { tags: {} });
+    const blocks = (await readChalkLeeArchive(await readFile(delivered.file.path))).document.content.content as any[];
+    const questions = blocks.filter(block => block.type === "question");
+    expect(questions.map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+    // The words corrected read as corrected, the formula a formula.
+    expect(JSON.stringify(questions[1])).toContain('"latex":"40^{\\\\circ}"');
+    expect(importText(questions[1].content[0])).toContain("和 60°，第三个内角是多少度？");
+    expect(importText(questions[1].content[0])).not.toContain("2．");
+    // Delivered again, the plan is that delivery.
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ file: { path: delivered.file.path } });
+  });
+
   it("points out once a question converting by rules was not sure of, delivered as written, and writes the starting document where asked", async () => {
     const sourcePath = path.join(root, "期中.docx");
     await writeFile(sourcePath, "word bytes");

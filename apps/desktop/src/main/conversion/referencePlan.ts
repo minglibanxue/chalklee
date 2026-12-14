@@ -104,6 +104,9 @@ function splitPoint(entries: PlanEntry[], range: { from: number; to: number }, w
   return best;
 }
 
+/** Lines a page broke in the middle of a sentence are joined back: checked paragraph by paragraph. */
+export const PLAN_JOIN_RULE = `- 逐段检查排版断行：上一段在句子中间断开、没有句末标点，下一段接着说的（如“…（共5小题，每小题2”和“分）”，“…选出最佳”和“选项，并在答题卡上…”），后一段加 join:true 接回。大题说明、材料、题干和选项都要检查，标为“首行缩进”的新段落不接。`;
+
 export const REFERENCE_PLAN_OUTPUT = `## 输出
 
 本次不使用工具，直接返回一个 JSON 对象：{"fragments":[{"key":"q1","blocks":[...]}]}
@@ -111,13 +114,11 @@ export const REFERENCE_PLAN_OUTPUT = `## 输出
 - 按一道完整题或题组一个片段，章节标题可以独立成片段；key 只用字母、数字、下划线和连字符，在本次回复中不重复。blocks 的写法见上面的“结构”和“段落的版式设置”。
 - 只整理指定范围内的段落，范围内每个 ref 恰好使用一次。范围开头若接着上一部分的题目、题组、选项或答案（如同一篇材料的后续小题），这些段落由上一部分整理，你跳过它们，从范围内第一个新开始的标题、题目或题组开始。范围内开始的题目或题组延续到范围之后时，把它完整整理完，包括范围之后属于它的段落。
 - 本次不做局部修订，内容一律按原样引用。
-- 逐段检查排版断行：上一段在句子中间断开、没有句末标点，下一段接着说的（如“…（共5小题，每小题2”和“分）”，“…选出最佳”和“选项，并在答题卡上…”），后一段加 join:true 接回。大题说明、材料、题干和选项都要检查，标为“首行缩进”的新段落不接。
+${PLAN_JOIN_RULE}
 - 不输出解释、Markdown 或代码块。`;
 
-/** The output of a plan written over the rules' reading: the whole structure as in the plan, the rules' items available as shorthand. */
-export const REFERENCE_PLAN_RULES_OUTPUT = `${REFERENCE_PLAN_OUTPUT}
-
-## 程序的整理
+/** The rules' reading as it is listed, and the shorthand that cites what they have right. */
+export const REFERENCE_RULES_SHORTHAND = `## 程序的整理
 
 程序已按原稿印的题号、选项、【答案】【解析】和老师设的标记把原稿整理了一遍，标在清单的方括号里：“R5题干”“R5选项A”“R5答案”“R5解析”表示这一段被整理进程序的第 R5 项（一道题），“R3标题”是程序整理出的标题；没有 R 编号的段落，程序留作了题外的正文。“规则存疑”是程序自己拿不准的地方。程序的整理可能有误，以原稿实际内容为准。程序只看编号认题，讲义里编号的知识要点、公式、例句和说明也会被它认成题目：本身和所在大题都没有要学生作答的内容（问题、空、选项或作答要求）的，按正文写出。
 
@@ -134,6 +135,11 @@ export const REFERENCE_PLAN_RULES_OUTPUT = `${REFERENCE_PLAN_OUTPUT}
 - 程序整理对的题一律用 {"rules":…} 引用，连续几道都对时合成一条，如 {"rules":"R2~R11"}；不要把程序整理对的题逐段重写。
 - 只有程序整理错或没整理的地方（标题版式、题组、没认出的题、放错位置的答案和解析、规则存疑处），才按上面的“结构”逐段写出。
 - 简写展开后，范围内每个 ref 仍须恰好使用一次。`;
+
+/** The output of a plan written over the rules' reading: the whole structure as in the plan, the rules' items available as shorthand. */
+export const REFERENCE_PLAN_RULES_OUTPUT = `${REFERENCE_PLAN_OUTPUT}
+
+${REFERENCE_RULES_SHORTHAND}`;
 
 const sourcePrompt = (sourceName: string, count: number, source: string) => `原稿《${sourceName}》共 ${count} 段：\n\n<source>\n${source}\n</source>`;
 

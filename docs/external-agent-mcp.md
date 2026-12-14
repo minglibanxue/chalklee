@@ -215,13 +215,14 @@ Word 保留结构化内容、基础文字格式、图片、表格、常见公式
 
 ```text
 conversion_guide → conversion_open({ path })
-  → 对照原稿修改返回的底稿 start.folder，或直接读取 source 自己做整份文档（文件夹或工作区外的 .chalklee）
+  → 对照原稿修改返回的底稿：有 start.plan 时改 plan.json，否则改 start.folder；或直接读取 source 自己做整份文档（文件夹或工作区外的 .chalklee）
   ⇄ conversion_deliver({ sessionId, document, preview: true }) 查看真实页面、分页与要处理的问题
   → conversion_deliver({ sessionId, document }) → 返回 tagging → conversion_deliver({ ..., tags })
 ```
 
 - **建立会话**：先用 `conversion_open({ path })` 建立会话，返回 `sessionId`、原稿在磁盘上的绝对路径 `source`、页数或部分数等。建立后 ChalkLee 中显示“外部 AI 正在转换”，用户可以随时停止；两次调用之间写代码的时间较长，15 分钟内没有调用也不算中断（连接断开仍立即提示）。原稿旁已有这份原稿的 ChalkLee 时返回 `convertsInto`，交付的结果写回那一份。
 - **底稿**：原稿的文字能直接读取时（Word、LaTeX、Markdown 和有文字层的 PDF），`conversion_open` 另返回 `start`：ChalkLee 按规则转换（与界面上的“按规则转换”相同，含老师设置的题号标记，不调用模型）整理出的文档，写成文件夹 `start.folder`（`document.json` 每段一行，图片在 `assets/`）。扫描页在用户为外部 AI 选用了文字识别时先用它识别（每次建立会话最多识别约 45 秒，识别过的页按原稿内容缓存，`document_ocr` 再读不再调用识别服务），识别出的页列在 `ocrPages`，也按规则整理进底稿；没来得及识别的页整页保留成图片。`start` 还列出整页保留成图片的页 `imagePages`、截成图片的公式和表格 `formulaPictures`、`tablePictures`，以及程序没把握的地方 `unsure`（带所在题目的 `nodeId`）。推荐外部 AI 对照原稿修改它后交付，能力强的应用也可以不用。没有底稿时（如整份扫描件而没有选用文字识别）返回 `startNote`。
+- **按结构交付**：每页都读出了文字时（扫描页经文字识别），底稿文件夹里另有 `plan.json` 和 `source.txt`，路径在 `start.plan`、`start.source`。`source.txt` 是 ChalkLee AI 转换时模型看到的同一份原稿清单，每段一行，标着段落编号和按规则整理的结果；`plan.json` 用同样的写法只写结构，引用清单中的段落，按规则整理对的题用 `{"rules":"R2~R11"}` 这样的简写，读错的字写在 `corrections` 中。原样交付就是底稿；外部 AI 只改分错的结构和读错的字，`conversion_deliver` 的 `document` 传 `plan.json` 的路径，ChalkLee 用 ChalkLee AI 转换的同一套代码组装、修补和检查，没收下的片段按规则整理并在 `problems` 中说明原因。写法见 `conversion_guide({ part: "plan" })`。有整页保留成图片的页时不提供。
 - **底稿放在哪里**：默认写在系统临时目录，7 天后清理。应用只能读写自己的任务文件夹时，`conversion_open` 传 `startIn`（本机文件夹的绝对路径），底稿新建在其中，不覆盖已有文件夹；在工作区中时文件夹名以“.”开头，不出现在目录中，完整交付后删除。
 - **从原稿裁图**：PDF 原稿交文件夹时，`document.json` 中的图片可以写 `{"type":"image","page":5,"crop":[x,y,宽,高]}`（整页 0–1000，可加 `alt`、`widthPt`），ChalkLee 按转换自己裁图的做法从原稿页面裁出：裁框贴合图形边缘、避开旁边的文字，宽高按原稿上的大小，保存时按打印分辨率从 PDF 重画。`preview: true` 的结果中 `cuts` 列出每张实际裁的范围。
 - **没把握处**：底稿中规则没把握的题，正式交付时仍与底稿一模一样的，在 `unsure`（带 `chk_` id）中返回，和检查发现的问题一起退回一次，见下面的“完成交付”。
