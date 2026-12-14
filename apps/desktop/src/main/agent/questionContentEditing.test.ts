@@ -49,6 +49,42 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("editing a question's content from the library", () => {
+  it("removes extra paragraphs from an imported stem and restores each copy's source locations on undo", async () => {
+    const copies = [at("甲", "a"), at("乙", "b")];
+    const read = async (file: string) => (await readChalkLeeArchive(await readFile(file))).document;
+    const stem = "两小时是（ ）分钟。";
+    for (const [index, { path, questionId: id }] of copies.entries()) {
+      const document = createEmptyChalkLeeDocument(id);
+      document.content.content = [{ type: "question", attrs: { id, number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: `${id}_stem` }, content: [
+          { type: "paragraph", attrs: { id: `${id}_info` }, content: [{ type: "text", text: "班级____ 姓名" }, { type: "blank", attrs: { id: `${id}_blank` } }] },
+          paragraph(`${id}_title`, "一、填空题"), paragraph(`${id}_body`, stem)
+        ] }
+      ] }, question(`${id}_next`)];
+      document.provenance = {
+        method: "import", sources: [{ id: "pdf", type: "pdf", fileName: `${id}.pdf` }],
+        anchors: ["info", "blank", "title", "body", "next"].map(key => ({
+          nodeId: `${id}_${key}`, sourceId: "pdf", locator: { kind: "pdf", page: index + 1 }
+        }))
+      };
+      await writeFile(path, await createChalkLeeArchive(document));
+    }
+    const originals = await Promise.all(copies.map(copy => read(copy.path)));
+    const { node } = await service.readQuestionForEdit(fileOf("甲"), "a", copies);
+    const after = structuredClone(node);
+    after.content![0].content!.splice(0, 2);
+    const result = await service.saveQuestionContent({ ...copies[0], before: node, after }, copies);
+    expect(result.changes).toHaveLength(2);
+    for (const [index, change] of result.changes.entries()) {
+      const edited = await read(change.path), original = originals[index];
+      expect(textOf(edited.content.content[0])).toBe(stem);
+      expect(edited.content.content[1]).toEqual(original.content.content[1]);
+      expect(edited.provenance?.anchors).toEqual(original.provenance!.anchors!.slice(3));
+      expect(await service.restoreQuestionContent(change)).toMatchObject({ saved: true, kept: false });
+      expect(await read(change.path)).toMatchObject({ content: original.content, provenance: original.provenance });
+    }
+  });
+
   it("changes identical copies, keeping each document's number, score, tags and alignment", async () => {
     await write("甲", question("a"));
     await write("乙", question("b", { score: 5, align: "center" }));
