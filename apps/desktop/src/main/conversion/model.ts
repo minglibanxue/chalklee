@@ -151,7 +151,7 @@ async function metered(stream: ProviderStream): Promise<ProviderStream> {
 async function requestStream(credentials: ImportCredentials, json: boolean): Promise<ProviderStream> {
   if (credentials.cli) {
     const { cliRequestStream } = await import("../agent/cli/request");
-    const ask = cliRequestStream({ ...credentials.cli, model: credentials.model, reasoning: credentials.reasoningEffort, json });
+    const ask = cliRequestStream({ ...credentials.cli, model: credentials.model, reasoning: credentials.reasoningEffort, answerTimeoutMs: credentials.answerTimeoutMs, json });
     return (selected, context, options) => ask(selected, context as unknown as Parameters<typeof ask>[1], options);
   }
   const api = credentials.api ?? "openai-completions";

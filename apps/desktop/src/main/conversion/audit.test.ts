@@ -43,6 +43,14 @@ describe("independent pixel audit coverage", () => {
         expect(await audited([unusable, reply()], { clear: true })).toEqual({ issues: [], asked: both });
     });
 
+    it("checks a DeepSeek model reached through a command-line tool the same way, and no other model there", async () => {
+      const tool = { provider: "codebuddy", baseUrl: "cli:codebuddy", cli: { provider: "codebuddy" } };
+      expect(await audited([reply()], { clear: true, credentials: { ...tool, model: "deepseek-v4.1-flash" } })).toEqual({ issues: [], asked: [["audit-figures-quick", undefined]] });
+      expect(await audited([words, reply()], { clear: true, credentials: { ...tool, model: "deepseek-v4.1-flash" } }))
+        .toEqual({ issues: [], asked: [["audit-figures-quick", undefined], ["audit-figures", "low"]] });
+      expect(await audited([reply()], { clear: true, credentials: { ...tool, model: "hy4flash" } })).toEqual({ issues: [], asked: [["audit-figures", undefined]] });
+    });
+
     it("thinks over a crop the program is not sure of at once, as it does where it is not told", async () => {
       for (const clear of [false, undefined]) expect(await audited([reply()], { clear })).toEqual({ issues: [], asked: [["audit-figures", "low"]] });
     });

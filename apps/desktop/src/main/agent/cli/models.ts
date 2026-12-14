@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { AI_CLI_DEFAULT_MODEL, AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId } from "../../../shared/settings/aiProviders";
 import { cliSearchPath, resolveCliProgram, runCliProcess, type CliProcessOptions } from "./process";
-import { addModel, parseModelList, type CliCatalog, type CliModelThinking } from "./modelList";
+import { addCodeBuddyModel, addModel, parseModelList, type CliCatalog, type CliModelThinking } from "./modelList";
 
 export type { CliModelThinking } from "./modelList";
 
@@ -89,10 +89,7 @@ function codeBuddy(catalog: CliCatalog, cwd: string, stop: AbortController): Pro
         catalog.current = reply.result.models.currentModelId;
         const options = reply.result.configOptions;
         const current = Array.isArray(options) ? options.find(item => item?.id === "thought_level")?.options : undefined;
-        for (const model of models) {
-          const id = model?.modelId;
-          addModel(catalog, id, model?._meta?.effortOptions ?? (id === catalog.current ? current : undefined));
-        }
+        for (const model of models) addCodeBuddyModel(catalog, model, current);
       }
       stop.abort();
     }

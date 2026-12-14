@@ -18,6 +18,7 @@ import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigur
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
+import { isDeepSeekModel } from "./deepSeekModel";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { BOOK_PAGES, drawnChoices } from "./bookStructure";
 import { PAGE_COPY_PROMPT } from "./pageCopy";
@@ -386,7 +387,7 @@ export async function preparePdfReferences(options: {
               const numbers = ids.map(id => transcript.figures.find(figure => figure.id === id)?.questionNumber);
               return ids.length && numbers.every(Boolean) ? `第 ${[...new Set(numbers)].join("、")} 题的图` : `${original.label}的题图`;
             };
-            const figuresSince = Date.now(), limited = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl);
+            const figuresSince = Date.now(), limited = isDeepSeekModel(credentials);
             for (let attempt = 0; ; attempt++) {
               const outOfTime = limited && Date.now() - figuresSince > FIGURE_TIME_MS;
               if (attempt && (overBudget() || outOfTime)) { stopRepairing(findings(figureIssue), outOfTime); break; }
@@ -720,7 +721,7 @@ export async function preparePdfReferences(options: {
               // point sizes and XYWH bounds are internal representation only.
               const source = { page: original.page, textLayer: original.text, images: figureSource.images.map(image => ({ id: image.id,
                 ...(image.pageBounds ? { crop: [image.pageBounds[0], image.pageBounds[1], image.pageBounds[0] + image.pageBounds[2], image.pageBounds[1] + image.pageBounds[3]] } : {}) })) };
-              const recovery: ImportCredentials = attempt > 1 && !repeated && !credentials.reasoningEffort && (credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl))
+              const recovery: ImportCredentials = attempt > 1 && !repeated && !credentials.reasoningEffort && isDeepSeekModel(credentials)
                 ? { ...credentials, reasoningEffort: "low" as const } : credentials;
               const read = (fix?: { error: string; previous: string }) => runImportAgent(recovery, JSON.stringify({ ...source, ...(fix ? { repair: fix } : {}) }), figureSource === original ? [page] : figureSource.images, signal,
                 TRANSCRIBE_PROMPT + "\n本次独立识别单页。页首的续题、续页选项图未明确印出题号时省略questionNumber，选项图只保留optionLabel；不要把上一题的图归到本页下一道新题。提供了实际候选图片时，完整且对应的图必须优先用assetId引用原图，避免再次估算坐标。pdf_grid为共用表格中按row/column定位的单元格内部原图，图形选项矩阵优先逐格引用这些assetId，每个选项按行顺序保留对应图和行标题。pdf_candidate为连通图形的精确裁片，不一定包含分离标签；缺标签时选择完整的_context候选，或参考候选的crop重新裁取完整范围。候选crop与输出crop均为整页0..1000的[left,top,right,bottom]，可直接使用，不能当作宽高再次相加。图内的从正面看等文字保留在图中，不在Markdown中重复转录。" + (fix ? "\n上次转录未通过校验，repair.error 给出原因。对照本页原图修复并重新输出完整正文和元数据，不输出补丁，不删除原有题目、题图或公式来绕过校验。" : ""), observe, attempt || fix ? "transcribe-repair" : "transcribe", "text");

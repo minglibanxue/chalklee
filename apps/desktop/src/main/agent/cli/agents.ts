@@ -154,7 +154,8 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
         // Stream input, as Claude Code's, carries the pictures with the words.
         "--print", "--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--no-session-persistence",
         "--permission-mode", "dontAsk", "--mcp-config", "mcp.json", "--strict-mcp-config",
-        "--settings", JSON.stringify({ enabledMcpjsonServers: [CLI_MCP_SERVER] }),
+        // Its efforts have no none: thought stops only through this setting, which then sends the service none.
+        "--settings", JSON.stringify({ enabledMcpjsonServers: [CLI_MCP_SERVER], ...(input.reasoning === "off" ? { alwaysThinkingEnabled: false } : {}) }),
         // Listing only the MCP tools keeps the built-in file and command tools out.
         "--tools", prefixed.map(name => `NoDefer(${name})`).join(","), ...(prefixed.length ? ["--allowedTools", ...prefixed] : []),
         ...(model ? ["--model", model] : []), ...(input.reasoning && input.reasoning !== "off" ? ["--effort", input.reasoning] : [])

@@ -7,6 +7,7 @@ import { validatedImportArchive } from "../../../shared/conversion/importDocumen
 import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
 import type { ImportExecutionOptions, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportReviewAction, PreparedImport } from "../../../shared/conversion/types";
 import { finalizeImportDocument, makeDocument, prepareImportSession, readImportRetryHistory, saveImportDocument } from "../documentImport";
+import { isDeepSeekModel } from "../deepSeekModel";
 import { importCallReporter, importReviewModel, importReviewStream, runImportAgent } from "../model";
 import { AUTONOMOUS_REVIEW_PROMPT, AUTONOMOUS_REVIEW_VERSION, autonomousReviewSnapshots, parseAutonomousReview, planAutonomousReview, type SourceReviewRecords } from "./review";
 import { applyAutonomousEdits, type AutonomousEdit } from "./edits";
@@ -321,7 +322,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   const { cacheDirectory } = session;
   // A small thinking budget avoids the repeated image-reading loops observed
   // with DeepSeek's non-thinking mode, without its implicit high default.
-  const credentials = { ...session.credentials, ...(session.credentials.provider === "deepseek" && !session.credentials.reasoningEffort ? { reasoningEffort: "low" as const } : {}) };
+  const credentials = { ...session.credentials, ...(isDeepSeekModel(session.credentials) && !session.credentials.reasoningEffort ? { reasoningEffort: "low" as const } : {}) };
   const [{ Agent }, streamFn] = await Promise.all([import("@earendil-works/pi-agent-core"), importReviewStream(credentials)]);
   signal.throwIfAborted();
   const retry = proofreading && input.retryOf ? await readImportRetryHistory(session.root, input.retryOf, input.sourceHash) : undefined;

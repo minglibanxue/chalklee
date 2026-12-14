@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseModelList, type CliCatalog } from "./modelList";
+import { addCodeBuddyModel, parseModelList, type CliCatalog } from "./modelList";
 import { cliLaunch } from "./agents";
 
 const input = { model: "example", systemPrompt: "", prompt: "", images: [], mcp: { url: "", token: "" }, tools: [], directory: "" };
@@ -25,6 +25,25 @@ describe("command-line model lists", () => {
     expect(catalog.models.get("auto")?.levels).toEqual([]);
     expect(cliLaunch({ ...input, provider: "qoder", reasoning: "high" }).args.slice(-2)).toEqual(["--reasoning-effort", "high"]);
     expect(cliLaunch({ ...input, provider: "qoder" }).args).not.toContain("--reasoning-effort");
+  });
+
+  it("offers 不思考 for CodeBuddy models that think, which a run switches off through CodeBuddy's own setting", () => {
+    const catalog: CliCatalog = { models: new Map() };
+    const effort = (...values: string[]) => values.map(value => ({ value, name: value }));
+    addCodeBuddyModel(catalog, { modelId: "deepseek-v4.1-flash", _meta: { supportsReasoning: true, effortOptions: effort("low", "high", "max") } });
+    addCodeBuddyModel(catalog, { modelId: "hy4flash", _meta: { supportsReasoning: true, effortOptions: effort("high") } });
+    addCodeBuddyModel(catalog, { modelId: "plain", _meta: { supportsReasoning: false } });
+    expect(catalog.models.get("deepseek-v4.1-flash")?.levels).toEqual(["off", "low", "high", "max"]);
+    expect(catalog.models.get("hy4flash")?.levels).toEqual(["off", "high"]);
+    expect(catalog.models.get("plain")?.levels).toEqual([]);
+
+    const settings = (reasoning?: "off" | "low") => {
+      const { args } = cliLaunch({ ...input, provider: "codebuddy", reasoning });
+      return { thinking: JSON.parse(args[args.indexOf("--settings") + 1]).alwaysThinkingEnabled, effort: args.includes("--effort") ? args[args.indexOf("--effort") + 1] : undefined };
+    };
+    expect(settings("off")).toEqual({ thinking: false, effort: undefined });
+    expect(settings("low")).toEqual({ thinking: undefined, effort: "low" });
+    expect(settings()).toEqual({ thinking: undefined, effort: undefined });
   });
 
   it("passes extended modes only when selected for Codex", () => {

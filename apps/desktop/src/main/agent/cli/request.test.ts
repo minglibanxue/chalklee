@@ -69,6 +69,15 @@ describe("a conversion's request as one message to a command-line tool", () => {
     expect(cliReasoning("medium", ["low", "medium", "high"])).toBe("medium");
   });
 
+  it("switches thought off for a step that asks for none where the tool can, and keeps the least level asked for", () => {
+    const levels = ["off", "low", "high", "max"] as const;
+    expect(cliReasoning(undefined, levels)).toBe("off");
+    expect(cliReasoning("off", levels)).toBe("off");
+    expect(cliReasoning("minimal", levels)).toBe("low");
+    expect(cliReasoning("low", levels)).toBe("low");
+    expect(cliReasoning("high", levels)).toBe("high");
+  });
+
   it("says a plan's allowance is used up in the words a conversion knows a spent balance by, and not a rate limit", () => {
     const spent = cliErrorMessage("claude-code", "Claude AI usage limit reached · resets 3pm");
     expect(spent).toContain("额度已用完");
@@ -182,6 +191,17 @@ describe.skipIf(process.platform === "win32")("a conversion's request answered b
     const reply = await ask([{ role: "user", content: "转录", timestamp: at }]).result();
     expect(reply.stopReason).toBe("error");
     expect(conversionServiceProblem(reply.errorMessage ?? "")).toBe(BALANCE_PROBLEM);
+  });
+
+  it("stops a reply that takes longer than its step allows, as a service's is stopped", async () => {
+    process.env.FAKE_CLI_SCENARIO = "hang";
+    const started = Date.now();
+    const reply = await cliRequestStream({
+      provider: "claude-code", model: "default", answerTimeoutMs: 1500, command: path.join(bin, "claude"), searchPath: [bin, path.dirname(process.execPath)].join(path.delimiter)
+    })(selected, { messages: [{ role: "user", content: "转录", timestamp: at }] }).result();
+    expect(reply.stopReason).toBe("error");
+    expect(reply.errorMessage).toBe("模型请求超时，请重试。");
+    expect(Date.now() - started).toBeLessThan(8000);
   });
 
   it("is stopped with the conversion", async () => {

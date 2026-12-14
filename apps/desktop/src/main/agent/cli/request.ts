@@ -27,10 +27,12 @@ export interface CliRequestSetup {
   /** The configured program, when it is not found on its own. */
   command?: string;
   model: string;
-  /** The level of thought the conversion asks for; none is the least the tool has. */
+  /** The level of thought the conversion asks for; none switches it off where the tool can, else takes the least. */
   reasoning?: string;
   /** Per-model levels read once for this conversion. */
   levels?: readonly AiThinkingLevel[];
+  /** How long the reply may take once its program has started, as a service's is timed; waiting for a turn does not count. */
+  answerTimeoutMs?: number;
   /** The reply must be a JSON object, which a tool cannot be held to as a service can: it is told so. */
   json?: boolean;
   /** Test seam: where programs are looked up. */
@@ -42,17 +44,25 @@ type Request = { systemPrompt: string; tools: Tool[]; blocks: Block[] };
 type Options = { signal?: AbortSignal; reasoning?: string } | undefined;
 type Selected = { id: string; api: string; provider: string };
 
-/** Runs at once of one tool: each is a program on this computer, and a page waits here rather than in the tool. */
-const AT_ONCE = 4;
+/**
+ * Runs at once of one tool: each is a program on this computer, of a few hundred MB as it starts, and a page waits here
+ * rather than in the tool. A conversion asks for about ten at a time; with four, requests of a few seconds each waited
+ * three times as long as they ran.
+ */
+const AT_ONCE = 6;
 /** Calls asked for together arrive one after another; the run stops once none has come for this long. */
 const CALLS_SETTLE_MS = 150;
 /** A run that prints nothing for this long is waiting for something no one will do, such as a sign-in. */
 const SILENT_MS = 10 * 60_000;
 const turnAt = serviceTurns(AT_ONCE);
 
-/** Match each step to the model as for API calls. Simple checks should never force high effort. */
+/**
+ * Match each step to the model as for API calls: a step that asks for no thought, as most checks do, goes without it
+ * where the tool can switch it off, and simple checks never force high effort.
+ */
 export function cliReasoning(asked: string | undefined, levels?: readonly AiThinkingLevel[]): AiThinkingLevel | undefined {
   if (!levels?.length) return undefined;
+  if ((!asked || asked === "off") && levels.includes("off")) return "off";
   if (!asked || asked === "off" || asked === "minimal" || asked === "low") return levels.includes("low") ? "low" : undefined;
   const target = AI_THINKING_ORDER.find(level => level === asked);
   const chosen = target && effectiveThinking(target, levels);
@@ -193,6 +203,7 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
   let directory: string | undefined, run: ReturnType<typeof openCliRun> | undefined;
   try {
     await turnAt(setup.provider, outer, async () => {
+      const late = setup.answerTimeoutMs ? AbortSignal.timeout(setup.answerTimeoutMs) : undefined;
       stream.push({ type: "start", partial });
       const request = cliRequest(messages);
       const searchPath = setup.searchPath ?? await cliSearchPath();
@@ -245,7 +256,7 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
       let exit: Awaited<ReturnType<typeof runCliProcess>>;
       try {
         exit = await runCliProcess({
-          program, args: launch.args, cwd: directory, env, stdin: launch.stdin, signal: AbortSignal.any([outer, stopper.signal, quiet.signal]),
+          program, args: launch.args, cwd: directory, env, stdin: launch.stdin, signal: AbortSignal.any([outer, stopper.signal, quiet.signal, ...late ? [late] : []]),
           onLine: line => { heard(); usage = reportedUsage(line) ?? usage; parse(line).forEach(handle); }
         });
       } catch (error) {
@@ -272,6 +283,7 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
         return;
       }
       if (quiet.signal.aborted) throw new Error(`${aiProviderPreset(setup.provider).label} 长时间没有回应，已停止。请在终端中确认它可以正常使用。`);
+      if (late?.aborted) throw new Error("模型请求超时，请重试。");
       if (fatal !== undefined || exit.code !== 0) {
         appLog.warn(`[conversion:cli] ${setup.provider} 退出码 ${exit.code}${fatal ? `：${fatal}` : ""}\n${exit.stderr.slice(-4000)}`);
         throw new Error(cliErrorMessage(setup.provider, fatal ?? (exit.stderr.trim() || `程序意外退出（${exit.code}）`)));

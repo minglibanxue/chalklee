@@ -18,6 +18,17 @@ export function addModel(catalog: CliCatalog, id: unknown, options?: unknown, or
   catalog.models.set(id, { levels: order.filter(level => level !== "off" && values.has(level)) });
 }
 
+/**
+ * CodeBuddy lists the efforts of a model that thinks, none among them: such a model stops thinking only through the
+ * tool's own setting, which a run passes for 不思考.
+ */
+export function addCodeBuddyModel(catalog: CliCatalog, model: { modelId?: unknown; _meta?: { effortOptions?: unknown; supportsReasoning?: unknown } } | undefined, current?: unknown) {
+  const id = model?.modelId;
+  addModel(catalog, id, model?._meta?.effortOptions ?? (id === catalog.current ? current : undefined));
+  const levels = typeof id === "string" ? catalog.models.get(id)?.levels : undefined;
+  if (levels && (levels.length || model?._meta?.supportsReasoning === true) && !levels.includes("off")) levels.unshift("off");
+}
+
 /** OpenCode prints each provider/model followed by a pretty-printed JSON object in verbose mode. */
 function openCode(catalog: CliCatalog, lines: string[]) {
   for (let i = 0; i < lines.length; i++) {
