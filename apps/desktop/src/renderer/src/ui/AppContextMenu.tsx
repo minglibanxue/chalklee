@@ -1,6 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { APP_MENU_OPEN_EVENT, appSelectMenuPosition, findAppSelectOption, nextAppSelectOption, type AppSelectOption } from "./appSelectBehavior";
+import { APP_MENU_OPEN_EVENT, findAppSelectOption, nextAppSelectOption, type AppSelectOption } from "./appSelectBehavior";
+
+const MENU_EDGE = 8;
+
+/** Prefer right/below, then left/above. If neither side fits, slide the menu across the anchor. */
+function menuOffset(point: number, size: number, viewport: number) {
+  const gap = 6;
+  const lastStart = viewport - MENU_EDGE - size;
+  const flip = point + gap > lastStart && point > viewport / 2;
+  return Math.max(MENU_EDGE, Math.min(lastStart, flip ? point - gap - size : point + gap));
+}
 
 export interface AppContextMenuItem extends AppSelectOption {
   icon: ReactNode;
@@ -30,12 +40,14 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT, { detail: id }));
     menu.popover = "manual";
     menu.showPopover();
-    // Grow past the usual width when a label needs it, so items such as a conversion count stay readable.
+    // Measure the whole border box with scrolling limited only by the window.
     menu.style.width = "max-content";
-    const contentWidth = Math.min(Math.ceil(menu.getBoundingClientRect().width), 280);
-    const position = appSelectMenuPosition({ left: x, top: y, bottom: y, width: contentWidth },
-      { width: window.innerWidth, height: window.innerHeight }, menu.scrollHeight, 200, 520);
-    Object.assign(menu.style, { left: `${position.left}px`, top: `${position.top}px`, width: `${position.width}px`, maxHeight: `${position.maxHeight}px` });
+    menu.style.maxHeight = `${Math.max(0, window.innerHeight - MENU_EDGE * 2)}px`;
+    const rect = menu.getBoundingClientRect();
+    const width = Math.min(Math.max(200, Math.ceil(rect.width)), 280, Math.max(0, window.innerWidth - MENU_EDGE * 2));
+    menu.style.width = `${width}px`;
+    menu.style.left = `${menuOffset(x, width, window.innerWidth)}px`;
+    menu.style.top = `${menuOffset(y, rect.height, window.innerHeight)}px`;
     menu.focus({ preventScroll: true });
     return () => { if (menu.matches(":popover-open")) menu.hidePopover(); };
   }, [id, x, y]);
