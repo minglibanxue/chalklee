@@ -255,4 +255,103 @@ describe("a paper followed by its solved version", () => {
     expect(document.content.content).toHaveLength(1);
     expect(first.content[1].content.map((node: any) => node.attrs.id)).toEqual(["solved-a", "continued-answer"]);
   });
+
+  describe("the paper printed again over its solved copy", () => {
+    const heading = (id: string, text: string, level = 1): any => ({ ...p(id, text), type: "heading", attrs: { id, level } });
+    const numbered = (id: string, label: string, text: string, answer?: string): any => ({ ...q(id, text, answer), attrs: { id, number: { mode: "fixed", label }, tags: [] } });
+    const masthead = "2025学年第二学期九年级数学学科素养调查";
+    const stems = ["如图，在平面直角坐标系中，点 A 的坐标为 (2,3)，求点 A 关于 x 轴对称的点的坐标。", "某商店把一件商品按标价的八折出售，仍可获利 20%，若进价为 200 元，求标价。",
+      "已知一次函数 y=kx+b 的图象经过点 (1,2) 和 (-1,6)，求这个函数的表达式。", "一个不透明的袋子里装有 3 个红球和 5 个白球，从中任意摸出一个球，求摸到红球的概率。"];
+    const paper = () => stems.map((stem, index) => numbered(`q${index + 1}`, String(index + 1), stem));
+    const ids = (document: ChalkLeeDocument) => document.content.content.map(node => node.attrs.id);
+    it("knows its masthead read as ordinary titles over two lines, or with “（解析版）” after it", () => {
+      for (const lines of [["2025学年第二学期", "九年级数学学科素养调查"], [`${masthead}（解析版）`]]) {
+        const read = stems[1].replace("八折", "八拆");
+        const document = doc([heading("title", masthead), ...paper(), ...lines.map((line, index) => heading(`again${index}`, line, 2)), numbered("solved", "2", read, "250 元")]);
+        const result = reconcileRepeatedQuestions(document, []);
+        expect(result.issues).toEqual([]);
+        expect(ids(document)).toEqual(["title", "q1", "q2", "q3", "q4"]);
+        expect(result.notices.map(notice => notice.message).join()).toContain("第2题与后面带解析的重复题目印得不完全一致");
+      }
+      // Another paper of the series, its masthead with a number after it, is not the paper again.
+      const next = doc([heading("title", masthead), ...paper(), heading("other", `${masthead}（二）`), numbered("solved", "2", stems[1].replace("200", "2 00"), "250 元")]);
+      reconcileRepeatedQuestions(next, []);
+      expect(ids(next)).toContain("solved");
+    });
+    it("joins copies whose figures printed side by side were cut apart in one and not the other", () => {
+      const first = numbered("q", "1", stems[0]), solved = numbered("solved", "1", stems[0].replace("(2,3)", "(2, 3)"), "(2,-3)");
+      first.content[0].content.push(image("whole", "whole"));
+      solved.content[0].content.push(image("left", "left"), image("right", "right"));
+      const document = doc([heading("title", masthead), first, heading("again", masthead), solved]);
+      expect(reconcileRepeatedQuestions(document, [asset("whole"), asset("left"), asset("right")]).issues).toEqual([]);
+      expect(ids(document)).toEqual(["title", "q"]);
+      expect(first.content[0].content.map((node: any) => node.attrs.id)).toContain("whole");
+    });
+    it("joins a linked copy read a little differently, as it would be joined without the link", () => {
+      const first = numbered("q", "1", "如图，在 Rt△ABC 中，∠ACB=90°，BC=3，AB=5，将△ABC 绕点 C 旋转得到△A'B'C'，求 AA' 的长。");
+      const solved = numbered("solved", "1", "如图，在 Rt ABC 中，∠ACB=90°，BC=3，AB=5，将 A''BC' 绕点 C 旋转得到，求 AA′ 的长。", "2√5");
+      const sources = [{ nodeId: "q", refs: ["paper-1"] }, { nodeId: "solved", refs: ["solved-1"], answerFor: "paper-1" }];
+      const document = doc([heading("title", masthead), first, heading("again", masthead), solved]);
+      expect(reconcileRepeatedQuestions(document, [], sources).issues).toEqual([]);
+      expect(ids(document)).toEqual(["title", "q"]);
+    });
+    it("puts together the paper's question read broken apart from its solved copy read whole", () => {
+      const first = numbered("q", "16", "某校随机抽取 5% 的学生参加科学竞赛，并对全体学生进行问卷调查。");
+      const split = [heading("collect", "【收集数据】", 2), p("data", "本次竞赛满分 10 分，已收集到三个年级的成绩数据。"), heading("solve", "【解决问题】", 2),
+        p("part1", "(1) 求九年级成绩的众数和中位数；"), p("part2", "(2) 比较七、八年级成绩的方差大小。")];
+      const solved = { ...numbered("solved", "16", ""), type: "questionGroup" };
+      solved.content = [region("material", "questionMaterial", [p("m1", "某校随机抽取 5% 的学生参加科学竞赛，并对全体学生进行问卷调查。"), p("m2", "【收集数据】"), p("m3", "本次竞赛满分 10 分，已收集到三个年级的成绩数据。"), p("m4", "【解决问题】")]),
+        region("parts", "subQuestionList", [numbered("s1", "(1)", "求九年级成绩的众数和中位数；", "8，8"), numbered("s2", "(2)", "比较七、八年级成绩的方差大小。", "s₁²>s₂²")])];
+      const document = doc([heading("title", masthead), first, ...split, numbered("q17", "17", "解方程 x²-5x+6=0。"), heading("again", masthead), solved, numbered("solved17", "17", "解方程 x²-5x+6=0。", "x=2 或 x=3")]);
+      const result = reconcileRepeatedQuestions(document, []);
+      expect(result.issues).toEqual([]);
+      expect(ids(document)).toEqual(["title", "q", "q17"]);
+      expect(first.type).toBe("questionGroup");
+      expect(first.attrs.number.label).toBe("16");
+      expect(first.content.map((part: any) => part.attrs.id)).toEqual(["material", "parts"]);
+      expect(result.notices.map(notice => notice.message)).toContain("第16题在前面被拆成了几段，已按后面带解析的同一道题整理成一道题，请核对。");
+      // Where its parts, its copy and the masthead over the copy were printed still locate it.
+      expect(document.provenance!.anchors!.filter(anchor => anchor.nodeId === "q")).toHaveLength(8);
+      // What the copy does not say is not taken as part of the question.
+      const notes = doc([heading("title", masthead), numbered("q", "16", "某校随机抽取 5% 的学生参加科学竞赛，并对全体学生进行问卷调查。"), p("note", "考生注意：本大题请在答题卡上作答，写在试卷上无效。"),
+        heading("again", masthead), { ...solved, content: structuredClone(solved.content) }]);
+      reconcileRepeatedQuestions(notes, []);
+      expect(ids(notes)).toEqual(["title", "q", "note", "again", "solved"]);
+    });
+    it("leaves out the solved copy's parts read as paragraphs after it, and nothing else", () => {
+      const first = { ...numbered("q", "15", ""), type: "questionGroup" };
+      const material = "在数学课上，老师展示了两道习题的解答过程。习题1：计算 2/(x+1)-1/(x-1)；习题2：解方程 x/(x-2)=1+2/(x-2)。";
+      first.content = [region("material", "questionMaterial", [p("m", material)]),
+        region("parts", "subQuestionList", [numbered("c1", "(1)", "第几步开始出错？"), numbered("c2", "(2)", "写出正确的解答过程。")])];
+      const solved = numbered("solved", "15", material, "第②步");
+      const document = doc([heading("title", masthead), first, heading("again", masthead), solved, p("r1", "(1) 第几步开始出错？"), p("r2", "(2) 写出正确的解答过程。"), p("other", "本题共 8 分，答案写在答题卡上。")]);
+      reconcileRepeatedQuestions(document, [], [{ nodeId: "q", refs: ["paper-15"] }, { nodeId: "solved", refs: ["solved-15"], answerFor: "paper-15" }]);
+      expect(ids(document)).toEqual(["title", "q", "other"]);
+    });
+    it("leaves out copies with no answer of a printing that is the paper again, when they print the same digits and letters", () => {
+      const copies = () => stems.map((stem, index) => numbered(`copy${index + 1}`, String(index + 1), stem.replace(/，/g, ",")));
+      const again = doc([heading("title", masthead), ...paper(), heading("again", masthead), ...copies(), p("key", "【答案】1. (2,-3)  2. 300 元")]);
+      expect(reconcileRepeatedQuestions(again, []).issues).toEqual([]);
+      expect(ids(again)).toEqual(["title", "q1", "q2", "q3", "q4", "key"]);
+      // A version of a question with other numbers is another question.
+      const version = copies(); version[2] = numbered("copy3", "3", stems[2].replace("(1,2)", "(1,4)"));
+      const versions = doc([heading("title", masthead), ...paper(), heading("again", masthead), ...version]);
+      reconcileRepeatedQuestions(versions, []);
+      expect(ids(versions)).toEqual(["title", "q1", "q2", "q3", "q4", "again", "copy3"]);
+      // A weekly paper prints its masthead on each issue: an issue with only its first question like the last one's is another.
+      const issue = [numbered("next1", "1", stems[0]), numbered("next2", "2", "计算：(-2)³+|1-√2|。"), numbered("next3", "3", "解不等式组，并把解集表示在数轴上。"), numbered("next4", "4", "化简求值：(a+1)²-a(a+2)，其中 a=3。")];
+      const weekly = doc([heading("title", masthead), ...paper(), heading("again", masthead), ...issue]);
+      reconcileRepeatedQuestions(weekly, []);
+      expect(ids(weekly)).toEqual(["title", ...paper().map(node => node.attrs.id), "again", ...issue.map(node => node.attrs.id)]);
+    });
+    it("does not ask for the answer of a question it found to be part of one", () => {
+      const first = numbered("q", "16", "某校随机抽取 5% 的学生参加科学竞赛，并对全体学生进行问卷调查。");
+      const table = { ...q("table", "平均数 众数 中位数 七年级 6 8 7"), attrs: { id: "table", number: { mode: "auto" }, tags: [] } };
+      const solved = numbered("solved", "16", "某校随机抽取 5% 的学生参加科学竞赛，并对全体学生进行问卷调查。平均数 众数 中位数 七年级 6 8 7 求九年级成绩的众数。", "8");
+      const document = doc([heading("title", masthead), first, table, heading("again", masthead), solved]);
+      const result = reconcileRepeatedQuestions(document, [], [{ nodeId: "q", refs: ["paper-16"] }, { nodeId: "table", refs: ["paper-table"], answerFor: "paper-16" }]);
+      expect(result.issues).toEqual([]);
+      expect(ids(document)).toEqual(["title", "q"]);
+    });
+  });
 });
