@@ -58,15 +58,15 @@ export function installBrowserApi() {
     getConversionRules: () => invoke("conversion:rules"), saveConversionRules: rules => invoke("conversion:save-rules", rules),
     // 浏览器里没有模型通道：段落类型清单在这一步只能靠规则，别的话照实说。
     classifyBlocks: () => Promise.reject(new Error("识别段落类型要在 ChalkLee 桌面应用里用，浏览器中只能用规则。")),
-    previewRuleConversion: (sourcePath, rules) => invoke("conversion:rule-preview", sourcePath, rules),
+    previewRuleConversion: (sourcePath, rules, joined) => invoke("conversion:rule-preview", sourcePath, rules, joined),
     endRuleConversionPreview: () => invoke("conversion:rule-preview-end"), onRuleConversionPreviewProgress: () => () => {},
     // The browser asks before leaving a page with unsaved edits by itself.
     reportUnsavedChanges: () => {}, onCloseRequest: () => () => {}, answerCloseRequest: () => {},
     getAiSettings: () => invoke("ai:settings"),
     // Settings change keys and agent access; the browser editor cannot reach them.
-    listAiServices: desktopOnly, saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectAiModel: desktopOnly, selectConversionModel: desktopOnly, setConversionTags: desktopOnly, setConversionRequirements: desktopOnly, setAiReasoning: desktopOnly,
+    listAiServices: desktopOnly, saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectAiModel: desktopOnly, selectConversionModel: desktopOnly, setConversionFallback: desktopOnly, setConversionRequirements: desktopOnly, setAiReasoning: desktopOnly,
     getSearchSettings: desktopOnly, chooseSearch: desktopOnly, saveSearchConfig: desktopOnly, deleteSearchConfig: desktopOnly, revealSearchKey: desktopOnly, testSearchConnection: desktopOnly,
-    getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
+    getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, setExternalOcrFallback: desktopOnly, onOcrSwitched: () => () => undefined, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
     // Word is exported by the desktop app only.
@@ -84,6 +84,7 @@ export function installBrowserApi() {
     restoreDocumentVersion: (file, versionId, expectedModifiedAt) => invoke("document-versions:restore", file, versionId, expectedModifiedAt),
     chooseWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")),
     listRecentWorkspaces: async () => [], forgetRecentWorkspace: async () => [], openWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")), restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
+    setAnswerLinks: (paper, answers) => invoke("workspace:set-answer-links", paper, answers),
     revealWorkspaceEntry: file => invoke("workspace:reveal-entry", file), openInDefaultApp: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开。")), setOriginalConversionNeeded: (file, needed) => invoke("workspace:set-conversion-needed", file, needed), copyWorkspacePath: (file, relative) => invoke("workspace:copy-path", file, relative),
     listWorkspaceFavorites: () => invoke("workspace:favorites"), setWorkspaceFavorites: (paths, favorite) => invoke("workspace:set-favorites", paths, favorite),
     getWorkspaceFileClipboard: () => invoke("workspace:file-clipboard"), setWorkspaceFileClipboard: (file, operation) => invoke("workspace:set-file-clipboard", file, operation),
@@ -110,7 +111,7 @@ export function installBrowserApi() {
     copyWhiteboardPng: png => invoke("whiteboard:copy-png", png),
     copyImagePng: png => invoke("clipboard:write-png", png),
     onWorkspaceChange: listener => on("workspace:changed", listener),
-    searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readDocumentNotes: () => invoke("question-bank:document-notes"), readQuestionSnapshot: (file, questionId, includeSolutionAssets) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
+    searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readDocumentNotes: () => invoke("question-bank:document-notes"), readQuestionSnapshot: (file, questionId, includeSolutionAssets, part) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets, part), searchKnowledge: request => invoke("question-bank:search-knowledge", request), readKnowledgeSnapshot: (file, knowledgeId) => invoke("question-bank:knowledge-snapshot", file, knowledgeId), dismissKnowledge: (file, knowledgeId) => invoke("question-bank:dismiss-knowledge", file, knowledgeId), editKnowledge: (file, knowledgeId, patch) => invoke("question-bank:edit-knowledge", file, knowledgeId, patch), undoKnowledgeChange: undoId => invoke("question-bank:undo-knowledge", undoId), readKnowledgeForEdit: (file, knowledgeId) => invoke("question-bank:knowledge-for-edit", file, knowledgeId), saveKnowledgeContent: (file, knowledgeId, key, after, pictures) => invoke("question-bank:update-knowledge-content", file, knowledgeId, key, after, pictures), undoKnowledgeContent: undoId => invoke("question-bank:undo-knowledge-content", undoId), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
     readQuestionBasket: () => invoke("question-basket:read"), writeQuestionBasket: items => invoke("question-basket:write", items),
     collectQuestion: node => invoke("question-bank:collect", node),
     countOrphanQuestions: paths => invoke("question-bank:orphans", paths),

@@ -7,7 +7,8 @@ function fixture(anchor = 1, head = anchor, position: number | undefined = 10) {
   const { document } = parseHTML('<div class="react-renderer"><section data-node-view-wrapper><div id="target" data-node-view-content></div></section><div data-node-view-content-react><p>题干</p></div></div>');
   const target = document.getElementById("target") as unknown as HTMLElement;
   const content = document.querySelector("[data-node-view-content-react]")!;
-  const owner = { editor: { state: { selection: { anchor, head } } }, node: { nodeSize: 20 }, getPos: () => position } as unknown as Pick<NodeViewProps, "editor" | "node" | "getPos">;
+  const editor = { state: { selection: { anchor, head } } } as NodeViewProps["editor"];
+  const owner = { editor, nodeSize: 20, getPos: (): number | undefined => position };
   const captureSelection = vi.fn();
   const attach = vi.fn((element: HTMLElement | null) => {
     if (element && element.firstChild !== content) {
@@ -58,5 +59,22 @@ describe("ChalkLee node view content attachment", () => {
     mountChalkLeeNodeViewContent(f.target, f.owner, f.attach);
     expect(f.captureSelection).not.toHaveBeenCalled();
     expect(f.target.textContent).toBe("题干");
+  });
+
+  it("keeps a composing cell attached when typing changes the size of a table with a colgroup", () => {
+    const { document } = parseHTML('<table><colgroup></colgroup><tbody data-node-view-content-react><tr><td>试</td></tr></tbody></table>');
+    const table = document.querySelector("table")! as unknown as HTMLElement;
+    const body = table.lastElementChild!;
+    const { owner } = fixture(15);
+    const append = vi.spyOn(table, "appendChild");
+    const attach = (element: HTMLElement | null) => {
+      if (element && element.firstChild !== body) element.appendChild(body);
+    };
+    mountChalkLeeNodeViewContent(null, owner, attach);
+    mountChalkLeeNodeViewContent(table, { ...owner, nodeSize: 21 }, attach);
+    expect(append).not.toHaveBeenCalled();
+    const replacement = table.ownerDocument.createElement("table");
+    mountChalkLeeNodeViewContent(replacement, owner, attach);
+    expect(replacement.firstChild).toBe(body);
   });
 });

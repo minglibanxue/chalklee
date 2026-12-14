@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { addPicked, invertPicked, pickKey, pickRange, removePicked, togglePicked, type PickedQuestion } from "./questionPicks";
+import { addPicked, invertPicked, knowledgePickKey, pickItemKey, pickKey, pickRange, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion } from "./questionPicks";
 
 const question = (questionId: string, path = "/w/期中.chalklee"): PickedQuestion => ({ path, questionId, label: null, document: "期中" });
-const ids = (picks: readonly PickedQuestion[]) => picks.map(item => item.questionId);
+const knowledge = (knowledgeId: string, path = "/w/讲义.chalklee"): PickedKnowledge => ({
+  kind: "knowledge", path, relativePath: path.replace(/^\/w\//, ""), questionId: knowledgeId, label: knowledgeId, document: "讲义", contentHash: "h1"
+});
+const ids = (picks: readonly PickedItem[]) => picks.map(item => item.questionId);
 
 describe("question picks", () => {
   it("keeps the order questions were ticked in, so a new paper follows it", () => {
@@ -17,6 +20,17 @@ describe("question picks", () => {
     const picks = addPicked([question("q1")], [question("q1"), question("q1", "/w/月考.chalklee")]);
     expect(picks.map(item => pickKey(item.path, item.questionId))).toEqual([pickKey("/w/期中.chalklee", "q1"), pickKey("/w/月考.chalklee", "q1")]);
     expect(ids(removePicked(picks, new Set([pickKey("/w/月考.chalklee", "q1")])))).toEqual(["q1"]);
+  });
+
+  it("keeps knowledge and questions distinct in one ordered staging list", () => {
+    let picks: PickedItem[] = togglePicked([], knowledge("k1"));
+    picks = addPicked(picks, [question("q1"), knowledge("k1"), knowledge("k2")]);
+    expect(picks.map(pickItemKey)).toEqual([
+      knowledgePickKey("/w/讲义.chalklee", "k1"),
+      pickKey("/w/期中.chalklee", "q1"),
+      knowledgePickKey("/w/讲义.chalklee", "k2")
+    ]);
+    expect(ids(removePicked(picks, new Set([knowledgePickKey("/w/讲义.chalklee", "k1")])))).toEqual(["q1", "k2"]);
   });
 
   it("ticks a Shift range in the order shown, whichever way it runs, and only from a question ticked in the same list", () => {

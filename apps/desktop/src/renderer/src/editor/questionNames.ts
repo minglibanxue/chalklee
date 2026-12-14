@@ -8,8 +8,24 @@ import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeGroupCon
  * by its title holds alone is named as the box is, as 例1, and so is a question of a category numbering itself (例1,
  * 练习2), since that is what the paper shows.
  */
-export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string> {
-  const names = new Map<string, string>(), counter = chalkLeeQuestionCounter();
+export function chalkLeeQuestionNames(doc: ProseMirrorNode): ReadonlyMap<string, string> {
+  return questionNumbers(doc).names;
+}
+
+/**
+ * The number each question and group prints, by id, as written in its label or counted: "3", "例1", a subquestion's
+ * "2"; null where none is printed, as for a group that continues the paper's numbers or a question its box names.
+ */
+export function chalkLeeQuestionShownLabels(doc: ProseMirrorNode): ReadonlyMap<string, string | null> {
+  return questionNumbers(doc).labels;
+}
+
+const numbersByDoc = new WeakMap<ProseMirrorNode, { names: Map<string, string>; labels: Map<string, string | null> }>();
+
+function questionNumbers(doc: ProseMirrorNode) {
+  const cached = numbersByDoc.get(doc);
+  if (cached) return cached;
+  const names = new Map<string, string>(), labels = new Map<string, string | null>(), counter = chalkLeeQuestionCounter();
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
   const styles = (doc.attrs?.runtimeLayout as { styles?: ChalkLeeStyleTable } | null)?.styles;
   // 一类题自带编号：例题数例1，练习数练习1，名字就用纸上写的那一个。
@@ -37,24 +53,29 @@ export function chalkLeeQuestionNames(doc: ProseMirrorNode): Map<string, string>
       const place = counter.next(counted(child)), category = categoryNameOf(child, counter.category(counted(child)));
       const label = shown(child, place), framed = counter.frame(counted(child));
       names.set(String(child.attrs.id), framed ? framed.name : category ?? (label ? chalkLeeQuestionNumberName(label) : "题目"));
+      labels.set(String(child.attrs.id), framed ? null : label);
     } else if (child.type.name === "questionGroup") {
       const continues = chalkLeeGroupContinuesNumbers(counted(child));
       const place = counter.next(counted(child)), category = categoryNameOf(child, counter.category(counted(child)));
       const groupLabel = shown(child, place), framed = counter.frame(counted(child));
       const groupName = framed ? framed.name : category ?? (groupLabel ? chalkLeeQuestionNumberName(groupLabel) : "题组");
-      const sub = counter.group(counted(child)), labels: string[] = [];
+      labels.set(String(child.attrs.id), framed || continues ? null : groupLabel);
+      const sub = counter.group(counted(child)), numbers: string[] = [];
       child.forEach(part => {
         if (part.type.name === "subQuestionList") part.forEach(question => {
           const subPlace = sub(), subCategory = categoryNameOf(question, counter.category(counted(question)));
           const label = shown(question, subPlace);
-          if (continues && label) labels.push(label);
+          labels.set(String(question.attrs.id), label);
+          if (continues && label) numbers.push(label);
           const own = subCategory ?? label;
           names.set(String(question.attrs.id), continues ? own ? chalkLeeQuestionNumberName(own) : "题目" : own ? `${groupName}第 ${own} 小题` : `${groupName}的小题`);
         });
       });
-      names.set(String(child.attrs.id), !continues ? groupName : labels.length ? `第 ${labels[0]}${labels.length > 1 ? `–${labels[labels.length - 1]}` : ""} 题` : "题组");
+      names.set(String(child.attrs.id), !continues ? groupName : numbers.length ? `第 ${numbers[0]}${numbers.length > 1 ? `–${numbers[numbers.length - 1]}` : ""} 题` : "题组");
     }
   });
   visit(doc);
-  return names;
+  const numbers = { names, labels };
+  numbersByDoc.set(doc, numbers);
+  return numbers;
 }

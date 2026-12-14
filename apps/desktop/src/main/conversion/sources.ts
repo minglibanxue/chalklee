@@ -7,7 +7,6 @@ import { documentKind, readWorkspaceDocument } from "../workspace/files";
 import type { ConversionPartRequest, StartConversionRequest } from "../../shared/conversion/tasks";
 import { MAX_PART_PAGES, pageRangeProblem, type PageRange } from "../../shared/conversion/parts";
 import type { WorkspaceFileNode } from "../../shared/contracts";
-import { sameKindOfOriginal } from "../../shared/conversion/answerFiles";
 import { readWorkspaceConversionSources, readWorkspaceSourceHash, sourceTypeOf } from "./workspaceLinks";
 import type { ChalkLeeSource } from "@chalklee/format";
 
@@ -18,10 +17,10 @@ export type PdfPageCounter = (files: ArrayBuffer[]) => Promise<number[]>;
  * The paper and the answer file a ChalkLee was converted from, as files beside it: each with the content it had, or under
  * its name once edited. Undefined for a ChalkLee made from one original.
  */
-async function pairedOriginals(documentPath: string): Promise<{ paper?: string; answers?: string } | undefined> {
+async function pairedOriginals(documentPath: string): Promise<{ paper?: string; answers: (string | undefined)[] } | undefined> {
   const sources = await readWorkspaceConversionSources(documentPath).catch((): ChalkLeeSource[] => []);
-  const paper = sources.find(source => source.id === "original"), answers = sources.find(source => /^joined_\d+$/.test(source.id));
-  if (!paper || !answers) return undefined;
+  const paper = sources.find(source => source.id === "original"), answers = sources.filter(source => /^joined_\d+$/.test(source.id));
+  if (!paper || !answers.length) return undefined;
   const directory = path.dirname(documentPath);
   const files = (await readdir(directory, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isFile()).map(entry => path.join(directory, entry.name));
   const find = async (source: ChalkLeeSource) => {
@@ -30,7 +29,7 @@ async function pairedOriginals(documentPath: string): Promise<{ paper?: string; 
     for (const file of candidates) if (source.sha256 && (await readWorkspaceSourceHash(file).catch(() => "")) === source.sha256.toLowerCase()) return file;
     return candidates.find(named);
   };
-  return { paper: await find(paper), answers: await find(answers) };
+  return { paper: await find(paper), answers: await Promise.all(answers.map(find)) };
 }
 
 /**
@@ -43,12 +42,15 @@ async function withItsOriginals(request: StartConversionRequest): Promise<StartC
   const pair = await pairedOriginals(await realpath(request.into).catch(() => request.into!));
   if (!pair) return request;
   const asked = await realpath(request.sourcePath).catch(() => request.sourcePath);
-  if (pair.answers && asked === pair.answers) {
-    if (!pair.paper) throw new Error(`《${path.basename(request.into, ".chalklee")}》的试卷原稿不在旁边了，答案原稿不能单独写进这份文档。`);
-    const { expectedModifiedAt: _asked, ...rest } = request;
-    return { ...rest, sourcePath: pair.paper, joined: [pair.answers], fromJoined: true };
-  }
-  return asked === pair.paper && !request.joined?.length && pair.answers ? { ...request, joined: [pair.answers] } : request;
+  const moved = pair.answers.includes(asked);
+  if (!moved && asked !== pair.paper) return request;
+  if (!pair.paper) throw new Error(`《${path.basename(request.into, ".chalklee")}》的试卷原稿不在旁边了，答案原稿不能单独写进这份文档。`);
+  const answers = pair.answers.filter((file): file is string => !!file);
+  if (answers.length !== pair.answers.length) throw new Error("找不到原来关联的答案或解析，请把原稿放回试卷旁边再转换。");
+  const joined = [...new Set([...answers, ...request.joined ?? []])];
+  if (!moved) return { ...request, joined };
+  const { expectedModifiedAt: _asked, ...rest } = request;
+  return { ...rest, sourcePath: pair.paper, joined, fromJoined: true };
 }
 
 /**
@@ -90,24 +92,32 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
   const snapshot = source;
   // Continuing from a result's saved progress updates that result; converting again may name the paper to update.
   const into = typeof request.into === "string" ? request.into : history ? request.retryOf : undefined;
-  // Its answers, printed in a file of their own, are converted after it into the same ChalkLee; converting by
-  // rules reads the paper alone.
   let joined: { source: WorkspaceFileNode; sourceHash: string }[] = [], apart: string | undefined;
-  for (const entry of request.method !== "rules" && Array.isArray(request.joined) ? request.joined.slice(0, 1) : []) {
+  const pdfs = extension === "pdf" ? [bytes.data] : [];
+  let total = bytes.size;
+  for (const entry of Array.isArray(request.joined) ? request.joined : []) {
     if (typeof entry !== "string") throw new Error("请选择要一起转换的答案原稿。");
     const joinedPath = await realpath(entry), kind = documentKind(joinedPath);
-    if (joinedPath === sourcePath) continue;
-    if (!kind || !sameKindOfOriginal(extension, kind)) throw new Error("试卷和答案同为 PDF 或同为 Word 时才能合成一份转换。");
+    if (joinedPath === sourcePath || joined.some(item => item.source.path === joinedPath)) continue;
+    if (!kind || ![extension, kind].every(type => ["pdf", "doc", "docx"].includes(type))) throw new Error("请选择 PDF 或 Word 原稿。");
     if (request.part !== undefined) throw new Error("试卷和答案合成一份转换时不能按页分批。");
     const joinedBytes = await readWorkspaceDocument(workspaceRoot, joinedPath);
-    if (bytes.size + joinedBytes.size > 100 * 1024 * 1024) throw new Error("单篇转换支持最大 100 MB 的原稿。");
+    total += joinedBytes.size;
+    if (kind === "pdf") pdfs.push(joinedBytes.data);
+    if (total > 100 * 1024 * 1024) throw new Error("单篇转换支持最大 100 MB 的原稿。");
     joined.push({
       source: { kind: "file", id: `file:${joinedPath}`, fileId: joinedPath, path: joinedPath, name: path.basename(joinedPath), extension: kind, size: joinedBytes.size, modifiedAt: joinedBytes.modifiedAt, status: "unparsed" },
       sourceHash: createHash("sha256").update(new Uint8Array(joinedBytes.data)).digest("hex")
     });
-    // A paper that cannot be counted is left to its conversion to say what is wrong with it.
-    const pages = extension === "pdf" && countPages ? await countPages([bytes.data, joinedBytes.data]).catch(() => undefined) : undefined;
-    if (pages && pages[0] + pages[1] > MAX_PART_PAGES) { joined = []; apart = joinedPath; }
+  }
+  if (joined.length && pdfs.length && countPages) {
+    const pages = await countPages(pdfs).catch(() => undefined);
+    if (pages && pages.reduce((sum, n) => sum + n, 0) > MAX_PART_PAGES) {
+      if (joined.length !== 1 || pdfs.length !== 2 || into && !request.fromJoined)
+        throw new Error(`试卷和答案合起来超过 ${MAX_PART_PAGES} 页，请减少关联的文件或分开转换。`);
+      apart = joined[0].source.path;
+      joined = [];
+    }
   }
   return { workspaceRoot, source, snapshot, sourceHash, ...(history ? { retryOf: request.retryOf } : {}), ...(into ? { into } : {}), ...(joined.length ? { joined } : {}), ...(apart ? { apart } : {}), ...(request.method === "rules" ? { method: "rules" as const } : {}) };
 }

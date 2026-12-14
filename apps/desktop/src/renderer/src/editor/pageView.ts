@@ -63,13 +63,13 @@ export function pageContentHeightPx(document: ChalkLeeDocument) {
 export type ChalkLeeZoomAnchor = {
   point: ZoomPoint;
   nodeId: string | null;
+  node?: WeakRef<HTMLElement>;
   nodeFractionY: number;
   paperFractionX: number;
   paperFractionY: number;
 };
 
 export function captureChalkLeeZoomAnchor(scroller: HTMLElement, paper: HTMLElement, requestedPoint?: ZoomPoint): ChalkLeeZoomAnchor {
-  const scrollerRect = scroller.getBoundingClientRect();
   const paperRect = paper.getBoundingClientRect();
   const point = requestedPoint ?? viewportCenter(scroller);
   const hit = document.elementFromPoint(point.clientX, point.clientY);
@@ -79,6 +79,7 @@ export function captureChalkLeeZoomAnchor(scroller: HTMLElement, paper: HTMLElem
   return {
     point,
     nodeId: usableNode?.dataset.nodeId ?? null,
+    node: usableNode ? new WeakRef(usableNode) : undefined,
     nodeFractionY: nodeRect?.height ? clampUnit((point.clientY - nodeRect.top) / nodeRect.height) : 0,
     paperFractionX: paperRect.width ? clampUnit((point.clientX - paperRect.left) / paperRect.width) : .5,
     paperFractionY: paperRect.height ? clampUnit((point.clientY - paperRect.top) / paperRect.height) : 0
@@ -86,27 +87,28 @@ export function captureChalkLeeZoomAnchor(scroller: HTMLElement, paper: HTMLElem
 }
 
 export function restoreChalkLeeZoomAnchor(scroller: HTMLElement, paper: HTMLElement, anchor: ChalkLeeZoomAnchor) {
-  const anchoredNode = anchor.nodeId
-    ? paper.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(anchor.nodeId)}"]`)
-    : null;
+  // Most gestures stay on one DOM node. Pagination may replace it between frames.
+  let anchoredNode = anchor.node?.deref();
+  if (anchor.nodeId && (!anchoredNode || anchoredNode.dataset.nodeId !== anchor.nodeId || !paper.contains(anchoredNode))) {
+    anchoredNode = paper.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(anchor.nodeId)}"]`) ?? undefined;
+    anchor.node = anchoredNode ? new WeakRef(anchoredNode) : undefined;
+  }
   const nodeRect = anchoredNode?.getBoundingClientRect();
   const paperRect = paper.getBoundingClientRect();
   const shownY = nodeRect
     ? nodeRect.top + nodeRect.height * anchor.nodeFractionY
     : paperRect.top + paperRect.height * anchor.paperFractionY;
-  scroller.scrollTop += shownY - anchor.point.clientY;
 
-  const relaidPaper = paper.getBoundingClientRect();
   const scrollerStyle = getComputedStyle(scroller);
   const usableWidth = scroller.clientWidth
     - (Number.parseFloat(scrollerStyle.paddingLeft) || 0)
     - (Number.parseFloat(scrollerStyle.paddingRight) || 0);
-  if (relaidPaper.width <= usableWidth + .5) {
-    scroller.scrollLeft = 0;
-  } else {
-    const shownX = relaidPaper.left + relaidPaper.width * anchor.paperFractionX;
-    scroller.scrollLeft += shownX - anchor.point.clientX;
-  }
+  const shownX = paperRect.left + paperRect.width * anchor.paperFractionX;
+  scroller.scrollTo({
+    top: scroller.scrollTop + shownY - anchor.point.clientY,
+    left: paperRect.width <= usableWidth + .5 ? 0 : scroller.scrollLeft + shownX - anchor.point.clientX,
+    behavior: "instant"
+  });
 }
 
 function clampUnit(value: number) {

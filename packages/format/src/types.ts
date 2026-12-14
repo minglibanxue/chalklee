@@ -42,8 +42,32 @@ export type ChalkLeeMetadata = {
    * copied into another document takes it as its `citation` when it has none of its own.
    */
   citation?: string;
+  /**
+   * The document's knowledge is marked on its blocks (`knowledge`), by ChalkLee AI or the teacher: only those are
+   * reusable knowledge. Omitted, ChalkLee finds it by the headings and questions, as in an older document.
+   */
+  knowledgeMarked?: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+/**
+ * A piece of knowledge starting at this top-level heading, paragraph or box: an explanation, a method or a definition
+ * (考点讲解、方法总结、定义) a teacher may reuse in another document, as in a question bank. It runs to `lastBlockId`, or
+ * without one to the next question, the next mark or the next heading at this one's level or above; never into a
+ * question. Read only in a document whose `metadata.knowledgeMarked` is true.
+ */
+export type ChalkLeeKnowledgeMark = {
+  /** What it teaches, when the block's own words do not say it well, as 带电粒子在磁场中的运动. */
+  title?: string;
+  /**
+   * The knowledge points it teaches, in the names questions are tagged with; omitted, those of the questions after it.
+   * A grade among them (八年级, 初二) is not a knowledge point: as on a question, it sets the grade it is for, which is
+   * otherwise its document's.
+   */
+  tags?: string[];
+  /** The id of the last top-level block it takes. */
+  lastBlockId?: ChalkLeeId;
 };
 
 export type ChalkLeeRootNode = {
@@ -78,6 +102,7 @@ export type ChalkLeeBoxNode = {
     styleRef?: string;
     /** This box's title; omit to use the style's label, "" hides it. */
     label?: string;
+    knowledge?: ChalkLeeKnowledgeMark;
   };
   content: ChalkLeeBoxContentBlock[];
 };
@@ -114,6 +139,7 @@ export type ChalkLeeParagraphAttrs = {
   lineHeight?: number;
   spaceBeforePt?: number;
   spaceAfterPt?: number;
+  knowledge?: ChalkLeeKnowledgeMark;
 };
 
 export type ChalkLeeHeadingNode = {
@@ -130,6 +156,7 @@ export type ChalkLeeHeadingNode = {
     lineHeight?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    knowledge?: ChalkLeeKnowledgeMark;
   };
   content?: ChalkLeeInlineNode[];
 };
@@ -156,6 +183,10 @@ export type ChalkLeeImageAttrs = {
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   layout?: "block" | "wrap-left" | "wrap-right";
+  /** Distance inward from the aligned edge of the text column, in points. */
+  insetPt?: number;
+  /** Space above the picture at its flow position, in points. */
+  offsetYPt?: number;
   /** Presentation only: images remain children of their own questions. */
   imagePairId?: ChalkLeeId;
   /** Shown, printed and exported instead of the original, which `assetId` keeps. */
@@ -474,7 +505,10 @@ export type ChalkLeeAppearance = {
   hideCitations?: boolean;
   /** True: each question's difficulty is printed after its number as one to five ★. */
   showDifficulty?: boolean;
-  /** Default style for automatic and newly added answer spaces; absent means blank space. */
+  /**
+   * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.
+   * Absent: the style most of the document's own answer spaces take, else ruled lines for subjects answered in sentences.
+   */
   answerSpaceStyle?: "blank" | "lines";
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;

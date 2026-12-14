@@ -1,8 +1,3 @@
-import type { Editor } from "@tiptap/core";
-import { useEffect, useRef, type PointerEvent } from "react";
-import { findChalkLeeQuestionContext } from "./editorContext";
-import { chalkLeePaperQuestions } from "./extensions/questionCommands";
-
 type QuestionDragRect = { left: number; right: number; top: number; bottom: number };
 
 /** Distance to a real insertion edge, including the first/last fragment of a
@@ -24,87 +19,35 @@ export function chalkLeeQuestionDropTarget<T>(items: { value: T; rects: Question
   return target;
 }
 
-/** Pointer sorting avoids native HTML drag stealing focus from an editable document. */
-export function useChalkLeeQuestionDrag(editor: Editor, id: string, onDrop: (targetId: string, after: boolean) => void) {
-  const cleanup = useRef<(() => void) | null>(null);
-  const suppressClick = useRef(false);
-  useEffect(() => () => cleanup.current?.(), []);
+/** The first line of a question's stem, or of a group's material, which carries its printed number in its left room. */
+function numberedParagraph(question: HTMLElement): HTMLElement | null {
+  if (question.dataset.stemEmpty === "true" && !question.classList.contains("group")) return null;
+  const opening = question.classList.contains("group") ? '[data-chalklee-region="material"] > p:first-of-type' : '[data-chalklee-region="stem"] > p:first-child';
+  const first = question.querySelector<HTMLElement>(`:scope > .chalklee-question-object-content > [data-node-view-content-react] > ${opening}`);
+  if (!first) return null;
+  const content = getComputedStyle(first, "::before").content;
+  return content && content !== "none" && content !== "normal" ? first : null;
+}
 
-  const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || !editor.isEditable) return;
-    cleanup.current?.();
-    suppressClick.current = false;
-    const context = findChalkLeeQuestionContext(editor.state.doc, id);
-    if (!context) return;
-    const resolved = editor.state.doc.resolve(context.position);
-    const siblings: { id: string; element: HTMLElement }[] = [];
-    const add = (node: { attrs: Record<string, unknown> }, position: number) => {
-      const wrapper = editor.view.nodeDOM(position) as HTMLElement | null;
-      const element = wrapper?.querySelector<HTMLElement>(".chalklee-question-object");
-      if (element) siblings.push({ id: String(node.attrs.id), element });
-    };
-    const paper = chalkLeePaperQuestions(editor.state.doc);
-    if (paper.some(question => question.position === context.position)) {
-      // The paper's questions move among each other, into boxes and out of them.
-      paper.forEach(question => add(question.node, question.position));
-    } else {
-      // A subquestion only moves within this uninterrupted run of its group's subquestions.
-      let first = resolved.index(), last = first;
-      const isQuestion = (index: number) => ["question", "questionGroup"].includes(resolved.parent.child(index).type.name);
-      while (first > 0 && isQuestion(first - 1)) first -= 1;
-      while (last + 1 < resolved.parent.childCount && isQuestion(last + 1)) last += 1;
-      resolved.parent.forEach((node, offset, index) => { if (index >= first && index <= last) add(node, resolved.start() + offset); });
-    }
-    if (siblings.length < 2) return;
-    event.preventDefault();
-    const handle = event.currentTarget;
-    const startX = event.clientX, startY = event.clientY;
-    const controller = new AbortController();
-    let dragging = false;
-    let target: { id: string; element: HTMLElement; after: boolean } | null = null;
-    const clearTarget = () => {
-      target?.element.removeAttribute("data-question-drop");
-      target = null;
-    };
-    const finish = () => {
-      controller.abort();
-      clearTarget();
-      handle.removeAttribute("data-dragging");
-      if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
-      cleanup.current = null;
-    };
-    cleanup.current = finish;
-    const move = (next: globalThis.PointerEvent) => {
-      if (next.pointerId !== event.pointerId) return;
-      if (!dragging && Math.hypot(next.clientX - startX, next.clientY - startY) < 5) return;
-      if (!dragging) {
-        dragging = true;
-        suppressClick.current = true;
-        handle.setPointerCapture(event.pointerId);
-        handle.dataset.dragging = "true";
-      }
-      next.preventDefault();
-      clearTarget();
-      const bounds = editor.view.dom.getBoundingClientRect();
-      if (next.clientX < bounds.left - 40 || next.clientX > bounds.right + 40) return;
-      const destination = chalkLeeQuestionDropTarget(siblings.map(item => ({ value: item, rects: Array.from(item.element.getClientRects()) })), next.clientX, next.clientY);
-      if (!destination || destination.value.id === id) return;
-      target = { ...destination.value, after: destination.after };
-      target.element.dataset.questionDrop = target.after ? "after" : "before";
-    };
-    window.addEventListener("pointermove", move, { signal: controller.signal, passive: false });
-    window.addEventListener("pointerup", next => {
-      if (next.pointerId !== event.pointerId) return;
-      const destination = target;
-      finish();
-      if (dragging && destination) onDrop(destination.id, destination.after);
-      if (dragging) window.setTimeout(() => { suppressClick.current = false; }, 0);
-    }, { signal: controller.signal });
-    window.addEventListener("pointercancel", finish, { signal: controller.signal });
-    window.addEventListener("keydown", next => {
-      if (next.key === "Escape") { next.preventDefault(); finish(); suppressClick.current = false; }
-    }, { signal: controller.signal });
-  };
-
-  return { onPointerDown, suppressClick };
+/**
+ * Whether a press lands on the question's own printed number, as 3. or 例1 or a group's 1., where a click takes the
+ * whole question. The number is drawn in the room its first line leaves on the left, or in the head when no text
+ * line opens the stem.
+ */
+export function chalkLeePressOnQuestionNumber(question: HTMLElement, target: EventTarget | null, x: number, y: number) {
+  if (!(target instanceof Element) || target.closest(".chalklee-question-object") !== question) return false;
+  const head = target.closest(".chalklee-question-number");
+  if (head) return head.closest(".chalklee-question-object") === question;
+  const paragraph = numberedParagraph(question);
+  if (!paragraph || target !== paragraph) return false;
+  const box = paragraph.getBoundingClientRect();
+  const style = getComputedStyle(paragraph);
+  // Computed lengths are the paper's own; the zoomed paper draws them larger or smaller on screen.
+  const scale = paragraph.offsetWidth ? box.width / paragraph.offsetWidth : 1;
+  const width = scale * Math.max(parseFloat(style.paddingLeft) || 0, parseFloat(getComputedStyle(paragraph, "::before").width) || 0);
+  const range = document.createRange();
+  range.selectNodeContents(paragraph);
+  const firstLine = Array.from(range.getClientRects()).find(rect => rect.height > 0);
+  const lineBottom = Math.max(firstLine?.bottom ?? 0, box.top + scale * (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5 || 0));
+  return x >= box.left && x <= box.left + width && y >= box.top && y <= lineBottom;
 }

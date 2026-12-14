@@ -9,6 +9,7 @@ import { DifficultyStars, QuestionSnapshotView, QuestionTypeTag } from "../quest
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import type { AssistantTurn } from "./assistantTurns";
+import { EXTERNAL, ExternalHandOffButton, type useExternalHandOff } from "../conversion/ExternalHandOff";
 
 export type SimilarDirectionKey = "parallel" | "pitfall" | "harder" | "reformat" | "life" | "easier" | "custom";
 
@@ -129,6 +130,21 @@ export function buildSimilarQuestionPrompt(config: SimilarQuestionConfig, target
   return lines.join("\n");
 }
 
+/**
+ * The same request for an AI app outside ChalkLee, which has no cards beside the paper: it offers the questions in its own
+ * conversation to choose from, and keeps the ones chosen where the teacher says (its tools tell it how).
+ */
+export function similarQuestionExternalText(config: SimilarQuestionConfig, target: SimilarQuestionTarget, relativePath: string): string {
+  const lines = [
+    `请通过已连接的 ChalkLee MCP，以 ChalkLee 当前工作区「./${relativePath}」中的${target.label ?? "这道题"}（题目 id ${target.questionId}）为母题，出 ${config.count} 道相似题：`,
+    ...config.directions.slice(0, config.count).map((spec, index) => `${index + 1}. ${similarDirectionLabel(spec)}`)
+  ];
+  const note = config.note.trim();
+  if (note) lines.push(`补充要求：${note}`);
+  lines.push("先在对话里给我挑选，不改动原卷；我选定后再存进题库或放进我说的文档。");
+  return lines.join("\n");
+}
+
 /** What a similar-question tab asked for, read back from its first message. */
 export interface SimilarSessionPlan {
   title: string;
@@ -224,6 +240,7 @@ export function SimilarQuestionConfigCard({
   target,
   config,
   disabled,
+  handOff,
   onChange,
   onSubmit,
   onCancel
@@ -231,10 +248,13 @@ export function SimilarQuestionConfigCard({
   target: SimilarQuestionTarget;
   config: SimilarQuestionConfig;
   disabled: boolean;
+  /** Without a model the request goes to an AI app outside ChalkLee instead: copied, to paste there. */
+  handOff?: ReturnType<typeof useExternalHandOff>;
   onChange(next: SimilarQuestionConfig): void;
   onSubmit(): void;
   onCancel(): void;
 }) {
+  const submit = () => { if (handOff) void handOff.handOff(); else onSubmit(); };
   const targetLabel = `${target.documentTitle}${target.label ? ` ${target.label}` : ""}`;
   return (
     <section className="assistant-similar-config" aria-label="相似题生成配置">
@@ -327,17 +347,19 @@ export function SimilarQuestionConfigCard({
           onKeyDown={event => {
             if (event.key === "Enter" && !event.nativeEvent.isComposing && !disabled) {
               event.preventDefault();
-              onSubmit();
+              submit();
             }
           }}
         />
       </div>
 
       <footer className="assistant-similar-config-foot">
-        <button type="button" className="assistant-similar-submit" disabled={disabled} onClick={onSubmit}>
-          <CopyPlus size={14} aria-hidden="true" />
-          <span>生成 {config.count} 道相似题</span>
-        </button>
+        {handOff ? <ExternalHandOffButton handOff={handOff} className="assistant-similar-submit" disabled={disabled}
+          title={`复制出题要求，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送，由它用自己的模型出题`} />
+          : <button type="button" className="assistant-similar-submit" disabled={disabled} onClick={onSubmit}>
+            <CopyPlus size={14} aria-hidden="true" />
+            <span>生成 {config.count} 道相似题</span>
+          </button>}
       </footer>
     </section>
   );

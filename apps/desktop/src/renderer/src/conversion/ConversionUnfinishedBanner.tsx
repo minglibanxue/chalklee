@@ -1,14 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionNoticeDismissed, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemLocation, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import { pageRangesText } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
-import { ServiceSteps } from "./ServiceSteps";
+import { ServiceSteps, type ConversionFallback } from "./ServiceSteps";
 import type { TopUpPlace } from "./topUp";
 import { useConversionClock } from "./hooks";
+import { EXTERNAL, ExternalHandOffButton, useExternalHandOff, type ExternalHandOffActions } from "./ExternalHandOff";
 
 const FIX_ONE_BY_ONE = 5;
+
+/** Show the differing characters in context. Keep the full note for the tooltip, navigation and edits. */
+function reviewReason(reason: string) {
+  const match = /^“(\p{Script=Han}{1,40})”也可能是“(\p{Script=Han}{1,40})”，请对照原稿核对$/u.exec(reason);
+  if (!match || match[1] === match[2]) return reason;
+  const a = [...match[1]], b = [...match[2]], shorter = Math.min(a.length, b.length);
+  let start = 0, tail = 0;
+  while (start < shorter && a[start] === b[start]) start++;
+  while (tail < shorter - start && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
+  // Keep short phrases intact. For longer ones, cut only shared words around a local discrepancy.
+  const longest = Math.max(a.length, b.length);
+  if (longest - start - tail > 4) return reason;
+  const left = a.slice(start, a.length - tail).join(""), right = b.slice(start, b.length - tail).join("");
+  let before = a.slice(0, start).join(""), after = a.slice(a.length - tail).join("");
+  if (longest > 8) {
+    const words = new Intl.Segmenter("zh", { granularity: "word" });
+    before = [...words.segment(before)].at(-1)?.segment ?? "";
+    const end = words.segment(after).containing(1);
+    if (end) after = after.slice(0, end.index + end.segment.length);
+  }
+  const reading = (change: string) => <>“{before}{change && <b>{change}</b>}{after}”</>;
+  return <><span className="source-conversion-reading">原稿是{reading(left)}</span><span className="source-conversion-reading">还是{reading(right)}？</span></>;
+}
 
 /**
  * The conversion this document is the unfinished result of, has places to check from, or that is continuing into it. The
@@ -17,19 +41,26 @@ const FIX_ONE_BY_ONE = 5;
 export function unfinishedConversionFor(tasks: readonly ConversionTask[], documentPath: string) {
   return [...tasks].reverse().find(task => task.phase !== "proofread" && (conversionIsActive(task)
     ? task.into === documentPath
-    : task.result?.file.path === documentPath && (task.status === "draft" || !!conversionFollowUp(task) || task.status === "completed" && !!conversionPages(task)?.left.length) && !task.dismissed));
+    : task.result?.file.path === documentPath && (task.status === "draft" || !!conversionFollowUp(task) || task.status === "completed" && !!conversionPages(task)?.left.length) && !conversionNoticeDismissed(task)));
 }
 
 /**
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing }: {
+export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handOff, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
   /** Where that model's balance is topped up, for the services whose console ChalkLee knows. */
   topUp?: TopUpPlace;
+  /** Another model added in settings, to go on with when the balance of this one runs out. */
+  fallback?: ConversionFallback;
+  /**
+   * Hands what ChalkLee AI converted to an AI app outside ChalkLee, which goes on with its own model, when the model
+   * stopped the conversion and no other model is at hand. Absent where that cannot reach ChalkLee.
+   */
+  handOff?: ExternalHandOffActions;
   onContinue(id: string): Promise<void>;
   /** Converts more of the PDF into this document, or the last part again. */
   onConvertPart(task: ConversionTask, part: ConversionPartRequest): Promise<void>;
@@ -69,6 +100,9 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   const now = useConversionClock(active);
   const activity = conversionActivity(task, now);
   const fail = (cause: unknown) => { if (mounted.current) setError((cause instanceof Error ? cause.message : "操作未完成，请重试。").replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "")); };
+  const external = useExternalHandOff(handOff ?? NO_HAND_OFF, setError);
+  const { handedOff, setHandedOff } = external;
+  useEffect(() => setHandedOff(false), [task.status, task.agent, setHandedOff]);
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true); setError("");
@@ -123,7 +157,9 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
   // Where the program organized many questions, continuing redoes them at once; going through them one by one is not a fix.
   const canFix = !!onAsk && !!(current?.question || current?.sourceText) && (!rerun || items.length <= FIX_ONE_BY_ONE);
   const status = pages ? `已转换第 ${pageRangesText(pages.parts)} 页` : delivered ? "转换完成" : active && task.part && ["preparing", "running", "saving"].includes(task.status) ? `正在转换第 ${pageRangesText([task.part])} 页` : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : task.agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换";
-  const description = error || (active
+  // ChalkLee AI's own conversion, whole: an app outside goes on from this document.
+  const relay = !!handOff && !task.agent && !task.part && !active && nextStep === "settings";
+  const description = error || (handedOff && relay ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，接着转换没转好的部分` : active
     ? task.status === "queued" ? "前面的转换完成后开始"
     : task.status === "stopping" ? "已完成的部分会保留，可稍后继续转换"
     : activity ? `${activity.step}，${activity.time}` : "转换在后台进行，你改过的内容保留"
@@ -135,8 +171,10 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
     <span className="source-conversion-symbol" aria-hidden="true">{task.status === "queued" ? <Clock3 size={18} /> : activity?.stalled || failed ? <AlertCircle size={18} /> : delivered || pages ? <Check size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" />}</span>
     <div className="source-conversion-copy" role="status">
       <strong title={status}>{status}</strong>
-      <span className="source-conversion-detail">{current && !error
-        ? <button type="button" className="source-conversion-place" title={description} onClick={() => go(current)}>{description}</button>
+      <span className="source-conversion-detail">{current && told && !error
+        ? <button type="button" className="source-conversion-place" title={description} onClick={() => go(current)}>
+          <span className="source-conversion-location">{followUpItemLocation(told)}</span>：{reviewReason(told.reason)}
+        </button>
         : <span title={hint} aria-live={activity ? "off" : undefined}>{description}</span>}</span>
     </div>
     <div className="source-conversion-actions">
@@ -154,7 +192,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
             // the other places framed.
             if (!onFrame?.(told!, currentKey!)) fix(told!);
           }}>
-          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "框出修改" : "ChalkLee AI 修改"}
+          {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "框出给 AI 改" : "ChalkLee AI 修改"}
         </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
         {more}
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
@@ -164,10 +202,15 @@ export function ConversionUnfinishedBanner({ task, model, topUp, onContinue, onC
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
       </> : <>
         <button type="button" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}>知道了</button>
-        {nextStep === "settings" ? <ServiceSteps reason={followUp?.service ?? unfinished.detail} topUp={topUp} busy={busy} continueLabel={continueLabel} onContinue={() => void run(() => onContinue(task.id))} onChooseModel={onChooseModel} />
+        {nextStep === "settings" ? <ServiceSteps reason={followUp?.service ?? unfinished.detail} topUp={topUp} fallback={fallback && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }}
+          external={relay ? <ExternalHandOffButton handOff={external} disabled={busy} title={`复制一句指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型接着转换没转好的部分，已转好的不重做，结果写回这份文档`} /> : undefined}
+          busy={busy} continueLabel={continueLabel} onContinue={() => void run(() => onContinue(task.id))} onChooseModel={onChooseModel} />
           : nextStep === "continue" ? <button type="button" className="primary" disabled={busy} onClick={() => void run(() => onContinue(task.id))}>{task.agent ? "改用 ChalkLee AI 转换" : continueLabel}</button>
           : <button type="button" className="primary" onClick={onChooseModel}>换个模型转换</button>}
       </>}
     </div>
+    {external.prompt}
   </div>;
 }
+
+const NO_HAND_OFF: ExternalHandOffActions = { onCheckConnection: async () => "ready", onCopyInstruction: async () => {}, onEnableConnection: async () => "ready", onSetUpAgent: () => {} };

@@ -94,7 +94,7 @@ export function conversionConfirmation(host: ToolHost, plan: ConversionPlan): To
   const groups = new Map<string, string[]>();
   for (const { file, joined } of items) {
     const folder = relative(host.root, path.dirname(file.path));
-    groups.set(folder, [...(groups.get(folder) ?? []), joined ? `${file.name}（和答案《${joined.name}》合成一份）` : file.name]);
+    groups.set(folder, [...(groups.get(folder) ?? []), joined ? `${file.name}（和答案《${joined.map(item => item.name).join("》《")}》合成一份）` : file.name]);
   }
   const lines = [...groups].map(([folder, names]) => `${folder === "." ? "根目录" : `${folder}/`}：${names.join("、")}`);
   const skipped = [
@@ -127,8 +127,8 @@ export async function startConversions(host: ToolHost, plan: ConversionPlan) {
         continue;
       }
       const into = answersInto ?? (plan.reconvert ? file.convertedTo?.[0] ?? file.earlierConversions?.[0] ?? file.markdownConversions?.find(entry => !entry.edited)?.path : undefined);
-      await app.startConversion(file.path, { force: plan.reconvert, ...(batch ? { batch } : {}), ...(into ? { into } : {}), ...(joined ? { joined: [joined.path] } : {}), ...(answersInto ? { fromJoined: true } : {}) });
-      started.push(relative(host.root, file.path) + (joined ? `（和答案 ${relative(host.root, joined.path)} 合成一份）` : ""));
+      await app.startConversion(file.path, { force: plan.reconvert, ...(batch ? { batch } : {}), ...(into ? { into } : {}), ...(joined ? { joined: joined.map(item => item.path) } : {}), ...(answersInto ? { fromJoined: true } : {}) });
+      started.push(relative(host.root, file.path) + (joined ? `（和答案 ${joined.map(item => relative(host.root, item.path)).join("、")} 合成一份）` : ""));
     } catch (error) {
       // Nothing can start without a usable model, so the first failure says why instead of a list of the same error.
       if (!started.length) throw error;

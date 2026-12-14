@@ -20,7 +20,7 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
   const headings: OutlineItem[] = [];
   // Numbers as the paper prints them (chalkLeeQuestionCounter).
   const counter = chalkLeeQuestionCounter();
-  const visit = (node: ProseMirrorNode, parent: ProseMirrorNode) => {
+  const visit = (node: ProseMirrorNode, parent: ProseMirrorNode, block: number) => {
     if (node.type.name === "outputAppendix") {
       const label = typeof node.attrs.title === "string" && node.attrs.title.trim() ? node.attrs.title.trim() : "参考答案与解析";
       items.push({ id: CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, label, level: 1, kind: "heading", target: CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID });
@@ -31,7 +31,7 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
       : node.type.name === "paragraph" && parent.type.name === "doc" ? paragraphSectionLevel(node.textContent) : null;
     if (level !== null) {
       while (headings.length && headings.at(-1)!.level >= level) headings.pop();
-      const item: OutlineItem = { id, label: node.textContent || "未命名标题", level, kind: "heading", target: id, parentId: headings.at(-1)?.id };
+      const item: OutlineItem = { id, label: node.textContent || "未命名标题", level, kind: "heading", headingBlock: block, target: id, parentId: headings.at(-1)?.id };
       items.push(item);
       headings.push(item);
     }
@@ -83,9 +83,9 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
       // subquestions belong to the paper, not the document's section outline.
       return;
     }
-    node.forEach(child => visit(child, node));
+    node.forEach(child => visit(child, node, block));
   };
-  doc.forEach(node => visit(node, doc));
+  doc.forEach((node, _, index) => visit(node, doc, index));
   return items;
 }
 

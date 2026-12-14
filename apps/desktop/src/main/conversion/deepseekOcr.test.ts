@@ -46,6 +46,9 @@ describe("DeepSeek OCR pages", () => {
     // Comparison signs in a cell's formulas are not tags; a display formula with a blank keeps its other formulas whole.
     expect(markdownTable("<table><tr><td>范围</td><td>$x < 5$ 且 $x > 0$</td><td><b>甲</b>&lt;乙</td></tr></table>"))
       .toBe("| 范围 | $x < 5$ 且 $x > 0$ | 甲<乙 |\n| --- | --- | --- |");
+    // Characters written by their numbers, as some services do.
+    expect(markdownTable("<table><tr><td>That&#x27;s why</td><td>you&#39;ll&nbsp;&#20013;</td><td>&#xD800;</td></tr></table>"))
+      .toBe("| That's why | you'll 中 | &#xD800; |\n| --- | --- | --- |");
     const display = normalizeDeepSeekOcr(block("text", [100, 80, 700, 96], "\\[v = \\_\\_\\_\\_ \\text{m/s}\\] 且 $t = 2$"), A4);
     expect(ocrPageTranscript(display).markdown).toBe("$v =$______$\\text{m/s}$ 且 $t = 2$");
     expect(ocrBlockText("text", "如图 $23 - 1$ 所示，$23 - 1 = 22$")).toBe("如图23-1 所示，$23 - 1 = 22$");

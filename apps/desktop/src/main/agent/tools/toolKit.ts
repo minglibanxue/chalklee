@@ -4,6 +4,7 @@ import { Type, type Static, type TSchema } from "typebox";
 import type { AssistantApproval, AssistantToolDetails, AssistantUiAction } from "../../../shared/agent/assistant";
 import type { ConversionBatchAction, ConversionPartRequest, ConversionTask } from "../../../shared/conversion/tasks";
 import type { QuestionBankSearchRequest, QuestionBankSearchResponse } from "../../../shared/questionBank/search";
+import type { KnowledgeSearchRequest, KnowledgeSearchResponse } from "../../../shared/questionBank/knowledge";
 import type { QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import type { AgentWorkspaceService } from "../workspace";
 import type { AssistantMemory } from "../assistant/memory";
@@ -23,6 +24,8 @@ export interface AppToolHost {
   webSearch?(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>;
   ui<T = unknown>(action: AssistantUiAction): Promise<T>;
   searchQuestions(request: QuestionBankSearchRequest): QuestionBankSearchResponse | Promise<QuestionBankSearchResponse>;
+  /** The library's knowledge: explanations, methods and definitions saved in handouts. */
+  searchKnowledge?(request: KnowledgeSearchRequest): KnowledgeSearchResponse | Promise<KnowledgeSearchResponse>;
   /** Saved copies of one library question across documents, used to keep empty copies in step when filling answers. */
   questionCopies?(path: string, questionId: string): Promise<Array<{ path: string; questionId: string }>>;
   /** How many questions only these files or folders hold, which leave the library when they go to the bin; `ready` is false while it is still being read. */
@@ -79,7 +82,11 @@ export interface ToolHost {
   progress?(activity: string | null): void;
 }
 
-export interface BankInsertResult { inserted: number; skipped: number; questionIds: string[]; /** The name the replaced question went by. */ replaced?: string }
+export interface BankInsertResult {
+  inserted: number; skipped: number; questionIds: string[]; /** The name the replaced question went by. */ replaced?: string;
+  /** Knowledge put in before the questions: its name and the id of its first block. */
+  knowledge?: { title: string; blockId: string };
+}
 
 export interface ToolOutput { value: unknown; images?: ImageContent[]; details?: AssistantToolDetails }
 export type ToolConfirmation = Omit<AssistantApproval, "id" | "toolCallId">;

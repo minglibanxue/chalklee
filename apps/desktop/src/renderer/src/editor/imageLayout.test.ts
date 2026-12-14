@@ -4,13 +4,16 @@ import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { DOMParser, DOMSerializer } from "@tiptap/pm/model";
 import { parseHTML } from "linkedom";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
 import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
-import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, observeChalkLeeImageSlot } from "./imagePairs";
+import { placeImageAt } from "./imagePlacement";
+import { locateChalkLeeImageDrop } from "./imageDrag";
+import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
@@ -54,6 +57,44 @@ it("follows current pairing slots after suspension, replacement and unmount", ()
 });
 
 describe("image flow and ownership", () => {
+  it("preserves mounted pictures and follows their drop boundaries through earlier edits and undo", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const stem = schema.nodes.questionStem.create({ id: "stem" }, [p("Body"), img("a"), img("b")]);
+    const state = stateFor(p("Title", "title"), schema.nodes.question.create({ id: "q" }, stem));
+    let editor: EditorView | undefined;
+    try {
+      const view = editor = new EditorView(document.querySelector("main"), { state });
+      const row = () => view.dom.querySelector<HTMLElement>("[data-automatic-image-row]")!;
+      const slot = row().firstElementChild!;
+      const check = () => {
+        const range = chalkLeeImageRowRange(row())!;
+        expect(view.state.doc.slice(range.from, range.to).content.content.map(node => node.attrs.id)).toEqual(["a", "b"]);
+        expect(row().firstElementChild).toBe(slot);
+        return range.from;
+      };
+      const start = check();
+      view.dispatch(view.state.tr.insertText("new ", 1));
+      expect(check()).toBe(start + 4);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(check()).toBe(start);
+      const previous = row();
+      view.dispatch(view.state.tr.setNodeAttribute(start, "widthPt", 85));
+      expect((row().firstElementChild as HTMLElement).style.width).toBe("85pt");
+      expect(chalkLeeImageRowRange(previous)).toBeUndefined();
+      view.dispatch(chalkLeeNudgeImageTransaction(view.state, "a", "right")!);
+      expect([...row().children].map(cell => cell.getAttribute("data-chalklee-image-slot"))).toEqual(["b", "a"]);
+    } finally {
+      editor?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("embeds into preceding text, moves between characters, splits back preserving text/format/metadata and undo", () => {
     let state = stateFor(p("甲乙丙"), img());
     const original = state.doc;
@@ -173,6 +214,19 @@ describe("moving picture lines", () => {
   const ids = (state: EditorState) => { const out: string[] = []; state.doc.forEach(node => out.push(node.attrs.id ?? node.type.name)); return out; };
   const undoAll = (state: EditorState) => { let next = state; while (undo(next, tr => { next = next.apply(tr); })); return next; };
 
+  it("removes stale pair links pasted into a line and locates its picture after undo", () => {
+    let state = stateFor(text("甲", "a"), line("fig", "f"));
+    const original = findChalkLeeImage(state.doc, "f")!;
+    state = state.apply(state.tr.insertText("乙", 1));
+    const moved = findChalkLeeImage(state.doc, "f")!;
+    expect(moved.pos).toBe(original.pos + 1);
+    const pasted = picture("copy");
+    state = state.apply(state.tr.insert(moved.pos, pasted.type.create({ ...pasted.attrs, imagePairId: "missing" })));
+    expect(findChalkLeeImage(state.doc, "copy")!.node.attrs.imagePairId).toBeNull();
+    expect(findChalkLeeImage(state.doc, "f")!.pos).toBe(moved.pos + pasted.nodeSize);
+    expect(findChalkLeeImage(undoAll(state).doc, "f")).toEqual(original);
+  });
+
   it("tells figure lines, picture rows and pictures in text apart", () => {
     const state = stateFor(line("fig", "f"), line("row", "r1", "r2"), schema.nodes.paragraph.create({ id: "t" }, [schema.text("甲"), picture("t1")]), img("b"));
     expect(["f", "r1", "t1", "b"].map(id => chalkLeeImageRole(state.doc, findChalkLeeImage(state.doc, id)!.pos))).toEqual(["figure", "row", "text", "block"]);
@@ -285,6 +339,106 @@ describe("moving picture lines", () => {
     expect(chalkLeeAlignImageTransaction(state, "f", "center")).toBeNull();
     const alone = stateFor(line("fig", "f"));
     expect(chalkLeeImageLayoutTransaction(alone, "f", "inline")).toBeNull();
+  });
+});
+
+describe("free image placement", () => {
+  const placement = { layout: "wrap-right", textAlign: "right", insetPt: 21.5, offsetYPt: 9.25 } as const;
+
+  it.each(["block", "wrap-right"])("moves a %s image past text while the pointer is still over the original image", layout => {
+    const down = layout === "block";
+    const picture = schema.nodes.image.create({ ...img().attrs, layout, textAlign: "right" });
+    const stem = schema.nodes.questionStem.create({ id: "stem" }, [p("甲", "a"), p("乙", "b"), picture, p("丙", "c"), p("丁", "d")]);
+    const state = stateFor(schema.nodes.question.create({ id: "one" }, stem), q("two"));
+    const { document } = parseHTML('<main><p></p><p></p><div><figure data-chalklee-image data-node-id="img"><img></figure></div><p></p><p></p></main>');
+    const dom = document.querySelector("main")!, image = dom.querySelector("img")!;
+    const box = (top: number, height: number, left = 0) => ({ left, right: 600, top, bottom: top + height, width: 600 - left, height }) as DOMRect;
+    document.elementFromPoint = () => image;
+    dom.getBoundingClientRect = () => box(0, 600);
+    image.getBoundingClientRect = () => box(140, 100, 480);
+    const blocks = new Map<number, Element>();
+    let top = 100;
+    stem.forEach((node, offset, index) => {
+      const element = dom.children[index];
+      const rect = box(top, node === picture ? (down ? 100 : 0) : 20);
+      element.getBoundingClientRect = () => rect;
+      Object.defineProperty(element, "getClientRects", { value: () => [rect] });
+      blocks.set(2 + offset, element);
+      top = rect.bottom;
+    });
+    const pos = findChalkLeeImage(state.doc, "img")!.pos;
+    const view = { dom, nodeDOM: (at: number) => blocks.get(at), posAtCoords: () => ({ pos, inside: pos }) } as unknown as EditorView;
+    const preview = locateChalkLeeImageDrop(view, state, "img", 540, down ? 198 : 177, { width: 120, height: 100, grabY: down ? .25 : .7 });
+    expect(preview?.hint.box.top).toBe(down ? 180 : 100);
+    const changed = apply(state, chalkLeeDropImageTransaction(state, "img", preview!.drop));
+    const children = changed.doc.firstChild!.firstChild!.content.content;
+    expect(children.map(child => child.attrs.id)).toEqual(down ? ["a", "b", "c", "d", "img"] : ["img", "a", "b", "c", "d"]);
+    expect(findChalkLeeImage(changed.doc, "img")!.node.attrs).toMatchObject({ layout, offsetYPt: null, assetId: "asset" });
+    expect(changed.doc.lastChild).toBe(state.doc.lastChild);
+    undo(changed, tr => expect(changed.apply(tr).doc.eq(state.doc)).toBe(true));
+  });
+
+  it("keeps the grab point at any zoom and snaps only near an alignment", () => {
+    const column = { left: 100, right: 900 };
+    const size = { width: 200, height: 100, grabX: .25, grabY: .8 };
+    const move = (x: number, y: number, wrap = true) => placeImageAt(x, y, size, column, 100, wrap, 1.5, 980, []);
+    expect(move(670, 223)).toEqual({
+      placement: { layout: "wrap-right", textAlign: "right", insetPt: 40, offsetYPt: 21.5 },
+      box: { left: 620, top: 143, width: 200, height: 100 }
+    });
+    expect(move(152, 182).placement).toMatchObject({ layout: "wrap-left", insetPt: 0, offsetYPt: 0 });
+    expect(move(448, 201, false).placement).toMatchObject({ textAlign: "center", insetPt: 0 });
+    expect(move(436, 201, false).placement).toMatchObject({ textAlign: "left", insetPt: 143 });
+    expect(move(850, 85).box).toMatchObject({ left: 700, top: 100 });
+    const other = { left: 226, right: 346, width: 120, top: 148, bottom: 208 } as DOMRect;
+    expect(placeImageAt(279, 226, size, column, 100, true, 1.5, 980, [other]).box).toMatchObject({ left: 226, top: 148 });
+  });
+
+  it("repositions a lone picture without adding paragraphs and moves it between questions in one undo step", () => {
+    const only = schema.nodes.question.create({ id: "a" }, schema.nodes.questionStem.create({ id: "a-stem" }, img()));
+    let state = stateFor(only, q("b"));
+    const original = state.doc;
+    state = apply(state, chalkLeeDropImageTransaction(state, "img", { kind: "place", pos: 2, placement: { ...placement, layout: "block" } }));
+    const moved = state.doc;
+    expect(moved.firstChild!.firstChild!.childCount).toBe(1);
+    expect(moved.nodeAt(2)!.attrs).toMatchObject({ offsetYPt: 9.25, insetPt: 21.5, assetId: "asset" });
+    state = apply(state, chalkLeeDropImageTransaction(state, "img", { kind: "place", pos: only.nodeSize + 2, placement }));
+    expect(state.doc.firstChild!.firstChild!.firstChild!.type.name).toBe("paragraph");
+    expect(state.doc.lastChild!.firstChild!.firstChild!.attrs).toMatchObject({ ...placement, id: "img", caption: "示意图" });
+    const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+    undo(state, dispatch);
+    expect(state.doc.eq(moved)).toBe(true);
+    undo(state, dispatch);
+    expect(state.doc.eq(original)).toBe(true);
+    redo(state, dispatch);
+    expect(state.doc.eq(moved)).toBe(true);
+  });
+
+  it("keeps the figure's spacing and clears offsets when embedded or paired", () => {
+    const figure = schema.nodes.paragraph.create({ id: "fig", spaceAfterPt: 16 }, schema.nodes.imageInline.create(img().attrs));
+    const initial = stateFor(schema.nodes.question.create({ id: "a" }, schema.nodes.questionStem.create({ id: "s" }, [p("字"), figure])), q("b"));
+    const state = apply(initial, chalkLeeDropImageTransaction(initial, "img", { kind: "place", pos: 2, placement }));
+    expect(state.doc.nodeAt(2)!.attrs).toMatchObject({ ...placement, spaceAfterPt: 16, caption: "示意图" });
+    const aligned = apply(state, chalkLeeAlignImageTransaction(state, "img", "right"));
+    expect(aligned.doc.nodeAt(2)!.attrs).toMatchObject({ insetPt: null, offsetYPt: 9.25 });
+    for (const tr of [chalkLeeImageLayoutTransaction(state, "img", "inline"), chalkLeePairImagesTransaction(state, "img", "b-img")]) {
+      expect(findChalkLeeImage(apply(state, tr).doc, "img")!.node.attrs).toMatchObject({ insetPt: null, offsetYPt: null, assetId: "asset" });
+    }
+  });
+
+  it("round-trips positioned pictures through the clipboard and an archive", async () => {
+    const initial = stateFor(img(), p("图旁文字"));
+    const state = apply(initial, chalkLeeDropImageTransaction(initial, "img", { kind: "place", pos: 0, placement }));
+    const { document } = parseHTML("<html><body></body></html>");
+    const fragment = DOMSerializer.fromSchema(schema).serializeFragment(state.doc.content, { document: document as never });
+    document.body.appendChild(fragment as never);
+    const pasted = DOMParser.fromSchema(schema).parse(document.body as never);
+    expect(pasted.firstChild!.attrs).toMatchObject(placement);
+    const file = createEmptyChalkLeeDocument("题图");
+    file.content = sanitizeChalkLeeEditorJson(state.doc.toJSON()) as typeof file.content;
+    const reopened = await readChalkLeeArchive(await createChalkLeeArchive(file, [{ id: "asset", path: "assets/asset.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }]));
+    expect(schema.nodeFromJSON(reopened.document.content).eq(state.doc)).toBe(true);
+    expect(reopened.assets.asset).toEqual(new Uint8Array([1, 2, 3]));
   });
 });
 

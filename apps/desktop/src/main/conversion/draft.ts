@@ -11,7 +11,7 @@ export class ImportPageFailure extends Error {}
  * They are not evidence that a source page needs to become an image draft. */
 export function pageFailure(error: unknown): never {
   if (!(error instanceof Error) || error instanceof TypeError || (error as NodeJS.ErrnoException).code || isTransientImportFailure(error.message)
-    || serviceAnswered(error.message, "401|403|404") || /unauthorized|forbidden|invalid.{0,15}(?:key|model)|api.?key|authentication|insufficient.{0,10}(?:quota|balance)|余额|鉴权|无权限/i.test(error.message)) throw error;
+    || serviceAnswered(error.message, "401|403|404") || conversionServiceProblem(error.message) || /unauthorized|forbidden|invalid.{0,15}(?:key|model)|api.?key|authentication|insufficient.{0,10}(?:quota|balance)|余额|鉴权|无权限/i.test(error.message)) throw error;
   throw new ImportPageFailure(error.message);
 }
 

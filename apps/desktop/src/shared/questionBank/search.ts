@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
+import type { KnowledgeEntry } from "./knowledge";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_QUESTION_CATEGORIES, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
@@ -154,6 +155,11 @@ export interface QuestionBankEntry {
   figures: string[];
   /** Position within its document, used for stable ordering. */
   order: number;
+  /**
+   * Set on a subquestion taken by itself into the basket: its group's id. The entry is then the group's material
+   * with only this subquestion, named after both, as 1(2); the library itself lists whole questions and groups.
+   */
+  partOf?: string;
 }
 
 export interface QuestionBankFilters {
@@ -333,6 +339,7 @@ export interface QuestionBasketDraft {
 
 export interface QuestionBasketReference {
   relativePath: string;
+  /** Empty for a piece of knowledge. */
   questionId: string;
   contentHash: string;
   addedAt: number;
@@ -340,13 +347,26 @@ export interface QuestionBasketReference {
   insertedInto: string[];
   /** Present when the question is staged directly (e.g. from AI similar questions) rather than read from a paper. */
   draft?: QuestionBasketDraft;
+  /** Present for a subquestion taken by itself, `questionId` naming it: the group it was in when added. */
+  groupId?: string;
+  /**
+   * A piece of knowledge rather than a question, by its first block. It is saved without `questionId`, so a version
+   * that knows only questions passes over it rather than listing a question that cannot be found.
+   */
+  knowledgeId?: string;
 }
 
 export interface QuestionBasketItem extends QuestionBasketReference {
   /** `pending`: the index has not reached this document yet. */
   status: "ready" | "changed" | "missing" | "pending";
+  /** The question as the library lists it; null for knowledge. */
   entry: QuestionBankEntry | null;
+  /** The piece of knowledge as the library lists it, while it can be found. */
+  knowledge?: KnowledgeEntry | null;
 }
+
+/** Whether a basket item can go into a paper: its question or piece of knowledge is still found. */
+export const basketItemUsable = (item: QuestionBasketItem) => item.status !== "missing" && Boolean(item.knowledgeId ? item.knowledge : item.entry);
 
 /** Extracts a normal QuestionBankEntry from a staged draft node so the basket treats it like any saved question. */
 export function extractDraftQuestionEntry(draft: QuestionBasketDraft, relativePath: string, questionId: string): QuestionBankEntry {
@@ -437,7 +457,7 @@ export function questionFolderPaths(relativePath: string): string[] {
 
 const matchesFolderPrefix = (relativePath: string, folder: string) => relativePath.startsWith(`${folder}/`);
 
-function compareFolderPaths(left: string, right: string): number {
+export function compareFolderPaths(left: string, right: string): number {
   const a = left.split("/"), b = right.split("/");
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
     const order = collator.compare(a[index], b[index]);
@@ -531,7 +551,7 @@ export function normalizeQuestionQuery(query: string): string[] {
 
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
-function nodeText(node: JsonNode | undefined): string {
+export function nodeText(node: JsonNode | undefined): string {
   if (!node) return "";
   switch (node.type) {
     case "text": return (node.text ?? "").replace(/\$/g, "＄");
@@ -639,7 +659,11 @@ export function questionContentHash(node: unknown): string {
   return cyrb53(JSON.stringify(questionFingerprint(node)) ?? "");
 }
 
-function cyrb53(text: string): string {
+export function cyrb53(text: string): string {
+  return numericHash(text).toString(16);
+}
+
+function numericHash(text: string): number {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let index = 0; index < text.length; index++) {
     const character = text.charCodeAt(index);
@@ -648,7 +672,7 @@ function cyrb53(text: string): string {
   }
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 }
 
 /* ---------- paper year and grade ---------- */
@@ -1013,12 +1037,25 @@ export function questionSubjectOf(text: string): string | null {
 export const questionStageSubject = (subject: string, stage: string | undefined) =>
   stage && ["道德与法治", "思想政治"].includes(subject) ? stage === "高中" ? "思想政治" : "道德与法治" : subject;
 
+/** Blanks to fill in, as 恐龙____聪明的____ or （ ）. */
+const FILL_BLANK = /[_＿]{2,}|[（(]\s*[）)]/g;
+/** Where a paper's head asks for a name, its blanks are not an exercise: 班级____姓名____. */
+const NAME_BLANK = /班|姓名|学号|考号|座位|得分/;
+
+/**
+ * The paper's first lines before its questions, where it says what it is. A line of blanks to fill in is an exercise, as
+ * a word list's “历史悠久____”, and names no subject.
+ */
 function questionPaperOpening(document: Pick<ChalkLeeDocument, "content">) {
   const textOf = (node: any): string => node.text ?? (node.content ?? []).map(textOf).join("");
+  const blanksIn = (node: any): number => (node.type === "blank" ? 1 : 0) + (node.text?.match(FILL_BLANK)?.length ?? 0)
+    + (node.content ?? []).reduce((total: number, child: any) => total + blanksIn(child), 0);
   const opening: string[] = [];
   for (const node of document.content.content) {
     if (node.type === "question" || node.type === "questionGroup" || opening.length >= 8) break;
-    opening.push(textOf(node));
+    const text = textOf(node);
+    if (blanksIn(node) >= 2 && !NAME_BLANK.test(text)) continue;
+    opening.push(text);
   }
   return opening.join("\n");
 }
@@ -1042,8 +1079,10 @@ export function questionPaperTypeCourse(document: Pick<ChalkLeeDocument, "metada
 }
 
 // Printed exam titles are stronger evidence than a downloaded filename or
-// containing folder, which can name the wrong examination stage.
-const courseEvidence = (opening: string, title: string, relativePath: string) => [opening, title, ...relativePath.split("/").reverse()]
+// containing folder, which can name the wrong examination stage. Each opening
+// line is its own evidence: a handout's 沪教版英语 八年级上册 says what it is,
+// though its learning goals below mention 历史.
+const courseEvidence = (opening: string, title: string, relativePath: string) => [...opening.split("\n"), title, ...relativePath.split("/").reverse()]
   .map(text => text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu, ""));
 
 /** The subject the paper's opening lines, title or path name, the first that names exactly one. */
@@ -1231,6 +1270,12 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
 /* ---------- index and search ---------- */
 
 export interface IndexedQuestion extends QuestionBankEntry {
+  /** Large papers can keep display text packed while scoring their normalized search columns directly. */
+  duplicateBucket?: number;
+  /** Shared only when every facet, folder and solution flag is identical. */
+  readonly facetIdentity?: object;
+  readEntry?(): QuestionBankEntry;
+  scoreTokens?(tokens: string[]): number;
   key: string;
   /** Distinct tags other than year and grade tags, in their original order. */
   topics: string[];
@@ -1264,6 +1309,42 @@ export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestio
         ...entry.grades.flatMap(grade => { const info = QUESTION_GRADES.find(item => item.value === grade); return info ? [info.label, ...info.aliases] : []; })
       ].join(" "))
     }
+  };
+}
+
+/** Share repeated read-only index fields within one paper. Bound the lookup tables so a paper
+ * full of distinct wording or measurements does not build a second index of its unique values. */
+export function createDocumentQuestionIndexer() {
+  function shared<T>(keyOf: (value: T) => string) {
+    const values = new Map<string, T>();
+    return (value: T) => {
+      const key = keyOf(value);
+      const known = values.get(key);
+      if (known !== undefined) return known;
+      if (values.size < 512) values.set(key, value);
+      return value;
+    };
+  }
+  const labels = shared<string[]>(JSON.stringify), numbers = shared<number[]>(JSON.stringify);
+  const contexts = shared<QuestionContext>(JSON.stringify), sizes = shared<QuestionPaperSize>(JSON.stringify);
+  const solutions = shared<QuestionSolutionState>(JSON.stringify);
+  const strings = shared<string>(value => value);
+  const emptyOptions: QuestionBankOption[] = [], emptySubs: QuestionBankSubQuestion[] = [];
+  return (entry: QuestionBankEntry) => {
+    const question = indexQuestionBankEntry(entry);
+    question.tags = labels(question.tags);
+    question.topics = labels(question.topics);
+    question.figures = labels(question.figures);
+    question.years = numbers(question.years);
+    question.grades = numbers(question.grades);
+    if (question.autoContext) question.autoContext = contexts(question.autoContext);
+    if (question.solutionState) question.solutionState = solutions(question.solutionState);
+    question.paper = sizes(question.paper);
+    if (!question.options.length) question.options = emptyOptions;
+    if (!question.subQuestions.length) question.subQuestions = emptySubs;
+    question.search.meta = strings(question.search.meta);
+    question.core.text = strings(question.core.text);
+    return question;
   };
 }
 
@@ -1338,6 +1419,11 @@ export type SameFigure = (left: string, right: string) => boolean;
  * figure count, including an explicit copy inserted from the library. */
 export const questionDuplicatePartition = (question: IndexedQuestion) => question.figures.length
   ? `${question.core.values}\u0000${question.figures.length}` : question.core.values;
+
+/** A compact first pass. Candidates still compare the full partition and question content. */
+export function questionDuplicateBucket(question: IndexedQuestion) {
+  return question.duplicateBucket ?? numericHash(questionDuplicatePartition(question));
+}
 
 /** A visual match must share a candidate key. Exact byte matches always have
  * their own key. Unread figures may be queued only in a text-matched bucket. */
@@ -1495,14 +1581,17 @@ export function assignDuplicateGroups(questions: IndexedQuestion[], sameFigure: 
   for (const question of questions) question.duplicateGroup = find(question.key);
 }
 
+export const questionSearchWeights = { stem: 5, options: 3, subQuestions: 3, meta: 2, solution: 1 } as const;
+
 function score(question: IndexedQuestion, tokens: string[]): number {
+  if (question.scoreTokens) return question.scoreTokens(tokens);
   let total = 0;
   for (const token of tokens) {
-    const value = (question.search.stem.includes(token) ? 5 : 0)
-      + (question.search.options.includes(token) ? 3 : 0)
-      + (question.search.subQuestions.includes(token) ? 3 : 0)
-      + (question.search.meta.includes(token) ? 2 : 0)
-      + (question.search.solution.includes(token) ? 1 : 0);
+    const value = (question.search.stem.includes(token) ? questionSearchWeights.stem : 0)
+      + (question.search.options.includes(token) ? questionSearchWeights.options : 0)
+      + (question.search.subQuestions.includes(token) ? questionSearchWeights.subQuestions : 0)
+      + (question.search.meta.includes(token) ? questionSearchWeights.meta : 0)
+      + (question.search.solution.includes(token) ? questionSearchWeights.solution : 0);
     if (!value) return 0;
     total += value;
   }
@@ -1516,7 +1605,7 @@ function tagUnitSets(units: string[][]) {
   return sets;
 }
 
-function matchesTags(group: QuestionGroup, filters: QuestionBankFilters) {
+function matchesTags(group: GroupedQuestion, filters: QuestionBankFilters) {
   if (filters.tags?.length && !filters.tags.every(tag => group.tags.includes(tag))) return false;
   if (filters.untagged && group.topics.length) return false;
   if (!filters.tagUnits?.length) return true;
@@ -1525,7 +1614,7 @@ function matchesTags(group: QuestionGroup, filters: QuestionBankFilters) {
   return filters.tagMatch === "all" ? units.every(met) : units.some(met);
 }
 
-function createTagTreeCounter(tree: QuestionTagTree) {
+export function createTagTreeCounter(tree: QuestionTagTree) {
   type GroupCounter = { entry: QuestionBankCount; lastQuestion: number };
   const counters = new Map<string, GroupCounter>();
   const holders = new Map<string, GroupCounter[]>();
@@ -1545,18 +1634,19 @@ function createTagTreeCounter(tree: QuestionTagTree) {
   const tags = new Map<string, number>(), groups: QuestionBankCount[] = [];
   let all = 0, untagged = 0;
   return {
-    add(topics: readonly string[]) {
-      all++;
-      if (!topics.length) untagged++;
+    add(topics: readonly string[], weight = 1) {
+      all += weight;
+      if (!topics.length) untagged += weight;
       for (const tag of topics) {
-        tags.set(tag, (tags.get(tag) ?? 0) + 1);
+        tags.set(tag, (tags.get(tag) ?? 0) + weight);
         const chain = holders.get(tag);
         if (!chain) continue;
         // Several tags on this question may count towards the same ancestor.
         for (const group of chain) {
           if (group.lastQuestion === all) continue;
           group.lastQuestion = all;
-          if (group.entry.count++ === 0) groups.push(group.entry);
+          if (group.entry.count === 0) groups.push(group.entry);
+          group.entry.count += weight;
         }
       }
     },
@@ -1571,9 +1661,20 @@ const copyLocation = (question: IndexedQuestion): QuestionBankCopy => ({
   section: question.section, copied: Boolean(question.copiedFrom)
 });
 
-export function publicQuestionBankEntry(question: IndexedQuestion): QuestionBankEntry {
+/** The persisted fields of a single indexed record. Index storage treats these values as read-only. */
+export function storedQuestionBankEntry(question: IndexedQuestion): QuestionBankEntry {
+  if (question.readEntry) return question.readEntry();
   const { key: _key, topics: _topics, search: _search, duplicateGroup: _group, core: _core, ...entry } = question;
   return entry;
+}
+
+export function publicQuestionBankEntry(question: IndexedQuestion): QuestionBankEntry {
+  const entry = storedQuestionBankEntry(question);
+  return { ...entry, tags: [...entry.tags], figures: [...entry.figures], years: [...entry.years], grades: [...entry.grades],
+    options: entry.options.map(option => ({ ...option })), subQuestions: entry.subQuestions.map(sub => ({ ...sub })), paper: { ...entry.paper },
+    copiedFrom: entry.copiedFrom && { ...entry.copiedFrom },
+    ...(entry.autoContext ? { autoContext: { years: [...entry.autoContext.years], grades: [...entry.autoContext.grades] } } : {}),
+    ...(entry.solutionState ? { solutionState: { ...entry.solutionState } } : {}) };
 }
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
@@ -1607,26 +1708,66 @@ const preferCopy = (left: IndexedQuestion, right: IndexedQuestion) => solutionCo
   || collator.compare(left.relativePath, right.relativePath)
   || left.order - right.order;
 
-// Duplicate groups change only when the index is rebuilt, which replaces the question array.
-const groupCache = new WeakMap<readonly IndexedQuestion[], { groups: QuestionGroup[]; byKey: Map<string, QuestionGroup> }>();
+type GroupedQuestion = IndexedQuestion | QuestionGroup;
+const copiesOf = (group: GroupedQuestion) => "copies" in group ? group.copies : [group];
+
+// Grouping and facets live for one published revision of the index.
+const groupCache = new WeakMap<readonly IndexedQuestion[], { groups: readonly GroupedQuestion[]; byKey?: Map<string, GroupedQuestion> }>();
+const groupCandidates = new WeakMap<readonly IndexedQuestion[], WeakSet<IndexedQuestion>>();
+/** The workspace index calls this before extending a partial scan in place. */
+export function invalidateQuestionGroups(questions: readonly IndexedQuestion[]) {
+  groupCache.delete(questions);
+  groupCandidates.delete(questions);
+  universeCache.delete(questions);
+}
+
+/** The index has checked that keys are unique within each paper. Only rows
+ * sharing a comparison bucket can belong to a group with another row. */
+export function rememberQuestionCandidates(questions: readonly IndexedQuestion[], candidates?: WeakSet<IndexedQuestion>) {
+  if (candidates) groupCandidates.set(questions, candidates);
+  else groupCache.set(questions, { groups: questions });
+}
+
 function questionGroups(questions: readonly IndexedQuestion[]) {
   let cached = groupCache.get(questions);
   if (!cached) {
-    const members = new Map<string, IndexedQuestion[]>();
+    const candidates = groupCandidates.get(questions);
+    const first = new Map<string, number>();
+    const duplicates = new Map<number, IndexedQuestion[]>();
+    // A bucket collision need not mean two copies. Keep the original list
+    // until a second copy actually changes the order.
+    let ordered: IndexedQuestion[] | undefined;
+    let count = 0;
     for (const question of questions) {
-      const group = members.get(question.duplicateGroup);
-      if (group) group.push(question);
-      else members.set(question.duplicateGroup, [question]);
-    }
-    const groups = [...members.values()].map((copies): QuestionGroup => {
-      if (copies.length === 1) {
-        const [{ tags, topics, years, grades, autoContext = { years, grades }, difficulty }] = copies;
-        return { copies, tags, topics, years, grades, autoContext, difficulty };
+      // Accessing duplicateGroup on a packed singleton constructs its full
+      // path key. Keep its place in the results without allocating that key.
+      if (!candidates || candidates.has(question)) {
+        const key = question.duplicateGroup;
+        const at = first.get(key);
+        if (at !== undefined) {
+          ordered ??= questions.slice();
+          const copies = duplicates.get(at);
+          if (copies) copies.push(question);
+          else duplicates.set(at, [ordered[at], question]);
+          continue;
+        }
+        first.set(key, count);
       }
+      if (ordered) ordered[count] = question;
+      count++;
+    }
+    if (!ordered) {
+      cached = { groups: questions };
+      groupCache.set(questions, cached);
+      return cached;
+    }
+    ordered.length = count;
+    const groups: GroupedQuestion[] = ordered;
+    for (const [at, copies] of duplicates) {
       copies.sort(preferCopy);
       const originals = copies.filter(copy => !copy.copiedFrom);
       const sources = originals.length ? originals : copies;
-      return {
+      groups[at] = {
         copies,
         tags: [...new Set(copies.flatMap(copy => copy.tags))],
         topics: [...new Set(copies.flatMap(copy => copy.topics))],
@@ -1638,19 +1779,17 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
         },
         difficulty: copies.find(copy => copy.difficulty)?.difficulty ?? null
       };
-    });
-    const byKey = new Map<string, QuestionGroup>();
-    for (const group of groups) for (const copy of group.copies) byKey.set(copy.key, group);
-    cached = { groups, byKey };
+    }
+    cached = { groups };
     groupCache.set(questions, cached);
   }
   return cached;
 }
 
 /** The copy a card shows, carrying what the whole group says about the question. */
-function shownCopy(group: QuestionGroup, copy: IndexedQuestion): QuestionBankEntry {
+function shownCopy(group: GroupedQuestion, copy: IndexedQuestion): QuestionBankEntry {
   const entry = publicQuestionBankEntry(copy);
-  if (group.copies.length > 1) {
+  if ("copies" in group) {
     entry.tags = [...new Set([...copy.tags, ...group.tags])];
     entry.years = group.years;
     entry.grades = group.grades;
@@ -1663,9 +1802,23 @@ function shownCopy(group: QuestionGroup, copy: IndexedQuestion): QuestionBankEnt
 /** Every saved copy the library shows as one question with this one, this one first. */
 export function questionCopies(questions: readonly IndexedQuestion[], path: string, questionId: string): IndexedQuestion[] {
   const key = questionBankKey(path, questionId);
-  const group = questionGroups(questions).byKey.get(key);
+  const index = questionGroups(questions);
+  const candidates = groupCandidates.get(questions);
+  if (!index.byKey) {
+    index.byKey = new Map();
+    for (const group of index.groups) {
+      if ("copies" in group) for (const copy of group.copies) index.byKey.set(copy.key, group);
+      else if (!candidates || candidates.has(group)) index.byKey.set(group.key, group);
+    }
+  }
+  const group = index.byKey.get(key);
+  if (!group && candidates) {
+    // During a rebuild the caller may not have a per-document lookup.
+    const own = questions.find(q => q.path === path && q.questionId === questionId);
+    return own ? [own] : [];
+  }
   if (!group) return [];
-  return [...group.copies].sort((left, right) => Number(right.key === key) - Number(left.key === key));
+  return [...copiesOf(group)].sort((left, right) => Number(right.key === key) - Number(left.key === key));
 }
 
 /**
@@ -1757,6 +1910,7 @@ export async function saveQuestionCopies(
 
 // Facet values depend only on the indexed questions, which change only when the index is rebuilt.
 const universeCache = new WeakMap<readonly IndexedQuestion[], {
+  documentRanks: Map<string, number>;
   years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; folders: string[]; rated: boolean; showSolutions: boolean;
   /** Whether some question has no difficulty, some a type given and some none. */
   unrated: boolean; typed: boolean; untyped: boolean;
@@ -1766,20 +1920,25 @@ const universeCache = new WeakMap<readonly IndexedQuestion[], {
  * Questions taken out of the library do not count.
  */
 export function summarizeQuestionBank(questions: readonly IndexedQuestion[], recentPaths: ReadonlySet<string>, removed?: (question: IndexedQuestion) => boolean) {
-  const groups = new Map<string, boolean>();
-  const out = new Set<string>();
-  for (const question of questions) {
-    groups.set(question.duplicateGroup, (groups.get(question.duplicateGroup) ?? true) && recentPaths.has(question.path));
-    if (removed?.(question)) out.add(question.duplicateGroup);
+  let count = 0, recentQuestions = 0;
+  for (const group of questionGroups(questions).groups) {
+    if ("copies" in group) {
+      if (removed && group.copies.some(removed)) continue;
+      if (group.copies.every(copy => recentPaths.has(copy.path))) recentQuestions++;
+    } else {
+      if (removed?.(group)) continue;
+      if (recentPaths.has(group.path)) recentQuestions++;
+    }
+    count++;
   }
-  for (const group of out) groups.delete(group);
-  return { questions: groups.size, recentQuestions: [...groups.values()].filter(Boolean).length, tags: facetUniverse(questions).tags.length };
+  return { questions: count, recentQuestions, tags: facetUniverse(questions).tags.length };
 }
 
 function facetUniverse(questions: readonly IndexedQuestion[]) {
   let universe = universeCache.get(questions);
   if (!universe) {
     const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>(), folders = new Set<string>();
+    const documents = new Set<string>();
     let rated = false, unrated = false, typed = false, untyped = false, showSolutions = false;
     for (const question of questions) {
       rated ||= question.difficulty != null;
@@ -1791,10 +1950,22 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
       question.grades.forEach(grade => grades.add(grade));
       types.add(question.type);
       for (const tag of question.topics) tags.set(tag, (tags.get(tag) ?? 0) + 1);
-      for (const folder of questionFolderPaths(question.relativePath)) folders.add(folder);
+      if (!documents.has(question.relativePath)) {
+        documents.add(question.relativePath);
+        for (const folder of questionFolderPaths(question.relativePath)) folders.add(folder);
+      }
+    }
+    // A broad search compares whole papers many times. Keep the collator's order, including ties,
+    // once per path and index revision instead of comparing file names for every matching question.
+    const documentRanks = new Map<string, number>();
+    let previousPath: string | undefined, rank = 0;
+    for (const path of [...documents].sort(collator.compare)) {
+      if (previousPath !== undefined && collator.compare(previousPath, path) !== 0) rank++;
+      documentRanks.set(path, rank);
+      previousPath = path;
     }
     universe = {
-      years: [...years], grades, types, rated, unrated, typed, untyped, showSolutions,
+      documentRanks, years: [...years], grades, types, rated, unrated, typed, untyped, showSolutions,
       // Most used tags first; the filter panel shows the top ones and finds the rest by name.
       tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag),
       folders: [...folders].sort(compareFolderPaths)
@@ -1804,11 +1975,11 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
   return universe;
 }
 
-/** Keep the best requested matches in a heap with the worst retained match at the root. */
-function bestQuestionMatches<T>(matches: T[], limit: number, compare: (left: T, right: T) => number): T[] {
-  if (!limit) return [];
-  if (matches.length <= limit) return matches.sort(compare);
-  const heap = matches.slice(0, limit);
+// All result pages use the same ranking. Keep only the largest page the API can return.
+const MAX_SEARCH_RESULTS = 500;
+
+function rankedQuestionMatches<T>(compare: (left: T, right: T) => number) {
+  const heap: T[] = [];
   const siftDown = (index: number) => {
     const value = heap[index];
     let child = index * 2 + 1;
@@ -1822,13 +1993,24 @@ function bestQuestionMatches<T>(matches: T[], limit: number, compare: (left: T, 
     }
     heap[index] = value;
   };
-  for (let index = Math.floor(heap.length / 2) - 1; index >= 0; index--) siftDown(index);
-  for (let index = limit; index < matches.length; index++) {
-    if (compare(matches[index], heap[0]) >= 0) continue;
-    heap[0] = matches[index];
-    siftDown(0);
-  }
-  return heap.sort(compare);
+  return {
+    // Return the candidate outside the retained heap so the caller can reuse it.
+    add(value: T): T | undefined {
+      if (heap.length < MAX_SEARCH_RESULTS) {
+        heap.push(value);
+        if (heap.length === MAX_SEARCH_RESULTS) {
+          for (let index = Math.floor(heap.length / 2) - 1; index >= 0; index--) siftDown(index);
+        }
+        return;
+      }
+      if (compare(value, heap[0]) >= 0) return value;
+      const previous = heap[0];
+      heap[0] = value;
+      siftDown(0);
+      return previous;
+    },
+    finish: () => heap.sort(compare)
+  };
 }
 
 /** Place of a difficulty when sorting easiest first (`direction` 1) or hardest first (-1); questions without one come last. */
@@ -1859,35 +2041,114 @@ export function prepareQuestionBankSearch(
   const documentModifiedAt = context.documentModifiedAt ?? (() => 0);
   // One result per question. Its card shows the most complete copy the search finds, so a
   // paper's name brings up that paper's copy and otherwise the choice stays the same.
-  type Match = { copy: IndexedQuestion; difficulty: QuestionDifficulty | null; newestYear: number; latestModifiedAt: number; score: number; group: QuestionGroup; index: number };
-  const shown: Match[] = [];
+  type Match = { copy: IndexedQuestion; difficulty: QuestionDifficulty | null; newestYear: number; latestModifiedAt: number; score: number; group: GroupedQuestion; index: number };
+  const universe = facetUniverse(questions);
+  const comparePaths = (left: Match, right: Match) => universe.documentRanks.get(left.copy.relativePath)! - universe.documentRanks.get(right.copy.relativePath)!;
+  const documentOrder = context.documentOrder ?? (() => 0);
+  const sort = request.sort ?? "default";
+  const compareDocument = (left: Match, right: Match) => comparePaths(left, right)
+    || left.copy.order - right.copy.order
+    || left.index - right.index;
+  const compareDefault = (left: Match, right: Match) => right.score - left.score
+    || right.newestYear - left.newestYear
+    || documentOrder(left.copy.path) - documentOrder(right.copy.path)
+    || compareDocument(left, right);
+  const compare = sort === "recent"
+    ? (left: Match, right: Match) => right.latestModifiedAt - left.latestModifiedAt
+      || comparePaths(left, right)
+      || left.copy.order - right.copy.order
+      || right.score - left.score
+      || left.index - right.index
+    : sort === "year-desc"
+      ? (left: Match, right: Match) => right.newestYear - left.newestYear || compareDefault(left, right)
+      : sort === "difficulty-asc"
+        ? (left: Match, right: Match) => difficultyRank(left.difficulty, 1) - difficultyRank(right.difficulty, 1) || compareDefault(left, right)
+        : sort === "difficulty-desc"
+          ? (left: Match, right: Match) => difficultyRank(left.difficulty, -1) - difficultyRank(right.difficulty, -1) || compareDefault(left, right)
+          : sort === "document"
+            ? compareDocument
+            : compareDefault;
+  const ranked = rankedQuestionMatches(compare);
+  let total = 0;
   const tagTreeCounter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
   const yearCounts = new Map<number, number>(), gradeCounts = new Map<number, number>();
   const typeCounts = new Map<QuestionBankType, number>(), difficultyCounts = new Map<QuestionDifficulty | null, number>();
   const solutionCounts = new Map<QuestionSolutionFilter, number>();
   const tagCounts = new Map<string, number>(), folderCounts = new Map<string, number>();
+  const foldersByDocument = new Map<string, string[]>();
+  const foldersOf = (relativePath: string) => {
+    let paths = foldersByDocument.get(relativePath);
+    if (!paths) { paths = questionFolderPaths(relativePath); foldersByDocument.set(relativePath, paths); }
+    return paths;
+  };
   const requestedFolders = request.folders?.length ? request.folders : null;
   const inRequestedFolders = (relativePath: string) => requestedFolders!.some(folder => matchesFolderPrefix(relativePath, folder));
   let removedCount = 0;
   const removedOf = context.removed;
-  const count = <T>(counts: Map<T, number>, value: T) => counts.set(value, (counts.get(value) ?? 0) + 1);
+  let facetWeight = 1;
+  const count = <T>(counts: Map<T, number>, value: T) => counts.set(value, (counts.get(value) ?? 0) + facetWeight);
   const countEach = <T>(counts: Map<T, number>, values: readonly T[]) => {
     if (values.length === 1) count(counts, values[0]);
     else if (values.length > 1) for (const value of new Set(values)) count(counts, value);
   };
-  for (const group of questionGroups(questions).groups) {
+  let candidate: Match | undefined;
+  function addMatch(copy: IndexedQuestion, difficulty: QuestionDifficulty | null, newestYear: number, latestModifiedAt: number,
+    score: number, group: GroupedQuestion) {
+    if (candidate) {
+      candidate.copy = copy;
+      candidate.difficulty = difficulty;
+      candidate.newestYear = newestYear;
+      candidate.latestModifiedAt = latestModifiedAt;
+      candidate.score = score;
+      candidate.group = group;
+      candidate.index = total;
+    } else {
+      candidate = { copy, difficulty, newestYear, latestModifiedAt, score, group, index: total };
+    }
+    total++;
+    candidate = ranked.add(candidate);
+  }
+  const groups = questionGroups(questions).groups;
+  const unrestricted = !request.year && !request.grade && !request.type && !request.difficulty && !request.solution
+    && !request.tags?.length && !request.tagUnits?.length && !request.untagged && !request.removed && !request.document && !requestedFolders;
+  for (let position = 0; position < groups.length; position++) {
+    const group = groups[position];
+    const identity = unrestricted && !("copies" in group) && group.solutionState && group.facetIdentity;
+    facetWeight = 1;
+    if (identity && !("copies" in group)) {
+      // Score and rank every individual hit. Consecutive questions from the same
+      // paper with identical attributes contribute the same facets in one batch.
+      facetWeight = 0;
+      let copy = group;
+      while (true) {
+        const value = hasTokens ? score(copy, tokens) : 1;
+        if (value > 0) {
+          if (removedOf?.(copy)) removedCount++;
+          else {
+            facetWeight++;
+            addMatch(copy, copy.difficulty, copy.years[0] ?? 0, sort === "recent" ? documentModifiedAt(copy.path) : 0, value, copy);
+          }
+        }
+        const next = groups[position + 1];
+        if (!next || "copies" in next || next.facetIdentity !== identity) break;
+        position++;
+        copy = next;
+      }
+      if (!facetWeight) continue;
+    }
+    const copies = copiesOf(group);
     // One document's questions show the copy in that document, found by words in any copy.
-    const documentCopy = request.document ? group.copies.find(copy => copy.relativePath === request.document) : undefined;
+    const documentCopy = request.document ? copies.find(copy => copy.relativePath === request.document) : undefined;
     if (request.document && !documentCopy) continue;
     let best = 0, folderBest = 0;
     let copyToShow: IndexedQuestion | null = null, aiCopy: IndexedQuestion | null = null;
     let folderCopyToShow: IndexedQuestion | null = null, folderAiCopy: IndexedQuestion | null = null;
-    const matchedCopies: IndexedQuestion[] = [];
-    for (let index = 0; index < group.copies.length; index++) {
-      const copy = group.copies[index];
-      const value = hasTokens ? score(copy, tokens) : 1;
+    const matchedCopies = copies.length === 1 ? copies : [];
+    for (let index = 0; index < copies.length; index++) {
+      const copy = copies[index];
+      const value = !identity && hasTokens ? score(copy, tokens) : 1;
       if (value > 0) {
-        matchedCopies.push(copy);
+        if (copies.length > 1) matchedCopies.push(copy);
         if (!copyToShow) copyToShow = copy;
         const isAi = questionSolutionStateOf(copy).ai;
         if (!aiCopy && isAi) aiCopy = copy;
@@ -1907,7 +2168,7 @@ export function prepareQuestionBankSearch(
     const shownBase = documentCopy ?? (requestedFolders && folderCopyToShow ? folderCopyToShow : copyToShow);
     const shownAi = documentCopy ? aiCopy : (requestedFolders ? folderAiCopy : aiCopy);
     const shownScore = requestedFolders && folderBest > 0 ? folderBest : best;
-    const groupRemoved = Boolean(removedOf && group.copies.some(removedOf));
+    const groupRemoved = !identity && Boolean(removedOf && copies.some(removedOf));
     if (request.removed && !groupRemoved) continue;
     // When filtering by unchecked AI answers, surface any copy carrying `origin: "ai"` so none is hidden behind a complete original copy.
     const activeCopy = request.solution === "ai" && (shownAi ?? aiCopy) ? (shownAi ?? aiCopy)! : shownBase;
@@ -1927,7 +2188,7 @@ export function prepareQuestionBankSearch(
     if (misses > 1) continue;
     if (tagTreeCounter && !misses) {
       // Keep the shown copy's tags first, including in the order of the facet counts.
-      tagTreeCounter.add(activeCopy === group.copies[0] ? group.topics : [...new Set([...activeCopy.topics, ...group.topics])]);
+      tagTreeCounter.add(activeCopy === copies[0] ? group.topics : [...new Set([...activeCopy.topics, ...group.topics])], facetWeight);
     }
     if (!matchesTags(group, request)) continue;
     if (!misses || !yearMatches) countEach(yearCounts, group.years);
@@ -1944,26 +2205,28 @@ export function prepareQuestionBankSearch(
       const folderCopies = documentCopy ? [documentCopy]
         : request.solution === "ai" ? matchedCopies.filter(copy => questionSolutionStateOf(copy).ai)
         : matchedCopies;
-      const seenFolders = new Set<string>();
-      for (const copy of folderCopies) {
-        for (const folder of questionFolderPaths(copy.relativePath)) seenFolders.add(folder);
+      if (folderCopies.length === 1) {
+        for (const folder of foldersOf(folderCopies[0].relativePath)) count(folderCounts, folder);
+      } else {
+        const seenFolders = new Set<string>();
+        for (const copy of folderCopies) for (const folder of foldersOf(copy.relativePath)) seenFolders.add(folder);
+        for (const folder of seenFolders) count(folderCounts, folder);
       }
-      for (const folder of seenFolders) count(folderCounts, folder);
     }
     // Tags combine: each count is what adding that tag to the chosen ones would show.
     if (!misses) {
       countEach(tagCounts, group.tags);
-      let latestModifiedAt = documentModifiedAt(activeCopy.path);
-      for (const copy of group.copies) {
-        const modifiedAt = documentModifiedAt(copy.path);
-        if (modifiedAt > latestModifiedAt) latestModifiedAt = modifiedAt;
+      if (identity) continue;
+      let latestModifiedAt = 0;
+      if (sort === "recent") {
+        latestModifiedAt = documentModifiedAt(copies[0].path);
+        for (let index = 1; index < copies.length; index++) latestModifiedAt = Math.max(latestModifiedAt, documentModifiedAt(copies[index].path));
       }
-      shown.push({ copy: activeCopy, difficulty, newestYear: group.years[0] ?? 0, latestModifiedAt, score: shownScore, group, index: shown.length });
+      addMatch(activeCopy, difficulty, group.years[0] ?? 0, latestModifiedAt, shownScore, group);
     }
   }
   // Every value the workspace has stays listed, so the filter panel does not reflow as choices narrow;
   // values with nothing to show under the current search come back with a zero count.
-  const universe = facetUniverse(questions);
   const years = [...new Set([...universe.years, ...(request.year ? [request.year] : [])])].sort((left, right) => right - left)
     .map(value => ({ value, count: yearCounts.get(value) ?? 0 }));
   const grades = QUESTION_GRADES.filter(grade => universe.grades.has(grade.value) || grade.value === request.grade)
@@ -1987,43 +2250,18 @@ export function prepareQuestionBankSearch(
     ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {}),
     ...(removedOf ? { removed: removedCount } : {})
   };
-  const documentOrder = context.documentOrder ?? (() => 0);
-  const sort = request.sort ?? "default";
-  const compareDocument = (left: Match, right: Match) => collator.compare(left.copy.relativePath, right.copy.relativePath)
-    || left.copy.order - right.copy.order
-    || left.index - right.index;
-  const compareDefault = (left: Match, right: Match) => right.score - left.score
-    || right.newestYear - left.newestYear
-    || documentOrder(left.copy.path) - documentOrder(right.copy.path)
-    || compareDocument(left, right);
-  const compare = sort === "recent"
-    ? (left: Match, right: Match) => right.latestModifiedAt - left.latestModifiedAt
-      || collator.compare(left.copy.relativePath, right.copy.relativePath)
-      || left.copy.order - right.copy.order
-      || right.score - left.score
-      || left.index - right.index
-    : sort === "year-desc"
-      ? (left: Match, right: Match) => right.newestYear - left.newestYear || compareDefault(left, right)
-      : sort === "difficulty-asc"
-        ? (left: Match, right: Match) => difficultyRank(left.difficulty, 1) - difficultyRank(right.difficulty, 1) || compareDefault(left, right)
-        : sort === "difficulty-desc"
-          ? (left: Match, right: Match) => difficultyRank(left.difficulty, -1) - difficultyRank(right.difficulty, -1) || compareDefault(left, right)
-          : sort === "document"
-            ? compareDocument
-            : compareDefault;
-  const total = shown.length;
+  const best = ranked.finish();
   const items: QuestionBankResult[] = [];
   return {
     total,
     page(limit) {
-      const size = Math.min(total, Math.trunc(Math.max(1, Math.min(500, limit ?? 200))));
+      const size = Math.min(total, Math.trunc(Math.max(1, Math.min(MAX_SEARCH_RESULTS, limit ?? 200))));
       if (size > items.length) {
-        const best = bestQuestionMatches(shown, size, compare);
-        for (let index = items.length; index < best.length; index++) {
+        for (let index = items.length; index < size; index++) {
           const { copy, group } = best[index];
           items.push({
             ...shownCopy(group, copy),
-            duplicates: group.copies.filter(other => other.key !== copy.key).map(copyLocation)
+            duplicates: "copies" in group ? group.copies.filter(other => other.key !== copy.key).map(copyLocation) : []
           });
         }
       }

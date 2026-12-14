@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { OCR_PROVIDERS } from "../../shared/settings/ocr";
+import { BALANCE_PROBLEM, conversionServiceProblem } from "../../shared/conversion/failure";
+import { ocrSwitchedText } from "../../shared/settings/ocr";
 import { externalOcr } from "../settings/ocr";
 import { openConversionStorage } from "./cacheStorage";
 import type { OcrBox, OcrReference, PageRecognizer } from "./ocrReference";
 import { ocrPageTranscript } from "./ocrTranscript";
-import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
+import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import type { SourcePages } from "./previewHost";
 import type { ImportBox } from "./transcript";
 
@@ -21,7 +22,16 @@ const LEFT_PAGE_MS = 10 * 60_000;
 export interface SourceOcrFigure { id: string; crop: ImportBox; alt?: string; questionNumber?: string; optionLabel?: string }
 export type SourceOcrPage = { page: number; markdown: string; figures: SourceOcrFigure[]; uncertainties?: { box: ImportBox; reason: string }[]; warnings?: string[] }
   | { page: number; error: string };
-export interface SourceOcrResult { service: string; pageCount: number; pages: SourceOcrPage[] }
+export interface SourceOcrResult {
+  service: string; pageCount: number; pages: SourceOcrPage[];
+  /** Which service read each page read, when another went on once the balance of the first ran out. */
+  readBy: Map<number, string>;
+  /** Says which service went on, and from which page, once the balance of the first ran out. */
+  note?: string;
+}
+
+/** Another OCR to go on with, by the name the teacher gave it; tests stand in for its service. */
+export interface OcrSwitch { name: string; ocr: ConversionOcr; recognizer?: PageRecognizer }
 
 export interface SourceOcrOptions {
   pdf: Uint8Array;
@@ -31,6 +41,13 @@ export interface SourceOcrOptions {
   root: string;
   /** The OCR external AI applications may read with; none when the teacher has not added one or chose none. */
   ocr: ConversionOcr | undefined;
+  /** The name the teacher gave it in settings. */
+  name?: string;
+  /**
+   * The OCR to go on with once the balance of the one reading ran out, where the teacher allows it in settings; asked
+   * again when that one's runs out too. None, and reading stops as it would without.
+   */
+  fallback?(): Promise<OcrSwitch | undefined>;
   render(pdf: Uint8Array, pages: number[], signal: AbortSignal): Promise<SourcePages>;
   signal?: AbortSignal;
   /** Tests stand in for the service. */
@@ -40,7 +57,7 @@ export interface SourceOcrOptions {
 /** The service external AI applications may read with, chosen on the 外部连接 page, when there is one. */
 export async function chosenOcrService(): Promise<string | undefined> {
   const chosen = await externalOcr();
-  return chosen && (OCR_PROVIDERS.find(provider => provider.id === chosen.ocr.provider)?.label ?? chosen.ocr.provider);
+  return chosen && ocrServiceName(chosen.ocr);
 }
 
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -98,7 +115,14 @@ function transcribed(page: number, reading: OcrReference): SourceOcrPage {
 }
 
 /** Pages of an original read with a service, by page, and the pages it could not read with why. */
-export interface SourceReadings { service: string; pageCount: number; wanted: number[]; readings: Map<number, OcrReference>; failures: Map<number, string> }
+export interface SourceReadings {
+  service: string; pageCount: number; wanted: number[]; readings: Map<number, OcrReference>; failures: Map<number, string>;
+  /** The OCR reading ended with, and which service read each page. */
+  ocr: ConversionOcr; readBy: Map<number, string>;
+  /** The OCR whose balance ran out and the one that went on, by the names the teacher gave them. */
+  switched?: { from: string; to: string };
+}
+type ServiceReadings = Omit<SourceReadings, "ocr" | "readBy" | "switched"> & { problem?: OcrError };
 
 /**
  * Reads pages of an original PDF with an OCR service, as a conversion sends them, each page kept with the conversion
@@ -106,9 +130,32 @@ export interface SourceReadings { service: string; pageCount: number; wanted: nu
  * `until`: no page is started after this time; what was started is still read to the end and kept.
  */
 export async function readSourcePages(options: SourceOcrOptions & { ocr: ConversionOcr }, pages: number[], explicit: boolean, until = Infinity): Promise<SourceReadings> {
-  const { ocr, signal } = options;
+  const first = await readWith(options, options.ocr, options.recognizer, pages, explicit, until);
+  const { wanted, readings, failures } = first;
+  let { service, pageCount, problem } = first, ocr = options.ocr, name = options.name ?? service, switched: SourceReadings["switched"];
+  const readBy = new Map([...readings.keys()].map(page => [page, service]));
+  // The balance ran out: what was read is kept, and another OCR the teacher added reads the rest.
+  while (problem && options.fallback && conversionServiceProblem(problem.message) === BALANCE_PROBLEM) {
+    const next = await options.fallback();
+    options.signal?.throwIfAborted();
+    if (!next) break;
+    switched = { from: switched?.from ?? name, to: next.name };
+    const more = await readWith(options, next.ocr, next.recognizer, wanted.filter(page => !readings.has(page)), explicit, until);
+    for (const [page, reading] of more.readings) { readings.set(page, reading); readBy.set(page, more.service); failures.delete(page); }
+    for (const [page, why] of more.failures) failures.set(page, why);
+    ({ service, problem } = more);
+    pageCount = more.pageCount || pageCount; ocr = next.ocr; name = next.name;
+  }
+  // A wrong key or an empty balance stops every page alike; it is said once.
+  if (problem) throw new Error(problem.message.includes(service) ? problem.message : `${service}：${problem.message}`);
+  return { service, pageCount, wanted, readings, failures, ocr, readBy, ...(switched ? { switched } : {}) };
+}
+
+/** Reads with one service; an account problem stops the pages not started and is told, not thrown. */
+async function readWith(options: SourceOcrOptions, ocr: ConversionOcr, stand: PageRecognizer | undefined, pages: number[], explicit: boolean, until: number): Promise<ServiceReadings> {
+  const { signal } = options;
   let wanted = [...new Set(pages)].sort((a, b) => a - b);
-  const service = OCR_PROVIDERS.find(provider => provider.id === ocr.provider)?.label ?? ocr.provider;
+  const service = ocrServiceName(ocr);
   const directory = await openConversionStorage(options.root, "import-cache", sha256(`source-ocr\n${VERSION}\n${sha256(options.pdf)}\n${serviceOf(ocr)}`));
   const fileOf = (page: number) => path.join(directory, `ocr-page-${page}.json`);
   const readings = new Map<number, OcrReference>();
@@ -119,6 +166,7 @@ export async function readSourcePages(options: SourceOcrOptions & { ocr: Convers
   }
   const missing = wanted.filter(page => !readings.has(page));
   const failures = new Map<number, string>();
+  let accountProblem: OcrError | undefined;
   if (missing.length && Date.now() < until) {
     const rendered = await options.render(options.pdf, missing, signal ?? new AbortController().signal);
     pageCount = rendered.count;
@@ -126,9 +174,8 @@ export async function readSourcePages(options: SourceOcrOptions & { ocr: Convers
       if (explicit) throw new Error(`原稿共 ${rendered.count} 页，请选择有效页码。`);
       wanted = wanted.filter(page => page <= rendered.count);
     }
-    const recognizer = options.recognizer ?? pageRecognizer(ocr);
+    const recognizer = stand ?? pageRecognizer(ocr);
     const count = rendered.count, queue = [...new Set(rendered.images.map(image => image.page))];
-    let accountProblem: OcrError | undefined;
     // A two-page spread comes in its halves, read one after the other and put together again.
     const read = async (page: number) => {
       const parts = rendered.images.filter(image => image.page === page);
@@ -153,10 +200,8 @@ export async function readSourcePages(options: SourceOcrOptions & { ocr: Convers
     };
     await Promise.all(Array.from({ length: Math.min(PAGES_AT_ONCE, queue.length) }, worker));
     signal?.throwIfAborted();
-    // A wrong key or an empty balance stops every page alike; it is said once.
-    if (accountProblem) throw new Error(accountProblem.message.includes(service) ? accountProblem.message : `${service}：${accountProblem.message}`);
   }
-  return { service, pageCount: pageCount ?? 0, wanted, readings, failures };
+  return { service, pageCount: pageCount ?? 0, wanted, readings, failures, ...(accountProblem ? { problem: accountProblem } : {}) };
 }
 
 /**
@@ -167,9 +212,10 @@ export async function recognizeSourcePages(options: SourceOcrOptions): Promise<S
   const { ocr, pages } = options;
   if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部 AI 连接”中选用；现在请看 document_preview 的页面截图。");
   if (pages && (!pages.length || pages.length > MOST_OCR_PAGES || pages.some(page => !Number.isInteger(page) || page < 1))) throw new Error(`每次识别 1–${MOST_OCR_PAGES} 页，页码从 1 开始。`);
-  const { service, pageCount, wanted, readings, failures } = await readSourcePages({ ...options, ocr }, pages ?? [1, 2, 3], !!pages);
+  const { service, pageCount, wanted, readings, failures, readBy, switched } = await readSourcePages({ ...options, ocr }, pages ?? [1, 2, 3], !!pages);
   return {
-    service, pageCount,
+    service, pageCount, readBy,
+    ...(switched ? { note: ocrSwitchedText(switched) } : {}),
     pages: wanted.map(page => {
       const reading = readings.get(page);
       return reading ? transcribed(page, reading) : { page, error: failures.get(page) ?? "这一页没有识别出来。" };

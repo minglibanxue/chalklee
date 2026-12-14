@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chalkLeePageSize, type ChalkLeeDocument } from "@chalklee/format";
-import { dropLeadingText, importPrintedExampleLabel, leadingText } from "./importNumbers";
+import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
+import { dropLeadingText, leadingText } from "./importNumbers";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 

@@ -1,4 +1,5 @@
-import { Copy, Combine, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
+import { canLinkAnswers } from "../../../shared/conversion/answerFiles";
+import { Paperclip, Copy, Combine, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
@@ -74,6 +75,7 @@ export interface WorkspaceTreeConversion {
   onConvertPart?(node: WorkspaceFileNode): void;
   /** The same for several selected entries together, counted like a folder, with each Markdown picked itself. */
   countEntries?(nodes: WorkspaceNode[]): number;
+  onJoinEntries?(files: WorkspaceFileNode[]): void;
   onConvertEntries?(nodes: WorkspaceNode[]): void;
   /** Keeps an original for reading, out of conversion counts and batches (`needed` false), or brings it back. */
   onSetNeeded?(node: WorkspaceFileNode, needed: boolean): void;
@@ -168,6 +170,9 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
   const notes = nodes.some(node => node.kind === "file" && isMarkdownKind(node.extension));
   if (converting) items.push({ value: "convert", label: `${notes ? "转换为 ChalkLee" : "转换原稿"}（${converting} 份）`, icon: <FileOutput size={14} />,
     disabled: editing, onSelect: () => conversion!.onConvertEntries!(nodes) });
+  if (conversion?.onJoinEntries && nodes.length > 1 && converting === nodes.length && nodes.every(node => node.kind === "file" && canLinkAnswers(node))) {
+    items.push({ value: "join-answers", label: "合成一份转换…", icon: <Paperclip size={14} />, disabled: editing, onSelect: () => conversion.onJoinEntries!(nodes as WorkspaceFileNode[]) });
+  }
   const merging = fileActions?.onMerge ? mergeableFiles(nodes) : null;
   if (merging) items.push({ value: "merge", label: "合并为一份", icon: <Combine size={14} />, disabled: editing, onSelect: () => fileActions!.onMerge!(merging) });
   // All of them kept already: the item takes them off; otherwise it adds those not yet kept, in the order of the tree.

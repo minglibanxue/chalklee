@@ -2,7 +2,11 @@ import {
   isQuestionDifficultyFilter, normalizeQuestionFolder, QUESTION_BANK_SORT_LABELS, questionBankTypeFilter, QUESTION_SOLUTION_LABELS,
   type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankSort, type QuestionBankType, type QuestionDifficultyFilter, type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
+import type { KnowledgeResult, KnowledgeSearchResponse } from "../../../shared/questionBank/knowledge";
 import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./tagSelection";
+
+/** What a search tab lists: questions, or knowledge (explanations under headings and in boxes). */
+export type LibraryKind = "questions" | "knowledge";
 
 export interface QuestionLibraryFilters { year: number | null; grade: number | null; type: QuestionBankType | null; difficulty: QuestionDifficultyFilter | null; solution: QuestionSolutionFilter | null }
 export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null };
@@ -20,6 +24,7 @@ export interface LibrarySearchConditions {
   sort?: QuestionBankSort;
   document?: LibraryDocumentCondition | null;
   folders?: string[];
+  kind?: LibraryKind;
 }
 
 /** One search tab: its conditions, the last list it showed and the question picked in it. */
@@ -30,11 +35,18 @@ export interface LibrarySearch extends LibrarySearchConditions {
   /** The search box, which runs ahead of `query` while an input method is composing. */
   input: string;
   limit: number;
-  response: QuestionBankSearchResponse | null;
+  /** The displayed questions keep their own highlight until the new results arrive. */
+  response: (QuestionBankSearchResponse & { query: string }) | null;
   /** The effective request that produced the in-memory response. */
   responseKey: string | null;
   error: string | null;
   selected: QuestionBankResult | null;
+  kind: LibraryKind;
+  /** The last list of knowledge, while the tab lists knowledge. */
+  knowledge: KnowledgeSearchResponse | null;
+  knowledgeKey: string | null;
+  /** The piece of knowledge picked in the list. */
+  selectedKnowledge: KnowledgeResult | null;
 }
 
 export interface LibrarySearchState {
@@ -58,18 +70,20 @@ export function createLibrarySearch(conditions: Partial<LibrarySearchConditions>
     sort: conditions.sort ?? "default",
     document: conditions.document ?? null,
     folders: conditions.folders ? [...new Set(conditions.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50) : [],
-    limit: LIBRARY_PAGE, response: null, responseKey: null, error: null, selected: null
+    limit: LIBRARY_PAGE, response: null, responseKey: null, error: null, selected: null,
+    kind: conditions.kind === "knowledge" ? "knowledge" : "questions", knowledge: null, knowledgeKey: null, selectedKnowledge: null
   };
 }
 
 export function hasConditions(search: LibrarySearchConditions): boolean {
-  return Boolean(search.query.trim()) || search.selection.scope !== "all" || Object.values(search.filters).some(value => value != null) || Boolean(search.document) || Boolean(search.folders?.length);
+  return search.kind === "knowledge" || Boolean(search.query.trim()) || search.selection.scope !== "all" || Object.values(search.filters).some(value => value != null) || Boolean(search.document) || Boolean(search.folders?.length);
 }
 
 export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchConditions): boolean {
   const tagsA = a.selection.nodes.map(nodeKey).sort(), tagsB = b.selection.nodes.map(nodeKey).sort();
   const foldersA = [...(a.folders ?? [])].sort(), foldersB = [...(b.folders ?? [])].sort();
   return a.query.trim() === b.query.trim()
+    && (a.kind ?? "questions") === (b.kind ?? "questions")
     && a.selection.scope === b.selection.scope
     && tagsA.length === tagsB.length && tagsA.every((key, index) => key === tagsB[index])
     && (tagsA.length < 2 || a.matchAll === b.matchAll)
@@ -141,8 +155,9 @@ export function saveLibrarySearches(state: LibrarySearchState) {
   if (!state.root) return;
   const searches = state.searches.slice(0, MAX_SAVED_SEARCHES);
   const record = {
-    searches: searches.map(({ query, filters, selection, matchAll, sort, document, folders }) => ({
-      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {}), ...(document ? { document } : {}), ...(folders.length ? { folders } : {})
+    searches: searches.map(({ query, filters, selection, matchAll, sort, document, folders, kind }) => ({
+      query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {}), ...(document ? { document } : {}), ...(folders.length ? { folders } : {}),
+      ...(kind === "knowledge" ? { kind } : {})
     })),
     active: Math.max(0, searches.findIndex(search => search.id === state.activeId))
   };
@@ -181,6 +196,7 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
     document: typeof document?.path === "string" && document.path && document.path.length <= 1000
       ? { path: document.path, title: typeof document.title === "string" && document.title ? document.title.slice(0, 200) : document.path.split("/").pop()!.replace(/\.chalklee$/i, "") }
       : null,
-    folders
+    folders,
+    kind: item.kind === "knowledge" ? "knowledge" : "questions"
   };
 }

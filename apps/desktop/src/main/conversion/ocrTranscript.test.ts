@@ -134,6 +134,20 @@ describe("OCR page transcript", () => {
     }
   });
 
+  it("takes the letters under a row of pictures for their choices when no choices are printed after them", () => {
+    const row = (text: string[], top: number) => text.map((item, at) => layout("text", [100 + at * 180, top, 20, 16], item));
+    const pictures = (top: number) => [100, 280, 460, 640].map(x => layout("image", [x - 20, top, 80, 76], ""));
+    const read = (layouts: OcrLayout[]) => ocrPageTranscript(page(layouts), { figureNames: true });
+    // Two questions on the page, each with its pictures for choices; a letter between picture and letter, as OCR reads them.
+    const choices = (top: number) => pictures(top).flatMap((picture, at) => [picture, row(["A", "B", "C", "D"], top + 80)[at]]);
+    const found = read([layout("text", [90, 20, 400, 18], "10. 这个容器的形状可能是（ ）"), ...choices(50), layout("text", [90, 160, 400, 18], "11. 下列图形中是轴对称图形的是（ ）"), ...choices(190)]);
+    expect(found.markdown).toBe("10. 这个容器的形状可能是（ ）\n\nA. [[figure_1]]\n\nB. [[figure_2]]\n\nC. [[figure_3]]\n\nD. [[figure_4]]\n\n11. 下列图形中是轴对称图形的是（ ）\n\nA. [[figure_5]]\n\nB. [[figure_6]]\n\nC. [[figure_7]]\n\nD. [[figure_8]]");
+    expect(found.figures.map(figure => [figure.questionNumber, figure.optionLabel])).toEqual([["10", "A"], ["10", "B"], ["10", "C"], ["10", "D"], ["11", "A"], ["11", "B"], ["11", "C"], ["11", "D"]]);
+    // Choices in words after the pictures: the letters only name them.
+    const named = read([layout("text", [90, 20, 400, 18], "10. 其中是轴对称图形的有（ ）"), ...choices(50), layout("text", [90, 160, 400, 18], "A. 1个  B. 2个  C. 3个  D. 4个")]);
+    expect(named.figures.every(figure => !figure.optionLabel)).toBe(true);
+  });
+
   it("puts short words before the figures to their right, though OCR gives the figures first", () => {
     const pictures = [layout("image", [200, 250, 150, 120], ""), layout("image", [420, 250, 150, 120], "")];
     const read = (words: OcrLayout, figureNames = true) => ocrPageTranscript(page([...pictures, words]), { figureNames }).markdown;

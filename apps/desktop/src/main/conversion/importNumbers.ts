@@ -1,35 +1,19 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { importLetteredLabel, importQuestionLabel } from "../../shared/conversion/questionAnchors";
+import { importLetteredLabel, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel } from "../../shared/conversion/questionAnchors";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
-/**
- * What worked examples and the practice after them are printed with: 例1, 【典例2】, 变式1-1, 跟踪训练3, 【练2】, and a
- * handout's 辨1 (辨析) and 拓2 (拓展). Plain exercise numbers (练习4, 习题5, 第6题) are the paper's own numbering, not a kind
- * of question of their own.
- */
-const NAMES = "典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练|辨析?|拓展?";
-const PRINTED = new RegExp(`^([【\\[〔]?)\\s*(${NAMES})\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*([】\\]〕]?)\\s*[.．、:：]?$`);
-
-interface PrintedLabel { name: string; number: number; sub?: number; brackets: boolean }
-
-/** 例1, 【例1】, 例 1．, 变式1-2: the kind of question a label names and its number as printed. */
-export function importPrintedExampleLabel(text: string): PrintedLabel | undefined {
-  const found = PRINTED.exec(text.normalize("NFKC").trim());
-  if (!found || !found[1] !== !found[5]) return undefined;
-  return { name: found[2], number: Number(found[3]), ...(found[4] ? { sub: Number(found[4]) } : {}), brackets: Boolean(found[1]) };
-}
-
-/** A label as a question's number prints it: 例1, 【例1】, 变式1-1, without the stop after it. */
-const writtenLabel = (label: PrintedLabel) => {
-  const name = `${label.name}${label.number}${label.sub !== undefined ? `-${label.sub}` : ""}`;
-  return label.brackets ? `【${name}】` : name;
+/** Line breaks a paragraph begins with, as a Word paragraph can: they come before its words, not among them. */
+const leadingBreaks = (paragraph: Node) => {
+  let count = 0;
+  while (paragraph.content?.[count]?.type === "hardBreak") count++;
+  return count;
 };
 
 /** Leading text nodes of a paragraph, up to the first formula, picture or other inline node. */
 export const leadingText = (paragraph: Node) => {
   let text = "";
-  for (const node of paragraph.content ?? []) {
+  for (const node of (paragraph.content ?? []).slice(leadingBreaks(paragraph))) {
     if (node.type !== "text") break;
     text += node.text ?? "";
   }
@@ -39,7 +23,7 @@ export const leadingText = (paragraph: Node) => {
 /** Takes the first `length` characters, all in leading text nodes, off a paragraph, and the space after them. */
 export function dropLeadingText(paragraph: Node, length: number) {
   let left = length;
-  const content = [...paragraph.content ?? []];
+  const content = [...paragraph.content ?? []].slice(leadingBreaks(paragraph));
   while (content.length && content[0].type === "text") {
     const text = content[0].text ?? "";
     if (left >= text.length) { left -= text.length; content.shift(); continue; }
@@ -95,15 +79,22 @@ export function numberImportPrintedLabels(document: ChalkLeeDocument) {
     if (number?.mode === "fixed") {
       const fixed = String(number.label ?? "").trim(), lettered = fixed.match(LETTERED_NUMBER);
       if (lettered) count(lettered[1], Number(lettered[2]));
-      if (!opening || !fixed || /^\d+$/.test(fixed)) continue;
-      const printed = importQuestionLabel(text)?.label ?? text.match(LETTERED_PRINTED)?.[0];
-      if (printed && sameLabel(printed, fixed)) found.push({ node, ...opening, length: text.indexOf(printed.trim()) + printed.trim().length, label: fixed });
+      // A number given to a question whose words begin with the label the original prints was counted out, not printed:
+      // a plain one (3 for 【典例1】……), or the label's own numbers (1-1 for 【变式1-1】……). The printed label is its number.
+      const printed = opening ? importQuestionLabel(text) : undefined, example = printed && importPrintedExampleLabel(printed.label);
+      if (opening && (/^\d+$/.test(fixed) || example && example.sub !== undefined && fixed === `${example.number}-${example.sub}`)) {
+        if (example) found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example) });
+        continue;
+      }
+      if (!opening || !fixed) continue;
+      const shown = printed?.label ?? text.match(LETTERED_PRINTED)?.[0];
+      if (shown && sameLabel(shown, fixed)) found.push({ node, ...opening, length: text.indexOf(shown.trim()) + shown.trim().length, label: fixed });
       continue;
     }
     if ((number && number.mode !== "none") || !opening) continue;
     const printed = importQuestionLabel(text), example = printed && importPrintedExampleLabel(printed.label);
     if (example) {
-      found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: writtenLabel(example) });
+      found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example) });
       continue;
     }
     const lettered = importLetteredLabel(text);

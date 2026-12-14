@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { rm } from "node:fs/promises";
 import { activeChoice, uniqueName } from "../../shared/settings/addedServices";
 import {
   isOcrProvider, OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, QWEN_OCR_WORKSPACE_ID,
-  type OcrConfigDraft, type OcrConfigView, type OcrConnectionTest, type OcrKeyField, type OcrProviderId, type OcrSettingsView
+  type OcrConfigDraft, type OcrConfigView, type OcrConnectionTest, type OcrKeyField, type OcrProviderId, type OcrSettingsView,
+  type OcrSwitched
 } from "../../shared/settings/ocr";
 import { checkBaiduOcrAccess } from "../conversion/baiduOcr";
 import { checkDeepSeekKey } from "../conversion/deepseekOcr";
 import { Doc2xPageRecognizer } from "../conversion/doc2xOcr";
+import { GlmLocalPageRecognizer } from "../conversion/glmLocalOcr";
 import { MineruLocalPageRecognizer } from "../conversion/mineruLocalOcr";
+import { PaddleLocalPageRecognizer } from "../conversion/paddleLocalOcr";
 import { pageRecognizer, type ConversionOcr } from "../conversion/pageOcr";
 import { SoMarkPageRecognizer } from "../conversion/somarkOcr";
 import { draftKey, draftName, readSettingsFile, seal, serializer, settingsFile, textField, unseal, writeSettingsFile } from "./addedServices";
@@ -23,6 +27,8 @@ interface StoredOcrSettings {
   choice?: string;
   /** What external AI applications read with; absent until chosen on the 外部连接 page. */
   external?: string;
+  /** Lets external AI applications go on with another OCR added once the balance of the one they read with runs out. */
+  externalFallback?: true;
   configs: StoredOcrConfig[];
 }
 const FILE = "ocr-settings.json";
@@ -49,6 +55,7 @@ async function readSettings(): Promise<StoredOcrSettings> {
   if (Array.isArray(value.configs)) return {
     ...(typeof value.choice === "string" ? { choice: value.choice } : {}),
     ...(typeof value.external === "string" ? { external: value.external } : {}),
+    ...(value.externalFallback === true ? { externalFallback: true as const } : {}),
     configs: value.configs.flatMap(storedConfig)
   };
   // The earlier model stays chosen when it was turned on; turned off, it only declined that model.
@@ -57,7 +64,7 @@ async function readSettings(): Promise<StoredOcrSettings> {
   return { ...(choice && (choice !== EARLIER_ID || configs.length) ? { choice } : {}), configs };
 }
 async function save(settings: StoredOcrSettings) {
-  if (settings.choice || settings.external || settings.configs.length) await writeSettingsFile(FILE, settings);
+  if (settings.choice || settings.external || settings.externalFallback || settings.configs.length) await writeSettingsFile(FILE, settings);
   else await rm(settingsFile(FILE), { force: true });
 }
 const configView = (item: StoredOcrConfig): OcrConfigView => ({
@@ -78,7 +85,8 @@ function externalChoice(settings: StoredOcrSettings): string {
 const view = (settings: StoredOcrSettings): OcrSettingsView => ({
   choice: ownChoice(settings),
   configs: settings.configs.map(configView),
-  external: externalChoice(settings)
+  external: externalChoice(settings),
+  externalFallback: settings.externalFallback === true
 });
 function savedConfig(settings: StoredOcrSettings, id: string): StoredOcrConfig {
   const config = settings.configs.find(item => item.id === id);
@@ -100,7 +108,7 @@ export function normalizeServiceUrl(value: unknown): string {
   try { url = new URL(textField(value)?.trim() ?? ""); } catch { throw new Error("请填写完整的服务地址，例如 http://127.0.0.1:8000。"); }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("服务地址应以 http:// 或 https:// 开头。");
   if (url.username || url.password || url.search || url.hash) throw new Error("服务地址不能包含凭据、查询参数或锚点。");
-  url.pathname = url.pathname.replace(/\/+$/, "").replace(/(?:\/v1)?\/(?:docs|redoc|openapi\.json|health|tasks|file_parse)$/i, "").replace(/\/v1$/i, "") || "/";
+  url.pathname = url.pathname.replace(/\/+$/, "").replace(/(?:\/v1)?\/(?:docs|redoc|openapi\.json|health|tasks|file_parse|layout-parsing|glmocr\/parse)$/i, "").replace(/\/v1$/i, "") || "/";
   return url.href.replace(/\/$/, "");
 }
 const sameOrigin = (left: string | undefined, right: string | undefined) => {
@@ -134,6 +142,7 @@ function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string
       const apiKey = key("apiKey");
       return { provider, baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl), ...(apiKey ? { apiKey } : {}) };
     }
+    case "paddleocr-vl-local": case "glm-ocr-local": return { provider, baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl) };
     case "somark": {
       // The documented base ends in /api/v1; the recognizer adds that path back when it calls /parse/sync.
       const baseUrl = normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl).replace(/\/api$/i, "");
@@ -172,26 +181,69 @@ export function ocrDraftConnection(draft: OcrConfigDraft): Promise<ConversionOcr
 
 /** The OCR used for converting originals, or nothing when the conversion model reads scanned pages itself. */
 export async function conversionOcr(): Promise<ConversionOcr | undefined> {
+  return (await chosenConversionOcr())?.ocr;
+}
+
+/** An OCR added in settings, to read with. */
+export interface ChosenOcr { id: string; name: string; ocr: ConversionOcr }
+
+/** The OCR external AI applications may read scanned pages with, and its name. */
+export async function externalOcr(): Promise<ChosenOcr | undefined> {
   try {
     const settings = await readSettings();
-    const config = settings.configs.find(item => item.id === ownChoice(settings));
-    return config ? savedConnection(config) : undefined;
+    const config = settings.configs.find(item => item.id === externalChoice(settings));
+    return config ? { id: config.id, name: config.name, ocr: savedConnection(config) } : undefined;
   } catch {
-    // Unreadable settings must not stop a conversion that works without OCR.
     return undefined;
   }
 }
 
-/** The OCR external AI applications may read scanned pages with, and its name. */
-export async function externalOcr(): Promise<{ name: string; ocr: ConversionOcr } | undefined> {
+/** The OCR ChalkLee AI converts with, and its name. */
+export async function chosenConversionOcr(): Promise<ChosenOcr | undefined> {
+  // Unreadable settings must not stop a conversion that works without OCR.
   try {
     const settings = await readSettings();
-    const config = settings.configs.find(item => item.id === externalChoice(settings));
-    return config ? { name: config.name, ocr: savedConnection(config) } : undefined;
+    const config = settings.configs.find(item => item.id === ownChoice(settings));
+    return config ? { id: config.id, name: config.name, ocr: savedConnection(config) } : undefined;
   } catch {
     return undefined;
   }
 }
+
+const switches = new EventEmitter();
+/** Hears of each OCR that becomes a choice because the balance of the one before ran out. */
+export function onOcrSwitched(listener: (switched: OcrSwitched) => void): () => void {
+  switches.on("switched", listener);
+  return () => { switches.off("switched", listener); };
+}
+
+/**
+ * The balance of the OCR in use (`from`) ran out: another one added becomes the choice, as choosing it in settings
+ * does, the other side's own first, then in the order added; never one whose balance ran out already (`skip`). When
+ * another was chosen since, it goes on with that one; none when there is no other.
+ */
+function switchForBalance(external: boolean, from: string, skip: readonly string[]): Promise<ChosenOcr | undefined> {
+  return serialized(async () => {
+    const settings = await readSettings();
+    const current = external ? externalChoice(settings) : ownChoice(settings), other = external ? ownChoice(settings) : externalChoice(settings);
+    const ready = (config: StoredOcrConfig | undefined): ChosenOcr | undefined => {
+      if (!config || config.id === from || skip.includes(config.id)) return undefined;
+      try { return { id: config.id, name: config.name, ocr: savedConnection(config) }; } catch { return undefined; }
+    };
+    if (current !== from) return ready(settings.configs.find(item => item.id === current));
+    const next = [settings.configs.find(item => item.id === other), ...settings.configs].map(ready).find(Boolean);
+    if (!next) return undefined;
+    await save(external ? { ...settings, external: next.id } : { ...settings, choice: next.id });
+    const before = settings.configs.find(item => item.id === from)?.name;
+    if (before) switches.emit("switched", { from: before, to: next.name, external } satisfies OcrSwitched);
+    return next;
+  });
+}
+
+/** For external AI applications: the new OCR becomes their choice on the 外部 AI 连接 page. */
+export const switchExternalOcrForBalance = (from: string, skip: readonly string[]) => switchForBalance(true, from, skip);
+/** For ChalkLee AI's conversions: the new OCR becomes the 文字识别 chosen on its page. */
+export const switchConversionOcrForBalance = (from: string, skip: readonly string[]) => switchForBalance(false, from, skip);
 
 // A synthetic 320×160 PNG that reads “123”. Testing a provider never sends the user's document.
 const OCR_TEST_PAGE = "iVBORw0KGgoAAAANSUhEUgAAAUAAAACgCAAAAABYyOpAAAABBUlEQVR42u3asQ4AEAxAwf7/T7OZDKSRoPfmiritiWhKFQgAAgQIUAABAgQogAABAhRAgAABCiBAgAAFECBAgAIIECBAAQQIEKAAAgQIUAABAgQogAABAgQogAABAhRAgAAB6lbAGK3MzMpNAwQIECBAgAABAgQIsA5g/ml75wACBAgQIECAAAECBAjQKgcQIECAAAECBAgQIMCXAE/eAhAgQIAAAQIECBAgwN8BTy5nZb+3AQQIECBAgAABAgQIsHwAAQIECFAAAQIEKIAAAQIUQIAAAQogQIAABRAgQIACCBAgQAEECBCgAAIECFAAAQIEKIAAAQIEKIAAAQIUQIAAAWq3DgMulq6leAGpAAAAAElFTkSuQmCC";
@@ -204,6 +256,8 @@ export async function testOcrConnection(draft: OcrConfigDraft): Promise<OcrConne
   if (ocr.provider === "deepseek") await checkDeepSeekKey(ocr.connection, signal);
   else if (ocr.provider === "baidu-paddleocr-vl") await checkBaiduOcrAccess(ocr.credentials, signal);
   else if (ocr.provider === "mineru-local") await new MineruLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
+  else if (ocr.provider === "paddleocr-vl-local") await new PaddleLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
+  else if (ocr.provider === "glm-ocr-local") await new GlmLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "somark") await new SoMarkPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "doc2x") await new Doc2xPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else await pageRecognizer(ocr).recognize(OCR_TEST_PAGE, "chalklee-ocr-test.png", signal);
@@ -225,6 +279,24 @@ export function chooseExternalOcr(choice: string): Promise<OcrSettingsView> {
     const settings = await readSettings();
     if (choice !== OCR_NONE) savedConfig(settings, choice);
     const next = { ...settings, external: choice };
+    await save(next);
+    return view(next);
+  });
+}
+
+/** Whether external AI applications may go on with another OCR added once the balance of theirs runs out; off by default. */
+export async function externalOcrFallbackAllowed(): Promise<boolean> {
+  return (await readSettings()).externalFallback === true;
+}
+
+/**
+ * Turns going on with another OCR for external AI applications on or off. Their own setting: it spends another account's
+ * money only on what they read, and the teacher who uses only them never opens ChalkLee AI's page.
+ */
+export function setExternalOcrFallback(enabled: boolean): Promise<OcrSettingsView> {
+  return serialized(async () => {
+    const { externalFallback: _earlier, ...settings } = await readSettings();
+    const next: StoredOcrSettings = enabled ? { ...settings, externalFallback: true } : settings;
     await save(next);
     return view(next);
   });
@@ -296,6 +368,7 @@ export function deleteOcrConfig(id: string): Promise<OcrSettingsView> {
     const next: StoredOcrSettings = {
       ...(settings.choice && settings.choice !== id ? { choice: settings.choice } : {}),
       ...(settings.external && settings.external !== id ? { external: settings.external } : {}),
+      ...(settings.externalFallback ? { externalFallback: true as const } : {}),
       configs: settings.configs.filter(item => item.id !== id)
     };
     await save(next);

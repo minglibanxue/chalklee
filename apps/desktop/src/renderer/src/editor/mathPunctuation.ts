@@ -3,6 +3,8 @@ import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
+import { blockDecorationSet } from "./blockDecorations";
+
 /** Marks that never start a line: closing brackets and quotes, and the stops, commas and colons after them. */
 const CLOSING = new Set(Array.from("，。、；：？！）」』】〉》〕］｝”’．,.;:?!)]}％%…"));
 /** Brackets and quotes that never end a line. */
@@ -53,7 +55,7 @@ export const ChalkLeeMathPunctuationExtension = Extension.create({
     return [new Plugin<DecorationSet>({
       key: mathPunctuationKey,
       state: {
-        init: (_config, state) => DecorationSet.create(state.doc, chalkLeeMathPunctuationDecorations(state.doc)),
+        init: (_config, state) => blockDecorationSet(state.doc, chalkLeeMathPunctuationDecorations(state.doc)),
         apply: (transaction, current) => {
           if (!transaction.docChanged) return current;
           // Only the text blocks a change touched are looked at again; the rest keep their marks.

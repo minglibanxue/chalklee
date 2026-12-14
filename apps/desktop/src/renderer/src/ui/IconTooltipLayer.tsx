@@ -16,13 +16,24 @@ export function IconTooltipLayer() {
   const tooltipElementRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
 
+  const visible = tooltip !== null;
   useLayoutEffect(() => {
     const element = tooltipElementRef.current;
-    if (!element || !tooltip) return;
+    if (!element || !visible) return;
     if (typeof element.showPopover === "function") {
       element.popover = "manual";
       try { element.showPopover(); } catch { /* Already in the top layer. */ }
     }
+    return () => {
+      if (typeof element.hidePopover === "function") {
+        try { element.hidePopover(); } catch { /* Already closed. */ }
+      }
+    };
+  }, [visible]);
+
+  useLayoutEffect(() => {
+    const element = tooltipElementRef.current;
+    if (!element || !tooltip) return;
     element.style.marginLeft = "0px";
     element.style.marginTop = "0px";
     const rect = element.getBoundingClientRect();
@@ -39,11 +50,6 @@ export function IconTooltipLayer() {
         : 0;
     element.style.marginLeft = `${horizontalNudge}px`;
     element.style.marginTop = `${verticalNudge}px`;
-    return () => {
-      if (typeof element.hidePopover === "function") {
-        try { element.hidePopover(); } catch { /* Already closed. */ }
-      }
-    };
   }, [tooltip]);
 
   useEffect(() => {
@@ -54,7 +60,8 @@ export function IconTooltipLayer() {
 
     const restoreTitle = (target: HTMLElement | null) => {
       if (!target?.dataset.chalkLeeTooltip) return;
-      target.title = target.dataset.chalkLeeTooltip;
+      // A running task can report a new step while its tooltip is open.
+      if (!target.hasAttribute("title")) target.title = target.dataset.chalkLeeTooltip;
       delete target.dataset.chalkLeeTooltip;
     };
 
@@ -66,8 +73,8 @@ export function IconTooltipLayer() {
     const tooltipFor = (target: HTMLElement): TooltipState => {
       const rect = target.getBoundingClientRect();
       const filename = target.dataset.overflowTooltip;
-      const label = filename ?? target.dataset.chalkLeeTooltip ?? target.title;
-      const variant = filename === undefined ? "default" : "filename";
+      const label = filename ?? (target.title || target.dataset.chalkLeeTooltip || "");
+      const variant = filename !== undefined || target.matches(".conversion-task-file") ? "filename" : "default";
       const menu = target.closest<HTMLElement>(".app-select-menu");
       if (menu) {
         const menuRect = menu.getBoundingClientRect();
@@ -84,8 +91,8 @@ export function IconTooltipLayer() {
       if (target.closest(".app-titlebar, .window-controls, .complete-topbar, .sidebar-pane-header")) {
         return { label, left: rect.left + rect.width / 2, top: rect.bottom + 8, placement: "bottom", variant };
       }
-      // Question controls sit in the paper margin beside the number; their tips stay in the margin.
-      if (target.closest(".workspace-inspector, .chalklee-question-grip, .chalklee-question-basket-mark")) {
+      // Inspector rows keep left placement; paper floating toolbars keep top placement.
+      if (target.closest(".workspace-inspector, .conversion-task-file, .conversion-task-row")) {
         return { label, left: rect.left - 8, top: rect.top + rect.height / 2, placement: "left", variant };
       }
       return { label, left: rect.left + rect.width / 2, top: rect.top - 8, placement: "top", variant };
@@ -98,7 +105,7 @@ export function IconTooltipLayer() {
       activeTargetRef.current = null;
       setTooltip(null);
       const overflowLabel = target.dataset.overflowTooltip;
-      if (overflowLabel !== undefined && target.scrollWidth <= target.clientWidth) return;
+      if (overflowLabel !== undefined && target.scrollWidth <= target.clientWidth && target.scrollHeight <= target.clientHeight + 1) return;
       const label = overflowLabel ?? target.title;
       if (!label) return;
       activeTargetRef.current = target;
@@ -106,7 +113,10 @@ export function IconTooltipLayer() {
         target.dataset.chalkLeeTooltip = target.title;
         target.removeAttribute("title");
       }
-      timerRef.current = window.setTimeout(() => setTooltip(tooltipFor(target)), 320);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (target.isConnected) setTooltip(tooltipFor(target));
+      }, 320);
     };
 
     const hide = (target?: HTMLElement | null) => {
@@ -123,7 +133,7 @@ export function IconTooltipLayer() {
     };
     const onPointerOut = (event: PointerEvent) => {
       const target = activeTargetRef.current;
-      if (!target) return;
+      if (!target || !(event.target instanceof Node) || !target.contains(event.target)) return;
       if (event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return;
       hide(target);
     };
@@ -133,10 +143,14 @@ export function IconTooltipLayer() {
       if (target) show(target);
     };
     const onFocusOut = (event: FocusEvent) => hide(resolveTarget(event.target));
-    const reposition = () => {
+    const reposition = (event: Event) => {
       const target = activeTargetRef.current;
-      if (!target?.isConnected) return hide();
-      setTooltip(tooltipFor(target));
+      if (!target) return;
+      if (!target.isConnected) return hide();
+      if (timerRef.current !== null) return;
+      const next = tooltipFor(target);
+      setTooltip(current => event.type !== "resize" && current && current.left === next.left && current.top === next.top &&
+        current.label === next.label && current.placement === next.placement && current.variant === next.variant ? current : next);
     };
 
     document.addEventListener("pointerover", onPointerOver, true);

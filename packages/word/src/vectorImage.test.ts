@@ -208,6 +208,7 @@ describe("independent vector image previews", () => {
     expect(glyphs([0xb4, 0x2d], "Symbol Tiger Expert")).toEqual(["×−"]);
     expect(glyphs([0xb4, 0x2d], "Symbola")).toEqual(["´-"]);
     expect(glyphs([0x65, 0x50], "MT Extra", 2)).toEqual(["⊙∥"]);
+    expect(glyphs([0x51, 0x50], "MT Extra", 1)).toEqual(["∵∥"]);
     expect(label([0x88, 0x86], "MT Extra")).toBeUndefined();
   });
 

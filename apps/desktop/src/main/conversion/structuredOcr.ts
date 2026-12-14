@@ -5,22 +5,49 @@ import { OcrError, type OcrBox, type OcrLayout, type OcrReference } from "./ocrR
 /** A provider's layout block before checking: its type, text and box in the provider's own scale. */
 export interface StructuredBlock { type: unknown; text: unknown; box: unknown }
 
+/** Characters no printed page holds; tabs and line breaks are not among them. */
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+/**
+ * A picture OCR writes into the words of a table cell as a tag, named after its corners in the page's own scale:
+ * `<img src="imgs/img_in_image_box_893_111_1161_247.jpg">`. Left in the words, the tag was the document's text, and
+ * its "_893_" a numbered blank the paper was then said to miss, which no draft could give it.
+ */
+const PICTURE_TAG = /<img\b[^>]*>/gi;
+const CORNERS = /box_(\d+(?:\.\d+)?)_(\d+(?:\.\d+)?)_(\d+(?:\.\d+)?)_(\d+(?:\.\d+)?)(?!\d)/;
+
 export function structuredOcrPage(provider: string, blocks: StructuredBlock[], size = { width: 1000, height: 1000 }): OcrReference {
   if (!(size.width > 0 && size.height > 0)) throw new OcrError("OCR 页面尺寸无效。");
   const layouts: OcrLayout[] = [];
-  for (const { type, text, box } of blocks) {
+  for (const { type, text: raw, box } of blocks) {
     if (typeof type !== "string") throw new OcrError("OCR 区域类型无效。");
     const figure = type === "image" || type === "chart";
+    const text = typeof raw === "string" ? raw.replace(CONTROL, "") : raw;
+    // A block of nothing but control characters, such as a table read as ten NULs, is a reading gone wrong: the page
+    // is read another way rather than lose what the block holds.
+    if (!figure && typeof raw === "string" && typeof text === "string" && raw.trim() && !text.trim()) throw new OcrError("OCR 返回的这一页内容已损坏。");
     if (!figure && (typeof text !== "string" || !text.trim())) continue;
     if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new OcrError("OCR 区域坐标无效。");
-    const [x1, y1, x2, y2] = box.map((value, index) => Math.max(0, Math.min(1000, value * 1000 / (index % 2 ? size.height : size.width))));
+    const scaled = (corners: number[]) => corners.map((value, index) => Math.max(0, Math.min(1000, value * 1000 / (index % 2 ? size.height : size.width))));
+    const [x1, y1, x2, y2] = scaled(box);
     if (x1 >= x2 || y1 >= y2) throw new OcrError("OCR 区域坐标无效。");
     const bounds: OcrBox = [x1, y1, x2 - x1, y2 - y1];
-    const content = figure ? undefined : ocrBlockText(type, text as string);
+    // Each picture written as a tag is put where it is printed, as one drawn in a cell is; one with no corners named is
+    // left out, as its tag can say nothing in the words.
+    const pictures: OcrBox[] = [];
+    const words = figure ? undefined : (text as string).replace(PICTURE_TAG, tag => {
+      const [a, b, c, d] = scaled((tag.match(CORNERS)?.slice(1) ?? []).map(Number));
+      if (!(c > a && d > b)) return "";
+      pictures.push([a, b, c - a, d - b]);
+      return "\uFFFC";
+    });
+    const content = words === undefined ? undefined : ocrBlockText(type, words);
     const formula = type === "display_formula" || type === "inline_formula";
     const delimiter = type === "display_formula" ? "$$" : "$";
     const value = formula && content && !content.startsWith("$") ? delimiter + content + delimiter : content;
-    layouts.push({ id: `block_${layouts.length + 1}`, type, box: bounds, ...(value ? { text: value } : {}) });
+    // The words may say less of the pictures than there were: they are kept in their order only when all are there.
+    const marked = value?.split("\uFFFC").length ?? 1;
+    const placed = pictures.length && marked - 1 === pictures.length ? { pictures } : {};
+    layouts.push({ id: `block_${layouts.length + 1}`, type, box: bounds, ...(value ? { text: marked - 1 && !placed.pictures ? value.replaceAll("\uFFFC", "") : value } : {}), ...placed });
   }
   if (!layouts.length) throw new OcrError("OCR 没有识别出这一页的内容。");
   const unitId = "page_1";

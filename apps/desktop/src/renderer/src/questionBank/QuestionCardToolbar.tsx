@@ -28,8 +28,9 @@ type Menu = "insert" | "table" | "color" | "highlight" | null;
  * The paper's toolbar for a question edited on its library card: the same buttons for what is written in it. The
  * document's own look (fonts, sizes, spacing, lists and alignment) stays as the document sets it.
  */
-export function QuestionCardToolbar({ editor, imageBusy, onInsertImage, onNotice }: {
+export function QuestionCardToolbar({ editor, label = "题目编辑工具栏", imageBusy, onInsertImage, onNotice }: {
   editor: Editor;
+  label?: string;
   imageBusy: boolean;
   onInsertImage(): void;
   onNotice(notice: string): void;
@@ -71,7 +72,7 @@ export function QuestionCardToolbar({ editor, imageBusy, onInsertImage, onNotice
   };
 
   return (
-    <div ref={rootRef} className="chalklee-editor-toolbar question-card-toolbar" role="toolbar" aria-label="题目编辑工具栏">
+    <div ref={rootRef} className="chalklee-editor-toolbar question-card-toolbar" role="toolbar" aria-label={label}>
       <div className="chalklee-toolbar-group">
         <ToolbarButton label="撤销" active={false} disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}><Undo2 size={15} /></ToolbarButton>
         <ToolbarButton label="重做" active={false} disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}><Redo2 size={15} /></ToolbarButton>

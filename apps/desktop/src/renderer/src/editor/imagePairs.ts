@@ -1,8 +1,10 @@
+import { AUTOMATIC, PAIRED, blockContentKinds } from "./blockContent";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { chalkLeeImagePairs, chalkLeeRepairImagePairs } from "./imageLayout";
+import { imageDropPreviewPlugin } from "./imageDropPreview";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 
 export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
@@ -13,6 +15,16 @@ export const CHALKLEE_CROP_IMAGE_EVENT = "chalklee:crop-image";
 
 type ImageSlotBinding = { id: string; receive(slot: HTMLElement | null): void };
 const imageSlotTrackers = new WeakMap<HTMLElement, ReturnType<typeof trackImageSlots>>();
+const withoutSlots = new WeakSet<HTMLElement>();
+const automaticRows = new WeakMap<HTMLElement, { end: () => number | undefined; size: number }>();
+
+/** A widget moves with its images when text is inserted above it. Read its
+ * current position for both pagination and drop targets, even after undo. */
+export function chalkLeeImageRowRange(row: HTMLElement) {
+  const binding = automaticRows.get(row);
+  const to = binding?.end();
+  return binding && to != null ? { from: to - binding.size, to } : undefined;
+}
 
 /** Read the editor's current slots together, once per layout frame. */
 export function observeChalkLeeImageSlot(content: HTMLElement, id: string, receive: ImageSlotBinding["receive"]) {
@@ -39,7 +51,7 @@ function trackImageSlots(content: HTMLElement) {
     frame = requestAnimationFrame(() => {
       frame = undefined;
       const slots = new Map<string, HTMLElement | null>();
-      for (const slot of content.querySelectorAll<HTMLElement>("[data-chalklee-image-slot]")) {
+      if (!withoutSlots.has(content)) for (const slot of content.querySelectorAll<HTMLElement>("[data-chalklee-image-slot]")) {
         const id = slot.dataset.chalkleeImageSlot!;
         if (!slots.has(id)) slots.set(id, slot.closest<HTMLElement>("[data-image-pair]")?.dataset.suspended === "true" ? null : slot);
       }
@@ -56,7 +68,7 @@ function trackImageSlots(content: HTMLElement) {
 export const ChalkLeeImagePairsExtension = Extension.create({
   name: "chalkLeeImagePairs",
   addProseMirrorPlugins() {
-    return [chalkLeeImagePairPlugin()];
+    return [chalkLeeImagePairPlugin(), imageDropPreviewPlugin];
   }
 });
 
@@ -65,13 +77,15 @@ export function chalkLeeImagePairPlugin() {
     return new Plugin({
       key: new PluginKey("chalkLeeImagePairs"),
       appendTransaction(transactions, _old, state) {
-        return transactions.some(tr => tr.docChanged) ? chalkLeeRepairImagePairs(state) : null;
+        return transactions.some(tr => tr.docChanged) && (blockContentKinds(state.doc) & PAIRED) ? chalkLeeRepairImagePairs(state) : null;
       },
       props: {
         decorations(state) {
           const cached = decorationsByDocument.get(state.doc);
           if (cached) return cached;
-          const decorations = chalkLeeImagePairs(state.doc).map(pair => Decoration.widget(pair.rowAt, () => {
+          const kinds = blockContentKinds(state.doc);
+          const pairs = kinds & PAIRED ? chalkLeeImagePairs(state.doc) : [];
+          const decorations = pairs.map(pair => Decoration.widget(pair.rowAt, () => {
             const row = document.createElement("div");
             row.className = "chalklee-image-pair-row";
             row.dataset.imagePair = pair.id;
@@ -94,11 +108,12 @@ export function chalkLeeImagePairPlugin() {
             }
             return row;
           }, { side: -10, key: `${pair.id}:${pair.from}:${pair.rowAt}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
-          for (const group of chalkLeeAutomaticImageRows(state.doc)) decorations.push(Decoration.widget(group.to, () => {
+          const rows = kinds & AUTOMATIC ? chalkLeeAutomaticImageRows(state.doc) : [];
+          for (const group of rows) decorations.push(Decoration.widget(group.to, (_view, getPos) => {
             const row = document.createElement("div");
             row.className = "chalklee-auto-image-row";
             row.dataset.automaticImageRow = group.id;
-            row.dataset.rowFrom = String(group.from); row.dataset.rowTo = String(group.to);
+            automaticRows.set(row, { end: getPos, size: group.to - group.from });
             row.contentEditable = "false";
             for (const image of group.images) {
               const slot = document.createElement("div");
@@ -108,7 +123,11 @@ export function chalkLeeImagePairPlugin() {
               row.append(slot);
             }
             return row;
-          }, { side: -10, key: `auto:${group.id}:${group.from}:${group.to}:${group.images.map(image => image.widthPt).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
+          }, {
+            side: -10,
+            key: "auto:" + JSON.stringify(group.images.map(({ node, widthPt }) => [node.attrs.id, widthPt, node.nodeSize])),
+            ignoreSelection: true, stopEvent: () => true
+          }));
           const result = DecorationSet.create(state.doc, decorations);
           decorationsByDocument.set(state.doc, result);
           return result;
@@ -118,6 +137,10 @@ export function chalkLeeImagePairPlugin() {
         let frame = 0;
         let editable = view.editable;
         const announce = () => {
+          // An empty set still needs to notify previously paired pictures
+          // to return to their original places, but there are no slots to find.
+          if (decorationsByDocument.get(view.state.doc) === DecorationSet.empty) withoutSlots.add(view.dom);
+          else withoutSlots.delete(view.dom);
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => view.dom.dispatchEvent(new Event(CHALKLEE_IMAGE_LAYOUT_EVENT)));
         };
@@ -127,7 +150,7 @@ export function chalkLeeImagePairPlugin() {
             if (next.state.doc !== previous.doc || next.editable !== editable) announce();
             editable = next.editable;
           },
-          destroy: () => cancelAnimationFrame(frame)
+          destroy: () => { withoutSlots.delete(view.dom); cancelAnimationFrame(frame); }
         };
       }
     });

@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, pruneChalkLeeProvenance, validateChalkLeeSemantics, type ChalkLeeDocument, mergeChalkLeeTextRuns } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { QuestionBankIndex } from "./questionIndex";
+import { PaperReader } from "./paperIndexData";
 import { scanWorkspace } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { encodePng, renderDrawing, ring, triangle } from "../../test-fixtures/png";
@@ -23,9 +26,10 @@ const question = (id: string, stem: string, image?: string) => ({
 });
 const png = (byte: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, byte]);
 
-async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = [], note?: string) {
+async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = [], note?: string, knowledgeMarked = false) {
   const document: ChalkLeeDocument = createEmptyChalkLeeDocument(path.basename(file));
   if (note) document.metadata.note = note;
+  if (knowledgeMarked) document.metadata.knowledgeMarked = true;
   document.content.content = questions as ChalkLeeDocument["content"]["content"];
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, await createChalkLeeArchive(document, assets.map(asset => ({ id: asset.id, path: `assets/${asset.id}.png`, mediaType: "image/png", data: asset.data }))));
@@ -55,6 +59,152 @@ async function openIndex(options: ConstructorParameters<typeof QuestionBankIndex
 }
 
 describe("workspace question bank index", () => {
+  it("keeps full and short papers searchable across a background scan and cache reload", async () => {
+    const large = Array.from({ length: 65 }, (_, n) => question(`q${n}`, `求圆锥体积，半径为${n}厘米`));
+    await writePaper(path.join(root, "立体几何.chalklee"), large, [], "期末复习");
+    await Promise.all(Array.from({ length: 125 }, (_, n) =>
+      writePaper(path.join(root, `练习${n}.chalklee`), [question(`s${n}`, `平移${n}个单位`)])));
+    const illustrated = createEmptyChalkLeeDocument("图文练习");
+    illustrated.content.content = [question("picture", "在图中标出圆心", "img0")] as ChalkLeeDocument["content"]["content"];
+    await writeFile(path.join(root, "图文练习.chalklee"), await createChalkLeeArchive(illustrated, [
+      { id: "img0", mediaType: "image/png", path: "assets/img0.png", data: encodePng(renderDrawing(ring, 150, 90, 6)) },
+      { id: "img1", mediaType: "image/png", path: "assets/img1.png", data: new Uint8Array(16 * 1024 * 1024) }
+    ], { storeCompressedImages: true }));
+    const workerPath = fileURLToPath(new URL("./paperWorker.ts", import.meta.url));
+    const packed = vi.fn(), exited = vi.fn(), started = vi.fn();
+    const reader = new PaperReader(job => {
+      started();
+      const worker = new Worker(`require("tsx/cjs"); require(${JSON.stringify(workerPath)})`, {
+        eval: true, workerData: job, transferList: [job.bytes.buffer]
+      });
+      worker.on("message", reply => { if (reply.result?.packed) packed(); });
+      return worker.once("exit", exited);
+    });
+    const totals: [number, number][] = [];
+    const first = createIndex({
+      largePaperReader: reader, rebuildDelayMs: 0,
+      changed: ({ status }) => {
+        const results = first.search({ query: "", limit: 1 });
+        totals.push([status.questionCount, results.total]);
+      }
+    });
+    await first.open(root, (await scanWorkspace(root)).root);
+    await first.flush();
+    expect(totals.some(([count]) => count > 0 && count < 194)).toBe(true);
+    expect(totals.every(([count, found]) => count === found)).toBe(true);
+    expect(packed).toHaveBeenCalledOnce();
+    expect(exited.mock.calls.length).toBe(started.mock.calls.length);
+    const reopened = await openIndex();
+    for (const index of [first, reopened]) {
+      expect(index.search({ query: "平移" }).total).toBe(125);
+      expect(index.search({ query: "圆心" }).items).toMatchObject([{ questionId: "picture", imageCount: 1 }]);
+      expect(index.search({ query: "圆锥 期末" }).total).toBe(65);
+      expect(index.search({ query: "半径为64" }).items).toMatchObject([{ questionId: "q64", documentNote: "期末复习" }]);
+      expect(index.search({ query: "反比例" }).items).toMatchObject([{ questionId: "q1" }]);
+    }
+  });
+
+  it("indexes and updates large illustrated papers without retaining the reader or losing their notes", async () => {
+    const file = path.join(root, "图文.chalklee");
+    const document = createEmptyChalkLeeDocument("图文");
+    document.metadata.note = "配图练习";
+    const figure = encodePng(renderDrawing(ring, 150, 90, 6));
+    const assets = [figure, new Uint8Array(16 * 1024 * 1024)].map((data, i) =>
+      ({ id: "img" + i, mediaType: "image/png", path: `assets/img${i}.png`, data }));
+    const save = async (stem: string) => {
+      document.content.content = [question("diagram", stem, "img0")] as ChalkLeeDocument["content"]["content"];
+      await writeFile(file, await createChalkLeeArchive(document, assets, { storeCompressedImages: true }));
+    };
+    const workerPath = fileURLToPath(new URL("./paperWorker.ts", import.meta.url));
+    const results: number[] = [];
+    const exited = vi.fn();
+    const largePaperReader = new PaperReader(job => {
+      const worker = new Worker(`require("tsx/cjs"); require(${JSON.stringify(workerPath)})`, {
+        eval: true, workerData: job, transferList: [job.bytes.buffer]
+      });
+      worker.on("message", reply => { if (reply.result) results.push(reply.result.added.size); });
+      return worker.once("exit", exited);
+    });
+    await save("求图中圆环面积");
+    const index = await openIndex({ largePaperReader });
+    expect(index.search({ query: "圆环" }).items).toMatchObject([{ questionId: "diagram", documentNote: "配图练习" }]);
+    await save("求图中阴影面积");
+    await index.update(file);
+    await index.flush();
+    expect(index.search({ query: "圆环" }).total).toBe(0);
+    expect(index.search({ query: "阴影" }).total).toBe(1);
+    expect(results).toEqual([1, 0]);
+    expect(exited).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers a transferred paper on worker failure and discards queued reads after switching workspaces", async () => {
+    const location = { path: path.join(root, "高三", "数列卷.chalklee"), relativePath: "高三/数列卷.chalklee", documentTitle: "数列卷" };
+    const start = vi.fn(() => new Worker("process.exit(1)", { eval: true }));
+    const reader = new PaperReader(job => {
+      structuredClone(job.bytes, { transfer: [job.bytes.buffer] });
+      return start();
+    });
+    const first = reader.read(root, location, new Map(), () => true);
+    let current = true;
+    const queued = reader.read(root, location, new Map(), () => current);
+    current = false;
+    expect((await first)?.entries).toMatchObject([{ questionId: "q3" }]);
+    expect(await queued).toBeUndefined();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("lists knowledge from saved lectures, keeps it in the cache and reads it back with its pictures", async () => {
+    const lecture = path.join(root, "初三", "函数讲义.chalklee");
+    await writePaper(lecture, [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k>0 时两支分别在第一、三象限，k<0 时在第二、四象限。")),
+      { type: "image", attrs: { id: "fig", assetId: "img9", widthPt: 120 } },
+      { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
+    ], [{ id: "img9", data: png(9) }]);
+    // Gone through already, a marked lecture is not offered again; a test paper never is.
+    await writePaper(path.join(root, "初三", "已整理.chalklee"), [
+      { type: "heading", attrs: { id: "m1", level: 2, knowledge: { title: "一次函数的性质", lastBlockId: "m1p" } }, content: [text("方法提炼")] },
+      paragraph("m1p", text("k>0 时 y 随 x 的增大而增大，k<0 时 y 随 x 的增大而减小，b 决定与 y 轴交点的位置。"))
+    ], [], undefined, true);
+    const olderTime = new Date(Date.UTC(2026, 0, 1));
+    const newerTime = new Date(Date.UTC(2026, 0, 2));
+    await utimes(lecture, olderTime, olderTime);
+    await utimes(path.join(root, "初三", "已整理.chalklee"), newerTime, newerTime);
+    await writePaper(path.join(root, "初三", "期中.chalklee"), [question("t1", "一次函数的图象"), question("t2", "勾股定理")]);
+    const index = await openIndex();
+    const found = index.searchKnowledge({ query: "双曲线" });
+    expect(found.items).toMatchObject([{ knowledgeId: "h1", title: "考点一 反比例函数的图象", tags: ["反比例函数"], imageCount: 1 }]);
+    expect(found.pending).toBe(1);
+    expect(index.searchKnowledge({ query: "", sort: "document" }).items.map(item => item.knowledgeId)).toEqual(["h1", "m1"]);
+    expect(index.searchKnowledge({ query: "", sort: "recent" }).items.map(item => item.knowledgeId)).toEqual(["m1", "h1"]);
+    expect(index.knowledgeToOrganize({ folders: ["初三"] })).toEqual({ documents: [{ path: lecture, relativePath: "初三/函数讲义.chalklee" }], marked: 1 });
+    expect(index.knowledgeToOrganize({ folders: ["初二"] }).documents).toEqual([]);
+    expect(index.searchKnowledge({ query: "一次函数" }).items).toMatchObject([{ knowledgeId: "m1", title: "一次函数的性质", marked: true }]);
+    expect(found.facets.tagTree?.used).toEqual(["反比例函数"]);
+    const snapshot = await index.knowledgeSnapshot(lecture, "h1");
+    expect(snapshot.nodes.map(node => node.attrs?.id)).toEqual(["h1", "p1", "fig"]);
+    expect(snapshot.assets.map(asset => asset.id)).toEqual(["img9"]);
+    expect(snapshot.document.content.content).toHaveLength(3);
+    await expect(index.knowledgeSnapshot(lecture, "q9")).rejects.toThrow("这段知识已不存在");
+    index.close();
+
+    const reopened = await openIndex();
+    const listed = reopened.searchKnowledge({ query: "" });
+    expect(listed.items.map(item => item.knowledgeId).sort()).toEqual(["h1", "m1"]);
+    expect(listed.pending).toBe(1);
+    // Both lectures are in 初三, so their knowledge is for 九年级.
+    expect(listed.facets.grades).toEqual([{ value: 9, count: 2 }]);
+    reopened.close();
+
+    // Knowledge cached before it had grades is read again from its document.
+    const file = path.join(root, ".chalklee", "question-bank", "index.json");
+    const cache = JSON.parse(await readFile(file, "utf8"));
+    for (const document of cache.documents) for (const entry of document.knowledge ?? []) { delete entry.ownGrades; delete entry.autoGrades; }
+    await writeFile(file, JSON.stringify(cache));
+    const older = await openIndex();
+    expect(older.searchKnowledge({ query: "", grade: 9 }).items.map(item => item.knowledgeId).sort()).toEqual(["h1", "m1"]);
+  });
+
   it("finds a document's questions by its note, lists the note for file searches and keeps it in the cache once", async () => {
     const paper = path.join(root, "初三", "期中.chalklee");
     await writePaper(paper, [question("q4", "一次函数的图象"), question("q5", "勾股定理")], [], "实验中学 2024 秋季期中，均分 78");
@@ -176,7 +326,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(17);
+    expect(cache.version).toBe(23);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -191,7 +341,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(17);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(23);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -199,7 +349,7 @@ describe("workspace question bank index", () => {
     expect(index.search({ query: "" }).status.failedDocuments).toBe(0);
   });
 
-  it("indexes every ChalkLee, reports progress and persists a cache that skips unchanged files", async () => {
+  it("indexes every ChalkLee and skips unchanged files in the current cache", async () => {
     const series = path.join(root, "高三", "数列卷.chalklee");
     const fixedTime = new Date(Date.UTC(2026, 0, 1));
     await utimes(series, fixedTime, fixedTime);
@@ -218,6 +368,41 @@ describe("workspace question bank index", () => {
     const cachedIndex = createIndex({ rebuildDelayMs: 0 });
     await cachedIndex.open(root, (await scanWorkspace(root)).root);
     expect(cachedIndex.search({ query: "等比" }).items.map(item => item.questionId)).toEqual(["q3"]);
+    // A basket pick must not trust size and mtime after the paper was replaced.
+    expect(await cachedIndex.entry(series, "q3")).toBeNull();
+    await cachedIndex.shutdown();
+  });
+
+  it("reuses unchanged basket entries after reopening and rechecks edited or removed papers", async () => {
+    const file = path.join(root, "高三", "数列卷.chalklee");
+    const initial = await openIndex();
+    const old = await initial.entry(file, "q3");
+    await initial.shutdown();
+    const index = await openIndex();
+    const ready = index.search({ query: "等比" });
+    expect(await index.entry(file, "q3")).toEqual(old);
+    await index.flush();
+    expect(index.searchIfChanged({ query: "等比" }, ready.searchVersion!)).toBeNull();
+    await writePaper(file, [question("q3", "刚保存的等差数列")]);
+    expect(await index.entry(file, "q3")).toMatchObject({ stem: "刚保存的等差数列" });
+    await rm(file);
+    expect(await index.entry(file, "q3")).toBeNull();
+    await index.shutdown();
+  });
+
+  it("repairs damaged packed question pages from the saved paper", async () => {
+    const paper = path.join(root, "长卷.chalklee");
+    await writePaper(paper, Array.from({ length: 81 }, (_, n) => question("large" + n, "长卷练习" + n)));
+    await openIndex();
+    const file = path.join(root, ".chalklee", "question-bank", "index.json");
+    const cache = JSON.parse(await readFile(file, "utf8"));
+    const stored = cache.documents.find((doc: { relativePath: string }) => doc.relativePath === "长卷.chalklee");
+    expect(stored.pages.length).toBeGreaterThan(1);
+    stored.pages[1] = "corrupt";
+    await writeFile(file, JSON.stringify(cache));
+    const repaired = await openIndex();
+    expect(repaired.search({ query: "长卷练习" }).total).toBe(81);
+    expect((await repaired.entry(paper, "large80"))?.stem).toBe("长卷练习80");
   });
 
   it.each([false, true])("groups figures cropped from other printings with scan cache=%s", async cached => {
@@ -304,6 +489,33 @@ describe("workspace question bank index", () => {
     expect(reopened.search({ query: "最后一次修改" }).total).toBe(1);
     expect(reopened.search({ query: "第一次修改" }).total).toBe(0);
     expect(reopened.search({ query: "批量整理后" }).total).toBe(129);
+  });
+
+  it("keeps independent packed questions in order as a copy appears, moves and disappears", async () => {
+    const a = path.join(root, "主卷.chalklee"), b = path.join(root, "副卷.chalklee");
+    const stem = (n: number) => `一块矩形草坪的面积为 ${n} 平方米，请写出其长和宽的一组可能取值。`;
+    const originals = Array.from({ length: 130 }, (_, i) => question("row" + i, stem(i + 100)));
+    await writePaper(a, originals);
+    const index = await openIndex();
+    const rows = (bank: QuestionBankIndex) => bank.search({ query: "矩形草坪", limit: 200 }).items;
+    const expected = originals.map(q => q.attrs.id);
+    expect(rows(index).map(q => q.questionId)).toEqual(expected);
+    for (const i of [64, 5]) {
+      await writePaper(b, [question("copy", stem(i + 100))]);
+      await index.update(b);
+      const copies = index.copies(b, "copy");
+      expect(copies.map(q => q.questionId)).toEqual(["copy", expected[i]]);
+      expect(index.copies(a, "row129").map(q => q.questionId)).toEqual(["row129"]);
+      expect(rows(index)).toHaveLength(expected.length);
+      expect(rows(index).filter(q => q.duplicates.length)).toHaveLength(1);
+    }
+    await index.flush();
+    const reopened = await openIndex();
+    expect(reopened.copies(a, "row5").map(q => q.questionId)).toEqual(["row5", "copy"]);
+    await reopened.remove(b);
+    await reopened.flush();
+    expect(rows(reopened).map(q => q.questionId)).toEqual(expected);
+    expect(rows(reopened).every(q => !q.duplicates.length)).toBe(true);
   });
 
   it("regroups a recognition slip when the neighbouring question changes in another numeric partition", async () => {
@@ -471,6 +683,93 @@ describe("workspace question bank index", () => {
     expect((await afterDelete.readBasket())[0]).toMatchObject({ questionId: "q1", status: "missing", entry: null });
   });
 
+  it("takes a subquestion into the basket by itself, with its group's material and its share of the summary answer", async () => {
+    const paper = path.join(root, "一年级", "第十三周练习.chalklee");
+    const sub = (id: string, label: string, stem: string) => ({ type: "question", attrs: { id, number: { mode: "fixed", label } },
+      content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text(stem))] }] });
+    const worksheet = (second: string) => ({ type: "questionGroup", attrs: { id: "g1", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "g1_m" }, content: [paragraph("g1_mp", text("选一选。画“√”。"))] },
+      { type: "subQuestionList", attrs: { id: "g1_l" }, content: [sub("s1", "(1)", "猜一猜，下图中哪个点是 17？"), sub("s2", "(2)", second)] },
+      { type: "questionAnswer", attrs: { id: "g1_a" }, content: [paragraph("g1_ap", text("（1）乙（2）17"))] }
+    ] });
+    await writePaper(paper, [question("q0", "数一数"), worksheet("小玲用 7 颗珠子表示一个数，这个数是多少？")]);
+    const index = await openIndex();
+    const entry = (await index.entry(paper, "s2"))!;
+    expect(entry).toMatchObject({ questionId: "s2", partOf: "g1", number: "2(2)", group: true, subQuestionCount: 1, answer: expect.stringContaining("17") });
+    expect(entry.answer).not.toContain("乙");
+    const [item] = await index.writeBasket([{ relativePath: entry.relativePath, questionId: "s2", groupId: "g1", contentHash: entry.contentHash, addedAt: 1, insertedInto: [] }]);
+    expect(item).toMatchObject({ status: "ready", groupId: "g1", entry: { questionId: "s2", partOf: "g1" } });
+
+    const snapshot = await index.snapshot(paper, "s2", true, true);
+    expect(snapshot.contentHash).toBe(entry.contentHash);
+    expect(snapshot.node.type).toBe("questionGroup");
+    const list = (snapshot.node.content as Array<{ type: string; content?: Array<{ attrs: { id: string } }> }>).find(child => child.type === "subQuestionList")!;
+    expect(list.content!.map(child => child.attrs.id)).toEqual(["s2"]);
+    // Read without `part`, a subquestion is still itself alone, as the whiteboard shows it.
+    expect((await index.snapshot(paper, "s2")).node.type).toBe("question");
+
+    const moved = path.join(root, "第十三周练习.chalklee");
+    await rename(paper, moved);
+    const afterMove = await openIndex();
+    const followed = await afterMove.readBasket();
+    expect(followed[0]).toMatchObject({ status: "ready", relativePath: "第十三周练习.chalklee", groupId: "g1" });
+    // The app saves the basket as it now reads.
+    await afterMove.writeBasket(followed);
+    await writePaper(moved, [question("q0", "数一数"), worksheet("小玲用 8 颗珠子表示一个数，这个数是多少？")]);
+    expect((await (await openIndex()).readBasket())[0]).toMatchObject({ status: "changed", relativePath: "第十三周练习.chalklee" });
+    await writePaper(moved, [question("q0", "数一数")]);
+    expect((await (await openIndex()).readBasket())[0]).toMatchObject({ status: "missing", entry: null });
+  });
+
+  it("keeps knowledge in the basket among its questions, saved where a version knowing only questions passes it over", async () => {
+    const lecture = path.join(root, "初三", "函数讲义.chalklee");
+    await writePaper(lecture, [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k>0 时两支分别在第一、三象限，k<0 时在第二、四象限。")),
+      { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
+    ]);
+    const index = await openIndex();
+    const [piece] = index.searchKnowledge({ query: "双曲线" }).items;
+    const [q1] = index.search({ query: "反比例函数的图象经过点 A" }).items;
+    const saved = await index.writeBasket([
+      { relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: piece.contentHash, addedAt: 1, insertedInto: [] },
+      { relativePath: q1.relativePath, questionId: q1.questionId, contentHash: q1.contentHash, addedAt: 2, insertedInto: [] },
+      // Added from the paper before the library had read it.
+      { relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: "", addedAt: 3, insertedInto: [] }
+    ]);
+    expect(saved.map(item => [item.knowledgeId ?? item.questionId, item.status, item.knowledge?.title ?? item.entry?.stem])).toEqual([
+      ["h1", "ready", "考点一 反比例函数的图象"],
+      ["q1", "ready", "反比例函数的图象经过点 A"]
+    ]);
+    // Without a question id, a version that reads only questions skips the knowledge and keeps the rest.
+    const file = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "basket.json"), "utf8"));
+    expect(file.items.map((item: Record<string, unknown>) => [item.questionId, item.knowledgeId])).toEqual([[undefined, "h1"], ["q1", undefined]]);
+
+    const fresh = await index.writeBasket([{ relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: "", addedAt: 1, insertedInto: [] }]);
+    expect(fresh[0]).toMatchObject({ status: "ready", contentHash: piece.contentHash });
+    // Saved with what was found, so an edit afterwards shows as changed.
+    expect(JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "basket.json"), "utf8")).items[0].contentHash).toBe(piece.contentHash);
+
+    await writePaper(lecture, [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k 的符号决定两支所在的象限。"))
+    ]);
+    await index.writeBasket([{ relativePath: piece.relativePath, questionId: "", knowledgeId: "h1", contentHash: piece.contentHash, addedAt: 1, insertedInto: [] }]);
+    const changedOne = await openIndex();
+    expect((await changedOne.readBasket())[0]).toMatchObject({ knowledgeId: "h1", status: "changed" });
+    await rename(lecture, path.join(root, "讲义（移动）.chalklee"));
+    await writePaper(path.join(root, "讲义（移动）.chalklee"), [
+      { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("考点一 反比例函数的图象")] },
+      paragraph("p1", text("反比例函数的图象是双曲线，k>0 时两支分别在第一、三象限，k<0 时在第二、四象限。")),
+      { ...question("q9", "已知反比例函数的图象经过点 (1, 2)……"), attrs: { id: "q9", number: { mode: "auto" }, tags: ["反比例函数"] } }
+    ]);
+    const moved = await openIndex();
+    expect((await moved.readBasket())[0]).toMatchObject({ knowledgeId: "h1", status: "ready", relativePath: "讲义（移动）.chalklee" });
+    await writePaper(path.join(root, "讲义（移动）.chalklee"), [question("q9", "已知反比例函数的图象经过点 (1, 2)……")]);
+    const gone = await openIndex();
+    expect((await gone.readBasket())[0]).toMatchObject({ knowledgeId: "h1", status: "missing", knowledge: null });
+  });
+
   it("reads a just-saved question from the paper for the basket before the index rebuilds", async () => {
     const index = await openIndex({ rebuildDelayMs: 60_000 });
     const file = path.join(root, "初三", "新卷.chalklee");
@@ -480,7 +779,7 @@ describe("workspace question bank index", () => {
     expect(await index.entry(file, "absent")).toBeNull();
     const [item] = await index.writeBasket([{ relativePath: entry!.relativePath, questionId: "q9", contentHash: entry!.contentHash, addedAt: 1, insertedInto: [] }]);
     expect(item).toMatchObject({ status: "ready", entry: { stem: "刚保存的新题" } });
-    index.close();
+    await index.shutdown();
   });
 
   it("keeps the tag groups per workspace, normalized, and counts search results by them", async () => {

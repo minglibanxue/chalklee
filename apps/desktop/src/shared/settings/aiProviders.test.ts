@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { AI_PROVIDER_PRESETS, aiProviderGroup, aiProviderPreset, aiProviderRegion, defaultAiServiceName, presetBaseUrl, presetModels } from "./aiProviders";
+import { AI_PROVIDER_PRESETS, aiProviderGroup, aiProviderPreset, aiProviderRegion, balanceFallback, defaultAiServiceName, presetBaseUrl, presetModels, textWithName, type AiServiceView } from "./aiProviders";
+
+describe("going on with another model when the balance runs out", () => {
+  const service = (id: string, provider: AiServiceView["provider"], models: string[], hasApiKey = true): AiServiceView =>
+    ({ id, provider, name: id, baseUrl: "", api: "openai-completions", models, proxy: "direct", hasApiKey });
+  const services = [service("DeepSeek", "deepseek", ["flash"]), service("没有 Key", "openai", ["gpt"], false), service("OpenCode", "opencode", ["default"]), service("千问", "qianwen", ["plus", "max"])];
+  it("takes the model chosen for the other purpose first, then the first ready service, never the same one or one already out", () => {
+    const view = { services, current: { serviceId: "千问", model: "max" }, conversion: { serviceId: "DeepSeek", model: "flash" } };
+    expect(balanceFallback(view, "conversion")).toEqual({ serviceId: "千问", model: "max", name: "千问" });
+    expect(balanceFallback(view, "conversion", ["千问"])).toBeUndefined();
+    // A command-line tool that takes no pictures can talk but not convert originals; one that takes them converts too.
+    expect(balanceFallback(view, "assistant")).toEqual({ serviceId: "DeepSeek", model: "flash", name: "DeepSeek" });
+    expect(balanceFallback(view, "assistant", ["DeepSeek"])).toEqual({ serviceId: "OpenCode", model: "default", name: "OpenCode" });
+    expect(balanceFallback({ ...view, services: [...services, service("Claude Code", "claude-code", ["default"])] }, "conversion", ["千问"])).toEqual({ serviceId: "Claude Code", model: "default", name: "Claude Code" });
+    expect(balanceFallback({ ...view, current: view.conversion }, "conversion")).toEqual({ serviceId: "千问", model: "plus", name: "千问" });
+  });
+  it("sets a name off with spaces only where it meets Chinese with Latin letters", () => {
+    expect(textWithName("改用", "千问", "继续")).toBe("改用千问继续");
+    expect(textWithName("改用", "DeepSeek", "继续")).toBe("改用 DeepSeek 继续");
+    expect(textWithName("改用", "百炼 qwen", "重试")).toBe("改用百炼 qwen 重试");
+    expect(textWithName("", "DeepSeek", "余额不足")).toBe("DeepSeek 余额不足");
+  });
+});
 
 describe("AI provider catalog", () => {
   it("only offers a wire-format choice where the provider accepts more than one", () => {

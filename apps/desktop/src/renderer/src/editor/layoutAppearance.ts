@@ -23,7 +23,7 @@ export type ChalkLeeEditorLayout = {
   hideCitations?: boolean;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
-  /** Default style for automatic and newly added answer spaces; absent means blank space. */
+  /** Chosen on the room the paper gives worked questions; absent, it follows the paper (see `autoAnswerSpaceStyle`). */
   answerSpaceStyle?: "blank" | "lines";
   /** Template editing only: custom box-title matching keywords per sample box id; never written to `.chalklee` files. */
   templateBoxKeywords?: Record<string, string[]>;
@@ -43,7 +43,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
-    ...(appearance.answerSpaceStyle === "lines" ? { answerSpaceStyle: "lines" as const } : {})
+    ...(appearance.answerSpaceStyle === "lines" || appearance.answerSpaceStyle === "blank" ? { answerSpaceStyle: appearance.answerSpaceStyle } : {})
   };
 }
 
@@ -67,7 +67,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.hideCitations ? { hideCitations: true } : {}),
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
-      ...(layout.answerSpaceStyle === "lines" ? { answerSpaceStyle: "lines" as const } : {})
+      ...(layout.answerSpaceStyle === "lines" || layout.answerSpaceStyle === "blank" ? { answerSpaceStyle: layout.answerSpaceStyle } : {})
     }
   };
 }

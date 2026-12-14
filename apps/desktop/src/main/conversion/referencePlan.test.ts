@@ -63,6 +63,41 @@ describe("reference plan parts", () => {
   });
 });
 
+describe("reading the source once before its parts go out together", () => {
+  const answer = (prompt: string) => {
+    const [from, to] = [...prompt.slice(prompt.lastIndexOf("</source>")).matchAll(/\[s(\d+)\]/g)].map(match => Number(match[1]));
+    return "```json\n" + JSON.stringify({ fragments: [{ key: `f${from}`, blocks: Array.from({ length: to - from + 1 }, (_, index) => ({ ref: `s${from + index}` })) }] }) + "\n```";
+  };
+  const plan = (baseUrl: string) => planReferenceFragments({ entries: paper(330, [95, 210]), source: "原文", sourceName: "试卷", systemPrompt: "", credentials: { baseUrl, model: "deepseek-flash", apiKey: "k" }, signal: new AbortController().signal });
+
+  it("has DeepSeek read it in one short request, answered before the parts are sent, which then read it from the cache", async () => {
+    const events: string[] = [];
+    vi.mocked(runImportAgent).mockReset().mockImplementation(async (credentials, prompt, _images, _signal, _system, _observe, stage) => {
+      expect(prompt.startsWith("原稿《试卷》共 330 段")).toBe(true);
+      events.push(`${stage} sent`);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      events.push(`${stage} answered`);
+      if (stage === "reference-source") { expect(credentials.maxOutputTokens).toBeLessThanOrEqual(16); return "好"; }
+      return answer(prompt);
+    });
+    const done = await plan("https://api.deepseek.com");
+    expect(done.fragments.flatMap(fragment => fragment.blocks)).toHaveLength(330);
+    expect(events.slice(0, 3)).toEqual(["reference-source sent", "reference-source answered", "reference-plan sent"]);
+    expect(events.filter(event => event === "reference-source sent")).toHaveLength(1);
+  });
+
+  it("sends the parts all the same when it is not read, and does not ask a service whose cache was never measured", async () => {
+    vi.mocked(runImportAgent).mockReset().mockImplementation(async (_credentials, prompt, _images, _signal, _system, _observe, stage) => {
+      if (stage === "reference-source") throw new Error("连不上模型服务");
+      return answer(prompt);
+    });
+    expect((await plan("https://api.deepseek.com/v1")).fragments.flatMap(fragment => fragment.blocks)).toHaveLength(330);
+    vi.mocked(runImportAgent).mockClear();
+    await plan("https://dashscope.aliyuncs.com/compatible-mode/v1");
+    expect(vi.mocked(runImportAgent).mock.calls.map(call => call[6])).not.toContain("reference-source");
+  });
+});
+
 describe("a reply that stops long before the end of its paragraphs", () => {
   const places = (from: number, to: number, key = `f${from}`) => ({ key, blocks: Array.from({ length: to - from }, (_, index) => ({ ref: `s${from + index}` })) });
   /** Runs the planning of a paper of 100 paragraphs with `answer` for each scope, given as its first and last paragraph; a whole paper's is 0 and 99. */
@@ -117,5 +152,30 @@ describe("reference plan repair", () => {
       credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal, outputs: [] });
     expect(vi.mocked(runImportAgent).mock.calls.length).toBe(3);
     expect(fragments.map(fragment => fragment.key).sort()).toEqual(refused.map(item => item.fragment.key).sort());
+  });
+
+  it("leaves room in a repair's reply for the saved fragments it may write again whole", async () => {
+    // A small refused fragment beside a saved section of 80 paragraphs that holds the line it repeats.
+    const section = Array.from({ length: 80 }, (_, ref) => ({ ref: `s${ref + 2}` }));
+    const owners = new Map(section.map(item => [item.ref, { key: "section3", number: "20" }]));
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ fragments: [] }));
+    await repairReferenceFragments({ entries: paper(100), source: "原文", sourceName: "数学卷", systemPrompt: "", accepted: ["section3"], owners, current: key => key === "section3" ? section : undefined,
+      refused: [{ fragment: { key: "answers", blocks: [{ ref: "s2", as: "heading" }, { ref: "s0" }] }, error: "段落 s2 被重复引用（已在片段 section3 中），每个ref只能使用一次。" }], missing: ["s1"],
+      credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal, outputs: [] });
+    const [credentials, prompt] = vi.mocked(runImportAgent).mock.calls[0];
+    expect(String(prompt)).toContain("其中 section3 可以用原来的 key 输出改好的完整片段");
+    expect((credentials as { maxOutputTokens: number }).maxOutputTokens).toBeGreaterThanOrEqual(80 * 60);
+  });
+
+  it("gives a refused fragment's paragraphs to its own batch only, not again as paragraphs left out", async () => {
+    const refused = Array.from({ length: 2 }, (_, index) => ({ fragment: { key: `answers_${index}`, blocks: Array.from({ length: 90 }, (_, ref) => ({ ref: `s${index * 90 + ref}` })) }, error: "原因" }));
+    const missing = [...Array.from({ length: 180 }, (_, index) => `s${index}`), "s200"];
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ fragments: [] }));
+    await repairReferenceFragments({ entries: paper(260), source: "原文", sourceName: "数学卷", systemPrompt: "", accepted: [], refused, missing,
+      credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal, outputs: [] });
+    const prompts = vi.mocked(runImportAgent).mock.calls.map(call => String(call[1]));
+    // Each paragraph is in one request: the fragment it was refused in, or the list of what is left out.
+    expect(prompts.flatMap(prompt => [...prompt.matchAll(/^- (s\d+)/gm)].map(match => match[1]))).toEqual(["s200"]);
+    for (const ref of ["s5", "s95"]) expect(prompts.filter(prompt => prompt.includes(`"${ref}"`))).toHaveLength(1);
   });
 });

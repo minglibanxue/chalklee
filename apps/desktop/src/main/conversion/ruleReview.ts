@@ -1,5 +1,5 @@
 import type { AutonomousFragment } from "./autonomous/state";
-import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
+import { importQuestionAnchors, placedByCaption } from "../../shared/conversion/questionAnchors";
 import { collectSourceRefs } from "./referenceDraft";
 import type { RuleDoubt } from "./referenceFallback";
 import type { PlannedFragment } from "./referencePlan";
@@ -78,11 +78,20 @@ function settleQuestion(block: Record<string, unknown>, roles: ReadonlyMap<strin
 }
 
 /**
+ * A group with no number of its own and nothing its questions share, no material and no options, as a hundred numbered
+ * questions written into one "grammar-fill" group: what it holds are questions of their own, in the order written. Parts
+ * printed (1), (2) are a question's, and stay where they are to be sent back.
+ */
+const unshared = (block: any): block is { questions: unknown[] } => block?.type === "questionGroup" && !String(block.number ?? "").trim()
+  && Array.isArray(block.questions) && block.questions.length > 0 && !(Array.isArray(block.material) && block.material.length) && !(Array.isArray(block.options) && block.options.length)
+  && !block.questions.some((child: any) => /^\s*(?:[（(]\s*\d{1,2}\s*[)）]|[①-⑳])\s*$/.test(String(child?.number ?? "")));
+
+/**
  * The model's corrections written out in full: `{"rules":"R21~R25"}` is the rules' items as they are, `{"refs":"source_40~source_46"}`
  * every paragraph from one to the other, `{"blanks":"41~50"}` questions with no stem for a passage's numbered blanks.
  * A fragment whose shorthand names nothing that exists comes back with the reason, as a fragment the checks refuse.
  */
-export function expandReview<F extends PlannedFragment>(fragments: readonly F[], items: readonly AutonomousFragment[], order: readonly string[], roles: ReadonlyMap<string, string> = new Map()) {
+export function expandReview<F extends PlannedFragment>(fragments: readonly F[], items: readonly AutonomousFragment[], order: readonly string[], roles: ReadonlyMap<string, string> = new Map(), texts?: ReadonlyMap<string, string>) {
   const position = new Map(order.map((ref, index) => [ref, index]));
   // "s61" written after the way examples are written can only be source_61.
   const known = (ref: string) => position.has(ref) || !/^s\d+$/.test(ref) || !position.has(`source_${ref.slice(1)}`) ? ref : `source_${ref.slice(1)}`;
@@ -94,7 +103,7 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
   const expand = (value: unknown): unknown => {
     if (shorthand(value)) return expand([value]);
     if (Array.isArray(value)) return value.flatMap(entry => {
-      if (!shorthand(entry)) return [expand(entry)];
+      if (!shorthand(entry)) { const written = expand(entry); return unshared(written) ? written.questions : [written]; }
       if (typeof entry.refs === "string") {
         const [from, to] = span(entry.refs).map(known), first = position.get(from), last = position.get(to);
         if (first === undefined || last === undefined || last < first) throw new Error(`段落范围 ${entry.refs} 不对：两头要是原稿中先后出现的 ref`);
@@ -115,7 +124,7 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
   const written: F[] = [], refused: { fragment: F; error: string }[] = [];
   for (const fragment of fragments) {
     try {
-      const blocks = expand(fragment.blocks) as unknown[], skipped = skippedLines(blocks, order, position);
+      const blocks = expand(fragment.blocks) as unknown[], skipped = skippedLines(blocks, order, position, texts);
       if (skipped.length) throw new Error(`这一段从原稿前面写到后面，中间跳过了 ${skipped.map(run => run.length > 1 ? `${run[0]}~${run[run.length - 1]}` : run[0]).join("、")}：成品按片段第一段的位置排列，跳过的段落会排到整个片段之后，打乱原稿顺序。把它们按原稿顺序写进这一段，或从跳过处分成前后两段`);
       written.push({ ...fragment, blocks });
     } catch (error) { refused.push({ fragment, error: error instanceof Error ? error.message : String(error) }); }
@@ -128,14 +137,16 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
  * is laid out where it begins, so the lines it skips, organized by the rules, would all come after it. Answers and
  * analyses are left out, as they may come from a key at the end.
  */
-function skippedLines(blocks: unknown, order: readonly string[], position: ReadonlyMap<string, number>): string[][] {
+function skippedLines(blocks: unknown, order: readonly string[], position: ReadonlyMap<string, number>, texts?: ReadonlyMap<string, string>): string[][] {
+  // Pictures and rows of captions go to the questions their captions name: they neither stretch a fragment nor are skipped by it.
+  const loose = (ref: string) => !!texts && placedByCaption(texts.get(ref));
   const own = new Set<string>(), printed: number[] = [];
   const visit = (value: any, solution: boolean) => {
     if (Array.isArray(value)) { value.forEach(item => visit(item, solution)); return; }
     if (!value || typeof value !== "object") return;
     if (typeof value.ref === "string") {
       own.add(value.ref);
-      if (!solution && position.has(value.ref)) printed.push(position.get(value.ref)!);
+      if (!solution && position.has(value.ref) && !loose(value.ref)) printed.push(position.get(value.ref)!);
     }
     for (const [key, child] of Object.entries(value)) if (key !== "ref") visit(child, solution || value.type === "answerEntry" || key === "answer" || key === "analysis");
   };
@@ -144,6 +155,7 @@ function skippedLines(blocks: unknown, order: readonly string[], position: Reado
   if (!printed.length) return runs;
   let run: string[] = [];
   for (let at = Math.min(...printed); at <= Math.max(...printed); at++) {
+    if (!own.has(order[at]) && loose(order[at])) continue;
     if (!own.has(order[at])) { run.push(order[at]); continue; }
     if (run.length) runs.push(run);
     run = [];

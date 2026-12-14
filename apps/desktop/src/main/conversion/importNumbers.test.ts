@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { validateChalkLeeSemantics } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { importPrintedExampleLabel, numberImportPrintedLabels } from "./importNumbers";
+import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
+import { numberImportPrintedLabels } from "./importNumbers";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 let ids = 0;
@@ -76,5 +77,20 @@ describe("printed labels as question numbers", () => {
     // A group printed with a label is numbered by it; its subquestions keep theirs as words.
     expect(blocks[3].attrs!.number).toEqual({ mode: "fixed", label: "例3" });
     expect(plain(blocks[3])).toBe("阅读材料。例4 小题");
+  });
+
+  it("reads a label after the line break a paragraph begins with", () => {
+    const opening = { type: "paragraph", attrs: { id: "p_b" }, content: [{ type: "hardBreak" }, { type: "text", text: "【典例4】如图，直线相交。" }] };
+    const document = paper(question({ mode: "fixed", label: "4" }, opening as any));
+    numberImportPrintedLabels(document);
+    expect(numbered(document)).toEqual([["【典例4】", "如图，直线相交。"]]);
+  });
+
+  it("numbers by the printed label a question given a counted number", () => {
+    const document = paper(question({ mode: "fixed", label: "1" }, text("【典例1】下列图形中，哪一个是邻补角？")), question({ mode: "fixed", label: "2" }, text("【变式1-1】计算 4+4。")), question({ mode: "fixed", label: "3" }, text("3. 计算 2+2。")),
+      question({ mode: "fixed", label: "1-2" }, text("【变式1-2】（期中）如图，求角。")), question({ mode: "fixed", label: "2-1" }, text("【变式1-3】计算 5+5。")));
+    numberImportPrintedLabels(document);
+    expect(numbered(document)).toEqual([["【典例1】", "下列图形中，哪一个是邻补角？"], ["【变式1-1】", "计算 4+4。"], ["3", "3. 计算 2+2。"],
+      ["【变式1-2】", "（期中）如图，求角。"], ["2-1", "【变式1-3】计算 5+5。"]]);
   });
 });

@@ -34,7 +34,7 @@ export function WorkspaceOverview({ overview, onOpenLibrary }: {
       {cells.map(cell => (
         <div key={cell.label} className={cell.action ? "is-interactive" : undefined}>
           {cell.action ? (
-            <button type="button" className="workspace-overview-button" onClick={cell.action} title={`在本地搜题中查看${cell.label}`}>
+            <button type="button" className="workspace-overview-button" onClick={cell.action} title={`在本地搜索中查看${cell.label}`}>
               <dt>{cell.label}</dt>
               <dd>{cell.value.toLocaleString("zh-CN")}</dd>
               {cell.recent ? <dd className="workspace-overview-recent">近 7 天 +{cell.recent.toLocaleString("zh-CN")}</dd> : null}

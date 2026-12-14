@@ -87,6 +87,13 @@ describe("assistant markdown", () => {
 
 describe("assistant errors", async () => {
   const { assistantErrorView } = await import("./assistantErrors");
+  it("tells a balance that ran out apart from requests coming too often", () => {
+    for (const raw of ['402 {"error":{"message":"Insufficient Balance"}}', "429 You exceeded your current quota, please check your plan and billing details.", "账户余额不足，请充值"]) {
+      expect(assistantErrorView(raw)).toMatchObject({ title: "模型余额或额度不足，充值后可重试。", balance: true, settings: false });
+    }
+    expect(assistantErrorView("429 Rate limit reached for requests")).toMatchObject({ title: "请求过于频繁或额度不足，请稍后重试。", settings: false });
+    expect(assistantErrorView("429 Rate limit reached for requests").balance).toBeUndefined();
+  });
   it("explains provider access errors and offers settings", () => {
     const view = assistantErrorView('403: {"message":"Access to model denied. Please make sure you are eligible for using the model.","code":"AccessDenied.Unpurchased"}');
     expect(view).toMatchObject({ title: expect.stringContaining("无权使用这个模型"), detail: expect.stringContaining("Access to model denied"), settings: true });
@@ -100,6 +107,49 @@ describe("assistant errors", async () => {
     }
     expect(assistantErrorView("fetch failed").title).toContain("暂时不可用");
     expect(assistantErrorView("工作区已切换").title).toBe("工作区已切换");
+  });
+  it("says when the model itself cannot be used now, so another model or an outside app may go on", () => {
+    for (const raw of ['402 {"error":{"message":"Insufficient Balance"}}', "401 Incorrect API key provided", "403 Access denied", "404 model not found",
+      "429 Rate limit reached for requests", "503 Service Unavailable", "fetch failed", "Claude Code CLI 尚未登录或登录已过期。请在终端运行 claude 登录后再试。",
+      "没有找到 Codex CLI。请先安装 Codex CLI，或在 ChalkLee AI 设置中填写它的程序位置。"]) {
+      expect(assistantErrorView(raw).unavailable, raw).toBe(true);
+    }
+    // A picture for a text-only model, or a problem not of the model, is put right where it is.
+    for (const raw of ["This model does not support image input", "工作区已切换", "Codex CLI 运行失败：退出码 1"]) {
+      expect(assistantErrorView(raw).unavailable, raw).toBeUndefined();
+    }
+  });
+});
+
+describe("handing a request to an app outside ChalkLee", async () => {
+  const { assistantHandOffText, externalRequestText } = await import("./assistantHandOff");
+  const relative = (file: string) => file.replace(/^\/w\//, "");
+  const base = { workspaceRoot: "/w", activeDocument: null, selectedQuestion: null, openDocuments: [], basketCount: 0 };
+  it("writes the words and what went with them by path and id, as ChalkLee AI would have received them", () => {
+    const text = externalRequestText("  给这道题写答案与解析，已有的先核对 ", {
+      ...base, place: "documents",
+      activeDocument: { path: "/w/数学/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: true },
+      selectedQuestion: { id: "q3", label: "第 3 题" },
+      openDocuments: [{ path: "/w/其他.chalklee", name: "其他.chalklee", kind: "chalklee" }],
+      pickedQuestions: [{ path: "/w/数学/期中.chalklee", questionId: "q5", label: "第 5 题", document: "期中" }]
+    }, relative, 2);
+    expect(text.split("\n")).toEqual([
+      "请通过已连接的 ChalkLee MCP，在 ChalkLee 当前工作区中帮我做这件事：「给这道题写答案与解析，已有的先核对」",
+      "我在 ChalkLee 中看的是（路径相对于工作区）：",
+      "当前文档：数学/期中.chalklee（CHALKLEE，有未保存修改）",
+      "选中题目：第 3 题，id q3",
+      "已选题目：共 1 道（老师勾选的，“这些题”“选中的题”指它们）",
+      "- 《期中》第 5 题，数学/期中.chalklee，id q5",
+      "我还附了 2 张图片，复制不过来，需要的话我再发给你。"
+    ]);
+  });
+  it("says nothing of a document when none is open", () => {
+    expect(externalRequestText("整理一下目录", base, relative)).toBe("请通过已连接的 ChalkLee MCP，在 ChalkLee 当前工作区中帮我做这件事：「整理一下目录」");
+  });
+  it("names why ChalkLee AI stopped", () => {
+    const [turn] = assistantTurns([user("u1", "补答案"), reply("a1", [{ type: "text", text: "" }], { errorMessage: "401" })], false, null, null);
+    expect(assistantHandOffText(turn)).toContain("它因模型余额或额度不足没做完：「补答案」");
+    expect(assistantHandOffText(turn, "模型暂时用不了")).toContain("它因模型暂时用不了没做完");
   });
 });
 

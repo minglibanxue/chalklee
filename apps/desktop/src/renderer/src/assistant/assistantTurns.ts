@@ -111,7 +111,10 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
       return `批量${action}`;
     }
     case "similar_questions": return count(args.questions) ? `生成 ${count(args.questions)} 道相似题` : "生成相似题";
-    case "question_basket": return args.action === "add" ? `将 ${count(args.questions)} 道题加入选题篮` : args.action === "remove" ? `从选题篮移出 ${count(args.questions)} 道题` : args.action === "clear" ? "清空选题篮" : "查看选题篮";
+    case "question_basket": {
+      const what = [count(args.knowledge) ? `${count(args.knowledge)} 条知识` : "", count(args.questions) ? `${count(args.questions)} 道题` : ""].filter(Boolean).join("和") || "0 道题";
+      return args.action === "add" ? `将 ${what}加入选题篮` : args.action === "remove" ? `从选题篮移出 ${what}` : args.action === "order" ? "调整选题篮顺序" : args.action === "clear" ? "清空选题篮" : "查看选题篮";
+    }
     case "question_tags": {
       if (args.action === "undo") return "撤销标签整理";
       if (args.action !== "edit") return "查看标签分组";

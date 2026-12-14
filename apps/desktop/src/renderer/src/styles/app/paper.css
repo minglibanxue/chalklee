@@ -318,10 +318,9 @@ img.ProseMirror-separator {
   outline: none;
 }
 
-/* The page-gap overlay after the question has z-index 1; keep the active frame above it. */
-.chalklee-question-object.is-editing {
-  z-index: 2;
-}
+/* Keep questions out of their own stacking context so an adjacent hovered question's
+   body text never paints above the active question's floating bars. Layering lives on
+   ::before (frame) and .chalklee-question-object-head (toolbars) instead. */
 
 /*
  * The page clip makes the editing surface one layer, under the header and footer layer (z-index 3). While a picture is
@@ -348,15 +347,17 @@ img.ProseMirror-separator {
   transition: opacity .14s ease;
 }
 
-/* Gone to from the outline or a conversion note, a question stops below the top edge, so its frame shows whole. */
-.chalklee-question-object { scroll-margin-top: 16px; }
+/* Gone to from the outline or a conversion note, a question stops below the top edge, so its frame and top bar show whole. */
+.chalklee-question-object { scroll-margin-top: 36px; }
 
 .chalklee-question-object.is-editing:not(.selected):not([data-question-drop])::before {
+  z-index: 2;
   opacity: 1;
 }
 
 /* Whole-question selection reuses the rounded frame with a stronger edge. */
 .chalklee-question-object.selected.is-editing:not([data-question-drop])::before {
+  z-index: 2;
   opacity: 1;
   border-color: rgb(var(--cm-theme-accent-rgb) / .68);
   box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
@@ -365,9 +366,18 @@ img.ProseMirror-separator {
 /* The question the library beside the paper replaces keeps the strong frame while the library is open, wherever the
    teacher clicks in it. */
 .chalklee-question-object.is-replace-target:not([data-question-drop])::before {
+  z-index: 2;
   opacity: 1;
   border-color: rgb(var(--cm-theme-accent-rgb) / .68);
   box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .09), 0 5px 16px rgb(var(--cm-theme-accent-rgb) / .08);
+}
+
+/* Pointing at the delete button switches the frame edge to a calm red outline without flooding the text. */
+.chalklee-question-object.is-delete-preview:not([data-question-drop])::before {
+  z-index: 2;
+  opacity: 1;
+  border-color: var(--cm-ui-danger-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-ui-danger-solid) 10%, transparent);
 }
 
 #chalklee-print-root .chalklee-question-object::before {
@@ -386,11 +396,15 @@ img.ProseMirror-separator {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .62);
   outline-offset: 3px;
 }
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-delete-preview:not([data-question-drop]) {
+  outline: 2px solid var(--cm-ui-danger-border);
+  outline-offset: 3px;
+}
 
 
 .chalklee-question-outside-gap-target {
   position: absolute;
-  z-index: 11;
+  z-index: 3;
   top: 100%;
   right: 0;
   left: 0;
@@ -466,6 +480,14 @@ img.ProseMirror-separator {
    while Latin fonts without one do not, so the same bold would look different inside one title. */
 .chalklee-editor-content strong { font-weight: 700; }
 
+/* These values paint one wrapper. Renumbering the stripes must not change inherited styles in every formula and text run. */
+@property --chalklee-stripe-fill { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --chalklee-stripe-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --chalklee-stripe-radius { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --chalklee-stripe-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --chalklee-stripe-spread { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --chalklee-stripe-offset-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
 /* Alternate shading, a reading aid on screen only: every second question as the teacher counts them, a pale band
    reaching halfway into the spacing (capped so wide spacing never balloons) and stopping at the inner edge of the
    2px editing frame so its outline stays crisp and the outer radius stays concentric. The band is the wrapper's own
@@ -504,7 +526,7 @@ img.ProseMirror-separator {
 }
 /* A scanned figure's white ground takes the shade instead of standing out as a white block. The question itself is
    shaded too, since one being edited is a stacking context of its own and its figures blend only within it. */
-.chalklee-editor-content [data-question-stripe="true"] > .chalklee-question-object { background-color: var(--chalklee-stripe-fill); }
+.chalklee-editor-content [data-question-stripe="true"] > .chalklee-question-object { background-color: inherit; }
 .chalklee-editor-content [data-question-stripe="true"] img { mix-blend-mode: multiply; }
 :is(#chalklee-print-root, #chalklee-paginated-print-root, .chalklee-presentation-paper) [data-question-stripe="true"] {
   background-color: transparent;

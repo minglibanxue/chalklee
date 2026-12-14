@@ -555,7 +555,9 @@ html {
 }
 
 /* The condition bar is already a light surface in dark mode, so its track sinks instead. */
-:root[data-appearance="dark"] .question-library-match {
+:root[data-appearance="dark"] .question-library-kind,
+:root[data-appearance="dark"] .question-library-match,
+:root[data-appearance="dark"] .chalklee-toolbar-split-tray:not(.is-single) {
   background: var(--cm-neutral-step-1);
 }
 

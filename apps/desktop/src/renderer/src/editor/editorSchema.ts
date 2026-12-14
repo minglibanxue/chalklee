@@ -77,7 +77,26 @@ const ChalkLeeLink = Mark.create({
   renderHTML: ({ HTMLAttributes }) => ["a", { href: HTMLAttributes.href, title: HTMLAttributes.title, rel: "noopener noreferrer" }, 0]
 });
 
+const ChalkLeeSelectionCleanup = Extension.create({
+  name: "chalkLeeSelectionCleanup",
+  onBeforeCreate({ editor }) {
+    editor.on("mount", () => {
+      const view = editor.view;
+      editor.once("unmount", () => {
+        // prosemirror-view 1.43 can leave this document listener installed
+        // after a node selection. It retains the view and the paper it edited.
+        const input = (view as { input?: { hideSelectionGuard?: (() => void) | null } }).input;
+        if (input?.hideSelectionGuard) {
+          view.dom.ownerDocument.removeEventListener("selectionchange", input.hideSelectionGuard);
+          input.hideSelectionGuard = null;
+        }
+      });
+    });
+  }
+});
+
 export const chalkLeeExtensions = [
+  ChalkLeeSelectionCleanup,
   StarterKit.configure({
     document: false,
     paragraph: false,

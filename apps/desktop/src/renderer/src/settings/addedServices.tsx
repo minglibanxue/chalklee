@@ -6,6 +6,7 @@ import { SEARCH_SERVICE_LABELS, type SearchProviderId } from "../../../shared/se
 import { AppSelect } from "../ui/AppSelect";
 import { AiBrandLogo, AiProviderLogo } from "../ui/AiProviderLogo";
 import baiducloud from "../assets/ai-providers/baiducloud-color.svg";
+import paddlepaddle from "../assets/ai-providers/paddlepaddle.png";
 import mineru from "../assets/ai-providers/mineru.svg";
 import bocha from "../assets/ai-providers/bocha-color.svg";
 import doc2x from "../assets/ai-providers/doc2x-color.svg";
@@ -33,7 +34,10 @@ const SERVICE_TYPE_ICONS: Record<ServiceType, LucideIcon> = { model: Sparkles, o
 const modelGroup = (preset: (typeof AI_PROVIDER_PRESETS)[number]) => preset.cli ? "命令行工具" : "模型服务";
 /** The providers of one type; a configuration can only switch among these. */
 export function providerOptions(type: ServiceType): AppSelectOption[] {
-  if (type === "ocr") return OCR_PROVIDERS.map(provider => ({ value: `${OCR_PREFIX}${provider.id}`, label: provider.label }));
+  // Services deployed by the teacher or the school come last, apart: most teachers only need the first part.
+  if (type === "ocr") return OCR_PROVIDERS.map(provider => ({
+    value: `${OCR_PREFIX}${provider.id}`, label: provider.local?.menuLabel ?? provider.label, group: provider.local ? "本地部署" : "在线服务"
+  }));
   if (type === "search") return (Object.keys(SEARCH_SERVICE_LABELS) as SearchProviderId[]).map(id => ({ value: `${SEARCH_PREFIX}${id}`, label: SEARCH_SERVICE_LABELS[id] }));
   return AI_PROVIDER_PRESETS.filter(preset => aiProviderGroup(preset.id) === preset.id)
     .map(preset => ({ value: preset.id, label: preset.label, title: preset.description, group: modelGroup(preset) }));
@@ -51,9 +55,11 @@ export function AddServiceMenu({ onAdd }: { onAdd(type: ServiceType): void }) {
 export function ServiceIcon({ value }: { value: string }) {
   const type = serviceType(value);
   const provider = type === "ocr" ? value.slice(OCR_PREFIX.length) : type === "search" ? value.slice(SEARCH_PREFIX.length) : value;
-  if (provider === "glm-ocr") return <AiProviderLogo provider="zhipu" />;
+  if (provider === "glm-ocr" || provider === "glm-ocr-local") return <AiProviderLogo provider="zhipu" />;
   if (provider === "qwen-ocr") return <AiProviderLogo provider="bailian" />;
   if (type === "ocr" && provider === "baidu-paddleocr-vl") return <AiBrandLogo src={baiducloud} fallback={<ScanText className="settings-service-glyph" />} />;
+  // Self-hosted, it is PaddlePaddle's open model rather than Baidu AI Cloud's service.
+  if (type === "ocr" && provider === "paddleocr-vl-local") return <AiBrandLogo src={paddlepaddle} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && (provider === "mineru" || provider === "mineru-local")) return <AiBrandLogo src={mineru} monochrome fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider === "somark") return <AiBrandLogo src={somarkLight} darkSrc={somarkDark} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider === "doc2x") return <AiBrandLogo src={doc2x} fallback={<ScanText className="settings-service-glyph" />} />;

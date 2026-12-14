@@ -50,8 +50,8 @@ export interface AiCliPreset {
   programs: readonly string[];
   /** What the person runs once to sign in, shown when the tool is not signed in. */
   login: string;
-  /** Model names the tool accepts besides its own default, as hints. */
-  examples?: string;
+  /** The tool takes pictures with a request, so it can also convert originals, one request at a time. */
+  pictures?: true;
 }
 
 export const AI_API_STYLES: readonly { value: AiApiStyle; label: string; hint: string }[] = [
@@ -204,12 +204,12 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     baseUrl: "", apis: [...OPENAI_APIS, ...MESSAGES], model: "", models: [], keyRequired: false, custom: true
   },
   ...cliPresets([
-    { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login" } },
-    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", examples: "sonnet、opus" } },
-    { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy" } },
+    { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login", pictures: true } },
+    { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", pictures: true } },
+    { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
-    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli"], login: "qodercli" } }
+    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli", "qoder"], login: "qodercli" } }
   ])
 ];
 
@@ -225,6 +225,8 @@ export function aiProviderGroup(provider: AiProviderId): AiProviderId {
 }
 
 export const isAiCliProvider = (id: string): id is AiCliProviderId => Boolean(AI_PROVIDER_PRESETS.find(preset => preset.id === id)?.cli);
+/** Whether a configuration of this provider can convert originals: every model service, and the tools that take pictures. */
+export const aiConvertsOriginals = (id: string) => !isAiCliProvider(id) || Boolean(aiProviderPreset(id).cli?.pictures);
 
 export function aiProviderPreset(id: string): AiProviderPreset {
   return AI_PROVIDER_PRESETS.find(preset => preset.id === id) ?? AI_PROVIDER_PRESETS.find(preset => preset.id === "openai-compatible")!;
@@ -267,12 +269,14 @@ export function presetModels(preset: AiProviderPreset, baseUrl: string): Pick<Ai
 }
 
 /** Thinking levels as models accept them, from none up; each model accepts its own subset. */
-export const AI_THINKING_ORDER = ["off", "low", "medium", "high", "xhigh", "max"] as const;
+export const AI_API_THINKING_ORDER = ["off", "low", "medium", "high", "xhigh", "max"] as const;
+/** Codex can additionally offer task delegation and persistent work. Only select these modes explicitly. */
+export const AI_THINKING_ORDER = [...AI_API_THINKING_ORDER, "ultra", "persistent"] as const;
 export type AiThinkingLevel = typeof AI_THINKING_ORDER[number];
 /** "default" sends no thinking setting, so the service thinks as it does by default. */
 export type AiReasoning = "default" | AiThinkingLevel;
 export const AI_REASONING_LABELS: Readonly<Record<AiReasoning, string>> = {
-  default: "默认", off: "不思考", low: "低", medium: "中", high: "高", xhigh: "更高", max: "最高"
+  default: "默认", off: "不思考", low: "低", medium: "中", high: "高", xhigh: "更高", max: "最高", ultra: "自动分工", persistent: "持续工作"
 };
 
 export interface AiServiceConfig {
@@ -303,14 +307,34 @@ export interface AiServicesView {
   current: { serviceId: string; model: string } | null;
   /** The model chosen in settings for converting originals. */
   conversion: { serviceId: string; model: string } | null;
-  /** Whether converting also tags each question with knowledge points. */
-  conversionTags: boolean;
+  /** Whether a conversion goes on with another model when the conversion model's balance runs out. */
+  conversionFallback: boolean;
   /** The teacher's 转换要求, by which each converted paper is tidied; empty when there are none. */
   conversionRequirements: string;
   /** How much the AI panel's model thinks: the chosen level, or the nearest one its current model accepts. */
   reasoning: AiReasoning;
   /** Levels the AI panel's current model accepts, starting with "default". */
   reasoningLevels: AiReasoning[];
+}
+
+/** A service's name inside Chinese text, set off by a space only where it meets the text with a Latin letter or digit. */
+export function textWithName(before: string, name: string, after: string): string {
+  const latin = (character: string | undefined) => !!character && /[\x21-\x7e]/.test(character);
+  return `${before}${before && latin(name[0]) ? " " : ""}${name}${after && latin(name.at(-1)) ? " " : ""}${after}`;
+}
+
+/**
+ * Another model to go on with when one's balance runs out: never one of the same service, whose balance is the same,
+ * nor one already found out of balance. The model chosen for the other purpose comes first, then each service's first.
+ */
+export function balanceFallback(view: Pick<AiServicesView, "services" | "current" | "conversion">, purpose: "assistant" | "conversion", skip: readonly string[] = []): { serviceId: string; model: string; name: string } | undefined {
+  const from = purpose === "conversion" ? view.conversion : view.current, other = purpose === "conversion" ? view.current : view.conversion;
+  const usable = (service: AiServiceView) => service.id !== from?.serviceId && !skip.includes(service.id) && service.models.length > 0
+    && (service.hasApiKey || !aiProviderPreset(service.provider).keyRequired) && (purpose === "assistant" || aiConvertsOriginals(service.provider));
+  const preferred = view.services.find(service => service.id === other?.serviceId && usable(service));
+  const service = preferred ?? view.services.find(usable);
+  if (!service) return undefined;
+  return { serviceId: service.id, model: service === preferred && service.models.includes(other!.model) ? other!.model : service.models[0], name: service.name };
 }
 
 /**

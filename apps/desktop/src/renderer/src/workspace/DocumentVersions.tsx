@@ -35,8 +35,9 @@ export function versionGroups(versions: readonly DocumentVersion[], now = Date.n
  * The paper's automatic versions, in the document properties: kept before edits by the assistant or an agent,
  * every while during editing and before a restore, with no saving or committing to learn.
  */
-export function DocumentVersionsControls({ host, visible, file, relativePath, disabled, onCopied, onRestore, onShowConversionRecord }: {
+export function DocumentVersionsControls({ host, visible, file, paperId, relativePath, disabled, onCopied, onRestore, onShowConversionRecord }: {
   host: HTMLElement | null; file: WorkspaceFileNode;
+  paperId?: string;
   visible: boolean;
   /** The document's workspace path, to tell versions saved under another name (a copy shares the history). */
   relativePath: string;
@@ -53,17 +54,18 @@ export function DocumentVersionsControls({ host, visible, file, relativePath, di
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const canReadHistory = Boolean(host && (visible || open));
-  useEffect(() => { setHistory(null); }, [file.path]);
+  const canReadHistory = Boolean(host && (visible || open) && (file.extension !== "chalklee" || paperId != null));
+  useEffect(() => { setHistory(null); setConfirming(null); setError(""); }, [file.path, paperId]);
   useEffect(() => {
     if (!canReadHistory) return;
     let current = true;
-    void Promise.resolve().then(() => current ? window.chalkLee.listDocumentVersions(file.path) : undefined).then(
+    const paper = paperId == null ? undefined : { documentId: paperId, size: file.size, modifiedAt: file.modifiedAt, identity: file.identity };
+    void Promise.resolve().then(() => current ? window.chalkLee.listDocumentVersions(file.path, paper) : undefined).then(
       result => { if (current && result) setHistory(result); },
       cause => { if (current) setError(messageOf(cause)); }
     );
     return () => { current = false; };
-  }, [canReadHistory, file.path, file.modifiedAt, refresh]);
+  }, [canReadHistory, file.path, file.modifiedAt, file.size, file.identity, paperId, refresh]);
   // Without a history to read (no usable id, or the list failed) the group stays out of the way.
   if (!host || history?.documentId === null || (!history && error)) return null;
   const count = (history?.versions.length ?? 0) + (history?.initial ? 1 : 0);

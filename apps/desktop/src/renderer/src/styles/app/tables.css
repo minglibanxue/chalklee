@@ -308,7 +308,8 @@
   user-select: none !important;
 }
 
-/* Compact enough to sit in the space reserved above the table, clear of the 8px column selectors along its top. */
+/* Unified floating toolbar above the table, clear of the 8px column selectors along its top.
+   Concentric radii: 8px bar = 5px button + 3px padding. */
 .chalklee-table-tools {
   position: absolute;
   right: 0;
@@ -317,16 +318,18 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--cm-ui-border);
+  padding: 3px;
+  border: 0.5px solid var(--cm-ui-border);
   border-radius: 8px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 5px 16px rgb(var(--cm-theme-shadow-rgb) / .12);
-  color: var(--cm-ui-muted);
+  box-shadow: var(--cm-ui-float-shadow);
+  color: var(--cm-ui-text);
   font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-small);
+  line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(3px) scale(var(--chalklee-editor-inverse-zoom, 1));
+  transform: translateY(3px) scale(calc(1 / var(--chalklee-paper-zoom, 1)));
   transform-origin: right bottom;
   transition: opacity 120ms ease, transform 120ms ease;
 }
@@ -338,7 +341,7 @@
 .chalklee-table-node:focus-within .chalklee-table-tools {
   opacity: 1;
   pointer-events: auto;
-  transform: translateY(0) scale(var(--chalklee-editor-inverse-zoom, 1));
+  transform: translateY(0) scale(calc(1 / var(--chalklee-paper-zoom, 1)));
 }
 
 /* Announced to screen readers; the highlighted cells already show the selection. */
@@ -357,36 +360,50 @@
   flex: none;
 }
 
+.chalklee-table-tools-divider {
+  flex: none;
+  align-self: stretch;
+  width: 0.5px;
+  margin: 4px 1px;
+  background: var(--cm-ui-border);
+}
+
 .chalklee-table-tools button {
   display: inline-flex;
-  min-height: 22px;
+  height: 24px;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 0 8px 0 6px;
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--cm-ui-subtle);
+  color: var(--cm-ui-text);
   font: inherit;
   font-size: var(--cm-font-size-small);
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
 
-.chalklee-table-tools button:hover,
-.chalklee-table-tools button:focus-visible {
+.chalklee-table-tools button > svg { flex: none; color: var(--cm-ui-muted); }
+
+.chalklee-table-tools button:hover:not(:disabled):not(.active):not(.chalklee-table-tools-delete),
+.chalklee-table-tools button:focus-visible:not(.chalklee-table-tools-delete) {
   background: var(--cm-theme-hover-bg);
-  color: var(--cm-ui-text);
+  color: var(--cm-theme-hover-fg);
 }
 
 .chalklee-table-tools button.active {
   background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
   color: var(--cm-ui-selected-fg);
 }
+.chalklee-table-tools button.active > svg { color: currentColor; }
 
 .chalklee-table-tools button:focus-visible {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
-  outline-offset: 1px;
+  outline-offset: -1px;
 }
 
 .chalklee-table-tools button:disabled {
@@ -395,8 +412,16 @@
 }
 
 .chalklee-table-tool-trigger.icon-only {
-  width: 29px;
+  width: 24px;
   padding: 0;
+  color: var(--cm-ui-muted);
+}
+.chalklee-table-tool-trigger.icon-only > svg { color: currentColor; }
+
+.chalklee-table-tools .chalklee-table-tools-delete:hover,
+.chalklee-table-tools .chalklee-table-tools-delete:focus-visible {
+  color: var(--cm-ui-danger);
+  background: var(--cm-ui-danger-surface);
 }
 
 .chalklee-table-tools-menu {
@@ -409,10 +434,10 @@
   flex-direction: column;
   gap: 1px;
   padding: 5px;
-  border: 1px solid var(--cm-ui-border);
-  border-radius: 8px;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 10px;
   background: var(--cm-ui-surface-raised);
-  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .18);
+  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
   color: var(--cm-ui-text);
 }
 
@@ -430,59 +455,35 @@
   padding: 0 8px;
   color: var(--cm-ui-muted);
   font-size: var(--cm-font-size-small);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .chalklee-table-tools-menu > button {
   width: 100%;
-  min-height: 32px;
+  height: 32px;
   justify-content: flex-start;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 0 9px;
+  border-radius: 7px;
   text-align: left;
-  font-size: var(--cm-font-size-small);
+  font-size: var(--cm-font-size-body);
 }
 
-.chalklee-table-tools-menu > button > svg { flex: none; }
+.chalklee-table-tools-menu > button > svg { flex: none; color: var(--cm-ui-muted); }
 .chalklee-table-tools-menu > button > span { flex: 1; }
 
 .chalklee-table-tools-menu-separator {
-  height: 1px;
-  margin: 4px 3px;
-  background: var(--cm-ui-border);
+  height: 0.5px;
+  margin: 3px 4px;
+  background: var(--cm-ui-divider);
 }
-
-.chalklee-table-delete-confirm {
-  min-width: 205px;
-  display: grid;
-  gap: 5px;
-  padding: 7px;
-}
-
-.chalklee-table-delete-confirm > strong {
-  color: var(--cm-ui-text);
-  font-size: var(--cm-font-size-small);
-}
-
-.chalklee-table-delete-confirm > span {
-  color: var(--cm-ui-muted);
-  font-size: var(--cm-font-size-small);
-}
-
-.chalklee-table-delete-confirm > div {
-  display: flex;
-  gap: 5px;
-  justify-content: flex-end;
-  margin-top: 3px;
-}
-
-.chalklee-table-delete-confirm > div > button { min-height: 28px; }
 
 .chalklee-table-tools button.danger { color: var(--cm-ui-danger); }
-.chalklee-table-tools button.danger.confirm { background: var(--cm-ui-danger-surface); color: var(--cm-ui-danger); }
+.chalklee-table-tools button.danger > svg { color: currentColor; }
 .chalklee-table-tools button.danger:hover { background: var(--cm-theme-hover-bg); color: var(--cm-ui-danger); }
 
 .chalklee-table-node.selected > table { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .22); outline-offset: 2px; }
+.chalklee-table-node.is-delete-preview > table { outline: 2px solid var(--cm-ui-danger-border); outline-offset: 2px; }
 
 [data-chalklee-page-break] {
   display: flex;

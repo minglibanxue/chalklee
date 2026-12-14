@@ -1,23 +1,9 @@
 import { createHash } from "node:crypto";
-import { Type } from "typebox";
 import type { ImportImage, ImportUnit, PreparedImport, SourceFragmentEdit, SourceFragmentRevision } from "../../shared/conversion/types";
 import { wordSourceText } from "../../shared/conversion/wordSource";
 import { usableFormulaLatex } from "./wordFormulas";
 
-/** Shared by built-in reference conversion and external conversion tools. */
-export const SourceFragmentEditSchema = Type.Object({
-  ref: Type.String({ minLength: 1, maxLength: 120 }),
-  path: Type.Array(Type.Union([Type.String(), Type.Integer({ minimum: 0 })]), { maxItems: 24 }),
-  kind: Type.Union([Type.Literal("typo"), Type.Literal("recognition"), Type.Literal("image-formula")]),
-  before: Type.String({ minLength: 1, maxLength: 12000 }), after: Type.String({ maxLength: 12000 }),
-  reason: Type.String({ minLength: 4, maxLength: 1000 }), evidenceImageId: Type.Optional(Type.String({ minLength: 1, maxLength: 120 }))
-}, { additionalProperties: false });
-
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-/** Keep full originals in durable records, not in every model tool response. */
-export function sourceRevisionChanges(revisions: readonly SourceFragmentRevision[] = []) {
-  return revisions.slice(-20).map(({ ref, path, kind, before, after, reason, evidenceImageId }) => ({ ref, path, kind, before, after, reason, ...(evidenceImageId ? { evidenceImageId } : {}) }));
-}
 export function sourceImageHash(input: PreparedImport, unit: ImportUnit, image: ImportImage): string {
   // Rendering the same immutable PDF may vary in antialiased pixels.
   return digest(unit.page && image.id === unit.id ? [input.sourceHash, unit.id, unit.page] : image.dataUrl);

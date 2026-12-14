@@ -109,18 +109,19 @@ describe("editable Word export", () => {
     document.content.content.push(boxed("a", "numbered") as never, question("b"), boxed("c", "numbered") as never, boxed("d", "titled") as never);
     const model = await parseDocx(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
     const lines = text(model).split("\n").filter(line => /选择正确的结果|^例\d|典例精讲/.test(line));
-    expect(lines).toEqual(["例1", "选择正确的结果", "1. 选择正确的结果", "例2", "选择正确的结果", "典例精讲", "2. 选择正确的结果"]);
-    // A title set to the left, as a converted example's, opens the stem it names on one line, with no frame.
+    expect(lines).toEqual(["例1", "选择正确的结果", "1.\t选择正确的结果", "例2", "选择正确的结果", "典例精讲", "2.\t选择正确的结果"]);
+    // A title set to the left, as a converted example's, stands as the number of the stem it names, with no frame.
     const left = createEmptyChalkLeeDocument("讲义");
     left.appearance.boxStyles = { example: { paddingPt: { top: 0, right: 0, bottom: 0, left: 0 }, frame: { label: "例", labelPosition: "left", numbered: true } }, note: { frame: { label: "方法", labelPosition: "left" } } };
     left.content.content.push({ type: "box", attrs: { id: "box_a", styleRef: "example" }, content: [question("a")] } as never,
       { type: "box", attrs: { id: "box_p", styleRef: "note" }, content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "先找等量关系" }] }] } as never);
     const exported = await createChalkLeeDocx(await archive(left), { answers: false, analysis: false }, reader);
-    expect(text(await parseDocx(exported)).split("\n").filter(line => /选择正确的结果|等量关系/.test(line))).toEqual(["例1 选择正确的结果", "方法 先找等量关系"]);
-    expect(await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string")).toMatch(/<w:tblBorders><w:top w:val="nil"\/>/);
+    expect(text(await parseDocx(exported)).split("\n").filter(line => /选择正确的结果|等量关系/.test(line))).toEqual(["例1\t选择正确的结果", "方法 先找等量关系"]);
+    // A box with neither frame nor tint adds no table around its content.
+    expect(await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string")).not.toContain("<w:tbl>");
   });
 
-  it("writes a question's note under it as a yellow slip unless it is left out", async () => {
+  it("writes a question's note under it after 【备注】 unless it is left out", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     const noted = question("q1");
     noted.attrs.note = "3 班错得多\n讲评时多讲符号";
@@ -129,7 +130,8 @@ describe("editable Word export", () => {
     const body = async (options: Parameters<typeof createChalkLeeDocx>[1]) => (await JSZip.loadAsync(await createChalkLeeDocx(archived, options, reader))).file("word/document.xml")!.async("string");
     const withNote = await body({});
     expect(XMLValidator.validate(withNote)).toBe(true);
-    expect(withNote).toMatch(/推理过程乙.*w:fill="FFFAB8".*备注：.*3 班错得多.*讲评时多讲符号/s);
+    expect(withNote).toMatch(/推理过程乙.*【备注】.*3 班错得多.*讲评时多讲符号/s);
+    expect(withNote).not.toContain("<w:tbl>");
     expect(await body({ notes: false })).not.toContain("备注");
   });
 
@@ -140,9 +142,9 @@ describe("editable Word export", () => {
     document.content.content.push(cited);
     const text = async () => {
       const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
-      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(match => match[1]).join("");
+      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>/g)].map(match => match[1] ?? "\t").join("");
     };
-    expect(await text()).toContain("1. （2018 蛟川二模）");
+    expect(await text()).toContain("1.\t（2018 蛟川二模）选择正确的结果");
     document.appearance.hideCitations = true;
     expect(await text()).not.toContain("蛟川");
   });
@@ -155,13 +157,13 @@ describe("editable Word export", () => {
     document.content.content.push(rated);
     const text = async () => {
       const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
-      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(match => match[1]).join("");
+      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>/g)].map(match => match[1] ?? "\t").join("");
     };
     expect(await text()).not.toContain("★");
     document.appearance.showDifficulty = true;
-    expect(await text()).toContain("1. ★★★★（2018 蛟川二模）");
+    expect(await text()).toContain("1.\t★★★★（2018 蛟川二模）");
     document.appearance.hideCitations = true;
-    expect(await text()).toContain("1. ★★★★ ");
+    expect(await text()).toContain("1.\t★★★★ 选择正确的结果");
   });
 
   it("keeps a heading made normal not bold in Word", async () => {
@@ -202,14 +204,13 @@ describe("editable Word export", () => {
     }
     const result = await parseDocx(bytes, { includeEquations: true });
     expect(text(result)).toContain("数学 <期中> & 练习");
-    expect(text(result)).toContain("1. 选择正确的结果");
-    expect(text(result)).toContain("A. 甲");
-    expect(text(result)).toContain("答案：正确答案甲");
-    expect(text(result)).toContain("解析：推理过程乙");
-    // The answer and analysis share one thin light frame after the question, as on the paper.
-    const frame = result.sections[0].blocks.find(block => block.kind === "table" && JSON.stringify(block.rows).includes("正确答案甲"));
-    expect(frame?.kind === "table" && JSON.stringify(frame.rows)).toContain("推理过程乙");
-    expect(frame?.kind === "table" && frame.borders?.left).toMatchObject({ style: "solid", color: "#CDCED6" });
+    // The number hangs before the stem; the choices share a row at a tab; the answer and analysis are paragraphs
+    // that open with their labels, as Word papers write them.
+    expect(text(result)).toContain("1.\t选择正确的结果");
+    expect(text(result)).toContain("A. 甲\tB. 乙");
+    expect(text(result)).toContain("【答案】正确答案甲");
+    expect(text(result)).toContain("【解析】推理过程乙");
+    expect(result.sections[0].blocks.filter(block => block.kind === "table")).toHaveLength(1);
     expect(text(result)).toContain("\\frac{{x}^{2}}{2}");
     expect(text(result)).toContain("Dear Chris,");
     expect(text(result)).not.toContain("绝不泄露填空答案");
@@ -235,8 +236,10 @@ describe("editable Word export", () => {
     expect(result).toContain("公共阅读材料");
     expect(result.includes("正确答案甲")).toBe(answers);
     expect(result.includes("推理过程乙")).toBe(analysis);
-    expect((result.match(/答案：/g) ?? []).length).toBe(answers ? 1 : 0);
-    expect((result.match(/解析：/g) ?? []).length).toBe(analysis ? 1 : 0);
+    expect((result.match(/【答案】/g) ?? []).length).toBe(answers ? 1 : 0);
+    expect((result.match(/【解析】/g) ?? []).length).toBe(analysis ? 1 : 0);
+    // Each subquestion's short answer follows its number on the label's line.
+    if (answers) expect(result).toContain("【答案】(1) 正确答案甲\u3000(2) 正确答案甲");
   });
 
   it("fails on missing pictures rather than silently dropping them", async () => {
@@ -261,8 +264,10 @@ describe("editable Word export", () => {
     expect(content.includes("推理过程乙")).toBe(analysis);
     if (answers || analysis) {
       expect(content.indexOf("试卷正文结束")).toBeLessThan(content.indexOf("参考"));
-      expect(content.slice(0, content.indexOf("参考"))).not.toContain("答案：");
-      expect(content).toContain("第 13 题");
+      expect(content.slice(0, content.indexOf("参考"))).not.toContain("【答案】");
+      // Each question's solutions open with its number, as the paper prints it.
+      expect(content).toMatch(answers ? /\n1\.\t【答案】正确答案甲/ : /\n1\.\t【解析】推理过程乙/);
+      expect(content).toMatch(/\n13\.\t【/);
       const title = result.sections[0].blocks.find(block => block.kind === "paragraph" && block.inlines.some(i => i.kind === "text" && i.text.startsWith("参考")));
       expect(title).toMatchObject({ pageBreakBefore: true });
     } else expect(content).not.toContain("参考");
@@ -338,7 +343,7 @@ describe("editable Word export", () => {
     expect(header).toContain("<w:b/>");
   });
 
-  it("writes question numbers as the paper does: the document's style and look, a teacher's own label as written", async () => {
+  it("writes question numbers as the paper does: the document's style and weight in black, a teacher's own label as written", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.appearance.questionNumbering = { style: "paren", color: "#0d74ce" };
     const own = question("q2");
@@ -346,7 +351,8 @@ describe("editable Word export", () => {
     document.content.content.push(question("q1"), own);
     const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
     const body = await zip.file("word/document.xml")!.async("string");
-    expect(body).toContain('<w:r><w:rPr><w:b/><w:bCs/><w:color w:val="0d74ce"/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r>');
+    expect(body).toContain('<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r><w:r><w:tab/></w:r>');
+    expect(body).not.toContain("0d74ce");
     expect(body).toContain('<w:t xml:space="preserve">例1</w:t>');
     expect(body).not.toContain("例1.");
   });
@@ -356,7 +362,7 @@ describe("editable Word export", () => {
     document.content.content.push({ ...paragraph("note", "答题前写好姓名"), attrs: { id: "note", listType: "ordered" } }, question("q1"));
     const body = async () => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
     const marker = 10.5 * 1.75;
-    expect(await body()).toContain(`<w:ind w:left="${Math.round((18 + marker) * 20)}" w:right="0" w:hanging="${Math.round(marker * 20)}"/>`);
+    expect(await body()).toContain(`<w:ind w:left="${Math.round((18 + marker) * 20)}" w:hanging="${Math.round(marker * 20)}"/>`);
     expect(await body()).toContain('<w:t xml:space="preserve">1.</w:t><w:tab/>');
     // Wider numbers push the lists along with the stems.
     document.appearance.questionNumbering = { style: "paren" };
@@ -503,6 +509,142 @@ describe("editable Word export", () => {
     expect(XMLValidator.validate(body)).toBe(true);
     expect(body).toContain('<w:bdr w:val="single"');
     expect(text(await parseDocx(bytes))).toContain("○10−0");
+  });
+
+  it("sets choices in rows at tab stops, as many to a row as fit in Word, never in a table", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const choices = (id: string, values: string[]): ChalkLeeQuestionNode => ({ ...question(id), content: [question(id).content[0],
+      { type: "optionGroup", attrs: { id: `${id}-options` }, content: values.map((value, index) => ({ type: "option" as const, attrs: { id: `${id}-${index}`, label: "ABCD"[index] }, content: [paragraph(`${id}-${index}-p`, value)] })) }] } as ChalkLeeQuestionNode);
+    document.content.content.push(choices("short", ["甲", "乙", "丙", "丁"]), choices("long", ["函数值随自变量的增大而减小", "图象经过第二、四象限", "比例系数是 2", "图象不经过原点"]),
+      choices("longer", ["当自变量增大时函数值随之减小并且图象经过第二四象限", "乙", "丙", "丁"]));
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+    expect(body).not.toContain("<w:tbl>");
+    const lines = text(await parseDocx(bytes)).split("\n");
+    expect(lines).toContain("A. 甲\tB. 乙\tC. 丙\tD. 丁");
+    expect(lines).toContain("A. 函数值随自变量的增大而减小\tB. 图象经过第二、四象限");
+    expect(lines).toContain("A. 当自变量增大时函数值随之减小并且图象经过第二四象限");
+    // Each row is a paragraph of the choices' own style, its tab stops at the columns' starts.
+    expect(body.match(/<w:pStyle w:val="ChalkLeeOption"\/>/g)).toHaveLength(1 + 2 + 4);
+    expect(await (await JSZip.loadAsync(bytes)).file("word/styles.xml")!.async("string")).toContain('<w:name w:val="选项"/>');
+  });
+
+  it("fits choices beside a stem picture, then clears the picture before the answer", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const wrapped = question("q1");
+    wrapped.content[0] = { type: "questionStem", attrs: { id: "q1-stem" }, content: [paragraph("q1-p", "如图，正比例函数的图象经过点 A"),
+      { type: "image", attrs: { id: "float", assetId: "picture", widthPt: 100, layout: "wrap-right" } }, paragraph("q1-p2", "下列说法正确的是")] };
+    const last = question("q2");
+    last.content[0] = { type: "questionStem", attrs: { id: "q2-stem" }, content: [paragraph("q2-p", "观察下图"), { type: "image", attrs: { id: "alone", assetId: "picture", widthPt: 100, layout: "wrap-left" } }] };
+    document.content.content.push(wrapped, last);
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    // Anchored in the words after it, at the column's right, with square wrapping.
+    expect(body).toMatch(/<wp:anchor [^>]*>.*<wp:align>right<\/wp:align>.*<wp:wrapSquare wrapText="left"\/>.*<\/wp:anchor><\/w:drawing><\/w:r><w:r><w:t xml:space="preserve">下列说法正确的是/s);
+    // Reserve the picture and 12pt of breathing room, keeping both choices in the remaining width.
+    expect(body).toContain('下列说法正确的是</w:t></w:r></w:p>');
+    expect(body).toContain('<w:ind w:left="360" w:right="2240"/>');
+    expect(body).toContain('乙</w:t></w:r><w:r><w:br w:type="textWrapping" w:clear="all"/></w:r></w:p>');
+    // With no words after it, the picture stands at its side in a line of its own.
+    expect(body.match(/<wp:anchor /g)).toHaveLength(1);
+    expect(body).toContain('<w:ind w:left="360"/></w:pPr><w:r><w:drawing><wp:inline');
+  });
+
+  it("keeps the stem with its number, adjusts the option tabs for a left picture and clears a wide picture first", async () => {
+    const document = createEmptyChalkLeeDocument("配图选择题");
+    for (const [id, widthPt] of [["small", 84], ["large", 250]] as const) {
+      const node = question(id);
+      node.content[0] = { type: "questionStem", attrs: { id: id + "-stem" }, content: [
+        { type: "image", attrs: { id: id + "-pic", assetId: "picture", widthPt, insetPt: 12, layout: "wrap-left" } },
+        paragraph(id + "-p", id === "small" ? "如图所示" : "观察大图")
+      ] };
+      document.content.content.push(node);
+    }
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(text(await parseDocx(bytes))).toContain("1.\t如图所示");
+    expect(body).toContain('观察大图</w:t></w:r><w:r><w:br w:type="textWrapping" w:clear="all"/>');
+    const rows = body.split("<w:p>").filter(row => row.includes('<w:pStyle w:val="ChalkLeeOption"/>'));
+    expect(rows[0]).toContain('<w:ind w:left="2520"/>');
+    expect(rows[1]).toContain('<w:ind w:left="360"/>');
+    const tab = (row: string) => Number(row.match(/<w:tab w:val="left" w:pos="(\d+)"/)?.[1]);
+    expect(tab(rows[0]) - tab(rows[1])).toBe(1080);
+  });
+
+  it("carries picture offsets into a Word anchor and an editable standalone paragraph", async () => {
+    const document = createEmptyChalkLeeDocument("配图");
+    document.content.content.push(
+      { type: "image", attrs: { id: "float", assetId: "picture", widthPt: 100, layout: "wrap-left", insetPt: 32, offsetYPt: 14 } },
+      paragraph("words", "读图并回答。"),
+      { type: "image", attrs: { id: "block", assetId: "picture", widthPt: 90, layout: "block", textAlign: "right", insetPt: 26, offsetYPt: 18 } }
+    );
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toContain('<wp:positionH relativeFrom="column"><wp:posOffset>406400</wp:posOffset>');
+    expect(body).toContain('<wp:positionV relativeFrom="paragraph"><wp:posOffset>177800</wp:posOffset>');
+    expect(body).toContain('<w:spacing w:before="360"/><w:ind w:right="520"/><w:jc w:val="right"/>');
+  });
+
+  it("puts two questions' paired pictures in one row after the second's choices, each captioned with its question", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const paired = (id: string) => {
+      const node = question(id);
+      node.content[0] = { type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, "选择正确的结果"), { type: "image", attrs: { id: `${id}-image`, assetId: "picture", widthPt: 80, imagePairId: "pair" } }] };
+      return node;
+    };
+    const plain = question("q3");
+    plain.content[0] = { type: "questionStem", attrs: { id: "q3-stem" }, content: [paragraph("q3-p", "观察下面两幅图"),
+      { type: "image", attrs: { id: "row-a", assetId: "picture", widthPt: 80 } }, { type: "image", attrs: { id: "row-b", assetId: "picture", widthPt: 80 } }] };
+    document.content.content.push(paired("q1"), paired("q2"), plain);
+    const bytes = await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader);
+    const lines = text(await parseDocx(bytes)).split("\n");
+    // The second question's choices, then the row, then the captions, as Word papers name a question's picture.
+    expect(lines.slice(lines.indexOf("2.\t选择正确的结果"))).toEqual(["2.\t选择正确的结果", "A. 甲\tB. 乙", "\t\t", "\t第1题图\t第2题图", "3.\t观察下面两幅图", " ", "A. 甲\tB. 乙"]);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+    expect(body).toContain('<w:tab w:val="center"');
+    // Plain pictures that fit side by side share one centred line, as on the paper.
+    expect(body).toMatch(/<w:jc w:val="center"\/><\/w:pPr><w:r><w:drawing>(?:(?!<\/w:p>).)*<\/w:drawing><\/w:r><w:r><w:rPr><w:spacing [^>]*\/><\/w:rPr><w:t xml:space="preserve"> <\/w:t><\/w:r><w:r><w:drawing>/s);
+  });
+
+  it("puts a cloze question's number before its choices and labels ChalkLee AI's answers as it wrote them", async () => {
+    const document = createEmptyChalkLeeDocument("完形");
+    const cloze = question("c1");
+    cloze.attrs.sourceBlankId = "gap";
+    cloze.content[0] = { type: "questionStem", attrs: { id: "c1-stem" }, content: [{ type: "paragraph", attrs: { id: "c1-empty" }, content: [] }] };
+    (cloze.content[2] as any).attrs = { id: "c1-answer", origin: "ai" };
+    document.content.content.push({ type: "questionGroup", attrs: { id: "passage", number: { mode: "none" } }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [{ type: "paragraph", attrs: { id: "m-p" }, content: [{ type: "text", text: "It's " }, { type: "blank", attrs: { id: "gap", label: "1", widthPt: 60 } }, { type: "text", text: " to blind boxes." }] }] },
+      { type: "subQuestionList", attrs: { id: "list" }, content: [cloze] }] });
+    const lines = text(await parseDocx(await createChalkLeeDocx(await archive(document), { analysis: false }, reader))).split("\n");
+    // A fill-in line in underscores, its number in it, as Word papers write one.
+    expect(lines).toContain("It's _____1_____ to blind boxes.");
+    expect(lines).toContain("(1)\tA. 甲\tB. 乙");
+    expect(lines).toContain("【答案（AI）】(1) 正确答案甲");
+    // The teacher's paper put out without the marks, for others to read.
+    const unmarked = text(await parseDocx(await createChalkLeeDocx(await archive(document), { analysis: false, aiMarks: false }, reader)));
+    expect(unmarked).toContain("【答案】(1) 正确答案甲");
+    expect(unmarked).not.toContain("（AI）");
+  });
+
+  it("lists a question a numbered box names by the box's title among the solutions at the end", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = { numbered: { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "例", numbered: true } } };
+    document.content.content.push({ type: "box", attrs: { id: "box_a", styleRef: "numbered" }, content: [question("a")] } as never, question("b"));
+    const lines = text(await parseDocx(await createChalkLeeDocx(await archive(document), { solutionPlacement: "end" }, reader))).split("\n");
+    expect(lines).toContain("例1\t【答案】正确答案甲");
+    expect(lines).toContain("1.\t【答案】正确答案甲");
+    expect(lines.join("\n")).not.toContain("0.");
+  });
+
+  it("writes a current Word document: settings, languages and the document's title", async () => {
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(createEmptyChalkLeeDocument("数学 <期中>")), {}, reader));
+    const settings = await zip.file("word/settings.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+    for (const part of [settings, styles, await zip.file("docProps/core.xml")!.async("string")]) expect(XMLValidator.validate(part)).toBe(true);
+    expect(settings).toContain('w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"');
+    expect(styles).toContain('<w:lang w:val="en-US" w:eastAsia="zh-CN"');
+    expect(await zip.file("docProps/core.xml")!.async("string")).toContain("<dc:title>数学 &lt;期中&gt;</dc:title>");
+    expect(await zip.file("[Content_Types].xml")!.async("string")).toContain('PartName="/word/settings.xml"');
   });
 
   it("leaves a student version's worked questions room to write in where the document holds none", async () => {

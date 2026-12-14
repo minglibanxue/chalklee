@@ -5,7 +5,8 @@ import { parseHTML } from "linkedom";
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import { renumberFixedQuestionsAfterDeletion } from "./extensions/questionCommands";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions, plainQuestionStemEdit } from "./extensions/questionNodes";
 
@@ -33,6 +34,16 @@ function numbers(doc: ReturnType<typeof schema.nodes.doc.create>) {
 }
 
 describe("ChalkLee automatic question numbers", () => {
+  it("keeps number decorations mapped while typing after deleting the first question", () => {
+    const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
+    let state = EditorState.create({ doc: schema.nodes.doc.create(null, [question("a"), question("b"), question("c")]), plugins });
+    const numbersOnPaper = () => plugins[0].getState(state).find().map((d: { from: number; to: number; spec: { autoNumber?: number } }) =>
+      [d.from, d.to, d.spec.autoNumber]);
+    state = state.apply(state.tr.delete(0, state.doc.child(0).nodeSize));
+    state = state.apply(state.tr.insertText("试写", 3));
+    expect(numbersOnPaper()).toEqual(chalkLeeAutoNumberDecorations(state.doc).find().map(d => [d.from, d.to, d.spec.autoNumber]));
+  });
+
   it("follow each question's position, skipping fixed and unnumbered questions but counting them", () => {
     const doc = schema.nodes.doc.create(null, [
       text("title", "试卷"),
@@ -89,6 +100,59 @@ describe("ChalkLee automatic question numbers", () => {
       expect(undo(view.state, view.dispatch)).toBe(true);
       expect(number()).toBe("2");
       expect(view.state.doc.firstChild?.attrs.id).toBe("first");
+    } finally {
+      view?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves spacing inside a fixed excerpt and updates the boundary before a heading", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const questions = Array.from({ length: 12 }, (_, i) => question("q" + i, { mode: "fixed", label: String(101 + i) }));
+    const doc = schema.nodes.doc.create(null, [...questions, schema.nodes.heading.create({ level: 2 })]);
+    const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
+    const view = new EditorView(document.querySelector("main") as never, { state: EditorState.create({ doc, plugins: [history(), ...plugins] }) });
+    const following = (index: number) => document.querySelector(`[data-node-id="q${index}"]`)?.getAttribute("data-following-block");
+    try {
+      for (const index of [0, 2, 11]) {
+        const at = questions.slice(0, index).reduce((pos, node) => pos + node.nodeSize, 0);
+        const tr = view.state.tr.delete(at, at + questions[index].nodeSize);
+        renumberFixedQuestionsAfterDeletion(tr, at, 101 + index);
+        view.dispatch(tr);
+        expect(following(index)).toBeUndefined();
+        expect(following(index === 0 ? 1 : index - 1)).toBe(index === 11 ? "heading" : "question");
+        expect(undo(view.state, view.dispatch)).toBe(true);
+        expect(following(10)).toBe("question");
+        expect(following(11)).toBe("heading");
+      }
+    } finally { view.destroy(); vi.unstubAllGlobals(); }
+  });
+
+  it("draws nested and top-level numbers in a long paper after deletion and undo", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("document", document);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "continue" } }, [
+      schema.nodes.questionMaterial.create({ id: "material" }, text("material-text", "材料")),
+      schema.nodes.subQuestionList.create({ id: "children" }, [question("sub")])
+    ]);
+    const doc = schema.nodes.doc.create(null, [...Array.from({ length: 350 }, (_, i) => question("q" + i)), group, question("last")]);
+    const plugins = ChalkLeeAutoNumberExtension.config.addProseMirrorPlugins!.call({} as never);
+    let view: EditorView | undefined;
+    try {
+      view = new EditorView(document.querySelector("main") as never, { state: EditorState.create({ doc, plugins: [history(), ...plugins] }) });
+      const read = (id: string) => view!.dom.querySelector(`[data-node-id="${id}"]`)?.getAttribute("data-chalklee-auto-number");
+      expect([read("sub"), read("last")]).toEqual(["351", "352"]);
+      view.dispatch(view.state.tr.delete(0, doc.firstChild!.nodeSize));
+      expect([read("sub"), read("last")]).toEqual(["350", "351"]);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect([read("sub"), read("last")]).toEqual(["351", "352"]);
     } finally {
       view?.destroy();
       vi.unstubAllGlobals();

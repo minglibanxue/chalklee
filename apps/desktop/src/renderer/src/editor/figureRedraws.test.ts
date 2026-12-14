@@ -10,6 +10,7 @@ import { chalkLeeExtensions } from "./editorSchema";
 import { figureFromSource } from "../../../main/redraw/figureRedraw";
 import { answerFigures, figureContextText, figureName, figureQuestionText, findFigure, FigureRedraws, type FigureHandOff } from "./figureRedraws";
 import { onFigureBackground, type FigureBackgroundEvent } from "./figureBackground";
+import { figureHandOffText } from "./FigureHandOff";
 
 const schema = getSchema(chalkLeeExtensions);
 const drawn = (mark: string): ChalkLeeImageRedraw => ({ tikz: `\\draw ${mark};`, svg: `<svg width="4" height="3" viewBox="0 0 4 3"><path d="${mark}"/></svg>` });
@@ -151,6 +152,20 @@ describe("redrawing a picture", () => {
     (await card.asked()).finish({ status: "no-model" });
     await again;
     expect(card.notify.mock.calls).toEqual([[expect.stringMatching(/^题图重画失败：请先在设置的“ChalkLee AI”中添加模型服务/)]]);
+
+    // A model whose balance ran out hands the picture on the same way, saying why.
+    const offered = vi.fn();
+    const spent = setup(null, [], [], { handOff: offered });
+    const drawing = spent.redraws.redraw("figure");
+    (await spent.asked()).finish({ status: "no-model", balance: true });
+    await drawing;
+    expect(offered.mock.calls).toEqual([[{ figures: [{ imageId: "figure", question: null }], balance: true }]]);
+    const bank = setup();
+    const onCard = bank.redraws.redraw("figure");
+    (await bank.asked()).finish({ status: "no-model", balance: true });
+    await onCard;
+    expect(bank.notify.mock.calls).toEqual([[expect.stringMatching(/^题图重画失败：模型余额或额度不足/)]]);
+    expect(figureHandOffText({ figures: [{ imageId: "figure", question: null }], balance: true })).toBe("模型余额或额度不足，题图没有重画");
   });
 
   it("offers a change beside the drawing, with what was said, until it is asked for again", async () => {

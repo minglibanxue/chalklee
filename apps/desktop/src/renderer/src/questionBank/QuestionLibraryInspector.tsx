@@ -1,4 +1,6 @@
-import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
+import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
@@ -23,10 +25,12 @@ interface QuestionEditing {
   onOpenPaper(location: QuestionBankLocation): void;
 }
 
-export function QuestionLibraryInspector({ width, hidden, question, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
+export function QuestionLibraryInspector({ width, hidden, question, knowledge, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   width: number;
   hidden: boolean;
   question: QuestionBankResult | null;
+  /** While the library lists knowledge: the one chosen there, shown in place of a question. */
+  knowledge?: { item: KnowledgeResult | null; onOpen(item: KnowledgeResult): void };
   /** Incremented when the teacher explicitly asks to inspect all copies of the selected question. */
   expandSourcesRequest?: number;
 }) {
@@ -43,6 +47,24 @@ export function QuestionLibraryInspector({ width, hidden, question, expandSource
       expanded: sourceList.expandRequest !== expandSourcesRequest && expandSourcesRequest > 0
     });
   }
+  if (knowledge) return (
+    <aside className="workspace-inspector question-library-inspector" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
+      <section className="inspector-section question-library-properties">
+        <h2 className="inspector-section-heading">
+          <span className="inspector-section-toggle">
+            <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />
+            <span className="inspector-section-title">知识属性</span>
+          </span>
+        </h2>
+        <div className="inspector-section-content">
+          <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
+            {knowledge.item ? <KnowledgeProperties item={knowledge.item} onOpen={knowledge.onOpen} />
+              : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择知识"><p>在中间点选一条知识，查看和修改它的属性。</p></PanelEmptyNote>}
+          </SidebarOverlayScrollArea>
+        </div>
+      </section>
+    </aside>
+  );
   return (
     <aside className="workspace-inspector question-library-inspector" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
       <section className="inspector-section question-library-properties">
@@ -64,6 +86,110 @@ export function QuestionLibraryInspector({ width, hidden, question, expandSource
         </div>
       </section>
     </aside>
+  );
+}
+
+/** Where a piece of knowledge is and what it is about; it changes in its document, its knowledge points with the questions after it. */
+function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(item: KnowledgeResult): void }) {
+  const [title, setTitle] = useState(item.title);
+  const [tags, setTags] = useState(item.tags);
+  const [grades, setGrades] = useState(item.ownGrades ?? []);
+  const [saving, setSaving] = useState(false);
+  // What the last edit did, with its undo; or what undoing it did.
+  const [outcome, setOutcome] = useState<{ papers: number; undoId: string | null } | { undone: string } | { error: string } | null>(null);
+  // Saved changes come back through the index; keep showing them until they do.
+  useEffect(() => { setTitle(item.title); setTags(item.tags); setGrades(item.ownGrades ?? []); }, [item]);
+  useEffect(() => { setOutcome(null); }, [item.path, item.knowledgeId]);
+  const editable = Boolean(window.chalkLee.editKnowledge);
+  const save = async (patch: { title?: string | null; tags?: string[]; grade?: number | null }, undo: () => void) => {
+    setSaving(true);
+    setOutcome(null);
+    try {
+      const result = await window.chalkLee.editKnowledge!(item.path, item.knowledgeId, patch);
+      if (result.papers) setOutcome(result); else undo();
+    } catch (reason) {
+      undo();
+      setOutcome({ error: `未能保存：${reason instanceof Error ? reason.message : String(reason)}` });
+    } finally { setSaving(false); }
+  };
+  const undoEdit = async () => {
+    if (!outcome || !("undoId" in outcome) || !outcome.undoId) return;
+    setSaving(true);
+    try {
+      const result = await window.chalkLee.undoKnowledgeChange!(outcome.undoId);
+      setOutcome({ undone: result.kept.length ? `${paperNames(result.kept)}之后又改过知识，保留了新的修改` : "已撤销这次修改" });
+    } catch (reason) {
+      setOutcome({ error: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` });
+    } finally { setSaving(false); }
+  };
+  const commitTitle = () => {
+    const next = title.replace(/\s+/g, " ").trim();
+    if (next === item.title) { setTitle(item.title); return; }
+    // Emptied, it is named by its own words again.
+    void save({ title: next || null }, () => setTitle(item.title));
+  };
+  const changeTags = (change: ChalkLeeTagChange) => {
+    const next = normalizeChalkLeeTags("add" in change ? [...tags, ...change.add.split(/[,，;；\n]+/)] : tags.filter(tag => tag !== change.remove));
+    if (JSON.stringify(next) === JSON.stringify(tags)) return;
+    const previous = tags;
+    setTags(next);
+    void save({ tags: next }, () => setTags(previous));
+  };
+  const changeGrade = (value: number | null) => {
+    if (value == null ? !grades.length : grades.length === 1 && grades[0] === value) return;
+    const previous = grades;
+    setGrades(value == null ? [] : [value]);
+    void save({ grade: value }, () => setGrades(previous));
+  };
+  const note = saving ? "正在保存到文档…"
+    : !outcome ? null
+    : "error" in outcome ? outcome.error
+    : "undone" in outcome ? outcome.undone
+    : outcome.papers > 1 ? `已保存到 ${outcome.papers} 份文档` : "已保存到文档";
+  return (
+    <div className="chalklee-question-settings chalklee-question-settings-panel question-library-settings" role="group" aria-label="知识属性" aria-busy={saving}>
+      <section className="chalklee-property-group" aria-label="常用设置">
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row">
+            <PenLine size={16} strokeWidth={1.75} aria-hidden="true" /><span>名称</span>
+            <span className="chalklee-paper-number-input chalklee-property-input chalklee-citation-input">
+              <input aria-label="知识名称" value={title} maxLength={KNOWLEDGE_TITLE_MAX} spellCheck={false} disabled={saving || !editable}
+                onChange={event => setTitle(event.target.value)} onBlur={commitTitle}
+                onKeyDown={event => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+                  else if (event.key === "Escape") { event.preventDefault(); setTitle(item.title); }
+                }} />
+            </span>
+          </div>
+          <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades }} auto={{ years: [], grades: item.autoGrades ?? [] }} disabled={saving || !editable}
+            onChange={(_kind, value) => changeGrade(value)} />
+          {editable ? <ChalkLeeQuestionTags tags={tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+            : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
+              <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>标签</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
+            </div>}
+          {item.trail.length ? <div className="chalklee-property-row chalklee-property-count" title={item.trail.join(" › ")}>
+            <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>位置</span><small className="question-library-knowledge-value">{item.trail.join(" › ")}</small>
+          </div> : null}
+        </div>
+      </section>
+      {note ? <p className="question-library-note" aria-live="polite">
+        {note}
+        {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
+      </p> : null}
+      <section className="chalklee-property-group question-library-source" aria-label="来源">
+        <header>
+          <span>来源</span>
+          {item.copies ? <small>另有 {item.copies} 份文档</small> : null}
+        </header>
+        <div className="chalklee-property-card">
+          <button type="button" className="chalklee-property-row chalklee-property-link question-library-source-row"
+            title={`打开文档并定位到这里\n${item.relativePath}`} onClick={() => onOpen(item)}>
+            <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{item.documentTitle}</span><ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -172,10 +298,10 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
           <ChalkLeeDocumentNote note={question.note ?? null} keepWhileTyping={false} onChange={value => void save({ note: value }, () => undefined)} />
         </div>
       </section>
-      <p className="question-library-note" aria-live="polite">
+      {note ? <p className="question-library-note" aria-live="polite">
         {note}
         {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
-      </p>
+      </p> : null}
       {/* Where the question is, each document a row like the document's original: opening it selects the question. */}
       <section className="chalklee-property-group question-library-source" aria-label="来源">
         <header>

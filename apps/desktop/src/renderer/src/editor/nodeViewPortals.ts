@@ -1,7 +1,8 @@
 import type { Editor } from "@tiptap/core";
-import type { createContentComponent } from "@tiptap/react";
-import { createElement, memo, type ReactElement, type ReactPortal } from "react";
+import type { createContentComponent, NodeViewProps } from "@tiptap/react";
+import { createElement, Fragment, memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactPortal } from "react";
 import { createPortal } from "react-dom";
+import { installPaperTextSelection } from "./paperTextSelection";
 
 type ContentComponent = ReturnType<typeof createContentComponent>;
 
@@ -29,9 +30,13 @@ export function createNodeViewPortals(): ContentComponent {
   let snapshot: Record<string, ReactPortal> = {};
   let stale = false;
   let queued = false;
-  const changed = (group: Group) => {
+  const changed = (group: Group, immediate = false) => {
     group.element = null;
     stale = true;
+    if (immediate) {
+      subscribers.forEach(subscriber => subscriber());
+      return;
+    }
     if (queued || !subscribers.size) return;
     queued = true;
     queueMicrotask(() => {
@@ -60,12 +65,28 @@ export function createNodeViewPortals(): ContentComponent {
     getServerSnapshot: getSnapshot,
     setRenderer(id, renderer) {
       let group = groupOf.get(id);
+      const mounting = !group;
       if (!group) {
         group = groups.at(-1);
         if (!group || group.portals.size >= GROUP_SIZE) groups.push(group = { key: String(nextKey++), portals: new Map(), element: null });
         groupOf.set(id, group);
       }
       group.portals.set(id, createPortal(renderer.reactElement, renderer.element, id));
+      // Tiptap constructs new views inside flushSync. Attach the selected
+      // question or table before ProseMirror sets the selection. Otherwise
+      // dropping a picture into a cell can move the entire tbody with the
+      // selection inside it, forcing another layout and selection restore.
+      if (mounting && subscribers.size) {
+        const { node, editor, getPos } = renderer.props as Partial<NodeViewProps>;
+        if (editor && (node?.type.name === "question" || node?.type.name === "questionGroup" || node?.type.name === "table")) {
+          const { from, to } = editor.state.selection;
+          const start = getPos?.();
+          if (typeof start === "number" && from > start && to < start + node.nodeSize) {
+            changed(group, true);
+            return;
+          }
+        }
+      }
       changed(group);
     },
     removeRenderer(id) {
@@ -79,14 +100,41 @@ export function createNodeViewPortals(): ContentComponent {
   };
 }
 
-/** Makes `editor` use createNodeViewPortals. Call it before EditorContent receives the editor (onBeforeCreate): it sets
- * a registry of its own when it takes the editor and clears it when it lets go. */
-export function installNodeViewPortals(editor: Editor): void {
-  let current: ContentComponent | null = null;
-  Object.defineProperty(editor, "contentComponent", {
-    configurable: true,
-    enumerable: true,
-    get: () => current,
-    set: (value: ContentComponent | null) => { current = value ? createNodeViewPortals() : null; }
-  });
+type PaperEditor = Editor & { contentComponent?: ContentComponent; isEditorContentInitialized?: boolean };
+
+/** Install before construction of the first ProseMirror view. The surface
+ * attaches that view directly, so opening a book builds each node view once. */
+export function installNodeViewPortals(editor: PaperEditor) {
+  editor.contentComponent = createNodeViewPortals();
+  editor.on("destroy", () => { delete editor.contentComponent; });
+}
+
+const PaperPortals = memo(function PaperPortals({ registry }: { registry: ContentComponent }) {
+  const groups = useSyncExternalStore(registry.subscribe, registry.getSnapshot, registry.getServerSnapshot);
+  return Object.values(groups);
+});
+
+export function ChalkLeeEditorSurface({ editor, style }: { editor: PaperEditor | null; style?: CSSProperties }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState<PaperEditor | null>(null);
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed || !host.current) return;
+    const dom = editor.view.dom;
+    const removeSelection = editor.state.doc.childCount >= 128 ? installPaperTextSelection(dom) : undefined;
+    host.current.appendChild(dom);
+    editor.setOptions({ element: host.current });
+    editor.isEditorContentInitialized = true;
+    // Table and picture controls measure their containing paper on mount.
+    setMounted(editor);
+    return () => {
+      editor.isEditorContentInitialized = false;
+      removeSelection?.();
+      // The editor owns its DOM. It can be reattached during a React remount
+      // or destroyed normally by useEditor when the paper closes.
+      dom.remove();
+    };
+  }, [editor]);
+  return createElement(Fragment, null,
+    createElement("div", { ref: host, className: "chalklee-editor-surface", style }),
+    mounted === editor && editor?.contentComponent && createElement(PaperPortals, { registry: editor.contentComponent }));
 }

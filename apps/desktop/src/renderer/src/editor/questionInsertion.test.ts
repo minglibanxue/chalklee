@@ -6,7 +6,7 @@ import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, 
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
-import { createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 
 const sha = (character: string) => character.repeat(64);
@@ -105,6 +105,40 @@ describe("question bank insertion", () => {
     expect(reopened.manifest.assets.map(asset => asset.byteLength)).toEqual([7]);
     expect(reopened.document.provenance?.anchors?.map(anchor => anchor.locator)).toEqual([{ kind: "chalklee", nodeId: "q1" }, { kind: "chalklee", nodeId: "g" }]);
     expect(validateChalkLeeSemantics(reopened.document, reopened.manifest)).toEqual([]);
+  });
+
+  it("composes a handout from the basket's knowledge and questions in order, each piece one section under the title", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 4, 5, 6]).buffer;
+    const figure = { id: "img", path: "assets/img.png", mediaType: "image/png", sha256: sha("d"), data: png };
+    const knowledge = {
+      nodes: [
+        { type: "heading", attrs: { id: "k1", level: 3, knowledge: { title: "反比例函数的图象", lastBlockId: "k1fig" } }, content: [{ type: "text", text: "考点一" }] },
+        paragraph("k1p", "图象是双曲线。"),
+        { type: "image", attrs: { id: "k1fig", assetId: "img" } }
+      ],
+      assets: [figure],
+      tags: ["反比例函数"]
+    };
+    const paper = createBasketPaper("反比例函数", [
+      { kind: "knowledge", snapshot: knowledge },
+      { kind: "question", snapshot: snapshot("甲.chalklee", "q1", choice("q1", undefined, "img"), [figure]) }
+    ]);
+    const bytes = await createChalkLeeArchive(paper.document, paper.assets.map(({ id, path, mediaType, data }) => ({ id, path, mediaType, data })));
+    const reopened = await readChalkLeeArchive(bytes);
+    const blocks = reopened.document.content.content as any[];
+    expect(blocks.map(block => block.type)).toEqual(["heading", "heading", "paragraph", "image", "question", "paragraph"]);
+    // Under the title, and still one piece by its mark.
+    expect(blocks[1].attrs.level).toBe(2);
+    expect(blocks[1].attrs.knowledge).toEqual({ title: "反比例函数的图象", tags: ["反比例函数"], lastBlockId: blocks[3].attrs.id });
+    expect(reopened.document.metadata.knowledgeMarked).toBe(true);
+    // One picture shown by both.
+    expect(reopened.manifest.assets).toHaveLength(1);
+    expect(blocks[3].attrs.assetId).toBe(blocks[4].content[0].content[1].attrs.assetId);
+    expect(blocks[4].attrs.id).toBe(paper.questionIds[0]);
+    expect(reopened.document.provenance?.anchors?.map(anchor => anchor.locator)).toEqual([{ kind: "chalklee", nodeId: "q1" }]);
+    expect(validateChalkLeeSemantics(reopened.document, reopened.manifest)).toEqual([]);
+    // Questions alone make the paper they always did.
+    expect(createBasketPaper("组卷", [{ kind: "question", snapshot: snapshot("甲.chalklee", "q1", choice("q1")) }]).document.metadata.knowledgeMarked).toBeUndefined();
   });
 
   it("keeps the citation each copied question carries, which the new paper prints after its number", async () => {

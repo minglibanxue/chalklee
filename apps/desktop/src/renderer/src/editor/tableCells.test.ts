@@ -1,13 +1,14 @@
 import { getSchema, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { CellSelection, TableMap, addColumnAfter, addRowAfter } from "@tiptap/pm/tables";
+import { CellSelection, TableMap, addColumnAfter, addRowAfter, tableEditing } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
-import { alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, deleteChalkLeeSelectedTableParts, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
+import { ChalkLeeTableKeyboardExtension, alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, deleteChalkLeeSelectedTableParts, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { setQuestionNumbers } from "./questionNumberStep";
 import { createTableTemplate } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
@@ -24,6 +25,33 @@ describe("table cells", () => {
     const cells: string[] = [];
     state.doc.descendants(node => { if (node.type.name === "tableCell") cells.push(node.firstChild!.type.name); });
     expect(cells).toEqual(["paragraph", "paragraph", "paragraph", "paragraph"]);
+  });
+
+  it.each([false, true])("normalizes cell selections and repairs changed tables during bulk renumbering (missing cell: %s)", missing => {
+    const table = schema.nodeFromJSON(createTableTemplate(2, 2));
+    const questions = Array.from({ length: 128 }, (_, i) => schema.nodes.question.create({ id: "q" + i },
+      schema.nodes.questionStem.create(null, schema.nodes.paragraph.create())));
+    const doc = schema.nodes.doc.create(null, [table, ...questions]);
+    const apply = (plugin: ReturnType<typeof tableEditing>) => {
+      const state = EditorState.create({ doc, plugins: [plugin] }), tr = state.tr;
+      if (missing) {
+        const at = 1 + TableMap.get(table).positionAt(1, 1, table);
+        tr.delete(at, at + tr.doc.nodeAt(at)!.nodeSize);
+      }
+      const changes: Array<{ pos: number; number: unknown }> = [];
+      tr.doc.forEach((node, pos) => {
+        if (node.type.name === "question") changes.push({ pos, number: { mode: "fixed", label: String(101 + changes.length) } });
+      });
+      setQuestionNumbers(tr, changes);
+      tr.setSelection(NodeSelection.create(tr.doc, 2));
+      return state.apply(tr);
+    };
+    const plugins = ChalkLeeTableKeyboardExtension.config.addProseMirrorPlugins!.call({} as never);
+    const actual = apply(plugins[0]), expected = apply(tableEditing());
+    expect(actual.doc.eq(expected.doc)).toBe(true);
+    expect(TableMap.get(actual.doc.firstChild!).problems).toBeNull();
+    expect(actual.selection).toBeInstanceOf(CellSelection);
+    expect(actual.selection.eq(expected.selection)).toBe(true);
   });
 
   it("still accepts cells that start with a formula", () => {

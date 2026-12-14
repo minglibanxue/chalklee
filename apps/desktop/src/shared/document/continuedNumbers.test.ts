@@ -38,14 +38,15 @@ describe("a group whose subquestions continue the paper's numbers", () => {
     const document = paper();
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document));
     const reader = vi.fn(async (data: Uint8Array) => ({ data, mediaType: "image/png", width: 1, height: 1 }));
-    const word = async (options = {}) => (await (await JSZip.loadAsync(await createChalkLeeDocx(archive, options, reader))).file("word/document.xml")!.async("text")).replace(/<[^>]+>/g, "");
+    const word = async (options = {}) => (await (await JSZip.loadAsync(await createChalkLeeDocx(archive, options, reader))).file("word/document.xml")!.async("text")).replace(/<w:tab\/>/g, " ").replace(/<[^>]+>/g, "");
     // Subquestions are written as the paper's questions are; the passage itself has no number.
     const text = await word();
-    for (const expected of ["1. 第一题", "2. 第二题", "3. 小题甲", "4. 小题乙", "5. 第五题", "答案：3) 小题甲的答案", "4) 小题乙的答案"]) expect(text).toContain(expected);
+    for (const expected of ["1. 第一题", "2. 第二题", "3. 小题甲", "4. 小题乙", "5. 第五题", "【答案】3. 小题甲的答案　4. 小题乙的答案"]) expect(text).toContain(expected);
     expect(text).not.toMatch(/\d\. 阅读短文|\(1\)/);
     // Answers after the paper name the passage by its questions.
     expect(outputSolutionEntries(document, { solutionPlacement: "end" }).map(entry => entry.label)).toEqual(["第 1 题", "第 2 题", "第 3–4 题", "第 5 题"]);
-    expect(await word({ solutionPlacement: "end" })).toContain("第 3–4 题");
+    // In Word they are listed by the subquestions' own numbers.
+    expect(await word({ solutionPlacement: "end" })).toMatch(/2\. 【答案】第二题的答案3\. 【答案】小题甲的答案4\. 【答案】小题乙的答案5\. /);
 
     const [, , reading, last] = extractQuestionBankEntries(document, { path: "/w/a.chalklee", relativePath: "a.chalklee", documentTitle: "a" });
     expect([reading.number, last.number]).toEqual(["3–4", "5"]);

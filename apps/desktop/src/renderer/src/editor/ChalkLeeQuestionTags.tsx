@@ -4,12 +4,15 @@ import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { chalkLeeTagSuggestions, type ChalkLeeTagChange } from "./tags";
 import { tagGroupNames } from "../../../shared/questionBank/tagTree";
 
-export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon }: {
+export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, name = "标签", label: named }: {
   tags: string[];
   isGroup?: boolean;
   onChange(change: ChalkLeeTagChange): void;
   /** Before the name, as a row of the question properties has it. */
   icon?: ReactNode;
+  /** The row's name, and how the tags are announced, where they are not a question's, as a piece of knowledge's 知识点. */
+  name?: string;
+  label?: string;
 }) {
   const id = useId();
   const [draft, setDraft] = useState("");
@@ -23,7 +26,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon }: 
   const [tagGroups, setTagGroups] = useState<ReadonlyMap<string, string>>();
   const suggestions = useMemo(() => chalkLeeTagSuggestions(draft, workspaceTags, tags, 8, tagGroups), [draft, workspaceTags, tags, tagGroups]);
   const open = focused && !dismissed && suggestions.length > 0;
-  const label = isGroup ? "题组标签" : "题目标签";
+  const label = named ?? (isGroup ? "题组标签" : "题目标签");
   useEffect(() => {
     // Commit before selection replaces the current question's properties panel.
     const flushBeforeSelection = (event: PointerEvent) => {
@@ -71,7 +74,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon }: 
       .then(tree => setTagGroups(tagGroupNames(tree)), () => undefined);
   };
   return <section className="chalklee-question-tags" aria-label={label}>
-    <header>{icon}<strong>标签</strong></header>
+    <header>{icon}<strong>{name}</strong></header>
     <div className="chalklee-tag-editor">
       {tags.map((tag, index) => <span className="chalklee-tag" key={`${tag}-${index}`}>
         <span title={tag}>{tag}</span>

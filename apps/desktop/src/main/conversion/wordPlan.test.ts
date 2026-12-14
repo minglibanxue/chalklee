@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertWordImportPlan, attachGroupSolutions, normalizeWordImportPlan, plainTitlesInQuestions, wordPaperContext } from "./wordPlan";
+import { importAnswerBracket, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { chunkWordSourceBlocks, joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks, tidyWordInlines, wordAnswerLineCount, wordAnswerLineSuffix, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 
 it("keeps a numbered child introduction and its figure with the child's circled steps", () => {
@@ -120,20 +121,21 @@ it("takes a question's number off with the comma misprinted after it, and no num
 });
 
 it("keeps a group's own line in it, though a mark is misprinted before its number, and never all of its material elsewhere", () => {
-  const texts: [string, string][] = [["main", "(1) 22. 网格画图，在图中用直尺画图。"], ["hint", "保留作图痕迹。"], ["a", "（1）画中线 BF；"], ["b", "（2）找到一点 M；"]];
-  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: texts.map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) };
+  const source = (main: string): any => ({ id: "part", label: "原稿", images: [], nativeReferences: true,
+    blocks: [["main", main], ["hint", "保留作图痕迹。"], ["a", "（1）画中线 BF；"], ["b", "（2）找到一点 M；"]].map(([id, text]) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] })) });
+  let printed = "(1) 22. 网格画图，在图中用直尺画图。";
   const plan = (material: object[]) => normalizeWordImportPlan([{ type: "questionGroup", number: "22", kind: "composite", material, questions: [
-    { type: "question", number: "(1)", stem: [{ ref: "a", stripPrefix: "（1）" }] }, { type: "question", number: "(2)", stem: [{ ref: "b", stripPrefix: "（2）" }] }] }], source)[0];
+    { type: "question", number: "(1)", stem: [{ ref: "a", stripPrefix: "（1）" }] }, { type: "question", number: "(2)", stem: [{ ref: "b", stripPrefix: "（2）" }] }] }], source(printed))[0];
   const group = plan([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]);
   expect(group.material).toEqual([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]);
   expect(group.questions.map((question: any) => question.stem)).toEqual([[{ ref: "a", stripPrefix: "（1）" }], [{ ref: "b", stripPrefix: "（2）" }]]);
   // Only its own number is taken off with the mark, and never the first part of a decimal.
-  source.blocks[0].content[0].text = "(1) 23. 网格画图。";
+  printed = "(1) 23. 网格画图。";
   expect(plan([{ ref: "main", stripPrefix: "(1) 23." }, { ref: "hint" }]).material[0]).toEqual({ ref: "main" });
-  source.blocks[0].content[0].text = "(1) 22.5 米长的绳子。";
+  printed = "(1) 22.5 米长的绳子。";
   expect(plan([{ ref: "main", stripPrefix: "(1) 22." }, { ref: "hint" }]).material[0]).toEqual({ ref: "main" });
   // Another number than its own after the mark says nothing, but nothing would be left of the material.
-  source.blocks[0].content[0].text = "(1) 如图，在图中用直尺画图。";
+  printed = "(1) 如图，在图中用直尺画图。";
   expect(plan([{ ref: "main" }, { ref: "hint" }]).material.map((ref: any) => ref.ref)).toEqual(["main", "hint"]);
 });
 
@@ -171,6 +173,9 @@ it("preserves exercise numbers after a Word line break and times beside answer l
     expect(wordSourceText({ content: time })).toContain(`4${separator}30`);
     expect(time.filter(node => node.type === "blank").every(node => !node.attrs.label)).toBe(true);
   }
+  // Questions are numbered from 1: a "0" between answer lines is a misprint in the words.
+  const misprint = normalizeNumberedBlanks([{ type: "text", text: "Most animals in the zo____0____ (require) a lot of care." }], () => `blank_${++id}`, true);
+  expect(misprint.filter(node => node.type === "blank").every(node => !node.attrs.label)).toBe(true);
 });
 
 it("keeps the worked lines under an answer label that only names a part as that answer", () => {
@@ -705,6 +710,26 @@ describe("lossless Word source plans", () => {
     const split = splitWordSourceBlocks([source]);
     // Each part keeps its words; the tabs that spaced the choices apart are layout, not part of a choice.
     expect(split.map(wordSourceText)).toEqual(["( )20.", "A.hold", "B . tell", "C join", "D. enjoy"]);
+  });
+  it("reads an answer filled in the brackets before a number as that question's, not as an option", () => {
+    expect(importAnswerBracket("(B) 21.A.hold")).toEqual({ answer: "B", prefix: "(B) " });
+    expect(importAnswerBracket("（ AC ）12．下列说法正确的是")?.answer).toBe("AC");
+    // A row of options, a decimal and an option on a line of its own are no answers.
+    for (const text of ["(A) 1. (B) 2. (C) 3.", "(A) 1.5", "(A) 1.", "(1) 2. 计算"]) expect(importAnswerBracket(text)).toBeUndefined();
+    expect(importQuestionAnchors("(B) 21.A.hold").map(match => match[1])).toEqual(["21"]);
+    expect(importQuestionAnchors("(A) 1. (B) 2. (C) 3.")).toEqual([]);
+    // Kept with option A, as a cloze question's number is: on a line of its own, "(B) 21." could be an option.
+    expect(splitWordSourceBlocks([paragraph("s1", "(C) 21.A.hold\tB.tell\tC.join\tD.enjoy")]).map(wordSourceText)).toEqual(["(C) 21.A.hold", "B.tell", "C.join", "D.enjoy"]);
+    expect(splitWordSourceBlocks([paragraph("s1", "(C) 21. He ____ me. A.hold B.tell C.join D.enjoy")]).map(wordSourceText)).toEqual(["(C) 21. He ____ me.", "A.hold", "B.tell", "C.join", "D.enjoy"]);
+    // The bracket goes with the number into option A, also where the model leaves it to the program.
+    const source = unit([paragraph("a", "(B) 21.A.hold"), paragraph("b", "B.tell"), paragraph("c", "C.join"), paragraph("d", "D.enjoy")]);
+    for (const written of ["(B) 21.A.", undefined]) {
+      const plan = normalizeWordImportPlan([{ type: "question", number: "21", kind: "choice", stem: [],
+        options: ["a", "b", "c", "d"].map(ref => ({ label: ref.toUpperCase(), content: [{ ref, stripPrefix: ref === "a" ? written : `${ref.toUpperCase()}.` }] })) }], source);
+      expect(plan[0].options[0].content).toEqual([{ ref: "a", stripPrefix: "(B) 21.A." }]);
+      expect(() => assertWordImportPlan(plan, source)).not.toThrow();
+    }
+    expect(wordPrefixLength("(B) 21.A.hold", "(B) 21.A.")).toBe(9);
   });
   it("retains scores and stem text when a model requests an overlong prefix deletion", () => {
     const source = unit([paragraph("s1", "15．（13分）已知条件")]);

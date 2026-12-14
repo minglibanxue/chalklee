@@ -6,9 +6,11 @@ import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeQuestionNode }
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { agentQuestionInventory } from "../../../shared/agent/editing";
 import type { QuestionTagTree } from "../../../shared/questionBank/tagTree";
+import { readWorkspaceTaggingPreferences, updateWorkspaceTaggingPreferences, writeWorkspaceTagTree } from "../../questionBank/questionIndex";
 import { AgentWorkspaceService } from "../workspace";
 import { listDocumentVersions } from "../../workspace/versions";
 import { CHALKLEE_TOOLS, toolArguments } from "./catalog";
+import { undoTagEdit } from "./questionTags";
 import type { ToolHost } from "./toolKit";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
@@ -54,6 +56,7 @@ describe("organising the tag tree from ChalkLee AI", () => {
     expect(await tool.confirm!(args, host)).toMatchObject({ title: "整理标签：「一次函数图象」「一次函数图像」并入「一次函数」（2 道题）", action: "开始整理", detail: expect.stringContaining("2 份文档中的 2 道题") });
     const result = (await tool.execute(args, host)).value as { tagEditId: string; documents: number; questions: number };
     expect(result).toMatchObject({ documents: 2, questions: 2 });
+    await expect(undoTagEdit(host, result.tagEditId, "backfill")).rejects.toThrow("找不到");
     expect(await tagsOf("期中.chalklee")).toEqual([["一次函数", "压轴题"], ["一次函数"]]);
     expect(await tagsOf("期末.chalklee")).toEqual([["一次函数"]]);
     expect(await tagsOf("讲义.chalklee")).toEqual([["三角形"]]);
@@ -97,5 +100,39 @@ describe("organising the tag tree from ChalkLee AI", () => {
     await expect(run({ action: "edit", rename: [{ tags: ["三角形"], to: "图形" }, { tags: ["图形"], to: "几何" }] })).rejects.toThrow("多处改名");
     expect(written).toBe(0);
     expect(await tagsOf("讲义.chalklee")).toEqual([["三角形"]]);
+  });
+});
+
+
+describe("automatic tags in conversation and screenshot collection", () => {
+  it("filters suggestions, keeps earlier labels and honors an explicit teacher edit", async () => {
+    await writeWorkspaceTagTree(root, { groups: [{ id: "math", name: "初中数学", children: [
+      { id: "b", name: "人教版 七年级上册", children: ["1.1 正数与负数"] },
+      { id: "k", name: "知识点", children: ["数轴"] }
+    ] }], tags: ["旧散标签"] });
+    const course = "初中数学";
+    expect((await run({ course })).knowledgePoints).not.toHaveLength(0);
+    await updateWorkspaceTaggingPreferences(root, { supplementKnowledge: false });
+    expect(await run({ course })).toEqual({ course, tagTree: [{ 初中数学: [{ "人教版 七年级上册": ["1.1 正数与负数"] }] }], otherTags: [], knowledgePoints: [] });
+    const update = CHALKLEE_TOOLS.find(item => item.name === "question_update")!;
+    const attrs = { tags: ["1.1 正数与负数", "数轴", "旧散标签", "人教版 七年级上册"] };
+    const input = { path: "期中.chalklee", course, edits: [{ questionId: "a1", patch: { attrs } }] };
+    await update.execute(toolArguments(update, input), host);
+    expect((await tagsOf(input.path))[0]).toEqual(["一次函数图象", "压轴题", "1.1 正数与负数"]);
+    const insert = CHALKLEE_TOOLS.find(item => item.name === "content_insert")!;
+    const collected = await insert.execute(toolArguments(insert, { collect: true, course,
+      blocks: [{ type: "question", stem: ["求值"], tags: ["1.1 正数与负数", "七年级", "数轴"] }] }), host);
+    expect((await tagsOf((collected.value as { path: string }).path))[0]).toEqual(["1.1 正数与负数", "七年级"]);
+    await update.execute(toolArguments(update, { path: input.path, teacherTags: true, edits: [{ questionId: "a1", patch: { attrs: { tags: ["老师指定"] } } }] }), host);
+    expect((await tagsOf(input.path))[0]).toEqual(["老师指定"]);
+  });
+
+  it("keeps knowledge disabled after removing it and restores the previous choice on undo", async () => {
+    tree = { groups: [{ id: "m", name: "初中数学", children: [{ id: "k", name: "知识点", children: ["三角形"] }] }], tags: [] };
+    await updateWorkspaceTaggingPreferences(root, { choices: { 初中数学: { $loose: true } } });
+    const result = await run({ action: "edit", removeGroups: ["k"] });
+    expect((await readWorkspaceTaggingPreferences(root)).choices?.初中数学).toEqual({ $knowledge: false, $loose: true });
+    await run({ action: "undo", undo: result.tagEditId });
+    expect((await readWorkspaceTaggingPreferences(root)).choices?.初中数学).toEqual({ $loose: true });
   });
 });

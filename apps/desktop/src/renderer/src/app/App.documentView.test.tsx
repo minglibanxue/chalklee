@@ -6,19 +6,20 @@ import type { DesktopDocumentOpenRequest, WorkspaceChange, WorkspaceDirectoryNod
 import type { EditableChalkLeeArchive } from "@chalklee/format";
 import { App } from "./App";
 import * as preview from "./DocumentPreviewPane";
-import { createTab } from "./tabs";
+import { createTab, type TabContent } from "./tabs";
 import { registerWorkspaceEditor } from "../workspace/editorSessions";
 import { useChalkLeeInspector } from "../editor/inspectorContext";
 
-const { openArchive } = vi.hoisted(() => ({ openArchive: vi.fn(async () => ({})) }));
+const { openArchive } = vi.hoisted(() => ({ openArchive: vi.fn(async () => ({ archive: { document: { id: "paper" } } })) }));
 vi.mock("@chalklee/format", async importOriginal => ({
   ...await importOriginal<typeof import("@chalklee/format")>(),
   openChalkLeeArchiveForEditing: openArchive
 }));
 
+let reportSaved: Parameters<typeof import("../editor/ChalkLeeEditor").LoadedChalkLeeEditor>[0]["onSaved"];
 vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
   const inspector = useChalkLeeInspector();
-  useEffect(() => { if (active) { reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
+  useEffect(() => { if (active) { reportSaved = onSaved; reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
   useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
   return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button></div>;
 } }));
@@ -77,7 +78,7 @@ beforeEach(() => {
     innerWidth: 1280, matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     requestAnimationFrame: vi.fn(() => 1), cancelAnimationFrame: vi.fn(),
     chalkLee: { restoreWorkspace: async () => snapshot, readDocument, onWorkspaceChange: () => () => {}, getWorkspaceFileClipboard: async () => null, listWorkspaceFavorites: async () => [],
-      getAppUpdateState: async () => ({ currentVersion: "0.2.0", status: "idle" }), onAppUpdateState: () => () => {},
+      getAppUpdateState: async () => ({ currentVersion: "0.2.0", status: "idle" }), onAppUpdateState: () => () => {}, onOcrSwitched: () => () => {},
       readQuestionBasket: async () => [], onQuestionBankChange: () => () => {}, onConversionReveal: () => () => {},
       readQuestionTagTree: async () => ({ groups: [], tags: [] }), searchQuestionBank: async () => ({ total: 0, items: [], facets: {}, status: { state: "ready" } }),
       readQuestionBankOverview: async () => ({ documents: 0, questions: 0, tags: 0, recentDocuments: 0, recentQuestions: 0 }),
@@ -117,6 +118,24 @@ function pointer(target: EventTarget, type: string, x: number, y = 20, button = 
   Object.assign(event, { clientX: x, clientY: y, pointerId: 1, button });
   act(() => { target.dispatchEvent(event); });
 }
+
+it("previews only the last saved revision when typing continues and drops it on a save without assets", async () => {
+  const archive = await openArchive() as EditableChalkLeeArchive;
+  const value: NonNullable<TabContent["value"]> = { archive, preview: { fingerprint: "old", archive: archive.archive } };
+  const tab = { ...createTab(target), content: { value } };
+  const dirty = vi.fn();
+  await act(async () => root.render(
+    <preview.DocumentPreviewPane tab={tab} active showToolbar onActiveRuntime={vi.fn()}
+      onRetry={vi.fn()} onDirtyChange={dirty} onSaved={vi.fn()} />
+  ));
+  const saved = { ...archive.archive, document: { ...archive.archive.document, id: "saved" } };
+  act(() => reportSaved({ size: 100, modifiedAt: 2, fingerprint: "new" }, true, saved.document, saved));
+  act(() => document.querySelector('[data-editor-path] button')!.dispatchEvent(new window.Event("click", { bubbles: true })));
+  expect(dirty).toHaveBeenCalledWith(target.fileId, true);
+  expect(value.preview).toEqual({ fingerprint: "new", archive: saved });
+  act(() => reportSaved({ size: 100, modifiedAt: 3 }, true, { ...saved.document, id: "replacement" }));
+  expect(value.preview).toBeUndefined();
+});
 
 it("stops using a closed preview even when its toolbar commands are retained", async () => {
   const onActiveRuntime = vi.fn<Parameters<typeof preview.DocumentPreviewPane>[0]["onActiveRuntime"]>();
@@ -296,10 +315,10 @@ describe("independent browser document view", () => {
     expect(rail("ChalkLee AI").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector('[data-testid=assistant]')).toBe(assistant);
 
-    await click("本地搜题");
+    await click("本地搜索");
     await click("收起左侧栏");
     await click("展开左侧栏");
-    expect(rail("本地搜题").getAttribute("aria-current")).toBe("page");
+    expect(rail("本地搜索").getAttribute("aria-current")).toBe("page");
     expect(document.querySelector('[data-testid=tag-tree]')).not.toBeNull();
     expect(document.querySelector('[data-editor-path]')).toBe(editor);
   });
@@ -324,7 +343,7 @@ describe("independent browser document view", () => {
 
     await click(rail("转换任务")!);
     expect(shown("[data-testid=conversion-tasks]")).toBe(true);
-    await click(rail("本地搜题")!);
+    await click(rail("本地搜索")!);
     expect([shown("[data-testid=library]"), shown("[data-testid=tag-tree]"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, true, false]);
     // The library has no floating view controls; each card opens its own answers and analysis.
     expect(document.querySelector(".question-library-frame .workspace-view-controls")).toBeNull();
@@ -344,7 +363,7 @@ describe("independent browser document view", () => {
     expect(rail("ChalkLee AI")!.getAttribute("aria-pressed")).toBe("true");
     expect(rail("ChalkLee AI")!.getAttribute("title")).toBe("ChalkLee AI");
     expect(rail("题目属性")!.getAttribute("aria-pressed")).toBe("false");
-    expect(rail("本地搜题")!.getAttribute("aria-current")).toBe("page");
+    expect(rail("本地搜索")!.getAttribute("aria-current")).toBe("page");
     expect(document.querySelector("[data-testid=assistant]")?.getAttribute("data-place")).toBe("library");
 
     // A document link brings the paper and its file tree back without closing the conversation.
@@ -428,7 +447,7 @@ describe("independent browser document view", () => {
     await click("收起右侧栏");
     await click("展开右侧栏");
     checkWidth(".assistant-sidebar", 200);
-    await click("本地搜题");
+    await click("本地搜索");
     await click("题目属性");
     checkWidth('[data-testid=library-inspector]', 200);
     expect(JSON.parse(storage.get("chalklee.sidebar-widths")!).right).toBe(200);

@@ -90,6 +90,12 @@ describe("Word conversion through the shared Word reader", () => {
     expect(new Set(pictures.map(picture => picture.dataUrl)).size).toBe(2);
   });
 
+  it("does not count a handout's labelled examples as part of the numbered point of knowledge before them", async () => {
+    const result = await convert(await source(p("4. 绝对值的定义") + p("数轴上一个数到原点的距离叫做它的绝对值。") + p("【典例2】已知 a=-3。") + p("(1)求 a 的绝对值；") + p("【变式1-1】求 -5 的绝对值。") + p("5. 相反数的定义")));
+    const entries = result.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
+    expect(entries.map(entry => [entry.text.slice(0, 6), entry.questionNumber])).toEqual([["4. 绝对值", "4"], ["数轴上一个数", "4"], ["【典例2】已", undefined], ["(1)求 a", undefined], ["【变式1-1", undefined], ["5. 相反数", "5"]]);
+  });
+
   it("assigns concentrated subject answers and number-only prefixes to their printed questions", async () => {
     const result = await convert(await source(p("生物学参考答案") + p("一、选择题") + p("1. C 2. D") + p("二、非选择题") + p("3. 【答案】（1）原有答案") + p("（2）第二小问")));
     const entries = result.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));

@@ -655,6 +655,19 @@ describe("assistant panel messages", () => {
     expect(block).toContain("- 《讲义》无题号，讲义.chalklee，id g2");
     const view = assistantChatMessage("u", { role: "user", content: `${block}\n\n给这些题写解析`, timestamp: 0 } as any);
     expect(view).toMatchObject({ text: "给这些题写解析", context: { picked: 140 } });
+
+    const { context: knowledgeOnly } = normalizeAssistantSendRequest({ text: "整理成知识清单", context: {
+      workspaceRoot: "/w", activeDocument: null, selectedQuestion: null, basketCount: 0, openDocuments: [],
+      pickedQuestions: [
+        { path: "/w/讲义.chalklee", questionId: "k1", label: "欧姆定律", document: "讲义", kind: "knowledge" },
+        { path: "/w/讲义.chalklee", questionId: "k2", label: "电功率", document: "讲义", kind: "knowledge" }
+      ]
+    } });
+    const kBlock = assistantContextBlock(knowledgeOnly, file => path.relative("/w", file));
+    expect(kBlock).toContain("已选知识：共 2 条");
+    expect(kBlock).toContain("- 《讲义》知识“欧姆定律”，讲义.chalklee，knowledgeId k1");
+    expect(assistantChatMessage("u2", { role: "user", content: `${kBlock}\n\n整理成知识清单`, timestamp: 0 } as any))
+      .toMatchObject({ text: "整理成知识清单", context: { picked: 2, pickedKind: "knowledge" } });
   });
 
   it("names the screenshot of a box framed on the original and what of the paper it replaces", () => {

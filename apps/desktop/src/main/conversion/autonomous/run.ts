@@ -7,6 +7,7 @@ import { validatedImportArchive } from "../../../shared/conversion/importDocumen
 import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
 import type { ImportExecutionOptions, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportReviewAction, PreparedImport } from "../../../shared/conversion/types";
 import { finalizeImportDocument, makeDocument, prepareImportSession, readImportRetryHistory, saveImportDocument } from "../documentImport";
+import { isDeepSeekModel } from "../deepSeekModel";
 import { importCallReporter, importReviewModel, importReviewStream, runImportAgent } from "../model";
 import { AUTONOMOUS_REVIEW_PROMPT, AUTONOMOUS_REVIEW_VERSION, autonomousReviewSnapshots, parseAutonomousReview, planAutonomousReview, type SourceReviewRecords } from "./review";
 import { applyAutonomousEdits, type AutonomousEdit } from "./edits";
@@ -25,10 +26,11 @@ import { wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLayout } from "./layout";
 import { illustratedScan, importIllustratedPages } from "../pageAgentImport";
 import { preparePdfReferences } from "../pdfReferences";
-import { conversionOcr } from "../../settings/ocr";
+import { chosenConversionOcr } from "../../settings/ocr";
+import { conversionOcrFallback } from "../ocrFallback";
 import { readMarkerRules } from "../../workspace/conversionRules";
 import { compileMarkerRules } from "../../../shared/conversion/markerRules";
-import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, startReferencePlan, withOriginalParagraphs, type EarlyReferencePlan } from "../referenceAgent";
+import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, withOriginalParagraphs } from "../referenceAgent";
 import { collectSourceRefs, structureConcerns } from "../referenceDraft";
 import { followUpInDocument, recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp } from "../referenceFallback";
 
@@ -320,11 +322,13 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   const { cacheDirectory } = session;
   // A small thinking budget avoids the repeated image-reading loops observed
   // with DeepSeek's non-thinking mode, without its implicit high default.
-  const credentials = { ...session.credentials, ...(session.credentials.provider === "deepseek" && !session.credentials.reasoningEffort ? { reasoningEffort: "low" as const } : {}) };
+  const credentials = { ...session.credentials, ...(isDeepSeekModel(session.credentials) && !session.credentials.reasoningEffort ? { reasoningEffort: "low" as const } : {}) };
   const [{ Agent }, streamFn] = await Promise.all([import("@earendil-works/pi-agent-core"), importReviewStream(credentials)]);
   signal.throwIfAborted();
   const retry = proofreading && input.retryOf ? await readImportRetryHistory(session.root, input.retryOf, input.sourceHash) : undefined;
   const preparing = Date.now();
+  // Read with the OCR chosen in settings; another may take over once its balance runs out.
+  const ocrChoice = proofreading ? undefined : await chosenConversionOcr(), nextOcr = conversionOcrFallback(ocrChoice);
   // A scan laid out with pictures throughout, such as a primary-school workbook, is laid out page by page by looking
   // at each page. Calls spent finding out, or on a model that could not do it, count toward this conversion either way.
   const layoutCalls: ImportModelCall[] = [];
@@ -332,17 +336,22 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const template = makeDocument(session.title, input, path.relative(session.root, session.sourceFile).split(path.sep).join("/"));
     template.provenance!.sources[0].fileName = session.sourceName;
     const result = await importIllustratedPages({ session, input, template, credentials: session.credentials, cacheDirectory, signal, progress, calls: layoutCalls, save: saveImportDocument,
-      ocr: await conversionOcr() });
+      ocr: ocrChoice?.ocr, nextOcr });
     if (result) return result;
   }
-  let earlyPlan: EarlyReferencePlan | undefined;
-  const pdfReferences = input.units.every(unit => unit.page) && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
-    input, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
-    ocr: proofreading ? undefined : await conversionOcr(),
-    // Questions are organized while the figures are still being checked.
-    textReady: draftOnly ? early => { earlyPlan = startReferencePlan(early, session.sourceName, session.credentials, signal); } : undefined
+  const pages = input.units.filter(unit => unit.page);
+  const pdfReferences = pages.length > 0 && (!proofreading || !input.retryOf || retry?.record.conversion?.sourceReferences) ? await preparePdfReferences({
+    input: { ...input, units: pages }, cacheDirectory, credentials: session.credentials, signal, progress, cachedOnly: proofreading,
+    ocr: proofreading ? undefined : ocrChoice?.ocr, nextOcr,
   }) : undefined;
-  if (pdfReferences) { input = pdfReferences.input; session.input = input; }
+  if (pdfReferences) {
+    if (pages.length === input.units.length) input = pdfReferences.input;
+    else {
+      const prepared = new Map(pdfReferences.input.units.map(unit => [unit.id, unit]));
+      input = { ...pdfReferences.input, units: input.units.map(unit => prepared.get(unit.id) ?? unit) };
+    }
+    session.input = input;
+  }
   const prepareMs = Date.now() - preparing;
   const editableInput = pdfReferences && proofreading ? { ...input, units: input.units.map(unit => ({ ...unit, nativeReferences: false })) } : undefined;
   const hasRefs = (value: any): boolean => Boolean(value && typeof value === "object" && (typeof value.ref === "string" || Object.values(value).some(hasRefs)));
@@ -423,7 +432,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   if (draftOnly && isReferenceImport(input)) {
     const host = new ImportPreviewHost();
     const relativePath = path.relative(session.root, input.sourcePath).split(path.sep).join("/");
-    const tagsEarly = !!session.credentials.apiKey && session.credentials.tagQuestions !== false;
+    const tagsEarly = !!session.credentials.apiKey;
     let earlyTags: EarlyTagging | undefined;
     let preview: (AutonomousPreview & { revision: number }) | undefined;
     const assembling = Date.now();
@@ -431,7 +440,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const run = await draftWithReferences({
       // Reference assembly already has the complete source. Keep the chosen
       // reasoning setting instead of the visual-agent loop safeguard above.
-      input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal, earlyPlan,
+      input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal,
       // Types, difficulty and knowledge points are chosen for these while the rest is organized and checked.
       questionsReady: tagsEarly ? ready => {
         try { earlyTags = startEarlyTagging(session.root, compileAutonomousDraft(input, template, ready).document, relativePath, session.credentials, signal); }
@@ -486,11 +495,11 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       try { concerns = structureConcerns(assessAutonomousDraft(input, withOriginalParagraphs(input, filled.draft), compiled), compiled.notices); }
       catch { concerns = []; }
     }
-    const places = !failure || delivering ? referenceFollowUp(input, filled?.places ?? [], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false, failure ? [] : run.doubts) : undefined;
+    const places = !failure || delivering ? referenceFollowUp(input, [...run.organized ?? [], ...filled?.places ?? []], [...concerns, ...recognitionDoubtConcerns(input)], delivering ? failedPages : [], service, filled ? filled.unplaced || concerns.length > 0 : false, failure ? [] : run.doubts) : undefined;
     const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
     return saveImportDocument(session, compiled.document, compiled.assets, compiled.notices, {
       strategy: "autonomous-v1", status: failure && !delivering ? "draft" : "converted", ...(followUp ? { followUp } : {}), ...(pdfReferences ? { sourceReferences: true } : {}), ...(run.draft.sourceRevisions?.length ? { sourceRevisions: run.draft.sourceRevisions } : {}), structureModel: credentials.model, calls: [...calls, ...run.calls],
-      cachedUnits: pdfReferences?.cachedUnits ?? (resumed ? draft.sourceChecks.length : 0), answers: compiled.answers, agent: { rounds: run.rounds, resumed, actions, previewPages: preview?.pageCount ?? 0, ...(run.kept.length ? { kept: run.kept } : {}) },
+      cachedUnits: pdfReferences?.cachedUnits ?? (resumed ? draft.sourceChecks.length : 0), answers: compiled.answers, agent: { rounds: 0, resumed, actions, previewPages: preview?.pageCount ?? 0 },
       timing: { prepareMs, assembleMs },
       units: input.units.map(unit => {
         // A run that stopped as a whole leaves every page open; otherwise only the pages that stayed as images are.

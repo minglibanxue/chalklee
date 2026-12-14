@@ -15,8 +15,9 @@ export const chalkLeeSearchFold = (text: string) => text
   .toLowerCase();
 
 /** Inline marks for each search word in the question's text, plus node marks for matching formulas. */
-export function chalkLeeSearchDecorations(doc: ProseMirrorNode, questionId: string, terms: ChalkLeeSearchTerms): DecorationSet {
-  const question = findChalkLeeQuestionContext(doc, questionId);
+/** `questionId` null marks the whole document, as a piece of knowledge on its card. */
+export function chalkLeeSearchDecorations(doc: ProseMirrorNode, questionId: string | null, terms: ChalkLeeSearchTerms): DecorationSet {
+  const question = questionId === null ? { node: doc, position: -1 } : findChalkLeeQuestionContext(doc, questionId);
   const words = [...new Set(terms.words.map(chalkLeeSearchFold).filter(Boolean))].sort((left, right) => right.length - left.length);
   const tokens = terms.tokens.filter(token => token.length > 1);
   if (!question || (!words.length && !tokens.length)) return DecorationSet.empty;
@@ -49,7 +50,7 @@ export function chalkLeeSearchDecorations(doc: ProseMirrorNode, questionId: stri
     }
     return true;
   };
-  scan(question.node, question.position);
+  if (questionId !== null) scan(question.node, question.position);
   question.node.descendants((node, offset) => scan(node, question.position + 1 + offset));
   return DecorationSet.create(doc, decorations);
 }

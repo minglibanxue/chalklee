@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { answerFilePairOf, answerFilePairs, isAnswerFileName } from "./answerFiles";
+import { answerGroups, isAnswerFileName } from "./answerFiles";
 
 const file = (path: string) => ({ path, name: path.split("/").pop()!, extension: path.split(".").pop()!.toLowerCase() });
-const pairsOf = (...paths: string[]) => Object.fromEntries([...answerFilePairs(paths.map(file))].map(([paper, answers]) => [paper, answers.path]));
+const pairsOf = (...paths: string[]) => Object.fromEntries([...answerGroups(paths.map(file))].filter(([path, group]) => path === group.paper.path).map(([paper, { answers }]) => [paper, answers.map(item => item.path).join(",")]));
 
 describe("a paper and its answers in two files", () => {
   it("are told by names that differ only in the words for the version of the file", () => {
@@ -24,14 +24,15 @@ describe("a paper and its answers in two files", () => {
   });
 
   it("are left apart when two answer files fit one paper, as there is no telling which", () => {
-    expect(pairsOf("/w/期中数学.pdf", "/w/期中数学答案.pdf", "/w/期中数学解析.pdf")).toEqual({});
+    expect(pairsOf("/w/期中数学.pdf", "/w/期中数学答案.pdf", "/w/期中数学答案(1).pdf")).toEqual({});
+    expect(pairsOf("/w/期中数学.pdf", "/w/期中数学解析.pdf", "/w/期中数学答案.pdf")).toEqual({ "/w/期中数学.pdf": "/w/期中数学答案.pdf,/w/期中数学解析.pdf" });
     expect(pairsOf("/w/试卷.pdf", "/w/答案.pdf")).toEqual({ "/w/试卷.pdf": "/w/答案.pdf" });
   });
 
   it("are found from either of the two", () => {
     const siblings = ["/w/期中数学.pdf", "/w/期中数学答案.pdf", "/w/讲义.pdf"].map(file);
-    expect(answerFilePairOf(siblings[1], siblings)).toEqual({ paper: siblings[0], answers: siblings[1] });
-    expect(answerFilePairOf(siblings[0], siblings)?.answers).toBe(siblings[1]);
-    expect(answerFilePairOf(siblings[2], siblings)).toBeUndefined();
+    expect(answerGroups(siblings).get(siblings[1].path)).toEqual({ paper: siblings[0], answers: [siblings[1]] });
+    expect(answerGroups(siblings).get(siblings[0].path)?.answers[0]).toBe(siblings[1]);
+    expect(answerGroups(siblings).get(siblings[2].path)).toBeUndefined();
   });
 });

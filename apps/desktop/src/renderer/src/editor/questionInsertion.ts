@@ -3,9 +3,10 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
-import { prepareQuestionInsertion, type PreparedQuestionAsset } from "../../../shared/questionBank/questionCopy";
+import { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset } from "../../../shared/questionBank/questionCopy";
+import { knowledgeInsertLevel, withKnowledgeLevel } from "../../../shared/questionBank/knowledgeMarks";
 
-export { prepareQuestionInsertion, type PreparedQuestionAsset, type PreparedQuestionInsertion } from "../../../shared/questionBank/questionCopy";
+export { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset, type PreparedQuestionInsertion } from "../../../shared/questionBank/questionCopy";
 
 /** Where inserted questions go next to a named top-level block; null once that block is gone. */
 export function questionInsertionAnchorPosition(doc: ProseMirrorNode, placement: { afterId: string } | { beforeId: string }) {
@@ -50,5 +51,28 @@ export function createQuestionPaper(
   const [heading, ...rest] = document.content.content;
   document.content.content = [heading, ...prepared.nodes, ...rest] as ChalkLeeDocument["content"]["content"];
   document.provenance = prepared.provenance;
+  return { document, assets: prepared.assets, questionIds: prepared.questionIds };
+}
+
+/**
+ * A new document with the basket's questions and knowledge in its order under its title, prepared as an insertion into
+ * an empty document: each piece of knowledge a section under the title, one piece wherever it goes.
+ */
+export function createBasketPaper(
+  title: string,
+  parts: readonly BasketInsertionPart[],
+  createId: () => string = () => `node_${crypto.randomUUID()}`,
+  createAssetId?: () => string
+): { document: ChalkLeeDocument; assets: PreparedQuestionAsset[]; questionIds: string[] } {
+  if (!parts.some(part => part.kind === "knowledge")) return createQuestionPaper(title, parts.map(part => part.snapshot as QuestionSnapshot), createId, createAssetId);
+  const document = createEmptyChalkLeeDocument(title, createId);
+  const prepared = prepareBasketInsertion(parts, { document, manifest: { assets: [] } }, createId, createAssetId);
+  const [heading, ...rest] = document.content.content;
+  const level = knowledgeInsertLevel([heading] as never, 1, new Set());
+  const nodes = prepared.parts.flatMap(part => part.kind === "question" ? [part.node] : withKnowledgeLevel(part.nodes, level));
+  document.content.content = [heading, ...nodes, ...rest] as ChalkLeeDocument["content"]["content"];
+  document.provenance = prepared.provenance;
+  // Marked, so each piece is what its mark says rather than what its headings would make of it.
+  document.metadata = { ...document.metadata, knowledgeMarked: true };
   return { document, assets: prepared.assets, questionIds: prepared.questionIds };
 }

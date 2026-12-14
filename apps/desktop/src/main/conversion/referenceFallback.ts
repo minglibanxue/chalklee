@@ -2,16 +2,17 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { opensUnclaimedQuestion } from "./secondChoices";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
+import { importInstructionPoints, importNumberedFirstOption, importOptionAnchors, importPrintedExampleLabel, importPunctuatedQuestionStart, importQuestionAnchors, importQuestionLabel, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
 import { compileOptionalSplitRules, headingLevelAt, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnalysisLabel, wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
-import { collectSourceRefs, referenceSourceEntries, withOriginalParagraphs } from "./referenceDraft";
+import { collectSourceRefs, referenceSourceEntries, takenItems, unsavedFragments, withOriginalParagraphs } from "./referenceDraft";
 import { workingReferenceInput } from "./referenceSources";
 import { captionedFigures } from "./pdfReferenceSource";
 import { answerKeyLines, misprintedAnswerNumbers } from "./answers";
+import { lettersInParenthesis } from "./optionRuns";
 
 const MAX_ORGANIZE_MS = 20_000;
 
@@ -28,8 +29,9 @@ interface Candidate {
 
 /** A line that is only pictures: as read from the original, or kept as its address where a web picture did not download. */
 const PICTURE_LINE = /^(?:\s*(?:\[图片 [^\]]+\]|\[图片：[^\]]*\]\s*\(\S+\)))+\s*$/;
-/** A picture's name under it: "图2", "第5题图". */
-const FIGURE_CAPTION = new RegExp(`^(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})$`);
+/** A picture's name under it: "图2", "第5题图"; under pictures side by side, a row of them: "图1　图2". */
+const ONE_CAPTION = `(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})`;
+const FIGURE_CAPTION = new RegExp(`^${ONE_CAPTION}(?:\\s*${ONE_CAPTION})*$`);
 
 /** An answer label alone on its line carries nothing of its own; the label prefix is left for the compiler otherwise. */
 const solutionRef = (entry: Entry) => {
@@ -38,15 +40,61 @@ const solutionRef = (entry: Entry) => {
 };
 
 /** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints, or by the teacher's rules. */
+/**
+ * "【问题提出】", "【拓展运用】": a short title in brackets, as printed over the stages of an investigation question. One
+ * numbered ("【知识点二】", "【考点1】") is a section of the paper.
+ */
+const INNER_TITLE = /^\s*【[^】\d一二三四五六七八九十]{2,8}】\s*$/;
+/** "(1)", "（2）", "⑶": a line opening a part of a question. */
+const PART_LINE = /^\s*(?:[（(]\s*\d{1,2}\s*[)）]|[⑴-⒇])/;
+
+/**
+ * Whether the bracketed title at `at` is printed inside the question above it: a part of that question ("(1)") follows,
+ * past its words, figures and other such titles, before another question, section or solution.
+ */
+function titleInQuestion(entries: Entry[], at: number, placed: Set<string>): boolean {
+  if (!INNER_TITLE.test(entries[at].text)) return false;
+  for (const entry of entries.slice(at + 1)) {
+    if (placed.has(entry.ref) || entry.role === "heading" && !INNER_TITLE.test(entry.text)) return false;
+    if (entry.role === "heading") continue;
+    if (entry.role !== "body" || importPunctuatedQuestionStart(entry.text) || importSectionLabel(entry.text)) return false;
+    if (PART_LINE.test(entry.text)) return true;
+  }
+  return false;
+}
+
 function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules): Candidate[] {
   const found: Candidate[] = [];
-  let open: Candidate | undefined;
+  let open: Candidate | undefined, listNext: string | undefined, opening = true;
+  const points = importInstructionPoints(entries);
+  // Titles and what is printed before the paper's first part, option or question: its title, who set it, its instructions.
+  const front = new Set<string>(), words = (entry: Entry) => entry.text.replace(/\s/g, "");
   entries.forEach((entry, at) => {
-    if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; return; }
+    opening &&= !found.length && !importSectionLabel(entry.text) && !/^\s*[A-H]\s*[.．、]/.test(entry.text);
+    // The stages of a question that runs on in parts are titled inside it: it stays open across them.
+    if (open && entry.role === "heading" && !placed.has(entry.ref) && !open.options.length && !open.answer.length && !open.analysis.length && titleInQuestion(entries, at, placed)) {
+      open.entries.push(entry); open.stem.push({ ref: entry.ref }); return;
+    }
+    if ((entry.role === "heading" || opening) && words(entry).length >= 4) front.add(words(entry));
+    if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
+    // Printed again, as over its answers or a copy with them, it ends the question before it.
+    if (found.length && front.has(words(entry))) { open = undefined; listNext = undefined; return; }
+    // "习题1：计算…" in a question that shows two exercises, "习题2 中第三步应为…" in its solution: a label of the paper's own
+    // exercises (习题1, 练习2, 第3题), not the teacher's marker nor a worked example's, on a line the reading gives the
+    // question open, is that question speaking of them, as the reading has it.
+    const spoken = !!open && entry.questionNumber === open.number && !importPunctuatedQuestionStart(entry.text)
+      && !importPrintedExampleLabel(importQuestionLabel(entry.text)?.label ?? "") && !compiled?.questionPrefixes.some(pattern => pattern.exec(entry.text)?.index === 0);
     // A teacher's marker opens a question even where the lines after a solution were all read as that solution
     // ("【解答】…", then "例2 …"), unless the line itself opens with an answer label.
     const marked = compiled && entry.role !== "body" && !wordAnswerLabel.test(entry.text) && matchQuestionPrefix(entry.text, compiled) ? questionStartAt(entry.text, compiled) : undefined;
-    const printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
+    let printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
+    // "要求：1．简单介绍…" and then "2．景点或者物产；": a list begun inside a line goes on in the lines after it, as its items.
+    const before = entries[at - 1];
+    // So are the points of a paper's instructions ("说明：", then "1. 答题前…").
+    const listed = !marked && !!printed && /^\d{1,2}$/.test(printed) && (printed === listNext || points.has(entry.ref)
+      || !!before && before.role === "body" && !placed.has(before.ref) && new RegExp(`[：:]\\s*${Number(printed) - 1}\\s*[.．、]\\s*\\S`).test(before.text));
+    listNext = listed ? String(Number(printed) + 1) : undefined;
+    if (listed || spoken) printed = undefined;
     if (printed) {
       // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
       // is taken off as printed.
@@ -69,12 +117,23 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       return;
     }
     if (!open) return;
+    // A line the reading gives another question is not this one's, which could not be saved with it: it opens that question
+    // where its number begins the line, however it is punctuated ("50 。It's reported…").
+    const owner = entry.questionNumber;
+    if (owner && owner !== open.number && /^\d{1,3}$/.test(owner) && /^\d{1,3}$/.test(open.number)) {
+      const prefix = entry.role === "body" ? entry.text.match(new RegExp(`^\\s*${owner}(?!\\d)\\s*[。.．、,，]?`))?.[0].trim() : undefined;
+      open = prefix ? { number: owner, at, entries: [entry], stem: [{ ref: entry.ref, stripPrefix: prefix }], options: [], answer: [], analysis: [] } : undefined;
+      if (open) found.push(open);
+      return;
+    }
     open.entries.push(entry);
     if (entry.role === "answer") open.answer.push(solutionRef(entry));
     else if (entry.role === "analysis") open.analysis.push(solutionRef(entry));
     else if (open.answer.length || open.analysis.length) { open.entries.pop(); open = undefined; }
     else {
-      const option = entry.text.match(/^\s*([A-H])\s*[.．、]\s*/);
+      // Its point can be lost in recognition ("D  [图片]"): the letter that comes next, after two options, still opens one.
+      const option = entry.text.match(/^\s*([A-H])\s*[.．、]\s*/)
+        ?? (open.options.length >= 2 && open.options.length < 8 ? entry.text.match(new RegExp(`^\\s*(${String.fromCharCode(65 + open.options.length)})[^\\S\\r\\n]+(?=\\S)`)) : null);
       // A picture printed beside the options is read after them: it goes above them, as a figure below the choices does
       // in a conversion's reading. Followed by another option, it is one of them, and the question stays unclear.
       if (open.options.length && !open.unclear && (PICTURE_LINE.test(entry.text) || open.pictures?.length && FIGURE_CAPTION.test(entry.text.trim()))) { (open.pictures ??= []).push(entry); return; }
@@ -98,6 +157,12 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
           options: [{ label: "A", content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] }], answer: [], analysis: [] };
         found.push(open);
         return;
+      }
+      else if (open.options.length && lettersInParenthesis(open.entries.filter(line => open!.stem.some(part => part.ref === line.ref)).map(line => line.text).join(""),
+        open.options.map(choice => open!.entries.find(line => line.ref === choice.content[0].ref)?.text ?? "").join(" "))) {
+        // "共分为4组:", "A. 90≤x≤100,", …, "D. x<70), 下面给出了部分信息": letters in the stem's parenthesis, its words.
+        open.stem.push(...open.options.map(choice => ({ ref: choice.content[0].ref })), { ref: entry.ref });
+        open.options = [];
       }
       else if (open.options.length) open.unclear = true;
       else {
@@ -242,13 +307,17 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
     if (numbers.size === 1 && number) captions.set(block.attrs.id, key(number));
   }
   if (!captions.size) return draft;
+  const entries = new Map(referenceSourceEntries(working).map(entry => [entry.ref, entry]));
   const fragments = draft.fragments.map(fragment => structuredClone(fragment));
+  // A question of nothing but figures captioned for questions, as the model may make of a row of them printed away from
+  // their questions, is not one of them: its figures go to the questions their captions name, and it goes.
+  const figuresOnly = (block: any) => ["question", "questionGroup"].includes(block?.type) && !block.options?.length && !block.questions?.length && !block.answer?.length && !block.analysis?.length
+    && collectSourceRefs([block]).length > 0 && collectSourceRefs([block]).every(ref => captions.has(ref) || FIGURE_CAPTION.test(entries.get(ref)?.text.trim() ?? ""));
   const owners = new Map<string, { fragment: AutonomousFragment; block: any } | null>();
   for (const fragment of fragments) for (const block of fragment.blocks as any[]) {
-    if (!["question", "questionGroup"].includes(block?.type) || !key(block.number)) continue;
+    if (!["question", "questionGroup"].includes(block?.type) || !key(block.number) || figuresOnly(block)) continue;
     owners.set(key(block.number), owners.has(key(block.number)) ? null : { fragment, block });
   }
-  const entries = new Map(referenceSourceEntries(working).map(entry => [entry.ref, entry]));
   const moves: { item: any; from: any[]; to: { fragment: AutonomousFragment; block: any } }[] = [];
   const consider = (item: any, from: any[], within?: string) => {
     const number = typeof item?.ref === "string" && !item.type ? captions.get(item.ref) : undefined;
@@ -256,10 +325,11 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
     if (to) moves.push({ item, from, to });
   };
   for (const fragment of fragments) for (const block of fragment.blocks as any[]) {
-    if (["question", "questionGroup"].includes(block?.type)) for (const list of [block.stem, block.material]) (Array.isArray(list) ? [...list] : []).forEach(item => consider(item, list, key(block.number)));
+    if (["question", "questionGroup"].includes(block?.type)) for (const list of [block.stem, block.material]) (Array.isArray(list) ? [...list] : []).forEach(item => consider(item, list, figuresOnly(block) ? undefined : key(block.number)));
     else consider(block, fragment.blocks);
   }
   if (!moves.length) return draft;
+  const emptied = new Set(fragments.flatMap(fragment => (fragment.blocks as any[]).filter(figuresOnly)));
   for (const { item, from, to } of moves) {
     from.splice(from.indexOf(item), 1);
     const region = to.block.type === "questionGroup" ? "material" : "stem";
@@ -267,6 +337,9 @@ export function settleCaptionedFigures(input: PreparedImport, template: ChalkLee
     const unit = entries.get(item.ref)?.unitId;
     if (unit && !to.fragment.unitIds.includes(unit)) to.fragment.unitIds.push(unit);
   }
+  // What is left of a question of figures, a row of their captions, stays where it was printed, as text.
+  for (const fragment of fragments) fragment.blocks = (fragment.blocks as any[]).flatMap(block => !emptied.has(block) ? [block]
+    : [...Array.isArray(block.stem) ? block.stem : [], ...Array.isArray(block.material) ? block.material : []]);
   const kept = fragments.filter(fragment => fragment.blocks.length);
   const settled = { ...draft, fragments: kept, sourceChecks: draft.sourceChecks.map(check => ({ ...check, fragmentKeys: kept.filter(fragment => fragment.unitIds.includes(check.unitId)).map(fragment => fragment.key) })) };
   try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, settled), true).document); return settled; }
@@ -356,19 +429,11 @@ export function settleLeftLines(input: PreparedImport, template: ChalkLeeDocumen
     }
     return trial;
   };
-  const compiles = (trial: AutonomousDraft) => {
-    try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, trial), true).document); return true; }
-    catch { return false; }
-  };
-  const accepted: typeof moves = [];
-  const take = (group: typeof moves) => {
-    if (!group.length) return;
-    if (compiles(apply([...accepted, ...group]))) { accepted.push(...group); return; }
-    if (group.length === 1) return;
-    const middle = Math.ceil(group.length / 2);
-    take(group.slice(0, middle)); take(group.slice(middle));
-  };
-  take(moves.filter(move => move.kind === "answer" ? answerWith(draft.fragments, move.number, move.next!) : find(draft.fragments, move.number)));
+  const target = (move: (typeof moves)[number]) => (move.kind === "answer" ? answerWith(draft.fragments, move.number, move.next!) : find(draft.fragments, move.number))?.fragment.key;
+  // A move the compiler cannot take is left out; which one, among those into the same fragment.
+  const accepted = takenItems(moves.filter(target), move => target(move)!,
+    group => { try { assertImportDocument(compileAutonomousDraft(input, template, withOriginalParagraphs(input, apply(group)), true).document); return undefined; } catch (error) { return error instanceof Error ? error.message : String(error); } },
+    group => unsavedFragments(input, template, withOriginalParagraphs(input, apply(group))));
   return accepted.length ? apply(accepted) : draft;
 }
 
@@ -513,7 +578,10 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     // The first of the run may also come before a question 2 the model wrote, once the paper has no question 1.
     const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
     const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
-    if (!marked || candidate.unclear || candidate.options.length === 1) continue;
+    if (!marked) continue;
+    // One whose options cannot be told apart is still a question by its number: the numbering goes on after it, as the
+    // questions after it, with no options or solution of their own, are known by.
+    if (candidate.unclear || candidate.options.length === 1) { known.add(candidate.number); continue; }
     const bare = !candidate.options.length && !candidate.inlineOptions && candidate.stem.every(part => {
       const text = candidate.entries.find(entry => entry.ref === part.ref)?.text.replace(/\s/g, "") ?? "";
       return !text || text === String(part.stripPrefix ?? "").replace(/\s/g, "");
@@ -537,17 +605,10 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     return [{ key: `program_section_${at}`, order: at, unitIds: [entry.unitId], blocks: [{ ref: entry.ref, as: "heading", level: marked ?? 2 }], continuesPrevious: false, warnings: [] }];
   });
   const withFragments = (fragments: AutonomousFragment[]) => ({ ...base, fragments: [...base.fragments, ...sections, ...fragments] });
-  // A question the compiler cannot take stays as text and does not hold back the others. Halving finds it in a few
-  // compiles, and the time limit keeps a very long paper from holding up the app.
-  const accepted: Candidate[] = [], deadline = Date.now() + MAX_ORGANIZE_MS;
-  const take = (group: Candidate[]) => {
-    if (!group.length || Date.now() > deadline) return;
-    if (compiles(withFragments([...accepted, ...group].map(fragment)))) { accepted.push(...group); return; }
-    if (group.length === 1) return;
-    const middle = Math.ceil(group.length / 2);
-    take(group.slice(0, middle)); take(group.slice(middle));
-  };
-  take(candidates);
+  // A question the compiler cannot take stays as text and does not hold back the others; the time limit keeps a very long
+  // paper from holding up the app.
+  const accepted = takenItems(candidates, candidate => fragment(candidate).key, group => compiles(withFragments(group.map(fragment))) ? undefined : "不能保存",
+    group => unsavedFragments(input, template, withOriginalParagraphs(input, withFragments(group.map(fragment)))), undefined, Date.now() + MAX_ORGANIZE_MS);
   const draft = withFragments(accepted.map(fragment));
   const covered = new Set(draft.fragments.flatMap(item => collectSourceRefs(item.blocks)));
   const rest = candidates.filter(candidate => !accepted.includes(candidate));

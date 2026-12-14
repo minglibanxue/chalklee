@@ -4,7 +4,8 @@ import { outputAnswerSpaceByDefault, type DocumentOutputOptions } from "../../..
 export type PaperVersion = "student" | "teacher";
 /** Which paper goes out: the student's, the teacher's, or the teacher's with the student's saved beside it. */
 export type OutputVersion = PaperVersion | "both";
-export type TeacherContentPresent = { answers: boolean; analysis: boolean; notes?: boolean };
+/** What the document holds for the teacher's paper; `aiMarks`: some answer or analysis ChalkLee AI wrote is not checked yet. */
+export type TeacherContentPresent = { answers: boolean; analysis: boolean; notes?: boolean; aiMarks?: boolean };
 
 /**
  * How the paper is shown, which is what it prints and exports as: the version, and what each version shows.
@@ -17,6 +18,8 @@ export interface PaperView {
   analysis: boolean;
   placement: NonNullable<DocumentOutputOptions["solutionPlacement"]>;
   notes: boolean;
+  /** The teacher's paper labels what ChalkLee AI wrote and the teacher has not checked as “答案（AI）”. */
+  aiMarks: boolean;
   /** Room to write in on the teacher's paper (or a paper without teacher-only content). */
   answerSpace: boolean;
   /** Room to write in on the student's paper, also shared with the paired student copy in export. */
@@ -53,6 +56,7 @@ export function paperViewDetailsCustomized(view: PaperView, present: TeacherCont
   if (full.answers && !view.answers) return true;
   if (full.analysis && !view.analysis) return true;
   if (full.notes && !view.notes) return true;
+  if (full.aiMarks && !view.aiMarks) return true;
   if (ownAnswerSpace && view.answerSpace) return true;
   return false;
 }
@@ -64,10 +68,10 @@ const printsTeacherContent = (options: Pick<DocumentOutputOptions, "answers" | "
 
 /** What the paper shows and puts out, as output options. Without answers, analysis or notes there is one paper. */
 export function paperViewOptions(view: PaperView, present: TeacherContentPresent): DocumentOutputOptions {
-  const { version, answers, analysis, placement: solutionPlacement, notes, answerSpace, studentAnswerSpace } = view;
+  const { version, answers, analysis, placement: solutionPlacement, notes, aiMarks, answerSpace, studentAnswerSpace } = view;
   if (!outputHasVersions(present)) return { answers, analysis, solutionPlacement, answerSpace, notes };
   if (version === "student") return { version, answers: false, analysis: false, solutionPlacement: "after-question", answerSpace: studentAnswerSpace, notes: false };
-  return { version, answers, analysis, solutionPlacement, notes, answerSpace };
+  return { version, answers, analysis, solutionPlacement, notes, aiMarks, answerSpace };
 }
 
 /**
@@ -88,7 +92,7 @@ export function initialPaperView(present: TeacherContentPresent, shown: Document
   const teacherDefaultRoom = outputAnswerSpaceByDefault(present, teacherOptions);
   const answerSpace = version === "student" ? teacherDefaultRoom : (shown.answerSpace ?? teacherDefaultRoom);
   const studentAnswerSpace = version === "student" ? (shown.answerSpace ?? true) : (shown.studentAnswerSpace ?? true);
-  return { version, answers, analysis, placement, notes, answerSpace, studentAnswerSpace };
+  return { version, answers, analysis, placement, notes, aiMarks: shown.aiMarks !== false, answerSpace, studentAnswerSpace };
 }
 
 /**
@@ -112,13 +116,16 @@ export function revealPaperView(view: PaperView, kind: "answers" | "analysis" | 
   return changePaperView(view, { version: "teacher", ...kind === "notes" ? {} : { placement: "after-question" as const }, [kind]: true }, present);
 }
 
-/** The paper as the output options of a preview or ChalkLee AI ask for it, keeping the other version's choices. */
+/**
+ * The paper as the output options of a preview or ChalkLee AI ask for it, keeping the other version's choices, and the
+ * AI marks as they are unless asked for.
+ */
 export function paperViewFromOptions(view: PaperView, options: DocumentOutputOptions, present: TeacherContentPresent): PaperView {
   const asked = initialPaperView(present, options);
   if (asked.version === "student") {
-    return { ...asked, answers: view.answers, analysis: view.analysis, placement: view.placement, notes: view.notes, answerSpace: view.answerSpace };
+    return { ...asked, answers: view.answers, analysis: view.analysis, placement: view.placement, notes: view.notes, aiMarks: view.aiMarks, answerSpace: view.answerSpace };
   }
-  return { ...asked, studentAnswerSpace: options.studentAnswerSpace ?? view.studentAnswerSpace };
+  return { ...asked, aiMarks: options.aiMarks ?? view.aiMarks, studentAnswerSpace: options.studentAnswerSpace ?? view.studentAnswerSpace };
 }
 
 /** What the output dialog shows chosen: the paper on screen, and whether the student's version goes with the teacher's. */

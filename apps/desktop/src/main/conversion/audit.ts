@@ -1,3 +1,4 @@
+import { isDeepSeekModel } from "./deepSeekModel";
 import { runImportAgent, type ImportCredentials, type ImportCallObserver } from "./model";
 import { assertImportBox, normalizeTranscriptBox, type ImportBox } from "./transcript";
 import type { ImportImage } from "../../shared/conversion/types";
@@ -103,9 +104,7 @@ export const isFigureNumberCaption = (label: string) => /^图\d{1,2}$/.test(labe
  * So a crop those find nothing wrong with passes when a quick look finds nothing either; anything else is thought over.
  */
 async function auditFigure(credentials: ImportCredentials, input: ImportAuditInput, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportAuditIssue[]> {
-  const thorough = !credentials.reasoningEffort
-    && (credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl))
-    ? { ...credentials, reasoningEffort: "low" as const } : credentials;
+  const thorough = !credentials.reasoningEffort && isDeepSeekModel(credentials) ? { ...credentials, reasoningEffort: "low" as const } : credentials;
   if (thorough === credentials) return checkFigure(thorough, input, signal, observe);
   const look = () => checkFigure({ ...credentials, answerTimeoutMs: QUICK_TIME_MS }, input, signal, observe, true);
   if (input.clear?.(input.ids[0])) {

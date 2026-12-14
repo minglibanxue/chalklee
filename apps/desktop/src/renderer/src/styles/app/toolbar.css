@@ -542,7 +542,9 @@
   flex: 0 0 auto;
 }
 
-/* Side-by-side original comparison toggle at the right end of converted papers' toolbar. */
+/* Side-by-side split view toggles (分屏搜索, 对比原稿) at the right end of the document toolbar.
+   Two mutually exclusive views sit in one recessed tray (8px outer = 6px inner + 2px inset) and lift to a
+   raised card when open; a single toggle stands on the same soft fill without a nested frame. */
 .chalklee-toolbar-source-group {
   flex: 0 0 auto;
 }
@@ -551,29 +553,51 @@
   display: none;
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-source-trigger {
+.chalklee-toolbar-split-tray {
   height: var(--chalklee-toolbar-h);
-  padding: 0 8px;
-  gap: 5px;
-  font-size: var(--cm-font-size-small);
-  font-weight: 500;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--cm-ui-fill);
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-source-trigger:not(.active) {
+.chalklee-toolbar-split-tray.is-single {
+  padding: 0;
+  background: transparent;
+}
+
+.chalklee-editor-toolbar .chalklee-toolbar-split-tray:not(.is-single) > .chalklee-toolbar-source-trigger {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
   color: var(--cm-ui-text);
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
 }
 
-@container (max-width: 720px) {
-  .chalklee-editor-toolbar .chalklee-toolbar-source-trigger {
-    width: var(--chalklee-toolbar-h);
-    min-width: var(--chalklee-toolbar-h);
-    padding: 0;
-  }
+.chalklee-editor-toolbar .chalklee-toolbar-split-tray:not(.is-single) > .chalklee-toolbar-source-trigger.active {
+  color: var(--cm-theme-accent-ink);
+  background: var(--cm-ui-surface-raised);
+  box-shadow: var(--cm-current-card-shadow);
+}
 
-  .chalklee-editor-toolbar .chalklee-toolbar-source-trigger > span {
-    display: none;
-  }
+.chalklee-editor-toolbar .chalklee-toolbar-split-tray.is-single > .chalklee-toolbar-source-trigger {
+  width: var(--chalklee-toolbar-h);
+  min-width: var(--chalklee-toolbar-h);
+  padding: 0;
+  color: var(--cm-ui-text);
+  background: var(--cm-ui-fill);
+}
+
+.chalklee-editor-toolbar .chalklee-toolbar-split-tray.is-single > .chalklee-toolbar-source-trigger.active {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
 }
 
 /* 行距按键：改的是鼠标指着的那一类段落，所以旁边一直写着要改哪一类、现在是几倍。 */

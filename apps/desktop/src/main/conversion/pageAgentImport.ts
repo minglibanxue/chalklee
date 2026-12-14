@@ -4,20 +4,22 @@ import path from "node:path";
 import { nativeImage } from "electron";
 import { chalkLeePageSize, type ChalkLeeArchiveAssetInput, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportFollowUpItem, ImportModelCall, ImportProgress, ImportResult, ImportUnit, PreparedImport } from "../../shared/conversion/types";
-import { validatedImportArchive } from "../../shared/conversion/importDocument";
+import { questionsWithoutFigures, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { printedDocumentBodySize } from "../../shared/conversion/printedText";
+import { textWithName } from "../../shared/settings/aiProviders";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
-import { conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
+import { unsavedFragments } from "./referenceDraft";
 import { autonomousLayoutDefaults } from "./autonomous/layout";
 import { drawFiguresWithText } from "./printedFigures";
 import { pageAgentDocumentBlocks, pageBlockIssues, PAGE_AGENT_VERSION, runPageAgent, type PageBlock, type PageDoubt, type PageFigure } from "./pageAgent";
 import { cropImportFigure } from "./sharpFigures";
 import { preserveImportPage } from "./draft";
 import { preparePage, type PreparedPage } from "./pageFigures";
-import { OcrError, pageRecognizer, type ConversionOcr } from "./pageOcr";
+import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
 import { ImportPreviewHost } from "./previewHost";
 import type { saveImportDocument } from "./documentImport";
 
@@ -104,7 +106,9 @@ export function pagePreviewTemplate(template: ChalkLeeDocument, unit: Pick<Impor
 
 const UNFINISHED = "没有在限定轮数内整理完";
 
-interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; rounds?: string[]; note?: string; doubts?: PageDoubt[] }
+interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; figures: PageFigure[]; turns: number; rounds?: string[]; note?: string; doubts?: PageDoubt[];
+  /** The OCR service the page was read with before it was laid out. */
+  ocr?: string; ocrFallback?: true }
 
 /**
  * Places in the assembled questions worth the teacher's look, found without a model: a question that points at a figure
@@ -113,17 +117,16 @@ interface PageRecord { version: string; unitId: string; blocks: PageBlock[]; fig
  */
 export function assembledDoubts(fragments: { unitIds: string[]; blocks: unknown[] }[], pageOf: (unitId: string) => number | undefined, kept: (unitId: string) => boolean): ImportFollowUpItem[] {
   const items: ImportFollowUpItem[] = [];
-  const text = (node: any): string => node?.type === "text" ? node.text : (node?.content ?? []).map(text).join("");
-  const pictured = (node: any): boolean => ["image", "imageInline"].includes(node?.type) || (node?.content ?? []).some(pictured);
   let previous: number | undefined;
   for (const fragment of fragments) {
     if (fragment.unitIds.some(kept)) { previous = undefined; continue; }
     const page = pageOf(fragment.unitIds[0]);
+    // Worded as the same check is for other originals.
+    for (const { label } of questionsWithoutFigures(fragment.blocks)) items.push({ ...(label ? { question: label } : {}), ...(page ? { page } : {}), reason: "题目提到图，这里没有图" });
     for (const node of fragment.blocks as any[]) {
       if (!["question", "questionGroup"].includes(node?.type)) continue;
       const label = node.attrs?.number?.mode === "fixed" ? String(node.attrs.number.label ?? "").trim() : "";
       const at = { ...(label ? { question: label } : {}), ...(page ? { page } : {}) };
-      if (/如图|见图/.test(text(node)) && !pictured(node)) items.push({ ...at, reason: "题目写着“如图”，但没有图，请核对" });
       const number = /^\d{1,3}[.．、]?$/.test(label) ? parseInt(label, 10) : undefined;
       if (number === undefined) continue;
       if (previous !== undefined && number - previous >= 2 && number - previous <= 3)
@@ -147,6 +150,8 @@ export async function importIllustratedPages(options: {
   save: typeof saveImportDocument;
   /** The OCR that reads each page before the model lays it out. */
   ocr?: ConversionOcr;
+  /** Another OCR to go on with once the balance of the one reading ran out, where the teacher allows it in settings. */
+  nextOcr?(): Promise<{ ocr: ConversionOcr } | undefined>;
 }): Promise<ImportResult | undefined> {
   const { input, template, credentials, signal, calls } = options;
   const started = Date.now();
@@ -189,28 +194,41 @@ export async function importIllustratedPages(options: {
     return run;
   };
 
-  // OCR that refuses the account is not asked again; a page it cannot read is laid out from its picture alone.
-  let recognizer = options.ocr && pageRecognizer(options.ocr);
-  const read = async (unit: ImportUnit): Promise<PreparedPage | undefined> => {
-    if (!recognizer) return undefined;
-    try { return await preparePage(recognizer, unit, signal); }
-    catch (error) {
-      signal.throwIfAborted();
-      if (error instanceof OcrError && error.account) recognizer = undefined;
-      return undefined;
+  // OCR that refuses the account is not asked again; a page it cannot read is laid out from its picture alone. Where its
+  // balance ran out, another OCR the teacher added may go on, reading this page again and the rest.
+  let recognizer = options.ocr && pageRecognizer(options.ocr), readingBy = options.ocr && ocrServiceName(options.ocr);
+  let switching: Promise<void> | undefined;
+  const read = async (unit: ImportUnit): Promise<{ prepared?: PreparedPage; by?: string } | undefined> => {
+    for (let tries = 0; recognizer && tries < 4; tries++) {
+      const reader = recognizer, by = readingBy;
+      report(textWithName("正在用", by ?? "OCR", `识别${unit.label}`));
+      try { const prepared = await preparePage(reader, unit, signal); return prepared ? { prepared, by } : undefined; }
+      catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof OcrError && error.account)) return undefined;
+        if (reader !== recognizer) continue;
+        const balance = conversionServiceProblem(error.message) === BALANCE_PROBLEM;
+        await (switching ??= (async () => {
+          const next = balance ? await options.nextOcr?.().catch(() => undefined) : undefined;
+          recognizer = next && pageRecognizer(next.ocr); readingBy = next && ocrServiceName(next.ocr);
+        })().finally(() => { switching = undefined; }));
+      }
     }
+    return undefined;
   };
 
   const queue = units.filter(unit => !records.has(unit.id));
   const done = new Set<string>();
   const convert = async (unit: ImportUnit, written?: () => void) => {
-    report(`正在整理${unit.label}`);
     try {
-      const prepared = await read(unit);
+      const reading = await read(unit), prepared = reading?.prepared;
+      const fallback = !!options.ocr && !prepared;
+      report(fallback ? `正在用转换模型识别${unit.label}` : `正在整理${unit.label}`);
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push({ ...call, unit: unit.id }), preview: preview(unit), progress: report, written, ...(prepared ? { prepared } : {}) });
       if (!result.finished) throw new Error(UNFINISHED);
       const record: PageRecord = { version: PAGE_AGENT_VERSION, unitId: unit.id, blocks: result.blocks, figures: result.figures, turns: result.turns, ...(result.rounds ? { rounds: result.rounds } : {}),
-        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}) };
+        ...(result.note ? { note: result.note } : {}), ...(result.doubts?.length ? { doubts: result.doubts } : {}),
+        ...(reading?.by ? { ocr: reading.by } : fallback ? { ocrFallback: true } : {}) };
       records.set(unit.id, record); done.add(unit.id);
       await writeCache(cacheFile(unit), record);
     } catch (error) {
@@ -282,15 +300,14 @@ export async function importIllustratedPages(options: {
     }
     return draft;
   };
-  // Pages whose content the document cannot take are kept as their images too, rather than failing the whole
-  // workbook; the pages are put together again without them, so none shows both its content and its image.
+  // Pages whose content the document cannot take or save are kept as their images too, rather than failing the whole
+  // workbook, as other originals leave out the fragments that cannot be saved; the pages are put together again without
+  // them, so none shows both its content and its image.
   let draft = assemble();
   for (let pass = 0; pass < 3; pass++) {
-    const refused = draft.fragments.flatMap(fragment => {
-      const used = JSON.stringify(fragment.blocks);
-      try { compileAutonomousDraft(input, template, { ...draft, fragments: [fragment], figures: draft.figures.filter(figure => used.includes(`"${figure.id}"`)) }); return []; }
-      catch (error) { return fragment.unitIds.filter(unitId => records.has(unitId)).map(unitId => ({ unitId, reason: error instanceof Error ? error.message : String(error) })); }
-    });
+    const failing = unsavedFragments(input, template, draft, false);
+    const refused = draft.fragments.filter(fragment => failing?.has(fragment.key))
+      .flatMap(fragment => fragment.unitIds.filter(unitId => records.has(unitId)).map(unitId => ({ unitId, reason: failing!.get(fragment.key)! })));
     if (!refused.length) break;
     for (const { unitId, reason } of refused) {
       const unit = units.find(item => item.id === unitId)!;
@@ -327,6 +344,8 @@ export async function importIllustratedPages(options: {
     timing: { prepareMs, assembleMs: Date.now() - assembling },
     units: input.units.map(unit => ({ id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), recognition: "visual" as const,
       recognitionReason: "图文混排的扫描页，由 ChalkLee AI 逐页看图整理",
+      ...(typeof records.get(unit.id)?.ocr === "string" ? { ocr: records.get(unit.id)!.ocr } : {}),
+      ...(records.get(unit.id)?.ocrFallback === true ? { ocrFallback: true as const } : {}),
       ...(records.has(unit.id) ? { status: "converted" as const } : { status: "source-preserved" as const, stage: "agent" as const, reason: failed.get(unit.id) ?? "识别未完成" }) }))
   }, signal, options.progress);
 }

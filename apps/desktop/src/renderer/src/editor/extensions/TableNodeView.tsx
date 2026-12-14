@@ -3,18 +3,19 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
-import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2, X } from "lucide-react";
+import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
-import { chalkLeeElementScale } from "../viewport";
+import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
+import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
 
 export function TableNodeView({ editor, node, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
   const position = typeof resolvedPosition === "number" ? resolvedPosition : false;
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePreview, setDeletePreview] = useState(false);
   const [openToolsMenu, setOpenToolsMenu] = useState<"row" | "column" | "more" | null>(null);
   const [activeCell, setActiveCell] = useState<TableCellContext | null>(() => position === false ? null : tableCellContext(editor, position));
   const [cellSelection, setCellSelection] = useState<TableSelectionContext | null>(() => position === false ? null : tableSelectionContext(editor, position));
@@ -51,6 +52,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const renderedColumnWidths = previewColumnWidths ?? savedColumnWidths ?? chalkLeeAutoTableColumnWeights(node);
   const columnPercentages = tableColumnPercentages(renderedColumnWidths);
   const columnPercentagesKey = columnPercentages.join(",");
+  const savedWidthsPt = savedColumnWidths?.join(",");
   useEffect(() => {
     const table = tableGridRef.current?.querySelector<HTMLTableElement>(":scope > table[data-chalklee-table]");
     if (!table) return;
@@ -65,9 +67,9 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       column.style.width = `${percentage}%`;
       return column;
     }));
-    if (savedColumnWidths) table.dataset.columnWidthsPt = savedColumnWidths.join(",");
+    if (savedWidthsPt) table.dataset.columnWidthsPt = savedWidthsPt;
     else delete table.dataset.columnWidthsPt;
-  }, [columnPercentagesKey, savedColumnWidths]);
+  }, [columnPercentagesKey, savedWidthsPt]);
   useEffect(() => {
     const grid = tableGridRef.current;
     const table = grid?.querySelector<HTMLTableElement>(":scope > table[data-chalklee-table]");
@@ -99,7 +101,11 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       let next: TableCellContext | null = null;
       let nextSelection: TableSelectionContext | null = null;
       try {
-        const resolvedCurrentPosition = typeof getPos === "function" ? getPos() : undefined;
+        const { selection } = editor.state;
+        // A text range can start in a cell and end outside the table.
+        // Only skip position lookups when neither end can own table controls.
+        const resolvedCurrentPosition = typeof getPos === "function" && (selectedTableRect(editor) || inTableRow(selection))
+          ? getPos() : undefined;
         const currentPosition = typeof resolvedCurrentPosition === "number" ? resolvedCurrentPosition : false;
         next = currentPosition === false ? null : tableCellContext(editor, currentPosition);
         nextSelection = currentPosition === false ? null : tableSelectionContext(editor, currentPosition);
@@ -133,11 +139,12 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   }, [editor, getPos]);
   // The toolbar follows a long table down the screen. Sticky positioning cannot do it: the paper is scaled, so the
   // stuck place drifts from the table by the zoom and lands on its rows. Work it out on screen and scale it back.
-  const toolsShown = Boolean(activeCell) || selected;
+  const toolsShown = Boolean(activeCell || cellSelection || openToolsMenu) || selected;
+  usePaperToolScale(editor, tableToolsRef, toolsShown);
   useEffect(() => {
     const anchor = tableToolsAnchorRef.current;
     const figure = anchor?.parentElement;
-    const scroller = anchor?.closest<HTMLElement>(".chalklee-editor-scroll");
+    const scroller = anchor?.closest<HTMLElement>(".chalklee-editor-scroll") ?? editor.view.dom.closest<HTMLElement>(".chalklee-editor-scroll");
     if (!toolsShown || !anchor || !figure || !scroller) {
       setToolsOffsetPx(0);
       return;
@@ -154,7 +161,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       setToolsOffsetPx((current) => Math.abs(current - offset) < .5 ? current : offset);
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
-    update();
+    if (anchor.isConnected) update();
+    else schedule();
     scroller.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
@@ -165,7 +173,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       window.removeEventListener("resize", schedule);
       observer?.disconnect();
     };
-  }, [toolsShown]);
+  }, [editor, toolsShown]);
   useEffect(() => {
     if (!openToolsMenu) return;
     const focusFrame = window.requestAnimationFrame(() => {
@@ -174,14 +182,12 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     const closeForOutsidePointer = (event: PointerEvent) => {
       if (event.target && tableToolsRef.current?.contains(event.target as globalThis.Node)) return;
       setOpenToolsMenu(null);
-      setConfirmDelete(false);
     };
     const closeForEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
       setOpenToolsMenu(null);
-      setConfirmDelete(false);
       window.requestAnimationFrame(() => tableToolsTriggerRef.current?.focus());
     };
     document.addEventListener("pointerdown", closeForOutsidePointer, true);
@@ -399,7 +405,6 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     event.preventDefault();
     event.stopPropagation();
     tableToolsTriggerRef.current = event.currentTarget;
-    setConfirmDelete(false);
     setOpenToolsMenu((current) => current === menu ? null : menu);
   };
   const openToolsMenuWithKeyboard = (menu: "row" | "column" | "more") => (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -407,14 +412,12 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     event.preventDefault();
     event.stopPropagation();
     tableToolsTriggerRef.current = event.currentTarget;
-    setConfirmDelete(false);
     setOpenToolsMenu(menu);
   };
   const runMenuAction = (action: () => void) => (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
     setOpenToolsMenu(null);
-    setConfirmDelete(false);
     action();
     window.requestAnimationFrame(() => editor.view.focus());
   };
@@ -488,7 +491,6 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
         }
       }
       setOpenToolsMenu(null);
-      setConfirmDelete(false);
       setContextMenu({ x: event.clientX, y: event.clientY });
     };
     grid.addEventListener("contextmenu", open);
@@ -513,7 +515,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     ];
   };
   return (
-    <NodeViewWrapper as="figure" className={`chalklee-table-node${selected ? " selected" : ""}`} data-node-id={node.attrs.id}>
+    <NodeViewWrapper as="figure" className={`chalklee-table-node${selected ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`} data-node-id={node.attrs.id}>
       <div ref={tableToolsAnchorRef} className="chalklee-table-tools-anchor" contentEditable={false} data-chalklee-table-controls="" style={toolsOffsetPx ? { top: toolsOffsetPx } : undefined}>
         <div ref={tableToolsRef} className="chalklee-table-tools" role="toolbar" aria-label="表格操作" contentEditable={false}>
         <span className="chalklee-table-tools-status" role="status" aria-live="polite">{selectionStatus}</span>
@@ -528,7 +530,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             title="行操作"
             onClick={toggleToolsMenu("row")}
             onKeyDown={openToolsMenuWithKeyboard("row")}
-          ><Rows3 size={13} /><span>行</span><ChevronDown size={10} /></button>
+          ><Rows3 size={14} strokeWidth={1.9} /><span>行</span><ChevronDown size={10} /></button>
           {openToolsMenu === "row" ? (
             <div
               ref={tableToolsMenuRef}
@@ -577,7 +579,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             title="列操作"
             onClick={toggleToolsMenu("column")}
             onKeyDown={openToolsMenuWithKeyboard("column")}
-          ><Columns3 size={13} /><span>列</span><ChevronDown size={10} /></button>
+          ><Columns3 size={14} strokeWidth={1.9} /><span>列</span><ChevronDown size={10} /></button>
           {openToolsMenu === "column" ? (
             <div
               ref={tableToolsMenuRef}
@@ -598,6 +600,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             </div>
           ) : null}
         </div>
+        <i className="chalklee-table-tools-divider" aria-hidden="true" />
         <button
           type="button"
           className="chalklee-table-tool-action"
@@ -605,7 +608,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           title={canMergeSelection ? "合并单元格" : "拖过几个格子或按住 Shift 点选，再合并"}
           aria-label="合并单元格"
           onClick={run(mergeSelection)}
-        ><Merge size={13} /><span>合并</span></button>
+        ><Merge size={14} strokeWidth={1.9} /><span>合并</span></button>
         <button
           type="button"
           className="chalklee-table-tool-action"
@@ -613,7 +616,24 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           title="拆分单元格"
           aria-label="拆分单元格"
           onClick={run(splitSelection)}
-        ><Split size={13} /><span>拆分</span></button>
+        ><Split size={14} strokeWidth={1.9} /><span>拆分</span></button>
+        <i className="chalklee-table-tools-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="chalklee-table-tool-trigger icon-only chalklee-table-tools-delete"
+          title="删除整张表格（可撤销）"
+          aria-label="删除整张表格"
+          onMouseDown={(event) => event.preventDefault()}
+          onMouseEnter={() => setDeletePreview(true)}
+          onMouseLeave={() => setDeletePreview(false)}
+          onFocus={() => setDeletePreview(true)}
+          onBlur={() => setDeletePreview(false)}
+          onClick={run(() => {
+            setDeletePreview(false);
+            deleteNode();
+            dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "表格");
+          })}
+        ><Trash2 size={14} strokeWidth={1.9} /></button>
         <div className="chalklee-table-tool-group more-menu">
           <button
             type="button"
@@ -625,7 +645,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             aria-controls={`chalklee-table-more-menu-${String(node.attrs.id)}`}
             onClick={toggleToolsMenu("more")}
             onKeyDown={openToolsMenuWithKeyboard("more")}
-          ><MoreHorizontal size={14} /></button>
+          ><MoreHorizontal size={15} strokeWidth={1.9} /></button>
           {openToolsMenu === "more" ? (
             <div
               ref={tableToolsMenuRef}
@@ -636,40 +656,15 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
               onKeyDown={navigateToolsMenu}
             >
               <header><MoreHorizontal size={14} /><span>更多表格操作</span></header>
-              {confirmDelete ? (
-                <div className="chalklee-table-delete-confirm" role="alert">
-                  <strong>删除整张表格？</strong>
-                  <span>表格中的全部内容也会删除。</span>
-                  <div>
-                    <button type="button" role="menuitem" className="danger confirm" onClick={runMenuAction(deleteNode)}><Check size={13} />确认删除</button>
-                    <button type="button" role="menuitem" onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setConfirmDelete(false);
-                      window.requestAnimationFrame(() => tableToolsMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
-                    }}><X size={13} />取消</button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <TableToolsMenuItem icon={<Grip size={14} />} label="选择整张表格" disabled={position === false} onClick={runMenuAction(() => {
-                    if (position !== false) selectWholeTable(editor, position);
-                  })} />
-                  <TableToolsMenuItem icon={<Equal size={14} />} label="平均分布列宽" onClick={runMenuAction(() => updateAttributes({ columnWidthsPt: equalChalkLeeTableColumnWidths(columnCount, measuredColumnWidths().reduce((a, b) => a + b, 0)) }))} />
-                  <TableToolsMenuItem icon={<Columns3 size={14} />} label="按内容调整列宽" disabled={!savedColumnWidths} onClick={runMenuAction(() => updateAttributes({ columnWidthsPt: null }))} />
-                  <TableToolsMenuItem icon={<Rows3 size={14} />} label="恢复所选行自动高度" disabled={!canResetSelectedRowHeight || position === false} onClick={runMenuAction(() => {
-                    if (position !== false) resetTableRowHeights(editor, position, selectedRowTop, selectedRowBottom);
-                  })} />
-                  <TableToolsMenuItem icon={<Grip size={14} />} label={node.attrs.borderless === true ? "显示边框" : "隐藏边框"} onClick={runMenuAction(() => updateAttributes({ borderless: node.attrs.borderless === true ? null : true }))} />
-                  <div className="chalklee-table-tools-menu-separator" role="separator" />
-                  <TableToolsMenuItem icon={<Trash2 size={14} />} label="删除整张表格" danger onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setConfirmDelete(true);
-                    window.requestAnimationFrame(() => tableToolsMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
-                  }} />
-                </>
-              )}
+              <TableToolsMenuItem icon={<Grip size={14} />} label="选择整张表格" disabled={position === false} onClick={runMenuAction(() => {
+                if (position !== false) selectWholeTable(editor, position);
+              })} />
+              <TableToolsMenuItem icon={<Equal size={14} />} label="平均分布列宽" onClick={runMenuAction(() => updateAttributes({ columnWidthsPt: equalChalkLeeTableColumnWidths(columnCount, measuredColumnWidths().reduce((a, b) => a + b, 0)) }))} />
+              <TableToolsMenuItem icon={<Columns3 size={14} />} label="按内容调整列宽" disabled={!savedColumnWidths} onClick={runMenuAction(() => updateAttributes({ columnWidthsPt: null }))} />
+              <TableToolsMenuItem icon={<Rows3 size={14} />} label="恢复所选行自动高度" disabled={!canResetSelectedRowHeight || position === false} onClick={runMenuAction(() => {
+                if (position !== false) resetTableRowHeights(editor, position, selectedRowTop, selectedRowBottom);
+              })} />
+              <TableToolsMenuItem icon={<Grip size={14} />} label={node.attrs.borderless === true ? "显示边框" : "隐藏边框"} onClick={runMenuAction(() => updateAttributes({ borderless: node.attrs.borderless === true ? null : true }))} />
             </div>
           ) : null}
         </div>
@@ -876,10 +871,37 @@ function tableCellContext(editor: Editor, tablePosition: number): TableCellConte
   };
 }
 
+// A ProseMirror selection is immutable and bound to a particular document.
+// All table views see it on both transaction and selection notifications.
+type TableSelection = Editor["state"]["selection"];
+const selectionRects = new WeakMap<TableSelection, ReturnType<typeof selectedRect> | null>();
+
+function selectedTableRect(editor: Editor) {
+  const state = editor.state;
+  const cached = selectionRects.get(state.selection);
+  if (cached !== undefined) return cached;
+  let rect = null;
+  try {
+    rect = selectedRect(state);
+  } catch {
+    // selectedRect throws for ordinary text or a picture outside a table.
+  }
+  selectionRects.set(state.selection, rect);
+  return rect;
+}
+
+function inTableRow(selection: TableSelection) {
+  const resolved = selection instanceof CellSelection ? selection.$anchorCell : selection.$from;
+  for (let depth = resolved.depth; depth > 0; depth--) {
+    if (resolved.node(depth).type.name === "tableRow") return true;
+  }
+  return false;
+}
+
 function tableSelectionContext(editor: Editor, tablePosition: number): TableSelectionContext | null {
   try {
-    const rect = selectedRect(editor.state);
-    if (rect.tableStart - 1 !== tablePosition) return null;
+    const rect = selectedTableRect(editor);
+    if (!rect || rect.tableStart - 1 !== tablePosition) return null;
     const selection = editor.state.selection;
     let cellCount = 1;
     let multiple = false;

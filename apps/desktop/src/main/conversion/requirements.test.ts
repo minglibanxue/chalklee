@@ -22,7 +22,7 @@ const edits = { edits: [
   { id: "q1_p", before: "长为5cm", after: "长为 $5\\ \\mathrm{cm}$ " },
   { id: "q1_p", before: "求面积", after: "求周长" }
 ] };
-const credentials = { baseUrl: "https://example.test", model: "m", apiKey: "k", tagQuestions: false, requirements: REQUIREMENTS };
+const credentials = { baseUrl: "https://example.test", model: "m", apiKey: "k", requirements: REQUIREMENTS };
 const conversion = { strategy: "autonomous-v1" as const, status: "converted" as const, structureModel: "m", calls: [], cachedUnits: 0 };
 const stemText = (document: ChalkLeeDocument) => ((document.content.content as any[])[0].content[0].content[0].content as any[])
   .map(node => node.type === "text" ? node.text : `$${node.attrs.latex}$`).join("");
@@ -89,6 +89,7 @@ describe("tidying a conversion by the teacher's requirements", () => {
   it("leaves unfinished conversions and teachers without requirements alone", async () => {
     await convert({ ...credentials, requirements: undefined });
     await convert(credentials, "draft");
-    expect(runImportAgent).not.toHaveBeenCalled();
+    // Types and difficulty are judged all the same; nothing is tidied.
+    expect(runImportAgent.mock.calls.filter(call => call[6] !== "tagging")).toEqual([]);
   });
 });

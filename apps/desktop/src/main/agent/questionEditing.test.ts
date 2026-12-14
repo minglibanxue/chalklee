@@ -99,6 +99,32 @@ describe("existing ChalkLee question editing", () => {
     await expect(library.changeQuestionAttributes({ path: file, questionId: "gone", set: { tags: ["新标签"] } })).rejects.toThrow("题目已不存在");
   });
 
+  it("marks a paper's knowledge keeping a version, and puts the marks back unless they have changed since", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const before = await readFile(file);
+    const saved = async () => (await readChalkLeeArchive(await readFile(file))).document;
+    const change = await library.changeKnowledgeMarks(file, () => ({ marked: true, marks: { unrelated: { lastBlockId: "unrelated" }, gone: {} } }));
+    expect(change).toEqual({ path: file, before: { marked: false, marks: {} }, after: { marked: true, marks: { unrelated: { lastBlockId: "unrelated" } } } });
+    let document = await saved();
+    expect(document.metadata.knowledgeMarked).toBe(true);
+    expect(document.content.content[0].attrs).toEqual({ id: "unrelated", knowledge: { lastBlockId: "unrelated" } });
+    // Questions and everything else stay as they were.
+    expect(document.content.content.slice(1)).toEqual((await readChalkLeeArchive(before)).document.content.content.slice(1));
+    const { versions } = await listDocumentVersions(root, file, await readFile(file));
+    expect(Buffer.from(await readDocumentVersion(root, document.id, versions[0].id)).equals(before)).toBe(true);
+    // Asked for what it already holds, nothing is written.
+    expect(await library.changeKnowledgeMarks(file, () => change!.after)).toBeNull();
+    expect(await library.restoreKnowledgeMarks(change!)).toMatchObject({ kept: false, saved: true });
+    document = await saved();
+    expect(document.metadata).not.toHaveProperty("knowledgeMarked");
+    expect(document.content.content[0].attrs).toEqual({ id: "unrelated" });
+
+    const second = await library.changeKnowledgeMarks(file, () => ({ marked: true, marks: {} }));
+    await library.changeKnowledgeMarks(file, () => ({ marked: true, marks: { unrelated: {} } }));
+    expect(await library.restoreKnowledgeMarks(second!)).toMatchObject({ kept: true });
+    expect((await saved()).content.content[0].attrs).toEqual({ id: "unrelated", knowledge: {} });
+  });
+
   it("does not change any bytes when a batch target, option label, asset, or schema is invalid", async () => {
     const original = await readFile(file), { revision } = await service.readQuestions(file);
     for (const edits of [

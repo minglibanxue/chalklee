@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { KNOWLEDGE_KEY, isTaggingCourse, subjectKnowledgeGroup } from "../../../shared/questionBank/taggingScope";
+import { readWorkspaceTaggingPreferences, updateWorkspaceTaggingPreferences } from "../../questionBank/questionIndex";
 import { isQuestionContextTag } from "../../../shared/questionBank/search";
 import {
   addTagGroup, isTagGroup, moveTag, moveTagGroup, normalizeQuestionTagTree, removeTag, removeTagGroup, renameTagGroup, tagNameProblem, tagTreeLookup,
@@ -32,12 +34,14 @@ export interface TagEditPlan {
   lines: string[];
 }
 /** What one tag edit did, kept so it can be put back. Paths are relative to the workspace. */
-interface TagEditLog {
+export interface TagEditLog {
+  kind?: "backfill";
   id: string; createdAt: number; by: string; conversationId?: string; lines: string[];
   before: QuestionTagTree;
   /** The tree as written; null when the edit left the tree alone or stopped before writing it. */
   after: QuestionTagTree | null;
   documents: Array<{ path: string; changes: TagChange[] }>;
+  knowledgeBefore?: Record<string, boolean | null>;
   undone?: boolean;
 }
 
@@ -149,7 +153,7 @@ export function tagEditConfirmation(plan: TagEditPlan): ToolConfirmation | null 
 
 const LOG_LOCATION = ["question-bank", "tag-edits"] as const;
 const LOG_ID = /^tagedit_[\w-]{1,80}$/;
-async function saveLog(root: string, log: TagEditLog) {
+export async function saveTagEditLog(root: string, log: TagEditLog) {
   const file = path.join(await workspaceStorageDirectory(root, LOG_LOCATION, true), `${log.id}.json`), temporary = `${file}.${randomUUID()}.next`;
   await writeFile(temporary, JSON.stringify(log), { mode: 0o600 });
   await rename(temporary, file);
@@ -179,14 +183,25 @@ export async function runTagEdit(host: ToolHost, plan: TagEditPlan) {
       } catch (error) {
         const reason = `《${relative(host.root, file)}》未能修改：${error instanceof Error ? error.message : String(error)}`;
         if (!log.documents.length) throw new Error(reason);
-        await saveLog(host.root, log);
+        await saveTagEditLog(host.root, log);
         throw new Error(`${reason}。已改好 ${log.documents.length} 份文档，标签分组尚未改动；可用 undo:"${log.id}" 撤销已改好的部分。`);
       }
     }
   }
-  if (!sameTree(plan.before, plan.after)) log.after = await app.tags.writeTree(plan.after);
+  if (!sameTree(plan.before, plan.after)) {
+    const removed = plan.before.groups.map(group => group.name).filter(name => isTaggingCourse(name)
+      && subjectKnowledgeGroup(plan.before, name) && !subjectKnowledgeGroup(plan.after, name));
+    if (removed.length) {
+      const { choices } = await readWorkspaceTaggingPreferences(host.root);
+      log.knowledgeBefore = Object.fromEntries(removed.map(name => [name, choices?.[name]?.[KNOWLEDGE_KEY] ?? null]));
+      await updateWorkspaceTaggingPreferences(host.root, {
+        choices: Object.fromEntries(removed.map(name => [name, { ...choices?.[name], [KNOWLEDGE_KEY]: false }]))
+      });
+    }
+    log.after = await app.tags.writeTree(plan.after);
+  }
   const changed = log.documents.reduce((sum, document) => sum + document.changes.length, 0);
-  if (log.documents.length || log.after) await saveLog(host.root, log);
+  if (log.documents.length || log.after) await saveTagEditLog(host.root, log);
   return {
     ...(log.documents.length || log.after ? { tagEditId: log.id } : {}), done: plan.lines,
     ...(plan.names.size ? { documents: log.documents.length, questions: changed } : {})
@@ -194,10 +209,9 @@ export async function runTagEdit(host: ToolHost, plan: TagEditPlan) {
 }
 
 /** Puts a tag edit back: questions that still carry the tags as it left them, and the tree if nobody has changed it since. */
-export async function undoTagEdit(host: ToolHost, id: string) {
-  const app = requireApp(host);
+export async function undoTagEdit(host: ToolHost, id: string, kind?: "backfill") {
   const log = await readLog(host.root, id);
-  if (!log) throw new Error("找不到这次标签整理的记录。");
+  if (!log || (kind && (log.kind !== kind || id !== log.id))) throw new Error("找不到这次标签整理的记录。");
   if (log.undone) throw new Error("这次标签整理已经撤销过了。");
   let restored = 0;
   const kept: string[] = [];
@@ -212,11 +226,26 @@ export async function undoTagEdit(host: ToolHost, id: string) {
   }
   let tree: "restored" | "kept" | undefined;
   if (log.after) {
-    if (sameTree(await app.tags.tree(), log.after)) { await app.tags.writeTree(log.before); tree = "restored"; }
+    const app = requireApp(host);
+    if (sameTree(await app.tags.tree(), log.after)) {
+      if (log.knowledgeBefore) {
+        const { choices } = await readWorkspaceTaggingPreferences(host.root);
+        const restored = Object.entries(log.knowledgeBefore).map(([name, before]) => {
+          const next = { ...choices?.[name] };
+          if (next[KNOWLEDGE_KEY] === false) {
+            if (before === null) delete next[KNOWLEDGE_KEY]; else next[KNOWLEDGE_KEY] = before;
+          }
+          return [name, next];
+        });
+        await updateWorkspaceTaggingPreferences(host.root, { choices: Object.fromEntries(restored) });
+      }
+      await app.tags.writeTree(log.before);
+      tree = "restored";
+    }
     else tree = "kept";
   }
   log.undone = true;
-  await saveLog(host.root, log);
+  await saveTagEditLog(host.root, log);
   return {
     restored, ...(tree ? { tree: tree === "restored" ? "标签分组已恢复" : "标签分组之后又改动过，保持不动" } : {}), ...(kept.length ? { kept } : {})
   };

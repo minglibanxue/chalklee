@@ -25,6 +25,18 @@ const question = (attrs: Record<string, unknown> = {}, stem: unknown[] = [{ type
 });
 const closing = { type: "paragraph", attrs: { id: "end" } };
 
+describe("knowledge marks", () => {
+  it("are saved as they were on headings, paragraphs and boxes when the document is opened and saved", () => {
+    const content = [
+      { type: "heading", attrs: { id: "h1", level: 2, knowledge: { title: "滑片移动的动态分析", tags: ["动态电路"], lastBlockId: "b1" } }, content: [{ type: "text", text: "考点一" }] },
+      { type: "paragraph", attrs: { id: "p1", knowledge: { lastBlockId: "p1" } }, content: [{ type: "text", text: "方法" }] },
+      { type: "box", attrs: { id: "b1", label: "大招", knowledge: {} }, content: [{ type: "paragraph", attrs: { id: "b1_p" }, content: [{ type: "text", text: "串大大" }] }] },
+      closing
+    ];
+    expect(reopened(content)).toEqual(content);
+  });
+});
+
 describe("attributes from a later version", () => {
   it("are saved as they were written when the document is opened and saved", () => {
     const content = [

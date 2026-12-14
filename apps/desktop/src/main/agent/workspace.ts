@@ -34,7 +34,10 @@ import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
-import { clearQuestionAiOrigin, editedQuestionNode, questionAssetIds, questionContentKey, questionCopyWithEdit, questionFaceKey, questionPicturePath, type QuestionAssetHashes, type QuestionContentChange, type QuestionContentNode, type QuestionForEdit, type QuestionPicture } from "../../shared/questionBank/contentEdit";
+import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
+import { knowledgeContentKey, knowledgeEditTarget, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone, type KnowledgeContentChange, type KnowledgeForEdit } from "../../shared/questionBank/knowledgeEdit";
+import { editCardAnchors, restoreCardAnchors } from "../../shared/questionBank/cardSources";
+import { clearQuestionAiOrigin, editedQuestionNode, onlyPictureLayoutChanged, questionAssetIds, questionContentKey, questionCopyWithEdit, questionFaceKey, questionPicturePath, type QuestionAssetHashes, type QuestionContentChange, type QuestionContentNode, type QuestionForEdit, type QuestionPicture } from "../../shared/questionBank/contentEdit";
 
 /** Picture sources available for an edit besides PDF pages in the workspace. */
 export interface ImagePictures { attachment?: AgentImageSources["attachment"]; outside?: boolean }
@@ -44,7 +47,8 @@ export interface TagChange { questionId: string; before: string[]; after: string
 /** A block edit as the tools receive it: a replacement in the concise content format, or words to change. */
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
   | { wrap: string[]; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
-  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null };
+  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
+  | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }
 
 export interface AgentWorkspaceOptions {
@@ -111,6 +115,9 @@ function documentHasId(nodes: readonly unknown[], id: string): boolean {
     return value?.attrs?.id === id || (Array.isArray(value?.content) && documentHasId(value.content, id));
   });
 }
+
+/** A ChalkLee's knowledge marks before and after a change, so it can be put back. */
+export interface KnowledgeMarkChange { path: string; before: KnowledgeMarkState; after: KnowledgeMarkState }
 
 export class AgentWorkspaceService {
   private pending: Promise<unknown> = Promise.resolve();
@@ -341,7 +348,7 @@ export class AgentWorkspaceService {
   async readDocument(candidate: string) {
     const info = await this.info(candidate);
     if (isMarkdownKind(info.kind)) throw new Error("Markdown 用 document_preview 读取完整原文和 revision，再用 html_update 修改。");
-    if (info.kind !== "chalklee") throw new Error(isHtmlKind(info.kind) ? "HTML 网页用 document_preview 查看截图，加 html:true 读取源码。" : "document_read 读取 ChalkLee 内容；PDF/DOC/DOCX/LaTeX/Markdown 原稿可直接从工作区路径读取，也可用 document_preview 查看页面或用 document_open 在浏览器预览。");
+    if (info.kind !== "chalklee") throw new Error(isHtmlKind(info.kind) ? "HTML 网页用 document_preview 查看截图，加 html:true 读取源码。" : "document_outline 读取 ChalkLee 内容；PDF/DOC/DOCX/LaTeX/Markdown 原稿可直接从工作区路径读取，也可用 document_preview 查看页面或用 document_show 在浏览器预览。");
     const archive = await readChalkLeeArchive(await readFile(info.path));
     return { ...info, revision: await agentDocumentRevision(archive.document), document: archive.document, assets: archive.manifest.assets };
   }
@@ -562,7 +569,9 @@ export class AgentWorkspaceService {
       return { id: edit.id, block: nodes[0] };
     });
     let replaced = 0;
-    return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], "content", assets)
+    // Marking knowledge sets the document's knowledgeMarked too, which an open paper's undo takes back with the marks.
+    const mutation = prepared.some(edit => "knowledge" in edit) ? "document" : "content";
+    return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], mutation, assets)
       .then(result => ({ ...result, replaced }));
   }
   async updateQuestions(candidate: string, expectedRevision: string | undefined, input: AgentQuestionEdit[], pictures?: ImagePictures) {
@@ -609,6 +618,25 @@ export class AgentWorkspaceService {
     }, ids);
     return { ...result, changes };
   }
+  /** Add the matches for one revision in a single undoable edit, without changing any other attribute. */
+  async appendQuestionTags(candidate: string, revision: string, additions: ReadonlyMap<string, string[]>) {
+    const changes: TagChange[] = [], ids: string[] = [];
+    const result = await this.updateDocument(candidate, revision, document => {
+      for (const { id, node } of agentQuestionInventory(document)) {
+        const tags = additions.get(id);
+        if (!tags?.length) continue;
+        const before = node.attrs.tags ?? [];
+        const after = [...new Set([...before, ...tags])];
+        if (after.length === before.length) continue;
+        node.attrs.tags = after;
+        changes.push({ questionId: id, before: [...before], after });
+        ids.push(id);
+      }
+      return document;
+    }, ids);
+    return { ...result, changes };
+  }
+
   /** Puts back tags {@link renameTags} changed, on questions that still have them as it left them; returns the ids left alone. */
   async restoreTags(candidate: string, changes: readonly TagChange[]) {
     const kept: string[] = [], ids: string[] = [];
@@ -655,6 +683,34 @@ export class AgentWorkspaceService {
       if (!node || JSON.stringify(questionAttributesOf(questionAttributeValues(node.attrs), change.after)) !== JSON.stringify(change.after)) { left.kept = true; return document; }
       return patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
     }, [change.questionId]);
+    return { ...result, kept: left.kept };
+  }
+  /**
+   * Marks a ChalkLee's knowledge as `next` works it out from what the paper holds now, an open paper's unsaved state
+   * included; marks on blocks gone since are left out. Returns the marks before and after, or null when nothing
+   * changed. An open paper takes it as one step it can undo.
+   */
+  async changeKnowledgeMarks(candidate: string, next: (document: ChalkLeeDocument) => KnowledgeMarkState | null, notice?: string): Promise<KnowledgeMarkChange | null> {
+    const found: { before?: KnowledgeMarkState; after?: KnowledgeMarkState } = {};
+    const result = await this.updateDocument(candidate, undefined, document => {
+      const wanted = next(document);
+      if (!wanted) return document;
+      const ids = new Set(document.content.content.map(node => node.attrs.id));
+      const after: KnowledgeMarkState = { marked: wanted.marked, marks: Object.fromEntries(Object.entries(wanted.marks).filter(([id]) => ids.has(id))) };
+      const before = knowledgeMarkState(document);
+      if (sameKnowledgeMarks(before, after)) return document;
+      Object.assign(found, { before, after });
+      return withKnowledgeMarks(document, after);
+    }, [], "document", [], notice ? { notice } : {});
+    return result.saved && found.after ? { path: result.path, before: found.before!, after: found.after } : null;
+  }
+  /** Puts back what {@link changeKnowledgeMarks} changed, unless the marks have changed since; then they are kept. */
+  async restoreKnowledgeMarks(change: KnowledgeMarkChange) {
+    const left = { kept: false };
+    const result = await this.updateDocument(change.path, undefined, document => {
+      if (!sameKnowledgeMarks(knowledgeMarkState(document), change.after)) { left.kept = true; return document; }
+      return withKnowledgeMarks(document, change.before);
+    }, [], "document");
     return { ...result, kept: left.kept };
   }
   /** Each picture's hash in a saved document, so a copy's pictures can be recognized by what they show. */
@@ -719,10 +775,10 @@ export class AgentWorkspaceService {
   ) {
     // Saving leaves out pictures the edit took out, so what `before` showed is known from before saving.
     const sourceHashes = new Map([...earlierHashes, ...await this.assetHashes(sourcePath)]);
-    const replace = (node: QuestionContentNode, next: QuestionContentNode) => { node.attrs = next.attrs; node.content = next.content; };
     const changes: QuestionContentChange[] = [], different: string[] = [], failed: string[] = [];
     let error: string | null = null;
-    if (questionContentKey(before, sourceHashes) === questionContentKey(after, sourceHashes)) return { changes, different, failed, error };
+    if (questionContentKey(before, sourceHashes) === questionContentKey(after, sourceHashes)
+      || onlyPictureLayoutChanged([before], [after], sourceHashes)) return { changes, different, failed, error };
     // A picture the edit brought, such as a cropped or new one, goes to each copy from the edited document.
     let sourcePictures: Promise<QuestionPicture[]> | null = null;
     const pictureOf = async (id: string) => (await (sourcePictures ??= this.questionAssets(sourcePath, questionId))).find(picture => picture.id === id);
@@ -739,7 +795,7 @@ export class AgentWorkspaceService {
           const picture = await pictureOf(source);
           if (picture) brought.push(picture);
         }
-        const found: { before?: QuestionContentNode; after?: QuestionContentNode; partial?: boolean; apart?: boolean } = {};
+        const found: { change?: ReturnType<typeof replaceCardQuestion>; partial?: boolean; apart?: boolean } = {};
         // Filled while the copy is changed, before the document is written.
         const offered: QuestionPicture[] = [];
         const result = await this.updateDocument(copy.path, undefined, document => {
@@ -751,15 +807,13 @@ export class AgentWorkspaceService {
           }) ?? [];
           // Without a picture it needs, the copy is left as it is rather than shown with a missing one.
           if (!node || !merged || pictures.some(picture => !picture)) { found.apart = true; return document; }
-          found.before = structuredClone(node);
-          found.after = structuredClone(merged.node);
+          found.change = replaceCardQuestion(document, node, merged.node, kept);
           found.partial = merged.partial;
           offered.push(...pictures as QuestionPicture[]);
-          replace(node, structuredClone(merged.node));
           return document;
         }, [copy.questionId], undefined, offered);
         if (found.apart || found.partial) different.push(questionPaperName(copy.path));
-        if (result.saved && found.before && found.after) changes.push({ path: result.path, questionId: copy.questionId, before: found.before, after: found.after, ...takenOut(found.before, found.after, kept) });
+        if (result.saved && found.change) changes.push({ path: result.path, questionId: copy.questionId, ...found.change });
       } catch (reason) {
         failed.push(...others.slice(index).map(other => questionPaperName(other.path)));
         error = reason instanceof Error ? reason.message : String(reason);
@@ -775,9 +829,8 @@ export class AgentWorkspaceService {
   async saveQuestionContent(edit: { path: string; questionId: string; before: QuestionContentNode; after: QuestionContentNode }, copies: ReadonlyArray<{ path: string; questionId: string }>,
     pictures: ReadonlyArray<Omit<QuestionPicture, "path">> = []) {
     const sourceHashes = await this.assetHashes(edit.path);
-    const replace = (node: QuestionContentNode, next: QuestionContentNode) => { node.attrs = next.attrs; node.content = next.content; };
     const changes: QuestionContentChange[] = [];
-    const own: { before?: QuestionContentNode; after?: QuestionContentNode } = {};
+    const own: { change?: ReturnType<typeof replaceCardQuestion> } = {};
     // Pictures the edit takes out are left out of the saved document, so undoing needs them from before.
     const kept = [...questionAssetIds(edit.before)].some(id => !questionAssetIds(edit.after).has(id)) ? await this.questionAssets(edit.path, edit.questionId) : [];
     // New pictures, cropped or put in on the card, join the document's own.
@@ -787,12 +840,10 @@ export class AgentWorkspaceService {
       const node = agentQuestionInventory(document).find(question => question.id === edit.questionId)?.node as QuestionContentNode | undefined;
       if (!node) throw new Error("题目已不存在，请重新搜索。");
       if (questionContentKey(node, sourceHashes) !== questionContentKey(edit.before, sourceHashes)) throw new Error("这道题已在别处修改，请重新打开编辑。");
-      own.before = structuredClone(node);
-      own.after = structuredClone(editedQuestionNode(node, edit.after));
-      replace(node, structuredClone(own.after));
+      own.change = replaceCardQuestion(document, node, editedQuestionNode(node, edit.after), kept);
       return document;
     }, [edit.questionId], undefined, offered);
-    if (saved.saved) changes.push({ path: saved.path, questionId: edit.questionId, before: own.before!, after: own.after!, ...takenOut(own.before!, own.after!, kept) });
+    if (saved.saved && own.change) changes.push({ path: saved.path, questionId: edit.questionId, ...own.change });
     // A picture resized or moved is this document's layout; with the content as it was, no copy has anything to take.
     const synced = await this.syncQuestionCopies(saved.path, edit.questionId, edit.before, edit.after, copies, sourceHashes);
     return { changes: [...changes, ...synced.changes], different: synced.different, failed: synced.failed, error: synced.error };
@@ -815,8 +866,118 @@ export class AgentWorkspaceService {
       if (!node || questionContentKey(node, hashes) !== questionContentKey(change.after, hashes)) { left.kept = true; return document; }
       // Tags, difficulty and score may have been changed since; only the content goes back.
       node.content = structuredClone(change.before.content);
+      restoreCardAnchors(document, change.anchors);
       return document;
     }, [change.questionId], undefined, change.pictures ?? []);
+    return { ...result, kept: left.kept };
+  }
+  /** A piece of knowledge as its document holds it now, unsaved edits included, with how many documents an edit to it reaches. */
+  readKnowledgeForEdit(candidate: string, knowledgeId: string, copies: ReadonlyArray<KnowledgeCopy> = []) {
+    return this.run(async (): Promise<KnowledgeForEdit> => {
+      const entry = await this.entry(candidate);
+      const current = await this.currentDocument(entry.path, undefined, true);
+      const target = knowledgeEditTarget(current.document, relativeTo(entry), knowledgeId);
+      if (!target) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
+      const nodes = structuredClone(target.shown);
+      const assets = picturesOf(current, blockAssetIds(nodes))
+        .map(({ data, ...picture }) => ({ ...picture, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer }));
+      const hashes = new Map(current.archive.manifest.assets.map(asset => [asset.id, asset.sha256]));
+      const key = knowledgeContentKey(target.blocks, hashes);
+      let syncPapers = 1;
+      for (const copy of copies) {
+        if (copy.path === current.info.path && copy.knowledgeId === knowledgeId) continue;
+        try {
+          const other = await this.currentDocument(copy.path);
+          const found = knowledgeEditTarget(other.document, copy.relativePath, copy.knowledgeId);
+          if (found && knowledgeContentKey(found.blocks, new Map(other.archive.manifest.assets.map(asset => [asset.id, asset.sha256]))) === key) syncPapers++;
+        } catch { /* A copy that cannot be read is reported when saving. */ }
+      }
+      const { provenance: _provenance, ...shell } = current.document;
+      return { path: current.info.path, knowledgeId, nodes, key, assets, syncPapers,
+        document: { ...shell, content: { ...current.document.content, content: nodes } } as ChalkLeeDocument };
+    });
+  }
+  /**
+   * A piece of knowledge edited in the library, saved to its own document and then to the copies that read the same. A
+   * failure on the edited document changes nothing; a later one keeps what was saved and names the documents left out.
+   */
+  async saveKnowledgeContent(edit: { path: string; knowledgeId: string; key: string; after: QuestionContentNode[] }, copies: ReadonlyArray<KnowledgeCopy>,
+    pictures: ReadonlyArray<Omit<QuestionPicture, "path">> = []) {
+    const entry = await this.run(() => this.entry(edit.path));
+    const relativePath = relativeTo(entry);
+    const sourceHashes = await this.assetHashes(entry.path);
+    // Pictures the edit takes out are left out of the saved document, so undoing needs them from before.
+    const opened = await this.run(() => this.currentDocument(entry.path, undefined, true));
+    const was = knowledgeEditTarget(opened.document, relativePath, edit.knowledgeId);
+    const kept = was ? picturesOf(opened, blockAssetIds(was.blocks)) : [];
+    const used = blockAssetIds(edit.after);
+    const offered = pictures.filter(picture => used.has(picture.id)).map(picture => ({ ...picture, path: questionPicturePath(picture.id, picture.mediaType) }));
+    const own: Partial<ReturnType<typeof withEditedKnowledge>> = {};
+    const saved = await this.updateDocument(entry.path, undefined, document => {
+      const target = knowledgeEditTarget(document, relativePath, edit.knowledgeId);
+      if (!target) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
+      if (knowledgeContentKey(target.blocks, sourceHashes) !== edit.key) throw new Error("这段知识已在别处修改，请重新打开编辑。");
+      const result = withEditedKnowledge(document, relativePath, edit.knowledgeId, edit.after);
+      Object.assign(own, { before: result.before, after: result.after, renamed: result.renamed, marks: result.marks, anchors: result.anchors, knowledgeId: result.knowledgeId });
+      return result.document;
+    }, [], "document", offered, { notice: "已修改知识，可撤销" });
+    const changes: KnowledgeContentChange[] = [];
+    if (saved.saved && own.before && own.after && own.marks) changes.push({ path: saved.path, before: own.before, after: own.after, marks: own.marks, anchors: own.anchors, ...picturesTakenOut(own.before, own.after, kept) });
+    const different: string[] = [], failed: string[] = [];
+    let error: string | null = null;
+    const others = copies.filter(copy => !(copy.path === saved.path && copy.knowledgeId === edit.knowledgeId));
+    if (own.before && own.after && others.length && knowledgeContentKey(own.before, sourceHashes) !== knowledgeContentKey(own.after, sourceHashes)
+      && !onlyPictureLayoutChanged(own.before, own.after, sourceHashes)) {
+      // Saving leaves out pictures the edit took out, so what `before` showed is known from before saving.
+      const editedHashes = new Map([...sourceHashes, ...await this.assetHashes(saved.path)]);
+      let sourcePictures: Promise<QuestionPicture[]> | null = null;
+      const pictureOf = async (id: string) => (await (sourcePictures ??= this.run(async () => picturesOf(await this.currentDocument(saved.path, undefined, true), blockAssetIds(own.after!))))).find(picture => picture.id === id);
+      const edited = { before: own.before, after: own.after, renamed: own.renamed === true };
+      for (const [index, copy] of others.entries()) {
+        try {
+          const copyHashes = await this.assetHashes(copy.path);
+          const current = await this.run(() => this.currentDocument(copy.path, undefined, true));
+          const planned = knowledgeEditTarget(current.document, copy.relativePath, copy.knowledgeId);
+          const copyKept = planned ? picturesOf(current, blockAssetIds(planned.blocks)) : [];
+          const brought: QuestionPicture[] = [];
+          for (const { source } of withKnowledgeCopyEdit(current.document, copy.relativePath, copy.knowledgeId, edited, editedHashes, copyHashes)?.pictures ?? []) {
+            const picture = await pictureOf(source);
+            if (picture) brought.push(picture);
+          }
+          const found: { result?: ReturnType<typeof withKnowledgeCopyEdit>; apart?: boolean } = {};
+          const copyOffered: QuestionPicture[] = [];
+          const result = await this.updateDocument(copy.path, undefined, document => {
+            const merged = withKnowledgeCopyEdit(document, copy.relativePath, copy.knowledgeId, edited, editedHashes, copyHashes);
+            const needed = merged?.pictures.map(({ source, id }) => {
+              const picture = brought.find(candidate => candidate.id === source);
+              return picture && { id, mediaType: picture.mediaType, path: questionPicturePath(id, picture.mediaType), data: picture.data };
+            }) ?? [];
+            // Without a picture it needs, the copy is left as it is rather than shown with a missing one.
+            if (!merged || needed.some(picture => !picture)) { found.apart = true; return document; }
+            copyOffered.push(...needed as QuestionPicture[]);
+            found.result = merged;
+            return merged.document;
+          }, [], "document", copyOffered, { notice: "已修改知识，可撤销" });
+          if (found.apart) different.push(questionPaperName(copy.path));
+          else if (result.saved && found.result) changes.push({ path: result.path, before: found.result.before, after: found.result.after, marks: found.result.marks, anchors: found.result.anchors, ...picturesTakenOut(found.result.before, found.result.after, copyKept) });
+        } catch (reason) {
+          failed.push(...others.slice(index).map(other => questionPaperName(other.path)));
+          error = reason instanceof Error ? reason.message : String(reason);
+          break;
+        }
+      }
+    }
+    return { changes, different, failed, error, knowledgeId: own.knowledgeId ?? edit.knowledgeId };
+  }
+  /** Puts back what {@link saveKnowledgeContent} wrote, unless the piece or its document's knowledge has changed since; then it is kept. */
+  async restoreKnowledgeContent(change: KnowledgeContentChange) {
+    const hashes = await this.assetHashes(change.path);
+    const left = { kept: false };
+    const result = await this.updateDocument(change.path, undefined, document => {
+      const restored = withKnowledgeEditUndone(document, change, hashes);
+      if (!restored) { left.kept = true; return document; }
+      return restored;
+    }, [], "document", change.pictures ?? [], { notice: "已撤销对知识的修改" });
     return { ...result, kept: left.kept };
   }
   readStyle(candidate: string) {
@@ -951,7 +1112,8 @@ export class AgentWorkspaceService {
       const bytes = await render(await createChalkLeeArchive(current.document, assets), { answers: options.answers, analysis: options.analysis,
         ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}),
         ...(options.pages?.length ? { pages: options.pages } : {}),
-        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true });
+        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true,
+        ...(options.aiMarks === false ? { aiMarks: false } : {}) });
       const base = path.basename(current.info.path, path.extname(current.info.path));
       const suffix = options.answers && options.analysis ? EXPORT_SUFFIX : !options.answers && !options.analysis ? "（学生版）" : options.answers ? "（无解析）" : "（无答案）";
       const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx)$/i, ""), "directory");
@@ -1100,9 +1262,24 @@ function picturesOf(current: { archive: { manifest: { assets: ReadonlyArray<{ id
   });
 }
 
-/** The pictures an edit took out of a question, for putting them back with it. */
-function takenOut(before: QuestionContentNode, after: QuestionContentNode, pictures: readonly QuestionPicture[]): { pictures?: QuestionPicture[] } {
-  const still = questionAssetIds(after), gone = questionAssetIds(before);
-  const taken = pictures.filter(picture => gone.has(picture.id) && !still.has(picture.id));
+/** Another document's copy of a piece of knowledge, as the library found it. */
+type KnowledgeCopy = { path: string; relativePath: string; knowledgeId: string };
+const relativeTo = (entry: { root: string; path: string }) => path.relative(entry.root, entry.path).split(path.sep).join("/");
+const blockAssetIds = (blocks: readonly QuestionContentNode[]) => new Set(blocks.flatMap(block => [...questionAssetIds(block)]));
+/** The pictures an edit took out of a piece of knowledge, for putting them back with it. */
+function picturesTakenOut(before: readonly QuestionContentNode[], after: readonly QuestionContentNode[], pictures: readonly QuestionPicture[]): { pictures?: QuestionPicture[] } {
+  const left = blockAssetIds(after);
+  const gone = [...blockAssetIds(before)].filter(id => !left.has(id));
+  const taken = pictures.filter(picture => gone.includes(picture.id));
   return taken.length ? { pictures: taken } : {};
+}
+
+/** The card and each matching copy keep their own content, source links and pictures for undo. */
+function replaceCardQuestion(document: ChalkLeeDocument, node: QuestionContentNode, next: QuestionContentNode, pictures: readonly QuestionPicture[]) {
+  const before = structuredClone(node), after = structuredClone(next);
+  const anchors = editCardAnchors(document, [before], [after]);
+  const replacement = structuredClone(after);
+  node.attrs = replacement.attrs;
+  node.content = replacement.content;
+  return { before, after, anchors, ...picturesTakenOut([before], [after], pictures) };
 }

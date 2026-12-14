@@ -1,5 +1,6 @@
 import type { Api, Model, ThinkingLevelMap } from "@earendil-works/pi-ai";
-import { aiProviderPreset, aiProviderRegion, AI_THINKING_ORDER, isAiCliProvider, type AiApiStyle, type AiProviderId, type AiReasoning, type AiThinkingLevel } from "../../shared/settings/aiProviders";
+import { cliModelThinking, type CliModelThinking } from "./cli/models";
+import { aiProviderPreset, aiProviderRegion, AI_API_THINKING_ORDER, AI_THINKING_ORDER, isAiCliProvider, type AiApiStyle, type AiProviderId, type AiReasoning, type AiThinkingLevel } from "../../shared/settings/aiProviders";
 
 type Catalog = Record<string, Model<Api>>;
 
@@ -53,9 +54,7 @@ const THINKING_COMPAT = ["thinkingFormat", "supportsReasoningEffort", "forceAdap
 /** Upper bound for ChalkLee AI single-reply output tokens when the catalog allows more, safe for gateways and budgets. */
 export const ASSISTANT_MAX_OUTPUT_TOKENS = 65536;
 
-export interface ModelThinking {
-  /** Levels the panel offers besides 默认, from 不思考 up. */
-  levels: AiThinkingLevel[];
+export interface ModelThinking extends CliModelThinking {
   /** How pi-ai sends these levels to this model; absent when the catalog does not know it. */
   model?: { reasoning: boolean; levelMap?: ThinkingLevelMap; compat?: Record<string, unknown> };
   /** Native context and output limits from pi-ai's catalog, when known. */
@@ -65,15 +64,9 @@ export interface ModelThinking {
 /** Models the catalog does not know get the common levels; the service decides whether it accepts them. */
 const UNKNOWN: ModelThinking = { levels: ["off", "low", "medium", "high"] };
 
-/** Levels the command-line tools take as an option; the others think as they are set up to. */
-const CLI_LEVELS: Partial<Record<AiProviderId, AiThinkingLevel[]>> = {
-  "claude-code": ["low", "medium", "high", "xhigh", "max"],
-  codex: ["low", "medium", "high", "xhigh"]
-};
-
 /** The levels a configured model accepts, from pi-ai's catalog where it describes the model. */
-export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle }, model: string): Promise<ModelThinking> {
-  if (isAiCliProvider(service.provider)) return { levels: CLI_LEVELS[service.provider] ?? [] };
+export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle; command?: string }, model: string): Promise<ModelThinking> {
+  if (isAiCliProvider(service.provider)) return cliModelThinking(service.provider, model, service.command);
   // Qwen4-Max shipped after the bundled catalog; its final release changed the effort levels.
   // https://platform.qianwenai.com/docs/developer-guides/getting-started/latest-model
   if ((service.provider === "qianwen" || service.provider === "qianwen-token-plan") && model === "qwen4-max") {
@@ -104,7 +97,7 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
     if (!found) continue;
     const reasoning = Boolean(found.reasoning);
     const levelMap = found.thinkingLevelMap;
-    const levels = reasoning ? AI_THINKING_ORDER.filter(level => {
+    const levels = reasoning ? AI_API_THINKING_ORDER.filter(level => {
       const mapped = levelMap?.[level];
       return level === "xhigh" || level === "max" ? typeof mapped === "string" : mapped !== null;
     }) : ["off" as const];
@@ -127,7 +120,7 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
 export function effectiveThinking(chosen: AiReasoning, levels: readonly AiThinkingLevel[]): AiReasoning {
   if (chosen === "default" || levels.includes(chosen)) return chosen;
   const index = AI_THINKING_ORDER.indexOf(chosen);
-  const above = AI_THINKING_ORDER.slice(index + 1).find(level => levels.includes(level));
-  const below = AI_THINKING_ORDER.slice(0, index).reverse().find(level => levels.includes(level));
+  const above = AI_API_THINKING_ORDER.slice(index + 1).find(level => levels.includes(level));
+  const below = AI_API_THINKING_ORDER.slice(0, index).reverse().find(level => levels.includes(level));
   return above ?? below ?? "default";
 }

@@ -8,7 +8,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import type { ChalkLeeTool } from "../tools/toolKit";
-import { cliErrorMessage, cliLaunch, cliToolName, type CliImage } from "./agents";
+import { cliErrorMessage, cliLaunch, cliToolName, readCodexServers, type CliImage } from "./agents";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
 import { cliConversationPrompt } from "./prompt";
@@ -154,7 +154,8 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
     }
     const launch = cliLaunch({
       provider, model: options.model, reasoning: options.reasoning, systemPrompt: options.systemPrompt, prompt: cliConversationPrompt(options.branch),
-      images, mcp: { url: run.url, token: run.token }, tools: options.tools.map(tool => tool.name), directory
+      images, mcp: { url: run.url, token: run.token }, tools: options.tools.map(tool => tool.name), directory,
+      ...(provider === "codex" ? { codexServers: await readCodexServers() } : {})
     });
     for (const [name, content] of Object.entries(launch.files)) {
       const file = path.join(directory, name);

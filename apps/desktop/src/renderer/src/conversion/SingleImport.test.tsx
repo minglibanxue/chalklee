@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportHistory } from "../../../shared/conversion/types";
+import type { ChalkLeeDocument } from "@chalklee/format";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { SingleImportControls } from "./SingleImport";
 import { useImportHistory } from "./useImportHistory";
@@ -45,6 +46,28 @@ describe("conversion review presentation", () => {
     expect(document.querySelector(".ai-import-timeline")!.textContent).toContain("外部 AI");
     expect(document.querySelector(".ai-import-timeline")!.textContent).not.toContain("executor-mcp");
   });
+  it("says how the document was converted and which OCR read how many pages", () => {
+    const value = history();
+    const shown = (record: Partial<ImportHistory["record"]>, requests: number) => {
+      act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={{ ...value, record: { ...value.record, ...record } }} recordRequests={requests} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+      return Array.from(document.querySelectorAll(".ai-import-timeline li:last-child span")).slice(1).map(item => item.textContent);
+    };
+    // The record opens on a request made after the document did.
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    const conversion = (more: object) => ({ strategy: "autonomous-v1", status: "converted", structureModel: "deepseek-flash", calls: [], cachedUnits: 0, ...more }) as NonNullable<ImportHistory["record"]["conversion"]>;
+    // A page another way after OCR failed names no service; a record from before services were named says only OCR.
+    expect(shown({ model: "deepseek-flash", conversion: conversion({ units: [
+      { id: "page_1", label: "第 1 页", page: 1, status: "converted", ocr: "PaddleOCR-VL 本地部署" },
+      { id: "page_2", label: "第 2 页", page: 2, status: "converted", ocr: "PaddleOCR-VL 本地部署" },
+      { id: "page_3", label: "第 3 页", page: 3, status: "converted", recognitionReason: "文字层不足，使用视觉识别" }
+    ] }) }, 1)).toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash", "用 PaddleOCR-VL 本地部署识别了 2 页"]);
+    expect(shown({ model: "deepseek-flash", conversion: conversion({ units: [{ id: "page_1", label: "第 1 页", page: 1, status: "converted", recognitionReason: "文字层不足，使用视觉识别；已用 OCR 模型识别" }] }) }, 2))
+      .toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash", "用 OCR 识别了 1 页"]);
+    expect(shown({ model: "external:WorkBuddy", conversion: conversion({ ocrPages: [{ service: "GLM-OCR 本地部署", pages: [1, 2, 3] }] }) }, 3)).toEqual(["用外部 AI 应用转换", "用 GLM-OCR 本地部署识别了 3 页"]);
+    expect(shown({ model: "rules" }, 4)).toEqual(["按规则转换"]);
+    // Gone on with another model when the balance of the first ran out: both are named, in order.
+    expect(shown({ model: "qwen3.8-plus", models: ["deepseek-flash", "qwen3.8-plus"] }, 5)).toEqual(["用 ChalkLee AI 转换，模型 deepseek-flash、qwen3.8-plus"]);
+  });
   it("keeps an unfinished conversion's record in sight, and shows no record for a request made before the document opened", () => {
     const value = history();
     const draft: ImportHistory = { ...value, record: { ...value.record, conversion: { status: "draft", strategy: "autonomous-v1", calls: [] } as unknown as NonNullable<ImportHistory["record"]["conversion"]> } };
@@ -53,6 +76,22 @@ describe("conversion review presentation", () => {
     const row = Array.from(host.querySelectorAll("button")).find(button => button.textContent?.startsWith("转换记录"));
     expect(row?.querySelector("small")?.textContent).toBe("转换未完成，46 道题");
   });
+  it("uses the saved paper to remove references to deleted questions without altering the original record", async () => {
+    const original = history();
+    const readOpenPaperImportRecord = vi.fn(async () => original);
+    window.chalkLee = { readOpenPaperImportRecord } as unknown as Window["chalkLee"];
+    const paper = { id: "doc", content: { type: "doc", content: [{ type: "question", attrs: { id: "q2" } }] } } as unknown as ChalkLeeDocument;
+    function Probe({ document }: { document: ChalkLeeDocument }) {
+      const value = useImportHistory(file, false, document);
+      return <span>{value?.history?.record.warnings[0].questionIds?.join() ?? "loading"}</span>;
+    }
+    await act(async () => root.render(<Probe document={paper} />));
+    expect(document.getElementById("root")!.textContent).toBe("q2");
+    await act(async () => root.render(<Probe document={{ ...paper, content: { type: "doc", content: [] } }} />));
+    expect(document.getElementById("root")!.textContent).toBe("");
+    expect(original.record.warnings[0].questionIds).toEqual(["q2"]);
+  });
+
   it("ignores an old document's late history response after switching files", async () => {
     const reads = new Map<string, (value: ImportHistory) => void>();
     window.chalkLee = { readImportHistory: vi.fn(path => new Promise(resolve => reads.set(path, resolve))) } as unknown as Window["chalkLee"];

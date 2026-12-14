@@ -31,8 +31,13 @@ function watchWithChokidar(root: string, report: (message: WorkspaceWatchMessage
     .on("error", error => report({ error: String(error) }));
 }
 
+/**
+ * macOS and Windows watch the whole workspace through one recursive watch. On Windows, chokidar's watch on every
+ * folder holds it open, and Windows will not move a folder with anything inside it open, so a folder with subfolders
+ * could not go to the Recycle Bin or be renamed or moved.
+ */
 export function watchWorkspaceFiles(root: string, report: (message: WorkspaceWatchMessage) => void) {
-  if (process.platform !== "darwin") return watchWithChokidar(root, report);
+  if (process.platform !== "darwin" && process.platform !== "win32") return watchWithChokidar(root, report);
   let recursive: ReturnType<typeof watchRecursiveWorkspace> | undefined;
   let polling: ReturnType<typeof watchWithChokidar> | undefined;
   let closed = false;

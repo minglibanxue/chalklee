@@ -88,7 +88,7 @@ ChalkLee 不绑定某一家 AI，也不用注册账号。转换和对话用的�
 | 方式 | 可用于 | 支持 |
 | --- | --- | --- |
 | **接入模型服务** | 原稿转换、ChalkLee AI 对话 | DeepSeek、Kimi、智谱、阿里云百炼、火山方舟、MiniMax、硅基流动、OpenRouter、OpenAI、Anthropic、Gemini、Ollama 及兼容接口 |
-| **使用本机已登录的命令行工具** | ChalkLee AI 对话 | Claude Code、Codex、CodeBuddy、OpenCode、Cursor、Qoder |
+| **使用本机已登录的命令行工具** | ChalkLee AI 对话；Claude Code、Codex、CodeBuddy 也能转换原稿 | Claude Code、Codex、CodeBuddy、OpenCode、Cursor、Qoder |
 | **在 AI 应用里使用 ChalkLee（MCP）** | 原稿转换、改题、组卷等 | WorkBuddy、豆包工作、千问办公、Codex，以及 Cursor、Cherry Studio、Trae 等支持 MCP 的应用 |
 
 原稿转换需要支持图片输入的模型。连接 AI 应用的方法见 [外部 AI 应用连接](docs/external-agent-mcp.md)。
@@ -150,7 +150,7 @@ ChalkLee 本身开源免费，不用注册账号，也不收会员费。只有�
 <details>
 <summary><strong>支持哪些文件，能导出 Word 吗？</strong></summary>
 
-支持转换 PDF（包括扫描件）、Word（.docx 和 .doc）、LaTeX（.tex）和 Markdown。做好的文档能打印或导出 Word、PDF；导出 Word 保留内容和基础样式，要完整保留版面请导出 PDF。
+支持转换 PDF（包括扫描件）、Word（.docx 和 .doc）、LaTeX（.tex）和 Markdown。做好的文档能打印或导出 Word、PDF。导出的 Word 按常见 Word 试卷的写法排好：题号和选项用制表位对齐，不用表格，答案和解析写成【答案】【解析】，方便出版社等继续编辑，也能再转换回 ChalkLee；要原样保留版面请导出 PDF。
 
 </details>
 

@@ -6,7 +6,7 @@ import { chalkLeeQuestionNames } from "./questionNames";
 
 /** How the teacher names each question and box: 第 3 题, 第 33–36 题, “注意”盒子 (questionNames.ts). */
 export function chalkLeeLayoutLabels(doc: ProseMirrorNode): Map<string, string> {
-  const labels = chalkLeeQuestionNames(doc);
+  const labels = new Map(chalkLeeQuestionNames(doc));
   doc.descendants(node => {
     if (node.type.name === "box" && typeof node.attrs.id === "string") labels.set(node.attrs.id, node.attrs.label ? `“${node.attrs.label}”盒子` : "盒子");
   });

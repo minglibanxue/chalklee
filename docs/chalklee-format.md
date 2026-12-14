@@ -51,6 +51,16 @@ example.chalklee
 
 语义校验会拒绝重复的 ID、缺失的资源或样式、重复的选项标号、错误的区域顺序，以及 `sourceBlankId` 指向的节点不是空的情况。
 
+### 知识
+
+讲义中的考点讲解、方法总结、定义等讲解内容可以像题目一样在题库中搜到、插进别的文档，称为知识。`metadata.knowledgeMarked: true` 的文档逐段标出了它的知识：顶层的标题、段落或盒子带 `attrs.knowledge`，表示一条知识从这里开始。`knowledge` 是一个对象，各项都可选：
+
+- `lastBlockId`：这条知识最后一块的 ID，须是它后面的顶层节点。省略时，或指向的节点已不在后面时，知识到下一道题、下一处标记或同级及更高级的标题为止；从段落或盒子开始的到下一个标题为止。知识不包括题目和含题目的盒子。
+- `title`：这条知识讲什么（最多 40 个字符），在标题本身说不清时写，如“带电粒子在磁场中的运动”。省略时用标题、盒子标题或第一段的文字。
+- `tags`：它讲的知识点（最多 6 个），用题目标签的名称。省略时取它后面题目的标签。其中的年级标签（如“八年级”“初二”）不算知识点，与题目的年级标签一样表示它适用的年级；只有年级标签时，知识点仍取它后面题目的标签。没有年级标签时，它的年级与文档相同。
+
+这样的文档由 ChalkLee AI 或外部 AI 应用整理，老师也可以去掉不是知识的标记；整理过、没有知识的文档同样写 `knowledgeMarked: true`。没有 `knowledgeMarked` 的文档按标题和题目识别知识，其中的 `knowledge` 不起作用。题目里的段落不带 `knowledge`。ChalkLee 0.3 及更早版本保存文件时会去掉这两项，文档回到按标题识别。
+
 ## 题目结构
 
 ```text
@@ -78,7 +88,7 @@ questionGroup                   题组
 
 题目和题组可以带 `attrs.citation`，是这道题的出处，如“2018 蛟川二模”（纯文字，最多 40 个字符，不带括号），印在题号后面，写作“1.（2018 蛟川二模）”。只有文档中的大题和题组才有，小题没有；它跟着文档中的这一份题，不算题目内容。`appearance.hideCitations: true` 时保留出处但不显示、不打印、不导出。没有出处时省略。ChalkLee 0.3 及更早版本保存文件时会去掉这两项。
 
-学生版和其他不印答案解析的文档，会在没有作答区的解答题题干末尾自动留出空白，供学生作答。这些空白只在显示、打印和导出时出现，不存进文件；老师改过的会存为这道题自己的作答区。老师删掉自动留出的空白后，这道题带 `attrs.answerSpace: "none"`，以后不再自动留。没有删除时省略。ChalkLee 0.3 及更早版本保存文件时会去掉这个属性。
+学生版和其他不印答案解析的文档，会在没有作答区的解答题题干末尾自动留出作答区，供学生作答。这些作答区只在显示、打印和导出时出现，不存进文件；老师写过字或改过行数、行距的会存为这道题自己的作答区。自动留出的作答区整份文档用同一种样式：老师在其中任意一处选横线或空白时，记为 `appearance.answerSpaceStyle`（`"lines"` 或 `"blank"`）；省略时照文档里多数作答区的样式，没有作答区或两种一样多时，语文、英语、历史、地理、道德与法治、思想政治用横线，其他学科用空白。老师删掉自动留出的作答区后，这道题带 `attrs.answerSpace: "none"`，以后不再自动留。没有删除时省略。ChalkLee 0.3 及更早版本保存文件时会去掉这个属性。
 
 `appearance.showDifficulty: true` 时，题号后面印出这道题的难度（`attrs.difficulty`），易一颗★到难五颗★，在出处前面，写作“1.★★★（2018 蛟川二模）”；只有文档中的大题和题组印，没有难度的题不印。省略时不印。ChalkLee 0.3 及更早版本保存文件时会去掉这一项。
 
@@ -96,10 +106,14 @@ questionGroup                   题组
 | `textAlign` | `left`、`center` 或 `right` |
 | `spaceBeforePt`、`spaceAfterPt` | 前后间距，单位为磅 |
 | `layout` | 块级图片的排列方式：`block`、`wrap-left` 或 `wrap-right`，省略时为 `block` |
+| `insetPt` | 块级图片从对齐侧向栏内移动的距离，单位为磅。环绕时由 `layout` 决定方向，单独一行时由 `textAlign` 决定方向，居中时忽略 |
+| `offsetYPt` | 块级图片从排版起点向下移动的距离，单位为磅。环绕时图片上方仍可排文字 |
 | `imagePairId` | 成对显示的共用标识，两张图片仍各自属于自己的题目 |
 | `redraw` | 重画的图，见下文 |
 
 模糊的题图可以重画。`assetId` 始终引用原图，`redraw` 保存重画结果：`tikz` 是画图用的 TikZ 代码，`svg` 是画好的图，`fontSizePt` 是画图时的正文字号（5–30，默认 10.5），`lineScale` 是画图时线宽相对 `tikz` 的倍数，`spacingScale` 是虚线段长和填充花纹间距的倍数（都是 0.05–50，默认 1），以后修改时沿用。有 `redraw` 时，显示、打印、PDF 和 Word 都用 `svg`；去掉 `redraw` 就恢复原图。`svg` 的规则与图形的 SVG 相同，根元素必须有 `viewBox`、`width` 和 `height`，宽高等于原图的像素尺寸，图在其中居中，所以重画后的图与原图占同样的位置；两项合计最多 200K 字符。引擎升级后，已保存的 `svg` 不变。
+
+图片的位置相对于所在栏和正文中的插入点。两项距离均为非负数，省略时按零处理。栏变窄时限制实际偏移量，保留原值。行内图片和并排图片忽略这两项。
 
 成对显示不会在内容树中添加重复资源、渲染坐标或临时排版节点。图片始终按 ID 引用打包的资源。
 
@@ -395,9 +409,20 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 
 题号只在显示和输出时生成，不属于题目文字。固定题号（`number: { mode: "fixed", label }`）只含数字时，无论写成 `3`、`3.`、`3、`、`(3)`、`（3）` 还是 `③`，都按样式显示；带字母或文字的标号（如 `例1`）按原样印出。
 
-文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。导出 Word 时保留写法、粗细、颜色和边框。
+文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。导出 Word 时保留写法、粗细和边框，题号用黑色。
 
 文档 CSS 可以在 `:root` 上用以下变量重新设计答案和解析，题后的答案、解析和题组汇总的答案一起变：`--design-solution-color`（答案标签）、`--design-solution-analysis-color`（解析标签，默认同答案）、`--design-solution-text`（答案和解析的文字，默认同正文或区域样式的颜色）、`--design-solution-label-background`、`--design-solution-label-text`、`--design-solution-label-radius`、`--design-solution-label-padding`（填色标签）、`--design-solution-divider`（标签右侧的竖线）、`--design-solution-background` 和 `--design-solution-border`（答案块的底色和边线）。应用自带的答案解析样式写在 `/* chalklee-solutions: 名称 */` 与 `/* end chalklee-solutions */` 之间，换一种时整段替换。
+
+## 导出 Word
+
+导出的 Word 按常见 Word 试卷的写法排成普通段落，便于继续编辑，也能转换回 ChalkLee：
+
+- 题号后接制表符，题干折行后与题号后的文字对齐。选项按在 Word 中的实际宽度每行排四个、两个或一个，用制表位对齐，不用表格；多段的选项各占一段，选项字母悬挂在前。
+- 答案和解析写在题目下方，以【答案】【解析】开头，标签名随文档的答案和解析样式；带 `origin: "ai"` 的写作【答案（AI）】【解析（AI）】。题组的答案写在一个标签后，各自以小题题号开头，都很短时合成一行，如“【答案】(1) A　(2) C”。导出时选了备注，备注以【备注】开头。
+- 题目、选项、答案和解析的段落分别使用段落样式“题目”（`ChalkLeeQuestion`）、“选项”（`ChalkLeeOption`）、“答案解析”（`ChalkLeeSolution`）。它们与正文外观相同，用于整批修改和识别结构。
+- 有边框或底色的盒子是单格表格；只给例题编号的盒子不加表格，标题写在第一行开头。
+- 文字绕排的图片浮在文字旁，图片比旁边的文字高时，后面的内容从图片下方开始。两道题并排的题图放在后一题的选项下方，下面写“第 2 题图”这样的图名。
+- 转换这样的 Word 时，【答案（AI）】【解析（AI）】读回为 `origin: "ai"`，【备注】读回为题目备注。
 
 ## 兼容与演进
 

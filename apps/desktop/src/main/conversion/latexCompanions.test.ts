@@ -44,4 +44,20 @@ describe("LaTeX sub-files in the tree", () => {
     expect(snapshot.fileCount).toBe(2);
     expect(await latexSubfiles([])).toEqual(new Set());
   });
+
+  it("resolves shared and cyclic includes from the main file's directory, including empty fragments", async () => {
+    const root = await temporary();
+    await mkdir(path.join(root, "parts"));
+    const files = {
+      "a.tex": "\\input{parts/shared}", "b.tex": "\\input{parts/shared}",
+      "parts/shared.tex": "\\input{parts/next}", "parts/next.tex": "\\input{parts/shared}\\input{empty}",
+      "empty.tex": "", "alone.tex": "\\input{alone}"
+    };
+    for (const [name, source] of Object.entries(files)) await writeFile(path.join(root, name), source);
+    const snapshot = await scanWorkspace(root);
+    expect(snapshot.root.children.filter(node => node.kind === "file").map(node => node.name).sort())
+      .toEqual(["a.tex", "alone.tex", "b.tex"]);
+    const parts = snapshot.root.children.find(node => node.kind === "directory");
+    expect(parts?.kind === "directory" && parts.children).toEqual([]);
+  });
 });

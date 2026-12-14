@@ -103,7 +103,12 @@ function observeOptionWidth(group: HTMLElement) {
     for (const { target, contentRect: { width } } of entries) {
       const previous = optionWidths.get(target);
       optionWidths.set(target, width);
-      if (previous !== undefined && Math.abs(width - previous) > .5) queueChalkLeeOptionColumns(target as HTMLElement);
+      // React can mount a floating stem picture after the first column trial,
+      // but before this observer's first report of the narrower option area.
+      const changed = previous === undefined
+        ? target.previousElementSibling?.matches('[data-chalklee-region="stem"]:has(> .node-image > [data-image-layout^="wrap-"])')
+        : Math.abs(width - previous) > .5;
+      if (changed) queueChalkLeeOptionColumns(target as HTMLElement);
     }
   });
   optionResizeObserver.observe(group);

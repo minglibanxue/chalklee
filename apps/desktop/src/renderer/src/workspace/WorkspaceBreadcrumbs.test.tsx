@@ -21,7 +21,10 @@ beforeEach(() => {
   window.HTMLElement.prototype.matches = function (selector: string) {
     return selector === ":popover-open" ? this.hasAttribute("data-popover-open") : matches.call(this, selector);
   };
-  Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 180 });
+  const rect = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return this.getAttribute("role") === "menu" ? { width: 200, height: 180 } as DOMRect : rect.call(this);
+  };
   root = createRoot(document.getElementById("root")!);
 });
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });

@@ -1,6 +1,6 @@
 import { parseHTML } from "linkedom";
 import { afterEach, expect, it, vi } from "vitest";
-import { findQuestionCard, readQuestionListPosition, restoreQuestionListPosition } from "./questionCardViewport";
+import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition } from "./questionCardViewport";
 
 const questionKey = "/workspace/卷子.chalklee\u0000second";
 
@@ -26,6 +26,36 @@ function listWithFirstCardHeight(height: number) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps a slow search scrollable and draws the new results when the query settles", () => {
+  const { list, second } = listWithFirstCardHeight(80);
+  Object.defineProperty(list, "clientHeight", { value: 240 });
+  vi.useFakeTimers();
+  vi.stubGlobal("window", {
+    requestAnimationFrame: (draw: () => void) => setTimeout(draw, 16),
+    cancelAnimationFrame: clearTimeout, setTimeout, clearTimeout
+  });
+  const queue = createQuestionPaperQueue(() => list);
+  const previous = vi.fn(), next = vi.fn();
+  try {
+    queue.request(second, previous);
+    queue.searching(true);
+    vi.advanceTimersByTime(32);
+    queue.cancel(second);
+    queue.request(second, next);
+    queue.searching(false);
+    vi.advanceTimersByTime(32);
+    expect(previous).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnce();
+    queue.searching(true);
+    queue.request(second, next);
+    vi.advanceTimersByTime(500);
+    expect(next).toHaveBeenCalledTimes(2);
+  } finally {
+    queue.dispose();
+    vi.useRealTimers();
+  }
+});
 
 it("restores a search tab to the same cut in the same card when preceding formatting changes its height", () => {
   const before = listWithFirstCardHeight(80);

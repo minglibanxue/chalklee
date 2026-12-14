@@ -167,13 +167,18 @@ export function settleRepeatedAnswers(document: ChalkLeeDocument): { settledIds:
   return { settledIds, doubts };
 }
 
+/** The line over an answer left where it was printed, its question not found. */
+const unmatchedAnswerTitle = (path: string[]) => `第 ${path.join(" · ")} 题答案（待关联）`;
+export const isUnmatchedAnswerTitle = (text: string) => /^第 .+ 题答案（待关联）$/.test(text.trim());
+
 /** Resolve after all units: printed numbers alone never select between duplicates.
  * Keep ambiguous/conflicting entries in their source position as ordinary prose.
  * Source child IDs survive moves, including formulas, figures and provenance.
  *
- * In a book the same number is a different question in every chapter, so an answer goes only to its own chapter. With
- * only part of the original here (`partial`), the question an answer is for may not be, while another has its number:
- * the answer waits in place, which is nothing to check, until its chapter or all the pages before it are here. */
+ * In a book the same number is a different question in every chapter, so an answer goes only to its own chapter; in a
+ * compilation keyed after every topic, only to the questions since the key before. With only part of the original
+ * here (`partial`), the question an answer is for may not be, while another has its number: the answer waits in place,
+ * which is nothing to check, until its chapter or all the pages before it are here. */
 export function reconcileImportAnswers(document: ChalkLeeDocument, entries: ImportAnswerEntry[], incompleteSource = false, partial?: PartialOriginal): { report: ImportAnswerReport; notices: ImportNotice[]; redundantIds: string[]; removedFormulas: Map<string, number>; pending: ImportPendingAnswer[]; keyTitles: string[] } {
   const pending: ImportPendingAnswer[] = [];
   const report: ImportAnswerReport = { entries: entries.length, matched: 0, unmatched: 0, conflicting: 0, links: [] };
@@ -196,22 +201,29 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
   const byId = new Map(entries.map(entry => [entry.nodeId, entry]));
   const chapters = answerScopes(document.content.content, id => byId.has(id));
   const book = chapters && (partial ? chapters.keyHasChapters || chapters.questionsHaveChapters : chapters.keyHasChapters && chapters.questionsHaveChapters) ? chapters : undefined;
-  const index: { node: Question; path: string[]; root: string; section?: string; sectionName?: string }[] = [];
+  const index: { node: Question; path: string[]; root: string; section?: string; sectionName?: string; keys: number }[] = [];
   const scopes = new Map<string, string | undefined>();
   const scopeNames = new Map<string, string | undefined>();
+  // How many keys are printed before a question or an answer: a key printed after a run of questions answers those,
+  // as in a compilation of topics each numbered from 1 and keyed after it. A key starts at its title or, its title
+  // left out or emptied, at its first answer after a question.
+  const keysBefore = new Map<string, number>();
+  let keys = 0, asked = false;
+  const keyStarts = () => { if (asked) keys++; asked = false; };
   const number = (node: Question) => node.attrs.number.mode === "fixed" ? normalizeImportNumber(node.attrs.number.label) : "";
   let section: string | undefined, sectionName: string | undefined;
   const visit = (node: ChalkLeeBlockNode, parents: string[], root = node.attrs.id) => {
     if (node.type !== "question" && node.type !== "questionGroup") return;
     const path = [...parents, ...(number(node) ? [number(node)] : [])];
-    if (byId.has(node.attrs.id)) { scopes.set(node.attrs.id, section); scopeNames.set(node.attrs.id, sectionName); return; }
-    index.push({ node, path, root, section, sectionName });
+    if (byId.has(node.attrs.id)) { keyStarts(); scopes.set(node.attrs.id, section); scopeNames.set(node.attrs.id, sectionName); keysBefore.set(node.attrs.id, keys); return; }
+    asked = true;
+    index.push({ node, path, root, section, sectionName, keys });
     if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.forEach(child => visit(child, path, root));
   };
   for (const node of document.content.content) {
     if (node.type === "heading" || node.type === "paragraph") {
       const text = importText(node);
-      if (isImportAnswerHeading(text)) { section = undefined; sectionName = undefined; }
+      if (isImportAnswerHeading(text)) { section = undefined; sectionName = undefined; keyStarts(); }
       else {
         const label = importSectionLabel(text);
         // Roman section numbers can differ between a paper and its key, or
@@ -275,6 +287,11 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     let candidates = numberedCandidates.filter(candidate => book ? answerFitsScope(book, entry.nodeId, candidate.root, !!partial) : inSection(candidate));
     // Sections are numbered anew in each chapter, and often not printed in the key: they only decide between the rest.
     if (book && candidates.filter(inSection).length === 1) candidates = candidates.filter(inSection);
+    // So are the questions printed since the key before this one: one of theirs not among them, as two questions printed
+    // in one paragraph, is not another topic's.
+    const keyed = (candidate: typeof index[number]) => candidate.keys === (keysBefore.get(entry.nodeId) ?? 0) - 1;
+    const own = candidates.filter(keyed);
+    if (candidates.length > 1 && (own.length === 1 || !own.length && index.some(keyed))) candidates = own;
     // A sample essay can be identified by the printed section title instead
     // of a question number. Only the unique unnumbered writing question fits.
     if (!numberedCandidates.length && !parents.length && /^(?:书面表达|写作|writing)$/i.test(path.at(-1) ?? "")) candidates = index.filter(candidate =>
@@ -301,7 +318,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     if (!regions.length || !regions.some(meaningful)) {
       report.unmatched++;
       notices.push({ message: `第 ${path.join(" · ")} 题答案没有内容，已保留在原位置待核对。`, nodeId: node.attrs.id, questionIds: [], ...(page ? { page } : {}) });
-      replacements.set(node.attrs.id, [paragraph(`第 ${path.join(" · ")} 题答案（待关联）`, node.attrs.id), ...node.content.flatMap(region => (region.content ?? []) as ChalkLeeBlockNode[])]);
+      replacements.set(node.attrs.id, [paragraph(unmatchedAnswerTitle(path), node.attrs.id), ...node.content.flatMap(region => (region.content ?? []) as ChalkLeeBlockNode[])]);
       last = undefined;
       continue;
     }
@@ -320,7 +337,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
         ...(page ? { page } : {}) });
       pending.push({ nodeId: node.attrs.id, number: path.at(-1)!, parents, ...(entry.rootOnly && !ofParts.has(node.attrs.id) ? { rootOnly: true } : {}),
         regions: regions.map(region => ({ type: region.type as "questionAnswer" | "questionAnalysis", id: region.attrs.id, blocks: region.content.length })) });
-      replacements.set(node.attrs.id, [paragraph(`第 ${path.join(" · ")} 题答案（待关联）`, node.attrs.id), ...regions.flatMap(region => [paragraph(region.type === "questionAnswer" ? "答案" : "解析", region.attrs.id), ...region.content])]);
+      replacements.set(node.attrs.id, [paragraph(unmatchedAnswerTitle(path), node.attrs.id), ...regions.flatMap(region => [paragraph(region.type === "questionAnswer" ? "答案" : "解析", region.attrs.id), ...region.content])]);
       last = undefined;
       continue;
     }

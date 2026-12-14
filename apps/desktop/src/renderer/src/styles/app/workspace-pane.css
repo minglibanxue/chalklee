@@ -253,6 +253,8 @@
 }
 
 .workspace-tree-shell {
+  --cm-tree-note-line-height: 16px;
+  --cm-tree-note-padding: 5px;
   --cm-sidebar-font-size: var(--cm-font-size-body);
   --cm-tree-row-height: 26px;
   position: relative;
@@ -339,9 +341,9 @@
 .app-shell .tree-file.source > :is(.document-file-icon, .tree-file-converting) { left: calc(23px + var(--tree-depth, 0) * 12px); }
 .app-shell .tree-file.source > .tree-file-converting { color: var(--cm-theme-accent-ink); }
 /* A document a search found by its note: under its name, the part of the note that matched. */
-.app-shell .tree-file.source.has-note { height: auto; padding-bottom: 5px; }
+.app-shell .tree-file.source.has-note { height: auto; padding-bottom: var(--cm-tree-note-padding); }
 .app-shell .tree-file.source.has-note > :is(.document-file-icon, .tree-file-converting) { top: 5px; }
-.app-shell .tree-file-note { display: block; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-sidebar-meta-font-size); line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
+.app-shell .tree-file-note { display: block; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-sidebar-meta-font-size); line-height: var(--cm-tree-note-line-height); white-space: nowrap; text-overflow: ellipsis; }
 
 .app-shell .tree-folder-label > strong {
   margin-left: 2px;

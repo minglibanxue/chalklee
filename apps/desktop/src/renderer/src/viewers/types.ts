@@ -7,6 +7,7 @@ import type { SourceFrameReplaced } from "../editor/sourceFraming";
 export interface WordBlockPlace { block: string; at: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
 import type { AssistantSelection } from "../../../shared/agent/assistant";
 import type { SourceFrameHandOff } from "../../../shared/agent/sourceFrameHandOff";
@@ -16,6 +17,8 @@ export interface OutlineItem {
   label: string;
   level: number;
   kind?: "heading" | "question";
+  /** Root block containing a section, even when its title is off screen. */
+  headingBlock?: number;
   parentId?: string;
   questionGroup?: boolean;
   childQuestionIds?: string[];
@@ -36,6 +39,7 @@ export function outlinesEqual(current: OutlineItem[], next: OutlineItem[]): bool
       && item.label === candidate.label
       && item.level === candidate.level
       && item.kind === candidate.kind
+      && item.headingBlock === candidate.headingBlock
       && item.number === candidate.number
       && item.parentId === candidate.parentId
       && item.questionGroup === candidate.questionGroup
@@ -51,6 +55,8 @@ export interface PreviewState {
   zoomMode: "manual" | "fit-width";
   currentPage: number;
   pageCount: number;
+  /** Only the measured prefix of a long paper is available. */
+  partialPages?: boolean;
   /** A long PDF whose pages are mostly scans; known a moment after it opens, left out for anything else. */
   scanned?: boolean;
   /** ChalkLee only: how the paper shows, which is what it prints and exports as. */
@@ -59,6 +65,8 @@ export interface PreviewState {
   solutionsPresent?: { answers: boolean; analysis: boolean };
   /** ChalkLee only: some question has the teacher's note. */
   notesPresent?: boolean;
+  /** ChalkLee only: some answer or analysis ChalkLee AI wrote waits to be checked, labelled “（AI）” unless the paper hides the marks. */
+  aiMarksPresent?: boolean;
   /** ChalkLee only: the document itself holds an answer area, aside from rooms added for the view. */
   answerSpacePresent?: boolean;
   /** Every second question shaded, to tell them apart while reading; absent with fewer than two questions. */
@@ -121,6 +129,12 @@ export interface QuestionInsertionResult {
  * Default: after the caret's block when the editor has been focused, otherwise at the end. `replaceId` puts them in
  * place of that question, a subquestion's whole group, keeping its number.
  */
+/**
+ * Where a piece of knowledge goes: after a block, at the end, past a piece and its examples (with the caret in it,
+ * rather than splitting it), or in place of a piece, whose examples stay after the new one.
+ */
+export type KnowledgeInsertionPlacement = { afterId: string } | { atEnd: true } | { afterKnowledgeId: string } | { replaceKnowledgeId: string };
+
 export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true } | { replaceId: string };
 
 export interface SourceCaptureRect {
@@ -221,8 +235,9 @@ export interface PreviewController {
   goToOutline(target: unknown): void;
   /** ChalkLee editors only: select a question or box for the properties, leaving focus where it is. With an id, that
    * one; else the one selected last; else the one the teacher is looking at, the topmost in view. Scrolled to when it is
-   * out of view; false when the paper has none. */
-  selectForProperties?(kind: "question" | "box", id?: string): boolean;
+   * out of view; false when the paper has none. Quietly, it is only shown in the properties: the caret and the view stay
+   * where they are. */
+  selectForProperties?(kind: "question" | "box" | "knowledge", id?: string, options?: { quiet?: boolean }): boolean;
   /** The viewer's scroll area (ChalkLee outline rail and source capture wheel forwarding). */
   scrollElement?(): HTMLElement | null;
   /** PDF and Word originals: capture a viewport rectangle from the rendered source page as PNG. */
@@ -349,6 +364,12 @@ export interface PreviewController {
   pickableQuestions?(): Array<{ id: string; label: string }>;
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
+  /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */
+  insertKnowledge?(snapshot: KnowledgeSnapshot, placement?: KnowledgeInsertionPlacement): { blockIds: string[] };
+  /** ChalkLee editors only: a piece of knowledge on the paper as the library beside it lists its like, by its first block. */
+  knowledgeReplaceRequest?(knowledgeId: string): { id: string; title: string; tags: string[] } | null;
+  /** ChalkLee editors only: the basket's questions and knowledge in its order, as one undoable step. */
+  insertBasket?(parts: readonly import("../../../shared/questionBank/questionCopy").BasketInsertionPart[], placement?: QuestionInsertionPlacement): QuestionInsertionResult & { knowledge: number };
   /** ChalkLee editors only: what an AI asks about the pictures of the document. */
   figures?(request: import("../../../shared/redraw/figureAgent").FigureAgentRequest): Promise<unknown>;
   /** ChalkLee editors only: where content falls on the pages shown. */

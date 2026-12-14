@@ -1,16 +1,18 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, ImageIcon, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIcon, LayoutTemplate, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
-import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { imageBoxStyle } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
 import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeClearOfLinesShift, chalkLeeTextLinesWithin } from "./floatingBarPlacement";
 import { chalkLeeImageWidthPreset } from "./editing";
 import { chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
 import { chalkLeeImageSizeTransaction, constrainChalkLeeImageSize, resizeChalkLeeImage, type ChalkLeeImageResizeGeometry, type ChalkLeeImageResizeHandle, type ChalkLeeImageSize } from "./imageResize";
@@ -22,46 +24,44 @@ const noSubscription = () => () => {};
 const NO_STEPS: readonly FigureStep[] = [];
 
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
-const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as const;
 const alignTitles = { left: "图片左对齐", center: "图片居中", right: "图片右对齐" } as const;
 const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
 
-/** A move redraws the picture, so the move handle is focused again once it is back. */
-/** A moved picture can mount twice, in its place and then in a row of pictures: keep the handle focused
- * through both, unless focus has gone somewhere other than the paper. */
-function focusMoveHandle(editor: NodeViewProps["editor"], id: string, frames = 8) {
-  requestAnimationFrame(() => {
-    if (editor.isDestroyed) return;
-    const ownerDocument = editor.view.dom.ownerDocument, active = ownerDocument.activeElement;
-    if (active && active !== ownerDocument.body && !editor.view.dom.contains(active)) return;
-    const handle = ownerDocument.querySelector<HTMLButtonElement>(`[data-chalklee-image][data-node-id="${CSS.escape(id)}"] .chalklee-image-tools button[aria-label="拖动图片"]`);
-    if (handle && active !== handle) {
-      // The toolbar shows only while the paper has focus.
-      editor.view.focus();
-      handle.focus({ preventScroll: true });
-    }
-    if (frames > 1) focusMoveHandle(editor, id, frames - 1);
-  });
+const imageLayouts = [
+  { value: "block", label: "独占一行", title: "文字排在图片的上方和下方",
+    lines: "M1 2h30M1 20h30", x: 9, y: 4, size: 14 },
+  { value: "wrap", label: "文字绕排", title: "文字和选项可以排在图片旁边",
+    lines: "M1 3h13M1 8h13M1 13h13M1 19h30", x: 17, y: 1, size: 14 },
+  { value: "inline", label: "嵌入文字", title: "图片放在字间，随文字换行",
+    lines: "M1 3h30M1 13h9M22 13h9M1 19h30", x: 11, y: 5, size: 10 }
+] as const;
+
+function imageLayoutPreview({ value }: { value: string }) {
+  const preview = imageLayouts.find(item => item.value === value);
+  if (!preview) return null;
+  return <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true">
+    <path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" d={preview.lines} />
+    <ImageIcon x={preview.x} y={preview.y} size={preview.size} absoluteStrokeWidth strokeWidth={1.15} />
+  </svg>;
 }
 
 export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const inline = node.type.name === "imageInline";
   const layout: ChalkLeeImageLayout = inline ? "inline" : node.attrs.layout ?? "auto";
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [deletePreview, setDeletePreview] = useState(false);
   const slotRef = useRef<HTMLElement | null>(null);
   const [, refreshLayout] = useState(0);
   const drag = useChalkLeeImageDrag(editor, String(node.attrs.id));
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
-  const toolsState = useRef({ doc: editor.state.doc, editable: editor.isEditable });
-  if (selected) toolsState.current = { doc: editor.state.doc, editable: editor.isEditable };
+  const toolsState = useRef<{ doc: typeof editor.state.doc; editable: boolean } | null>(null);
+  toolsState.current = selected ? { doc: editor.state.doc, editable: editor.isEditable } : null;
   useEffect(() => observeChalkLeeImageSlot(editor.view.dom, String(node.attrs.id), target => {
     if (slotRef.current !== target) {
       slotRef.current = target;
       setSlot(target);
     }
     // Only the open toolbar needs fresh options when another picture or question changes.
-    if (selectedRef.current) {
+    if (toolsState.current) {
       const doc = editor.state.doc, editable = editor.isEditable;
       if (toolsState.current.doc !== doc || toolsState.current.editable !== editable) {
         toolsState.current = { doc, editable };
@@ -71,19 +71,25 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   }), [editor, node.attrs.id, node.attrs.imagePairId]);
   const editable = selected && editor.isEditable;
   // Pairs across questions are not shown in columns, so columns offer none.
-  const columns = Number(editor.view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1;
-  const candidates = editable && columns === 1 ? chalkLeePairCandidates(editor.state.doc) : undefined;
-  const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
-  const previous = owner && candidates?.find(i => i.index === owner.index - 1);
-  const next = owner && candidates?.find(i => i.index === owner.index + 1);
+  const columns = editable ? Number(editor.view.dom.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) || 1 : 0;
   const position = editable ? getPos() : undefined;
   const placed = typeof position === "number" && editor.state.doc.nodeAt(position)?.attrs.id === node.attrs.id;
   const role = placed ? chalkLeeImageRole(editor.state.doc, position) : inline ? "text" : "block";
+  const candidates = columns === 1 && (role === "figure" || role === "block") ? chalkLeePairCandidates(editor.state.doc) : undefined;
+  const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
+  const previous = owner && candidates?.find(i => i.index === owner.index - 1);
+  const next = owner && candidates?.find(i => i.index === owner.index + 1);
   // A picture in a row of pictures has no alignment of its own.
   const placement = placed && !node.attrs.imagePairId && !slot ? chalkLeeImageAlignment(editor.state.doc, position) : null;
-  const applyLayout = (value: ChalkLeeImageLayout | "wrap") => {
+  // A shared row has no individual layout. Leaving all three choices available
+  // lets the teacher take a picture out of the row with "独占一行".
+  const currentLayout = slot || node.attrs.imagePairId ? "" : role === "figure" || layout === "auto" ? "block"
+    : layout.startsWith("wrap-") ? "wrap" : layout;
+  const applyLayout = (value: string) => {
+    const mode = imageLayouts.find(item => item.value === value)?.value;
+    if (!mode) return;
     // Wrapped pictures usually sit on the right; one the teacher aligned left stays on the left.
-    const chosen = value === "wrap" ? role === "block" && node.attrs.textAlign === "left" ? "wrap-left" : "wrap-right" : value;
+    const chosen = mode === "wrap" ? role === "block" && node.attrs.textAlign === "left" ? "wrap-left" : "wrap-right" : mode;
     const transaction = chalkLeeImageLayoutTransaction(editor.state, String(node.attrs.id), chosen);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
@@ -106,13 +112,18 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const assetId: string | null = node.attrs.assetId;
   const redraw: ChalkLeeImageRedraw | null = node.attrs.redraw;
   const redrawn = useMemo(() => redraw ? chalkLeeGraphicPicture(redraw.svg) : null, [redraw?.svg]);
+  const releaseMeasurement = useRef<(() => void) | undefined>();
   const attachImage = useCallback((image: HTMLImageElement | null) => {
+    releaseMeasurement.current?.();
+    releaseMeasurement.current = undefined;
     imageRef.current = image;
     if (!image) return;
-    const url = redrawn ?? (source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined);
+    const measured = !redrawn && !source && assetId ? displayUrls?.measureAsset(editor, assetId, getPos) : undefined;
+    releaseMeasurement.current = measured?.release;
+    const url = measured?.url ?? redrawn ?? (source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined);
     if (url) image.src = url;
     else image.removeAttribute("src");
-  }, [redrawn, source, assetId, displayUrls]);
+  }, [editor, getPos, redrawn, source, assetId, displayUrls]);
   const toolsRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const width = chalkLeeImageWidthPreset(node.attrs.widthPt);
@@ -278,9 +289,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   };
 
   useEffect(() => () => cleanupRef.current?.(), []);
-  useEffect(() => {
-    setLoaded(Boolean(imageRef.current?.complete && imageRef.current.naturalWidth));
-  }, [redrawn, source, assetId]);
+  useLayoutEffect(() => {
+    if (editable) setLoaded(Boolean(imageRef.current?.complete && imageRef.current.naturalWidth));
+  }, [editable, redrawn, source, assetId]);
 
   useLayoutEffect(() => {
     editor.view.dom.dispatchEvent(new Event("chalklee:image-layout-ready"));
@@ -294,7 +305,41 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
     // On a library card the list is the area the card scrolls in.
     const scroller = figure.closest<HTMLElement>(".chalklee-editor-scroll, .question-library-list");
     const paper = figure.closest<HTMLElement>(".chalklee-paper");
-    const refresh = () => {
+    // The question's own whole-question bars sit at its edges in the same layer as this toolbar and are drawn over it.
+    // One the toolbar lands on steps aside while the picture is selected.
+    let covered: HTMLElement[] = [];
+    const coverQuestionBars = () => {
+      const area = toolbar.getBoundingClientRect();
+      const next: HTMLElement[] = [];
+      for (let question = figure.closest<HTMLElement>(".chalklee-question-object"); question;
+        question = question.parentElement?.closest<HTMLElement>(".chalklee-question-object") ?? null) {
+        for (const bar of question.querySelectorAll<HTMLElement>(":scope > .chalklee-question-object-head > :is(.chalklee-question-bar, .chalklee-question-add)")) {
+          const rect = bar.getBoundingClientRect();
+          if (rect.left < area.right && rect.right > area.left && rect.top < area.bottom && rect.bottom > area.top) next.push(bar);
+        }
+      }
+      for (const bar of covered) if (!next.includes(bar)) delete bar.dataset.underImageTools;
+      for (const bar of next) bar.dataset.underImageTools = "true";
+      covered = next;
+    };
+    // Text lines the toolbar could land on, relative to the picture: scrolling moves both together.
+    let nearby: { below: boolean; lines: Array<[number, number]> } | null = null;
+    const clearOfLines = (figureTop: number, scale: number, scrolled: boolean, bounds: DOMRect | undefined) => {
+      toolbar.style.setProperty("--chalklee-image-tools-nudge", "0px");
+      const rect = toolbar.getBoundingClientRect();
+      const below = toolbar.dataset.below === "true";
+      if (!scrolled || nearby?.below !== below) {
+        const area = { left: rect.left, right: rect.right, top: rect.top - IMAGE_TOOLS_LINE_REACH, bottom: rect.bottom + IMAGE_TOOLS_LINE_REACH };
+        nearby = { below, lines: chalkLeeTextLinesWithin(editor.view.dom, area).map(([top, bottom]) => [top - figureTop, bottom - figureTop]) };
+      }
+      const lines = nearby.lines.map(([top, bottom]): [number, number] => [top + figureTop, bottom + figureTop]);
+      // It only moves away from the picture, whose corner handles stand just outside it, and stays in view.
+      const shift = below
+        ? chalkLeeClearOfLinesShift(rect.top, rect.bottom, lines, 0, Math.max(0, Math.min(IMAGE_TOOLS_LINE_REACH, (bounds?.bottom ?? window.innerHeight) - rect.bottom)))
+        : chalkLeeClearOfLinesShift(rect.top, rect.bottom, lines, Math.min(0, Math.max(-IMAGE_TOOLS_LINE_REACH, (bounds?.top ?? 0) - rect.top)), 0);
+      toolbar.style.setProperty("--chalklee-image-tools-nudge", `${shift / scale}px`);
+    };
+    const refresh = (scrolled = false) => {
       if (figure.classList.contains("is-resizing")) return;
       const figureRect = figure.getBoundingClientRect();
       const scale = chalkLeeElementScale(figure);
@@ -312,17 +357,24 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       const roomAbove = figureRect.top - toolbar.getBoundingClientRect().height - 10 >= (bounds?.top ?? 0);
       const roomBelow = figureRect.bottom + toolbar.getBoundingClientRect().height + 10 <= (bounds?.bottom ?? window.innerHeight);
       toolbar.dataset.below = String(!roomAbove || (Boolean(figure.closest("[data-chalklee-option]")) && roomBelow));
+      clearOfLines(figureRect.top, scale, scrolled, bounds);
+      coverQuestionBars();
     };
-    refresh();
-    const observer = new ResizeObserver(refresh);
+    const relayout = () => refresh();
+    const scrolled = () => refresh(true);
+    relayout();
+    const observer = new ResizeObserver(relayout);
     observer.observe(figure);
     observer.observe(toolbar);
     if (scroller) observer.observe(scroller);
-    window.addEventListener("resize", refresh);
-    paper?.addEventListener("chalklee:viewport-change", refresh);
-    scroller?.addEventListener("scroll", refresh, { passive: true });
-    return () => { observer.disconnect(); window.removeEventListener("resize", refresh); paper?.removeEventListener("chalklee:viewport-change", refresh); scroller?.removeEventListener("scroll", refresh); };
-  }, [editable, crop !== null, node.attrs.textAlign, slot, layout]);
+    window.addEventListener("resize", relayout);
+    paper?.addEventListener("chalklee:viewport-change", relayout);
+    scroller?.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      observer.disconnect(); window.removeEventListener("resize", relayout); paper?.removeEventListener("chalklee:viewport-change", relayout); scroller?.removeEventListener("scroll", scrolled);
+      for (const bar of covered) delete bar.dataset.underImageTools;
+    };
+  }, [editable, crop !== null, node.attrs.textAlign, node.attrs.insetPt, node.attrs.offsetYPt, slot, layout]);
 
   const content = <>
       <span className="chalklee-image-surface" style={{ marginLeft: alignment === "left" ? undefined : "auto", marginRight: alignment === "right" ? undefined : "auto" }}>
@@ -336,10 +388,10 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             editor.view.focus();
           }}
           onLoad={event => {
-            setLoaded(true);
+            if (editable) setLoaded(true);
             // Its own size is known now. The pages may have been measured with it already.
             event.currentTarget.dispatchEvent(new Event("chalklee:image-load", { bubbles: true }));
-          }} onError={() => setLoaded(false)}
+          }} onError={() => { if (editable) setLoaded(false); }}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
         {working ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">
@@ -360,7 +412,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       </span>
       <ChalkLeeCaption as="span" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
       {editable && crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="裁剪图片" contentEditable={false}>
-        <Crop size={13} />
+        <Crop size={14} strokeWidth={1.9} />
         <span className="chalklee-image-crop-hint">拖动边框选择保留的部分</span>
         <button type="button" title="自动去掉四周的空白" onClick={() => { const trimmed = imageRef.current ? chalkLeeTrimWhiteMargins(imageRef.current) : null; if (trimmed) setCrop(trimmed); }}>去白边</button>
         <button type="button" title="恢复整张图" onClick={() => setCrop(CHALKLEE_FULL_CROP)}>还原</button>
@@ -368,24 +420,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
         <button type="button" className="primary" title="完成（Enter），可撤销" onClick={() => applyCrop(crop)}>完成</button>
       </span> : null}
       {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
-        <button type="button" className="icon" aria-label="拖动图片" title="拖动图片；方向键移动位置" onPointerDown={drag.onPointerDown} onKeyDown={event => {
-          if (!(event.key in arrows)) return;
-          event.preventDefault(); event.stopPropagation();
-          const transaction = chalkLeeNudgeImageTransaction(editor.state, String(node.attrs.id), arrows[event.key as keyof typeof arrows]);
-          if (!transaction) return;
-          // Hand focus to the paper before the handle is removed with the moved picture: a removed focused
-          // element lets the browser put a caret beside it, which would replace the picture's selection.
-          editor.view.focus();
-          editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr));
-          focusMoveHandle(editor, String(node.attrs.id));
-        }}><GripVertical size={13} /></button>
-        <ImageIcon size={13} />
-        <AppSelect label="图片排版" value={slot?.closest("[data-image-pair]") ? "paired" : role === "figure" ? "block" : layout.startsWith("wrap-") ? "wrap" : layout} menuWidth={180} onChange={value => applyLayout(value as ChalkLeeImageLayout | "wrap")} options={[
-          { value: "auto", label: "自动排列", title: "同一题目区域内的连续图片，在空间足够时并排" },
-          { value: "block", label: "单独一行" }, { value: "inline", label: "嵌入文字", title: "像一个文字一样，随段落换行" },
-          { value: "wrap", label: "文字环绕", title: "图片在一侧，文字绕在旁边" },
-          ...(slot?.closest("[data-image-pair]") ? [{ value: "paired", label: "跨题并排", disabled: true }] : [])
-        ]} />
+        <AppSelect className="chalklee-image-layout" label="图片排版" title="图片排版" value={currentLayout}
+          triggerIcon={<><LayoutTemplate size={14} strokeWidth={1.9} aria-hidden="true" /><span>排版</span><ChevronDown size={12} aria-hidden="true" /></>}
+          options={imageLayouts} renderOptionIcon={imageLayoutPreview} menuWidth={148} onChange={applyLayout} />
         <AppSelect label="图片尺寸" value={width} onChange={value => {
           const widths = { auto: null, small: 180, medium: 300, large: 430 };
           const preset = value as keyof typeof widths | "custom";
@@ -398,36 +435,36 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {(layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
             const Icon = alignIcons[value];
             const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
-            return <button key={value} type="button" className={placement === value ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={placement === value} onClick={() => align(value)}><Icon size={12} /></button>;
+            const active = !node.attrs.insetPt && placement === value;
+            return <button key={value} type="button" className={active ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={active} onClick={() => align(value)}><Icon size={14} strokeWidth={1.9} /></button>;
           })}
         </span> : null}
         {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
         </>}
-        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={12} />裁剪</button> : null}
+        {loaded && picturesEditable && !redraw ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={14} strokeWidth={1.9} />裁剪</button> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
         {loaded && assetId && picturesEditable ? redraws && redraw
-          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={12} />对照修改</button>
-          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={12} />核对重画图</button>
-          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={12} />换回重画图</button>
+          ? <button type="button" title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={14} strokeWidth={1.9} />对照修改</button>
+          : redraws && drawnStatus === "review" ? <button type="button" title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={14} strokeWidth={1.9} />核对重画图</button>
+          : redraws && drawnStatus === "original" ? <button type="button" title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={14} strokeWidth={1.9} />换回重画图</button>
           : redraws && !redraw ? <button type="button" disabled={working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {
             // The button is disabled while it draws; the paper keeps the focus, so the picture's tools stay, with "仍然重画" if the model would not draw it.
             editor.view.focus();
             void redraws.redraw(imageId);
-          }}><Sparkles size={12} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
+          }}><Sparkles size={14} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
-        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
-        <button type="button" className="icon danger" title="删除图片" aria-label="删除图片" onClick={deleteNode}><Trash2 size={12} /></button>
+        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={14} strokeWidth={1.9} />识别题目</button> : null}
+        <i className="chalklee-image-tools-divider" aria-hidden="true" />
+        <button type="button" className="icon danger" title="删除图片（可撤销）" aria-label="删除图片"
+          onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
+          onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
+          onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
       </span> : null}
   </>;
-  const style: CSSProperties = {
-    width: "fit-content", maxWidth: layout.startsWith("wrap-") ? "55%" : "100%", textAlign: alignment,
-    marginLeft: alignment === "left" ? undefined : "auto", marginRight: alignment === "right" ? undefined : "auto",
-    marginTop: node.attrs.spaceBeforePt == null ? undefined : `${node.attrs.spaceBeforePt}pt`,
-    marginBottom: node.attrs.spaceAfterPt == null ? undefined : `${node.attrs.spaceAfterPt}pt`
-  };
-  const className = `chalklee-image-node${editable ? " selected" : ""}`;
+  const style = imageBoxStyle(node.attrs, layout, alignment);
+  const className = `chalklee-image-node${editable ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`;
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />
@@ -435,9 +472,12 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
       data-image-layout="block" contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
-    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} contentEditable={false}
+    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }
+
+/** How far, in screen pixels, the toolbar may move away from the picture to keep clear of cutting through text lines. */
+const IMAGE_TOOLS_LINE_REACH = 32;
 
 /** Keeps the toolbar within `room`; when it needs more than one row, its controls are shared out evenly over the rows,
  *  so the last one is never left alone below the rest. */
@@ -446,7 +486,10 @@ function fitChalkLeeImageTools(toolbar: HTMLElement, room: number) {
   toolbar.style.width = "";
   const style = getComputedStyle(toolbar);
   const edges = toolbar.offsetWidth - toolbar.clientWidth + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-  const widths = Array.from(toolbar.children, child => child.getBoundingClientRect().width);
+  const widths = Array.from(toolbar.children, child => {
+    const item = getComputedStyle(child);
+    return child.getBoundingClientRect().width + (parseFloat(item.marginLeft) || 0) + (parseFloat(item.marginRight) || 0);
+  });
   const row = chalkLeeBalancedRowWidth(widths, parseFloat(style.columnGap) || 0, room - edges);
   if (row !== null) toolbar.style.width = `${row + edges}px`;
 }

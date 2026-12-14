@@ -9,7 +9,7 @@ import { readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
 import { compactConvertedPictures } from "./compactPictures";
-import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
+import { appendImportBlocks, assertImportDocument, importAppearance, importContinuationTarget, importText, parseImportReply, questionsWithoutFigures, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { CHALKLEE_SCHEMA_VERSION, canonicalChalkLeeKind, canonicalChalkLeeKinds, readChalkLeeArchive } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { MAX_IMPORT_UNITS } from "../../shared/conversion/parts";
@@ -18,6 +18,8 @@ import { modelPdfText } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
+import { findDocumentKnowledge, mayHoldKnowledge } from "../questionBank/knowledgeAi";
+import { knowledgeMarksFor, withKnowledgeMarks, type KnowledgeMarkItem } from "../../shared/questionBank/knowledgeMarks";
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
@@ -25,11 +27,11 @@ import { isMarginImage, lockTranscript, parseTranscript, restoreTranscript, STRU
 import { IncompleteImportReviewError, reviewImportTranscript } from "./review";
 import { assertInsideRoot, createWorkspaceChalkLee, readWorkspaceDocument } from "../workspace/files";
 import { workspaceStorageDirectory } from "../workspace/storage";
-import { openConversionStorage } from "./cacheStorage";
+import { carryOverConversionStorage, openConversionStorage } from "./cacheStorage";
 import { locateWorkspaceOriginal, readConversionSource } from "./originals";
 import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, WORD_PLAN_PROMPT, type MisprintedAnswers, type WordPaperContext } from "./wordPlan";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
-import { importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
+import { importAnswerBracket, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { resolveWordFormulaImages, usableFormulaLatex } from "./wordFormulas";
 import { isMathematicsPaper, writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
 import { questionPaperSubject } from "../../shared/questionBank/search";
@@ -40,7 +42,7 @@ import { checkPdfNativeText, PDF_NATIVE_PLAN_PROMPT, pdfNativePlanInput, type Pd
 import { ImportPageFailure, pageFailure, draftParagraph, preserveImportFragment, preserveImportPage } from "./draft";
 import { representedImportImageIdsFromBlocks } from "./structuredContent";
 import { applyImportScores } from "./scores";
-import { applyExternalConversionTags, type EarlyTagging, type ExternalConversionTags, placeConversionTags, tagConvertedQuestions, type ConversionTagging } from "./tagging";
+import { applyExternalConversionTags, type EarlyTagging, type ExternalConversionTags, knowledgeVocabulary, placeConversionTags, placeKnowledgeTags, tagConvertedQuestions, type ConversionTagging } from "./tagging";
 import { tidyByRequirements } from "./requirements";
 import { recordDocumentVersion } from "../workspace/versions";
 
@@ -104,13 +106,16 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
     if (depth > 40) throw new Error("转换结果的嵌套层数过多。");
     if (Array.isArray(value)) return value.map(child => hydrate(child, depth + 1));
     if (!value || typeof value !== "object") return value;
-    let node = structuredClone(value) as Record<string, any>;
+    // The reply is copied whole once, below: each node of the copy is its own, and a copy of it per level would copy
+    // what is under it again at every level.
+    let node = { ...value } as Record<string, any>;
     if (node.ref) {
       const ref = String(node.ref);
       const original = originals.get(node.ref);
       if (!original) throw new Error(`模型引用了不存在的原稿片段：${String(node.ref).slice(0, 100)}`);
       const { stripPrefix: prefix, as, level, align, join, omit, blanks } = node;
       node = structuredClone(original);
+      let answered: string | undefined;
       if (typeof prefix === "string" && prefix) {
         // A line break opening the paragraph (an OCR line split before "A. …") is not in front of the printed prefix.
         while (node.content?.[0]?.type === "hardBreak") node.content.shift();
@@ -124,6 +129,9 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
         const refuse = (error: unknown) => new Error(`原稿片段 ${ref} 开头是“${opening.slice(0, 16) || wordSourceText(original).slice(0, 16)}”，不能用 stripPrefix 去掉“${prefix}”（${error instanceof Error ? error.message.replace(/。$/, "") : String(error)}）。只写段落开头实际印着的题号、选项号或标签；开头不是文字时不写 stripPrefix。`);
         let remaining: number;
         try { remaining = wordPrefixLength(opening, prefix); } catch (error) { throw refuse(error); }
+        // "(B) 1." taken off: the answer filled in its brackets is the question's, as printed.
+        const bracket = importAnswerBracket(opening);
+        if (bracket && remaining >= bracket.prefix.trimEnd().length) answered = bracket.answer;
         for (const child of leading) {
           const count = Math.min(remaining, child.text.length);
           child.text = child.text.slice(count);
@@ -145,6 +153,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
         node = applyRefLayout(node, { as, level, align, blanks }, String(value && (value as { ref: string }).ref));
         if (join) { node.joinsPrevious = (value as { ref: string }).ref; node.joinRow = join === "row"; }
       }
+      if (answered) node.printedAnswer = answered;
     }
     if (node.type === "image" && node.attrs?.sourceImage) {
       const source = unit.images.find(image => image.id === node.attrs.sourceImage);
@@ -197,8 +206,9 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   // Whatever kind names the model used, the document keeps the one vocabulary.
   // Which node each block of the original became, so the node can be found where the block is printed.
   const sourceNodes = new Map<string, string>();
-  let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks),
+  let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(structuredClone(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks)),
     undefined, (before, after) => { if (originals.has(before)) sourceNodes.set(after, before); })) as ChalkLeeBlockNode[];
+  takePrintedAnswers(blocks);
   const answers = plan.entries.map(({ index, parents, rootOnly }) => ({ nodeId: blocks[index].attrs.id, parents, ...(rootOnly ? { rootOnly } : {}), continuesPrevious: index === 0 && reply.continuesPrevious, unit: unit.id, unitIndex }));
   const questions = plan.blocks.flatMap((block: any, index) => {
     if (!["question", "questionGroup"].includes(block.type) || plan.entries.some(entry => entry.index === index)) return [];
@@ -244,6 +254,28 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
     if (node.type === "questionStem" && !node.content?.length) node.content = [{ type: "paragraph", attrs: { id: `node_${randomUUID()}` }, content: [] }];
   });
   return { blocks, assets, answers, questions, removedFormulas, sourceNodes };
+}
+
+/**
+ * The answers filled in the brackets before the numbers ("(B) 1. A. rainy"), their brackets taken off with the numbers:
+ * each goes to its question, unless the question has an answer of its own.
+ */
+function takePrintedAnswers(blocks: unknown[]): void {
+  const take = (node: Record<string, any>): string | undefined => {
+    let found: string | undefined;
+    walk(node, child => { if (typeof child.printedAnswer === "string") { found ??= child.printedAnswer; delete child.printedAnswer; } });
+    return found;
+  };
+  walk(blocks, node => {
+    if (node.type !== "question" || !Array.isArray(node.content)) return;
+    const answer = node.content.filter((region: Record<string, any>) => ["questionStem", "optionGroup"].includes(region.type)).map(take).find(Boolean);
+    if (!answer || node.content.some((region: Record<string, any>) => region.type === "questionAnswer")) return;
+    const at = node.content.findIndex((region: Record<string, any>) => region.type === "questionAnalysis");
+    node.content.splice(at < 0 ? node.content.length : at, 0, { type: "questionAnswer", attrs: { id: `node_${randomUUID()}` },
+      content: [{ type: "paragraph", attrs: { id: `node_${randomUUID()}` }, content: [{ type: "text", text: answer }] }] });
+  });
+  // Taken off outside a question's stem and options, it goes with the number, as the number does.
+  walk(blocks, node => { delete node.printedAnswer; });
 }
 
 /**
@@ -523,19 +555,7 @@ function clearStrayOptionMarks(group: Record<string, any>): void {
  * unfinished question may receive its figure on the next page; saving never
  * bypasses this check. */
 function assertQuestionFigures(blocks: ChalkLeeBlockNode[], unfinished?: ChalkLeeBlockNode): void {
-  const missing: string[] = [];
-  const visit = (node: any, shared = false, deferred = false) => {
-    deferred ||= node === unfinished;
-    if (node.type === "question" || node.type === "questionGroup") {
-      const regions = (node.content ?? []).filter((region: any) => !["subQuestionList", "questionAnswer", "questionAnalysis"].includes(region.type));
-      let own = false;
-      walk(regions, child => { if (["image", "imageInline"].includes(child.type)) own = true; });
-      if (!deferred && /如图|下图|右图|左图/.test(importText({ content: regions })) && !own && !shared) missing.push(node.attrs?.number?.label ?? "无题号");
-      shared ||= node.type === "questionGroup" && own;
-    }
-    for (const child of node.content ?? []) visit(child, shared, deferred);
-  };
-  blocks.forEach(block => visit(block));
+  const missing = questionsWithoutFigures(blocks, unfinished).map(question => question.label || "无题号");
   if (missing.length) throw new Error(`第 ${missing.join("、")} 题引用了题图，但所属题干或共享材料缺图。请保留各题自己的题图，不用其他题的图片代替；跨页题图应先合并续题。`);
 }
 
@@ -682,7 +702,13 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   const scope = input.cacheScope ? `\n${input.cacheScope}` : "";
   // A paper converted with its answer file is read apart from the paper on its own.
   const joinedKey = input.joined?.length ? `\njoined:${input.joined.map(entry => entry.sourceHash).join(",")}` : "";
-  const cacheDirectory = await openConversionStorage(root, "import-cache", hash(`${input.sourceHash}\n${credentials.baseUrl}\n${credentials.model}\n${cacheVersion}${executionFingerprint}${scope}${joinedKey}`));
+  const cacheName = (baseUrl: string, model: string) => hash(`${input.sourceHash}\n${baseUrl}\n${model}\n${cacheVersion}${executionFingerprint}${scope}${joinedKey}`);
+  const cacheDirectory = await openConversionStorage(root, "import-cache", cacheName(credentials.baseUrl, credentials.model));
+  // Going on with another model: what the last one read and organized is kept under its name, and carries over.
+  const from = input.cacheFrom;
+  if (from && typeof from.baseUrl === "string" && typeof from.model === "string" && (from.baseUrl !== credentials.baseUrl || from.model !== credentials.model)) {
+    await carryOverConversionStorage(root, "import-cache", cacheName(from.baseUrl, from.model), cacheDirectory);
+  }
   // The folder name does not say which original a cache belongs to; this does.
   await writeFile(path.join(cacheDirectory, "source.json"), JSON.stringify({ sourceHash: input.sourceHash }), { flag: "wx", mode: 0o600 })
     .catch(error => { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; });
@@ -1068,6 +1094,7 @@ export function finalizeImportDocument(
   const record: ImportRecord = {
     documentId: document.id, sourceName, sourcePath: document.provenance!.sources[0].relativePath!,
     sourceHash: input.sourceHash, model: credentials.model, createdAt: document.metadata.createdAt,
+    ...(input.earlierModels?.some(model => model !== credentials.model) ? { models: [...new Set([...input.earlierModels, credentials.model])] } : {}),
     ...(input.joined?.length ? { joined: input.joined.map(entry => ({ sourceName: path.basename(entry.sourcePath), sourcePath: entry.relativePath ?? path.basename(entry.sourcePath), sourceHash: entry.sourceHash })) } : {}),
     warnings: dedupeImportNotices(associateQuestionNotices(notices, document)), questionCount, unitCount: input.units.length,
     ...(input.part && input.pageCount ? { pages: { count: input.pageCount, parts: document.provenance!.sources[0].convertedParts ?? [] } } : {}),
@@ -1128,11 +1155,26 @@ export async function saveImportDocument(
   // them, so a later proofread sees them as added after the draft and keeps them, as it keeps the teacher's.
   // They read only the text, so they are chosen while the figures are rendered again.
   const tagged = structuredClone(finalized.document);
-  const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey && credentials.tagQuestions !== false) ? (async () => {
-    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在标注题型、难度和知识点" });
+  const taggingRun: Promise<{ value: ConversionTagging | null } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && (externalTags || credentials.apiKey) ? (async () => {
+    progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在标注题型、难度和标签" });
     const relativePath = path.relative(root, input.sourcePath).split(path.sep).join("/");
     return { value: externalTags ? await applyExternalConversionTags(root, tagged, relativePath, externalTags) : await tagConvertedQuestions(root, tagged, relativePath, credentials, signal, earlyTags) };
   })().catch(error => ({ error })) : (earlyTags?.cancel(), Promise.resolve({ value: null }));
+  // The knowledge in a handout is marked on the same copy once its questions have their knowledge points, so the library
+  // lists it named as they are. It reads only the outline, while the copy is tidied and its figures sharpened; a test
+  // paper, holding none, is not asked about.
+  const knowledgeCalls: ImportModelCall[] = [];
+  // Knowledge and questions use the same workspace vocabulary.
+  const knowledgeRun: Promise<{ value: KnowledgeMarkItem[] | null; subject?: { course: string | null; points: string[] } } | { error: unknown }> = conversion.status !== "draft" && !conversion.followUp?.service && !externalTags && credentials.apiKey
+    ? taggingRun.then(async () => {
+      if (!mayHoldKnowledge(tagged)) return { value: null };
+      const thoughtless = { ...credentials, reasoningEffort: undefined, serviceThinking: false };
+      // A 知识清单 has no questions to take points from: its subject's knowledge points name its knowledge instead.
+      const subject = await knowledgeVocabulary(root, tagged, path.relative(root, input.sourcePath).split(path.sep).join("/"));
+      return { subject, value: await findDocumentKnowledge(structuredClone(tagged), subject.tags,
+        (instructions, prompt, abort) => runImportAgent(thoughtless, prompt, [], abort, instructions, call => knowledgeCalls.push(call), "knowledge", "json"), signal, subject.points) };
+    }).catch((error: unknown) => ({ error }))
+    : Promise.resolve({ value: null });
   // The teacher's 转换要求 tidy the same copy once it has its tags. Only the form changes, and the copy as it was
   // before stays a version, so the teacher can go back to it.
   const requirements = conversion.status !== "draft" && !conversion.followUp?.service && credentials.apiKey ? credentials.requirements?.trim() : undefined;
@@ -1161,7 +1203,7 @@ export async function saveImportDocument(
   if ("error" in taggingResult) {
     if (externalTags) throw taggingResult.error; // A stale external reply must not silently lose the supplied tags.
     // They are a convenience: the paper is delivered without them.
-    console.warn("[import] 标注题型、难度和知识点失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
+    console.warn("[import] 标注题型、难度和标签失败", taggingResult.error instanceof Error ? taggingResult.error.message : taggingResult.error);
   } else if (taggingResult.value) {
     tagging = taggingResult.value;
     finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...tagging.calls], tags: { course: tagging.course, questions: tagging.tagged, ...(tagging.early !== undefined ? { early: tagging.early } : {}) } };
@@ -1202,12 +1244,37 @@ export async function saveImportDocument(
       }
     }
   }
-  if (!plainMath && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
+  let knowledgeMarked = false;
+  let knowledgeTags: { subject: { course: string | null; points: string[] }; tags: string[] } | null = null;
+  const knowledgeResult = await knowledgeRun;
+  signal.throwIfAborted();
+  if ("error" in knowledgeResult) {
+    // The library still finds the paper's knowledge by its headings, and ChalkLee AI can go through it later.
+    console.warn("[import] 标出知识失败", knowledgeResult.error instanceof Error ? knowledgeResult.error.message : knowledgeResult.error);
+  } else if (knowledgeResult.value) {
+    const before = structuredClone(tagged);
+    // Blocks tidied away since are left out.
+    const present = new Set(tagged.content.content.map(node => node.attrs.id));
+    Object.assign(tagged, withKnowledgeMarks(tagged, knowledgeMarksFor(knowledgeResult.value.filter(item => present.has(item.id) && present.has(item.lastBlockId)))));
+    try {
+      delivered = await validatedImportArchive(tagged, finalized.assets);
+      knowledgeMarked = true;
+      if (knowledgeResult.subject) knowledgeTags = { subject: knowledgeResult.subject, tags: knowledgeResult.value.flatMap(item => item.tags ?? []) };
+      finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...knowledgeCalls] };
+    } catch (error) {
+      console.warn("[import] 标出知识后的文档未通过校验", error instanceof Error ? error.message : error);
+      Object.assign(tagged, before);
+    }
+  }
+  if (!plainMath && !knowledgeMarked && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);
   signal.throwIfAborted();
-  const placeTags = () => tagging ? placeConversionTags(root, tagging).catch(error => console.warn("[import] 整理知识点标签分组失败", error instanceof Error ? error.message : error)) : undefined;
+  const placeTags = async () => {
+    if (tagging) await placeConversionTags(root, tagging).catch(error => console.warn("[import] 整理标签分组失败", error instanceof Error ? error.message : error));
+    if (knowledgeTags) await placeKnowledgeTags(root, knowledgeTags.subject, knowledgeTags.tags).catch(error => console.warn("[import] 整理知识标签分组失败", error instanceof Error ? error.message : error));
+  };
   const keepBeforeTidy = (file: string) => beforeTidy ? recordDocumentVersion(root, file, async () => beforeTidy!, "conversion", { label: "按转换要求整理前" }) : undefined;
   // Continuing a draft or converting a paper again updates its ChalkLee, so one paper stays one file.
   if (input.into) {
@@ -1242,9 +1309,15 @@ export async function createImportCopy(root: string, directory: string, title: s
 export async function readImportHistory(root: string, documentPath: string): Promise<ImportHistory | null> {
   const bytes = await readWorkspaceDocument(root, documentPath);
   const archive = await readChalkLeeArchive(bytes.data);
-  if (!/^document_[\da-f-]{36}$/.test(archive.document.id)) return null;
+  const history = await readPaperImportRecord(root, documentPath, archive.document.id);
+  if (history) history.record.warnings = associateQuestionNotices(history.record.warnings, archive.document);
+  return history;
+}
+
+export async function readPaperImportRecord(root: string, documentPath: string, documentId: string): Promise<ImportHistory | null> {
+  if (!/^document_[\da-f-]{36}$/.test(documentId)) return null;
   let directory: string;
-  try { directory = await resolveStorageDirectory(root, ["history", archive.document.id], false); }
+  try { directory = await resolveStorageDirectory(root, ["history", documentId], false); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
   let record: ImportRecord;
   try { record = JSON.parse(await readFile(path.join(directory, "import.json"), "utf8")); }
@@ -1253,7 +1326,7 @@ export async function readImportHistory(root: string, documentPath: string): Pro
   const editedSource = source ? undefined : await editedMarkdownSource(root, record);
   // The answer files converted with it, each where its content now is.
   const joined = await Promise.all((record.joined ?? []).map(async entry => await importHistorySource(root, documentPath, { ...record, ...entry }).catch(() => undefined) ?? null));
-  return { record: { ...record, warnings: associateQuestionNotices(record.warnings, archive.document) }, ...(source ? { source } : {}), ...(editedSource ? { editedSource } : {}), ...(joined.length ? { joined } : {}) };
+  return { record, ...(source ? { source } : {}), ...(editedSource ? { editedSource } : {}), ...(joined.length ? { joined } : {}) };
 }
 
 /** A note converted from is still the teacher's note after editing; an original changed is a different file. */

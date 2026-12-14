@@ -9,7 +9,7 @@ export function informativeAgentName(name?: string): string {
 
 const apps: [RegExp, string][] = [
   [/workbuddy/i, "WorkBuddy"], [/codebuddy/i, "CodeBuddy"], [/doubao|豆包/i, "豆包工作"], [/qwen[\s_-]*work|千问办公/i, "千问办公"],
-  [/codex/i, "Codex"], [/claude[\s_-]*code/i, "Claude Code"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/trae/i, "Trae"]
+  [/codex/i, "Codex"], [/antigravity/i, "Antigravity"], [/claude[\s_-]*code/i, "Claude Code"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/trae/i, "Trae"]
 ];
 
 /** Also normalizes old task records, which may contain an SDK name. */

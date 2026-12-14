@@ -1,16 +1,21 @@
 import { Extension, Node } from "@tiptap/core";
 import { ReactNodeViewRenderer, type ReactNodeViewRendererOptions } from "@tiptap/react";
+import { AttrStep, ReplaceStep } from "@tiptap/pm/transform";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { QuestionNumberStep, removedPaperQuestions } from "../questionNumberStep";
+import { chalkLeeExistingPictureEdit, chalkLeeQuestionBodyEdit } from "../paragraphEdits";
+import { paperViewport } from "../paperViewport";
 import { ChalkLeeQuestionSolutionNode } from "../groupSolutions";
+import { editableBlockView } from "./editableBlockView";
 import { commonIdAttribute } from "./nodes";
-import { chalkLeeSolutionLabel } from "../solutionLabel";
 import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
+import { carryPaperRange, hasFollowingPaperBlocks } from "../paperRange";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
@@ -131,11 +136,13 @@ function regionNode(name: string, content: string, region: string) {
       runtimeLabel: { default: null, rendered: false }
     }),
     parseHTML: () => [{ tag: `section[data-chalklee-region="${region}"]` }],
+    addNodeView: () => editableBlockView,
     renderHTML: ({ node }) => ["section", {
       "data-chalklee-region": region,
       "data-node-id": node.attrs.id,
       "data-empty": node.childCount === 0 ? "true" : undefined,
-      "data-label": chalkLeeSolutionLabel(node.attrs.runtimeLabel ?? defaultLabel, node.attrs.origin),
+      // The stylesheet adds “（AI）” after the label, unless the paper leaves the marks out (styles/app/question-regions.css).
+      "data-label": node.attrs.runtimeLabel ?? defaultLabel,
       "data-origin": node.attrs.origin === "ai" ? "ai" : undefined,
       style: node.attrs.runtimeCss
     }, 0]
@@ -178,7 +185,9 @@ export const ChalkLeeRegionStyleExtension = Extension.create({
   addProseMirrorPlugins() {
     return [new Plugin({
       key: new PluginKey("chalkLeeRegionStyles"),
-      appendTransaction: (transactions, _oldState, state) => transactions.some(transaction => transaction.docChanged) ? chalkLeeRegionStyleTransaction(state) : null
+      // Inline text cannot create a region or change its style reference.
+      appendTransaction: (transactions, _oldState, state) =>
+        transactions.some(tr => tr.docChanged && !chalkLeeQuestionBodyEdit(tr)) ? chalkLeeRegionStyleTransaction(state) : null
     })];
   }
 });
@@ -190,13 +199,17 @@ export const ChalkLeeRegionStyleExtension = Extension.create({
 export const ChalkLeeEmptyRegionExtension = Extension.create({
   name: "chalkLeeEmptyRegions",
   addProseMirrorPlugins() {
+    const editor = this.editor;
     return [new Plugin({
       key: new PluginKey("chalkLeeEmptyRegions"),
       props: {
         decorations(state) {
           const decorations: Decoration[] = [];
           const { from, to } = state.selection;
-          state.doc.descendants((node, position) => {
+          // These are transient controls. The view asks for them again on
+          // every range change, even when the selection hasn't moved.
+          const [start, end] = paperViewport(editor)?.bounds(state.doc) ?? [0, state.doc.content.size];
+          state.doc.nodesBetween(start, end, (node, position) => {
             if (node.isTextblock) return false;
             if (node.type.name !== "questionAnswer" && node.type.name !== "questionAnalysis") return;
             const first = node.firstChild;
@@ -292,13 +305,62 @@ export const chalkLeeStructuralExtensions = [
   ChalkLeeQuestionSolutionNode
 ];
 
+/** Typing or erasing text within a single text block cannot add an ID or
+ * change the last block. A picture resized in place also keeps its original ID. */
+function preservesIdsAndTail(transaction: Transaction) {
+  if (chalkLeeExistingPictureEdit(transaction)) return true;
+  if (removedPaperQuestions(transaction)) {
+    const last = transaction.doc.lastChild;
+    return Boolean(last && !needsTrailingEditingParagraph(last.type.name));
+  }
+  return transaction.steps.every((step, index) => {
+    if (step instanceof QuestionNumberStep || step instanceof AttrStep && step.attr === "number") return true;
+    if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd ||
+        step.slice.content.content.some(node => !node.isText)) return false;
+    const from = transaction.docs[index].resolve(step.from);
+    return from.parent.isTextblock && step.to <= from.end();
+  });
+}
+
 export const ChalkLeeStableIdExtension = Extension.create({
   name: "chalkLeeStableIds",
   addProseMirrorPlugins() {
+    const verified = new WeakSet<ProseMirrorNode>();
     return [new Plugin({
       key: new PluginKey("chalkLeeStableIds"),
-      appendTransaction(transactions, _oldState, newState) {
+      // Check a virtual document before its first input. Missing or duplicate
+      // IDs and an unfinished tail still take the regular repair path.
+      state: {
+        init: (_, state) => {
+          const doc = state.doc;
+          if (paperViewport(this.editor) && doc.lastChild && !needsTrailingEditingParagraph(doc.lastChild.type.name)) {
+            const seen = new Set<string>();
+            let valid = true;
+            doc.descendants(node => {
+              if (!valid) return false;
+              if (!node.type.spec.attrs?.id) return;
+              const id = node.attrs.id;
+              if (typeof id !== "string" || !id || seen.has(id)) valid = false;
+              else seen.add(id);
+            });
+            if (valid) verified.add(doc);
+          }
+          return null;
+        },
+        apply: () => null
+      },
+      // Numbering, heading context and stripes need the same range before
+      // plugins calculate their decorations, including for appended repairs.
+      filterTransaction(transaction) {
+        carryPaperRange(transaction.before, transaction.doc);
+        return true;
+      },
+      appendTransaction(transactions, oldState, newState) {
         if (!transactions.some((transaction) => transaction.docChanged)) return null;
+        if (verified.has(oldState.doc) && transactions.every(preservesIdsAndTail)) {
+          verified.add(newState.doc);
+          return null;
+        }
         const seen = new Set<string>();
         const repair = newState.tr;
         newState.doc.descendants((node, position) => {
@@ -313,11 +375,12 @@ export const ChalkLeeStableIdExtension = Extension.create({
           repair.setNodeMarkup(position, undefined, { ...node.attrs, id: nextId }, node.marks);
         });
         const lastNode = repair.doc.lastChild;
-        if (!lastNode || needsTrailingEditingParagraph(lastNode.type.name)) {
+        if (!lastNode || (!hasFollowingPaperBlocks(oldState.doc) && needsTrailingEditingParagraph(lastNode.type.name))) {
           repair.insert(repair.doc.content.size, newState.schema.nodes.paragraph.create({ id: `node_${crypto.randomUUID()}` }));
         }
         // Administrative ID/tail repairs must not clear formatting at an empty caret.
         if (repair.docChanged && newState.storedMarks) repair.setStoredMarks(newState.storedMarks);
+        verified.add(repair.doc);
         return repair.docChanged ? repair : null;
       }
     })];

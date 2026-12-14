@@ -1,6 +1,7 @@
 import { Extension, Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { Check, GripVertical, Palette, PanelTopDashed, Trash2, X } from "lucide-react";
+import { Palette, PanelTopDashed, Trash2 } from "lucide-react";
+import { usePaperToolScale } from "../viewport";
 import { useEffect, useRef, useState } from "react";
 import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "../inspectorContext";
 import { closeHistory } from "@tiptap/pm/history";
@@ -8,11 +9,10 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeFrameNumberTitle, type ChalkLeeBoxFrame } from "@chalklee/format";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
-import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "../ChalkLeeFrameLabel";
 import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "../layoutAppearance";
 import { useChalkLeeBoxStylePreview } from "../boxStyles";
-import { commonIdAttribute } from "./nodes";
+import { commonIdAttribute, knowledgeAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
@@ -32,6 +32,7 @@ export const ChalkLeeBoxNode = Node.create({
     ...commonIdAttribute,
     styleRef: { default: null },
     label: { default: null, rendered: false },
+    knowledge: knowledgeAttribute,
     runtimeFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-box]" }],
@@ -78,50 +79,64 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const brackets = Boolean(boxNumber?.title && boxNumber.brackets);
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
-  const inspector = useChalkLeePropertiesToggle();
   const isTemplate = Boolean(useChalkLeeInspector().template);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  // Only when the pointer is on the box itself, not on a question in it, so their handles never both show.
-  const [pointed, setPointed] = useState(false);
-  const headRef = useRef<HTMLDivElement>(null);
+  const properties = useChalkLeePropertiesToggle();
+  const [deletePreview, setDeletePreview] = useState(false);
+  // The bar shows only on the box being worked on: selected, or with the caret in its own text rather than in one of
+  // its questions, whose own bar shows instead. Not on hover: bars over everything the pointer passed made the paper busy.
+  const [current, setCurrent] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  usePaperToolScale(editor, barRef, editor.isEditable && (current || selected));
+  useEffect(() => {
+    const sync = () => {
+      const at = typeof getPos === "function" ? getPos() : undefined;
+      const { $from } = editor.state.selection;
+      let inside = false;
+      if (typeof at === "number") for (let depth = $from.depth; depth > 0; depth--) {
+        const ancestor = $from.node(depth);
+        if (ancestor.type.name === "question" || ancestor.type.name === "questionGroup") break;
+        if (ancestor.type.name === "box") { inside = $from.before(depth) === at; break; }
+      }
+      setCurrent(inside);
+    };
+    sync();
+    editor.on("selectionUpdate", sync);
+    return () => { editor.off("selectionUpdate", sync); };
+  }, [editor, getPos]);
   const position = () => { const value = typeof getPos === "function" ? getPos() : undefined; return typeof value === "number" ? value : null; };
-  const close = () => { setMenuOpen(false); setConfirmDelete(false); };
-  // Clicks in the menu reach the editor first and can move the caret; the box stays the one selected.
+  // Clicking a box control keeps the box selected.
   const selectBox = () => {
     const at = position();
     if (at !== null && selectedChalkLeeBox(editor.state)?.id !== id) editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)));
   };
-  useEffect(() => {
-    if (!menuOpen) return;
-    const dismiss = (event: PointerEvent) => { if (!headRef.current?.contains(event.target as globalThis.Node)) close(); };
-    document.addEventListener("pointerdown", dismiss, true);
-    return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [menuOpen]);
   const run = (action: () => void) => (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    close();
     action();
     window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
   };
   const dispatch = (transaction: Transaction | null) => { if (transaction) editor.view.dispatch(transaction); };
+  const removeBox = () => {
+    setDeletePreview(false);
+    const at = position();
+    const transaction = at === null ? null : chalkLeeDeleteBoxTransaction(editor.state, at);
+    if (transaction) {
+      editor.view.dispatch(transaction.scrollIntoView());
+      dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "盒子");
+    }
+  };
+  const showStyleButton = properties.propertiesAvailable !== false;
   return (
     <NodeViewWrapper
       as="section"
-      className={`chalklee-box${selected ? " selected" : ""}${menuOpen ? " menu-open" : ""}`}
+      className={`chalklee-box${selected ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-chalklee-box=""
       data-node-id={id}
-      data-pointed={pointed ? "true" : undefined}
+      data-current={current ? "true" : undefined}
       data-box-style={styleName}
       data-question-frame={frame.labelPosition ?? "top-left"}
       data-frame-design={frame.design}
       style={(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) ?? undefined}
-      onPointerMove={(event: React.PointerEvent<HTMLElement>) => {
-        const own = (event.target as Element).closest?.(".chalklee-question-object, .chalklee-box") === event.currentTarget;
-        if (own !== pointed) setPointed(own);
-      }}
-      onPointerLeave={() => setPointed(false)}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         // A click on the frame or padding, outside the text and the title, selects the whole box. The editor
         // leaves clicks on this element to the node view, so the caret would otherwise land in the nearest text.
@@ -139,65 +154,38 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
         labelTransaction={(state, value) => chalkLeeBoxLabelTransaction(state, id, value)}
         bodyTransaction={state => chalkLeeBoxBodyTransaction(state, id)}
         focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />
-      <div ref={headRef} className="chalklee-box-head" contentEditable={false} onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-          editor.view.focus();
-          return;
-        }
-        // With the menu open the box is still the one selected: Backspace or Delete removes it, as on the page.
+      {editor.isEditable ? <div className="chalklee-box-head" contentEditable={false} onKeyDown={(event) => {
         if ((event.key === "Backspace" || event.key === "Delete")
           && !event.nativeEvent.isComposing
           && event.keyCode !== 229
-          && editor.isEditable
           && !isTemplate
           && !chalkLeeTypingInControls(event)) {
           event.preventDefault();
           event.stopPropagation();
-          close();
-          const at = position();
-          const transaction = at === null ? null : chalkLeeDeleteBoxTransaction(editor.state, at);
-          if (transaction) {
-            editor.view.dispatch(transaction.scrollIntoView());
-            dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "盒子");
-          }
+          removeBox();
           window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
-          return;
         }
-        if (!menuOpen || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const buttons = [...(headRef.current?.querySelectorAll<HTMLButtonElement>(".chalklee-question-object-actions button:not(:disabled)") ?? [])];
-        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-          : (current + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
-        buttons[next]?.focus();
       }}>
-        <button type="button" className="chalklee-question-grip chalklee-box-grip" aria-label="盒子操作" aria-expanded={menuOpen} title="选中盒子，打开操作"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            selectBox();
-            setConfirmDelete(false);
-            setMenuOpen(value => !value);
-          }}><GripVertical size={15} /></button>
-        {menuOpen ? <ChalkLeeObjectActions label="盒子操作" onClose={close}>
-          {inspector.propertiesAvailable !== false && inspector.shownTab !== "box" ? <button type="button" title="盒子样式" aria-label="盒子样式"
-            onClick={run(() => { selectBox(); inspector.showProperties("box"); })}><Palette size={14} /><span>样式</span></button> : null}
-          {confirmDelete ? <>
-            <button type="button" className="danger confirm" title="确认删除盒子和其中的内容" aria-label="确认删除盒子和其中的内容"
-              onClick={run(() => { const at = position(); if (at !== null) dispatch(chalkLeeDeleteBoxTransaction(editor.state, at)); })}><Check size={14} /><span>确认删除</span></button>
-            <button type="button" title="取消删除" aria-label="取消删除" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setConfirmDelete(false); }}><X size={14} /><span>取消</span></button>
-          </> : <>
-            <button type="button" title="去掉盒子，内容留在原处" aria-label="取消盒子"
-              onClick={run(() => { const at = position(); if (at !== null) dispatch(chalkLeeUnwrapBoxTransaction(editor.state, at)?.scrollIntoView() ?? null); })}><PanelTopDashed size={14} /><span>取消盒子</span></button>
-            <button type="button" className="danger" title="删除盒子和其中的内容" aria-label="删除盒子"
-              onClick={(event) => { event.preventDefault(); event.stopPropagation(); setConfirmDelete(true); }}><Trash2 size={14} /><span>删除盒子</span></button>
-          </>}
-        </ChalkLeeObjectActions> : null}
-      </div>
+        <div ref={barRef} className="chalklee-box-bar" role="toolbar" aria-label="盒子操作">
+          {showStyleButton ? <button type="button" className={properties.shownTab === "box" && selected ? "selected" : undefined}
+            title="盒子样式" aria-label="盒子样式" aria-pressed={properties.shownTab === "box" && selected}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => { selectBox(); properties.showProperties("box"); })}><Palette size={14} strokeWidth={1.9} /></button> : null}
+          {!isTemplate ? <>
+            <button type="button" title="取消盒子：去掉边框，内容留在原处" aria-label="取消盒子"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => { const at = position(); if (at !== null) dispatch(chalkLeeUnwrapBoxTransaction(editor.state, at)?.scrollIntoView() ?? null); })}><PanelTopDashed size={14} strokeWidth={1.9} /></button>
+            <i className="chalklee-question-bar-divider" aria-hidden="true" />
+            <button type="button" className="chalklee-box-bar-delete" title="删除盒子和其中的内容（可撤销）" aria-label="删除盒子"
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setDeletePreview(true)}
+              onMouseLeave={() => setDeletePreview(false)}
+              onFocus={() => setDeletePreview(true)}
+              onBlur={() => setDeletePreview(false)}
+              onClick={run(removeBox)}><Trash2 size={14} strokeWidth={1.9} /></button>
+          </> : null}
+        </div>
+      </div> : null}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-box-content" />
     </NodeViewWrapper>
   );

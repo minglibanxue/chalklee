@@ -1,9 +1,10 @@
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
-import { chalkLeePageSizePt, layoutUnits } from "./pagination";
+import { alignChalkLeePageGaps, canRetainChalkLeeGapHeights, chalkLeePageSizePt, layoutUnits } from "./pagination";
 import { chalkLeeElementScale } from "./viewport";
 
 const PRINT_ITEM = "data-chalklee-print-item";
+const DESIGN_STYLES = "style[data-chalklee-design-layout], style[data-chalklee-design-sheet], style[data-chalklee-box-styles]";
 
 /** A matching output uses the editor's laid-out sheets, including continuations inside paragraphs and tables. */
 export function createChalkLeePaginatedPrintRoot(
@@ -17,15 +18,47 @@ export function createChalkLeePaginatedPrintRoot(
     || options.answers !== undefined && options.answers === paper.classList.contains("hide-answers")
     || options.analysis !== undefined && options.analysis === paper.classList.contains("hide-analysis")
     || options.answerSpace !== undefined && options.answerSpace === paper.classList.contains("hide-answer-space")
-    || options.notes !== undefined && options.notes === paper.classList.contains("hide-notes") && paper.querySelector(".chalklee-question-note") !== null) return null;
+    || options.notes !== undefined && options.notes === paper.classList.contains("hide-notes") && paper.querySelector(".chalklee-question-note") !== null
+    || options.aiMarks !== undefined && options.aiMarks === paper.classList.contains("hide-ai-marks") && paper.querySelector('[data-origin="ai"]') !== null) return null;
   const sheets = Array.from(paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheets > .chalklee-paper-sheet"));
   if (!sheets.length) return null;
   const selected = options.pages?.length
     ? new Set(options.pages.filter(number => Number.isInteger(number) && number >= 1 && number <= sheets.length))
     : null;
   if (selected && !selected.size) return null;
-  const lastSheetIndex = selected ? Math.max(...selected) - 1 : sheets.length - 1;
+  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow);
+  const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
+  if (!content || Number(paper.dataset.columnCount || page.columnCount || 1) !== 1) return copy();
+  const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
+  if (!canRetainChalkLeeGapHeights(gaps) || paper.querySelector(DESIGN_STYLES) || !sheets[0].getBoundingClientRect().height) return copy();
 
+  // The editor can retain subpixel differences between spacer heights. Start
+  // printed sheets from the same margins regardless of the preceding edits:
+  // line positions in a PDF can snap to different pixels across that fraction.
+  const saved = gaps.map(gap => gap.style.cssText);
+  const scroll = paper.closest<HTMLElement>(".chalklee-editor-scroll");
+  const scrollTop = scroll?.scrollTop;
+  try {
+    // Transformed screen rectangles lose precision at the end of a book.
+    // Measure from the same scroll origin when printing from any page.
+    if (scroll && scrollTop) scroll.scrollTop = 0;
+    for (const gap of gaps) {
+      const metric = (name: string) => parseFloat(gap.style.getPropertyValue(`--chalklee-gap-${name}`)) || 0;
+      gap.style.height = `${metric("mb") + metric("mt") + metric("band") + metric("open")}px`;
+      gap.style.setProperty("--chalklee-gap-fill", "0px");
+      gap.style.removeProperty("--chalklee-gap-total");
+    }
+    alignChalkLeePageGaps(paper, content, chalkLeePageSizePt(page).height * 4 / 3, chalkLeeElementScale(paper));
+    return copy();
+  } finally {
+    gaps.forEach((gap, i) => { gap.style.cssText = saved[i]; });
+    if (scroll && scrollTop !== undefined && scroll.scrollTop !== scrollTop) scroll.scrollTop = scrollTop;
+  }
+}
+
+function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheets: HTMLElement[],
+  selected: Set<number> | null, trimColumnFlow: boolean) {
+  const lastSheetIndex = selected ? Math.max(...selected) - 1 : sheets.length - 1;
   const root = paper.ownerDocument.createElement("main");
   root.id = "chalklee-paginated-print-root";
   root.setAttribute("aria-label", "ChalkLee 打印内容");
@@ -49,7 +82,7 @@ export function createChalkLeePaginatedPrintRoot(
   }
   for (const image of copy.querySelectorAll<HTMLImageElement>("img[data-chalklee-print-src]")) image.src = image.dataset.chalkleePrintSrc!;
 
-  const decorations = Array.from(copy.querySelectorAll("style[data-chalklee-design-layout], style[data-chalklee-design-sheet], style[data-chalklee-box-styles]"));
+  const decorations = Array.from(copy.querySelectorAll(DESIGN_STYLES));
   root.append(...decorations);
   const sheetRange = sheets.map(sheet => sheet.getBoundingClientRect());
   const canTrim = !decorations.length && sheetRange.length >= 3 && sheetRange.every(sheet => sheet.height > 0);

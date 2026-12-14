@@ -1,9 +1,53 @@
+import { blockContentKinds, QUESTION } from "./blockContent";
 import { chalkLeeQuestionNames } from "./questionNames";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion } from "./groupSolutions";
 
 export const CHALKLEE_ACTIVE_QUESTION_EVENT = "chalklee-active-question";
+
+type EditingListener = (editing: boolean) => void;
+interface ActiveQuestionListeners {
+  active: string | null;
+  byId: Map<string, Set<EditingListener>>;
+  onChange: (event: Event) => void;
+}
+const activeQuestionListeners = new WeakMap<HTMLElement, ActiveQuestionListeners>();
+
+/** Only the question gaining the caret and the question losing it change controls. */
+export function observeActiveQuestion(dom: HTMLElement, id: string, update: EditingListener) {
+  let group = activeQuestionListeners.get(dom);
+  if (!group) {
+    const listeners: ActiveQuestionListeners = {
+      active: dom.dataset.chalkleeActiveQuestion || null,
+      byId: new Map(),
+      onChange(event) {
+        const next = (event as CustomEvent<{ id: string | null }>).detail.id;
+        const previous = listeners.active;
+        if (previous === next) return;
+        listeners.active = next;
+        if (previous) listeners.byId.get(previous)?.forEach(listener => listener(false));
+        if (next) listeners.byId.get(next)?.forEach(listener => listener(true));
+      }
+    };
+    group = listeners;
+    activeQuestionListeners.set(dom, group);
+    dom.addEventListener(CHALKLEE_ACTIVE_QUESTION_EVENT, group.onChange);
+  }
+  const listeners = group;
+  let observers = listeners.byId.get(id);
+  if (!observers) listeners.byId.set(id, observers = new Set());
+  observers.add(update);
+  update(listeners.active === id);
+  return () => {
+    observers.delete(update);
+    if (!observers.size) listeners.byId.delete(id);
+    if (!listeners.byId.size) {
+      dom.removeEventListener(CHALKLEE_ACTIVE_QUESTION_EVENT, listeners.onChange);
+      activeQuestionListeners.delete(dom);
+    }
+  };
+}
 /** Dispatched on the editor DOM when navigation (outline, question search) selects a question. */
 export const CHALKLEE_REVEAL_QUESTION_EVENT = "chalklee-reveal-question";
 
@@ -20,7 +64,14 @@ export interface ChalkLeeQuestionContext {
 const isQuestion = (node: ProseMirrorNode | null | undefined) =>
   node?.type.name === "question" || node?.type.name === "questionGroup";
 
-interface QuestionIndex { found: Map<unknown, { node: ProseMirrorNode; position: number }>; names?: Map<string, string> }
+interface IndexedQuestion {
+  node: ProseMirrorNode;
+  position: number;
+  atRoot: boolean;
+  betweenIsolatingBlocks: boolean;
+  duplicate?: boolean;
+}
+interface QuestionIndex { found: Map<unknown, IndexedQuestion>; names?: ReadonlyMap<string, string> }
 const questionIndexes = new WeakMap<ProseMirrorNode, QuestionIndex>();
 
 /** The questions of a document, read once for each version of it: the editor looks up the selected question several
@@ -29,14 +80,31 @@ function questionIndex(doc: ProseMirrorNode): QuestionIndex {
   let index = questionIndexes.get(doc);
   if (!index) {
     const found: QuestionIndex["found"] = new Map();
-    doc.descendants((node, position) => {
-      if (isQuestion(node) && !found.has(node.attrs.id)) found.set(node.attrs.id, { node, position });
-      return !node.isTextblock;
+    doc.descendants((node, position, parent, childIndex) => {
+      if (isQuestion(node)) {
+        const previous = found.get(node.attrs.id);
+        if (previous) previous.duplicate = true;
+        else {
+          const atRoot = parent === doc;
+          const next = atRoot ? doc.maybeChild(childIndex + 1) : null;
+          found.set(node.attrs.id, { node, position, atRoot,
+            betweenIsolatingBlocks: atRoot && !!node.type.spec.isolating && !!next?.type.spec.isolating });
+        }
+      }
+      return Boolean(blockContentKinds(node) & QUESTION);
     });
     index = { found };
     questionIndexes.set(doc, index);
   }
   return index;
+}
+
+/** Resolve the many root question views of a long paper in one walk. The view
+ * position remains authoritative for nested, detached and ambiguous nodes. */
+export function indexedRootQuestion(doc: ProseMirrorNode, published: ProseMirrorNode) {
+  if (doc.childCount < 128 || !published.attrs.id) return null;
+  const entry = questionIndex(doc).found.get(published.attrs.id);
+  return entry?.atRoot && !entry.duplicate && entry.node.type === published.type ? entry : null;
 }
 
 export function findChalkLeeQuestionContext(doc: ProseMirrorNode, id: string): ChalkLeeQuestionContext | null {

@@ -4,9 +4,10 @@ import {
   QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
+import { isKnowledgeSort, type KnowledgeResult, type KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
 import {
   EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, closeLibrarySearches, createLibrarySearch, loadLibrarySearches, reorderLibrarySearch,
-  saveLibrarySearches, showLibrarySearch, type LibraryDocumentCondition, type LibrarySearch, type LibrarySearchConditions, type LibrarySearchState, type QuestionLibraryFilters
+  saveLibrarySearches, showLibrarySearch, type LibraryDocumentCondition, type LibraryKind, type LibrarySearch, type LibrarySearchConditions, type LibrarySearchState, type QuestionLibraryFilters
 } from "./librarySearches";
 import { ALL_QUESTIONS, cleanTagSelection, displayTagTree, tagNodeName, tagSelectionUnits, type DisplayTagTree, type TagSelection } from "./tagSelection";
 
@@ -15,7 +16,7 @@ export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
 
 const MATCH_KEY = "chalklee.question-library.match-all";
 const COLLAPSED_KEY = "chalklee.question-library.collapsed";
-/** Tag groups saved from one list reach the other open in the window: 本地搜题 and the library beside a paper. */
+/** Tag groups saved from one list reach the other open in the window: 本地搜索 and the library beside a paper. */
 const savedTrees = new EventTarget();
 interface SavedTree { root: string; tree: QuestionTagTree; from: object }
 const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
@@ -24,13 +25,18 @@ const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
 const SHOW_CITATIONS_KEY = "chalklee.question-library.show-citations";
 const CARD_STRIPES_KEY = "chalklee.question-library.card-stripes";
 const LIBRARY_MAX = 500;
-const SEARCH_DEBOUNCE_MS = 140;
+const KNOWLEDGE_DEBOUNCE_MS = 65;
+const QUESTION_DEBOUNCE_MS = 16;
+const INDEX_DEBOUNCE_MS = 140;
 
 export const questionKey = (entry: { path: string; questionId: string }) => `${entry.path}\u0000${entry.questionId}`;
+export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;
 
 export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
   { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
 ];
+/** Knowledge is for a grade, as questions are; years, types, difficulty and answers are the questions' own. */
+export const KNOWLEDGE_FILTER_ROWS = LIBRARY_FILTER_ROWS.filter(row => row.key === "grade");
 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
   if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
@@ -74,6 +80,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   const [tagTree, setTagTree] = useState<QuestionTagTree>(EMPTY_QUESTION_TAG_TREE);
   const [searchState, setSearchState] = useState<LibrarySearchState>(() => persist ? loadLibrarySearches(workspaceRoot, loadFlag(MATCH_KEY)) : passingSearches(workspaceRoot));
   const [pending, setPending] = useState(false);
+  const inFlight = useRef<Promise<unknown> | null>(null);
   const lastSearch = useRef<{ controls: string; query: string; limit: number } | null>(null);
   const [revision, setRevision] = useState(0);
   // Group counts come from the saved groups, so each saved change lists again.
@@ -136,7 +143,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     return () => window.clearTimeout(timer);
   }, [persist, collapsed]);
   // The tabs' conditions come back with the workspace; the state carries its own root, so a switch never saves one workspace's tabs under another.
-  const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll, sort, document, folders }) => [id, query, filters, selection, matchAll, sort, document, folders])]);
+  const conditionsKey = JSON.stringify([searchState.activeId, searchState.searches.map(({ id, query, filters, selection, matchAll, sort, document, folders, kind }) => [id, query, filters, selection, matchAll, sort, document, folders, kind])]);
   useEffect(() => {
     if (!persist) return;
     const timer = window.setTimeout(() => saveLibrarySearches(searchState), 300);
@@ -144,7 +151,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   }, [persist, searchState.root, conditionsKey]);
 
   const current = searchState.searches.find(search => search.id === searchState.activeId) ?? searchState.searches[0];
-  const { id: currentId, query, filters, matchAll, sort, limit, folders } = current;
+  const { id: currentId, query, filters, matchAll, sort, limit, folders, kind } = current;
   const document = current.document ?? null;
   const documentPath = document?.path ?? null;
   const foldersKey = JSON.stringify(folders);
@@ -180,7 +187,8 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
       lastSearch.current = null;
       return;
     }
-    const controls = JSON.stringify([workspaceRoot, currentId, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, treeSaves]);
+    const effectiveSort = kind === "knowledge" ? (isKnowledgeSort(sort) ? sort : "default") : sort;
+    const controls = JSON.stringify([workspaceRoot, currentId, kind, filtersKey, unitsKey, tagMatch, currentSelection.scope, effectiveSort, documentPath, foldersKey, treeSaves]);
     const responseKey = JSON.stringify([controls, query, limit]);
     const previous = lastSearch.current;
     lastSearch.current = { controls, query, limit };
@@ -189,13 +197,48 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     const immediate = previous?.controls !== controls
       || (previous.query === query ? previous.limit !== limit : !query.trim());
     let cancelled = false;
+    // Knowledge is few enough to list again each time; it answers with the tag counts for its own entries.
+    if (kind === "knowledge") {
+      setPending(true);
+      const runKnowledge = () => {
+        const request: KnowledgeSearchRequest = {
+          query, limit, sort: isKnowledgeSort(sort) ? sort : "default",
+          tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
+          ...(documentPath ? { document: documentPath } : {}), ...(folders.length ? { folders } : {}),
+          ...(filters.grade != null ? { grade: filters.grade } : {})
+        };
+        const search = window.chalkLee.searchKnowledge?.(request) ?? Promise.reject(new Error("这个版本还不能搜索知识。"));
+        search.then(result => {
+          if (cancelled) return;
+          setPending(false);
+          // The tag tree shows the tags knowledge carries.
+          const used = result.facets.tagTree?.used;
+          if (used) setUsedTags(current => current && current.join("\u0000") === used.join("\u0000") ? current : used);
+          updateSearch(currentId, search => {
+            // A piece the search no longer lists is no longer selected, so its properties do not stay beside other cards.
+            const picked = search.selectedKnowledge && result.items.find(item => knowledgeItemKey(item) === knowledgeItemKey(search.selectedKnowledge!));
+            return { ...search, knowledge: result, knowledgeKey: responseKey, error: null, selectedKnowledge: picked ?? null };
+          });
+        }).catch(reason => {
+          if (cancelled) return;
+          updateSearch(currentId, search => ({ ...search, error: reason instanceof Error ? reason.message : String(reason) }));
+          setPending(false);
+        });
+      };
+      const timer = immediate ? undefined : window.setTimeout(runKnowledge, KNOWLEDGE_DEBOUNCE_MS);
+      if (immediate) runKnowledge();
+      return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+    }
     const knownVersion = current.responseKey === responseKey && !current.error
       && current.response?.status.state === "ready" && current.response.revision >= revision
       ? current.response.searchVersion : undefined;
     const api = window.chalkLee;
     const revalidate = api.searchQuestionBankIfChanged;
     setPending(!(knownVersion && revalidate));
-    const runSearch = () => {
+    const runSearch = async () => {
+      // The worker handles one search at a time. After a slow search, send only the latest input.
+      if (inFlight.current) await inFlight.current.catch(() => {});
+      if (cancelled) return;
       const request: QuestionBankSearchRequest = {
         query, ...filters, sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
@@ -203,6 +246,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
         ...(folders.length ? { folders } : {})
       };
       const search = knownVersion && revalidate ? revalidate(request, knownVersion) : api.searchQuestionBank(request);
+      inFlight.current = search;
       search
         .then(result => {
           if (cancelled) return;
@@ -213,22 +257,23 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           // The chosen question follows its latest indexed state while it is listed.
           updateSearch(currentId, search => {
             const fresh = search.selected && result.items.find(item => questionKey(item) === questionKey(search.selected!));
-            return { ...search, response: result, responseKey, error: null, selected: fresh ?? search.selected };
+            return { ...search, response: { ...result, query }, responseKey, error: null, selected: fresh ?? search.selected };
           });
         })
         .catch(reason => {
           if (cancelled) return;
           updateSearch(currentId, search => ({ ...search, error: reason instanceof Error ? reason.message : String(reason) }));
           setPending(false);
-        });
+        }).finally(() => { if (inFlight.current === search) inFlight.current = null; });
     };
-    const timer = immediate ? undefined : window.setTimeout(runSearch, SEARCH_DEBOUNCE_MS);
+    const delay = previous?.query === query ? INDEX_DEBOUNCE_MS : QUESTION_DEBOUNCE_MS;
+    const timer = immediate ? undefined : window.setTimeout(runSearch, delay);
     if (immediate) runSearch();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [active, workspaceRoot, searchState.root, currentId, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, limit, revision, treeSaves, waitingForGroups]);
+  }, [active, workspaceRoot, searchState.root, currentId, kind, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, limit, revision, treeSaves, waitingForGroups]);
 
   /** Applies a tag-group edit at once and saves it; a failed save puts the saved tree back. */
-  const editTagTree = useCallback((edit: (tree: QuestionTagTree) => QuestionTagTree): boolean => {
+  const editTagTree = useCallback((edit: (tree: QuestionTagTree) => QuestionTagTree, onSaved?: () => void): boolean => {
     let next: QuestionTagTree;
     try { next = edit(tagTreeRef.current); }
     catch (reason) { notify(reason instanceof Error ? reason.message : String(reason)); return false; }
@@ -238,10 +283,13 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     treeWriteRef.current = write.catch(() => undefined);
     const root = treeRootRef.current;
     write.then(saved => {
+      if (root !== treeRootRef.current) return;
+      onSaved?.();
       savedTreeRef.current = saved; setTreeSaves(value => value + 1);
       if (root) savedTrees.dispatchEvent(new CustomEvent<SavedTree>("saved", { detail: { root, tree: saved, from: treeOwner } }));
     })
       .catch(reason => {
+        if (root !== treeRootRef.current) return;
         notify(`未能保存标签分组：${reason instanceof Error ? reason.message : String(reason)}`);
         tagTreeRef.current = savedTreeRef.current;
         setTagTree(savedTreeRef.current);
@@ -260,6 +308,11 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     try { localStorage.setItem(MATCH_KEY, String(value)); } catch { /* Preference only. */ }
   }, [narrow]);
   const setSort = useCallback((value: QuestionBankSort) => narrow(() => ({ sort: value })), [narrow]);
+  /** Lists questions or knowledge under the same words, tags and folders. */
+  const setKind = useCallback((value: LibraryKind) => narrow(search => search.kind === value ? {}
+    // Knowledge is never taken out of the library, so its list has no “已移出题库”.
+    : { kind: value, error: null, ...(value === "knowledge" && search.selection.scope === "removed" ? { selection: ALL_QUESTIONS } : {}) }), [narrow]);
+  const selectKnowledge = useCallback((item: KnowledgeResult | null) => updateCurrent(search => search.selectedKnowledge === item ? search : { ...search, selectedKnowledge: item }), [updateCurrent]);
   const setFiltersOpen = useCallback((value: boolean) => {
     setFiltersOpenState(value);
     if (persist) try { localStorage.setItem(FILTERS_OPEN_KEY, String(value)); } catch { /* Preference only. */ }
@@ -323,6 +376,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   }), []);
 
   const response = current.response;
+  const knowledge = kind === "knowledge" ? current.knowledge : null;
   return {
     workspaceRoot,
     tagTree, tree, editTagTree,
@@ -334,7 +388,11 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     document, setDocument, folders, setFolders,
     filters, setFilter, setFilters, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, clearConditions, showSearch,
     response, error: current.error, pending,
-    canLoadMore: Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
+    kind, setKind, knowledge, selectedKnowledge: current.selectedKnowledge, selectKnowledge,
+    /** Counts for the tag tree and the folder list, of what the tab lists. */
+    facets: kind === "knowledge" ? knowledge?.facets : response?.facets,
+    canLoadMore: kind === "knowledge" ? Boolean(knowledge && knowledge.total > knowledge.items.length && limit < LIBRARY_MAX)
+      : Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
     loadMore: () => updateCurrent(search => ({ ...search, limit: Math.min(LIBRARY_MAX, search.limit + LIBRARY_PAGE) })),
     selected: current.selected, select,
     collapsed, setCollapsed, toggleCollapsed
@@ -363,7 +421,15 @@ export function libraryConditionLabels({ query, filters, selection, tree, units,
 }
 
 /** A search tab's name: its words, tags and filters in a row; a tab without any lists every question. */
-export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filters" | "selection" | "document" | "folders">, tree: DisplayTagTree): string {
+export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filters" | "selection" | "document" | "folders"> & { kind?: LibraryKind }, tree: DisplayTagTree): string {
+  if (search.kind === "knowledge") {
+    const selection = search.selection;
+    const parts = [search.document ? `《${search.document.title}》` : "", ...(search.folders ?? []), search.query.trim()];
+    if (selection.scope === "untagged") parts.push("未打标签");
+    if (selection.scope === "tags") parts.push(...selection.nodes.map(ref => tagNodeName(tree, ref)));
+    const named = parts.filter(Boolean).join(" ");
+    return named ? `知识 ${named}` : "全部知识";
+  }
   const selection = search.selection;
   const parts = [search.document ? `《${search.document.title}》` : "", ...(search.folders ?? []), search.query.trim()];
   if (selection.scope === "untagged") parts.push("未打标签");

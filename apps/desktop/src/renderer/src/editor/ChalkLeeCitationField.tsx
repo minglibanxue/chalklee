@@ -11,10 +11,12 @@ import { questionCitation } from "../../../shared/document/citation";
  * teacher writes one, as the year and grade beside it show （自动）. Going into the field gives it to be edited; left
  * as it was, or emptied, the row stays automatic.
  */
-export function ChalkLeeCitationField({ value, auto = null, empty, label, title, onChange }: {
+export function ChalkLeeCitationField({ value, auto = null, inherited, empty, label, title, onChange }: {
   value: string | null;
   /** What it is until the teacher writes one, read from the paper. */
   auto?: string | null;
+  /** A question inherits its paper's citation as a hint only. Typing even the same text sets a printed citation. */
+  inherited?: string | null;
   /** What shows when there is none, as 未设置. */
   empty: string;
   /** How the field is announced, as 题目出处. */
@@ -50,11 +52,13 @@ export function ChalkLeeCitationField({ value, auto = null, empty, label, title,
     if (!typingRef.current) return;
     try { keep(); } catch { /* the document is already closed */ }
   }, []);
+  const placeholder = inherited ? `${inherited}（继承）` : auto ? `${auto}（自动）` : empty;
+  const hint = inherited ? "继承文档出处，插入其他文档时印在题号后面" : title;
   return <div className="chalklee-property-row">
     <BookMarked size={16} strokeWidth={1.75} aria-hidden="true" /><span>出处</span>
     <span className="chalklee-paper-number-input chalklee-property-input chalklee-citation-input">
-      <input aria-label={label} title={auto && !draft ? `${auto}（自动）\n${title ?? ""}`.trim() : title} value={draft}
-        placeholder={auto ? `${auto}（自动）` : empty} maxLength={CHALKLEE_CITATION_MAX_LENGTH + 2} disabled={!onChange} spellCheck={false}
+      <input aria-label={label} title={(auto || inherited) && !draft ? `${placeholder}\n${hint ?? ""}`.trim() : title} value={draft}
+        placeholder={placeholder} maxLength={CHALKLEE_CITATION_MAX_LENGTH + 2} disabled={!onChange} spellCheck={false}
         onFocus={event => {
           typingRef.current = true;
           if (draftRef.current || !autoRef.current) return;

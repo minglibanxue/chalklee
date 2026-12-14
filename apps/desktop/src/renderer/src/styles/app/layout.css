@@ -205,6 +205,10 @@
 
 /* The pane header's title is the current workspace; both the file tree and the tag tree belong to it. It opens a
    menu of recent workspaces, or the folder dialog while there are none. */
+.app-shell :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select) {
+  container-type: inline-size;
+}
+
 .app-shell .sidebar-pane-workspace-select {
   flex: 1 1 auto;
   width: auto;
@@ -261,6 +265,21 @@
   font-weight: 600;
   line-height: 20px;
   color: var(--cm-ui-heading);
+}
+
+/* The two trees have different action counts. Show the name only when the switcher itself
+   has room for a character and an ellipsis (26px) beside the icons and spacing. */
+@container (width < 73px) {
+  .app-shell .sidebar-pane-workspace-select > .app-select-trigger {
+    gap: 2px;
+    padding: 0;
+  }
+  .app-shell .sidebar-pane-workspace-select > .app-select-trigger > svg:first-child { padding-inline: 0; }
+  .app-shell .sidebar-pane-workspace-select > .app-select-trigger > strong { display: none; }
+}
+
+@container (width < 53px) {
+  .app-shell .sidebar-pane-workspace > strong { display: none; }
 }
 
 /* The left pane's foot: the ChalkLee brand (opening About), appearance and settings. */

@@ -208,7 +208,7 @@ export function bookOutline(input: PreparedImport, remarks: ReadonlySet<string> 
   type Item = { line: Line; level?: number } | { question: Question } | { answers: Line[] };
   const items: Item[] = [], questions: Question[] = [], gaps: BookGap[] = [];
   let chapter = 0, chapterName = "", partName = "", part: "examples" | "exercises" | undefined;
-  let last = 0, lastSub = 0, restarts = false, open: Question | undefined, region: Region = "stem", key = false, answered = 0, lettered = 0;
+  let last = 0, lastSub = 0, restarts = false, open: Question | undefined, region: Region = "stem", key = false, answered = 0, lettered = 0, unread = 0;
   const chapters = new Set<string>();
   const start = (number: number, line: Line, sub = 0) => {
     // "例1-3" after "例1-1", or "例2-2" after "例1-2".
@@ -278,13 +278,16 @@ export function bookOutline(input: PreparedImport, remarks: ReadonlySet<string> 
     if (line.kind === "text" && importOptionAnchors(text).length >= 2) lettered++;
     if (entry.role === "heading" && !(open?.example && SOLUTION.test(text))) { open = undefined; items.push({ line }); continue; }
     if (open?.example && (CLOSING.test(text) || remarks.has(entry.ref))) open = undefined;
+    if (!open && importPunctuatedQuestionStart(text) !== undefined) unread++;
     if (!open) { items.push({ line }); continue; }
     // What an example's lines are follows its own labels: the solution before it has nothing to say about its question.
     if (open.example ? SOLUTION.test(text) || wordAnalysisLabel.test(text) || wordAnswerLabel.test(text) : entry.role === "analysis" || entry.role === "answer") region = "analysis";
     (open as Question)[region].push(line);
   }
   // A paper has no chapters, or the one it is for; a workbook of lettered choices needs its options told apart, which is not done here.
-  if (chapters.size < BOOK_CHAPTERS || questions.length + answered < 5 || lettered > Math.max(2, questions.length * 0.05)) return undefined;
+  // Nor is this the outline of a book whose questions it leaves as text, numbered outside any part it reads, more of them
+  // than it reads: a compilation of topics, each numbered under its title and keyed after it, is read the usual way.
+  if (chapters.size < BOOK_CHAPTERS || questions.length + answered < 5 || lettered > Math.max(2, questions.length * 0.05) || unread > questions.length) return undefined;
 
   const examples = questions.filter(question => question.example).map(question => ({
     stem: question.stem.map(line => line.entry.text).join("\n"), lines: question.analysis.map(line => ({ ref: line.entry.ref, text: line.entry.text, words: line.kind === "text" }))

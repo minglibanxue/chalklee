@@ -1,16 +1,53 @@
 import { describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/core";
 import { parseHTML } from "linkedom";
-import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination } from "./paginationMeasure";
+import { chalkLeeLongTables, discardChalkLeeFlowMeasurements, measureChalkLeePagination, rememberChalkLeeDisplayedFlow } from "./paginationMeasure";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { pageContentHeightPx } from "./pageView";
 import { ChalkLeePaginationGapsExtension, chalkLeePaginationGapsKey, setChalkLeeColumnPageBreaks, setChalkLeePageGaps } from "./extensions/pageGaps";
-import { chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
-import { keepChalkLeeFrameEdges } from "./pagination";
+import { chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, createChalkLeePaginationSettler, keepChalkLeeQuestionOpeningsTogether, keepChalkLeeQuestionStartsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
+import { chalkLeeLayoutAssetsLoading, keepChalkLeeFrameEdges } from "./pagination";
 import { chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, currentChalkLeeViewportPage, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, tableRowBreakAvailability, type ChalkLeePaginationFlowItem } from "./pagination";
 
 describe("ChalkLee pagination", () => {
+  it("measures automatic rows after pictures move out of their separate blocks", async () => {
+    const { document, window } = parseHTML(`<main>
+      <img><img>
+      <div class="chalklee-auto-image-row"><div class="chalklee-auto-image-cell"></div><div class="chalklee-auto-image-cell"></div></div>
+    </main>`);
+    const content = document.querySelector("main")!;
+    content.getClientRects = () => [] as unknown as DOMRectList;
+    const images = Array.from(content.querySelectorAll("img"));
+    for (const image of images) Object.defineProperty(image, "complete", { value: true });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => frames.push(fn));
+    try {
+      const ready = vi.fn();
+      const loading = chalkLeeLayoutAssetsLoading(content);
+      expect(loading).not.toBeNull();
+      const done = loading!.then(ready);
+      const cells = content.querySelectorAll(".chalklee-auto-image-cell");
+      cells[0].append(images[0]);
+      frames.shift()!(0);
+      await Promise.resolve();
+      expect(ready).not.toHaveBeenCalled();
+      images[1].remove();
+      const replacement = document.createElement("img");
+      Object.defineProperty(replacement, "complete", { value: false });
+      cells[1].append(replacement);
+      frames.shift()!(16);
+      await Promise.resolve();
+      expect(ready).not.toHaveBeenCalled();
+      replacement.dispatchEvent(new window.Event("load"));
+      await done;
+      expect(ready).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps three-line introductions whole and allows longer introductions to split between pairs", () => {
     const lines = Array.from({ length: 6 }, (_, index) => ({ pos: index * 10, top: index * 20, bottom: index * 20 + 20 }));
     expect(keepChalkLeeQuestionOpeningsTogether(lines, [{ from: 10, to: 40 }], 100)).toEqual([
@@ -86,6 +123,19 @@ describe("ChalkLee pagination", () => {
     expect(keepChalkLeeQuestionOpeningsTogether(lines, [
       { from: 5, to: 7 }, { from: 30, to: 40, start: { pos: 30, top: 30 } }, { from: 60, to: 70 }
     ], 100).map(line => line.pos)).toEqual([0, 11, 30, 61]);
+  });
+  it("keeps opening lines together when another column is drawn first", () => {
+    const lines = [5, 80, 22, 24, 52, 55, 95].map((pos, i) => ({ pos, top: i * 10, bottom: i * 10 + 10 }));
+    const openings = [{ from: 10, to: 15 }, { from: 21, to: 25 },
+      { from: 51, to: 56, start: { pos: 49, top: 38 } }, { from: 92, to: 96 }];
+    expect(keepChalkLeeQuestionOpeningsTogether(lines, openings, 100)).toEqual([
+      lines[0], lines[1], { ...lines[2], bottom: 40 }, { pos: 49, top: 38, bottom: 60 }, lines[6]
+    ]);
+  });
+  it("keeps headings with the following visible line after a later heading has been joined", () => {
+    const lines = [1, 52, 60, 22, 30, 70].map((pos, i) => ({ pos, top: i * 10, bottom: i * 10 + 10 }));
+    const result = keepChalkLeeHeadingsWithNext(lines, [{ from: 21, to: 25 }, { from: 51, to: 55 }], 100);
+    expect(result.map(({ pos, bottom }) => [pos, bottom])).toEqual([[1, 10], [51, 30], [21, 50], [70, 60]]);
   });
   it("moves a tall inline formula with its prefix and punctuation instead of splitting the line", () => {
     const lines = mergeChalkLeeFlowLines([
@@ -189,6 +239,71 @@ describe("ChalkLee pagination", () => {
     }
   });
 
+  it("keeps the same breaks as full measurement when an edited paragraph pushes the next page down", () => {
+    const { document, window } = parseHTML(`<html><body><main class="chalklee-paper"><div class="chalklee-editor-content">${"<p>x</p>".repeat(64)}</div></main></body></html>`);
+    const content = document.querySelector<HTMLElement>(".chalklee-editor-content")!;
+    const paragraphs = [...content.querySelectorAll("p")];
+    const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
+    const paragraph = schema.nodes.paragraph.create(null, schema.text("x"));
+    let state = EditorState.create({ doc: schema.nodes.doc.create(null, paragraphs.map(() => paragraph)) });
+    const editor = {
+      get state() { return state; },
+      view: {
+        dom: content, nodeDOM: (pos: number) => paragraphs[state.doc.resolve(pos).index()],
+        posAtDOM: (text: Text, offset: number) => {
+          const i = paragraphs.indexOf(text.parentElement as HTMLParagraphElement);
+          return state.doc.resolve(0).posAtIndex(i) + 1 + offset;
+        }
+      }
+    } as unknown as Editor;
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, width: 500 }) as DOMRect;
+    let extra = 0;
+    content.getBoundingClientRect = () => rect(0, 64 * 30 + extra);
+    paragraphs.forEach((p, i) => { p.getBoundingClientRect = () => rect(i * 30 + (i > 1 ? extra : 0), 30 + (i === 1 ? extra : 0)); });
+    const walker = document.createTreeWalker.bind(document);
+    vi.spyOn(document, "createTreeWalker").mockImplementation(root => walker(root, 4));
+    let selected: Text, roundedLine: HTMLElement | undefined;
+    vi.spyOn(document, "createRange").mockImplementation(() => ({
+      selectNodeContents(text: Text) { selected = text; },
+      setStart() {}, setEnd() {},
+      getClientRects: () => {
+        const bounds = selected.parentElement!.getBoundingClientRect();
+        return [selected.parentElement === roundedLine ? rect(bounds.top, bounds.height + .02) : bounds];
+      }
+    }) as unknown as Range);
+    for (const key of ["Element", "HTMLElement", "Text", "MutationObserver"] as const) vi.stubGlobal(key, window[key]);
+    vi.stubGlobal("NodeFilter", { SHOW_ELEMENT: 1, SHOW_TEXT: 4 });
+    Object.defineProperty(document, "fonts", { value: { status: "loaded", ready: Promise.resolve() } });
+    const paper = createEmptyChalkLeeDocument("Paper");
+    try {
+      const before = measureChalkLeePagination(editor, content, paper, 1, "full");
+      rememberChalkLeeDisplayedFlow(content);
+      state = state.apply(state.tr.insertText("more", 5));
+      paragraphs[1].textContent = "xmore";
+      extra = 90;
+      const edit = measureChalkLeePagination(editor, content, paper, 1, "edit");
+      expect(edit.gaps[0].pos).toBeLessThan(before.gaps[0].pos);
+      expect(edit).toEqual(measureChalkLeePagination(editor, content, paper, 1, "full"));
+
+      // Without a displayed snapshot the whole-paper pass reuses cached line
+      // rectangles. A tiny rounding change after a move can tip the last line.
+      const height = pageContentHeightPx(paper);
+      const last = Math.floor(height / 30) - 1;
+      extra = height - (last + 1) * 30 - .51;
+      measureChalkLeePagination(editor, content, paper, 1, "full");
+      extra += 1;
+      roundedLine = paragraphs[last];
+      state = state.apply(state.tr.insertText("y", 5));
+      paragraphs[1].textContent = "xymore";
+      const shifted = measureChalkLeePagination(editor, content, paper, 1, "edit");
+      expect(shifted.gaps[0].pos).toBe(state.doc.resolve(0).posAtIndex(last) + 1);
+      expect(shifted).toEqual(measureChalkLeePagination(editor, content, paper, 1, "full"));
+    } finally {
+      discardChalkLeeFlowMeasurements(content);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("replaces question ranges in supplied order and preserves untouched flow items", () => {
     const item = (pos: number) => ({ pos, top: pos, bottom: pos + 1 });
     const items = [30, 20, 5, 10, 29, 8].map(item);
@@ -206,6 +321,53 @@ describe("ChalkLee pagination", () => {
     expect(replaceChalkLeeFlowRanges(items, [group, body, solution])).toEqual([
       item(30), { pos: 4, top: 3, bottom: 19 }, bodyItem, solutionItem
     ]);
+  });
+
+  it("preserves block, inline and repeated header widgets through edits in a long paper", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "section+" }, section: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {}
+    } });
+    const paragraph = schema.nodes.paragraph.create(null, schema.text("abc"));
+    const section = schema.nodes.section.create(null, [paragraph, paragraph]);
+    const doc = schema.nodes.doc.create(null, Array.from({ length: 400 }, () => section));
+    const plugins = ChalkLeePaginationGapsExtension.config.addProseMirrorPlugins!.call({} as never);
+    let state = EditorState.create({ doc, plugins });
+    const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+    const editor = { get state() { return state; }, view: { dispatch } } as unknown as Editor;
+    const header = { rows: [parseHTML("<table><tr></tr></table>").document.querySelector("tr")!], heightPx: 18, signature: "a" };
+    const positions = Array.from({ length: 400 }, (_, i) => i * section.nodeSize + [0, 3, 6][i % 3]);
+    positions.push(doc.content.size);
+    setChalkLeePageGaps(editor, positions.map((pos, i) => ({
+      pos, page: i + 2, startPx: i * 900, fillPx: 24, marginTopPx: 80, marginBottomPx: 80,
+      marginLeftPx: 80, marginRightPx: 80, bandPx: 32,
+      ...(i % 3 === 2 ? { kind: "table" as const, tableHeader: header, tableColumns: 2 } : {})
+    })));
+    const found = chalkLeePaginationGapsKey.getState(state)!.decorations.find();
+    const expected = positions.flatMap((pos, i) => i % 3 === 2 ? [pos, pos] : [pos]);
+    expect(found.map(d => d.from).sort((a, b) => a - b)).toEqual(expected);
+    let reference = DecorationSet.create(doc, found);
+    const widgets = (set: ReturnType<DecorationSet["forChild"]>) => {
+      if (!(set instanceof DecorationSet)) throw Error("Expected only point widgets");
+      return set.find().map(d => [d.from, d.to, d.spec.key]);
+    };
+    const compare = () => {
+      const plugin = plugins[0];
+      const view = plugin.props.decorations!.call(plugin, state) as DecorationSet;
+      expect(widgets(view)).toEqual(widgets(reference));
+      state.doc.forEach((node, pos) => {
+        expect(widgets(view.forChild(pos, node))).toEqual(widgets(reference.forChild(pos, node)));
+      });
+    };
+    compare();
+    const add = state.tr.insertText("x", 3);
+    reference = reference.map(add.mapping, add.doc);
+    dispatch(add);
+    compare();
+    const remove = state.tr.delete(3, 4);
+    dispatch(remove);
+    reference = reference.map(remove.mapping, remove.doc);
+    expect(state.doc.eq(doc)).toBe(true);
+    compare();
   });
 
   it("keeps a page spacer when editing only shifts its position and refreshes it when the margins change", () => {
@@ -239,6 +401,77 @@ describe("ChalkLee pagination", () => {
     expect(spacer()).toBeUndefined();
   });
 
+  it("identifies edits confined to one heading and remeasures changes affecting other blocks", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "heading+", attrs: { runtimeLayout: { default: null } } },
+      heading: { content: "text*", attrs: { level: { default: 1 } } }, text: {}
+    } });
+    const heading = (text: string, level = 1) => schema.nodes.heading.create({ level }, schema.text(text));
+    const paper = (first: string, second: string, level = 1, layout: object | null = null) =>
+      schema.nodes.doc.create({ runtimeLayout: layout }, [heading(first, level), heading(second)]);
+    const before = paper("title", "chapter");
+    expect(chalkLeeEditedTopLevelText(before, paper("a title", "chapter"))).toBe(0);
+    expect(chalkLeeEditedTopLevelText(before, paper("title", "chap"))).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelText(before, paper("a title", "other"))).toBeNull();
+    expect(chalkLeeEditedTopLevelText(before, paper("title", "chapter", 2))).toBeNull();
+    for (const layout of [{ cover: {} }, { tableOfContents: {} }]) {
+      expect(chalkLeeEditedTopLevelText(paper("title", "chapter", 1, layout), paper("renamed", "chapter", 1, layout))).toBeNull();
+    }
+  });
+
+  it("accepts edits inside a single top-level paragraph but remeasures splits, joins and new alignment", () => {
+    const schema = new Schema({ marks: { strong: {} }, nodes: {
+      doc: { content: "paragraph+" },
+      paragraph: { content: "text*", attrs: { align: { default: "left" } } }, text: {}
+    } });
+    const paragraph = (text: string, align = "left") => schema.nodes.paragraph.create({ align }, schema.text(text));
+    const paper = (second: string, align = "left") => schema.nodes.doc.create(null, [paragraph("one"), paragraph(second, align)]);
+    const before = paper("two");
+    const state = EditorState.create({ doc: before });
+    const edit = state.tr.insertText("!", before.child(0).nodeSize + 2);
+    const typed = state.apply(edit);
+    const restored = typed.apply(typed.tr.step(edit.steps[0].invert(before)));
+    expect(restored.doc.eq(before)).toBe(true);
+    expect(chalkLeeEditedTopLevelText(before, restored.doc)).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelText(before, paper("two"))).toBeNull();
+    expect(chalkLeeEditedTopLevelText(before, paper("two more"))).toBe(before.child(0).nodeSize);
+    expect(chalkLeeEditedTopLevelText(before, paper("two", "right"))).toBeNull();
+    expect(chalkLeeEditedTopLevelText(before, paper(" "))).toBeNull();
+    const marked = schema.nodes.paragraph.create(null, schema.text("two", [schema.marks.strong.create()]));
+    expect(chalkLeeEditedTopLevelText(before, schema.nodes.doc.create(null, [paragraph("one"), marked]))).toBeNull();
+    const joined = schema.nodes.doc.create(null, paragraph("onetwo"));
+    expect(chalkLeeEditedTopLevelText(before, joined)).toBeNull();
+    expect(chalkLeeEditedTopLevelText(joined, before)).toBeNull();
+  });
+
+  it("keeps a calibrated spacer at its mapped anchor when an earlier page is added and removed", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {}
+    } });
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, schema.text("three paper pages")));
+    const plugins = ChalkLeePaginationGapsExtension.config.addProseMirrorPlugins!.call({} as never);
+    let state = EditorState.create({ doc, plugins });
+    const { document } = parseHTML('<main><span class="chalklee-page-gap" data-page="2" data-page-start="900" style="height:121px"></span></main>');
+    const dom = document.querySelector("main")!;
+    const spacer = dom.firstElementChild!;
+    const editor = { get state() { return state; }, view: { dom, dispatch: (tr: Transaction) => { state = state.apply(tr); } } } as unknown as Editor;
+    const gap = { pos: 12, page: 2, startPx: 900, fillPx: 24, marginTopPx: 60, marginBottomPx: 60, marginLeftPx: 60, marginRightPx: 60, bandPx: 32 };
+    const widget = () => chalkLeePaginationGapsKey.getState(state)!.decorations.find().find(mark => mark.from === gap.pos)!;
+    setChalkLeePageGaps(editor, [gap]);
+    const key = widget().spec.key;
+    setChalkLeePageGaps(editor, [{ ...gap, pos: 5 }, { ...gap, page: 3, startPx: 1800 }]);
+    expect(widget().spec.key).toBe(key);
+    expect(spacer.getAttribute("data-page")).toBe("3");
+    expect(spacer.getAttribute("data-chalklee-page-gap")).toBe("3");
+    expect(spacer.getAttribute("data-page-start")).toBe("1800");
+    setChalkLeePageGaps(editor, [gap]);
+    expect(widget().spec.key).toBe(key);
+    expect(spacer.getAttribute("data-page")).toBe("2");
+    expect(spacer.getAttribute("data-page-start")).toBe("900");
+    expect(spacer.getAttribute("style")).toBe("height:121px");
+    expect(state.doc.eq(doc)).toBe(true);
+  });
+
   it("counts full sheets from wrapped column rows without a trailing rounding page", () => {
     const height = 1122.52, rowGap = 128, bodyHeight = height + 32 - rowGap;
     expect(chalkLeeColumnPageCount(bodyHeight, height, rowGap)).toBe(1);
@@ -268,6 +501,39 @@ describe("ChalkLee pagination", () => {
     expect(chalkLeeEditedTopLevelStem(original, document(question("changed", "answer"), question("changed", "answer")))).toBeNull();
     const withFormula = EditorState.create({ doc: original }).tr.insert(4, schema.nodes.formula.create()).doc;
     expect(chalkLeeEditedTopLevelStem(original, withFormula)).toBeNull();
+  });
+
+  it("recognizes local inline image gestures without treating a cross-question move as a stem edit", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "question+" }, question: { content: "questionStem" }, questionStem: { content: "paragraph+" },
+      paragraph: { content: "(text|imageInline)*" }, imageInline: { inline: true, attrs: { width: { default: 50 } } }, text: {}
+    } });
+    const text = schema.text("prompt");
+    const image = schema.nodes.imageInline.create();
+    const enlarged = schema.nodes.imageInline.create({ width: 125 });
+    const question = (...children: (typeof text)[]) => schema.nodes.question.create(null,
+      schema.nodes.questionStem.create(null, schema.nodes.paragraph.create(null, children)));
+    const doc = (...questions: (typeof text)[]) => schema.nodes.doc.create(null, questions);
+    const original = doc(question(text, image), question(text));
+    expect(chalkLeeEditedInlineImageStem(original, doc(question(text, enlarged), question(text)))).toBe(0);
+    expect(chalkLeeEditedInlineImageStem(original, doc(question(image, text), question(text)))).toBe(0);
+    expect(chalkLeeEditedInlineImageStem(original, doc(question(text), question(text, image)))).toBeNull();
+  });
+
+  it("keeps nested question starts across reordered lines", () => {
+    const items = Array.from({ length: 250 }, (_, index) => ({ pos: index * 4 + 2, top: index * 10, bottom: index * 10 + 10 }));
+    // A matching layout draws two non-adjacent questions in another order.
+    [items[45].pos, items[102].pos] = [items[102].pos, items[45].pos];
+    const questions = [{ from: 400, to: 480, top: 1000 }, { from: 392, to: 492, top: 980 },
+      { from: 748, to: 800, top: 1870 }, { from: 744, to: 820, top: 1860 }];
+    const kept = keepChalkLeeQuestionStartsTogether(items, questions);
+    const expected = items.map(item => ({ ...item }));
+    for (const question of [...questions].sort((a, b) => (a.to - a.from) - (b.to - b.from))) {
+      if (expected.some(item => item.pos < question.from && item.bottom > question.top + .5)) continue;
+      const first = expected.find(item => item.pos >= question.from && item.pos < question.to);
+      if (first) { first.pos = question.from; first.top = Math.min(first.top, question.top); }
+    }
+    expect(kept).toEqual(expected);
   });
 
   it("retains a mapped manual page break and updates it when the number of skipped columns changes", () => {
@@ -403,6 +669,22 @@ describe("ChalkLee pagination", () => {
       { pos: 3, startPx: 96, fillPx: 4 },
       { pos: 5, startPx: 192, fillPx: 4 }
     ]);
+  });
+
+  it("checks the start and last line of a distant page when rounding could change which line fits", () => {
+    const top = 280_000;
+    for (const bottom of [193.48, 193.52]) {
+      const lines = [
+        { pos: 1, top, bottom: top + 16 },
+        { pos: 2, top: top + 93, bottom: top + 109 },
+        { pos: 3, top: top + 180, bottom: top + bottom },
+        { pos: 4, top: top + 200, bottom: top + 216 }
+      ];
+      const check = new Set<ChalkLeePaginationFlowItem>();
+      const breaks = paginateChalkLeeFlow(lines, 100, lines.length, top, check);
+      expect(breaks.map(item => item.pos)).toEqual([2, bottom < 193.5 ? 4 : 3]);
+      expect(check).toEqual(new Set([lines[1], lines[2]]));
+    }
   });
 
   it("keeps an option's letter on the page of its opening text", () => {
@@ -579,6 +861,13 @@ describe("ChalkLee pagination", () => {
     ], 100)).toEqual([{ pos: 10, startPx: 60, fillPx: 40 }]);
   });
 
+  it("paginates the last line of a thousand-page document", () => {
+    const items = Array.from({ length: 5000 }, (_, pos) => ({ pos, top: pos * 20, bottom: (pos + 1) * 20 }));
+    const breaks = paginateChalkLeeFlow(items, 100);
+    expect(breaks).toHaveLength(999);
+    expect(breaks.at(-1)).toMatchObject({ pos: 4995, startPx: 99900 });
+  });
+
   it("reserves repeated-header height on every table continuation page", () => {
     const tableHeader = { rows: [], heightPx: 20, signature: "header-a" };
     const breaks = paginateChalkLeeFlow(Array.from({ length: 8 }, (_, index) => ({
@@ -687,6 +976,13 @@ describe("question group pagination", () => {
     const flow = [{ pos: 1, top: 0, bottom: 10 }, { pos: 11, top: 10, bottom: 10, forced: true }, { pos: 21, top: 10, bottom: 30 }];
     const grouped = keepChalkLeeShortGroupsTogether(flow, [{ from: 0, to: 30, top: 0, bottom: 30 }], 100);
     expect(paginateChalkLeeFlow(grouped, 100)).toMatchObject([{ pos: 11, startPx: 10, fillPx: 90 }]);
+  });
+  it("keeps groups beside a manual break whole even when their parent spans the break", () => {
+    const lines = [5, 15, 20, 25, 35].map(pos => ({ pos, top: pos, bottom: pos + 2, forced: pos === 20 }));
+    const ranges = [[0, 40], [10, 20], [20, 30], [30, 40]].map(([from, to]) => ({ from, to, top: from, bottom: to }));
+    expect(keepChalkLeeShortGroupsTogether(lines, ranges, 100)).toEqual([
+      lines[0], lines[2], lines[3], { pos: 10, top: 10, bottom: 20 }, { pos: 30, top: 30, bottom: 40 }
+    ]);
   });
 });
 

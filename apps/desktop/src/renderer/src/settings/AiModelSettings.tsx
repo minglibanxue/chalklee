@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
-  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
+  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
@@ -10,10 +11,13 @@ import { OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, type OcrProviderId, type Oc
 import {
   DEFAULT_SEARCH_PROVIDER, SEARCH_BUILT_IN_LABELS, SEARCH_CHAT_MODEL, SEARCH_NONE, SEARCH_SERVICE_LABELS, supportsBuiltInWebSearch, type SearchProviderId, type SearchSettingsView
 } from "../../../shared/settings/webSearch";
+import { supplementsKnowledge } from "../../../shared/questionBank/taggingScope";
+import { useQuestionTagging } from "../questionBank/useQuestionTagging";
 import { AppSelect } from "../ui/AppSelect";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { assistantErrorView } from "../assistant/assistantErrors";
+import { EXTERNAL, useExternalHandOff, windowConnectionActions } from "../conversion/ExternalHandOff";
 import { SettingsBackLink, SettingsDisclosure, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage } from "./settingsControls";
 import {
   ADD_CHOICE, AddServiceMenu, ChoiceRow, deleteQuestion, OCR_PREFIX, providerOptions, SEARCH_PREFIX, SERVICE_TYPE_LABELS, ServiceIcon, serviceType,
@@ -50,7 +54,8 @@ export function defaultConfigName(label: string, others: readonly Pick<AiService
   return uniqueName(label, others.map(service => service.name));
 }
 
-export function AiModelSettings({ services, loadError, route, conversionGuide = false, onReady, onExternalApps, onRoute, onServices, onSaved, leaveGuard }: {
+export function AiModelSettings({ workspaceRoot, services, loadError, route, conversionGuide = false, onReady, onExternalApps, conversionHandOff, onRoute, onServices, onSaved, leaveGuard }: {
+  workspaceRoot: string | null;
   services: AiServicesView | null;
   loadError?: string;
   route: AiRoute;
@@ -59,6 +64,8 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
   onReady?(displayName?: string): void;
   /** Opens 外部连接, the way for teachers who already use an AI app with its own model. */
   onExternalApps?(): void;
+  /** Copies the instruction for the originals waiting to be converted, for such an app to convert instead. */
+  conversionHandOff?(): Promise<void>;
   onRoute(route: AiRoute): void;
   onServices(view: AiServicesView): void;
   onSaved(view: AiServicesView, savedId: string): void;
@@ -102,7 +109,7 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
       : <Loading error={addedError.ocr} onBack={back} />;
     if (type === "search") return search ? <SearchForm key={provider} view={search} provider={provider.slice(SEARCH_PREFIX.length) as SearchProviderId} jobs={[]} leaveGuard={leaveGuard} onBack={back} />
       : <Loading error={addedError.search} onBack={back} />;
-    return <ConfigForm key={provider} services={services.services} initialProvider={provider as AiProviderId} conversionGuide={conversionGuide} onExternalApps={onExternalApps} jobs={[]}
+    return <ConfigForm key={provider} services={services.services} initialProvider={provider as AiProviderId} conversionGuide={conversionGuide} onExternalApps={onExternalApps} conversionHandOff={conversionHandOff} jobs={[]}
       onBack={back} onServices={onServices} onSaved={onSaved} onNotice={setSaveNotice} leaveGuard={leaveGuard} />;
   };
   if (route.view === "new") return add(route.provider);
@@ -119,10 +126,10 @@ export function AiModelSettings({ services, loadError, route, conversionGuide = 
       : add(`${SEARCH_PREFIX}${DEFAULT_SEARCH_PROVIDER}`);
   }
   const service = route.view === "edit" ? services.services.find(item => item.id === route.serviceId) : undefined;
-  if (service) return <ConfigForm key={service.id} service={service} services={services.services} initialProvider={service.provider} conversionGuide={conversionGuide} onExternalApps={onExternalApps} jobs={jobsOf("model", service.id)}
+  if (service) return <ConfigForm key={service.id} service={service} services={services.services} initialProvider={service.provider} conversionGuide={conversionGuide} onExternalApps={onExternalApps} conversionHandOff={conversionHandOff} jobs={jobsOf("model", service.id)}
     onBack={back} onServices={onServices} onSaved={onSaved} onNotice={setSaveNotice} leaveGuard={leaveGuard} />;
-  return <Overview services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice}
-    onExternalApps={onExternalApps}
+  return <Overview workspaceRoot={workspaceRoot} services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice}
+    onExternalApps={onExternalApps} conversionHandOff={conversionHandOff}
     onRoute={navigate} onServices={onServices} onOcr={setOcr} onSearch={setSearch} onDismissNotice={() => setSaveNotice(null)} />;
 }
 
@@ -149,20 +156,62 @@ function Loading({ error, onBack }: { error?: string; onBack(): void }) {
 const lines = (...sentences: ReactNode[]) => sentences.map((sentence, index) => <Fragment key={index}>{index ? <br /> : null}{sentence}</Fragment>);
 /** Said where conversion sends the person here: what the built-in conversion needs, and the way that needs no model. */
 const CONVERSION_GUIDE = lines("转换需要先接上 AI 大模型，接好后会接着转换。", "不想配置的话，也可以把原稿交给 WorkBuddy 等外部 AI 应用，用它们自己的模型转换。");
-const conversionGuideNode = (onExternalApps?: () => void) => onExternalApps
-  ? lines("转换需要先接上 AI 大模型，接好后会接着转换。", <>不想配置的话，也可以在<button type="button" className="settings-inline-button" onClick={onExternalApps}>外部 AI 连接</button>中接入 WorkBuddy 等应用，用它们自己的模型转换。</>)
-  : CONVERSION_GUIDE;
+const conversionGuideNode = (onExternalApps?: () => void, handOff?: () => Promise<void>) => handOff && onExternalApps ? <ConversionHandOff handOff={handOff} onExternalApps={onExternalApps} />
+  : onExternalApps
+    ? lines("转换需要先接上 AI 大模型，接好后会接着转换。", <>不想配置的话，也可以在<button type="button" className="settings-inline-button" onClick={onExternalApps}>外部 AI 连接</button>中接入 WorkBuddy 等应用，用它们自己的模型转换。</>)
+    : CONVERSION_GUIDE;
+
+/**
+ * The originals waiting for a model may go to an AI app outside ChalkLee instead, from where the teacher was sent to set
+ * one up: the instruction is copied in place, after the connection is checked as everywhere else it is handed off.
+ */
+function ConversionHandOff({ handOff, onExternalApps }: { handOff(): Promise<void>; onExternalApps(): void }) {
+  const [failure, setFailure] = useState("");
+  const external = useExternalHandOff({ ...windowConnectionActions, onCopyInstruction: handOff, onSetUpAgent: onExternalApps }, setFailure);
+  return <>
+    {external.handedOff
+      ? lines(`已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，由它用自己的模型转换。`,
+        <>还没在应用中接入 ChalkLee 的，见<button type="button" className="settings-inline-button" onClick={onExternalApps}>外部 AI 连接</button>。</>)
+      : lines("转换需要先接上 AI 大模型，接好后会接着转换。",
+        <>不想配置的话，也可以<button ref={external.ref} type="button" className="settings-inline-button" aria-haspopup="dialog" aria-expanded={external.asking ? true : undefined}
+          onClick={() => void external.handOff()}>交给{EXTERNAL}</button>，用它们自己的模型转换。</>)}
+    {failure ? <><br /><span className="settings-inline-error" role="alert">{failure}</span></> : null}
+    {/* The header is a paragraph; the question about the connection opens in the top layer from outside it. */}
+    {external.prompt ? createPortal(external.prompt, document.body) : null}
+  </>;
+}
 const CONVERSION_READY = "模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。";
 const modelValue = (serviceId: string, model: string) => `${serviceId}\u0000${model}`;
 
-function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, onExternalApps, onRoute, onServices, onOcr, onSearch, onDismissNotice }: {
+/** The same workspace choice is available to teachers who use external AI only. */
+export function KnowledgeTagSetting({ id, root }: { id: string; root: string | null }) {
+  const { preferences, error, save } = useQuestionTagging(root);
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const change = async (enabled: boolean) => {
+    setSaving(true);
+    setProblem("");
+    try { await save({ supplementKnowledge: enabled }); }
+    catch (reason) { setProblem(settingsErrorMessage(reason)); }
+    finally { setSaving(false); }
+  };
+  const label = "自动补充内置知识点标签";
+  return <SettingsRow id={id} label={label} error={problem || error}
+    description={root ? "关闭后，只使用当前工作区已有的标签" : "打开工作区后可设置"}>
+    <SettingsSwitch checked={preferences ? supplementsKnowledge(preferences) : false} label={label}
+      disabled={!preferences || saving} onChange={enabled => void change(enabled)} />
+  </SettingsRow>;
+}
+
+function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuide, saveNotice, onExternalApps, conversionHandOff, onRoute, onServices, onOcr, onSearch, onDismissNotice }: {
+  workspaceRoot: string | null;
   services: AiServicesView; ocr: OcrSettingsView | null; search: SearchSettingsView | null; errors: { ocr?: string; search?: string }; conversionGuide: boolean; saveNotice: string | null;
-  onExternalApps?(): void;
+  onExternalApps?(): void; conversionHandOff?(): Promise<void>;
   onRoute(route: AiRoute): void; onServices(view: AiServicesView): void; onOcr(view: OcrSettingsView): void; onSearch(view: SearchSettingsView): void; onDismissNotice(): void;
 }) {
-  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; tags?: string }>({});
+  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; fallback?: string }>({});
   const add = (provider?: string) => onRoute({ view: "new", ...(provider ? { provider } : {}) });
-  const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps) : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
+  const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps, conversionHandOff) : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
   // Each row opens its own form; a tag beside the name says what kind it is, the line below where it comes from.
   const added = [
     ...(ocr?.configs ?? []).map(config => <ServiceRow key={config.id} settingId={`ocr-${config.id}`} icon={`${OCR_PREFIX}${config.provider}`} name={config.name} kind={SERVICE_TYPE_LABELS.ocr}
@@ -185,7 +234,7 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
     </SettingsGroup>
     {added.length ? <SettingsGroup id="ai-services" title="模型和服务">{added}</SettingsGroup> : null}
   </>;
-  const set = (kind: "ocr" | "search" | "tags", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
+  const set = (kind: "ocr" | "search" | "fallback", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
   const chooseOcr = (choice: string) => { set("ocr"); window.chalkLee.chooseOcr(choice).then(onOcr, error => set("ocr", settingsErrorMessage(error))); };
   const chooseSearch = (choice: string) => { set("search"); window.chalkLee.chooseSearch(choice).then(onSearch, error => set("search", settingsErrorMessage(error))); };
   const chatModel = services.services.find(item => item.id === services.current?.serviceId);
@@ -214,9 +263,10 @@ function Overview({ services, ocr, search, errors, conversionGuide, saveNotice, 
       <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" error={chooseError.ocr || errors.ocr}
         none={{ value: OCR_NONE, label: OCR_BUILT_IN_LABELS[OCR_NONE], title: "扫描件和图片页由转换模型直接识别", icon: <CircleOff size={14} /> }}
         onChoose={chooseOcr} onAdd={() => add(newOcrProvider(ocr))} />
-      <SettingsRow id="ai-conversion-tags" label="自动标注题型、难度和知识点" error={chooseError.tags || undefined}>
-        <SettingsSwitch checked={services.conversionTags} label="自动标注题型、难度和知识点"
-          onChange={enabled => { set("tags"); window.chalkLee.setConversionTags(enabled).then(onServices, error => set("tags", settingsErrorMessage(error))); }} />
+      <KnowledgeTagSetting key={workspaceRoot} id="ai-conversion-knowledge" root={workspaceRoot} />
+      <SettingsRow id="ai-conversion-fallback" label="余额不足时自动切换" description="转换模型或文字识别余额用完时，改用已添加的其他配置继续转换" error={chooseError.fallback || undefined}>
+        <SettingsSwitch checked={services.conversionFallback} label="余额不足时自动切换"
+          onChange={enabled => { set("fallback"); window.chalkLee.setConversionFallback(enabled).then(onServices, error => set("fallback", settingsErrorMessage(error))); }} />
       </SettingsRow>
       <ConversionRequirementsRow id="ai-conversion-requirements"
         description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），每次转换后自动按此整理"
@@ -272,7 +322,7 @@ export function ConversionRequirementsRow({ id, description, saved, onServices }
 
 /**
  * The model for conversations (also switched in the AI panel) or for converting originals, which
- * sends page images to a model directly and so leaves out command-line tools. Both choose an AI 大模型,
+ * sends page images to a model and so leaves out command-line tools that take no pictures. Both choose an AI 大模型,
  * so the rows are named by what the model is for, "对话模型" or "转换模型"; the other rows are named
  * by the kind of service they choose.
  */
@@ -281,7 +331,7 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
 }) {
   const [error, setError] = useState("");
   const chosen = purpose === "chat" ? services.current : services.conversion;
-  const listed = services.services.filter(item => purpose === "chat" || !isAiCliProvider(item.provider));
+  const listed = services.services.filter(item => purpose === "chat" || aiConvertsOriginals(item.provider));
   // One configuration holds one model, so the choice is named by the configuration.
   const options: AppSelectOption[] = [
     ...listed.flatMap(item => item.models.map(model => ({
@@ -369,12 +419,12 @@ function providerFields(provider: AiProviderId, region: "cn" | "global" = "cn"):
   return { provider: preset.id, baseUrl, api: preset.apis[0], models: model ? [model] : [] };
 }
 
-function ConfigForm({ service, services, initialProvider, conversionGuide, onExternalApps, jobs, onBack, onServices, onSaved, onNotice, leaveGuard }: {
+function ConfigForm({ service, services, initialProvider, conversionGuide, onExternalApps, conversionHandOff, jobs, onBack, onServices, onSaved, onNotice, leaveGuard }: {
   service?: AiServiceView;
   services: readonly AiServiceView[];
   initialProvider: AiProviderId;
   conversionGuide: boolean;
-  onExternalApps?(): void;
+  onExternalApps?(): void; conversionHandOff?(): Promise<void>;
   /** What the configuration is used for, said before it is deleted. */
   jobs: readonly Job[];
   onBack(): void;
@@ -523,20 +573,29 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
     onBack();
   });
 
-  const modelKey = `${form.provider}\n${form.api}\n${form.baseUrl}\n${apiKey.trim()}\n${form.proxy}\n${form.proxyUrl}`;
+  const followCli = `跟随 ${preset.label.replace(/ CLI$/, "")} 设置`;
+  const modelKey = preset.cli ? `${form.provider}\n${form.command.trim()}` : `${form.provider}\n${form.api}\n${form.baseUrl}\n${apiKey.trim()}\n${form.proxy}\n${form.proxyUrl}`;
   const fetchModels = (force: boolean) => {
-    if (models.loading || (!force && models.key === modelKey && !models.error)) return;
+    if (models.key === modelKey && (models.loading || (!force && !models.error))) return;
     const key = modelKey;
-    setModels(current => ({ ...current, loading: true, error: undefined }));
+    setModels({ key, items: models.key === key ? models.items : [], loading: true });
+    const finish = (items: string[], error?: string) =>
+      setModels(current => current.key === key ? { key, items, loading: false, error } : current);
     window.chalkLee.listAiModels(draft())
-      .then(items => setModels({ key, items, loading: false }))
-      .catch(error => setModels({ key, items: [], loading: false, error: settingsErrorMessage(error) }));
+      .then(items => finish(items))
+      .catch(error => finish([], settingsErrorMessage(error)));
   };
   const canFetch = Boolean(form.baseUrl.trim()) && (Boolean(apiKey.trim()) || savedKeyApplies || !preset.keyRequired);
   const selectedModel = form.models[0] ?? "";
   const recommendedModels = presetModels(preset, form.baseUrl).models;
   const fetched = models.key === modelKey ? models.items.filter(id => !recommendedModels.includes(id)) : [];
-  const modelOptions: AppSelectOption[] = [
+  const modelOptions: AppSelectOption[] = preset.cli ? [
+    { value: "", label: followCli },
+    ...fetched.map(id => ({ value: id, label: id })),
+    ...(models.key === modelKey && (models.loading || models.error) ? [{
+      value: FETCH_MODELS, label: models.loading ? "正在读取模型列表…" : "未能读取列表，可手动填写", disabled: true, title: models.error
+    }] : [])
+  ] : [
     ...recommendedModels.map(id => ({ value: id, label: id, group: "推荐模型" })),
     ...fetched.map(id => ({ value: id, label: id, group: "服务提供的模型" })),
     { value: FETCH_MODELS, label: models.loading ? "正在获取模型列表…" : models.key === modelKey && !models.error ? "重新获取模型列表" : "获取服务提供的模型", group: "模型列表", action: true }
@@ -562,7 +621,7 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
   // A new model's form is where first-run tips point out the provider, the key and saving.
   return <div className="settings-form" data-tour={service ? undefined : "ai-new"}>
     <SettingsBackLink label="ChalkLee AI" onClick={onBack} />
-    <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps) : undefined} />
+    <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps, conversionHandOff) : undefined} />
     <SettingsGroup footnote={!service && isDeepSeekService(form.baseUrl)
       ? "保存后会自动补齐 DeepSeek OCR 和 DeepSeek 搜索，可在“模型和服务”中分别修改或删除。"
       : !service && isZhipuCnService(form.baseUrl)
@@ -582,9 +641,10 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
           onChange={value => chooseRegion(value as "cn" | "global")} />
       </SettingsRow> : null}
       {preset.custom ? connectionRows : null}
-      {preset.cli ? <SettingsRow id="ai-model" label="模型" hint={preset.cli.examples ? `如 ${preset.cli.examples}，留空用它自己的设置` : "留空用它自己的设置"} htmlFor={`${ids}-model`}>
-        <input id={`${ids}-model`} type="text" className="settings-input" value={selectedModel} maxLength={180} spellCheck={false} autoComplete="off"
-          placeholder="默认" onChange={event => update("models", event.target.value.trim() ? [event.target.value.trim()] : [])} />
+      {preset.cli ? <SettingsRow id="ai-model" label="模型" hint="选择或填写模型 ID" htmlFor={`${ids}-model`}>
+        <AppSelect className="settings-select" editable inputId={`${ids}-model`} maxLength={180} label="模型" placeholder={followCli}
+          value={selectedModel} options={modelOptions} menuWidth={300} onOpen={() => fetchModels(true)}
+          onChange={value => update("models", value.trim() ? [value.trim()] : [])} />
       </SettingsRow> : <>
       <SettingsRow id="ai-key" label="API Key" hint={keyLink} htmlFor={`${ids}-key`}>
         <div className="settings-input-group">

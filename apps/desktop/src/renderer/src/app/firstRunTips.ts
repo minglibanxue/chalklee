@@ -45,7 +45,7 @@ export interface TipsState {
   settingsOpen: boolean;
   /** The document in front: "original" while its conversion banner shows, "chalklee" for a ChalkLee. */
   active: "original" | "chalklee" | null;
-  /** 本地搜题 is open in place of the documents. */
+  /** 本地搜索 is open in place of the documents. */
   inLibrary: boolean;
 }
 
@@ -107,17 +107,17 @@ const SETUP: TipStep = { number: 3, variants: [
     body: "点你在用的应用，按步骤把 ChalkLee 添加进去。之后在它的新对话里说“用 ChalkLee 从题库里挑 5 道题组成一份随堂练习”就能调用。" }
 ] };
 
-/** Questions from every ChalkLee gather in 本地搜题; picking some for a new one goes through the basket. */
+/** Questions and knowledge from every ChalkLee gather in 本地搜索; picking some for a new one goes through the basket. */
 const LIBRARY_OPEN: TipStep = { number: 6, variants: [
-  { id: "library-open", selector: '.titlebar-places button[aria-label="本地搜题"]', side: "bottom", title: "本地搜题",
-    body: "转换好的题目都收在题库里，点这里按知识点、题型和难度找题。" }
+  { id: "library-open", selector: '.titlebar-places button[aria-label="本地搜索"]', side: "bottom", title: "本地搜索",
+    body: "转换好的题目和讲义里的知识都收在这里，点这里按标签、题型和难度找。" }
 ] };
 const LIBRARY: TipStep = { number: 6, variants: [
   { id: "library", selector: ".question-card-basket:not(.selected)", side: "left", title: "放进选题篮", next: "下一步", seenOnClick: true,
     body: "点篮子把题放进选题篮。挑好后打开右上角的选题篮，把这些题组成新的一份。" },
   // No question yet: the search is where finding them starts.
-  { id: "library", selector: ".question-library-search", side: "bottom", title: "本地搜题", next: "下一步",
-    body: "转换好的题目都会收在这里，可以按知识点、题型和难度找题，挑中的放进选题篮组成新的一份。" }
+  { id: "library", selector: ".question-library-search", side: "bottom", title: "本地搜索", next: "下一步",
+    body: "转换好的题目和讲义里的知识都会收在这里，可以按标签、题型和难度找，挑中的放进选题篮组成新的一份。" }
 ] };
 
 const AFTER: TipStep[] = [

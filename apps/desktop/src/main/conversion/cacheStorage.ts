@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, readdir, rename, rm, unlink, utimes, writeFile } from "node:fs/promises";
+import { copyFile, cp, lstat, mkdir, readdir, rename, rm, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { workspaceStorageDirectory } from "../workspace/storage";
@@ -69,6 +69,35 @@ export function openConversionStorage(root: string, kind: Kind, name: string): P
     const now = new Date();
     await utimes(directory, now, now);
     return directory;
+  });
+}
+
+/**
+ * Copies into `target` what the folder `name` holds that `target` lacks or has older: the pages read and the progress
+ * organizing them, made with another model. Its own record of the model's conversation stays with it.
+ */
+export function carryOverConversionStorage(root: string, kind: Kind, name: string, target: string): Promise<void> {
+  if (!removable[kind].test(name)) throw new Error("无效的转换缓存名称。");
+  return inTurn(async () => {
+    const list = (directory: string) => readdir(directory).catch(error => { if (missing(error)) return undefined; throw error; });
+    let source = appDirectory && path.join(appDirectory, kind, name), names = source ? await list(source) : undefined;
+    if (!names) {
+      // Not yet moved out of the workspace, where caches were kept before.
+      source = await workspaceFolder(root, [kind, name]);
+      names = source ? await list(source) : undefined;
+    }
+    if (!source || !names || source === target) return;
+    for (const file of names) {
+      if (file === "source.json" || /-agent-messages-\d+\.json$/.test(file) || /\.next$|\.moving$/.test(file)) continue;
+      const from = await lstat(path.join(source, file));
+      if (!from.isFile()) continue;
+      const to = await lstat(path.join(target, file)).catch(error => { if (missing(error)) return undefined; throw error; });
+      if (to && (!to.isFile() || to.mtimeMs >= from.mtimeMs)) continue;
+      const temporary = path.join(target, `${file}.${randomUUID()}.next`);
+      await copyFile(path.join(source, file), temporary);
+      await utimes(temporary, from.atime, from.mtime);
+      await rename(temporary, path.join(target, file));
+    }
   });
 }
 

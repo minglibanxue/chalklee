@@ -1,17 +1,30 @@
 import type { NodeViewRendererProps } from "@tiptap/core";
 import type { NodeView } from "@tiptap/pm/view";
 import { requestChalkLeeMathEdit } from "./mathEditing";
-import { renderChalkLeeMathMarkup } from "./mathMarkup";
+import { bindPaperToolScale } from "./viewport";
+import { drawPaperFormula } from "./paperFormulas";
 
 /** The formula is static on the paper. The editing panel opens only on request. */
 export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererProps): NodeView {
+  if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) {
+    return { dom: document.createElement(node.type.name === "mathInline" ? "span" : "div") };
+  }
+  return mathView(node, editor, () => {
+    const position = getPos();
+    if (typeof position !== "number") return;
+    editor.commands.setNodeSelection(position);
+    requestChalkLeeMathEdit(editor, { kind: "edit", position });
+  });
+}
+
+export function readOnlyMathView(node: NodeViewRendererProps["node"]): NodeView {
+  return mathView(node);
+}
+
+function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRendererProps["editor"], edit?: () => void): NodeView {
   const inline = node.type.name === "mathInline";
   const tag = inline ? "span" : "div";
   const dom = document.createElement(tag);
-  // Tiptap creates node views again after EditorContent attaches. Defer building
-  // the glyphs until then so each formula is parsed once on open.
-  if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) return { dom };
-
   // Keep an outer box for editor selection and the formula's existing line metrics.
   dom.className = `node-${node.type.name}`;
   const formula = document.createElement(tag);
@@ -19,8 +32,6 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
   formula.setAttribute(inline ? "data-chalklee-inline-math" : "data-chalklee-block-math", "");
   formula.style.whiteSpace = "normal";
   formula.setAttribute("role", "group");
-  formula.setAttribute("aria-keyshortcuts", "Enter F2");
-  formula.title = "双击编辑公式；选中后按 Enter 或 F2";
   const render = document.createElement("span");
   render.className = "chalklee-math-render";
   render.setAttribute("role", "math");
@@ -37,19 +48,14 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
     const label = latex || "空公式";
     formula.setAttribute("aria-label", `公式：${label}`);
     render.setAttribute("aria-label", label);
-    render.innerHTML = latex.trim() ? renderChalkLeeMathMarkup(latex) : "空公式";
-    // The math label already exposes the source. Its layout spans only draw glyphs.
-    for (const child of render.children) child.setAttribute("aria-hidden", "true");
+    drawPaperFormula(editor, render, node, latex);
   };
   updateLayout();
   updateFormula();
 
-  const edit = () => {
-    const position = getPos();
-    if (typeof position !== "number") return;
-    editor.commands.setNodeSelection(position);
-    requestChalkLeeMathEdit(editor, { kind: "edit", position });
-  };
+  if (!edit) return { dom, ignoreMutation: () => true };
+  formula.setAttribute("aria-keyshortcuts", "Enter F2");
+  formula.title = "双击编辑公式；选中后按 Enter 或 F2";
   formula.addEventListener("dblclick", event => {
     event.preventDefault();
     event.stopPropagation();
@@ -57,6 +63,7 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
   });
 
   let trigger: HTMLButtonElement | undefined;
+  let unbindScale: (() => void) | undefined;
   return {
     dom,
     update(next) {
@@ -88,13 +95,17 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
         edit();
       });
       formula.append(trigger);
+      unbindScale = bindPaperToolScale(trigger, editor);
     },
     deselectNode() {
       dom.classList.remove("ProseMirror-selectednode");
       formula.classList.remove("selected");
+      unbindScale?.();
+      unbindScale = undefined;
       trigger?.remove();
       trigger = undefined;
     },
+    destroy() { unbindScale?.(); },
     stopEvent: event => Boolean(trigger?.contains(event.target as globalThis.Node)),
     // The formula is atomic; its rendered glyphs and edit button never become document content.
     ignoreMutation: () => true

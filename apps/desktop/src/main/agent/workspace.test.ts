@@ -162,7 +162,7 @@ describe("general agent document workspace", () => {
     const invalid = new JSZip(); invalid.file("notes.txt", "not docx");
     await writeFile(path.join(root, "坏稿.docx"), await invalid.generateAsync({ type: "nodebuffer" }));
     await expect(service.importDocument(path.join(root, "坏稿.docx"), "目标")).rejects.toThrow("有效 DOCX");
-    await expect(service.readDocument("原稿.pdf")).rejects.toThrow("conversion_open");
+    await expect(service.readDocument("原稿.pdf")).rejects.toThrow("document_preview");
   });
   it("searches nested documents by name and type with an explicit truncated count", async () => {
     await service.createFolder(".", "数学");
