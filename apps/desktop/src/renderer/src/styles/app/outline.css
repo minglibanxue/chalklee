@@ -295,6 +295,8 @@
   inset: 0 10px 0 0;
   pointer-events: none;
 }
+/* Only the open outline takes precedence over the page and zoom controls (25). */
+.question-rail.is-open { z-index: 26; }
 .question-rail-track {
   position: absolute;
   top: 50%;

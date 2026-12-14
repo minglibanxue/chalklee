@@ -1,5 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, Fullscreen, ScanEye, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
@@ -319,7 +320,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
   }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
 
   if (file && (isMarkdownKind(file.extension) && !original || isUnsupportedKind(file.extension))) return null;
-  return (
+  const controls = (
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">
         <button type="button" title="上一页" aria-label="上一页" disabled={!controller || displayedPage <= 1} onClick={() => stepPage(-1)}><ChevronLeft size={12} /></button>
@@ -366,6 +367,9 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
       </span>
     </div>
   );
+  // The active tab creates a stacking context. Keep the floating controls in it alongside the outline rail.
+  const host = pages && file?.extension === "chalklee" ? controller?.scrollElement?.()?.parentElement : null;
+  return host ? createPortal(controls, host) : controls;
 }
 
 /** The zoom percentage, typed in: Enter or leaving the field applies it (25–200), Esc keeps the current zoom. */
