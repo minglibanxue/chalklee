@@ -21,7 +21,7 @@ import { applyProofread } from "./proofread";
 import { finalizeImportDocument, makeDocument, readImportHistory, saveImportDocument } from "./documentImport";
 import { conversionStorageDirectory, conversionStorageNames, openConversionStorage } from "./cacheStorage";
 import { autonomousIssueId } from "./autonomous/state";
-import { ImportPreviewHost, type PreviewView } from "./previewHost";
+import { ImportPreviewHost, type AutonomousPreview, type PreviewView } from "./previewHost";
 import { readSourcePages, recognizeSourcePages, type SourceOcrOptions } from "./sourceOcr";
 import { ocrSwitchedText } from "../../shared/settings/ocr";
 import { externalOcr, type ChosenOcr } from "../settings/ocr";
@@ -262,11 +262,29 @@ function ownChecks(document: ChalkLeeDocument, checks: ExternalCheck[]): { follo
   };
 }
 
+/**
+ * The documents last drawn through the editor and print path, by their bytes. An agent looks at a document a few pages at
+ * a time, and delivers what it last looked at: the same document is drawn once while it reads the same, for some minutes,
+ * so that a font or setting changed meanwhile is soon drawn with.
+ */
+const drawnPreviews: { key: string; at: number; value: AutonomousPreview }[] = [];
+const DRAWN_PREVIEWS = 2, DRAWN_PREVIEW_BYTES = 32 * 1024 * 1024, DRAWN_PREVIEW_MS = 10 * 60_000;
+async function drawPreview(host: ImportPreviewHost, bytes: Uint8Array, signal: AbortSignal): Promise<AutonomousPreview> {
+  const key = createHash("sha256").update(bytes).digest("hex");
+  const drawn = drawnPreviews.find(item => item.key === key && Date.now() - item.at < DRAWN_PREVIEW_MS);
+  if (drawn) return drawn.value;
+  const value = await host.render(bytes, signal);
+  const others = drawnPreviews.filter(item => item.key !== key);
+  drawnPreviews.splice(0, Infinity, ...value.pdf.byteLength <= DRAWN_PREVIEW_BYTES ? [{ key, at: Date.now(), value }] : [], ...others);
+  drawnPreviews.splice(DRAWN_PREVIEWS);
+  return value;
+}
+
 /** Render a ChalkLee through the real editor and print path; at most three page images. `stop` is the request's own stop, such as ChalkLee AI's stop button. */
 export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal) {
   const host = new ImportPreviewHost(), signal = stop ? AbortSignal.any([shutdown, stop]) : shutdown;
   try {
-    const value = await host.render(bytes, signal);
+    const value = await drawPreview(host, bytes, signal);
     const selected = pages ?? Array.from({ length: Math.min(3, value.pageCount) }, (_, i) => i + 1);
     if (selected.some(page => page > value.pageCount)) throw new Error(`文档共 ${value.pageCount} 页，请选择有效页码；首次预览可省略 pages。`);
     const images = await host.pages(value.pdf, selected, signal);
@@ -302,6 +320,8 @@ export class ExternalImportService {
    * its starting document and by document_ocr, which the agent may call before opening a session or apart from it.
    */
   private ocrRead = new Map<string, Map<string, Set<number>>>();
+  /** The original as the rules read it for a session's plans, the same for every plan delivered in it while the session is in memory. */
+  private planInputs = new WeakMap<ExternalSession, PreparedImport>();
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
@@ -902,12 +922,17 @@ export class ExternalImportService {
         return { document: archive.document, assets, bytes, revision, cuts: [], plan: saved.plan };
       }
     } catch { /* Organized again. */ }
-    const recognized = new Map<string, ImportUnit>();
-    const transcripts = JSON.parse(await readFile(path.join(directory, SCANS_FILE), "utf8").catch(() => "[]")) as [string, ImportTranscript][];
-    for (const [id, transcript] of transcripts) { const unit = session.input.units.find(item => item.id === id); if (unit) recognized.set(id, pdfTranscriptReferences(unit, transcript)); }
-    const original = session.template.provenance!.sources[0], signal = this.controller.signal;
-    const input = ruleStartInput(session.input, original.relativePath!, session.template.metadata.title, recognized);
-    if (!input) throw new Error("没能按规则读出原稿，请交付文件夹。");
+    const signal = this.controller.signal;
+    let input = this.planInputs.get(session);
+    if (!input) {
+      const recognized = new Map<string, ImportUnit>();
+      const transcripts = JSON.parse(await readFile(path.join(directory, SCANS_FILE), "utf8").catch(() => "[]")) as [string, ImportTranscript][];
+      for (const [id, transcript] of transcripts) { const unit = session.input.units.find(item => item.id === id); if (unit) recognized.set(id, pdfTranscriptReferences(unit, transcript)); }
+      const original = session.template.provenance!.sources[0];
+      input = ruleStartInput(session.input, original.relativePath!, session.template.metadata.title, recognized);
+      if (!input) throw new Error("没能按规则读出原稿，请交付文件夹。");
+      this.planInputs.set(session, input);
+    }
     const paper = await planPaper({ input, template: session.template, plan, asked, rules: input.splitRules, sourceName: session.sourceName, signal });
     if (digest(paper.source) !== session.planSource) throw new Error("原稿清单和建立会话时不一样了，plan 中的 R 编号对不上。请重新调用 conversion_open 建立会话。");
     const used = chalkLeeReferencedAssetIds(paper.compiled.document);
@@ -1009,7 +1034,7 @@ export class ExternalImportService {
   private async renderOwn(bytes: Uint8Array) {
     const host = new ImportPreviewHost();
     try {
-      const value = await host.render(bytes, this.controller.signal);
+      const value = await drawPreview(host, bytes, this.controller.signal);
       if (value.audit.issues.length) throw new Error(`排版检查未通过：\n${value.audit.issues.join("\n")}`);
       return value.pageCount;
     } finally { host.close(); }

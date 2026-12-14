@@ -16,12 +16,13 @@ const image = { getSize: () => ({ width: 1000, height: 1000 }), toBitmap: () => 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => image, createFromBuffer: () => image, createFromBitmap: () => image } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(() => { throw new Error("External conversion must not load internal AI credentials"); }), conversionRequirements: vi.fn(async () => "") }));
 vi.mock("./model", () => ({ IMPORT_PROMPT_VERSION: "test", runImportAgent: vi.fn(() => { throw new Error("External conversion must not run internal AI"); }) }));
+const drawn = vi.hoisted(() => ({ count: 0 }));
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
-  async render() { return { pdf: Buffer.from("%PDF-test"), pageCount: 2, audit: { issues: [] } }; }
+  async render() { drawn.count++; return { pdf: Buffer.from("%PDF-test"), pageCount: 2, audit: { issues: [] } }; }
   async pages(_pdf: Buffer, pages: number[]) { return { count: 2, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }; }
   close() {}
 } }));
-import { ExternalImportService } from "./externalSession";
+import { ExternalImportService, renderChalkLeePreview } from "./externalSession";
 import type { ExternalConversionEvent } from "./taskQueue";
 import { getAiCredentials } from "../settings/ai";
 import { runImportAgent } from "./model";
@@ -47,6 +48,16 @@ async function writeOwnArchive(directory: string, name: string, stems: string[])
 }
 
 describe("external-agent conversion sessions", () => {
+  it("draws a document once to look at its pages a few at a time, and draws it again once it changes", async () => {
+    const shutdown = new AbortController().signal, before = drawn.count;
+    const document = Buffer.from(`document ${Math.random()}`), changed = Buffer.from(`changed ${Math.random()}`);
+    expect((await renderChalkLeePreview(document, [1], shutdown)).images.map(image => image.page)).toEqual([1]);
+    expect((await renderChalkLeePreview(document, [2], shutdown)).images.map(image => image.page)).toEqual([2]);
+    expect(drawn.count - before).toBe(1);
+    await renderChalkLeePreview(changed, [1], shutdown);
+    expect(drawn.count - before).toBe(2);
+  });
+
   it("delivers a whole document the agent made with its own tools as the conversion of the original", async () => {
     const opened = await service.openDocument(input.sourcePath);
     expect(opened).toMatchObject({ source: input.sourcePath, sourceKind: "pdf", pageCount: 1 });

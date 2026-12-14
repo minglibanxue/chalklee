@@ -34,11 +34,12 @@ function evaluate<T>(window: BrowserWindow, script: string, signal: AbortSignal)
   });
 }
 
-async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal, pageRanges?: string) {
+/** `exported`: a PDF the teacher keeps, with its structure and outline; a preview's is only looked at. */
+async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal, pageRanges?: string, exported = true) {
   signal.throwIfAborted();
   const pdf = await window.webContents.printToPDF({
     ...validatedPdfPage(page), preferCSSPageSize: true, displayHeaderFooter: false,
-    generateTaggedPDF: true, generateDocumentOutline: true,
+    ...(exported ? { generateTaggedPDF: true, generateDocumentOutline: true } : {}),
     ...(pageRanges ? { pageRanges } : {})
   });
   signal.throwIfAborted();
@@ -87,19 +88,21 @@ export class ImportPreviewHost {
       const window = await this.open(signal);
       const loaded = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; audit?: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }>(
         window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
-      const pdf = await printPdf(window, loaded.page, signal);
+      const pdf = await printPdf(window, loaded.page, signal, undefined, false);
       const rendered = await this.pages(pdf, [], signal);
       if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
       return { pdf, pageCount: rendered.count, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], renderedHtml: loaded.renderedHtml, htmlTruncated: loaded.htmlTruncated };
     } catch (error) { this.close(); throw error; }
     finally { signal.removeEventListener("abort", abort); }
   }
+  /** Images of `pages` of a PDF drawn for a preview, in the window that drew it or, for one drawn before, a window of its own. */
   async pages(pdf: Buffer, pages: number[], signal: AbortSignal): Promise<{ count: number; images: { page: number; dataUrl: string }[] }> {
     signal.throwIfAborted();
-    if (!this.window || this.window.isDestroyed()) throw new Error("请先生成预览。");
-    const window = this.window, abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
-    try { return await evaluate(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(pdf.toString("base64"))},${JSON.stringify(pages)})`, signal); }
-    finally { signal.removeEventListener("abort", abort); }
+    const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
+    try {
+      const window = this.window && !this.window.isDestroyed() ? this.window : await this.open(signal);
+      return await evaluate(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(pdf.toString("base64"))},${JSON.stringify(pages)})`, signal);
+    } finally { signal.removeEventListener("abort", abort); }
   }
   /** Page images and text of an original PDF, outside any conversion; `forOcr` renders them as a conversion sends them to OCR, without text. */
   async source(pdf: Uint8Array, pages: number[], signal: AbortSignal, forOcr = false): Promise<SourcePages> {
