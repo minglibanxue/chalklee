@@ -64,8 +64,8 @@ import {
 } from "./removedQuestions";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-const CACHE_VERSION = 22;
-const ENTRY_CACHE_VERSION = 21;
+// Earlier indexes can omit whole questions previously embedded in a solution.
+const CACHE_VERSION = 23;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
 const KNOWLEDGE_RULE = 2;
 const BASKET_VERSION = 1;
@@ -1206,7 +1206,7 @@ export class QuestionBankIndex {
     try {
       const directory = await workspaceStorageDirectory(root, ["question-bank"], false);
       const cache = await readQuestionCache<IndexCache, CachedDocument>(path.join(directory, "index.json"),
-        header => header?.version === CACHE_VERSION || header?.version === ENTRY_CACHE_VERSION, readDocument);
+        header => header?.version === CACHE_VERSION, readDocument);
       if (!cache) return empty();
       state.baseId = typeof cache.cacheId === "string" ? cache.cacheId : "";
       for (const [figure, print] of Object.entries(cache.figures ?? {})) if (typeof print === "string" || print === null) figures.set(figure, print);
@@ -1234,10 +1234,6 @@ export class QuestionBankIndex {
         for (const [sha256, aspect] of Object.entries(overlay.aspects ?? {})) if (typeof aspect === "number" || aspect === null) {
           aspects.set(sha256, aspect); state.aspects.set(sha256, aspect);
         }
-      }
-      if (cache.version === ENTRY_CACHE_VERSION) {
-        state.baseId = null;
-        for (const relativePath of documents.keys()) state.dirtyDocuments.add(relativePath);
       }
       return { documents, figures, aspects, state };
     } catch { return empty(); }

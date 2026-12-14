@@ -30,6 +30,25 @@ async function earlierFile(content: unknown[], questionStyles: Record<string, un
   return zip.generateAsync({ type: "uint8array" });
 }
 
+it("recovers whole questions from a subquestion solution without moving its other blocks", async () => {
+  const group = (id: string, part: unknown) => ({
+    type: "questionGroup", attrs: { id, number: { mode: "auto" } },
+    content: [
+      { type: "questionMaterial", attrs: { id: id + "_material" }, content: [paragraph(id + "_p")] },
+      { type: "subQuestionList", attrs: { id: id + "_list" }, content: [part] }
+    ]
+  });
+  const first = question("part");
+  const before = paragraph("before"), after = paragraph("after");
+  const withAnalysis = (content: unknown[]) => group("outer", {
+    ...first, content: [...first.content, { type: "questionAnalysis", attrs: { id: "analysis" }, content }]
+  });
+  const second = group("second", question("secondPart")), third = question("third"), last = question("last");
+  const bytes = await earlierFile([withAnalysis([before, second, third, after]), last], {});
+  const { document } = await readChalkLeeArchive(bytes);
+  expect(document.content.content).toEqual([withAnalysis([before, after]), second, third, last]);
+});
+
 /** What each question and numbered box prints, in order: its paper number, or its name as 例1. */
 function printed(document: ChalkLeeDocument) {
   const counter = chalkLeeQuestionCounter(document.appearance);

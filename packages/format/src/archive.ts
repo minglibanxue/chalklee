@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { chalkLeeAppearanceChanges, chalkLeeResolvedAppearance, type ChalkLeeStoredAppearance } from "./appearance";
 import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
-import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeQuestionFramesAsBoxes, chalkLeeUpgradedAppearance } from "./legacy";
+import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeQuestionFramesAsBoxes, chalkLeeUpgradedAppearance, restoreQuestionsInSolutions } from "./legacy";
 import { normalizeChalkLeeDocument } from "./normalize";
 import { chalkLeeUnknownTypes } from "./vocabulary";
 import {
@@ -338,7 +338,9 @@ function openedDocument(stored: StoredDocument): ChalkLeeDocument {
   if (!CHALKLEE_READABLE_SCHEMA_VERSIONS.includes(stored.schemaVersion)) {
     throw new Error(`ChalkLee document 版本不受支持：${stored.schemaVersion}`);
   }
-  return chalkLeeQuestionFramesAsBoxes({ ...stored, schemaVersion: CHALKLEE_SCHEMA_VERSION, appearance: chalkLeeResolvedAppearance(chalkLeeUpgradedAppearance(stored.schemaVersion, stored.appearance)) });
+  const appearance = chalkLeeResolvedAppearance(chalkLeeUpgradedAppearance(stored.schemaVersion, stored.appearance));
+  const document = restoreQuestionsInSolutions({ ...stored, schemaVersion: CHALKLEE_SCHEMA_VERSION, appearance });
+  return chalkLeeQuestionFramesAsBoxes(document);
 }
 
 function assertManifestAssets(manifest: ChalkLeeManifest) {

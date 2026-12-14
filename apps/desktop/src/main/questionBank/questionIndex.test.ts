@@ -326,7 +326,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(22);
+    expect(cache.version).toBe(23);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -341,7 +341,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(22);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(23);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -349,7 +349,7 @@ describe("workspace question bank index", () => {
     expect(index.search({ query: "" }).status.failedDocuments).toBe(0);
   });
 
-  it.each(["streamed", "legacy"])("indexes every ChalkLee and skips unchanged files in a %s cache", async format => {
+  it("indexes every ChalkLee and skips unchanged files in the current cache", async () => {
     const series = path.join(root, "高三", "数列卷.chalklee");
     const fixedTime = new Date(Date.UTC(2026, 0, 1));
     await utimes(series, fixedTime, fixedTime);
@@ -361,7 +361,6 @@ describe("workspace question bank index", () => {
     const cache = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "index.json"), "utf8"));
     expect(cache.documents.map((document: { relativePath: string }) => document.relativePath).sort()).toEqual(["初三/函数卷.chalklee", "高三/数列卷.chalklee"]);
 
-    if (format === "legacy") await writeFile(path.join(root, ".chalklee", "question-bank", "index.json"), JSON.stringify({ ...cache, version: 21 }));
     // Same size and time but unreadable bytes: only the cache can still answer.
     const size = (await stat(series)).size;
     await writeFile(series, new Uint8Array(size));
