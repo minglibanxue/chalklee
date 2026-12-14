@@ -111,6 +111,25 @@ describe("durable document conversion tasks", () => {
     await queue.enqueue(source("paper"), true); await wait("paper", "running");
     expect(convert).toHaveBeenCalledTimes(2); expect(queue.list()[0].phase).toBeUndefined();
   });
+  it.each(["rest", { from: 3, to: 7 }] as const)("uses ChalkLee AI for page selection %j after a rules result is gone", async part => {
+    const { queue, jobs, wait, options } = await setup();
+    const pdf = source("paper", path.dirname(options.filePath));
+    await queue.enqueue({ ...pdf, method: "rules" });
+    await wait("paper", "running");
+    const first = jobs.get("paper")!;
+    expect(first.task.method).toBe("rules");
+    first.resolve(result(first.task));
+    await wait("paper", "completed");
+
+    await queue.convertPart(pdf, part, true);
+    await wait("paper", "running");
+    const next = jobs.get("paper")!;
+    expect(next.task.method).toBeUndefined();
+    expect(next.task.into).toBeUndefined();
+    next.resolve(result(next.task));
+    await wait("paper", "completed");
+  });
+
   it("resets the timer for a fresh reconversion", async () => {
     const { queue, jobs, wait } = await setup();
     const start = Date.now();

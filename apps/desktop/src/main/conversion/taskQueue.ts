@@ -230,6 +230,8 @@ export class ConversionTaskQueue {
     const task: ConversionTask = existing ?? { ...source, id: randomUUID(), createdAt: now, updatedAt: now, status: "queued", elapsedMs: 0, attempt: 0, attempts: [] };
     if (existing?.agent) { await this.options.stopExternal?.(existing); delete existing.agent; delete existing.sessionId; }
     task.source = source.source; task.snapshot = source.snapshot;
+    // Page selection always uses ChalkLee AI, even when the previous run used rules.
+    delete task.method;
     task.part = { from: range.from, to: range.to, context: done ? neighbouringPages(range, done.parts) : [] };
     if (request === "rest") task.rest = true; else delete task.rest;
     task.into = task.retryOf = done ? target : undefined;
