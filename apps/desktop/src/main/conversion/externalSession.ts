@@ -533,7 +533,7 @@ export class ExternalImportService {
       note: [
         `ChalkLee 按原稿${scans.pages.length ? "文字层（扫描页用文字识别）" : "文字层"}和题号、选项、答案的写法整理的底稿，没有经过 AI：文字照原稿，题目怎么分、答案归属和题图位置要核对。`,
         ...pdf ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
-        ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：识别没有经过核对，文字、公式和数字要对照原稿逐处检查，题图范围也要看。"] : [],
+        ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：文字通常也准确，看页面时看出读错的再改，不必逐字核对；题图范围在 preview 的成品页面上对照原稿看，不必逐张打开 assets 里的图片。"] : [],
         ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
         ...scans.left.length ? [`第 ${pageRuns(scans.left)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
         "imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。",

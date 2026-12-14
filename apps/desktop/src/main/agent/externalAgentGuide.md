@@ -38,7 +38,7 @@ ChalkLee AI 转了一部分就停下（如模型余额不足）、原稿旁留�
 
 - `start.folder` 是底稿文件夹：`document.json` 是整份文档，`assets/` 是图片（可以分子文件夹），文件名去掉扩展名就是 `assetId`。可以直接在这个文件夹里改，也可以复制到别处再改。
 - 底稿的文字照原稿，通常准确；要你核对和修改的是：题目怎么分、选项和小问是否分开、答案解析归到哪道题、题图放在哪道题。PDF 的底稿按页面上的文字位置读出，分错的比 Word 多，英语等文科卷尤其要逐题核对。
-- `start.ocrPages`：用文字识别读出的扫描页。识别没有经过核对，这些页的文字、公式、数字和题图范围都要对照原稿逐处检查。
+- `start.ocrPages`：用文字识别读出的扫描页。识别出的文字通常也准确，看页面截图时看出读错的再改，不必逐字核对。题图是按识别结果从原稿裁的，用 `conversion_deliver` 的 `preview:true` 看成品页面、和原稿页面对照即可，不必逐张打开 `assets/` 里的图片。
 - `start.imagePages`：读不出文字、也没有识别的页，整页保留成一张图片（在 `assets/pages/`），要转成文字和题目；返回了 `ocr` 时可以先用 `document_ocr` 识别这些页。
 - `start.formulaPictures`、`start.tablePictures`：文字层存不下、截成图片的公式和表格有几处，图片在 `assets/formulas/`、`assets/tables/`，要看图改写成公式和表格。
 - `start.unsure`：程序没把握的地方（题号、页码、那一行的开头、原因，`nodeId` 是它在 `document.json` 中所在的题目），先看这些。交付时这些题还和底稿一模一样的，会提醒你一次。
