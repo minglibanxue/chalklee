@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemLocation, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import { pageRangesText } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
@@ -10,6 +10,29 @@ import { useConversionClock } from "./hooks";
 import { EXTERNAL, ExternalHandOffButton, useExternalHandOff, type ExternalHandOffActions } from "./ExternalHandOff";
 
 const FIX_ONE_BY_ONE = 5;
+
+/** Show the differing characters in context. Keep the full note for the tooltip, navigation and edits. */
+function reviewReason(reason: string) {
+  const match = /^“(\p{Script=Han}{1,40})”也可能是“(\p{Script=Han}{1,40})”，请对照原稿核对$/u.exec(reason);
+  if (!match || match[1] === match[2]) return reason;
+  const a = [...match[1]], b = [...match[2]], shorter = Math.min(a.length, b.length);
+  let start = 0, tail = 0;
+  while (start < shorter && a[start] === b[start]) start++;
+  while (tail < shorter - start && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
+  // Keep short phrases intact. For longer ones, cut only shared words around a local discrepancy.
+  const longest = Math.max(a.length, b.length);
+  if (longest - start - tail > 4) return reason;
+  const left = a.slice(start, a.length - tail).join(""), right = b.slice(start, b.length - tail).join("");
+  let before = a.slice(0, start).join(""), after = a.slice(a.length - tail).join("");
+  if (longest > 8) {
+    const words = new Intl.Segmenter("zh", { granularity: "word" });
+    before = [...words.segment(before)].at(-1)?.segment ?? "";
+    const end = words.segment(after).containing(1);
+    if (end) after = after.slice(0, end.index + end.segment.length);
+  }
+  const reading = (change: string) => <>“{before}{change && <b>{change}</b>}{after}”</>;
+  return <><span className="source-conversion-reading">原稿是{reading(left)}</span><span className="source-conversion-reading">还是{reading(right)}？</span></>;
+}
 
 /**
  * The conversion this document is the unfinished result of, has places to check from, or that is continuing into it. The
@@ -148,8 +171,10 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
     <span className="source-conversion-symbol" aria-hidden="true">{task.status === "queued" ? <Clock3 size={18} /> : activity?.stalled || failed ? <AlertCircle size={18} /> : delivered || pages ? <Check size={18} /> : <LoaderCircle size={18} className="ai-import-spinner" />}</span>
     <div className="source-conversion-copy" role="status">
       <strong title={status}>{status}</strong>
-      <span className="source-conversion-detail">{current && !error
-        ? <button type="button" className="source-conversion-place" title={description} onClick={() => go(current)}>{description}</button>
+      <span className="source-conversion-detail">{current && told && !error
+        ? <button type="button" className="source-conversion-place" title={description} onClick={() => go(current)}>
+          <span className="source-conversion-location">{followUpItemLocation(told)}</span>：{reviewReason(told.reason)}
+        </button>
         : <span title={hint} aria-live={activity ? "off" : undefined}>{description}</span>}</span>
     </div>
     <div className="source-conversion-actions">

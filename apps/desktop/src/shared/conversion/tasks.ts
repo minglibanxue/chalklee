@@ -247,13 +247,14 @@ export const followUpItemReviewed = (item: ImportFollowUpItem, items: readonly I
 const NEARBY_WORDS = 16;
 /** A page of the original, or of the answer file converted with it. */
 const pageText = (item: Pick<ImportFollowUpItem, "page" | "sourceId">) => item.page ? `${item.sourceId ? "答案" : ""}第 ${item.page} 页` : "";
-export function followUpItemText(item: ImportFollowUpItem) {
+export function followUpItemLocation(item: ImportFollowUpItem) {
   // Its paragraph is recorded where the number alone may be several questions; the page tells them apart.
-  if (item.question) return `${item.nodeId || item.assetId ? pageText(item) : ""}第 ${item.question} 题：${item.reason}`;
+  if (item.question) return `${item.nodeId || item.assetId ? pageText(item) : ""}第 ${item.question} 题`;
   const words = (item.nodeId || item.assetId) && item.sourceText;
   const near = words ? `“${words.length > NEARBY_WORDS ? `${words.slice(0, NEARBY_WORDS)}…` : words}”附近` : "";
-  return `${pageText(item)}${near}：${item.reason}`;
+  return `${pageText(item)}${near}`;
 }
+export const followUpItemText = (item: ImportFollowUpItem) => `${followUpItemLocation(item)}：${item.reason}`;
 /** What ChalkLee AI is asked for one place: only that place, in this document, without side files. */
 export const followUpItemRequest = (item: ImportFollowUpItem) => {
   const place = followUpItemText(item), page = pageText(item);

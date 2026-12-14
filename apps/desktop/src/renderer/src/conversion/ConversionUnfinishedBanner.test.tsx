@@ -111,6 +111,23 @@ describe("unfinished conversion banner on a document", () => {
     await click("第 4 页：保留为原图");
     expect(handlers.onReveal).toHaveBeenLastCalledWith(page);
   });
+  it.each([
+    ["“大家都说小马跑得很快可以获胜”也可能是“大家都说小马跑的很快可以获胜”，请对照原稿核对", "原稿是“跑得很快”还是“跑的很快”？"],
+    ["“苹果香蕉”也可能是“苹果和香蕉”，请对照原稿核对", "原稿是“苹果香蕉”还是“苹果和香蕉”？"],
+    ["“向北走”也可能是“向南走”，请对照原稿核对；题图不完整", "“向北走”也可能是“向南走”，请对照原稿核对；题图不完整"]
+  ])("keeps the full note for locating and framing when showing %s", async (reason, shown) => {
+    const item = { question: "5", reason };
+    const followUp = { questions: ["5"], pages: [], items: [item] };
+    const handlers = { ...callbacks(), onFrame: vi.fn(() => true) };
+    render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 5, conversion: { followUp } } } as unknown as ConversionTask["result"] }), handlers);
+    const place = container.querySelector<HTMLButtonElement>(".source-conversion-place")!;
+    expect(place.textContent).toBe(`第 5 题：${shown}`);
+    expect(place.title).toBe(`第 5 题：${item.reason}`);
+    await click(place.textContent!);
+    expect(handlers.onReveal).toHaveBeenCalledWith(item);
+    await click("框出修改");
+    expect(handlers.onFrame).toHaveBeenCalledWith(item, "q5");
+  });
   it("checks a place off only when ChalkLee AI changed the document, and brings it back on undo", async () => {
     const followUp = { questions: ["37", "41"], pages: [], items: [{ question: "37", page: 7, reason: "结构可能不对" }, { question: "41", page: 7, reason: "题号不对" }] };
     const handlers = render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 45, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] }));

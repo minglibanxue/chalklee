@@ -71,8 +71,6 @@
 .source-conversion-banner.is-stalled .source-conversion-symbol { box-shadow: inset 0 0 0 1px var(--cm-ui-warning-border), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06); }
 /* Keep one row across normal pane widths and truncate the description; buttons wrap only when even the status label cannot fit. */
 .source-conversion-copy { display: flex; align-items: baseline; flex: 1 1 100px; gap: 10px; min-width: 0; font-size: var(--cm-font-size-small); line-height: 1.5; }
-/* The reason is what the teacher acts on: it takes its full width, and the buttons move to a second row only when it cannot fit. */
-.source-conversion-banner.has-places .source-conversion-copy { flex-basis: auto; max-width: calc(100% - 38px); }
 .source-conversion-copy > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-conversion-copy strong { flex: none; color: var(--cm-ui-heading); font-weight: 600; }
 .source-conversion-copy > span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
@@ -779,11 +777,37 @@
   outline: 2px solid var(--cm-theme-accent-deep);
   outline-offset: 1px;
 }
-.source-conversion-steps { display: flex; align-items: center; gap: 2px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
-.source-conversion-steps > span { min-width: 34px; text-align: center; }
-.source-conversion-steps button { border-color: transparent; background: transparent; }
-button.source-conversion-place { min-width: 0; max-width: 100%; overflow: hidden; padding: 0; border: 0; font: inherit; background: none; color: var(--cm-theme-accent-ink); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-button.source-conversion-place:hover { text-decoration: underline; }
+/* Keep the review actions in place as the teacher moves between short and long notes. */
+.source-conversion-banner.has-places { container: conversion-review / inline-size; border-bottom-width: .5px; }
+.source-conversion-banner.has-places.is-done .source-conversion-symbol {
+  width: 18px; height: 18px; margin-right: -5px; background: none; box-shadow: none;
+}
+.source-conversion-banner.has-places .source-conversion-copy { flex-basis: 0; align-items: center; gap: 14px; }
+.source-conversion-banner.has-places .source-conversion-copy strong { max-width: 40%; font-weight: 500; }
+.source-conversion-banner.has-places .source-conversion-detail { overflow: visible; }
+button.source-conversion-place {
+  min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--cm-ui-muted); cursor: pointer;
+  font: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; text-wrap: pretty;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.source-conversion-location { color: var(--cm-theme-accent-ink); font-weight: 500; }
+.source-conversion-reading { display: inline-block; max-width: 100%; }
+.source-conversion-reading b { font-weight: 600; color: var(--cm-ui-heading); }
+.source-conversion-steps { display: flex; align-items: center; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
+.source-conversion-steps > span { min-width: 30px; text-align: center; }
+.source-conversion-banner.has-places .source-conversion-actions button { border-width: .5px; }
+.source-conversion-banner.has-places .source-conversion-actions button.is-icon { border-color: transparent; background: transparent; color: var(--cm-ui-muted); }
+@container conversion-review (max-width: 680px) {
+  .source-conversion-actions { gap: 4px; justify-content: flex-end; }
+  .source-conversion-actions button:not(.is-icon) { padding-inline: 8px; }
+  .source-conversion-banner.has-places .source-conversion-copy { gap: 8px; }
+  /* Converting in parts needs room for the page range and the extra continuation button. */
+  .source-conversion-actions:has(button[aria-haspopup="dialog"]) { width: 100%; }
+  .source-conversion-steps { margin-right: auto; }
+}
+@container conversion-review (max-width: 530px) {
+  .source-conversion-actions { width: 100%; }
+}
 .source-conversion-actions button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 2px; }
 .app-titlebar .conversion-tasks-trigger.is-running { color: var(--cm-theme-accent-ink); }
 /* The task list and the basket fill the right pane like the conversation. */
