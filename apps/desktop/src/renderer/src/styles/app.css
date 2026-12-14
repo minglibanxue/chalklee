@@ -33,5 +33,6 @@
 @import "./app/whiteboard.css";
 @import "./app/plugins.css";
 @import "./app/layout.css";
+@import "./app/cleanup.css";
 @import "./app/remote-pairing.css";
 @import "./app/phone.css";
