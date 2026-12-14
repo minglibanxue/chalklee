@@ -104,6 +104,14 @@ describe("native PDF text eligibility and source extraction", () => {
     ]);
     expect(value.blocks).toHaveLength(value.lines.length);
   });
+  it("keeps a question number printed in pieces out of the formula cut from its line when converting by rules", () => {
+    const prose = [200, 220, 240, 260].map(top => item("另一行完整的正文内容。", 50, top, 110));
+    const read = readPdfPageByRules({ items: [...body, ...prose, item("1", 50, 160, 5), item("4.", 55, 160, 8), item("原式=", 66, 160, 25), item("1", 93, 153, 5), item("3", 93, 165, 5)] }, geometry, 1);
+    expect(read?.lines.map(line => line.text)).toContain("14.");
+    const strip = read?.regions?.find(region => region.text.includes("原式"));
+    expect(strip?.text).not.toMatch(/1\s*4\./);
+    expect(strip!.box[0]).toBeGreaterThan(63 / 600 * 1000);
+  });
   it("joins the lines of a paragraph the page wrapped when converting by rules, but not across a question or a short line", () => {
     const read = readPdfPageByRules({ items: [
       item("5.某部门要在一条笔直的东西方向的马路边植树，准备利用运输车将树苗从集中存放点 M 处运", 50, 80, 510),

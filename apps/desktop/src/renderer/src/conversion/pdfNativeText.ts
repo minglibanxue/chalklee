@@ -298,11 +298,22 @@ function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: numb
   // Converting by rules keeps a question number or option letter that opens a strip's line as text, so the question is
   // still found; the strip is cut after it.
   if (local) for (const band of bands) {
-    let leading = band.runs.filter(run => !run.math && LEADING_LABEL.test(run.item.str)
-      && !band.runs.some(other => other !== run && other.x < run.x && Math.abs(other.y - run.y) < run.height * .3));
+    // A label may be printed in pieces ("1" then "4."): the runs opening a line that together read as one.
+    let found: PdfRun[][] = [];
+    for (const first of band.runs) {
+      const line = band.runs.filter(run => Math.abs(run.y - first.y) < first.height * .3).sort((a, b) => a.x - b.x);
+      if (line[0] !== first) continue;
+      for (let end = 1; end <= Math.min(3, line.length); end++) {
+        const pieces = line.slice(0, end), last = pieces[end - 1];
+        if (last.math || end > 1 && last.x - (pieces[end - 2].x + pieces[end - 2].width) > first.height * .3) break;
+        if (LEADING_LABEL.test(pieces.map(run => run.item.str).join(""))) { found.push(pieces); break; }
+      }
+    }
     // Options side by side in the strip stay in it together, the first letter too: kept out, it would stand alone as
     // the only option. The question's number still opens the question.
-    if (band.runs.some(run => !leading.includes(run) && /^\s*[A-H]\s*[.．、]/.test(run.item.str))) leading = leading.filter(run => !/^\s*[A-H]/.test(run.item.str));
+    const letter = (pieces: PdfRun[]) => /^\s*[A-H]/.test(pieces.map(run => run.item.str).join(""));
+    if (band.runs.some(run => !found.some(pieces => pieces.includes(run)) && /^\s*[A-H]\s*[.．、]/.test(run.item.str))) found = found.filter(pieces => !letter(pieces));
+    const leading = found.flat();
     if (!leading.length || leading.length === band.runs.length) continue;
     band.runs = band.runs.filter(run => !leading.includes(run));
     band.labels = leading;
