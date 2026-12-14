@@ -5085,7 +5085,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                   className={`chalklee-toolbar-source-trigger${libraryBeside.shown ? " active" : ""}`}
                   aria-label={libraryBeside.shown ? "关闭分屏搜索" : "分屏搜索"}
                   aria-pressed={libraryBeside.shown}
-                  title={libraryBeside.shown ? "关闭分屏搜索（Esc）" : "分屏搜索：在文档旁查找并插入题目与知识"}
+                  title="分屏搜索"
                   onMouseDown={event => event.preventDefault()}
                   onClick={libraryBeside.onToggle}
                 >
