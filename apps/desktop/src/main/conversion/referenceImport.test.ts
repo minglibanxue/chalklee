@@ -642,6 +642,24 @@ describe("shared reference conversion", () => {
       expect(JSON.stringify(first)).not.toContain("1. 计算");
     });
 
+    it("takes the answer filled in before a cloze question's number as its answer, the passage's later blanks its questions", async () => {
+      const passage: any = { type: "paragraph", attrs: { id: "passage" }, content: [{ type: "text", text: "It was a " }, { type: "blank", attrs: { id: "blank_1", label: "1", widthPt: 60 } },
+        { type: "text", text: " day, so we went out and " }, { type: "blank", attrs: { id: "blank_2", label: "2", widthPt: 60 } }, { type: "text", text: " songs on the way to the park." }] };
+      // The original ends with question 1: the options of 2 are on a page it leaves out.
+      const lines: Record<string, string> = { title: "完形填空", q1a: "(B) 1.A.rainy", q1b: "B.sunny", q1c: "C.snowy", q1d: "D.cloudy" };
+      const words = { ...paper(), units: [{ ...paper().units[0], blocks: [paragraph("title", lines.title), passage, ...Object.entries(lines).slice(1).map(([id, text]) => paragraph(id, text))],
+        sourceRoles: Object.fromEntries(["title", "passage", ...Object.keys(lines)].map(id => [id, "body" as const])), sourceQuestionNumbers: { q1a: "1", q1b: "1", q1c: "1", q1d: "1" } }] };
+      reply(() => ({ fragments: [{ key: "title", blocks: [{ ref: "title", as: "heading", level: 2 }] }, { key: "cloze", blocks: [{ type: "questionGroup", number: "", kind: "cloze", material: [{ ref: "passage" }],
+        questions: [{ number: "1", kind: "choice", stem: [], options: ["a", "b", "c", "d"].map(letter => ({ label: letter.toUpperCase(), content: [{ ref: `q1${letter}`, stripPrefix: letter === "a" ? "(B) 1.A." : `${letter.toUpperCase()}.` }] })) }] }] }] }));
+      const result = await run(words);
+      expect(result.failure).toBe("");
+      expect(stages()).not.toContain("reference-plan-repair");
+      const questions = questionsIn(compiledOf(words, result.draft).find(block => block.type === "questionGroup"));
+      expect(questions.map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+      const regions = Object.fromEntries(questions[0].content.map((region: any) => [region.type, importText(region)]));
+      expect(regions).toMatchObject({ optionGroup: expect.stringMatching(/^rainy\s*sunny\s*snowy\s*cloudy$/), questionAnswer: "B" });
+    });
+
     it("sends back a question left with nothing but its parts, which could not be saved, keeping the rest of its fragment", async () => {
       const lines: Record<string, string> = { title: "找规律填数", ex: "例 1 按规律在括号内填数。", ex1: "(1) 1，3，5，（ ）；", ex2: "(2) 2，4，6，（ ）。", q2: "2. 解方程 x+1=3。" };
       const words = { ...paper(), units: [{ ...paper().units[0], blocks: Object.entries(lines).map(([id, text]) => paragraph(id, text)),

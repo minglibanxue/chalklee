@@ -1,5 +1,5 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
-import { importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel } from "./questionAnchors";
+import { importAnswerBracket, importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel } from "./questionAnchors";
 import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "./splitRules";
 import { chapterLabel, importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading, testSetLabel } from "./answerSource";
 
@@ -267,9 +267,9 @@ export function mergeAdjacentBlanks(content: ChalkLeeInlineNode[], unbracketed =
   return output;
 }
 
-// "()12." has the answer's brackets before the number, and "(1)22." a mark misprinted there.
-// "⑴" is "(1)" printed as one character.
-const NUMBER_LABEL = /^(?:\d{1,3},|(?:\(\d{0,2}\))?\d+[.、)](?:[A-H][.、:：)]|[⑴-⒇]|\(\d{1,2}\))?|(?:\(\d+\))?(?:\(\d+\)|\((?:I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻⅰ-ⅻ])\)|[①-⑳⑴-⒇])|\([A-H]\)|[A-H][.、:：)])$/i;
+// "()12." has the answer's brackets before the number, "(B)12." the answer filled in them, and "(1)22." a mark
+// misprinted there. "⑴" is "(1)" printed as one character.
+const NUMBER_LABEL = /^(?:\d{1,3},|(?:\((?:\d{0,2}|[A-H]{1,4}|[TF√×✓✗])\))?\d+[.、)](?:[A-H][.、:：)]|[⑴-⒇]|\(\d{1,2}\))?|(?:\(\d+\))?(?:\(\d+\)|\((?:I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻⅰ-ⅻ])\)|[①-⑳⑴-⒇])|\([A-H]\)|[A-H][.、:：)])$/i;
 // "50 。" is a number typed with the Chinese full stop for its point.
 const compactPrefix = (s: string) => s.replace(/\s/g, "").replace(/[．。]/g, ".").replace(/，/g, ",").replace(/（/g, "(").replace(/）/g, ")");
 export function wordPrefixLength(text: string, prefix: string): number {
@@ -478,7 +478,10 @@ export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBloc
       && numberedLines[0]?.[1] === "1" && (numberedLines.length === 1 || sequentialLines);
     const exerciseCuts = sectionThenExercises ? numberedLines.map(match => match.index!) : header && sequentialLines ? numberedLines.slice(1).map(match => match.index!) : [];
     const checkboxCuts = !header && !ordered ? checkboxOptionCuts(block.content) : [];
-    const cuts = [0, ...vocabulary, ...blankExerciseCuts(plain), ...exerciseCuts, ...following, ...(ordered ? options.map(match => match.index! + match[0].indexOf(match[1])) : []),
+    // "(B) 1.A.rainy": an answer filled in before the number stays with option A when nothing comes between, its number
+    // read with that option as a cloze question's is.
+    const answeredFirst = header && importAnswerBracket(plain) && options[0]?.index === afterHeader ? 1 : 0;
+    const cuts = [0, ...vocabulary, ...blankExerciseCuts(plain), ...exerciseCuts, ...following, ...(ordered ? options.slice(answeredFirst).map(match => match.index! + match[0].indexOf(match[1])) : []),
       ...checkboxCuts,
       ...sideBySideParts(body).map(cut => cut + afterHeader),
       ...[...plain.matchAll(/【(?:参考答案|答案|解析|分析|详解|解答|点睛)】/g)].map(match => match.index!), plain.length];

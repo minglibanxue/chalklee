@@ -6,7 +6,7 @@ import { isImportSampleHeading, normalizeImportNumber } from "../../shared/conve
 /** A worked solution's own title: one restating a part ("(1) 求离心率。", "(2)(i) 求轨迹方程。") or a short bracketed
  * heading on a line of its own ("【审题】", "【误区提示】"). */
 const restatesPart = (text: string) => /^\s*[（(]\s*(?:\d{1,2}|[ⅰ-ⅻⅠ-Ⅻ]|[ivx]{1,4})\s*[)）]/i.test(text) || /^\s*【[^】\n]{1,8}】\s*$/.test(text);
-import { importPunctuatedQuestionStart, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
+import { importAnswerBracket, importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { numbersUnderPictures } from "./structuredContent";
 
 /**
@@ -233,7 +233,7 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
         // Refuse the requested deletion of a score or stem, but still accept
         // its leading printed label. Hydration keeps every remaining source
         // character, including “（13分）”, in the editable document.
-        const label = value.stripPrefix.match(wordAnswerLabel)?.[0] ?? value.stripPrefix.match(wordAnalysisLabel)?.[0] ?? value.stripPrefix.match(/^\s*(?:[（(]\s*[）)]\s*)?\d+[.．、)）](?:\s*[A-H][.．、:：)）])?/)?.[0];
+        const label = value.stripPrefix.match(wordAnswerLabel)?.[0] ?? value.stripPrefix.match(wordAnalysisLabel)?.[0] ?? value.stripPrefix.match(/^\s*(?:[（(]\s*(?:[A-H]{1,4}|[TF√×✓✗])?\s*[）)]\s*)?\d+[.．、)）](?:\s*[A-H][.．、:：)）])?/)?.[0];
         const { stripPrefix: _rejected, ...retained } = value;
         value = retained;
         if (label) {
@@ -478,7 +478,7 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
     const misprintedHere = (printed?: string) => !!slip && slip.printed === printed && slip.expected === normalizeImportNumber(number ?? "");
     if (node.ref && node.stripPrefix) {
       const prefix = String(node.stripPrefix);
-      const numbered = prefix.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）,，]|\s))/);
+      const numbered = prefix.match(/^\s*(?:[（(]\s*(?:[A-H]{1,4}|[TF√×✓✗])?\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）,，]|\s))/);
       // A (1)/(2) inside question 15 is source content, not question 15's label; "(1) 15." is, with a mark misprinted before it.
       const after = prefix.match(/^\s*[（(]\s*\d{1,2}\s*[）)]\s*(\d{1,3})\s*[.．、]\s*$/)?.[1];
       // A key prints a part's answer with its question's number before the part's, "15.⑴" or "15.(1)": the part's own label.
@@ -499,17 +499,22 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       const text = source.get(node.ref) ?? "";
       // "A dog …" on an option's second line is the article, not the label.
       const printedOption = text.match(optionOpenings.has(node) ? /^\s*(?:[（(][ \t]*)?([A-H])(?:[ \t]*[.．、:：)）][ \t]*|[ \t]+)/ : /^\s*(?:[（(][ \t]*)?([A-H])[ \t]*[.．、:：)）][ \t]*/);
-      const printedQuestion = text.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:(\d{1,3})[ \t]*(?:\.(?!\d)|[．、])|[（(]\s*(\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)])[ \t]*/i);
+      // "(B) 1." has the answer filled in before the number: it goes with the number, to be the question's answer.
+      const answered = importAnswerBracket(text)?.prefix ?? "";
+      const printedQuestion = text.slice(answered.length).match(/^\s*(?:[（(]\s*[）)]\s*)?(?:(\d{1,3})[ \t]*(?:\.(?!\d)|[．、])|[（(]\s*(\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)])[ \t]*/i);
       const sameNumber = printedQuestion && (printedQuestion[1] ?? printedQuestion[2]).normalize("NFKC").toUpperCase()
         === (number ?? "").normalize("NFKC").replace(/[()\s]/g, "").replace(/[.．、]$/, "").toUpperCase();
       const regionLabel = region === "answer" ? text.match(wordAnswerLabel)?.[0] : region === "analysis" ? text.match(wordAnalysisRegionLabel)?.[0] : undefined;
-      const prefix = regionLabel ?? (option && printedOption?.[1] === option ? printedOption[0]
+      // "41.A.fantasy", "(B) 41.A.fantasy": the question's number printed on its first option goes with the letter.
+      const numberedOption = option === "A" ? importNumberedFirstOption(text) : undefined;
+      const prefix = regionLabel ?? (numberedOption && importPunctuatedQuestionStart(text) === normalizeImportNumber(number ?? "") ? numberedOption
+        : option && printedOption?.[1] === option ? printedOption[0]
         // An answer split from "【答案】26. F 27. A" keeps its item number; inside question 26 it is that question's label.
         : ["stem", "material", "answer", "analysis"].includes(region ?? "") && printedQuestion
           && sameNumber
           && (!printedQuestion[2] || /^[（(]/.test(number ?? ""))
-          && (region !== "material" || !/^\s*_{2,}/.test(text.slice(printedQuestion[0].length))) ? printedQuestion[0]
-        : printedQuestion && misprintedHere(printedQuestion[1]) ? printedQuestion[0]
+          && (region !== "material" || !/^\s*_{2,}/.test(text.slice(answered.length + printedQuestion[0].length))) ? answered + printedQuestion[0]
+        : printedQuestion && misprintedHere(printedQuestion[1]) ? answered + printedQuestion[0]
         // Its number misprinted with a comma after it.
         : questionOpenings.has(node) && !/^[（(]/.test(number ?? "") && text.match(/^\s*(\d{1,3})\s*[,，](?=\s*[A-Za-z\p{Script=Han}])/u)?.[1] === normalizeImportNumber(number ?? "") ? text.match(/^\s*\d{1,3}\s*[,，]/)![0]
         // A part numbered "①" would have it twice.
@@ -804,7 +809,8 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
       if (!entry) throw new Error(`原稿片段不存在：${value.ref}`);
       if (seen.has(value.ref)) throw new Error(`原稿片段重复：${value.ref}；每个ref只能使用一次。`);
       seen.add(value.ref);
-      const sourceOption = entry.text.match(/^\s*(?:[（(]\s*)?([A-H])[.．、:：)）]/)?.[1];
+      // "(B) 1.A.rainy" opens with the answer filled in before the number, not with option B.
+      const sourceOption = importAnswerBracket(entry.text) ? undefined : entry.text.match(/^\s*(?:[（(]\s*)?([A-H])[.．、:：)）]/)?.[1];
       if (sourceOption && optionLabel && sourceOption !== optionLabel) throw new Error(`原稿片段 ${entry.ref} 是 ${sourceOption} 选项，不能移入 ${optionLabel} 选项。`);
       const subNumbers = childNumbers.get(entry.ref) ?? [];
       // The part's own number; a nested part may be written with its parent's ("(2)(ⅰ)").

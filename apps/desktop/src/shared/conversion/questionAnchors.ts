@@ -4,8 +4,10 @@ export function importQuestionAnchors(text: string): RegExpMatchArray[] {
   // number, not a decimal.
   // A bare number followed by a checkbox of its own ("16 □", "10 $\\square$", a row "10 □  8 □  6 □") is a primary-school
   // choice, never a question number; nor is one before a box or circle to fill in ("3 [○] 5").
-  return [...text.matchAll(/^[^\S\r\n]*(?:\*{1,2})?(?:[（(][^\S\r\n]*[）)][^\S\r\n]*)?(\d{1,3})(?:(?:\.(?!\d)|\.(?=(?:19|20)\d\d(?:年|[^\S\r\n]*[—–~～-])|1?\d月\d{1,2}日)|[．、])[^\S\r\n]*|[^\S\r\n]+)(?:\*{1,2})?/gm)]
+  return [...text.matchAll(/^[^\S\r\n]*(?:\*{1,2})?(?:[（(][^\S\r\n]*(?:[A-H]{1,4}|[TF√×✓✗])?[^\S\r\n]*[）)][^\S\r\n]*)?(\d{1,3})(?:(?:\.(?!\d)|\.(?=(?:19|20)\d\d(?:年|[^\S\r\n]*[—–~～-])|1?\d月\d{1,2}日)|[．、])[^\S\r\n]*|[^\S\r\n]+)(?:\*{1,2})?/gm)]
     .filter(match => {
+      // An answer filled in the brackets ("(B) 1.") is before a number with its point only.
+      if (/[（(][^\S\r\n]*[^\s）)]/.test(match[0])) return /[.．、]/.test(match[0]) && !!importAnswerBracket(text.slice(match.index!).replace(/^\*{1,2}/, ""));
       if (/[.．、]/.test(match[0])) return true;
       const rest = text.slice(match.index! + match[0].length).split(/\r?\n/, 1)[0].trim();
       // "1 9 9 3" on a line of its own is a row of a sum written out, not question 1.
@@ -140,8 +142,27 @@ export function importLetteredLabel(text: string): { letter: string; number: num
   return { letter: found[1], number, label: `${found[1]}${number}` };
 }
 
-/** "41. A. ": the number of a question printed on its first option, as cloze questions are. */
-export const importNumberedFirstOption = (text: string) => text.match(/^\s*\d{1,3}\s*[.．、]\s*A\s*[.．、]\s*/)?.[0];
+/**
+ * "(B) 1.", "（ AC ）12．", "(√)3、": the answer written in the brackets a worksheet prints before each number, as a
+ * teacher's copy has it filled in, with the question's words or options after the number. A row of options,
+ * "(A) 1. (B) 2.", goes on with the next letter after the number; "(A) 1.5" has no number of a question, and "(A) 1."
+ * on a line of its own may be an option.
+ */
+export function importAnswerBracket(text: string): { answer: string; prefix: string } | undefined {
+  const match = text.match(/^[^\S\r\n]*[（(][^\S\r\n]*([A-H]{1,4}|[TF√×✓✗])[^\S\r\n]*[）)][^\S\r\n]*(?=\d{1,3}[^\S\r\n]*(?:\.(?!\d)|[．、])[^\S\r\n]*\S)/);
+  if (!match) return undefined;
+  const after = text.slice(match[0].length).replace(/^\d{1,3}[^\S\r\n]*[.．、]/, "");
+  const next = after.match(/^[^\S\r\n]*[（(]?[^\S\r\n]*([A-H])[^\S\r\n]*[.．、:：)）]/)?.[1];
+  if (match[1].length === 1 && next && next.charCodeAt(0) === match[1].charCodeAt(0) + 1) return undefined;
+  return { answer: match[1], prefix: match[0] };
+}
+
+/** "41. A. ": the number of a question printed on its first option, as cloze questions are; "( )41. A." and "(B) 41. A." too. */
+export const importNumberedFirstOption = (text: string) => {
+  const bracket = importAnswerBracket(text)?.prefix ?? text.match(/^\s*[（(]\s*[）)]\s*(?=\d)/)?.[0] ?? "";
+  const first = text.slice(bracket.length).match(/^\s*\d{1,3}\s*[.．、]\s*A\s*[.．、]\s*/)?.[0];
+  return first && bracket + first;
+};
 
 export function importOptionAnchors(text: string): RegExpMatchArray[] {
   const marked = [...text.matchAll(/(?:^|\s)(?:\*{1,2})?([A-H])[ \t]*[.．、:：)）](?:\*{1,2})?[ \t]*/g)].filter(match => {

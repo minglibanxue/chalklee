@@ -95,6 +95,14 @@ describe("设为题目", () => {
     expect(undo(next, tr => { const back = next.apply(tr); expect(back.doc.eq(unread().doc)).toBe(true); })).toBe(true);
   });
 
+  it("takes the answer filled in the brackets before a number as the question's answer", () => {
+    const current = select(state([p("s1", "(B) 1.A.rainy B.sunny C.snowy D.cloudy"), p("s2", "( C )2. What does he do?"), p("o2", "A.cook B.walk C.read")]), "(B) 1.", "C.read");
+    const blocks = mark(current).state.doc.content.content;
+    expect(blocks.map(block => block.type.name)).toEqual(["question", "question"]);
+    expect(parts(blocks[0])).toEqual({ stem: "", A: "rainy", B: "sunny", C: "snowy", D: "cloudy", answer: "B" });
+    expect(parts(blocks[1])).toEqual({ stem: "What does he do?", A: "cook", B: "walk", C: "read", answer: "C" });
+  });
+
   it("makes one question of words without a number, and numbers that carry on the paper's become automatic", () => {
     const current = select(state([
       question("q1", { mode: "auto" }, stem("q1s", p("q1p", "第一题"))),

@@ -31,7 +31,7 @@ import { carryOverConversionStorage, openConversionStorage } from "./cacheStorag
 import { locateWorkspaceOriginal, readConversionSource } from "./originals";
 import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, WORD_PLAN_PROMPT, type MisprintedAnswers, type WordPaperContext } from "./wordPlan";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
-import { importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
+import { importAnswerBracket, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { resolveWordFormulaImages, usableFormulaLatex } from "./wordFormulas";
 import { isMathematicsPaper, writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
 import { questionPaperSubject } from "../../shared/questionBank/search";
@@ -115,6 +115,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
       if (!original) throw new Error(`模型引用了不存在的原稿片段：${String(node.ref).slice(0, 100)}`);
       const { stripPrefix: prefix, as, level, align, join, omit, blanks } = node;
       node = structuredClone(original);
+      let answered: string | undefined;
       if (typeof prefix === "string" && prefix) {
         // A line break opening the paragraph (an OCR line split before "A. …") is not in front of the printed prefix.
         while (node.content?.[0]?.type === "hardBreak") node.content.shift();
@@ -128,6 +129,9 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
         const refuse = (error: unknown) => new Error(`原稿片段 ${ref} 开头是“${opening.slice(0, 16) || wordSourceText(original).slice(0, 16)}”，不能用 stripPrefix 去掉“${prefix}”（${error instanceof Error ? error.message.replace(/。$/, "") : String(error)}）。只写段落开头实际印着的题号、选项号或标签；开头不是文字时不写 stripPrefix。`);
         let remaining: number;
         try { remaining = wordPrefixLength(opening, prefix); } catch (error) { throw refuse(error); }
+        // "(B) 1." taken off: the answer filled in its brackets is the question's, as printed.
+        const bracket = importAnswerBracket(opening);
+        if (bracket && remaining >= bracket.prefix.trimEnd().length) answered = bracket.answer;
         for (const child of leading) {
           const count = Math.min(remaining, child.text.length);
           child.text = child.text.slice(count);
@@ -149,6 +153,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
         node = applyRefLayout(node, { as, level, align, blanks }, String(value && (value as { ref: string }).ref));
         if (join) { node.joinsPrevious = (value as { ref: string }).ref; node.joinRow = join === "row"; }
       }
+      if (answered) node.printedAnswer = answered;
     }
     if (node.type === "image" && node.attrs?.sourceImage) {
       const source = unit.images.find(image => image.id === node.attrs.sourceImage);
@@ -203,6 +208,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   const sourceNodes = new Map<string, string>();
   let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(structuredClone(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks)),
     undefined, (before, after) => { if (originals.has(before)) sourceNodes.set(after, before); })) as ChalkLeeBlockNode[];
+  takePrintedAnswers(blocks);
   const answers = plan.entries.map(({ index, parents, rootOnly }) => ({ nodeId: blocks[index].attrs.id, parents, ...(rootOnly ? { rootOnly } : {}), continuesPrevious: index === 0 && reply.continuesPrevious, unit: unit.id, unitIndex }));
   const questions = plan.blocks.flatMap((block: any, index) => {
     if (!["question", "questionGroup"].includes(block.type) || plan.entries.some(entry => entry.index === index)) return [];
@@ -248,6 +254,28 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
     if (node.type === "questionStem" && !node.content?.length) node.content = [{ type: "paragraph", attrs: { id: `node_${randomUUID()}` }, content: [] }];
   });
   return { blocks, assets, answers, questions, removedFormulas, sourceNodes };
+}
+
+/**
+ * The answers filled in the brackets before the numbers ("(B) 1. A. rainy"), their brackets taken off with the numbers:
+ * each goes to its question, unless the question has an answer of its own.
+ */
+function takePrintedAnswers(blocks: unknown[]): void {
+  const take = (node: Record<string, any>): string | undefined => {
+    let found: string | undefined;
+    walk(node, child => { if (typeof child.printedAnswer === "string") { found ??= child.printedAnswer; delete child.printedAnswer; } });
+    return found;
+  };
+  walk(blocks, node => {
+    if (node.type !== "question" || !Array.isArray(node.content)) return;
+    const answer = node.content.filter((region: Record<string, any>) => ["questionStem", "optionGroup"].includes(region.type)).map(take).find(Boolean);
+    if (!answer || node.content.some((region: Record<string, any>) => region.type === "questionAnswer")) return;
+    const at = node.content.findIndex((region: Record<string, any>) => region.type === "questionAnalysis");
+    node.content.splice(at < 0 ? node.content.length : at, 0, { type: "questionAnswer", attrs: { id: `node_${randomUUID()}` },
+      content: [{ type: "paragraph", attrs: { id: `node_${randomUUID()}` }, content: [{ type: "text", text: answer }] }] });
+  });
+  // Taken off outside a question's stem and options, it goes with the number, as the number does.
+  walk(blocks, node => { delete node.printedAnswer; });
 }
 
 /**

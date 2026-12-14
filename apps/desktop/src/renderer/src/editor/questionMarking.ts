@@ -3,7 +3,7 @@ import { Fragment, type Node as ProseMirrorNode, type ResolvedPos, type Schema }
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeQuestionLabelValue } from "@chalklee/format";
 import {
-  importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel, importWrittenExampleLabel
+  importAnswerBracket, importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel, importWrittenExampleLabel
 } from "../../../shared/conversion/questionAnchors";
 import { wordAnalysisLabel, wordAnalysisRegionLabel, wordAnswerLabel } from "../../../shared/conversion/wordSource";
 import { liftLeadingCitations, printedCitation, questionCitation } from "../../../shared/document/citation";
@@ -64,7 +64,8 @@ interface Reading {
   analysis: Piece[] | null;
 }
 
-type Start = { value: number | null; label: string; length: number };
+/** `answer`: where the answer filled in the brackets before the number is, "(B) 1." */
+type Start = { value: number | null; label: string; length: number; answer?: { from: number; to: number } };
 
 /** Where a question starts on a line: its printed number ("5．", "（ ）5．") or label (例1, 【变式1-2】), and how long it is. */
 function questionStart(line: Line): Start | null {
@@ -75,8 +76,8 @@ function questionStart(line: Line): Start | null {
   if (named && example) return { value: null, label: importWrittenExampleLabel(example), length: text.indexOf(named.label) + named.label.length };
   const anchor = importQuestionAnchors(text).find(match => match.index === 0);
   if (!anchor || !/[.．、]/.test(anchor[0])) return null;
-  const value = Number(anchor[1]);
-  return value > 0 ? { value, label: String(value), length: anchor[0].length } : null;
+  const value = Number(anchor[1]), bracket = importAnswerBracket(text), letters = bracket ? bracket.prefix.indexOf(bracket.answer) : -1;
+  return value > 0 ? { value, label: String(value), length: anchor[0].length, ...(bracket ? { answer: { from: letters, to: letters + bracket.answer.length } } : {}) } : null;
 }
 
 const answerLabel = (text: string) => wordAnswerLabel.exec(text);
@@ -268,7 +269,7 @@ function planQuestions(lines: readonly Line[]): Plan | null {
     let stop = to;
     for (let index = from + 1; index < to; index++) if (lines[index].title && !questionStart(lines[index])) { stop = index; break; }
     const indexes = Array.from({ length: stop - from }, (_, offset) => from + offset);
-    const question = readWhole(lines, indexes, start?.length ?? 0, EMPTY_STATE());
+    const question = readWhole(lines, indexes, start?.length ?? 0, { ...EMPTY_STATE(), ...(start?.answer ? { answer: [{ line: from, ...start.answer }] } : {}) });
     if (!question.stem.length && !question.options.length && !question.answer?.length && !question.analysis?.length) return null;
     plan.push({ question, number: start ? { mode: "fixed", label: start.label } : { mode: "none" } });
     for (let index = stop; index < to; index++) plan.push({ keep: index });

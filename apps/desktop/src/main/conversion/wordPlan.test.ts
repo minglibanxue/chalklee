@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertWordImportPlan, attachGroupSolutions, normalizeWordImportPlan, plainTitlesInQuestions, wordPaperContext } from "./wordPlan";
+import { importAnswerBracket, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { chunkWordSourceBlocks, joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks, tidyWordInlines, wordAnswerLineCount, wordAnswerLineSuffix, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 
 it("keeps a numbered child introduction and its figure with the child's circled steps", () => {
@@ -709,6 +710,26 @@ describe("lossless Word source plans", () => {
     const split = splitWordSourceBlocks([source]);
     // Each part keeps its words; the tabs that spaced the choices apart are layout, not part of a choice.
     expect(split.map(wordSourceText)).toEqual(["( )20.", "A.hold", "B . tell", "C join", "D. enjoy"]);
+  });
+  it("reads an answer filled in the brackets before a number as that question's, not as an option", () => {
+    expect(importAnswerBracket("(B) 21.A.hold")).toEqual({ answer: "B", prefix: "(B) " });
+    expect(importAnswerBracket("（ AC ）12．下列说法正确的是")?.answer).toBe("AC");
+    // A row of options, a decimal and an option on a line of its own are no answers.
+    for (const text of ["(A) 1. (B) 2. (C) 3.", "(A) 1.5", "(A) 1.", "(1) 2. 计算"]) expect(importAnswerBracket(text)).toBeUndefined();
+    expect(importQuestionAnchors("(B) 21.A.hold").map(match => match[1])).toEqual(["21"]);
+    expect(importQuestionAnchors("(A) 1. (B) 2. (C) 3.")).toEqual([]);
+    // Kept with option A, as a cloze question's number is: on a line of its own, "(B) 21." could be an option.
+    expect(splitWordSourceBlocks([paragraph("s1", "(C) 21.A.hold\tB.tell\tC.join\tD.enjoy")]).map(wordSourceText)).toEqual(["(C) 21.A.hold", "B.tell", "C.join", "D.enjoy"]);
+    expect(splitWordSourceBlocks([paragraph("s1", "(C) 21. He ____ me. A.hold B.tell C.join D.enjoy")]).map(wordSourceText)).toEqual(["(C) 21. He ____ me.", "A.hold", "B.tell", "C.join", "D.enjoy"]);
+    // The bracket goes with the number into option A, also where the model leaves it to the program.
+    const source = unit([paragraph("a", "(B) 21.A.hold"), paragraph("b", "B.tell"), paragraph("c", "C.join"), paragraph("d", "D.enjoy")]);
+    for (const written of ["(B) 21.A.", undefined]) {
+      const plan = normalizeWordImportPlan([{ type: "question", number: "21", kind: "choice", stem: [],
+        options: ["a", "b", "c", "d"].map(ref => ({ label: ref.toUpperCase(), content: [{ ref, stripPrefix: ref === "a" ? written : `${ref.toUpperCase()}.` }] })) }], source);
+      expect(plan[0].options[0].content).toEqual([{ ref: "a", stripPrefix: "(B) 21.A." }]);
+      expect(() => assertWordImportPlan(plan, source)).not.toThrow();
+    }
+    expect(wordPrefixLength("(B) 21.A.hold", "(B) 21.A.")).toBe(9);
   });
   it("retains scores and stem text when a model requests an overlong prefix deletion", () => {
     const source = unit([paragraph("s1", "15．（13分）已知条件")]);
