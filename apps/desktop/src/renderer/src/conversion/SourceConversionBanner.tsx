@@ -167,9 +167,9 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
     try { await onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part, ...(!task && partly ? { into: partly.path } : {}) }); }
     finally { pending.current = false; if (mounted.current) setSubmitting(false); }
   };
-  // An outside app converts an original whole, and can't add to a document begun in parts; the rules read it whole too,
-  // and only from a text layer, which a scan has not.
-  const externalPossible = !tooLong && !task?.part, rulesPossible = !!onConvertByRules && !tooLong && !(isPdf && scanned);
+  // An outside app can't continue a document begun in parts. If that result is gone, it can start over with the whole PDF.
+  const externalPossible = !tooLong && (!task?.part || unavailableResult);
+  const rulesPossible = !!onConvertByRules && !tooLong && !(isPdf && scanned);
   const offered: ConversionMethodChoice = method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
   // Converting anew: an earlier conversion by rules, or a result that is gone, gives way to this one.
   const startWithAi = () => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(task || unavailableResult ? { force: true } : {}) }));
@@ -255,8 +255,7 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
                 ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）`, action: true, disabled: !rulesPossible, ...(isPdf && scanned ? { title: "扫描件的文字不能直接读取，请用 ChalkLee AI 转换" } : {}) }] : [])
               ]} onChange={value => choose(value as ConversionMethodChoice)} />
           </span> : <>
-            {/* An outside app converts an original whole, and can't add to a document begun in parts. */}
-            {tooLong || task?.part ? null : <ExternalHandOffButton handOff={external} disabled={disabled || submitting}
+            {!externalPossible ? null : <ExternalHandOffButton handOff={external} disabled={disabled || submitting}
               title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`} />}
             {/* Stopped before anything was handed over, for the balance, the Key or the model: what puts it right, then continuing. */}
             {!agent && unfinished?.service && nextStep === "settings" ? <ServiceSteps reason={unfinished.detail} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />

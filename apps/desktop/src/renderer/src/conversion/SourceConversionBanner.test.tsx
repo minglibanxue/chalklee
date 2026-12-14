@@ -126,6 +126,14 @@ describe("source conversion banner", () => {
       expect(callbacks.onStart).toHaveBeenCalledWith(expect.objectContaining({ part: "rest" }));
     });
 
+    it("hands off the whole PDF as a new conversion when the result made in parts is gone", async () => {
+      const callbacks = render(partly(), handlers(), file, { pageCount: 195, resultAvailable: false });
+      expect(methods()).toContain("交给外部 AI 应用");
+      await chooseMethod("交给外部 AI 应用");
+      expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
+      expect(callbacks.onResume).not.toHaveBeenCalled();
+    });
+
     it("goes on from what is converted, whether or not a task still remembers it", async () => {
       const callbacks = render(partly());
       expect(container.querySelector("strong")!.textContent).toBe("已转换第 1–10 页");
