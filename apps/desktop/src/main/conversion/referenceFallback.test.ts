@@ -444,6 +444,41 @@ describe("organizing what the agent left", () => {
     });
   });
 
+  describe("the opening of a paper included in its first stem", () => {
+    const compile = (lines: string[]) => {
+      const input = prepared(lines);
+      input.sourcePath = "/w/练习.pdf";
+      input.units[0].page = 1;
+      const stem = lines.map((_, index) => ({ ref: `source_${index + 1}` }));
+      const blocks = [{ type: "question", number: "1", kind: "fill-blank", stem }];
+      return compileAutonomousDraft(input, makeDocument("练习", input, "练习.pdf"), {
+        ...newAutonomousDraft(), fragments: [{ key: "q1", order: 1, unitIds: ["part_1"], blocks, continuesPrevious: false, warnings: [] }]
+      });
+    };
+    const fields = "班级 ____ 姓名 ____ 学号 ____", title = "一、填空。（每空 2 分，共 4 分）";
+
+    it("keeps the name line and section on the page and counts only the question's blanks", () => {
+      const body = "1 小时是（ ）分钟，1 分钟是（ ）秒。";
+      const { document, sourceNodes } = compile([fields, title, body]);
+      const blocks = document.content.content;
+      expect(blocks.map(block => block.type)).toEqual(["paragraph", "heading", "question"]);
+      expect(blocks.map(importText)).toEqual([fields, title, body]);
+      expect(blocks[1].attrs).toMatchObject({ level: 2 });
+      expect(blocks[2].attrs).toMatchObject({ number: { label: "1" }, score: 4 });
+      for (const [index, block] of blocks.slice(0, 2).entries()) {
+        expect(block.attrs.id).toBe(sourceNodes.get(`source_${index + 1}`));
+        expect(document.provenance?.anchors).toContainEqual({ nodeId: block.attrs.id, sourceId: "original", locator: { kind: "pdf", page: 1 } });
+      }
+      assertImportDocument(document);
+    });
+
+    it("leaves a form in a question alone without a separate section title and stem", () => {
+      for (const lines of [[fields, "请按上面的格式填写信息。", "每项填一处。"], [fields, title], [fields, "一、填空。我的姓名是（ ）。", "再填写学号。"]]) {
+        expect(compile(lines).document.content.content.map(block => block.type)).toEqual(["question"]);
+      }
+    });
+  });
+
   describe("titles printed over the stages of a question", () => {
     const paper = (lines: string[]) => {
       const input = prepared(lines, compileMarkerRules(normalizeMarkerRules(undefined))), unit = input.units[0];

@@ -1,7 +1,8 @@
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { importText } from "../../shared/conversion/importDocument";
-import { chineseNumber } from "../../shared/conversion/answerSource";
+import { chineseNumber, importSectionLabel } from "../../shared/conversion/answerSource";
 import { importPrintedExampleLabel, importQuestionLabel } from "../../shared/conversion/questionAnchors";
+import { questionTypeFromHeading } from "../../shared/questionBank/questionTypes";
 
 /** Its letters and digits, as a line is compared with the same line printed again. */
 const wordsOf = (text: string) => text.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
@@ -54,6 +55,28 @@ export const isOpeningTitle = (title: string | undefined, text: string) => !!tit
 /** Nothing but words. */
 const onlyWords = (block: ChalkLeeBlockNode) => ["heading", "paragraph"].includes(block.type)
   && ((block as { content?: { type: string }[] }).content ?? []).every(node => node.type === "text" || node.type === "mathInline" || node.type === "hardBreak");
+
+/** A line of student details followed by a section title belongs above the first question. Move both
+ * paragraphs intact so the original still locates them and the name blanks don't count towards the score. */
+function separatePaperHeading(blocks: ChalkLeeBlockNode[]) {
+  const at = blocks.findIndex(block => block.type === "question" || block.type === "questionGroup");
+  const first = blocks[at];
+  if (first?.type !== "question" || first.content[0]?.type !== "questionStem") return;
+  const stem = first.content[0].content;
+  if (stem.length < 3) return;
+  const [fields, section] = stem;
+  if (fields.type !== "paragraph" || fields.content?.some(part => part.type === "imageInline")
+    || section.type !== "paragraph" || !onlyWords(section)) return;
+  const labels = importText(fields).normalize("NFKC").replace(/[\s:_—…-]/g, "");
+  if (!/^(?:学校|年级|班级|姓名|学号|考号|座位号|得分){2,}$/.test(labels)) return;
+  const title = importText(section).normalize("NFKC").replace(/\s/g, "");
+  if (title.length > 30 || !importSectionLabel(title) || !questionTypeFromHeading(title, null)
+    || !/^[\p{L}\d、.]+[。:]?(?:\([^()]+分\))?[。:]?$/u.test(title)) return;
+  if (!stem.slice(2).some(block => importText(block).trim())) return;
+  const { listType: _list, listStart: _start, ...attrs } = section.attrs;
+  stem.splice(0, 2);
+  blocks.splice(at, 0, fields, { ...section, type: "heading", attrs: { ...attrs, level: 2 } });
+}
 
 /**
  * The paper's titles once it is organized: its title printed again at the top of a page of the original, and a page's
@@ -144,4 +167,5 @@ export function settleSectionTitles(document: ChalkLeeDocument): void {
       blocks[at] = { type: "heading", attrs: { ...attrs, level, ...textAlign ? { textAlign } : {} }, ...block.content ? { content: block.content } : {} } as ChalkLeeBlockNode;
     }
   }
+  separatePaperHeading(blocks);
 }
