@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import { ChevronDown, ChevronRight, ChevronUp, Replace, ReplaceAll, Search, X } from "lucide-react";
-import { chalkLeeFindClearTransaction, chalkLeeFindKey, chalkLeeFindStepTransaction, chalkLeeFindTransaction, chalkLeeReplaceTransaction } from "./findReplace";
+import { chalkLeeFindClearTransaction, chalkLeeFindKey, chalkLeeFindStepTransaction, chalkLeeFindTransaction, chalkLeeReplaceTransaction, type ChalkLeeFindMatch } from "./findReplace";
+import { paperViewport } from "./paperViewport";
 
 export type FindCount = { total: number; current: number };
 
@@ -71,6 +73,7 @@ export function FindBar({ query, focusRequest, count, onQuery, onStep, onReplace
 export function ChalkLeeFindBar({ editor, request, onClose }: { editor: Editor; request: { id: number; text: string }; onClose(): void }) {
   const [query, setQuery] = useState(request.text);
   const [count, setCount] = useState<FindCount>({ total: 0, current: -1 });
+  const [target, setTarget] = useState<ChalkLeeFindMatch>();
 
   useEffect(() => {
     if (request.text) setQuery(request.text);
@@ -85,19 +88,53 @@ export function ChalkLeeFindBar({ editor, request, onClose }: { editor: Editor; 
     return () => { editor.off("transaction", sync); };
   }, [editor]);
 
+  const dispatch = useCallback((transaction: Transaction | null) => {
+    if (!transaction || editor.isDestroyed) return;
+    const unchanged = transaction.selection.eq(editor.state.selection);
+    editor.view.dispatch(transaction);
+    const find = chalkLeeFindKey.getState(editor.state);
+    const match = transaction.selectionSet ? find?.matches[find.current] : undefined;
+    // A changed selection already requests its page. Revisiting the same match does not.
+    const viewport = paperViewport(editor);
+    if (unchanged && match && viewport && (match.from < viewport.start || match.to > viewport.end)) viewport.reveal?.(match.from);
+    setTarget(match);
+  }, [editor]);
+
+  // ProseMirror only scrolls an active DOM selection. The find input owns focus here.
   useEffect(() => {
-    if (!editor.isDestroyed) editor.view.dispatch(chalkLeeFindTransaction(editor.state, query).scrollIntoView());
-  }, [editor, query]);
+    if (!target || editor.isDestroyed) return;
+    const root = editor.view.dom;
+    const scroller = root.closest(".chalklee-editor-scroll");
+    if (!scroller) return;
+    const reveal = () => {
+      if (editor.isDestroyed) return;
+      const hit = root.querySelector(".chalklee-find-hit.current");
+      if (!hit) return;
+      scroller.removeEventListener("chalklee:pagination-change", reveal, true);
+      const { from, to } = editor.state.selection;
+      if (from !== target.from || to !== target.to || !hit.getClientRects().length) return;
+      const rect = hit.getBoundingClientRect(), view = scroller.getBoundingClientRect();
+      const bar = scroller.parentElement?.querySelector(".chalklee-find-bar")?.getBoundingClientRect();
+      if (rect.top < view.top || rect.bottom > view.bottom || rect.left < view.left || rect.right > view.right ||
+          (bar && rect.right > bar.left && rect.top < bar.bottom && rect.bottom > bar.top)) {
+        hit.scrollIntoView({ block: "center", inline: "nearest" });
+      }
+    };
+    const viewport = paperViewport(editor);
+    if (viewport && (target.from < viewport.start || target.to > viewport.end)) {
+      scroller.addEventListener("chalklee:pagination-change", reveal, true);
+      return () => scroller.removeEventListener("chalklee:pagination-change", reveal, true);
+    }
+    reveal();
+  }, [editor, target]);
+
+  useEffect(() => {
+    if (!editor.isDestroyed) dispatch(chalkLeeFindTransaction(editor.state, query));
+  }, [editor, query, dispatch]);
   useEffect(() => () => { if (!editor.isDestroyed) editor.view.dispatch(chalkLeeFindClearTransaction(editor.state)); }, [editor]);
 
   return <FindBar query={query} focusRequest={request.id} count={count} onQuery={setQuery}
-    onStep={direction => {
-      const transaction = chalkLeeFindStepTransaction(editor.state, direction);
-      if (transaction) editor.view.dispatch(transaction.scrollIntoView());
-    }}
-    onReplace={(replacement, all) => {
-      const transaction = chalkLeeReplaceTransaction(editor.state, replacement, all);
-      if (transaction) editor.view.dispatch(transaction);
-    }}
+    onStep={direction => dispatch(chalkLeeFindStepTransaction(editor.state, direction))}
+    onReplace={(replacement, all) => dispatch(chalkLeeReplaceTransaction(editor.state, replacement, all))}
     onClose={() => { onClose(); editor.commands.focus(); }} />;
 }
