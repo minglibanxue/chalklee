@@ -23,6 +23,12 @@ describe("source-only compact answers", () => {
     for (const text of texts) expect(compactImportAnswers(text, true)).toBeUndefined();
     expect(compactImportAnswers("21. first 23. next", true)?.map(entry => entry.number)).toEqual(["21", "23"]);
   });
+  it("reads a row of answers some of which are numbers, by the numbers with a point going up one by one", () => {
+    expect(compactImportAnswers("9. 2024 10. - 2 11. \uFFFC 12. 9 13. \uFFFC")?.map(entry => [entry.number, entry.text])).toEqual([["9", "2024"], ["10", "- 2"], ["11", "\uFFFC"], ["12", "9"], ["13", "\uFFFC"]]);
+    const paragraph = (id: string, content: any[]): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content });
+    const blocks = [paragraph("key", [{ type: "text", text: "数学答案" }]), paragraph("fill", [{ type: "text", text: "9. 2024 10. - 2 11. " }, { type: "mathInline", attrs: { latex: "\\dfrac{1}{a}" } }, { type: "text", text: " 12. 9" }])];
+    expect(expandWordAnswerSources(blocks).map(block => block.attrs.id)).toEqual(["key", "fill_answer_9", "fill_answer_10", "fill_answer_11", "fill_answer_12"]);
+  });
   describe("a book's answers under a part title", () => {
     const paragraph = (id: string, ...content: any[]): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content: content.map(item => typeof item === "string" ? { type: "text", text: item } : item) });
     const picture = (assetId: string) => ({ type: "imageInline", attrs: { assetId, alt: "" } });

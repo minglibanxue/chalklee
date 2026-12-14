@@ -16,7 +16,7 @@ import { importCropRect, cutCropEdges, overlappingCropInk, cropAssetMatches } fr
 import { cropImportFigure } from "../sharpFigures";
 import type { ImportBox } from "../transcript";
 import { importNumberedBlankMatches, wordAnalysisLabel, wordAnswerLabel, wordSourceEntries } from "../../../shared/conversion/wordSource";
-import { importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors } from "../../../shared/conversion/questionAnchors";
+import { importInstructionPoints, importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors } from "../../../shared/conversion/questionAnchors";
 import { applyAutonomousLayout, autonomousLayoutDefaults, type AutonomousLayout } from "./layout";
 import { drawFiguresWithText } from "../printedFigures";
 import { auditImportContent, captureImportContent, importQuestionInventory } from "../contentAudit";
@@ -346,8 +346,10 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
   draft.fragments.forEach(fragment => collectInside(autonomousFragmentBlocks(fragment), false));
   // The printed number, not the program's guess: a number printed twice (the paper, then a commentary reprinting
   // its questions) leaves the guess empty.
-  const numbered = input.units.filter(unit => unit.nativeReferences).flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers))
-    .filter(entry => ["body", "heading"].includes(entry.role)).flatMap(entry => {
+  const printedLines = input.units.filter(unit => unit.nativeReferences).flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
+  // The points of the paper's instructions ("说明：", "1. 答题前…") are numbered as questions are, and are none.
+  const points = importInstructionPoints(printedLines);
+  const numbered = printedLines.filter(entry => ["body", "heading"].includes(entry.role) && !points.has(entry.ref)).flatMap(entry => {
       const printed = importPunctuatedQuestionStart(entry.text);
       return printed ? [{ entry, printed, inside: inQuestions.has(entry.ref) }] : [];
     });

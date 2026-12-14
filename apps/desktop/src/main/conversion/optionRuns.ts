@@ -11,6 +11,25 @@ const MARKER = /([A-H])[^\S\r\n]*[.．、]/y;
 /** One character standing for a formula, a picture or another inline node that is not text. */
 const OBJECT = "￼";
 
+/** Parentheses the words leave open, formulas aside: "…分析(观众的评分用$x$表示, 共分为4组:" leaves one. */
+function openParentheses(text: string): number {
+  let depth = 0;
+  for (const char of text.replace(/\$[^$]*\$/g, "")) {
+    if (char === "(" || char === "（") depth++;
+    else if ((char === ")" || char === "）") && depth) depth--;
+  }
+  return depth;
+}
+
+/**
+ * Letters listing what the words before them name, inside a parenthesis those words opened and closed only after the
+ * letters ("共分为4组: A. 90≤x≤100, … D. x<70), 下面给出了部分信息"): part of the sentence, not options to choose from.
+ */
+export function lettersInParenthesis(before: string, letters: string): boolean {
+  const open = openParentheses(before);
+  return open > 0 && openParentheses(before + letters) < open;
+}
+
 /** The paragraph's inline content as one string: text as written, a line break as "\n", any other node as one character. */
 const flatten = (content: Inline[]) => content.map(node => node.type === "text" ? String(node.text ?? "") : node.type === "hardBreak" ? "\n" : OBJECT).join("");
 const said = (text: string) => !!text.replace(/\s/g, "");
@@ -59,6 +78,7 @@ export function optionRun(content: Inline[], first: string, numbered = false): {
   if (markers[0].from === start) return { options };
   // Before the options, the question's number and its words: a number alone ("41. A. on B. in") is left as it was.
   const stem = text.slice(start, markers[0].from), number = importQuestionAnchors(stem).find(anchor => anchor.index === 0);
+  if (lettersInParenthesis(stem, text.slice(markers[0].from))) return undefined;
   return numbered && first === "A" && number && /[.．、]/.test(number[0]) && said(stem.slice(number[0].length)) ? { stem: markers[0].from, options } : undefined;
 }
 

@@ -34,6 +34,28 @@ export function importPunctuatedQuestionStart(text: string): string | undefined 
   return match && /[.．、]/.test(match[0]) ? match[1] : undefined;
 }
 
+/** A line naming the paper's instructions, "说明：", "注意事项", "【考生须知】", "要求：": the numbered lines under it are its points. */
+const INSTRUCTIONS_LABEL = /^\s*【?\s*(?:考生|考试|答题|答卷|写作|作文)?(?:说明|注意事项|注意|须知|温馨提示|友情提示|特别提示|要求)\s*】?\s*[:：]?\s*$/;
+
+/**
+ * The numbered points of a paper's instructions under their label ("说明：", then "1. 答题前…", "2. …"), on over lines
+ * the page wrapped, until a heading or a number that does not follow: what to do, not questions.
+ */
+export function importInstructionPoints(entries: readonly { ref: string; role: string; text: string }[]): Set<string> {
+  const points = new Set<string>();
+  let next: number | undefined;
+  entries.forEach((entry, at) => {
+    if (entry.role === "heading") { next = undefined; return; }
+    const printed = entry.role === "body" ? importPunctuatedQuestionStart(entry.text) : undefined;
+    if (!printed) return;
+    const number = Number(printed), before = entries[at - 1];
+    if (number === 1 && before?.role === "body" && INSTRUCTIONS_LABEL.test(before.text)) next = 1;
+    if (number === next) { points.add(entry.ref); next = number + 1; }
+    else next = undefined;
+  });
+  return points;
+}
+
 /** "例 6", "【典例6】", "变式 6": examples and their variations are numbered apart from the questions. */
 export const importExampleNumber = (text: string): string | undefined =>
   text.normalize("NFKC").match(/^\s*[【[(]?\s*(?:典型例题|典例|例题?|变式(?:训练|练习|题)?)\s*(\d{1,3})(?!\d)/)?.[1];

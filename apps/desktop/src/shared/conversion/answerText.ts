@@ -24,7 +24,12 @@ export function compactImportAnswers(line: string, allowSingle = false): ImportA
     }
     return line.slice(cursor).trim() ? undefined : entries;
   }
-  const markers = [...line.matchAll(/(?:^|[^\S\r\n]+)(\d{1,3})(?:[.．、](?!\d)[^\S\r\n]*|[^\S\r\n]+(?=\S))/g)];
+  // The space before a number is looked behind at, as the space after the one before it may have been taken.
+  let markers = [...line.matchAll(/(?<=^|[^\S\r\n])(\d{1,3})(?:[.．、](?!\d)[^\S\r\n]*|[^\S\r\n]+(?=\S))/g)];
+  // "9. 2024 10. - 2 11. … 12. 9 13. …": where the numbers printed with a point go up one by one from the start of the
+  // row, a number without one that breaks them is an answer.
+  const pointed = markers.filter(marker => /[.．、]/.test(marker[0])), steps = (list: RegExpMatchArray[]) => list.every((marker, i) => !i || Number(marker[1]) === Number(list[i - 1][1]) + 1);
+  if (pointed.length >= 2 && pointed[0] === markers[0] && steps(pointed) && !steps(markers)) markers = pointed;
   if (markers.length < (allowSingle ? 1 : 2) || line.slice(0, markers[0].index).trim() || Number(markers[0][1]) < 1
     || ((!allowSingle || markers.some(marker => !/[.．、]/.test(marker[0])))
       && markers.some((marker, i) => i > 0 && Number(marker[1]) !== Number(markers[i - 1][1]) + 1))) return;

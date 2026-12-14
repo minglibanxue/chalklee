@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { opensUnclaimedQuestion } from "./secondChoices";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
-import { importNumberedFirstOption, importOptionAnchors, importPrintedExampleLabel, importPunctuatedQuestionStart, importQuestionAnchors, importQuestionLabel, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
+import { importInstructionPoints, importNumberedFirstOption, importOptionAnchors, importPrintedExampleLabel, importPunctuatedQuestionStart, importQuestionAnchors, importQuestionLabel, QUESTION_CAPTION } from "../../shared/conversion/questionAnchors";
 import { compileOptionalSplitRules, headingLevelAt, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
@@ -12,6 +12,7 @@ import { collectSourceRefs, referenceSourceEntries, takenItems, unsavedFragments
 import { workingReferenceInput } from "./referenceSources";
 import { captionedFigures } from "./pdfReferenceSource";
 import { answerKeyLines, misprintedAnswerNumbers } from "./answers";
+import { lettersInParenthesis } from "./optionRuns";
 
 const MAX_ORGANIZE_MS = 20_000;
 
@@ -41,9 +42,16 @@ const solutionRef = (entry: Entry) => {
 /** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints, or by the teacher's rules. */
 function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules): Candidate[] {
   const found: Candidate[] = [];
-  let open: Candidate | undefined, listNext: string | undefined;
+  let open: Candidate | undefined, listNext: string | undefined, opening = true;
+  const points = importInstructionPoints(entries);
+  // Titles and what is printed before the paper's first part, option or question: its title, who set it, its instructions.
+  const front = new Set<string>(), words = (entry: Entry) => entry.text.replace(/\s/g, "");
   entries.forEach((entry, at) => {
+    opening &&= !found.length && !importSectionLabel(entry.text) && !/^\s*[A-H]\s*[.．、]/.test(entry.text);
+    if ((entry.role === "heading" || opening) && words(entry).length >= 4) front.add(words(entry));
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
+    // Printed again, as over its answers or a copy with them, it ends the question before it.
+    if (found.length && front.has(words(entry))) { open = undefined; listNext = undefined; return; }
     // "习题1：计算…" in a question that shows two exercises, "习题2 中第三步应为…" in its solution: a label of the paper's own
     // exercises (习题1, 练习2, 第3题), not the teacher's marker nor a worked example's, on a line the reading gives the
     // question open, is that question speaking of them, as the reading has it.
@@ -55,7 +63,8 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     let printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
     // "要求：1．简单介绍…" and then "2．景点或者物产；": a list begun inside a line goes on in the lines after it, as its items.
     const before = entries[at - 1];
-    const listed = !marked && !!printed && /^\d{1,2}$/.test(printed) && (printed === listNext
+    // So are the points of a paper's instructions ("说明：", then "1. 答题前…").
+    const listed = !marked && !!printed && /^\d{1,2}$/.test(printed) && (printed === listNext || points.has(entry.ref)
       || !!before && before.role === "body" && !placed.has(before.ref) && new RegExp(`[：:]\\s*${Number(printed) - 1}\\s*[.．、]\\s*\\S`).test(before.text));
     listNext = listed ? String(Number(printed) + 1) : undefined;
     if (listed || spoken) printed = undefined;
@@ -95,7 +104,9 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     else if (entry.role === "analysis") open.analysis.push(solutionRef(entry));
     else if (open.answer.length || open.analysis.length) { open.entries.pop(); open = undefined; }
     else {
-      const option = entry.text.match(/^\s*([A-H])\s*[.．、]\s*/);
+      // Its point can be lost in recognition ("D  [图片]"): the letter that comes next, after two options, still opens one.
+      const option = entry.text.match(/^\s*([A-H])\s*[.．、]\s*/)
+        ?? (open.options.length >= 2 && open.options.length < 8 ? entry.text.match(new RegExp(`^\\s*(${String.fromCharCode(65 + open.options.length)})[^\\S\\r\\n]+(?=\\S)`)) : null);
       // A picture printed beside the options is read after them: it goes above them, as a figure below the choices does
       // in a conversion's reading. Followed by another option, it is one of them, and the question stays unclear.
       if (open.options.length && !open.unclear && (PICTURE_LINE.test(entry.text) || open.pictures?.length && FIGURE_CAPTION.test(entry.text.trim()))) { (open.pictures ??= []).push(entry); return; }
@@ -119,6 +130,12 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
           options: [{ label: "A", content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] }], answer: [], analysis: [] };
         found.push(open);
         return;
+      }
+      else if (open.options.length && lettersInParenthesis(open.entries.filter(line => open!.stem.some(part => part.ref === line.ref)).map(line => line.text).join(""),
+        open.options.map(choice => open!.entries.find(line => line.ref === choice.content[0].ref)?.text ?? "").join(" "))) {
+        // "共分为4组:", "A. 90≤x≤100,", …, "D. x<70), 下面给出了部分信息": letters in the stem's parenthesis, its words.
+        open.stem.push(...open.options.map(choice => ({ ref: choice.content[0].ref })), { ref: entry.ref });
+        open.options = [];
       }
       else if (open.options.length) open.unclear = true;
       else {
@@ -534,7 +551,10 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     // The first of the run may also come before a question 2 the model wrote, once the paper has no question 1.
     const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
     const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
-    if (!marked || candidate.unclear || candidate.options.length === 1) continue;
+    if (!marked) continue;
+    // One whose options cannot be told apart is still a question by its number: the numbering goes on after it, as the
+    // questions after it, with no options or solution of their own, are known by.
+    if (candidate.unclear || candidate.options.length === 1) { known.add(candidate.number); continue; }
     const bare = !candidate.options.length && !candidate.inlineOptions && candidate.stem.every(part => {
       const text = candidate.entries.find(entry => entry.ref === part.ref)?.text.replace(/\s/g, "") ?? "";
       return !text || text === String(part.stripPrefix ?? "").replace(/\s/g, "");

@@ -242,11 +242,58 @@ describe("organizing what the agent left", () => {
     expect(importText(questions(document)[1])).toContain("第三步应为");
   });
 
+  it("reads the points under a paper's instructions as its instructions, over a line the page wrapped", () => {
+    const input = prepared(["说明：", "1. 答题前填写姓名。", "2. 选择题用2B铅笔涂黑，如需改动，用橡皮", "擦干净后再涂。", "3. 考试结束后交回答题卡。",
+      "一、选择题", "1. 下列正确的是（ ）", "A. 甲", "B. 乙", "2. 下列错误的是（ ）", "A. 丙", "B. 丁"]), base = template(input);
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, base, newAutonomousDraft());
+    expect(filled.organized).toEqual(["1", "2"]);
+    expect(filled.doubts).toEqual([]);
+    expect(importText(questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document)[0])).not.toContain("答题前");
+  });
+
+  it("keeps letters listed in a stem's parenthesis in the stem, and numbers on past a question it cannot divide", () => {
+    const input = prepared(["14. 选择（ ）", "A. 甲", "一段不属于选项的文字", "B. 乙", "15. (8分) 对评分进行整理(评分用x表示, 共分为2组:", "A. 90≤x≤100,", "B. x<90), 下面给出了部分信息:",
+      "电影甲的评分是 65, 70;", "(1) 求平均数；", "16. (8分) 计算 1+1。", "(1) 写出结果；"]), base = template(input);
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, base, newAutonomousDraft());
+    expect(filled.organized).toEqual(["15", "16"]);
+    const fifteen = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document)[0];
+    expect(fifteen.content.some((region: any) => region.type === "optionGroup")).toBe(false);
+    expect(importText(fifteen)).toContain("B. x<90), 下面给出了部分信息");
+  });
+
+  it("ends a question where the paper's opening is printed again, as over a copy with its answers", () => {
+    const input = prepared(["九年级英语期中调研试题", "注意事项：", "1. 答题前填写姓名。", "一、选择题", "1. 下列正确的是（ ）", "A. 甲", "B. 乙", "2. 书面表达。", "Dear John,",
+      "九年级英语期中调研试题", "注意事项：", "1. 答题前填写姓名。"]), base = template(input);
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, base, newAutonomousDraft());
+    expect(filled.organized).toEqual(["1", "2"]);
+    const second = importText(questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document)[1]);
+    expect(second).toContain("Dear John");
+    expect(second).not.toContain("期中调研试题");
+  });
+
   it("does not take a question whose options are interrupted", () => {
     const input = prepared(["1. 选择（ ）", "A. 甲", "一段不属于选项的文字", "B. 乙", "【答案】A"]), base = template(input);
     const filled = organizeRemainingReferences(input, base, newAutonomousDraft());
     expect(filled.organized).toEqual([]);
     expect(importText(compileUnfinishedReferenceDraft(input, base, filled.draft).document.content)).toContain("一段不属于选项的文字");
+  });
+
+  it("does not take the points of a paper's instructions for questions left outside", () => {
+    const input = prepared(["说明：", "1. 答题前填写姓名。", "2. 用黑色笔作答。", "一、选择题", "1. 下列正确的是（ ）", "3. 下列错误的是（ ）"]), base = template(input);
+    const fragment = (key: string, order: number, block: unknown) => ({ key, order, unitIds: ["part_1"], continuesPrevious: false, warnings: [], blocks: [block] });
+    const draft = { ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [
+      ...["source_1", "source_2", "source_3"].map((ref, order) => fragment(`p${order}`, order, { ref })), fragment("h", 3, { ref: "source_4", as: "heading", level: 2 }),
+      fragment("q1", 4, { type: "question", number: "1", kind: "free-response", stem: [{ ref: "source_5", stripPrefix: "1." }] }),
+      fragment("q3", 5, { type: "question", number: "3", kind: "free-response", stem: [{ ref: "source_6", stripPrefix: "3." }] })] };
+    expect(assessAutonomousDraft(input, draft as any, compileAutonomousDraft(input, base, draft as any)).join("\n")).not.toContain("留在了题外");
+  });
+
+  it("takes the letter after two options for the next one when recognition lost its point", () => {
+    const input = prepared(["1. 下列图形中是轴对称图形的是（ ）", "A. 甲", "B. 乙", "C. 丙", "D  丁"]), base = template(input);
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, base, newAutonomousDraft());
+    expect(filled.organized).toEqual(["1"]);
+    const [first] = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document);
+    expect(first.content.find((region: any) => region.type === "optionGroup").content.map(importText)).toEqual(["甲", "乙", "丙", "丁"]);
   });
 
   it("notices a printed question left outside when its bold line was read as a title", () => {
