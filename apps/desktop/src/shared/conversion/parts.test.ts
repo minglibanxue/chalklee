@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeProvenance } from "@chalklee/format";
-import { countPages, joinPageRanges, neighbouringPages, nextPart, pageRangeProblem, pageRangesText, partlyConverted, PART_PAGES, remainingPages } from "./parts";
+import { countPages, joinPageRanges, neighbouringPages, nextPart, pageRangeProblem, pageRangesText, partlyConverted, MAX_PART_PAGES, PART_PAGES, remainingPages } from "./parts";
 
 describe("converting an original in parts", () => {
   it("finds what is left whatever order the parts were converted in", () => {
@@ -24,6 +24,13 @@ describe("converting an original in parts", () => {
     expect(remainingPages(195, converted)).toEqual([]);
     expect(Math.min(...sizes)).toBeGreaterThan(5);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(25);
+  });
+
+  it("takes no more pages than one conversion can, however many are asked for", () => {
+    expect(nextPart(195, [], MAX_PART_PAGES)).toEqual({ from: 1, to: 195 });
+    expect(nextPart(230, [], MAX_PART_PAGES)).toEqual({ from: 1, to: 200 });
+    expect(nextPart(230, [{ from: 1, to: 200 }], MAX_PART_PAGES)).toEqual({ from: 201, to: 230 });
+    expect(nextPart(195, [], 500)).toEqual({ from: 1, to: 195 });
   });
 
   it("reads a part together with the converted pages on either side", () => {

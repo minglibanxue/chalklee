@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
 import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionNoticeDismissed, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft, EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask, type ConversionModelUse } from "../../shared/conversion/tasks";
-import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
+import { MAX_PART_PAGES, neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
 import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
 import { UsageMeter, usageBudget, withUsageMeter } from "./usageBudget";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
@@ -217,7 +217,9 @@ export class ConversionTaskQueue {
     const target = source.into ?? (known?.result && await this.canReuseResult(known) ? known.result.file.path : undefined);
     const done = target ? await this.options.convertedParts?.(source, target) ?? null : null;
     if (target && !done && typeof request === "string") throw new Error("这份文档不是分批转换的，请直接重新转换。");
-    const range = typeof request !== "string" ? request : done ? nextPart(done.count, done.parts, PART_PAGES) : { from: 1, to: PART_PAGES };
+    // All that is left goes as one part where one conversion takes it; the next part is a few pages.
+    const size = request === "rest" ? MAX_PART_PAGES : PART_PAGES;
+    const range = typeof request !== "string" ? request : done ? nextPart(done.count, done.parts, size) : { from: 1, to: size };
     if (!range) throw new Error("这份 PDF 的页面都已转换。");
     const problem = pageRangeProblem(range, done?.count);
     if (problem) throw new Error(problem);
@@ -698,7 +700,7 @@ export class ConversionTaskQueue {
   private continueWithRest(task: ConversionTask) {
     if (!task.rest || !task.part || task.status !== "completed" || !task.result) return;
     const pages = task.result.record.pages, last = task.part;
-    const next = pages && nextPart(pages.count, pages.parts, PART_PAGES);
+    const next = pages && nextPart(pages.count, pages.parts, MAX_PART_PAGES);
     if (pages && !next) { delete task.rest; return; }
     const trouble = !pages || !next || pageRangesInclude([next], last.from) || !pageRangesInclude(pages.parts, last.from)
       ? "转换进度没有保存，已暂停，请重新打开文档后再继续" : conversionPartTrouble(task);
