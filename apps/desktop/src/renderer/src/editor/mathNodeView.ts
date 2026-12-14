@@ -1,6 +1,7 @@
 import type { NodeViewRendererProps } from "@tiptap/core";
 import type { NodeView } from "@tiptap/pm/view";
 import { requestChalkLeeMathEdit } from "./mathEditing";
+import { bindPaperToolScale } from "./viewport";
 import { drawPaperFormula } from "./paperFormulas";
 
 /** The formula is static on the paper. The editing panel opens only on request. */
@@ -62,6 +63,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
   });
 
   let trigger: HTMLButtonElement | undefined;
+  let unbindScale: (() => void) | undefined;
   return {
     dom,
     update(next) {
@@ -93,13 +95,17 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
         edit();
       });
       formula.append(trigger);
+      unbindScale = bindPaperToolScale(trigger, editor);
     },
     deselectNode() {
       dom.classList.remove("ProseMirror-selectednode");
       formula.classList.remove("selected");
+      unbindScale?.();
+      unbindScale = undefined;
       trigger?.remove();
       trigger = undefined;
     },
+    destroy() { unbindScale?.(); },
     stopEvent: event => Boolean(trigger?.contains(event.target as globalThis.Node)),
     // The formula is atomic; its rendered glyphs and edit button never become document content.
     ignoreMutation: () => true

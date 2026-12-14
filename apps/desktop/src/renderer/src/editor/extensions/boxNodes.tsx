@@ -1,7 +1,8 @@
 import { Extension, Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Palette, PanelTopDashed, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { usePaperToolScale } from "../viewport";
+import { useEffect, useRef, useState } from "react";
 import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "../inspectorContext";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -84,6 +85,8 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   // The bar shows only on the box being worked on: selected, or with the caret in its own text rather than in one of
   // its questions, whose own bar shows instead. Not on hover: bars over everything the pointer passed made the paper busy.
   const [current, setCurrent] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  usePaperToolScale(editor, barRef, editor.isEditable && (current || selected));
   useEffect(() => {
     const sync = () => {
       const at = typeof getPos === "function" ? getPos() : undefined;
@@ -163,7 +166,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
           window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
         }
       }}>
-        <div className="chalklee-box-bar" role="toolbar" aria-label="盒子操作">
+        <div ref={barRef} className="chalklee-box-bar" role="toolbar" aria-label="盒子操作">
           {showStyleButton ? <button type="button" className={properties.shownTab === "box" && selected ? "selected" : undefined}
             title="盒子样式" aria-label="盒子样式" aria-pressed={properties.shownTab === "box" && selected}
             onMouseDown={(event) => event.preventDefault()}

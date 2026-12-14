@@ -329,7 +329,7 @@
   line-height: 1;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(3px) scale(var(--chalklee-editor-inverse-zoom, 1));
+  transform: translateY(3px) scale(calc(1 / var(--chalklee-paper-zoom, 1)));
   transform-origin: right bottom;
   transition: opacity 120ms ease, transform 120ms ease;
 }
@@ -341,7 +341,7 @@
 .chalklee-table-node:focus-within .chalklee-table-tools {
   opacity: 1;
   pointer-events: auto;
-  transform: translateY(0) scale(var(--chalklee-editor-inverse-zoom, 1));
+  transform: translateY(0) scale(calc(1 / var(--chalklee-paper-zoom, 1)));
 }
 
 /* Announced to screen readers; the highlighted cells already show the selection. */

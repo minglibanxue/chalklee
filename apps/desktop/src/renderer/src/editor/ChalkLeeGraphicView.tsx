@@ -3,6 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, chalkLeeStaticGraphicSvg } from "@chalklee/format";
+import { usePaperToolScale } from "./viewport";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
 
 type Align = "left" | "center" | "right";
@@ -28,6 +29,7 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
   const [deletePreview, setDeletePreview] = useState(false);
   const figureRef = useRef<HTMLElement>(null);
   const editable = selected && editor.isEditable;
+  usePaperToolScale(editor, figureRef, editable, "--chalklee-image-ui-scale");
   const change = (attrs: Record<string, unknown>) => {
     updateAttributes(attrs);
     editor.view.dispatch(closeHistory(editor.state.tr));

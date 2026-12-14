@@ -3195,7 +3195,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const scroller = scrollerRef.current;
     const paper = paperRef.current;
     if (anchor && scroller && paper) {
-      pendingZoomAnchorRef.current = null;
+      // Another wheel frame can arrive before React commits this one.
+      // Keep the anchor until we apply the last requested scale.
+      if (zoom === zoomRef.current) pendingZoomAnchorRef.current = null;
       restoreChalkLeeZoomAnchor(scroller, paper, anchor);
     }
     paper?.dispatchEvent(new Event("chalklee:viewport-change"));
@@ -3314,7 +3316,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const pane = scroller.closest<HTMLElement>(".chalklee-editor-pane");
     const syncScrolled = () => {
       if (!pane) return;
-      if (scroller.scrollTop > 0) pane.setAttribute("data-scrolled", "true");
+      const scrolled = scroller.scrollTop > 0;
+      if (scrolled === pane.hasAttribute("data-scrolled")) return;
+      if (scrolled) pane.setAttribute("data-scrolled", "true");
       else pane.removeAttribute("data-scrolled");
     };
     const handleScroll = () => {
@@ -5173,6 +5177,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             if (event.button === 0 && (event.target === event.currentTarget || event.target === paperViewportRef.current)) setPaperElement(null);
           }}>
           <div ref={paperViewportRef} className="chalklee-paper-viewport" style={{
+            // Isolate movement of the page margins from the wrapped column fragments.
+            willChange: columnCount > 1 ? "transform" : undefined,
             width: pageWidth * zoom / 100,
             height: (pageMetrics.pageCount * pageHeight + (pageMetrics.pageCount - 1) * DOCUMENT_PAGE_GAP_PX) * zoom / 100
           }}>
@@ -5184,9 +5190,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               style={{
                 ...page,
                 ...questionNumberPaper.style,
-                transform: `scale(${zoom / 100})`,
-                // Bars floating over the paper undo this, so they keep one screen size at any zoom.
-                "--chalklee-paper-zoom": zoom / 100
+                transform: `scale(${zoom / 100})`
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}
               data-zoom={zoom / 100}

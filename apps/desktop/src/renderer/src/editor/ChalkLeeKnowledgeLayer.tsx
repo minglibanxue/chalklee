@@ -184,7 +184,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   if (!shown) return null;
   return <div className="chalklee-knowledge-layer" aria-hidden={drawn || mark ? undefined : true}>
     {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}${deletePreview ? " is-delete-preview" : ""}`} style={box} />)}
-    {mark && span ? <div ref={tagRef} className={`chalklee-knowledge-head${menu ? " menu-open" : ""}`} style={{ top: mark.top, left: mark.left }}
+    {mark && span ? <div ref={tagRef} className={`chalklee-knowledge-head${menu ? " menu-open" : ""}`} style={{ top: mark.top, left: mark.left, "--chalklee-paper-zoom": scale } as React.CSSProperties}
       onKeyDown={(event) => { if (event.key === "Escape" && menu) { event.preventDefault(); setMenu(null); editor.view.focus(); } }}>
       <div className="chalklee-knowledge-bar" role="toolbar" aria-label="知识操作">
         <button type="button" className="chalklee-knowledge-tag" aria-label={`选中知识：${span.title}`}

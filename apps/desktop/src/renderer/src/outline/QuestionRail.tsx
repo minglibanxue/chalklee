@@ -126,8 +126,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     if (!scroller || !hasOutline) return;
     let frame: number | null = null;
     let index: { outline: readonly OutlineItem[]; elements: OutlineElements } | undefined;
-    // The bar is always mounted. Its parent decides when it is active, so
-    // cache candidates only and check their current state on each frame.
+    // Track bars as they mount and unmount. Their parent determines whether they are active.
     const controls = new Set([...scroller.querySelectorAll<HTMLElement>(CONTROL_TARGET)].filter(node => !node.closest(MEASUREMENT)));
     const schedule = () => {
       if (frame !== null) return;
@@ -417,7 +416,9 @@ function measureOutlineVisibility(scroller: HTMLElement, outline: readonly Outli
   }
   // A section includes ordinary paragraphs and source-page images as well as
   // structured questions. Its heading stays current until the next peer or ancestor.
-  const firstBlock = Number(scroller.querySelector<HTMLElement>("[data-paper-from]")?.dataset.paperFrom);
+  // Full papers have no data-paper-from. Stop at the editor root instead of
+  // walking every question in search of a missing attribute on each scroll.
+  const firstBlock = Number(scroller.querySelector<HTMLElement>(".chalklee-editor-content, [data-paper-from]")?.dataset.paperFrom);
   const sectionsInView = new Set<string>();
   const nextSections: { level: number; top: number }[] = [];
   for (let index = outline.length - 1; index >= 0; index--) {

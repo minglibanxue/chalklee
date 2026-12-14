@@ -11,6 +11,7 @@ import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
+import { usePaperToolScale } from "../viewport";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
 import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
@@ -191,6 +192,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const unmarkable = actionsOpen && editor.isEditable && wholeQuestion && position !== false && chalkLeeCanUnmarkQuestion(editor.state, position);
   const [deletePreview, setDeletePreview] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
+  usePaperToolScale(editor, controlsRef, barShown);
   useEffect(() => {
     const wrapper = controlsRef.current?.parentElement?.parentElement;
     if (wrapper) return observePaperQuestionViewport(editor, wrapper, getPos);
@@ -399,8 +401,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
-        {/* Seen without opening the question, so a teacher picking from a paper can tell what is already in the basket. */}
-        <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
+        {/* Keep inactive toolbars out of the paper's layout and paint layers. */}
+        {barShown ? <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
           {basketAvailable && !picks?.picking ? <button
             type="button"
             className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
@@ -474,7 +476,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               if (!nextOpen) editor.view.focus();
             }}
           ><MoreHorizontal size={15} strokeWidth={1.9} /></button>
-        </div>
+        </div> : null}
         {hasAddItems ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (

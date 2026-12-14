@@ -4,10 +4,10 @@ import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
 import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
-import { chalkLeeElementScale } from "../viewport";
+import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
@@ -137,22 +137,10 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       editor.off("transaction", refresh);
     };
   }, [editor, getPos]);
-  // Size newly inserted toolbars on mount and existing ones on zoom. Setting
-  // the property on the toolbar avoids invalidating the entire paper.
-  useLayoutEffect(() => {
-    const tools = tableToolsRef.current;
-    // A selected table can mount before ProseMirror inserts its DOM.
-    // Its editor is already attached to the paper at that point.
-    const paper = tools?.closest(".chalklee-paper") ?? editor.view.dom.closest(".chalklee-paper");
-    if (!paper || !tools) return;
-    const syncZoom = () => tools.style.setProperty("--chalklee-editor-inverse-zoom", String(1 / chalkLeeElementScale(paper)));
-    syncZoom();
-    paper.addEventListener("chalklee:viewport-change", syncZoom);
-    return () => paper.removeEventListener("chalklee:viewport-change", syncZoom);
-  }, [editor]);
   // The toolbar follows a long table down the screen. Sticky positioning cannot do it: the paper is scaled, so the
   // stuck place drifts from the table by the zoom and lands on its rows. Work it out on screen and scale it back.
-  const toolsShown = Boolean(activeCell) || selected;
+  const toolsShown = Boolean(activeCell || cellSelection || openToolsMenu) || selected;
+  usePaperToolScale(editor, tableToolsRef, toolsShown);
   useEffect(() => {
     const anchor = tableToolsAnchorRef.current;
     const figure = anchor?.parentElement;
