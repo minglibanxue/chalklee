@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useChalkLeePropertiesToggle } from "./inspectorContext";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 
 const MIN_MENU_WIDTH = 118;
@@ -7,11 +8,14 @@ const MIN_MENU_WIDTH = 118;
  * Opens the six-dot action menu in the top layer so page-gap clip paths, paper scaling,
  * and multi-column fragmentation never slice or split the menu.
  */
-export function ChalkLeeObjectActions({ label, children, onClose }: {
+export function ChalkLeeObjectActions({ label, children, propertiesAction, onClose, anchorSelector = ".chalklee-question-grip" }: {
   label: string;
   children: ReactNode;
+  propertiesAction?: (properties: ReturnType<typeof useChalkLeePropertiesToggle>) => ReactNode;
   onClose?(): void;
+  anchorSelector?: string;
 }) {
+  const properties = useChalkLeePropertiesToggle();
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -19,7 +23,8 @@ export function ChalkLeeObjectActions({ label, children, onClose }: {
   useLayoutEffect(() => {
     const toolbar = ref.current;
     if (!toolbar) return;
-    const anchor = toolbar.parentElement?.querySelector<HTMLElement>(".chalklee-question-grip");
+    const anchor = toolbar.parentElement?.querySelector<HTMLElement>(anchorSelector)
+      ?? toolbar.parentElement?.querySelector<HTMLElement>(".chalklee-question-grip");
     const hasPopover = typeof toolbar.showPopover === "function";
     if (hasPopover) {
       toolbar.popover = "manual";
@@ -71,7 +76,7 @@ export function ChalkLeeObjectActions({ label, children, onClose }: {
       paper?.removeEventListener("chalklee:viewport-change", position);
       if (hasPopover && toolbar.matches(":popover-open")) toolbar.hidePopover();
     };
-  }, []);
+  }, [anchorSelector]);
 
   // An item can go while the menu is open: selecting a question or box turns the properties to its page, and
   // 属性／样式 leave the menu. Focus would fall to the page, where Backspace and the arrow keys do nothing.
@@ -81,5 +86,5 @@ export function ChalkLeeObjectActions({ label, children, onClose }: {
     toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   });
 
-  return <div ref={ref} className="chalklee-question-object-actions" role="toolbar" aria-label={label}>{children}</div>;
+  return <div ref={ref} className="chalklee-question-object-actions" role="toolbar" aria-label={label}>{propertiesAction?.(properties)}{children}</div>;
 }

@@ -6,17 +6,20 @@ import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
  * The polygon joins the page rectangles outside the viewport so controls can
  * still extend into paper margins. Hit testing also passes through each gap.
  */
-export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: number, pageCount: number): string {
+export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: number, pageCount: number, firstPage = 1, lastPage = pageCount): string {
   if (pageCount <= 1) return "none";
   const left = "-100vw";
   const right = "calc(100% + 100vw)";
-  const points = [`${left} -100vh`, `${right} -100vh`];
-  for (let page = 1; page < pageCount; page += 1) {
+  const pitch = pageHeightPx + DOCUMENT_PAGE_GAP_PX;
+  const start = firstPage <= 1 ? "-100vh" : `${(firstPage - 1) * pitch - marginTopPx}px`;
+  const end = lastPage === pageCount ? "calc(100% + 100vh)" : `${lastPage * pitch - DOCUMENT_PAGE_GAP_PX - marginTopPx}px`;
+  const points = [`${left} ${start}`, `${right} ${start}`];
+  for (let page = firstPage; page < lastPage; page += 1) {
     const bottom = page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX) - DOCUMENT_PAGE_GAP_PX - marginTopPx;
     const nextTop = bottom + DOCUMENT_PAGE_GAP_PX;
     points.push(`${right} ${bottom}px`, `${left} ${bottom}px`, `${left} ${nextTop}px`, `${right} ${nextTop}px`);
   }
-  points.push(`${right} calc(100% + 100vh)`, `${left} calc(100% + 100vh)`);
+  points.push(`${right} ${end}`, `${left} ${end}`);
   return `polygon(${points.join(", ")})`;
 }
 
@@ -24,6 +27,28 @@ export function chalkLeePageContentClipPath(pageHeightPx: number, marginTopPx: n
  * awaited. Each of them changes heights, so pages measured before would move again as they arrive.
  */
 export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void> | null {
+  // An image can be fully decoded in its original block while its row is
+  // still empty. React moves it into the row after the slot tracker runs.
+  // Read the images (and their load events) from their final owners.
+  const empty = content.querySelectorAll<HTMLElement>(
+    ".chalklee-auto-image-cell:empty, .chalklee-image-pair-row:not([data-suspended='true']) .chalklee-image-pair-slot:empty"
+  );
+  if (empty.length) return waitForImageRows(content, empty);
+  return loadingMedia(content);
+}
+
+async function waitForImageRows(content: HTMLElement, slots: NodeListOf<HTMLElement>) {
+  // Do not hold up opening a malformed document with an orphan slot.
+  const pending = Array.from(slots);
+  const until = performance.now() + 250;
+  while (pending.some(slot => !slot.firstElementChild && content.contains(slot)
+    && !slot.closest("[data-image-pair][data-suspended='true']")) && performance.now() < until) {
+    await new Promise(requestAnimationFrame);
+  }
+  await loadingMedia(content);
+}
+
+function loadingMedia(content: HTMLElement): Promise<void> | null {
   // Laying the text out is what asks for its fonts: only then does the font set say it is loading.
   content.getClientRects();
   const fonts = document.fonts?.status === "loading" ? document.fonts.ready : null;
@@ -35,16 +60,22 @@ export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void>
   }))]).then(() => undefined);
 }
 
+export function canRetainChalkLeeGapHeights(gaps: readonly HTMLElement[]) {
+  return gaps.length >= 128 && gaps.every(gap => gap.localName === "span");
+}
+
 /** Align rendered spacers, including nested/table widgets, to physical sheet edges.
  * A widget's DOM top can differ from its measured text line because of paragraph
  * margins and line leading. Correct the spacer only; it is never document content.
  */
-export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, pageHeightPx: number, scale: number) {
+export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, pageHeightPx: number, scale: number, reuseInlineHeights = false) {
   const safeScale = Math.max(.01, scale);
   // Matching questions can display their children in a different order from
   // the document. Correct earlier pages first so later measurements include it.
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"))
     .sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page));
+  const checkPlacedHeights = reuseInlineHeights && canRetainChalkLeeGapHeights(gaps);
+  const heightTolerance = 3 / 8 / Math.max(1, safeScale);
   const measure = (gap: HTMLElement, paperTop: number) => {
     const rect = gap.getBoundingClientRect();
     // A block's authored top margin is already included in the measured flow.
@@ -58,8 +89,7 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
       after: nextRect?.height ? Math.max(0, (nextRect.top - rect.bottom) / safeScale) : 0
     };
   };
-  /** Sets the spacer's height and returns how far that moves what follows it, or null when it was already in place. */
-  const place = (gap: HTMLElement, { top, height, after }: ReturnType<typeof measure>) => {
+  const dimensions = (gap: HTMLElement, { top, after }: ReturnType<typeof measure>) => {
     const marginBottom = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mb"));
     const marginTop = parseFloat(gap.style.getPropertyValue("--chalklee-gap-mt"));
     const band = parseFloat(gap.style.getPropertyValue("--chalklee-gap-band"));
@@ -68,12 +98,23 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
     const edge = (Number(gap.dataset.page) - 1) * (pageHeightPx + band) - band;
     const fill = layoutUnits(edge - top - marginBottom);
     const total = layoutUnits(Math.max(band, fill + marginBottom + band + marginTop + opening - after));
-    if (Math.abs(fill - parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"))) < .02
-      && Math.abs(total - parseFloat(gap.style.height)) < .02) return null;
+    return { fill, total };
+  };
+  const residual = (gap: HTMLElement, { fill, total }: ReturnType<typeof dimensions>) => Math.max(
+    Math.abs(fill - parseFloat(gap.style.getPropertyValue("--chalklee-gap-fill"))),
+    Math.abs(total - parseFloat(gap.style.height))
+  );
+  // Compare to this page's absolute edge. Distant screen coordinates have limited float precision.
+  const place = (gap: HTMLElement, measured: ReturnType<typeof measure>, paperTop: number) => {
+    const wanted = dimensions(gap, measured);
+    const coordinate = Math.max(Math.abs(paperTop / safeScale), Math.abs(measured.top));
+    const tolerance = Math.min(.09375, .025 + coordinate * 2 ** -23);
+    if (residual(gap, wanted) <= tolerance) return null;
+    const { fill, total } = wanted;
     gap.style.setProperty("--chalklee-gap-fill", `${fill}px`);
     gap.style.setProperty("--chalklee-gap-total", `${total}px`);
     gap.style.height = `${total}px`;
-    return total - height;
+    return total - measured.height;
   };
   // Measuring after every correction lays the whole document out once per page, which takes seconds per keystroke in
   // a book. Measure all the spacers first, and move each by what the corrections before it add; then measure again.
@@ -82,18 +123,51 @@ export function alignChalkLeePageGaps(paper: HTMLElement, content: HTMLElement, 
   for (let pass = 0; pass < 3; pass += 1) {
     const paperTop = paper.getBoundingClientRect().top;
     const measured = gaps.map(gap => measure(gap, paperTop));
+    if (checkPlacedHeights) {
+      const targets = measured.map((item, i) => dimensions(gaps[i], item));
+      // Every target is measured against its own absolute sheet edge. If the
+      // following content is already in place, correct the fill painted at the
+      // foot of each sheet without shifting the remaining book for subpixel error.
+      if (targets.every((target, i) => Math.abs(target.total - parseFloat(gaps[i].style.height)) <= heightTolerance)) {
+        targets.forEach(({ fill }, i) => {
+          const style = gaps[i].style;
+          const previous = parseFloat(style.getPropertyValue("--chalklee-gap-fill"));
+          if (!Number.isFinite(previous) || Math.abs(fill - previous) > .025) style.setProperty("--chalklee-gap-fill", `${fill}px`);
+        });
+        return;
+      }
+    }
     let shift = 0, moved = false;
     gaps.forEach((gap, index) => {
-      const change = place(gap, { ...measured[index], top: measured[index].top + shift });
+      const change = place(gap, { ...measured[index], top: measured[index].top + shift }, paperTop);
       if (change === null) return;
       shift += change;
       if (Math.abs(change) >= .1) moved = true;
     });
     if (!moved) return;
   }
-  // Collapsed table borders can contribute height that isn't part of the row's declared CSS height. Where that keeps
-  // the spacers from settling together, correct them one at a time.
-  for (const gap of gaps) place(gap, measure(gap, paper.getBoundingClientRect().top));
+  // Collapsed borders and line boxes can absorb part of the predicted shift. Read a short run
+  // together, then check the result before moving on. Only a run beyond the rounding tolerance
+  // needs ordered reads and writes at distant sheet edges.
+  const roundingTolerance = 3 / 16;
+  for (let start = 0; start < gaps.length; start += 32) {
+    const run = gaps.slice(start, start + 32);
+    const paperTop = paper.getBoundingClientRect().top;
+    const measurements = run.map(gap => measure(gap, paperTop));
+    if (run.every((gap, index) => residual(gap, dimensions(gap, measurements[index])) <= roundingTolerance)) continue;
+    let shift = 0;
+    run.forEach((gap, index) => {
+      const item = measurements[index];
+      shift += place(gap, { ...item, top: item.top + shift }, paperTop) ?? 0;
+    });
+    const top = paper.getBoundingClientRect().top;
+    if (run.every(gap => residual(gap, dimensions(gap, measure(gap, top))) <= roundingTolerance)) continue;
+    for (const gap of run) {
+      const origin = paper.getBoundingClientRect().top;
+      const item = measure(gap, origin);
+      if (residual(gap, dimensions(gap, item)) > roundingTolerance) place(gap, item, origin);
+    }
+  }
 }
 
 /**
@@ -209,6 +283,60 @@ export function chalkLeeEditedTopLevelStem(previous: ProseMirrorNode, current: P
   };
   const before = inStem(previous, end.a), after = inStem(current, end.b);
   return before && after && before.parent.sameMarkup(after.parent) ? after.before(1) : null;
+}
+
+export function isChalkLeePlainParagraph(node: ProseMirrorNode) {
+  const text = node.firstChild;
+  return node.type.name === "paragraph" && node.childCount === 1 && !!text?.isText
+    && !text.marks.length && !!text.text?.trim();
+}
+
+/** A text edit in one top-level paragraph or heading. A cover or contents can also display the changed title. */
+export function chalkLeeEditedTopLevelText(previous: ProseMirrorNode, doc: ProseMirrorNode) {
+  if (!previous.sameMarkup(doc) || doc.attrs.runtimeLayout?.tableOfContents || doc.attrs.runtimeLayout?.cover) return null;
+  const start = previous.content.findDiffStart(doc.content);
+  if (start == null) {
+    // Typing and undo before the next layout can leave a new paragraph
+    // with exactly the measured text. Its DOM geometry still needs checking.
+    let restored: number | null = null, offset = 0;
+    for (let i = 0; i < doc.childCount; i++) {
+      const block = doc.child(i);
+      if (block !== previous.child(i)) {
+        if (restored !== null || (block.type.name !== "heading" && !isChalkLeePlainParagraph(block))) return null;
+        restored = offset;
+      }
+      offset += block.nodeSize;
+    }
+    return restored;
+  }
+  const before = previous.resolve(start), after = doc.resolve(start);
+  if (before.depth !== 1 || after.depth !== 1 || !before.parent.sameMarkup(after.parent)) return null;
+  if (after.parent.type.name !== "heading" && !(isChalkLeePlainParagraph(before.parent) && isChalkLeePlainParagraph(after.parent))) return null;
+  const end = previous.content.findDiffEnd(doc.content);
+  return end && end.a <= before.end() && end.b <= after.end() ? after.before() : null;
+}
+
+/** An inline picture resized or moved within the paragraphs of one ordinary question stem. */
+export function chalkLeeEditedInlineImageStem(previous: ProseMirrorNode, current: ProseMirrorNode): number | null {
+  if (!previous.sameMarkup(current)) return null;
+  const start = previous.content.findDiffStart(current.content);
+  const end = previous.content.findDiffEnd(current.content);
+  if (start == null || !end) return null;
+  const changedStem = (doc: ProseMirrorNode, finish: number) => {
+    const from = doc.resolve(start), to = doc.resolve(Math.max(start, finish));
+    if (from.depth < 2 || to.depth < 2 || from.node(1).type.name !== "question" || from.node(2).type.name !== "questionStem"
+      || from.before(2) !== to.before(2)) return;
+    let picture = false, ordinary = true;
+    doc.slice(from.pos, to.pos).content.descendants(node => {
+      if (node.type.name === "imageInline") picture = true;
+      else if (!node.isText && node.type.name !== "paragraph") ordinary = false;
+      return ordinary;
+    });
+    return picture && ordinary ? from : undefined;
+  };
+  const before = changedStem(previous, end.a), after = changedStem(current, end.b);
+  return before && after && before.node(1).sameMarkup(after.node(1)) && before.node(2).sameMarkup(after.node(2))
+    ? after.before(1) : null;
 }
 
 /** A leaf block has no interior position: posAtDOM resolves to its outer boundary. */
@@ -432,6 +560,17 @@ export function isChalkLeeCompactGroup(height: number, contentHeight: number): b
   return height > 0 && height <= contentHeight / 2;
 }
 
+/** Lower bound within the sorted prefix of a list of document positions. */
+function firstPositionAtLeast(positions: readonly number[], minimum: number, end = positions.length) {
+  let start = 0;
+  while (start < end) {
+    const mid = (start + end) >>> 1;
+    if (positions[mid] < minimum) start = mid + 1;
+    else end = mid;
+  }
+  return start;
+}
+
 /** Only compact prompts stay atomic. A passage and all its subquestions can
  * fit one page yet waste most of the preceding page if moved as a unit.
  * Longer groups retain their measured text lines and individual question blocks.
@@ -441,16 +580,15 @@ export function keepChalkLeeShortGroupsTogether(
   groups: { from: number; to: number; top: number; bottom: number }[],
   contentHeight: number
 ): ChalkLeePaginationFlowItem[] {
-  let result = items;
-  for (const group of groups) {
-    const height = group.bottom - group.top;
-    if (!isChalkLeeCompactGroup(height, contentHeight)) continue;
-    const contains = (item: ChalkLeePaginationFlowItem) => item.pos >= group.from && item.pos < group.to;
-    if (result.some(item => contains(item) && item.forced)) continue;
-    result = result.filter(item => !contains(item));
-    result.push({ pos: group.from, top: group.top, bottom: group.bottom });
-  }
-  return result;
+  const compact = groups.filter(group => isChalkLeeCompactGroup(group.bottom - group.top, contentHeight));
+  if (!compact.length) return items;
+  // Manual breaks survive all group replacements, including nested groups.
+  const forced = items.filter(item => item.forced).map(item => item.pos).sort((a, b) => a - b);
+  const unbroken = forced.length ? compact.filter(group => {
+    const first = firstPositionAtLeast(forced, group.from);
+    return first === forced.length || forced[first] >= group.to;
+  }) : compact;
+  return replaceChalkLeeFlowRanges(items, unbroken);
 }
 
 /** Ordinary questions and their lines come in document order. Matching columns and nested
@@ -465,12 +603,33 @@ function orderedQuestionFlow(items: ChalkLeePaginationFlowItem[], ranges: readon
  * and frame sit above the first line, so a break there moves the whole question. */
 export function keepChalkLeeQuestionOpeningsTogether(items: ChalkLeePaginationFlowItem[], openings: { from: number; to: number; start?: { pos: number; top: number } }[], contentHeight: number): ChalkLeePaginationFlowItem[] {
   const result = items.map(item => ({ ...item }));
-  const ordered = orderedQuestionFlow(items, openings);
+  const orderedOpenings = openings.every((opening, i) => (!opening.start || opening.start.pos <= opening.from)
+    && (i === 0 || openings[i - 1].to <= opening.from));
+  // Matching columns can put a later document position above an earlier one.
+  // Measure the largest such reversal to bound searches in this visual order.
+  let maxReversal = 0, highest = -Infinity;
+  if (orderedOpenings) {
+    for (const item of items) {
+      highest = Math.max(highest, item.pos);
+      maxReversal = Math.max(maxReversal, highest - item.pos);
+    }
+  }
   let cursor = 0;
+  function firstLine(from: number, to: number) {
+    if (!orderedOpenings) return result.findIndex(item => item.pos >= from && item.pos < to);
+    // Merging lines removes positions. Moving an earlier opening to its question
+    // start can only lower its position below this range.
+    while (cursor < result.length && result[cursor].pos < from) cursor++;
+    for (let i = cursor; i < result.length; i++) {
+      const pos = result[i].pos;
+      if (pos >= to + maxReversal) break;
+      if (pos >= from && pos < to) return i;
+    }
+    return -1;
+  }
   for (const opening of openings) {
-    if (ordered) while (cursor < result.length && result[cursor].pos < opening.from) cursor++;
-    const first = ordered ? cursor : result.findIndex(item => item.pos >= opening.from && item.pos < opening.to);
-    if (first < 0 || first === result.length || result[first].pos >= opening.to) continue;
+    const first = firstLine(opening.from, opening.to);
+    if (first < 0) continue;
     let end = first;
     while (end < result.length && result[end].pos < opening.to) end++;
     const merge = (start: number, count: number) => {
@@ -504,6 +663,17 @@ export function keepChalkLeeQuestionStartsTogether(
   // Apply inner subquestions before their enclosing group so a group opening with a subquestion moves whole.
   const ordered = orderedQuestionFlow(items, questions);
   const ranges = ordered ? questions : [...questions].sort((a, b) => (a.to - a.from) - (b.to - b.from));
+  // The visual order of matching questions can differ from their document order. Keep the
+  // range and deepest bottom of short runs, so nested questions search only relevant lines.
+  const runSize = 48;
+  const runs: { from: number; to: number; bottom: number }[] = [];
+  if (!ordered) {
+    for (let i = 0; i < result.length; i += runSize) {
+      const run = result.slice(i, i + runSize);
+      runs.push({ from: Math.min(...run.map(item => item.pos)), to: Math.max(...run.map(item => item.pos)),
+        bottom: Math.max(...run.map(item => item.bottom)) });
+    }
+  }
   let cursor = 0, previousBottom = -Infinity;
   for (const question of ranges) {
     // An earlier heading/lead-in already merged with the opening of this question keeps its earlier position.
@@ -512,16 +682,26 @@ export function keepChalkLeeQuestionStartsTogether(
         previousBottom = Math.max(previousBottom, result[cursor++].bottom);
       }
       if (previousBottom > question.top + .5) continue;
-    } else if (result.some(item => item.pos < question.from && item.bottom > question.top + .5)) continue;
+    }
     let first: ChalkLeePaginationFlowItem | undefined;
+    let firstRun = 0, covered = false;
     for (let index = cursor; index < result.length; index++) {
+      const runIndex = Math.floor(index / runSize);
+      if (!ordered && index % runSize === 0) {
+        const run = runs[runIndex];
+        if (run.to < question.from && run.bottom > question.top + .5) { covered = true; break; }
+        if (run.from >= question.to || run.to < question.from) { index += runSize - 1; continue; }
+      }
       const item = result[index];
       if (ordered && item.pos >= question.to) break;
+      if (!ordered && item.pos < question.from && item.bottom > question.top + .5) { covered = true; break; }
       if (item.pos < question.from || item.pos >= question.to) continue;
       if (!first || item.top < first.top - .5 || (Math.abs(item.top - first.top) <= .5 && item.pos < first.pos)) {
         first = item;
+        firstRun = runIndex;
       }
     }
+    if (covered) continue;
     if (!first || first.forced || first.pos === question.from) continue;
     if (first.tableStart != null) {
       const original = first.tableStart;
@@ -533,6 +713,7 @@ export function keepChalkLeeQuestionStartsTogether(
       }
       continue;
     }
+    if (!ordered) runs[firstRun].from = Math.min(runs[firstRun].from, question.from);
     first.pos = question.from;
     first.top = Math.min(first.top, question.top);
   }
@@ -543,15 +724,27 @@ export function keepChalkLeeQuestionStartsTogether(
  * after question/image grouping, so their own keep-together rules still apply. */
 export function keepChalkLeeHeadingsWithNext(items: ChalkLeePaginationFlowItem[], headings: { from: number; to: number }[], contentHeight: number): ChalkLeePaginationFlowItem[] {
   const result = items.map(item => ({ ...item }));
+  if (!headings.length) return result;
+  // Headings are joined from the end of the document. The visual lines before
+  // the first join keep their indices even when matching columns reorder text.
+  let highest = -Infinity;
+  const prefixMax: number[] = [];
+  for (const item of items) {
+    highest = Math.max(highest, item.pos);
+    prefixMax.push(highest);
+  }
+  let unchanged = result.length;
   for (const heading of [...headings].sort((a, b) => b.from - a.from)) {
-    const first = result.findIndex(item => item.pos >= heading.from && item.pos < heading.to);
-    if (first < 0) continue;
+    let first = firstPositionAtLeast(prefixMax, heading.from, unchanged);
+    while (first < result.length && (result[first].pos < heading.from || result[first].pos >= heading.to)) first++;
+    if (first === result.length) continue;
     let after = first;
     while (after < result.length && result[after].pos < heading.to) after++;
     const next = result[after];
     if (!next || next.forced || result.slice(first, after).some(item => item.forced) || next.bottom - result[first].top > contentHeight) continue;
     // A heading kept with a table's first row also opens that table, so the table moving takes the heading along.
     result.splice(first, after - first + 1, { pos: heading.from, top: result[first].top, bottom: next.bottom, image: next.image, ...(next.tableStart != null ? { tableStart: next.tableStart } : {}) });
+    unchanged = Math.min(unchanged, first);
   }
   return result;
 }
@@ -585,18 +778,42 @@ export function currentChalkLeeViewportPage(
 export function paginateChalkLeeFlow(
   items: ChalkLeePaginationFlowItem[],
   contentHeight: number,
-  maxBreaks = 499,
+  maxBreaks = items.length,
   /** Where the page to break first begins, after pages that are already laid out. */
-  firstPageStart = 0
+  firstPageStart = 0,
+  /** Lines whose measured rounding could change a page break, and the starts of those pages. */
+  checkFit?: Set<ChalkLeePaginationFlowItem>
 ): ChalkLeePaginationBreak[] {
   const breaks: ChalkLeePaginationBreak[] = [];
   let pageStart = firstPageStart;
+  let pageStartItem: ChalkLeePaginationFlowItem | undefined;
   let reservedPageTop = 0;
+  let first = 0, nextForced = 0;
+  const forced = items.filter(item => item.forced);
+  const openings = new Map<number, ChalkLeePaginationFlowItem>();
+  for (const item of items) {
+    if (item.tableStart != null && !openings.has(item.tableStart)) openings.set(item.tableStart, item);
+  }
   while (breaks.length < maxBreaks) {
     const boundary = pageStart + Math.max(1, contentHeight - reservedPageTop);
-    const forcedBreak = items.find((item) => item.forced && item.top > pageStart + .5);
-    const overflowIndex = items.findIndex((item) => !item.forced && item.top > pageStart + .5 && item.bottom > boundary + .5);
-    const overflowItem = overflowIndex < 0 ? undefined : items[overflowIndex];
+    // At large offsets, transformed line edges lose precision in Chromium's screen coordinates.
+    const rounding = checkFit ? Math.min(.25, 1 / 64 + Math.abs(boundary) * 2 ** -22) : 0;
+    while (nextForced < forced.length && forced[nextForced].top <= pageStart + .5) nextForced++;
+    const forcedBreak = forced[nextForced];
+    // A later page can never break at a line already above its start. A repeated table
+    // header can reduce its remaining space, so check the remaining lines against the new boundary.
+    while (first < items.length && items[first].top <= pageStart + .5) first++;
+    let overflowIndex = first;
+    while (overflowIndex < items.length) {
+      const item = items[overflowIndex];
+      if (checkFit && !item.forced && item.top > pageStart + .5 && Math.abs(item.bottom - (boundary + .5)) <= rounding) {
+        checkFit.add(item);
+        if (pageStartItem) checkFit.add(pageStartItem);
+      }
+      if (!item.forced && item.top > pageStart + .5 && item.bottom > boundary + .5) break;
+      overflowIndex++;
+    }
+    const overflowItem = items[overflowIndex];
     const leadingItem = forcedBreak && forcedBreak.top <= boundary + .5
       ? forcedBreak
       : overflowItem && safeTableLeadingItem(items, overflowIndex, pageStart);
@@ -604,10 +821,11 @@ export function paginateChalkLeeFlow(
     // A page beginning at a table's first row takes the whole table, as a shorter table moves,
     // so no empty part of the table with its handles stays behind; later rows break inside it.
     // The new page then starts where the table starts: its first row, or the heading kept with it.
-    const opening = leadingItem.tableStart == null ? undefined : items.find(item => item.tableStart === leadingItem.tableStart);
+    const opening = leadingItem.tableStart == null ? undefined : openings.get(leadingItem.tableStart);
     const whole = opening && opening.top > pageStart + .5 ? opening : undefined;
     const row = leadingItem.kind === "table" && !whole ? leadingItem : undefined;
     const start = whole ?? leadingItem;
+    if (start.top <= pageStart + .5) break;
     breaks.push({
       pos: whole ? (whole.kind === "table" ? leadingItem.tableStart! : whole.pos) : leadingItem.pos,
       startPx: start.top,
@@ -619,6 +837,7 @@ export function paginateChalkLeeFlow(
       fillPx: boundary - start.top
     });
     pageStart = start.top;
+    pageStartItem = start;
     reservedPageTop = Math.max(0, row?.tableHeader?.heightPx ?? 0) + (start.frameTopPx ?? 0);
   }
   return breaks;

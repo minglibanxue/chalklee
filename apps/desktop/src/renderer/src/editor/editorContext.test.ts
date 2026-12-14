@@ -11,7 +11,7 @@ import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { setQuestionChoiceAnswer } from "./extensions/questionCommands";
 import { chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
-import { chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
+import { CHALKLEE_ACTIVE_QUESTION_EVENT, observeActiveQuestion, chalkLeeQuestionRegionTransaction, chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, findChalkLeeWholeQuestionContext, indexedRootQuestion, preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -33,6 +33,24 @@ function question(id: string, regions = true) {
   }))];
   return node;
 }
+
+describe("root question view positions", () => {
+  it("tracks preceding edits and leaves duplicate IDs and nested questions to their own views", () => {
+    const root = Array.from({ length: 130 }, (_, i) => question("q" + i, false));
+    const group = createQuestionGroupTemplate();
+    const nested = group.content?.find(child => child.type === "subQuestionList")?.content?.[0];
+    expect(nested).toBeDefined();
+    nested!.attrs = { ...nested!.attrs, id: "nested" };
+    let state = stateFor([...root, question("q0", false), group]);
+    const first = state.doc.firstChild!, second = state.doc.child(1);
+    expect(indexedRootQuestion(state.doc, first)).toBeNull();
+    expect(indexedRootQuestion(state.doc, schema.nodeFromJSON(nested!))).toBeNull();
+    expect(indexedRootQuestion(state.doc, second)?.position).toBe(first.nodeSize);
+    state = state.apply(state.tr.delete(0, first.nodeSize));
+    expect(indexedRootQuestion(state.doc, second)?.position).toBe(0);
+    expect(indexedRootQuestion(state.doc, second)?.betweenIsolatingBlocks).toBe(true);
+  });
+});
 
 describe("answer and analysis headings on the paper", () => {
   it.each([
@@ -306,4 +324,25 @@ describe("choosing the correct answer in question properties", () => {
     expect(pick("C．因为 A 项与题意不符", "C")).toBe("因为 A 项与题意不符");
     expect(pick("见解析", "B")).toBe("B见解析");
   });
+});
+
+it("moves editing controls between questions and releases closed question views", () => {
+  const { document, CustomEvent } = parseHTML("<html><body><main></main></body></html>");
+  const paper = document.querySelector("main")!;
+  paper.dataset.chalkleeActiveQuestion = "first";
+  const first: boolean[] = [], second: boolean[] = [], other: boolean[] = [];
+  const closeFirst = observeActiveQuestion(paper, "first", active => first.push(active));
+  const closeSecond = observeActiveQuestion(paper, "second", active => second.push(active));
+  const closeOther = observeActiveQuestion(paper, "other", active => other.push(active));
+  const select = (id: string | null) => paper.dispatchEvent(new CustomEvent(CHALKLEE_ACTIVE_QUESTION_EVENT, { detail: { id } }));
+  select("second");
+  select("second");
+  closeFirst();
+  select(null);
+  closeSecond();
+  closeOther();
+  select("first");
+  expect(first).toEqual([true, false]);
+  expect(second).toEqual([false, true, false]);
+  expect(other).toEqual([false]);
 });

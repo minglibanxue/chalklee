@@ -1,3 +1,5 @@
+import type { WorkspaceDirectoryNode } from "../../shared/contracts";
+import { workspacePapers } from "./workspacePapers";
 import type { Worker } from "node:worker_threads";
 import type { QuestionBankChange } from "../../shared/questionBank/search";
 import type { QuestionBankArguments, QuestionBankMethod, QuestionBankReply, QuestionBankWorkerMessage } from "./workerProtocol";
@@ -45,7 +47,9 @@ export class QuestionBankService {
     });
   }
 
-  open(...args: QuestionBankArguments<"open">) { return this.call("open", ...args); }
+  open(root: string, tree: WorkspaceDirectoryNode, validationCacheDirectory?: string) {
+    return this.call("open", root, workspacePapers(tree), validationCacheDirectory);
+  }
   close() { return this.call("close"); }
   update(...args: QuestionBankArguments<"update">) { return this.call("update", ...args); }
   remove(...args: QuestionBankArguments<"remove">) { return this.call("remove", ...args); }
@@ -53,6 +57,10 @@ export class QuestionBankService {
   searchIfChanged(...args: QuestionBankArguments<"searchIfChanged">) { return this.call("searchIfChanged", ...args); }
   overview(...args: QuestionBankArguments<"overview">) { return this.call("overview", ...args); }
   snapshot(...args: QuestionBankArguments<"snapshot">) { return this.call("snapshot", ...args); }
+  searchKnowledge(...args: QuestionBankArguments<"searchKnowledge">) { return this.call("searchKnowledge", ...args); }
+  knowledgeSnapshot(...args: QuestionBankArguments<"knowledgeSnapshot">) { return this.call("knowledgeSnapshot", ...args); }
+  knowledgeToOrganize(...args: QuestionBankArguments<"knowledgeToOrganize">) { return this.call("knowledgeToOrganize", ...args); }
+  knowledgeCopies(...args: QuestionBankArguments<"knowledgeCopies">) { return this.call("knowledgeCopies", ...args); }
   thumbnail(...args: QuestionBankArguments<"thumbnail">) { return this.call("thumbnail", ...args); }
   entry(...args: QuestionBankArguments<"entry">) { return this.call("entry", ...args); }
   locate(...args: QuestionBankArguments<"locate">) { return this.call("locate", ...args); }
@@ -62,6 +70,7 @@ export class QuestionBankService {
   writeBasket(...args: QuestionBankArguments<"writeBasket">) { return this.call("writeBasket", ...args); }
   documentNotes() { return this.call("documentNotes"); }
   documentsWithTags(...args: QuestionBankArguments<"documentsWithTags">) { return this.call("documentsWithTags", ...args); }
+  taggingPapers() { return this.call("taggingPapers"); }
   readTagTree() { return this.call("readTagTree"); }
   writeTagTree(...args: QuestionBankArguments<"writeTagTree">) { return this.call("writeTagTree", ...args); }
   readRemoved() { return this.call("readRemoved"); }

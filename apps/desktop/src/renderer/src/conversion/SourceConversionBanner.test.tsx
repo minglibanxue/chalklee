@@ -13,7 +13,7 @@ const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fil
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const handlers = () => ({ onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string } } = {}) => {
+const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string }; fallback?: { name: string; continue(id: string): Promise<void> } } = {}) => {
   act(() => root.render(<SourceConversionBanner file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
 };
@@ -124,6 +124,14 @@ describe("source conversion banner", () => {
       choose(1);
       await submit();
       expect(callbacks.onStart).toHaveBeenCalledWith(expect.objectContaining({ part: "rest" }));
+    });
+
+    it("hands off the whole PDF as a new conversion when the result made in parts is gone", async () => {
+      const callbacks = render(partly(), handlers(), file, { pageCount: 195, resultAvailable: false });
+      expect(methods()).toContain("交给外部 AI 应用");
+      await chooseMethod("交给外部 AI 应用");
+      expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
+      expect(callbacks.onResume).not.toHaveBeenCalled();
     });
 
     it("goes on from what is converted, whether or not a task still remembers it", async () => {
@@ -352,7 +360,7 @@ describe("source conversion banner", () => {
     // Nothing is copied yet: the prompt under the button has to be answered.
     expect(callbacks.onCopyInstruction).not.toHaveBeenCalled();
     expect(prompt()?.querySelector("strong")?.textContent).toBe("外部 AI 应用现在连不上 ChalkLee");
-    expect(prompt()?.textContent).toContain("连接已在设置中关闭，指令发过去也无法转换。");
+    expect(prompt()?.textContent).toContain("连接已在设置中关闭，打开后它才能在 ChalkLee 里做事。");
     expect(button("交给外部 AI 应用")!.getAttribute("aria-expanded")).toBe("true");
     await press("取消");
     expect(prompt()).toBeNull();
@@ -482,8 +490,9 @@ describe("source conversion banner", () => {
     it("sends a balance or Key problem to settings, with continuing beside it for afterwards", async () => {
       const callbacks = render(unfinished(balance));
       expect(detail()).toBe("模型余额或额度不足，进度已保存");
-      // A balance is topped up on the service's site, not in settings: without one known, continuing comes first.
-      expect(labels()).toEqual(["打开模型设置", "继续转换"]);
+      // A balance is topped up on the service's site, not in settings: without one known, continuing comes first. Without
+      // another model, an AI app outside ChalkLee can go on from what is done.
+      expect(labels()).toEqual(["打开模型设置", "继续转换", "交给外部 AI 应用"]);
       expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
       await press("打开模型设置");
       expect(callbacks.onChooseModel).toHaveBeenCalled();
@@ -494,7 +503,7 @@ describe("source conversion banner", () => {
       const opened = vi.fn();
       Object.assign(window, { open: opened });
       render(unfinished(balance), callbacks, file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" } });
-      expect(labels()).toEqual(["去 DeepSeek 充值", "继续转换"]);
+      expect(labels()).toEqual(["去 DeepSeek 充值", "继续转换", "交给外部 AI 应用"]);
       await press("去 DeepSeek 充值");
       expect(opened).toHaveBeenCalledWith("https://platform.deepseek.com/", "_blank", "noopener");
       expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
@@ -511,9 +520,39 @@ describe("source conversion banner", () => {
       expect(detail()).toBe("模型余额或额度不足，第 5、8 页还没转好；充值后继续转换，已转好的部分不重做");
       expect(container.querySelector(".is-done")).toBeNull();
       expect(container.querySelector(".has-error")).not.toBeNull();
-      expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换"]);
+      expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换", "交给外部 AI 应用"]);
       await press("打开 ChalkLee");
       expect(callbacks.onOpenResult).toHaveBeenCalled();
+      // Handed to an app outside ChalkLee, which goes on from this document rather than convert the original anew.
+      await press("交给外部 AI 应用");
+      expect(callbacks.onCopyInstruction).toHaveBeenCalledWith(false);
+      expect(detail()).toBe("已复制，粘贴到 WorkBuddy 等外部 AI 应用中发送，接着转换没转好的部分如何接入");
+    });
+    it("goes on with another model already added when the balance ran out, in one click", async () => {
+      const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp: { service: "模型余额或额度不足", questions: ["1", "2"], pages: [5, 8] } } } } as unknown as NonNullable<ConversionTask["result"]>;
+      const fallback = { name: "千问", continue: vi.fn(async () => {}) };
+      const stopped = task({ status: "completed", result });
+      render(stopped, handlers(), file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" }, fallback });
+      expect(labels()).toEqual(["打开 ChalkLee", "去 DeepSeek 充值", "继续转换", "改用千问继续"]);
+      expect(container.querySelector("button.primary")!.textContent).toBe("改用千问继续");
+      await press("改用千问继续");
+      expect(fallback.continue).toHaveBeenCalledWith(stopped.id);
+      // Without a known place to top up, no settings detour either: continuing or the other model.
+      render(task({ status: "failed", error: '402: {"message":"Insufficient Balance"}' }), handlers(), file, { fallback: { ...fallback, name: "Claude" } });
+      expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "改用 Claude 继续"]);
+      // Only for a balance: a Key is put right in settings.
+      render(task({ status: "failed", error: "401 Unauthorized" }), handlers(), file, { fallback });
+      expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "打开模型设置"]);
+    });
+    it("only goes on when paused for using far more than conversions do, with nothing to put right in settings", async () => {
+      const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp: { service: "这份转换的模型用量比平常高出很多", questions: [], pages: [5, 8] } } } } as unknown as NonNullable<ConversionTask["result"]>;
+      const paused = task({ status: "completed", result });
+      const callbacks = render(paused, handlers(), file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" }, fallback: { name: "千问", continue: vi.fn(async () => {}) } });
+      expect(container.textContent).toContain("这份转换的模型用量比平常高出很多，第 5、8 页还没转好；需要时继续转换，已转好的部分不重做");
+      expect(labels()).toEqual(["打开 ChalkLee", "继续转换"]);
+      expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
+      await press("继续转换");
+      expect(callbacks.onResume).toHaveBeenCalledWith(paused.id);
     });
     it("offers what is done and another model once this one keeps stopping, and continues after the change", async () => {
       const stuck = unfinished(pages, 12, { unfinishedRuns: 4 });

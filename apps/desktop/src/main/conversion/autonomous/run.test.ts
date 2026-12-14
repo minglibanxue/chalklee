@@ -55,6 +55,18 @@ beforeEach(async () => {
   vi.mocked(runImportAgent).mockReset().mockResolvedValue('{"status":"pass","issues":[]}');
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+/** The model's replies to a paper organized by reference: the first organizes it, each later one repairs; the prompts. */
+const planned = (...replies: (unknown[] | (() => unknown[]))[]) => {
+  const before = vi.mocked(runImportAgent).getMockImplementation(), prompts: string[] = [];
+  let at = 0;
+  vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+    if (args[6] !== "reference-plan" && args[6] !== "reference-plan-repair") return before ? before(...args) : '{"status":"pass","issues":[]}';
+    prompts.push(String(args[1]));
+    const reply = replies[at++];
+    return JSON.stringify({ fragments: (typeof reply === "function" ? reply() : reply) ?? [] });
+  });
+  return prompts;
+};
 const question = (text = "计算 $1+1$") => ({ type: "question", number: "1", kind: "solution", stem: [text] });
 const fragment = (key: string, order: number, unitId: string, blocks: unknown[]) => ({ key, order, unitIds: [unitId], blocks });
 const reviewPending = async (options: AgentOptions) => {
@@ -83,19 +95,17 @@ const proofread = (signal = new AbortController().signal) => proofreadAutonomous
 const chalkLeeFiles = async () => (await readdir(root)).filter(name => !name.startsWith(".") && name.endsWith(".chalklee"));
 
 describe("whole-document autonomous import", () => {
-  it("converts actual binary DOC through the Word agent, preserving source bytes and an existing result", async () => {
+  it("converts actual binary DOC, preserving source bytes and an existing result", async () => {
     const bytes = Uint8Array.from(await readFile(new URL("../../../../../../packages/word/test-fixtures/sample.doc", import.meta.url))).buffer;
     const sourcePath = path.join(root, "lesson.DOC");
     await writeFile(sourcePath, new Uint8Array(bytes));
     input = await prepareWordImport({ sourcePath, sourceHash: createHash("sha256").update(new Uint8Array(bytes)).digest("hex"), page: importAppearance().page, units: [], warnings: [] }, bytes, new AbortController().signal,
       async (asset, width = 100, height = 50, role) => ({ dataUrl: `data:${asset.mime};base64,${Buffer.from(asset.bytes).toString("base64")}`, widthPt: width * .75, heightPt: height * .75, role }));
     await writeFile(path.join(root, "lesson.chalklee"), "existing work");
-    exercise = async options => {
-      expect(options.initialState!.tools!.map(tool => tool.name)).toEqual(["read_sources", "preview_document", "write_fragments", "read_draft", "finish"]);
-      const written = await call(options, "write_fragments", { fragments: input.units.map(unit => ({ key: unit.id, blocks: unit.blocks.map(block => ({ ref: block.attrs.id })) })) });
-      expect(written.isError).not.toBe(true);
-      expect(content(await call(options, "finish", { summary: "原稿内容已整理" })).completed).toBe(true);
-    };
+    exercise = async () => { throw new Error("不应启动 Agent"); };
+    // The model sets out every paragraph as it is.
+    vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan"
+      ? JSON.stringify({ fragments: input.units.map(unit => ({ key: unit.id, blocks: unit.blocks.map(block => ({ ref: block.attrs.id })) })) }) : '{"status":"pass","issues":[]}');
     const result = await importSingleDocument(root, input, new AbortController().signal, () => {});
     const archive = await readChalkLeeArchive(await readFile(result.file.path));
     expect(result.record.conversion).toMatchObject({ status: "converted" });
@@ -152,23 +162,14 @@ describe("whole-document autonomous import", () => {
     options: [{ label: "A", content: [{ ref: "s3", stripPrefix: "A." }] }, { label: "B", content: [{ ref: "s4", stripPrefix: "B." }] }], answer: [{ ref: "s5", stripPrefix: "【答案】" }] }] };
   const solutionSection = { key: "sec2", blocks: [{ ref: "s6" }, { type: "questionGroup", number: "2", kind: "solution", material: [{ ref: "s7", stripPrefix: "2." }], questions: [
     { type: "question", number: "(1)", kind: "solution", stem: [{ ref: "s8", stripPrefix: "(1)" }] }, { type: "question", number: "(2)", kind: "solution", stem: [{ ref: "s9", stripPrefix: "(2)" }] }] }] };
-  it("converts a Word original with a light agent that structures the extracted paper by reference, final without a proofread", async () => {
+  it("converts a Word original by reference, final without a proofread", async () => {
     await useWordSource();
-    exercise = async options => {
-      expect(options.initialState!.tools!.map(tool => tool.name)).toEqual(["read_sources", "preview_document", "write_fragments", "read_draft", "finish"]);
-      expect(options.initialState!.systemPrompt).toContain("只组织结构和版式，不抄写内容");
-      // Retyped text is refused: every paragraph comes back from the original.
-      expect(content(await call(options, "write_fragments", { fragments: [{ key: "sec1", blocks: [{ type: "question", number: "1", kind: "solution", stem: ["下列说法正确的是"] }] }] })).error).toBeTruthy();
-      const written = content(await call(options, "write_fragments", { fragments: [solutionSection] }));
-      expect(written.remaining).toMatchObject({ count: 5, refs: ["s1", "s2", "s3", "s4", "s5"] });
-      expect(content(await call(options, "write_fragments", { fragments: [{ key: "dup", blocks: [{ ref: "s7" }] }] })).error).toContain("重复引用");
-      expect(content(await call(options, "finish", { summary: "只写了解答题" })).error).toContain("还有 5 段原稿没有写入");
-      await call(options, "write_fragments", { fragments: [choiceSection] });
-      expect(content(await call(options, "finish", { summary: "整卷初稿" })).completed).toBe(true);
-    };
+    // Retyped text adds nothing, every paragraph coming from the original; what is left out is asked for once.
+    const prompts = planned([{ key: "typed", blocks: [{ type: "question", number: "1", kind: "solution", stem: ["下列说法正确的是"] }] }, solutionSection, { key: "dup", blocks: [{ ref: "s7" }] }], [choiceSection]);
     const events: ImportProgress[] = [];
     const draft = await importSingleDocument(root, input, new AbortController().signal, event => events.push(event));
     expect(draft.record.conversion).toMatchObject({ status: "converted" });
+    expect(prompts[1]).toMatch(/s1[\s\S]*s5/);
     expect(draft.record.conversion?.proofread).toBeUndefined();
     expect(events.map(event => event.message)).toEqual(expect.arrayContaining(["正在识别题目", "正在整理题目与原有答案"]));
     expect(previewRenders).toBe(1);
@@ -192,7 +193,7 @@ describe("whole-document autonomous import", () => {
     expect(group).toMatchObject({ type: "questionGroup", attrs: { number: { label: "2" } } });
     expect(importText(group)).toContain("求面积。");
   });
-  it("lets the Word agent lay out original paragraphs without changing their words", async () => {
+  it("lets the model lay out a Word original's paragraphs without changing their words", async () => {
     await useWordSource();
     const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
     input.units = [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
@@ -204,9 +205,7 @@ describe("whole-document autonomous import", () => {
       paragraph("s3", "28.________They take in harmful chemicals."),
       paragraph("d1", "\u201cI\u201d=introverted"), paragraph("d2", "\u201cE\u201d=extroverted"), paragraph("y1", "Yours,")
     ] }];
-    exercise = async options => {
-      expect(content(await call(options, "write_fragments", { fragments: [{ key: "x", blocks: [{ ref: "g1", omit: true }] }] })).error).toContain("不能省略");
-      written = content(await call(options, "write_fragments", { fragments: [{ key: "sec1", blocks: [
+    planned([{ key: "sec1", blocks: [
         { ref: "t1", as: "heading", level: 1 }, { ref: "t2", as: "paragraph", align: "center" },
         { type: "questionGroup", number: "", kind: "grammarFill", material: [{ ref: "g1", blanks: ["46"] }, { ref: "g2", join: true }, { ref: "f1", omit: true },
           { type: "table", rows: [[[{ ref: "d1" }]], [[{ ref: "d2" }]]] }], questions: [{ type: "question", number: "46", kind: "blank", stem: [] }] },
@@ -214,12 +213,9 @@ describe("whole-document autonomous import", () => {
         { type: "questionGroup", number: "", kind: "sentence-restoration", material: [{ ref: "s1", blanks: ["26"] }, { ref: "s2", blanks: ["27"] }, { ref: "s3", blanks: ["28"] }],
           questions: [{ type: "question", number: "26", kind: "choice", stem: [] }, { type: "question", number: "27", kind: "choice", stem: [] }, { type: "question", number: "28", kind: "choice", stem: [] }] },
         { ref: "y1", align: "right" }
-      ] }] }));
-      expect(content(await call(options, "finish", { summary: "整卷初稿" })).completed).toBe(true);
-    };
-    let written: any;
+    ] }]);
     const result = await importSingleDocument(root, input, new AbortController().signal, () => {});
-    expect(written.error).toBeUndefined();
+    expect(result.record.conversion).toMatchObject({ status: "converted" });
     const [title, info, group, restoration, closing] = (await readChalkLeeArchive(await readFile(result.file.path))).document.content.content as any[];
     // A blank number printed right after a sentence's period, beside a decimal with the same digits.
     expect(restoration.content[0].content[0].content.map((node: any) => node.type === "blank" ? `[${node.attrs.label}]` : node.text).join("")).toBe("Plants fill my study room, about 3.26 metres wide. [26] Let's start greening up.");
@@ -234,20 +230,20 @@ describe("whole-document autonomous import", () => {
     expect(importText(group)).not.toContain("第 3 页");
     expect(closing).toMatchObject({ attrs: { textAlign: "right" } });
   });
-  it("keeps the paragraphs a stopped Word agent had not placed, and continues from its saved fragments", async () => {
+  it("continues a stopped conversion from the fragments it saved, without organizing the paper again", async () => {
     await useWordSource();
-    exercise = async options => { await call(options, "write_fragments", { fragments: [solutionSection] }); };
-    const unfinished = await importSingleDocument(root, input, new AbortController().signal, () => {});
-    expect(unfinished.record.conversion).toMatchObject({ status: "draft" });
-    const saved = (await readChalkLeeArchive(await readFile(unfinished.file.path))).document;
-    expect(importText(saved.content)).toContain("Which is");
-    expect(saved.content.content.some((node: any) => node.type === "questionGroup")).toBe(true);
-    exercise = async options => {
-      expect(content(await call(options, "read_draft")).fragments).toEqual(["sec2"]);
-      await call(options, "write_fragments", { fragments: [choiceSection] });
-      expect(content(await call(options, "finish", { summary: "接着完成" })).completed).toBe(true);
-    };
-    expect((await importSingleDocument(root, input, new AbortController().signal, () => {})).record.conversion).toMatchObject({ status: "converted", agent: { resumed: true } });
+    // Stopped by the teacher while what was left out is being asked for.
+    const stop = new AbortController();
+    planned([solutionSection], () => { stop.abort(); throw new Error("已停止"); });
+    await expect(importSingleDocument(root, input, stop.signal, () => {})).rejects.toThrow();
+    const prompts = planned([choiceSection]);
+    const continued = await importSingleDocument(root, input, new AbortController().signal, () => {});
+    expect(continued.record.conversion).toMatchObject({ status: "converted", agent: { resumed: true } });
+    // Only what was left out is asked for.
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("已保存的片段（其中的 ref 已经使用）：sec2");
+    const saved = (await readChalkLeeArchive(await readFile(continued.file.path))).document;
+    expect(saved.content.content.filter((node: any) => node.type === "question" || node.type === "questionGroup")).toHaveLength(2);
   });
   it("proofreads the saved draft without rereading every page, and leaves writing the result to the caller", async () => {
     const draft = await deliverDraft(async options => {

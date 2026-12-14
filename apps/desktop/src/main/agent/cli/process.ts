@@ -84,8 +84,10 @@ export interface CliProcessOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   stdin: string;
+  /** Protocols with a handshake send their next request only after the first reply. */
+  keepStdinOpen?: boolean;
   signal: AbortSignal;
-  onLine(line: string): void;
+  onLine(line: string, stdin: NodeJS.WritableStream): void;
 }
 
 export interface CliProcessResult { code: number | null; stderr: string; aborted: boolean }
@@ -118,7 +120,7 @@ export function runCliProcess(options: CliProcessOptions): Promise<CliProcessRes
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => { stderr = `${stderr}${chunk}`.slice(-20_000); });
-    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => { if (line.trim()) options.onLine(line); });
+    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => { if (line.trim()) options.onLine(line, child.stdin); });
     child.once("close", code => {
       if (settled) return;
       settled = true;
@@ -127,7 +129,8 @@ export function runCliProcess(options: CliProcessOptions): Promise<CliProcessRes
       resolve({ code, stderr, aborted: options.signal.aborted });
     });
     child.stdin.on("error", () => undefined);
-    child.stdin.end(options.stdin);
+    if (options.keepStdinOpen) child.stdin.write(options.stdin);
+    else child.stdin.end(options.stdin);
     if (options.signal.aborted) kill();
   });
 }

@@ -1,5 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, Fullscreen, ScanEye, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
@@ -9,7 +10,7 @@ import { changePaperView, outputHasVersions, outputSolutionsShown, paperViewDeta
 
 const usePopoverLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
+function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean; aiMarks?: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
   if (!customized) return "显示设置";
   if (view.version === "student") return "显示设置（学生版不含作答区）";
   const hasSolutions = outputSolutionsShown(present);
@@ -19,6 +20,7 @@ function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysi
   if (present.analysis && view.analysis) parts.push("解析");
   if (teacherOffersAnswerSpace(view, present, ownAnswerSpace) && view.answerSpace) parts.push("作答区");
   if (notes && view.notes) parts.push("备注");
+  if (present.aiMarks && view.aiMarks) parts.push("AI 标记");
   parts.push(view.placement === "end" ? "文档末尾" : "每道题后");
   return `显示设置（教师版：${parts.join("、")}）`;
 }
@@ -29,7 +31,8 @@ function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysi
  */
 function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, customized, disabled, onChange }: {
   view: PaperView;
-  present: { answers: boolean; analysis: boolean };
+  /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
+  present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
   notes: boolean;
   ownAnswerSpace: boolean;
   customized: boolean;
@@ -135,6 +138,9 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
     }) : null,
     notes ? chip("notes", "备注", view.notes, () => onChange({ version: "teacher", notes: !view.notes }), {
       disabled: view.notes && changePaperView(view, { notes: false }, fullPresent) === view
+    }) : null,
+    present.aiMarks && hasSolutions ? chip("aiMarks", "AI 标记", view.aiMarks, () => onChange({ version: "teacher", aiMarks: !view.aiMarks }), {
+      title: "AI 写的答案和解析还没核对时，标签写作“答案（AI）”"
     }) : null
   ].filter(Boolean);
 
@@ -195,7 +201,8 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
  */
 function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disabled, onChange, onStripes }: {
   view: PaperView;
-  present: { answers: boolean; analysis: boolean };
+  /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
+  present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
   /** Some question has a note. */
   notes: boolean;
   /** The document itself holds an answer area, aside from rooms added for the view. */
@@ -313,15 +320,15 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
   }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
 
   if (file && (isMarkdownKind(file.extension) && !original || isUnsupportedKind(file.extension))) return null;
-  return (
+  const controls = (
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">
         <button type="button" title="上一页" aria-label="上一页" disabled={!controller || displayedPage <= 1} onClick={() => stepPage(-1)}><ChevronLeft size={12} /></button>
-        <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={`第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.pageCount || "—"}</span>
+        <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={state.partialPages ? `正在分页，已排好 ${state.pageCount} 页` : `第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.partialPages ? "正在分页…" : state.pageCount || "—"}</span>
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
       {file?.extension === "chalklee" && state.paperView ? (
-        <PaperViewSwitches view={state.paperView} present={state.solutionsPresent ?? { answers: false, analysis: false }} notes={Boolean(state.notesPresent)}
+        <PaperViewSwitches view={state.paperView} present={{ ...state.solutionsPresent ?? { answers: false, analysis: false }, aiMarks: state.aiMarksPresent }} notes={Boolean(state.notesPresent)}
           ownAnswerSpace={Boolean(state.answerSpacePresent)}
           stripes={state.showQuestionStripes} disabled={!controller}
           onChange={change => controller?.changePaperView?.(change)}
@@ -360,6 +367,9 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
       </span>
     </div>
   );
+  // The active tab creates a stacking context. Keep the floating controls in it alongside the outline rail.
+  const host = pages && file?.extension === "chalklee" ? controller?.scrollElement?.()?.parentElement : null;
+  return host ? createPortal(controls, host) : controls;
 }
 
 /** The zoom percentage, typed in: Enter or leaving the field applies it (25–200), Esc keeps the current zoom. */

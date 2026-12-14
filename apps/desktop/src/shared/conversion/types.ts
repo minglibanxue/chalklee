@@ -121,6 +121,10 @@ export interface PreparedImport {
   sourceHash: string;
   /** A separate cache for this conversion, instead of the one shared by every conversion of the same original. */
   cacheScope?: string;
+  /** The model the last run used, when another: its progress is where this one goes on from. */
+  cacheFrom?: { baseUrl: string; model: string };
+  /** Models earlier runs of this conversion used besides this run's, in order, for its record. */
+  earlierModels?: string[];
   /** No automatic run follows this one, so what it reaches is delivered, the rest organized by the program. */
   deliverUnfinished?: boolean;
   page: ChalkLeePageAppearance;
@@ -194,6 +198,8 @@ export interface ImportRecord {
   sourcePath: string;
   sourceHash: string;
   model: string;
+  /** Every model it was converted with, in order, when more than one: as when one's balance ran out and it went on with another. */
+  models?: string[];
   createdAt: string;
   warnings: ImportNotice[];
   questionCount: number;
@@ -218,6 +224,8 @@ export interface ImportRecord {
     requirements?: { changed: number; notDone: Array<{ requirement: string; reason: string }>; rejected: number };
     /** Places in a mathematics paper where plain typed letters and expressions were written as formulas, or units set upright. */
     plainMath?: number;
+    /** Pages external AI read with OCR while converting, by service: its starting document's and those it asked for. */
+    ocrPages?: { service: string; pages: number[] }[];
     timing?: ImportTiming };
 }
 
@@ -261,6 +269,10 @@ export interface ImportUnitResult {
   nodeId?: string;
   recognition?: "native-text" | "visual";
   recognitionReason?: string;
+  /** The OCR service the page's text was read with, by its name among the providers. */
+  ocr?: string;
+  /** The conversion model read the page from its picture after OCR could not read it. */
+  ocrFallback?: true;
 }
 
 export interface ImportAnswerReport {

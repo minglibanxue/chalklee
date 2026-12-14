@@ -22,10 +22,10 @@ const browserChannels = new Set([
   "conversion:list", "conversion:start", "conversion:rules", "conversion:save-rules", "conversion:rule-preview", "conversion:rule-preview-end", "conversion:stop", "conversion:batch", "conversion:resume", "conversion:dismiss", "conversion:unfinished-document", "conversion:delete", "conversion:open", "conversion:copy-instruction",
   "conversion:proofread", "conversion:skip-proofread", "conversion:acknowledge-proofread", "conversion:acknowledge-unfinished", "conversion:review-follow-up", "conversion:reopen-follow-up",
   "ai:settings", "ai:test", "ai:cancel-import", "ai:import-history",
-  "workspace:restore", "workspace:refresh", "workspace:reveal-entry", "workspace:set-conversion-needed", "workspace:copy-path", "workspace:favorites", "workspace:set-favorites",
+  "workspace:restore", "workspace:refresh", "workspace:reveal-entry", "workspace:set-conversion-needed", "workspace:set-answer-links", "workspace:copy-path", "workspace:favorites", "workspace:set-favorites",
   "workspace:file-clipboard", "workspace:set-file-clipboard", "workspace:clear-file-clipboard", "workspace:paste-entry", "workspace:duplicate-entry", "workspace:rename-entry", "workspace:trash-entry",
   "document:read", "document:read-image", "document:html-page-url", "document:write", "document:open-in-app", "document:create-chalklee", "workspace:create-directory", "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md",
-  "question-bank:search", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-basket:read", "question-basket:write",
+  "question-bank:search", "question-bank:search-knowledge", "question-bank:knowledge-snapshot", "question-bank:dismiss-knowledge", "question-bank:edit-knowledge", "question-bank:undo-knowledge", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-basket:read", "question-basket:write",
   "question-tags:read", "question-tags:write", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
   "box-styles:list", "box-styles:save", "box-styles:rename", "box-styles:delete", "layouts:list", "layouts:save", "layouts:rename", "layouts:delete"

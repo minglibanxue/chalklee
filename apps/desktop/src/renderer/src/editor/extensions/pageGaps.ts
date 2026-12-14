@@ -1,6 +1,7 @@
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { blockDecorationSet, blockDecorationView } from "../blockDecorations";
 import type { ChalkLeeRepeatedTableHeader } from "../pagination";
 
 type ChalkLeePaginationGapsState = {
@@ -64,7 +65,8 @@ export const ChalkLeePaginationGapsExtension = Extension.create({
       },
       props: {
         decorations(state) {
-          return chalkLeePaginationGapsKey.getState(state)?.decorations ?? DecorationSet.empty;
+          const set = chalkLeePaginationGapsKey.getState(state)?.decorations ?? DecorationSet.empty;
+          return blockDecorationView(state.doc, set);
         }
       }
     })];
@@ -73,16 +75,14 @@ export const ChalkLeePaginationGapsExtension = Extension.create({
 
 /** Identifies a layout of page spacers; equal signatures render identically. */
 export function chalkLeePageGapSignature(specs: ChalkLeePageGapSpec[]) {
-  return specs.map(spec => `${spec.pos}:${pageGapGeometry(spec)}`).join("|");
+  return specs.map(spec => `${spec.pos}:${spec.page}:${roundedMetric(spec.startPx)}:${pageGapGeometry(spec)}`).join("|");
 }
 
 function pageGapGeometry(spec: ChalkLeePageGapSpec) {
   return [
-    spec.page,
     spec.kind ?? "inline",
     spec.tableColumns ?? 0,
     spec.tableHeader?.signature ?? "no-header",
-    roundedMetric(spec.startPx),
     roundedMetric(spec.fillPx),
     roundedMetric(spec.marginTopPx),
     roundedMetric(spec.marginBottomPx),
@@ -99,23 +99,40 @@ export function setChalkLeePageGaps(editor: Editor, specs: ChalkLeePageGapSpec[]
   const signature = chalkLeePageGapSignature(specs);
   const current = chalkLeePaginationGapsKey.getState(editor.state);
   if (current?.signature === signature) return;
-  const decorations = DecorationSet.create(editor.state.doc, specs.flatMap((spec) => [
-    Decoration.widget(
-      spec.pos,
-      () => createChalkLeePageGap(spec),
-      // Position changes are mapped by ProseMirror. Preserve the widget's
-      // aligned height when typing only moves its position in the document.
-      { side: -1, key: `chalklee-page-gap-${pageGapGeometry(spec)}` }
-    ),
-    ...(spec.kind === "table" && spec.tableHeader ? spec.tableHeader.rows.map((row, index) => Decoration.widget(
-      spec.pos,
-      () => row.cloneNode(true) as HTMLTableRowElement,
-      {
-        side: 0,
-        key: `chalklee-page-repeat-header-${spec.page}-${index}-${spec.tableHeader?.signature ?? "header"}`
+  const mapped = new Map(current?.decorations.find().filter(mark => mark.spec.geometry).map(mark => [mark.from, mark]));
+  const renumbered = new Map<number, ChalkLeePageGapSpec>();
+  const widgets = specs.flatMap(spec => {
+    const geometry = pageGapGeometry(spec);
+    const previous = mapped.get(spec.pos)?.spec;
+    mapped.delete(spec.pos);
+    const reuse = previous?.geometry === geometry;
+    if (reuse && (previous.page !== spec.page || previous.startPx !== spec.startPx)) {
+      renumbered.set(previous.page, spec);
+    }
+    const spacer = Decoration.widget(spec.pos, () => createChalkLeePageGap(spec), {
+      side: -1, geometry, page: spec.page, startPx: spec.startPx,
+      key: reuse ? previous.key : `chalklee-page-gap-${spec.page}:${spec.pos}:${spec.startPx}:${geometry}`
+    });
+    const headers = spec.kind === "table" && spec.tableHeader ? spec.tableHeader.rows.map((row, index) =>
+      Decoration.widget(spec.pos, () => row.cloneNode(true) as HTMLTableRowElement, {
+        side: 0, key: `chalklee-page-repeat-header-${spec.page}-${index}-${spec.tableHeader?.signature}`
+      })) : [];
+    return [spacer, ...headers];
+  });
+  const decorations = blockDecorationSet(editor.state.doc, widgets);
+  // Earlier pages can change the number and flow offset of a break without moving its
+  // anchor. Keep its calibrated DOM height and update the labels used by print and layout.
+  if (renumbered.size) {
+    for (const gap of editor.view.dom.querySelectorAll<HTMLElement>(".chalklee-page-gap:not(.chalklee-front-spacer *)")) {
+      const spec = renumbered.get(Number(gap.dataset.page));
+      if (!spec) continue;
+      if (gap.dataset.page !== String(spec.page)) {
+        gap.dataset.page = String(spec.page);
+        gap.dataset.chalkleePageGap = String(spec.page);
       }
-    )) : [])
-  ]));
+      gap.dataset.pageStart = String(spec.startPx);
+    }
+  }
   if (samePageDecorations(current?.decorations, decorations)) return;
   editor.view.dispatch(editor.state.tr
     .setMeta(chalkLeePaginationGapsKey, { decorations, signature } satisfies ChalkLeePaginationGapsState)
@@ -127,7 +144,7 @@ export function setChalkLeeColumnPageBreaks(editor: Editor, specs: { pos: number
   const signature = `columns:${specs.map(spec => `${spec.pos}:${spec.emptyColumns}`).join("|")}`;
   const current = chalkLeePaginationGapsKey.getState(editor.state);
   if (current?.signature === signature) return false;
-  const decorations = DecorationSet.create(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0).map(spec =>
+  const decorations = blockDecorationSet(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0).map(spec =>
     Decoration.widget(spec.pos, () => {
       const skip = document.createElement("span");
       skip.className = "chalklee-column-page-skip";
@@ -150,7 +167,8 @@ function samePageDecorations(current: DecorationSet | undefined, next: Decoratio
   const mapped = current?.find() ?? [];
   const measured = next.find();
   return mapped.length === measured.length && mapped.every((widget, index) =>
-    widget.from === measured[index].from && widget.spec.key === measured[index].spec.key);
+    widget.from === measured[index].from && widget.spec.key === measured[index].spec.key
+    && widget.spec.page === measured[index].spec.page && widget.spec.startPx === measured[index].spec.startPx);
 }
 
 export function createChalkLeePageGap(spec: ChalkLeePageGapSpec) {

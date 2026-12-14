@@ -1,8 +1,9 @@
-import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportResult, PreparedImport } from "./types";
+import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportRecord, ImportResult, PreparedImport } from "./types";
 import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
-import { conversionFailureText, conversionServiceProblem } from "./failure";
+import { conversionFailureText, conversionServiceProblem, USAGE_PROBLEM } from "./failure";
 import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
+import { textWithName } from "../settings/aiProviders";
 
 /**
  * "drafted": the whole first draft is the result, waiting for the teacher to ask for proofreading or skip it.
@@ -45,6 +46,8 @@ export interface ConversionTask {
   sessionId?: string;
   attempts: { attempt: number; status: ConversionStatus; finishedAt: number; result?: ImportResult; pendingReviewCount?: number; agent?: string }[];
   dismissed?: boolean;
+  /** Closed the document's follow-up/unfinished banner without removing this task from the task list. */
+  noticeDismissed?: boolean;
   /** Places of the delivered result the teacher has checked. */
   reviewed?: string[];
   pendingReviewCount?: number;
@@ -66,7 +69,23 @@ export interface ConversionTask {
   joined?: { source: WorkspaceFileNode; sourceHash: string }[];
   /** Converted by the workspace's markers, without a model; absent for ChalkLee AI. */
   method?: ConversionMethod;
+  /** The models its runs used since it was last converted afresh, in order, so continuing with another reuses the progress made. */
+  models?: ConversionModelUse[];
+  /** Services whose balance ran out while converting it, not to go on with again by itself. */
+  balanceTried?: string[];
+  /** When it last went on with another model by itself, its balance having run out. */
+  switched?: { from: string; to: string; at: number };
+  /** How much of the model it used since the teacher last started or continued it, weighed as its budget counts. */
+  usage?: number;
 }
+/** The model a conversion is run with: its service, and the address and name its progress is kept under. */
+export interface ConversionModelUse { serviceId: string; name: string; baseUrl: string; model: string }
+/** Conversions that went on with another model by themselves since `previous`, their balance having run out. */
+export const newlySwitchedConversions = (previous: readonly ConversionTask[], next: readonly ConversionTask[]) =>
+  next.filter(task => task.switched && previous.some(old => old.id === task.id && old.switched?.at !== task.switched!.at));
+/** "DeepSeek 余额不足，已改用千问接着转换". */
+export const conversionSwitchedText = ({ from, to }: NonNullable<ConversionTask["switched"]>) =>
+  `${textWithName("", from, "余额不足，")}${textWithName("已改用", to, "接着转换")}`;
 /** How an original is converted when not by ChalkLee AI. */
 export type ConversionMethod = "rules";
 /** `priority`: started from the original the person is looking at, so it runs before batch work still waiting. */
@@ -153,6 +172,9 @@ export function conversionPartTrouble(task: Pick<ConversionTask, "part" | "resul
 export function conversionPagesText(pages: { count: number; left: readonly PageRange[] }, paused?: string): string {
   return paused ?? `共 ${pages.count} 页，还有 ${countPages(pages.left)} 页没转`;
 }
+/** Whether the document's top conversion notice is closed; falls back to `dismissed` for older saved records. */
+export const conversionNoticeDismissed = (task: Pick<ConversionTask, "noticeDismissed" | "dismissed">) =>
+  Boolean(task.noticeDismissed ?? task.dismissed);
 /** What a delivered conversion leaves to check. */
 export const conversionFollowUp = (task: Pick<ConversionTask, "status" | "result">) =>
   task.status === "completed" ? task.result?.record?.conversion?.followUp : undefined;
@@ -180,7 +202,7 @@ export function conversionServiceText(followUp: Pick<ImportFollowUp, "service" |
 }
 /** A conversion that waited behind one the model stopped, and was not started: it would only have stopped the same way. */
 export const conversionHeldText = (service: string) => `${service}，还没开始转换；${serviceFix(service)}继续`;
-const serviceFix = (service: string) => /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
+const serviceFix = (service: string) => service === USAGE_PROBLEM ? "需要时" : /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
 
 export function conversionFollowUpText(followUp: ImportFollowUp): string {
   if (followUp.service) return conversionServiceText(followUp);
@@ -230,13 +252,14 @@ export const followUpItemReviewed = (item: ImportFollowUpItem, items: readonly I
 const NEARBY_WORDS = 16;
 /** A page of the original, or of the answer file converted with it. */
 const pageText = (item: Pick<ImportFollowUpItem, "page" | "sourceId">) => item.page ? `${item.sourceId ? "答案" : ""}第 ${item.page} 页` : "";
-export function followUpItemText(item: ImportFollowUpItem) {
+export function followUpItemLocation(item: ImportFollowUpItem) {
   // Its paragraph is recorded where the number alone may be several questions; the page tells them apart.
-  if (item.question) return `${item.nodeId || item.assetId ? pageText(item) : ""}第 ${item.question} 题：${item.reason}`;
+  if (item.question) return `${item.nodeId || item.assetId ? pageText(item) : ""}第 ${item.question} 题`;
   const words = (item.nodeId || item.assetId) && item.sourceText;
   const near = words ? `“${words.length > NEARBY_WORDS ? `${words.slice(0, NEARBY_WORDS)}…` : words}”附近` : "";
-  return `${pageText(item)}${near}：${item.reason}`;
+  return `${pageText(item)}${near}`;
 }
+export const followUpItemText = (item: ImportFollowUpItem) => `${followUpItemLocation(item)}：${item.reason}`;
 /** What ChalkLee AI is asked for one place: only that place, in this document, without side files. */
 export const followUpItemRequest = (item: ImportFollowUpItem) => {
   const place = followUpItemText(item), page = pageText(item);
@@ -257,9 +280,9 @@ export const EXTERNAL_CONVERSION_IDLE_MS = 2 * 60_000;
 export const EXTERNAL_OWN_DOCUMENT_IDLE_MS = 15 * 60_000;
 export const EXTERNAL_CONNECTION_HEARTBEAT_MS = 15_000;
 export const EXTERNAL_CONNECTION_TIMEOUT_MS = 45_000;
-export function conversionStatusText(task: ConversionTask): string {
+export function conversionStatusText(task: ConversionTask, options?: { methodShown?: boolean }): string {
   if (task.agent && task.status === "interrupted" && task.externalWait) return "等待继续转换";
-  if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return "外部 AI 正在转换";
+  if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return options?.methodShown ? "正在转换" : "外部 AI 正在转换";
   const pages = conversionPages(task);
   if (task.status === "completed" && pages?.left.length) return `已转换第 ${pageRangesText(pages.parts)} 页`;
   if (task.part && !task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `正在转换第 ${pageRangesText([task.part])} 页`;
@@ -274,6 +297,49 @@ export function conversionIdleText(task: Pick<ConversionTask, "updatedAt">, now 
 /** Teacher-facing label for the model recorded on a conversion. */
 export const conversionModelLabel = (model?: string): string =>
   !model ? "" : model.startsWith("external:") ? "外部 AI" : model === "rules" ? "按规则转换" : model;
+/** How a conversion was made, as its record tells the teacher; `models`, every one it was converted with, in order. */
+export const conversionMethodText = (model?: string, models?: readonly string[]): string =>
+  !model ? "" : model.startsWith("external:") ? "用外部 AI 应用转换" : model === "rules" ? "按规则转换" : `用 ChalkLee AI 转换，模型 ${(models?.length ? models : [model]).join("、")}`;
+/** What a page read with OCR says of how it was read; records made before they named the service tell it by this alone. */
+export const OCR_READ_NOTE = "已用 OCR 模型识别";
+/** A spread may be read in halves, and an external AI may ask two services to read the same page. */
+function* ocrReadings(conversion: ImportRecord["conversion"]) {
+  for (const unit of conversion?.units ?? []) {
+    const service = unit.ocr ?? (unit.recognitionReason?.includes(OCR_READ_NOTE) ? "" : undefined);
+    if (service !== undefined) yield { service, page: unit.page ?? unit.id };
+  }
+  for (const { service, pages } of conversion?.ocrPages ?? []) for (const page of pages) yield { service, page };
+}
+/** The OCR services a conversion read pages of its original with, and how many pages each; an older record names none. */
+export function conversionOcrUse(conversion: ImportRecord["conversion"]): { service?: string; pages: number }[] {
+  const pages = new Map<string, Set<number | string>>();
+  for (const { service, page } of ocrReadings(conversion)) {
+    const read = pages.get(service) ?? new Set<number | string>();
+    read.add(page);
+    pages.set(service, read);
+  }
+  return [...pages].map(([service, read]) => ({ ...(service ? { service } : {}), pages: read.size }));
+}
+/** OCR usage for a delivered attempt: unique page count and whether any page fell back to the conversion model. */
+export function conversionTaskOcrSummary(task: Pick<ConversionTask, "status" | "result">): { pages: number; fallback: boolean } | undefined {
+  if (!["completed", "drafted", "draft"].includes(task.status)) return undefined;
+  const record = task.result?.record;
+  if (!record) return undefined;
+  const pages = new Set<number | string>();
+  for (const { page } of ocrReadings(record.conversion)) pages.add(page);
+  // Earlier conversions recorded the handover only in their notices.
+  const fallback = Boolean(record.conversion?.units?.some(unit => unit.ocrFallback) || record.warnings?.some(({ message }) =>
+    (message.includes("的 OCR 识别未完成（") || message.startsWith("OCR 模型不可用（")) && message.endsWith("改用转换模型识别。")));
+  if (!pages.size && !fallback) return undefined;
+  return { pages: pages.size, fallback };
+}
+/** Only a delivered result belongs to this attempt. A stopped retry can still have the preceding result. */
+export function conversionTaskOcrText(task: Pick<ConversionTask, "status" | "result">): string[] {
+  const ocr = conversionTaskOcrSummary(task);
+  if (!ocr) return [];
+  if (!ocr.pages) return ocr.fallback ? ["OCR 未成功", "已改用转换模型"] : [];
+  return [`OCR 识别 ${ocr.pages} 页`, ...(ocr.fallback ? ["部分页面改用转换模型"] : [])];
+}
 /**
  * Text a person pastes into their own agent; the agent resolves the workspace-relative path through ChalkLee MCP.
  * The leading "./" keeps a file at the workspace root from reading as a bare name to search for.
@@ -285,6 +351,39 @@ export function conversionInstruction(relativePath: string, resume = false, sess
       ? `上次转换的会话 ID 是 ${sessionId}`
       : "可先用 conversion_tasks({action:\"list\"}) 查找对应原稿未停止、未交付的会话"}，若已有改了一半的底稿或未完成的文档，可继续完善后沿用同一 sessionId 调用 conversion_deliver 交付，否则直接调用 conversion_open 重新开始，完成后打开结果。`
     : `请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的「${target}」转换为 ChalkLee，完成后打开。`;
+}
+/**
+ * Several originals at once for an AI app outside ChalkLee, one after another as ChalkLee AI converts a batch; an answer
+ * file that goes with a paper is read into the paper's document, as ChalkLee AI does.
+ */
+export function conversionBatchInstruction(items: ReadonlyArray<{ path: string; answers?: string[] }>): string {
+  if (items.length === 1 && !items[0].answers?.length) return conversionInstruction(items[0].path);
+  return [`请通过已连接的 ChalkLee MCP，把 ChalkLee 当前工作区中的这 ${items.length} 份原稿逐份转换为 ChalkLee，转完一份再转下一份：`,
+    ...items.map(item => `- 「./${item.path}」${item.answers?.length ? `，答案和解析在${item.answers.map(file => `「./${file}」`).join("、")}，写进这份的题目里` : ""}`)].join("\n");
+}
+/**
+ * What ChalkLee AI's own conversion left undone, when it stopped short and saved a document: stopped by the model (its
+ * balance, its Key or the model itself), not finished, or with pages still kept as their image. An AI app outside ChalkLee
+ * goes on from that document rather than convert the original anew. `pages` leaves out a run that stopped as a whole,
+ * which marks every page.
+ */
+export function builtInProgress(record: ImportRecord | undefined): { pages: number[]; service?: string } | undefined {
+  const conversion = record?.conversion;
+  if (!conversion || conversion.strategy === "rules-v1" || conversion.structureModel === "rules" || conversion.structureModel.startsWith("external:")) return undefined;
+  const units = conversion.units ?? [], left = units.filter(unit => unit.status === "source-preserved");
+  const pages = left.length < units.length ? [...new Set(left.flatMap(unit => unit.page ? [unit.page] : []))].sort((a, b) => a - b) : [];
+  const service = conversion.followUp?.service;
+  if (conversion.status !== "draft" && !service && !left.length) return undefined;
+  return { pages, ...(service ? { service } : {}) };
+}
+/**
+ * Text a person pastes into their own agent to go on with what ChalkLee AI left: the document it saved, `pages` still kept
+ * as their image, and why it stopped. Opening the session finds that document and starts from it.
+ */
+export function conversionRelayInstruction(relativePath: string, documentPath: string, progress: { pages: readonly number[]; service?: string }): string {
+  const { pages, service } = progress;
+  const left = !pages.length ? "" : pages.length > PAGES_NAMED ? `，还有 ${pages.length} 页没转` : `，第 ${pages.join("、")} 页还没转`;
+  return `请通过已连接的 ChalkLee MCP，接着转换 ChalkLee 当前工作区中的「./${relativePath}」：ChalkLee AI 转了一部分${service ? `后因${service}停下` : "没有转完"}，结果在「./${documentPath}」${left}。先调用 conversion_guide 读取转换规则，再调用 conversion_open，从返回的底稿接着做，已转好的部分不用重做，完成后打开。`;
 }
 /** Each step and each model reply reports progress, so this long without any means a request is likely stuck. */
 export const BUILT_IN_CONVERSION_STALL_MS = 5 * 60_000;

@@ -4,14 +4,19 @@ export function importQuestionAnchors(text: string): RegExpMatchArray[] {
   // number, not a decimal.
   // A bare number followed by a checkbox of its own ("16 □", "10 $\\square$", a row "10 □  8 □  6 □") is a primary-school
   // choice, never a question number; nor is one before a box or circle to fill in ("3 [○] 5").
-  return [...text.matchAll(/^[^\S\r\n]*(?:\*{1,2})?(?:[（(][^\S\r\n]*[）)][^\S\r\n]*)?(\d{1,3})(?:(?:\.(?!\d)|\.(?=(?:19|20)\d\d(?:年|[^\S\r\n]*[—–~～-])|1?\d月\d{1,2}日)|[．、])[^\S\r\n]*|[^\S\r\n]+)(?:\*{1,2})?/gm)]
+  return [...text.matchAll(/^[^\S\r\n]*(?:\*{1,2})?(?:[（(][^\S\r\n]*(?:[A-H]{1,4}|[TF√×✓✗])?[^\S\r\n]*[）)][^\S\r\n]*)?(\d{1,3})(?:(?:\.(?!\d)|\.(?=(?:19|20)\d\d(?:年|[^\S\r\n]*[—–~～-])|1?\d月\d{1,2}日)|[．、])[^\S\r\n]*|[^\S\r\n]+)(?:\*{1,2})?/gm)]
     .filter(match => {
+      // An answer filled in the brackets ("(B) 1.") is before a number with its point only.
+      if (/[（(][^\S\r\n]*[^\s）)]/.test(match[0])) return /[.．、]/.test(match[0]) && !!importAnswerBracket(text.slice(match.index!).replace(/^\*{1,2}/, ""));
       if (/[.．、]/.test(match[0])) return true;
       const rest = text.slice(match.index! + match[0].length).split(/\r?\n/, 1)[0].trim();
       // "1 9 9 3" on a line of its own is a row of a sum written out, not question 1.
       if (/^\d(?:\s+\d)*$/.test(rest) && /^\s*\d\s/.test(match[0])) return false;
       // "9 ~ 14 组数据未列出" carried over to a line of its own is a range in a sentence.
       if (/^[~～—–\-至到]\s*\d/.test(rest)) return false;
+      // So is "360 米/分的速度…", "12 元，": a quantity with its unit, where a line breaks in a sentence. A unit is
+      // followed by what a quantity is, not by the rest of a word ("1 分析", "2 天气").
+      if (/^(?:[千厘分毫]?米|公里|[千毫]?克|吨|升|毫升|元|角|小时|分钟?|秒|天|[mk]?m|k?g|h|min|s|°|%)(?:[/／²³]|的|[，,。．、）)]|\s|$)/i.test(rest)) return false;
       return !/^(?:[□☐◻◽]|\[[□○]\]|\$\\(?:square|Box)\$|\\(?:square|Box))(?:\s|$)/.test(rest);
     });
 }
@@ -29,6 +34,28 @@ export function printedBlankNumbers(text: string, label: string): RegExpMatchArr
 export function importPunctuatedQuestionStart(text: string): string | undefined {
   const match = importQuestionAnchors(text).find(anchor => anchor.index === 0);
   return match && /[.．、]/.test(match[0]) ? match[1] : undefined;
+}
+
+/** A line naming the paper's instructions, "说明：", "注意事项", "【考生须知】", "要求：": the numbered lines under it are its points. */
+const INSTRUCTIONS_LABEL = /^\s*【?\s*(?:考生|考试|答题|答卷|写作|作文)?(?:说明|注意事项|注意|须知|温馨提示|友情提示|特别提示|要求)\s*】?\s*[:：]?\s*$/;
+
+/**
+ * The numbered points of a paper's instructions under their label ("说明：", then "1. 答题前…", "2. …"), on over lines
+ * the page wrapped, until a heading or a number that does not follow: what to do, not questions.
+ */
+export function importInstructionPoints(entries: readonly { ref: string; role: string; text: string }[]): Set<string> {
+  const points = new Set<string>();
+  let next: number | undefined;
+  entries.forEach((entry, at) => {
+    if (entry.role === "heading") { next = undefined; return; }
+    const printed = entry.role === "body" ? importPunctuatedQuestionStart(entry.text) : undefined;
+    if (!printed) return;
+    const number = Number(printed), before = entries[at - 1];
+    if (number === 1 && before?.role === "body" && INSTRUCTIONS_LABEL.test(before.text)) next = 1;
+    if (number === next) { points.add(entry.ref); next = number + 1; }
+    else next = undefined;
+  });
+  return points;
 }
 
 /** "例 6", "【典例6】", "变式 6": examples and their variations are numbered apart from the questions. */
@@ -65,6 +92,8 @@ export function importQuestionLabel(text: string): { label: string; number: stri
   const [, bracket, name, number, title] = found;
   if ((name === "第") !== !!title) return undefined;
   const rest = text.slice(found[0].length);
+  // "第6题图" is the caption of a question's picture, under it or beside its neighbour's; "例3 图中…" opens a question.
+  if (name === "第" && /^图/.test(rest)) return undefined;
   let label = found[0];
   if (bracket) {
     const close = rest.match(/^[】\]］〕][ \t]*/);
@@ -79,6 +108,29 @@ export function importQuestionLabel(text: string): { label: string; number: stri
 }
 
 /**
+ * What worked examples and the practice after them are printed with: 例1, 【典例2】, 变式1-1, 跟踪训练3, 【练2】, and a
+ * handout's 辨1 (辨析) and 拓2 (拓展). Plain exercise numbers (练习4, 习题5, 第6题) are the paper's own numbering, not a kind
+ * of question of their own.
+ */
+const NAMES = "典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练|辨析?|拓展?";
+const PRINTED = new RegExp(`^([【\\[〔]?)\\s*(${NAMES})\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*([】\\]〕]?)\\s*[.．、:：]?$`);
+
+export interface ImportPrintedLabel { name: string; number: number; sub?: number; brackets: boolean }
+
+/** 例1, 【例1】, 例 1．, 变式1-2: the kind of question a label names and its number as printed. */
+export function importPrintedExampleLabel(text: string): ImportPrintedLabel | undefined {
+  const found = PRINTED.exec(text.normalize("NFKC").trim());
+  if (!found || !found[1] !== !found[5]) return undefined;
+  return { name: found[2], number: Number(found[3]), ...(found[4] ? { sub: Number(found[4]) } : {}), brackets: Boolean(found[1]) };
+}
+
+/** A label as a question's number prints it: 例1, 【例1】, 变式1-1, without the stop after it. */
+export const importWrittenExampleLabel = (label: ImportPrintedLabel) => {
+  const name = `${label.name}${label.number}${label.sub !== undefined ? `-${label.sub}` : ""}`;
+  return label.brackets ? `【${name}】` : name;
+};
+
+/**
  * "A1 解不等式…", "B2．…": a question numbered with a letter, as handouts number homework by level (A 组, B 组). The
  * letter is a capital written against its number ("A 1" is a choice and its value), and the number is set off from the
  * words. Only a run of them is a numbering (`withLetteredRuns`): a line that opens "H2 在空气中燃烧" is words.
@@ -90,8 +142,27 @@ export function importLetteredLabel(text: string): { letter: string; number: num
   return { letter: found[1], number, label: `${found[1]}${number}` };
 }
 
-/** "41. A. ": the number of a question printed on its first option, as cloze questions are. */
-export const importNumberedFirstOption = (text: string) => text.match(/^\s*\d{1,3}\s*[.．、]\s*A\s*[.．、]\s*/)?.[0];
+/**
+ * "(B) 1.", "（ AC ）12．", "(√)3、": the answer written in the brackets a worksheet prints before each number, as a
+ * teacher's copy has it filled in, with the question's words or options after the number. A row of options,
+ * "(A) 1. (B) 2.", goes on with the next letter after the number; "(A) 1.5" has no number of a question, and "(A) 1."
+ * on a line of its own may be an option.
+ */
+export function importAnswerBracket(text: string): { answer: string; prefix: string } | undefined {
+  const match = text.match(/^[^\S\r\n]*[（(][^\S\r\n]*([A-H]{1,4}|[TF√×✓✗])[^\S\r\n]*[）)][^\S\r\n]*(?=\d{1,3}[^\S\r\n]*(?:\.(?!\d)|[．、])[^\S\r\n]*\S)/);
+  if (!match) return undefined;
+  const after = text.slice(match[0].length).replace(/^\d{1,3}[^\S\r\n]*[.．、]/, "");
+  const next = after.match(/^[^\S\r\n]*[（(]?[^\S\r\n]*([A-H])[^\S\r\n]*[.．、:：)）]/)?.[1];
+  if (match[1].length === 1 && next && next.charCodeAt(0) === match[1].charCodeAt(0) + 1) return undefined;
+  return { answer: match[1], prefix: match[0] };
+}
+
+/** "41. A. ": the number of a question printed on its first option, as cloze questions are; "( )41. A." and "(B) 41. A." too. */
+export const importNumberedFirstOption = (text: string) => {
+  const bracket = importAnswerBracket(text)?.prefix ?? text.match(/^\s*[（(]\s*[）)]\s*(?=\d)/)?.[0] ?? "";
+  const first = text.slice(bracket.length).match(/^\s*\d{1,3}\s*[.．、]\s*A\s*[.．、]\s*/)?.[0];
+  return first && bracket + first;
+};
 
 export function importOptionAnchors(text: string): RegExpMatchArray[] {
   const marked = [...text.matchAll(/(?:^|\s)(?:\*{1,2})?([A-H])[ \t]*[.．、:：)）](?:\*{1,2})?[ \t]*/g)].filter(match => {
@@ -113,5 +184,11 @@ export function importOptionAnchors(text: string): RegExpMatchArray[] {
 
 /** A caption that only names the question a figure belongs to, e.g. “第6题图”, or “题1图” in primary-school papers. */
 export const QUESTION_CAPTION = /^[（(【]?\s*(?:第\s*(\d{1,3})\s*(?:[—–-]\s*[ⅠⅡⅢⅣⅤIVX]{1,3}\s*)?题\s*(?:图\s*\d{0,2})?|题\s*(\d{1,3})\s*图)\s*[）)】]?$/;
+/** A line of only pictures, and a line of only their captions ("第5题图  第6题图"): where such a line is printed does not
+ * say which question it is in, its captions do. */
+export const PICTURE_ONLY_LINE = /^(?:\s*(?:\[图片 [^\]]+\]|\[图片：[^\]]*\]\s*\(\S+\)))+\s*$/;
+const ONE_FIGURE_CAPTION = `(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})`;
+export const FIGURE_CAPTION_ROW = new RegExp(`^${ONE_FIGURE_CAPTION}(?:\\s*${ONE_FIGURE_CAPTION})*$`);
+export const placedByCaption = (text: string | undefined) => !!text && (PICTURE_ONLY_LINE.test(text) || FIGURE_CAPTION_ROW.test(text.trim()));
 /** The question number a caption such as “第6题图” or “题1图” names. */
 export const questionCaptionNumber = (text: string) => { const match = text.match(QUESTION_CAPTION); return match ? match[1] ?? match[2] : undefined; };

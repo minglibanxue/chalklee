@@ -1,10 +1,12 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { editableBlockView } from "./editableBlockView";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
 import type { Decoration } from "@tiptap/pm/view";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
+import { usePaperToolScale } from "../viewport";
+import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
@@ -13,6 +15,7 @@ import { chalkLeeMathNodeView } from "../mathNodeView";
 import { chalkLeeBlankNodeView } from "../blankTyping";
 import { CHALKLEE_MAX_ANSWER_LINES, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesRemoveTransaction } from "../answerLineKeys";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
 
 export const commonIdAttribute = {
   id: { default: null },
@@ -37,6 +40,9 @@ export const ChalkLeeDocumentNode = Node.create({
   allowGapCursor: true
 });
 
+/** Where a piece of knowledge starts (`ChalkLeeKnowledgeMark`): a line split off or pasted is not one. */
+export const knowledgeAttribute = { default: null, rendered: false, keepOnSplit: false };
+
 export const ChalkLeeParagraphNode = Node.create({
   name: "paragraph",
   group: "block questionBlock cellBlock",
@@ -53,9 +59,11 @@ export const ChalkLeeParagraphNode = Node.create({
     runtimeAuthoringSource: { default: null, rendered: false, keepOnSplit: false },
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
-    spaceAfterPt: { default: null }
+    spaceAfterPt: { default: null },
+    knowledge: knowledgeAttribute
   }),
   parseHTML: () => [{ tag: "p" }],
+  addNodeView: () => editableBlockView,
   renderHTML: ({ node, HTMLAttributes }) => ["p", mergeAttributes(HTMLAttributes, {
     "data-node-id": HTMLAttributes.id,
     "data-chalklee-list": node.attrs.listType,
@@ -79,7 +87,8 @@ export const ChalkLeeHeadingNode = Node.create({
     firstLineIndentPt: { default: null },
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
-    spaceAfterPt: { default: null }
+    spaceAfterPt: { default: null },
+    knowledge: knowledgeAttribute
   }),
   parseHTML: () => [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
   // The words sit in their own span, so a heading look can draw a tag around just them, as with a line under the whole heading.
@@ -102,6 +111,8 @@ export const ChalkLeeImageNode = Node.create({
     alt: { default: null, parseHTML: element => element.getAttribute("data-image-alt") },
     caption: { default: null, parseHTML: element => element.getAttribute("data-image-caption") },
     layout: { default: null, parseHTML: element => { const value = element.getAttribute("data-image-layout"); return value === "auto" ? null : value === "wrap-left" || value === "wrap-right" ? value : "block"; } },
+    insetPt: { default: null, parseHTML: element => imageDistance(element, "data-image-inset") },
+    offsetYPt: { default: null, parseHTML: element => imageDistance(element, "data-image-offset-y") },
     imagePairId: { default: null },
     redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
     widthPt: { default: null, parseHTML: element => element.hasAttribute("data-image-width") ? Number(element.getAttribute("data-image-width")) : null },
@@ -314,9 +325,13 @@ const answerLinesCaret = (decorations: readonly Decoration[]) =>
   decorations.some(decoration => (decoration.spec as { chalkLeeAnswerLinesCaret?: boolean }).chalkLeeAnswerLinesCaret === true);
 
 function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decorations }: NodeViewProps) {
+  const [deletePreview, setDeletePreview] = useState(false);
   const spacing = answerLineSpacing(node.attrs.spacingPt);
   const blank = answerLinesBlank(node.attrs.style);
   const caret = answerLinesCaret(decorations);
+  const [hovered, setHovered] = useState(false);
+  const tools = useRef<HTMLSpanElement>(null);
+  usePaperToolScale(editor, tools, editor.isEditable && (caret || hovered));
   const rowCount = node.childCount;
   const hasRemovableRow = rowCount > 1 && node.content.content.some(child => child.type.name === "answerLine" && child.content.size === 0);
   const space = (delta: number) => { const next = answerLineSpacing(spacing + delta); updateAttributes({ spacingPt: next === ANSWER_LINE_SPACING ? null : next }); };
@@ -334,28 +349,43 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
     editor.view.dispatch(transaction);
     dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "作答区");
   };
+  const restyle = (style: "blank" | "lines") => {
+    if (!isChalkLeeTransientRoom(node)) {
+      updateAttributes({ style: style === "blank" ? "blank" : null });
+      return;
+    }
+    // The room the paper gives looks the same throughout: chosen on one, it all follows.
+    const transaction = chalkLeeAutoAnswerSpaceStyleTransaction(editor.state, style);
+    if (!transaction) return;
+    editor.view.dispatch(transaction);
+    dispatchChalkLeeFreeAuthoringStatus(editor.view, "answer-space-styled", style === "lines" ? "横线" : "空白");
+  };
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
-    <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
+    <NodeViewWrapper as="div" className={deletePreview ? "is-delete-preview" : undefined} data-chalklee-answer-lines="" data-node-id={node.attrs.id}
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
       data-style={blank ? "blank" : undefined} data-caret={caret || undefined} style={answerLineStyle(spacing)}
       aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${rowCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
       {editor.isEditable ? (
-        <span className="chalklee-answer-lines-controls" contentEditable={false}>
+        <span ref={tools} className="chalklee-answer-lines-controls" contentEditable={false}>
           <span className="chalklee-answer-lines-styles" role="group" aria-label="作答区样式">
-            <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => updateAttributes({ style: null })}>横线</button>
-            <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => updateAttributes({ style: "blank" })}>空白</button>
+            <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => restyle("lines")}>横线</button>
+            <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => restyle("blank")}>空白</button>
           </span>
           <i aria-hidden="true" />
-          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} /></button>
+          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} strokeWidth={1.9} /></button>
           <span>{rowCount} 行</span>
-          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={14} /></button>
+          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={14} strokeWidth={1.9} /></button>
           <i aria-hidden="true" />
-          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} /></button>
+          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} strokeWidth={1.9} /></button>
           <span title={`行距 ${spacing} 磅`}>行距 {spacing}</span>
-          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} /></button>
+          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} strokeWidth={1.9} /></button>
           <i aria-hidden="true" />
-          <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区" onMouseDown={keep} onClick={removeLines}><Trash2 size={13} /></button>
+          <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区（可撤销）" onMouseDown={keep}
+            onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
+            onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
+            onClick={() => { setDeletePreview(false); removeLines(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
         </span>
       ) : null}
     </NodeViewWrapper>
@@ -377,11 +407,17 @@ function paragraphStyle(attrs: Record<string, unknown>) {
   return styles.join(";") || undefined;
 }
 
+function imageDistance(element: HTMLElement, name: string) {
+  const value = Number(element.getAttribute(name));
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
 function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
   // Clipboard HTML carries image metadata; row membership stays in the source document.
   return { "data-chalklee-image": "", "data-node-id": attrs.id, "data-asset-id": attrs.assetId,
     "data-image-alt": attrs.alt, "data-image-caption": attrs.caption, "data-image-align": attrs.textAlign,
     "data-image-width": attrs.widthPt, "data-image-height": attrs.heightPt,
+    "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt,
     "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
     "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
 }

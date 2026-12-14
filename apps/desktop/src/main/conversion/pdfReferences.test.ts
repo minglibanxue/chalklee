@@ -238,9 +238,11 @@ describe("PDF content references", () => {
       lines: [{ ref: line.attrs.id, text: "1．下列转化正确的是", box }, { ref: region.ref, text: region.text, box }] } };
     vi.mocked(runImportAgent).mockResolvedValueOnce("A．煤 $\\xrightarrow{\\text{干馏}}$ 煤油");
     vi.mocked(checkPdfNativeText).mockResolvedValueOnce({ useNative: true, reason: "原生文字与原图一致" });
-    const result = (await prepare([page]))!;
+    const result = (await prepare([page], false, undefined, true))!;
     expect(vi.mocked(checkPdfNativeText).mock.calls[0][1].pdfText).toMatchObject({ candidate: true });
     expect(result.units[0]).toMatchObject({ recognition: "native-text" });
+    expect(result.units[0].ocrFallback).toBeUndefined();
+    expect(ocr.recognize).not.toHaveBeenCalled();
     expect(result.input.units[0].blocks.map(wordSourceText)).toEqual(["1．下列转化正确的是", "A．煤 $\\xrightarrow{\\text{干馏}}$ 煤油"]);
     expect(runImportAgent).toHaveBeenCalledTimes(1);
     // Each block is where its lines of type are printed.
@@ -801,23 +803,34 @@ describe("PDF content references", () => {
 
   it("recognizes visual pages with the OCR model instead of the conversion model", async () => {
     ocr.recognize.mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
-    const result = (await prepare([unit(1)], false, undefined, true))!;
+    const progress = vi.fn();
+    const result = (await prepare([unit(1)], false, undefined, true, progress))!;
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ message: "正在用百度智能云 PaddleOCR-VL 识别第1页" }));
     expect(runImportAgent).not.toHaveBeenCalled();
     expect(ocr.recognize).toHaveBeenCalledWith("cGFnZQ==", "page_1.png", expect.anything());
     expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
     expect(result.input.units[0].images.map(image => image.id)).toEqual(["page_1", "page_1_figure_1"]);
-    expect(result.units[0]).toMatchObject({ recognition: "visual", recognitionReason: expect.stringContaining("OCR") });
-    expect((await prepare([unit(1)], true, undefined, true))!.cachedUnits).toBe(1);
+    // The record names the service that read the page, also when the page is read back from the cache.
+    expect(result.units[0]).toMatchObject({ recognition: "visual", recognitionReason: expect.stringContaining("OCR"), ocr: "百度智能云 PaddleOCR-VL" });
+    progress.mockClear();
+    const cached = (await prepare([unit(1)], true, undefined, true, progress))!;
+    expect(progress).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("正在用") }));
+    expect(cached.cachedUnits).toBe(1);
+    expect(cached.units[0].ocr).toBe("百度智能云 PaddleOCR-VL");
     expect(ocr.recognize).toHaveBeenCalledOnce();
   });
 
   it("falls back to the conversion model when OCR fails, and stops using OCR after an account problem", async () => {
     vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("2. 由转换模型识别")));
     ocr.recognize.mockRejectedValueOnce(new BaiduOcrError("百度智能云识别超时。"));
-    const single = (await prepare([unit(1)], false, undefined, true))!;
+    const progress = vi.fn();
+    const single = (await prepare([unit(1)], false, undefined, true, progress))!;
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({ message: "正在用转换模型识别第1页" }));
     expect(single.failure).toBe("");
     expect(importText({ content: single.input.units[0].blocks })).toContain("由转换模型识别");
     expect(single.input.warnings).toContain("第1页的 OCR 识别未完成（百度智能云识别超时。），已改用转换模型识别。");
+    expect(single.units[0].ocr).toBeUndefined();
+    expect(single.units[0].ocrFallback).toBe(true);
 
     await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
     ocr.recognize.mockReset().mockRejectedValue(new BaiduOcrError("API Key 不正确，请从百度智能云的应用列表重新复制。", true));
@@ -825,9 +838,41 @@ describe("PDF content references", () => {
     const result = (await prepare(pages, false, undefined, true))!;
     expect(result.failure).toBe("");
     expect(result.input.warnings.filter(warning => warning.startsWith("OCR 模型不可用"))).toHaveLength(1);
+    expect(result.units.every(unit => unit.ocrFallback)).toBe(true);
     // Pages already sent in parallel may still fail; later pages skip OCR.
     expect(ocr.recognize.mock.calls.length).toBeLessThan(pages.length);
     expect(runImportAgent).toHaveBeenCalledTimes(1 + pages.length);
+  });
+
+  it("goes on with another OCR from the page on which the balance of the first ran out, where one is given", async () => {
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("2. 由转换模型识别")));
+    ocr.recognize.mockReset().mockRejectedValueOnce(new BaiduOcrError("百度智能云账户余额不足，请充值后继续。", true)).mockResolvedValue(ocrPage("1. 如图，计算 $ x+1 $"));
+    const nextOcr = vi.fn(async () => ({ ocr: { provider: "baidu-paddleocr-vl" as const, credentials: { apiKey: "school-key", secretKey: "school-secret" } } }));
+    const pages = [unit(1), unit(2), unit(3)];
+    const switched = (await preparePdfReferences({
+      input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units: pages, warnings: [] },
+      cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {},
+      ocr: { provider: "baidu-paddleocr-vl", credentials: { apiKey: "ocr-key", secretKey: "ocr-secret" } }, nextOcr
+    }))!;
+    // The page it ran out on is read again by the other OCR, and so is every other page; the conversion model reads none.
+    expect(nextOcr).toHaveBeenCalledOnce();
+    expect(ocr.recognize).toHaveBeenCalledTimes(1 + pages.length);
+    expect(runImportAgent).not.toHaveBeenCalled();
+    expect(switched.units.map(item => item.ocr)).toEqual(["百度智能云 PaddleOCR-VL", "百度智能云 PaddleOCR-VL", "百度智能云 PaddleOCR-VL"]);
+    expect(switched.input.warnings.filter(warning => warning.includes("起改用"))).toEqual([expect.stringMatching(/^百度智能云 PaddleOCR-VL 不可用（百度智能云账户余额不足，请充值后继续。），第\d页起改用百度智能云 PaddleOCR-VL 识别。$/)]);
+
+    // A Key that is wrong is no balance: the conversion model reads the rest, as with no other OCR.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    nextOcr.mockClear();
+    ocr.recognize.mockReset().mockRejectedValue(new BaiduOcrError("API Key 不正确，请从百度智能云的应用列表重新复制。", true));
+    const refused = (await preparePdfReferences({
+      input: { sourcePath: "test.pdf", sourceHash: "source-hash", page: importAppearance().page, units: [unit(1), unit(2)], warnings: [] },
+      cacheDirectory, credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, signal: new AbortController().signal, progress: () => {},
+      ocr: { provider: "baidu-paddleocr-vl", credentials: { apiKey: "ocr-key", secretKey: "ocr-secret" } }, nextOcr
+    }))!;
+    expect(nextOcr).not.toHaveBeenCalled();
+    expect(refused.input.warnings.filter(warning => warning.startsWith("OCR 模型不可用"))).toHaveLength(1);
+    expect(refused.units.every(item => item.ocr === undefined)).toBe(true);
   });
 
   it("has the conversion model correct an OCR reading that fails a check instead of reading the page again", async () => {
@@ -845,6 +890,45 @@ describe("PDF content references", () => {
     expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
     expect(result.input.warnings.join("")).not.toContain("OCR 识别未完成");
     expect(result.units[0].recognitionReason).toContain("转换模型对照原页修正");
+    expect(result.units[0].ocr).toBe("百度智能云 PaddleOCR-VL");
+    expect(result.units[0].ocrFallback).toBeUndefined();
+  });
+
+  it("leaves out a page with nothing printed between its running header and page number, without asking the model", async () => {
+    const furniture: OcrReference = { ...ocrPage(""), unitId: "page_2", layouts: [{ id: "h", type: "header", box: [350, 30, 600, 30], text: "八年级寒假 大鹏一日同风起 扶摇直上九万里" },
+      { id: "n", type: "number", box: [900, 950, 40, 30], text: "3" }] };
+    ocr.recognize.mockImplementation(async (_image: string, name: string) => name === "page_2.png" ? furniture : ocrPage("1. 如图，计算 $ x+1 $"));
+    const result = (await prepare([unit(1), unit(2)], false, undefined, true))!;
+    expect(runImportAgent).not.toHaveBeenCalled();
+    expect(result.failure).toBe("");
+    expect(result.failedUnits).toEqual([]);
+    expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
+    expect(result.input.units[1].blocks).toEqual([]);
+    expect(result.input.units[1].images.map(image => image.id)).toEqual(["page_2"]);
+    expect(result.units[1].ocr).toBe("百度智能云 PaddleOCR-VL");
+    // Continuing takes the blank page from the cache, as any page read.
+    const cached = (await prepare([unit(1), unit(2)], true, undefined, true))!;
+    expect(cached.cachedUnits).toBe(2);
+    expect(cached.input.units[1].blocks).toEqual([]);
+    expect(ocr.recognize).toHaveBeenCalledTimes(2);
+
+    // Print between the header and the page number that OCR did not read is no blank page: the model reads it.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    vi.mocked(uncoveredPageInk).mockReturnValue(30);
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 页中间的一道题")));
+    try {
+      const unread = (await prepare([unit(1), unit(2)], false, undefined, true))!;
+      expect(runImportAgent).toHaveBeenCalled();
+      expect(importText({ content: unread.input.units[1].blocks })).toContain("页中间的一道题");
+    } finally { vi.mocked(uncoveredPageInk).mockReturnValue(0); }
+
+    // Something OCR saw in the page's middle and left out, such as words down its side, is no blank page either.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    vi.mocked(runImportAgent).mockClear();
+    furniture.layouts.push({ id: "s", type: "aside_text", box: [20, 300, 30, 400], text: "密封线内不要答题" });
+    const aside = (await prepare([unit(1), unit(2)], false, undefined, true))!;
+    expect(runImportAgent).toHaveBeenCalled();
+    expect(importText({ content: aside.input.units[1].blocks })).toContain("页中间的一道题");
   });
 
   it("puts a figure found to be the question's own above the choices without reading the page again", async () => {

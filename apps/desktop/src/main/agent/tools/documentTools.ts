@@ -1,3 +1,4 @@
+import { automaticTags, filterBlockTags, TagOptions } from "./automaticTags";
 import { parseOutputPageSelection } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
@@ -8,15 +9,16 @@ import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH } from "@chalkle
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import type { AssistantUiContext } from "../../../shared/agent/assistant";
-import { assistantContextLines } from "../assistant/prompt";
+import { assistantContextLines } from "../../../shared/agent/contextLines";
 import { AGENT_DESIGN_GUIDE, agentDesignInternalSelectors, type AgentDesignPatch } from "../../../shared/agent/design";
 import { AGENT_OPTION_LAYOUTS } from "../../../shared/agent/editing";
 import { AGENT_CONTENT_FORMAT, AGENT_DIFFICULTY } from "../content";
 import {
-  ANSWER_GUIDE, COLLECT_DEDUPE, COLLECT_FILL, HTML_PAGE_GUIDE, LAYOUT_GUIDE, NEW_QUESTION_APPROACHES, NEW_QUESTION_CHECKS, NEW_QUESTION_FIGURES, NEW_QUESTION_READ,
+  ANSWER_GUIDE, COLLECT_DEDUPE, COLLECT_FILL, TAG_CHOICE, HTML_PAGE_GUIDE, LAYOUT_GUIDE, NEW_QUESTION_APPROACHES, NEW_QUESTION_CHECKS, NEW_QUESTION_FIGURES, NEW_QUESTION_READ,
   PAPER_ELEMENTS_GUIDE, REWRITE_GUIDE, SLIDES_GUIDE
 } from "../guides";
 import { QUESTION_DIFFICULTY_GUIDE } from "../../../shared/questionBank/search";
+import { KNOWLEDGE_EXCLUDED, KNOWLEDGE_GROUPING, KNOWLEDGE_KINDS, KNOWLEDGE_NAMING } from "../../../shared/questionBank/knowledgeMarks";
 import { QUESTION_TYPE_MAX_LENGTH } from "../../../shared/questionBank/questionTypes";
 import { HTML_PAGE_MAX_CHARS, HTML_PAGE_MAX_STEPS } from "../../workspace/htmlPages";
 import { isWorkspaceSkill } from "../../workspace/skills";
@@ -210,16 +212,18 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     notes: { assistant: "新建后在 ChalkLee 中打开。", mcp: `返回文件信息和浏览器编辑 URL。${HTML_PAGE_GUIDE}` },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ default: ".", description: "所在文件夹，默认工作区根目录" })),
-      name: Type.String({ minLength: 1, maxLength: 180, description: "文件名，不含扩展名" }), blocks: Type.Optional(Blocks(0)),
+      name: Type.String({ minLength: 1, maxLength: 180, description: "文件名，不含扩展名" }), blocks: Type.Optional(Blocks(0)), ...TagOptions,
       markdown: Type.Optional(Type.String({ maxLength: 10_000_000, description: "Markdown 原文，与 html、blocks 互斥" })),
       html: Type.Optional(Type.String({ minLength: 1, maxLength: HTML_PAGE_MAX_CHARS, description: "完整的 HTML 源码；提供时新建 .html 网页而不是 ChalkLee，不能与 blocks 同时使用" }))
     }, strict),
-    execute: async ({ directory, name, blocks, html, markdown }, host) => {
+    execute: async ({ directory, name, blocks, html, markdown, course, teacherTags }, host) => {
       if (markdown !== undefined && (html !== undefined || blocks !== undefined)) throw new Error("markdown、html 和 blocks 只能选一种。");
       if (html !== undefined && blocks?.length) throw new Error("html 与 blocks 只能二选一：网页用 html，ChalkLee 用 blocks。");
       // The first skill brings its folder with it.
       if (markdown !== undefined && isSkillsFolder(directory)) await host.documents.info(SKILLS_FOLDER).catch(() => host.documents.createFolder(".", SKILLS_FOLDER));
+      const filter = blocks && !teacherTags ? await filterBlockTags(host, blocks, course, undefined, name) : undefined;
       const created = markdown !== undefined ? await host.documents.createPage(directory ?? ".", name, markdown, true) : html !== undefined ? await host.documents.createPage(directory ?? ".", name, html) : await host.documents.createDocument(directory ?? ".", name, blocks);
+      await filter?.placed();
       if (host.app) await host.app.ui({ action: "open", path: created.path }).catch(() => undefined);
       return output({ created: relative(host.root, created.path), ...("revision" in created ? { revision: created.revision } : {}),
         ...(host.surface === "mcp" && "previewUrl" in created ? { previewUrl: created.previewUrl } : {}) }, { documents: [documentRef(created.path)] });
@@ -227,7 +231,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_outline", label: "阅读文档结构", surfaces: BOTH, kind: "read",
-    description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、分值、难度、标签、已写的答案解析与开头文字）。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
+    description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、分值、难度、标签、已写的答案解析与开头文字）；标出了知识的文档带 knowledgeMarked，知识开头那块带 knowledge（lastBlockId 是最后一块）。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
     notes: { assistant: "PDF/DOC/DOCX/LaTeX 原稿用 document_preview 查看内容，需要编辑时用 conversion_start 转换。Markdown 用 document_preview 读取全文和 revision，再用 html_update 修改。", mcp: "PDF/DOC/DOCX/LaTeX 原稿用 document_preview 查看内容；Markdown 用它读取全文和 revision，再用 html_update 修改。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
@@ -263,7 +267,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     description: '修改已有 ChalkLee 题目的内容或属性并保存，每批 1–30 道题，失败不写入。先用 document_questions 取得题目 id，传入当时的 expectedRevision 可防止覆盖期间的其他修改。patch 只替换提供的整个区域，未提供的保留：stem 是题干（题组为共享材料）、options:[{label:"A",content:["选项"]}]、answer:["B"]、analysis:["解析 $x^2$"]；字符串按换行生成段落，$...$ 是可编辑行内公式，单行 $$...$$ 是独立公式，<b>粗体</b>、<i>斜体</i>、<u>下划线</u>（不能写其他 HTML 标签），连续下划线 ____ 为填空。区域也可放 document_questions(includeContent:true) 返回的原生块以保留图文和格式，或图片 {"type":"image","attachment":1,"crop":[x,y,宽,高]}（对话中附带的图片）、{"type":"image","path":"原稿.pdf","page":2,"crop":[…]}（工作区 PDF 原稿的页面），crop 按原图 0–1000 计算，或自己画的图形 {"type":"graphic","svg":"<svg viewBox=…>…</svg>"}（写法同 content_insert）；[] 清除选项、答案或解析，stem:[] 留空题干。attrs 支持 score、difficulty（easy/fairly-easy/medium/hard/very-hard）、typeName（老师看到的题型名称，如“实验探究题”“单词拼写”“多选题”，null 时改回按所在大题标题和题目结构自动确定）、tags、number（{mode:"auto"}/{mode:"none"}/{mode:"fixed",label:"3"}；题组还可以 {mode:"continue"}：题组本身不编号，小题接着全卷编号，如阅读的小题 33–36），score/difficulty 为 null 时清除；note 是老师写在整道题下方的备注（纯文字），只在老师要求时写；citation 是整道题的出处，如“2018 蛟川二模”，印在题号后面写作“1.（2018 蛟川二模）”，不要再写进题干。写入的 answer、analysis 在文档中标为“答案（AI）”“解析（AI）”，老师在题目旁点“核对无误”后去掉；内容是老师给出、原稿印的或原样搬来的时加 given:true，不标。optionLayout 设置选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项。题组与小题用各自的 id。已打开的文档实时更新并可撤销；版本冲突或多个编辑器内容不同会拒绝修改。',
     notes: { mcp: `写答案与解析时，${ANSWER_GUIDE}${REWRITE_GUIDE}` },
     parameters: Type.Object({
-      path: PathParam, expectedRevision: RevisionParam,
+      path: PathParam, expectedRevision: RevisionParam, ...TagOptions,
       edits: Type.Array(Type.Object({ questionId: Type.String({ minLength: 1 }), patch: Type.Object({
         stem: Type.Optional(Region), answer: Type.Optional(Region), analysis: Type.Optional(Region),
         options: Type.Optional(Type.Array(Type.Object({ label: Type.String({ minLength: 1, maxLength: 80 }), content: Region }, strict), { maxItems: 30 })),
@@ -273,7 +277,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           score: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
           difficulty: Type.Optional(Type.Union([AGENT_DIFFICULTY, Type.Null()], { description: QUESTION_DIFFICULTY_GUIDE })),
           typeName: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: QUESTION_TYPE_MAX_LENGTH }), Type.Null()])),
-          tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 100 })),
+          tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 100, description: `自动补充时原标签保留，teacherTags:true 时整组替换。${TAG_CHOICE}` })),
           number: Type.Optional(Type.Union([
             Type.Object({ mode: Type.Literal("auto") }, strict), Type.Object({ mode: Type.Literal("none") }, strict),
             Type.Object({ mode: Type.Literal("fixed"), label: Type.String({ minLength: 1, maxLength: 80 }) }, strict),
@@ -285,8 +289,13 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
-    execute: async ({ path: candidate, expectedRevision, edits }, host) => {
-      const updated = await host.documents.updateQuestions(candidate, expectedRevision, edits as never, pictureSources(host));
+    execute: async ({ path: candidate, expectedRevision, edits, course, teacherTags }, host) => {
+      const filter = !teacherTags && edits.some(edit => edit.patch.attrs?.tags) ? await automaticTags(host, course, candidate) : undefined;
+      if (filter) for (const { questionId, patch } of edits) {
+        if (patch.attrs?.tags) patch.attrs.tags = filter.select(patch.attrs.tags, questionId);
+      }
+      const updated = await host.documents.updateQuestions(candidate, expectedRevision ?? filter?.revision, edits as never, pictureSources(host));
+      await filter?.placed();
       return output(written(host, updated), { documents: [documentRef(updated.path, edits[0]?.questionId)] });
     }
   }),
@@ -297,21 +306,23 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     parameters: Type.Object({
       path: Type.Optional(PathParam),
       collect: Type.Optional(Type.Boolean({ description: "存到题库：追加到“收录题目/YYYY年M月.chalklee”末尾，不传 path 与位置" })),
-      blocks: Blocks(1), ...Position, expectedRevision: RevisionParam
+      blocks: Blocks(1), ...Position, ...TagOptions, expectedRevision: RevisionParam
     }, strict),
-    execute: async ({ path: named, collect, blocks, expectedRevision, ...where }, host) => {
+    execute: async ({ path: named, collect, blocks, expectedRevision, course, teacherTags, ...where }, host) => {
       if (collect && (named || where.after || where.before || expectedRevision)) throw new Error("collect 追加到收录题目当月文档末尾，不要同时传 path、位置或 expectedRevision。");
       if (!collect && !named) throw new Error("请传 path 指定文档；存到题库时传 collect:true。");
       const candidate = collect ? await host.documents.collectionDocument() : named!;
-      const updated = await host.documents.insertContent(candidate, blocks, collect ? { at: "end" } : position(where), expectedRevision, pictureSources(host));
+      const filter = !teacherTags ? await filterBlockTags(host, blocks, course, collect ? undefined : candidate) : undefined;
+      const updated = await host.documents.insertContent(candidate, blocks, collect ? { at: "end" } : position(where), expectedRevision ?? filter?.revision, pictureSources(host));
+      await filter?.placed();
       return output(written(host, updated, { insertedIds: updated.insertedIds }), { documents: [documentRef(updated.path, updated.insertedIds[0])] });
     }
   }),
   defineTool({
     name: "content_update", label: "修改内容", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。盒子：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个盒子（讲义中的学习目标、定义、注意等），{id:盒子id, label?, style?} 改盒子标题或样式（null 恢复默认），{id:盒子id, unwrap:true} 取消盒子、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。id 来自 document_outline。已打开的文档实时更新且可撤销。`,
+    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。盒子：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个盒子（讲义中的学习目标、定义、注意等），{id:盒子id, label?, style?} 改盒子标题或样式（null 恢复默认），{id:盒子id, unwrap:true} 取消盒子、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。知识：{knowledge:[{start, end?, title?, points?}]} 标出这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}），老师在题库的“知识”中搜到后插进别的讲义再配题；整份替换原有的知识标记，[] 表示没有知识。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、盒子、表格、图片），不含题目，start 是标题、段落或不含题目的盒子，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
     parameters: Type.Object({
-      path: PathParam, expectedRevision: RevisionParam,
+      path: PathParam, expectedRevision: RevisionParam, ...TagOptions,
       edits: Type.Array(Type.Union([
         Type.Object({ id: Type.String({ minLength: 1 }), block: Type.Record(Type.String(), Type.Unknown()) }, strict),
         Type.Object({ id: Type.Optional(Type.String({ minLength: 1 })), find: Type.String({ minLength: 1, maxLength: 2000 }), replace: Type.String({ maxLength: 2000 }) }, strict),
@@ -321,12 +332,22 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "盒子的 id" }), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
           style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "取消盒子，内容留在原位" })),
-          role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })) }, strict)
+          role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })) }, strict),
+        Type.Object({ knowledge: Type.Array(Type.Object({
+          start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的盒子" }),
+          end: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 start 这一块" })),
+          title: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "这条知识讲什么；标题已点明具体内容时省略" })),
+          points: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 20 }), { maxItems: 3, description: "标签，先用题目和标签树里已有的" }))
+        }, strict), { maxItems: 200, description: "这份文档的全部知识，整份替换原有标记；[] 表示没有知识" }) }, strict)
       ]), { minItems: 1, maxItems: 100 })
     }, strict),
-    execute: async ({ path: candidate, edits, expectedRevision }, host) => {
-      const updated = await host.documents.updateContent(candidate, edits as never, expectedRevision, pictureSources(host));
-      const first = edits.map(edit => "id" in edit ? edit.id : "wrap" in edit ? edit.wrap[0] : "merge" in edit ? edit.merge[0] : undefined).find(Boolean);
+    execute: async ({ path: candidate, edits, expectedRevision, course, teacherTags }, host) => {
+      const items = edits.flatMap(edit => "knowledge" in edit ? edit.knowledge : []);
+      const filter = !teacherTags && items.some(item => item.points?.length) ? await automaticTags(host, course, candidate) : undefined;
+      if (filter) for (const item of items) if (item.points) item.points = filter.select(item.points, undefined, true);
+      const updated = await host.documents.updateContent(candidate, edits as never, expectedRevision ?? filter?.revision, pictureSources(host));
+      await filter?.placed();
+      const first = edits.map(edit => "id" in edit ? edit.id : "wrap" in edit ? edit.wrap[0] : "merge" in edit ? edit.merge[0] : "knowledge" in edit ? edit.knowledge[0]?.start : undefined).find(Boolean);
       return output(written(host, updated, { replaced: updated.replaced }), { documents: [documentRef(updated.path, first)] });
     }
   }),
@@ -553,7 +574,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     execute: async ({ path: candidate, pages }, host, signal) => {
       const result = await host.documents.recognizeSource(candidate, pages, signal);
       signal?.throwIfAborted();
-      return output({ path: relative(host.root, result.path), service: result.service, pageCount: result.pageCount, pages: result.pages }, { documents: [documentRef(result.path)] });
+      return output({ path: relative(host.root, result.path), service: result.service, ...(result.note ? { note: result.note } : {}), pageCount: result.pageCount, pages: result.pages }, { documents: [documentRef(result.path)] });
     }
   }),
   defineTool({
@@ -574,17 +595,18 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write",
-    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出作答区且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有作答区的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
+    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出作答区且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有作答区的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),
       format: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx")], { default: "pdf" })),
       solutionPlacement: Type.Optional(Type.Union([Type.Literal("after-question"), Type.Literal("end")], { default: "after-question", description: "答案与解析放在每道题后，或在试卷末尾另页汇总" })),
       answerSpace: Type.Optional(Type.Boolean({ description: "留出作答区；不填时题后有答案或解析就不留" })),
       notes: Type.Optional(Type.Boolean({ default: false, description: "带上题目备注" })),
+      aiMarks: Type.Optional(Type.Boolean({ default: true, description: "AI 写、还没核对的答案解析标为“答案（AI）”" })),
       pages: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "仅导出 PDF 时有效：要导出的页码或范围，如 \"1-3\"、\"1-3, 5\"；省略则导出全部页" })),
       name: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "导出文件名，不含扩展名" }))
     }, strict),
-    execute: async ({ path: candidate, answers, analysis, answerSpace, notes, pages, name, format, solutionPlacement }, host) => {
+    execute: async ({ path: candidate, answers, analysis, answerSpace, notes, aiMarks, pages, name, format, solutionPlacement }, host) => {
       let selectedPages: number[] | undefined;
       if (pages !== undefined) {
         if (format === "docx") throw new Error("Word 由打开它的软件自行分页，不能按页导出；按页导出请选 PDF。");
@@ -592,7 +614,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         if (!parsed.ok) throw new Error(parsed.error);
         selectedPages = parsed.pages;
       }
-      const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, notes: notes ?? false, pages: selectedPages, name, format, solutionPlacement });
+      const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, notes: notes ?? false, aiMarks, pages: selectedPages, name, format, solutionPlacement });
       return output({ exported: relative(host.root, exported.path), from: relative(host.root, exported.source), kb: Math.max(1, Math.round(exported.bytes / 1024)) },
         { documents: [documentRef(exported.path)], summary: `已导出 ${format === "docx" ? "Word" : "PDF"}` });
     }

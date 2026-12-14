@@ -89,4 +89,26 @@ describe("reading an original's pages with the teacher's OCR", () => {
     const broke = vi.fn(async () => { throw new OcrError("Doc2X 剩余解析额度不足，请充值后重试。", true); });
     await expect(recognizeSourcePages({ pdf, pages: [2], root, ocr, render, recognizer: { recognize: broke } })).rejects.toThrow("Doc2X 剩余解析额度不足");
   });
+
+  it("goes on with another OCR the teacher added once the balance runs out, keeping the pages read", async () => {
+    const { render } = service(3);
+    const spent = vi.fn(async (png: string) => { if (!png.endsWith("1")) throw new OcrError("Doc2X 剩余解析额度不足，请充值后重试。", true); return reading(1); });
+    const other = vi.fn(async (png: string) => reading(Number(png.at(-1))));
+    const somark = { provider: "somark" as const, apiKey: "k", baseUrl: "https://somark.example" };
+    const fallback = vi.fn(async () => ({ name: "SoMark", ocr: somark, recognizer: { recognize: other } }));
+    const result = await recognizeSourcePages({ pdf, pages: [1, 2, 3], root, ocr, name: "学校 Doc2X", render, recognizer: { recognize: spent }, fallback });
+    expect(result.pages.map(page => "markdown" in page)).toEqual([true, true, true]);
+    expect(other.mock.calls.map(([png]) => png.at(-1)).sort()).toEqual(["2", "3"]);
+    expect(Object.fromEntries(result.readBy)).toEqual({ 1: "Doc2X", 2: "SoMark", 3: "SoMark" });
+    expect(result.note).toBe("学校 Doc2X 余额不足，已改用 SoMark 识别");
+    expect(fallback).toHaveBeenCalledTimes(1);
+
+    // With none to go on with it stops as before; a wrong key is not gone on from.
+    const none = vi.fn(async () => undefined);
+    await expect(recognizeSourcePages({ pdf, pages: [2], root: await mkdtemp(path.join(root, "a-")), ocr, render, recognizer: { recognize: spent }, fallback: none })).rejects.toThrow("额度不足");
+    expect(none).toHaveBeenCalledTimes(1);
+    const refused = vi.fn(async () => { throw new OcrError("Doc2X API Key 无效或服务未开通，请检查设置。", true); });
+    await expect(recognizeSourcePages({ pdf, pages: [2], root: await mkdtemp(path.join(root, "b-")), ocr, render, recognizer: { recognize: refused }, fallback })).rejects.toThrow("Key 无效");
+    expect(fallback).toHaveBeenCalledTimes(1);
+  });
 });

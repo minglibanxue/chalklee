@@ -1,5 +1,13 @@
 /** Automatic versions of a ChalkLee, shared by the main process and the version list. */
 
+/** Read-only history for the exact paper the desktop editor opened or saved. */
+export interface OpenPaperHistory {
+  documentId: string;
+  identity?: string;
+  modifiedAt: number;
+  size: number;
+}
+
 /** What overwrote the content a version keeps: an edit in the window, an agent's edit, or a restore. */
 /** "proofread": the paper just before a proofread against the original was written into it. */
 /** "conversion": the paper just before a continued or repeated conversion of its original was written into it. */

@@ -18,6 +18,7 @@ import ollama from "../assets/ai-providers/ollama.svg";
 import claudeCode from "../assets/ai-providers/claudecode-color.svg";
 import codex from "../assets/ai-providers/codex-color.svg";
 import codebuddy from "../assets/ai-providers/codebuddy-color.svg";
+import doubao from "../assets/external-apps/doubao-work.png";
 import opencode from "../assets/ai-providers/opencode.svg";
 import cursor from "../assets/ai-providers/cursor.svg";
 import qoder from "../assets/ai-providers/qoder.svg";
@@ -46,6 +47,7 @@ const LOGOS: Record<AiProviderId, { src: string; monochrome?: boolean } | null> 
   "claude-code": { src: claudeCode },
   codex: { src: codex },
   codebuddy: { src: codebuddy },
+  "doubao-cli": { src: doubao },
   opencode: { src: opencode, monochrome: true },
   cursor: { src: cursor, monochrome: true },
   qoder: { src: qoder, monochrome: true }

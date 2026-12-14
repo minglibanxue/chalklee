@@ -1,5 +1,30 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { chalkLeeQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
+import { AI_SOLUTION, ANSWER_SPACE, blockContentKinds, QUESTION } from "./blockContent";
 import { isChalkLeeTransientRoom } from "./transientAnswerSpace";
+
+const statsByBlock = new WeakMap<ProseMirrorNode, ChalkLeeQuestionStats>();
+
+/** A group owns its summaries. Reuse the complete group or box when it
+ * survives an edit, but always concatenate its IDs in current paper order. */
+export function editorQuestionStats(doc: ProseMirrorNode): ChalkLeeQuestionStats {
+  if (doc.childCount < 128) return chalkLeeQuestionStats(doc);
+  const total = chalkLeeQuestionStats(null);
+  doc.forEach(block => {
+    if (!(blockContentKinds(block) & QUESTION)) return;
+    let stats = statsByBlock.get(block);
+    if (!stats) statsByBlock.set(block, stats = chalkLeeQuestionStats(block));
+    total.total += stats.total;
+    total.withAnswer += stats.withAnswer;
+    total.withAnalysis += stats.withAnalysis;
+    total.withoutAnswer += stats.withoutAnswer;
+    total.withoutAnalysis += stats.withoutAnalysis;
+    for (const id of stats.ids) total.ids.push(id);
+    for (const id of stats.withoutAnswerIds) total.withoutAnswerIds.push(id);
+    for (const id of stats.withoutAnalysisIds) total.withoutAnalysisIds.push(id);
+  });
+  return total;
+}
 
 const SOLUTION_ATOMS = new Set(["image", "imageInline", "graphic", "blockMath", "mathInline", "blank", "answerLines"]);
 
@@ -34,8 +59,25 @@ export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boole
   return found;
 }
 
+/** Whether some answer or analysis ChalkLee AI wrote waits for the teacher to check it, so its label says “（AI）”. */
+export function chalkLeeAiSolutionsPresent(doc: ProseMirrorNode): boolean {
+  if (!(blockContentKinds(doc) & AI_SOLUTION)) return false;
+  let found = false;
+  doc.descendants(node => {
+    if (found) return false;
+    const name = node.type.name;
+    if (name === "questionAnswer" || name === "questionAnalysis") {
+      if (node.attrs.origin === "ai" && hasContent(node)) found = true;
+      return false;
+    }
+    return !(node.isTextblock || name === "table" || name === "questionStem" || name === "optionGroup" || name === "outputAppendix");
+  });
+  return found;
+}
+
 /** Whether the document itself holds any answer space (excluding transient rooms added for the current view). */
 export function chalkLeeOwnAnswerSpacePresent(doc: ProseMirrorNode): boolean {
+  if (!(blockContentKinds(doc) & ANSWER_SPACE)) return false;
   let found = false;
   doc.descendants(node => {
     if (found) return false;

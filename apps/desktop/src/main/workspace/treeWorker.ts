@@ -5,7 +5,7 @@ import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from ".
 import { compareWorkspaceEntries, directoryEntry, documentKind, fileEntry, isGoneTreeEntry, isIgnoredName } from "./treeEntries";
 
 export type WorkspaceTreeReply =
-  | { id: number; children: WorkspaceNode[]; files: WorkspaceFileNode[] }
+  | { id: number; children: WorkspaceNode[]; files: WorkspaceFileNode[]; relativeFiles: boolean }
   | { id: number; error: { message: string; code?: string } };
 
 if (!parentPort) throw new Error("Workspace tree scan needs a worker thread.");
@@ -52,8 +52,11 @@ port.on("message", ({ id, root }: { id: number; root: WorkspaceDirectoryNode }) 
       directory.children.sort(compareWorkspaceEntries);
     }
     if (lostEntry && !lstatSync(root.path).isDirectory()) throw new Error("所选路径不是可读取的真实文件夹。");
-    // One message keeps the references in files and children shared after structured cloning.
-    reply = { id, children: root.children, files };
+    // Keep the two views in one message so each row is cloned once. All
+    // three path fields can be reconstructed from the directory and name.
+    const relativeFiles = files.length >= 10000;
+    if (relativeFiles) for (const file of files) file.id = file.path = file.fileId = "";
+    reply = { id, children: root.children, files, relativeFiles };
   } catch (error) {
     reply = { id, error: {
       message: error instanceof Error ? error.message : String(error),

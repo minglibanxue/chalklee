@@ -7,9 +7,13 @@ export interface PageRange { from: number; to: number }
 export const LONG_ORIGINAL_PAGES = 20;
 /** The pages suggested to see how a long original converts. */
 export const FIRST_PART_PAGES = 10;
-/** The pages of each part when the rest of an original is converted. */
+/** The pages of the next part when the teacher goes on a few pages at a time. */
 export const PART_PAGES = 20;
-/** The most pages one part can have: they are read, organized and checked together. */
+/**
+ * The most pages one part can have: they are read, organized and checked together. All of an original, or all that is
+ * left of it, is converted this many pages at a time: read side by side and organized whole, they are done sooner and
+ * put together better than a few at a time.
+ */
 export const MAX_PART_PAGES = 200;
 
 /** The most page images one conversion reads: a sheet of two pages gives two, and a part comes with the pages beside it. */
@@ -61,8 +65,8 @@ export function remainingPages(pageCount: number, converted: readonly PageRange[
 export function nextPart(pageCount: number, converted: readonly PageRange[], size: number): PageRange | undefined {
   const [first] = remainingPages(pageCount, converted);
   if (!first) return undefined;
-  const left = first.to - first.from + 1;
-  return { from: first.from, to: left <= size + Math.floor(size / 4) ? first.to : first.from + size - 1 };
+  const left = first.to - first.from + 1, most = Math.min(size, MAX_PART_PAGES);
+  return { from: first.from, to: left <= Math.min(most + Math.floor(most / 4), MAX_PART_PAGES) ? first.to : first.from + most - 1 };
 }
 
 /** The converted pages a part is read together with, so a question running on from or into them is put together whole. */

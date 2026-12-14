@@ -1,22 +1,24 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { WorkspaceFileNode, WorkspaceNode } from "../../shared/contracts";
-import { decodeLatexSource, isLatexMainSource, LATEX_MAX_SOURCE_BYTES, latexInputCandidates, latexReferences } from "../../shared/latex/source";
+import { decodeLatexSource, LATEX_MAX_SOURCE_BYTES, latexInputCandidates, latexReferences } from "../../shared/latex/source";
 
-interface Scanned { key: string; main: boolean; inputs: string[] }
+interface Scanned { size: number; modifiedAt: number; identity?: string; inputs: readonly string[] }
 const scanned = new Map<string, Scanned>();
+const noInputs: readonly string[] = [];
 
-async function scan(file: WorkspaceFileNode): Promise<Scanned | null> {
-  const key = `${file.size}:${file.modifiedAt}`;
+async function scan(file: WorkspaceFileNode): Promise<readonly string[]> {
+  if (!file.size || file.size > LATEX_MAX_SOURCE_BYTES) return noInputs;
   const known = scanned.get(file.path);
-  if (known?.key === key) return known;
-  if (file.size > LATEX_MAX_SOURCE_BYTES) return null;
+  if (known && known.size === file.size && known.modifiedAt === file.modifiedAt && known.identity === file.identity) return known.inputs;
   try {
-    const text = decodeLatexSource(new Uint8Array(await readFile(file.path))).text;
-    const result = { key, main: isLatexMainSource(text), inputs: latexReferences(text).inputs };
-    scanned.set(file.path, result);
-    return result;
-  } catch { return null; }
+    const { text } = decodeLatexSource(await readFile(file.path));
+    const references = latexReferences(text).inputs;
+    const inputs = references.length ? references : noInputs;
+    scanned.set(file.path, { size: file.size, modifiedAt: file.modifiedAt, identity: file.identity, inputs });
+    if (scanned.size > 50000) scanned.delete(scanned.keys().next().value!);
+    return inputs;
+  } catch { return noInputs; }
 }
 
 /**
@@ -28,23 +30,42 @@ export async function latexSubfiles(files: readonly WorkspaceFileNode[]): Promis
   const tex = files.filter(file => file.extension === "tex");
   const included = new Set<string>();
   if (tex.length < 2) return included;
-  const byPath = new Map(tex.map(file => [path.normalize(file.path), file]));
-  const results = new Map<string, Scanned | null>();
-  await Promise.all(tex.map(async file => results.set(path.normalize(file.path), await scan(file))));
-  const follow = (from: string, folder: string, seen: Set<string>) => {
-    for (const reference of results.get(from)?.inputs ?? []) {
-      for (const candidate of latexInputCandidates(reference)) {
-        const target = path.normalize(path.join(folder, ...candidate.split("/")));
-        if (!byPath.has(target)) continue;
-        if (target !== from) included.add(target);
-        if (!seen.has(target)) { seen.add(target); follow(target, folder, seen); }
-        break;
+  const references = new Map<string, readonly string[]>();
+  let next = 0;
+  // Each source can be up to 10 MiB. Bound open descriptors, buffers and decoding work.
+  await Promise.all(Array.from({ length: Math.min(8, tex.length) }, async () => {
+    while (next < tex.length) {
+      const file = tex[next++];
+      const inputs = await scan(file);
+      if (inputs.length) references.set(path.normalize(file.path), inputs);
+    }
+  }));
+  if (!references.size) return included;
+  const paths = new Set(tex.map(file => path.normalize(file.path)));
+  // A nested input resolves against the initiating file's folder. In the same folder
+  // a shared chapter and its descendants need to be visited just once.
+  const folders = new Map<string, string[]>();
+  for (const file of references.keys()) {
+    const folder = path.dirname(file), roots = folders.get(folder);
+    if (roots) roots.push(file);
+    else folders.set(folder, [file]);
+  }
+  for (const [folder, pending] of folders) {
+    const seen = new Set<string>();
+    while (pending.length) {
+      const from = pending.pop()!;
+      if (seen.has(from)) continue;
+      seen.add(from);
+      for (const reference of references.get(from) ?? []) {
+        for (const candidate of latexInputCandidates(reference)) {
+          const target = path.join(folder, ...candidate.split("/"));
+          if (!paths.has(target)) continue;
+          if (target !== from) included.add(target);
+          if (references.has(target) && !seen.has(target)) pending.push(target);
+          break;
+        }
       }
     }
-  };
-  for (const [file, result] of results) {
-    if (!result?.inputs.length) continue;
-    follow(file, path.dirname(file), new Set([file]));
   }
   return included;
 }

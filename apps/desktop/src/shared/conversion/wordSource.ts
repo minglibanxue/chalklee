@@ -1,10 +1,15 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
-import { importQuestionAnchors } from "./questionAnchors";
+import { importAnswerBracket, importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel } from "./questionAnchors";
 import { hasMarkedLine, isConfiguredNonQuestion, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "./splitRules";
-import { importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading } from "./answerSource";
+import { chapterLabel, importSectionLabel, isImportAnswerHeading, isImportPartTitle, isImportQuestionLeadIn, isImportSampleHeading, isImportScoringSection, isImportSubsectionHeading, testSetLabel } from "./answerSource";
 
 // "【答案】", and per question "【24题答案】", "【1~3 题答案】" (a space may sit between the number and 题). A
 // letter-spaced text layer gives a bracketed label with spaces between its characters ("【 详 解 】").
+/**
+ * ChalkLee's Word labels what ChalkLee AI wrote, not yet checked, as 【答案（AI）】 and 【解析（AI）】. The reader reads
+ * them as the plain labels followed by the mark, which the imported document turns back into ChalkLee AI's own.
+ */
+export const wordAiSolutionLabel = /【\s*((?:参\s*考\s*)?答\s*案|解\s*析)\s*[（(]\s*AI\s*[)）]\s*】/g;
 export const wordAnswerLabel = /^\s*(?:【\s*(?:参\s*考\s*)?答\s*案\s*】|【\s*\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*答\s*案\s*】|(?:参考)?答案\s*[:：]|Answers?\s*:)/i;
 /** A label standing alone: "【答案】", "【解析】", "【24 题答案】", "【1~3题答案】". */
 export const wordBareLabel = /^\s*【\s*(?:(?:参\s*考\s*)?答\s*案|解\s*析|分\s*析|详\s*解|点\s*睛|点\s*评|\d{1,3}\s*(?:[~～—–-]\s*\d{1,3}\s*)?题\s*(?:答\s*案|解\s*析|详\s*解|分\s*析))\s*】\s*$/;
@@ -26,7 +31,9 @@ const choiceKey = (text: string) => /^(?:\s*\d{1,3}\s*[.．、]\s*[A-H]{1,4}(?![
   ? [...text.matchAll(/(\d{1,3})\s*[.．、]/g)].map(match => match[1]) : [];
 
 const arithmeticBlankSuffix = /^\s*[（(]\s*(?:multiply|multiplied|divide|divided|add|added|subtract|subtracted)\s*[)）]/i;
+// Questions are numbered from 1: "zo____0____" is a misprint in the words, not blank 0.
 export const importNumberedBlankMatches = (text: string): RegExpMatchArray[] => [...text.matchAll(/_+[ \t]*[（(]?[ \t]*(\d{1,3})[ \t]*[）)]?[ \t]*_+|(?<![\d.．:：;；])[（(]?(\d{1,3})[）)]?[.．]?[ \t]*_+/g)]
+  .filter(match => Number(match[1] ?? match[2]) > 0)
   .filter(match => match[1] || !/^\d/.test(match[0])
     || !arithmeticBlankSuffix.test(text.slice(match.index! + match[0].length)));
 
@@ -260,10 +267,11 @@ export function mergeAdjacentBlanks(content: ChalkLeeInlineNode[], unbracketed =
   return output;
 }
 
-// "()12." has the answer's brackets before the number, and "(1)22." a mark misprinted there.
-// "⑴" is "(1)" printed as one character.
-const NUMBER_LABEL = /^(?:\d{1,3},|(?:\(\d{0,2}\))?\d+[.、)](?:[A-H][.、:：)])?|(?:\(\d+\))?(?:\(\d+\)|\((?:I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻⅰ-ⅻ])\)|[①-⑳⑴-⒇])|\([A-H]\)|[A-H][.、:：)])$/i;
-const compactPrefix = (s: string) => s.replace(/\s/g, "").replace(/．/g, ".").replace(/，/g, ",").replace(/（/g, "(").replace(/）/g, ")");
+// "()12." has the answer's brackets before the number, "(B)12." the answer filled in them, and "(1)22." a mark
+// misprinted there. "⑴" is "(1)" printed as one character.
+const NUMBER_LABEL = /^(?:\d{1,3},|(?:\((?:\d{0,2}|[A-H]{1,4}|[TF√×✓✗])\))?\d+[.、)](?:[A-H][.、:：)]|[⑴-⒇]|\(\d{1,2}\))?|(?:\(\d+\))?(?:\(\d+\)|\((?:I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻⅰ-ⅻ])\)|[①-⑳⑴-⒇])|\([A-H]\)|[A-H][.、:：)])$/i;
+// "50 。" is a number typed with the Chinese full stop for its point.
+const compactPrefix = (s: string) => s.replace(/\s/g, "").replace(/[．。]/g, ".").replace(/，/g, ",").replace(/（/g, "(").replace(/）/g, ")");
 export function wordPrefixLength(text: string, prefix: string): number {
   const label = compactPrefix(prefix);
   if (/^\s*\d+\.\d/.test(text) && /^\d+\.$/.test(label)) throw new Error("小数的整数部分不能当作题号移除。");
@@ -470,7 +478,10 @@ export function splitWordSourceBlocks(blocks: ChalkLeeBlockNode[]): ChalkLeeBloc
       && numberedLines[0]?.[1] === "1" && (numberedLines.length === 1 || sequentialLines);
     const exerciseCuts = sectionThenExercises ? numberedLines.map(match => match.index!) : header && sequentialLines ? numberedLines.slice(1).map(match => match.index!) : [];
     const checkboxCuts = !header && !ordered ? checkboxOptionCuts(block.content) : [];
-    const cuts = [0, ...vocabulary, ...blankExerciseCuts(plain), ...exerciseCuts, ...following, ...(ordered ? options.map(match => match.index! + match[0].indexOf(match[1])) : []),
+    // "(B) 1.A.rainy": an answer filled in before the number stays with option A when nothing comes between, its number
+    // read with that option as a cloze question's is.
+    const answeredFirst = header && importAnswerBracket(plain) && options[0]?.index === afterHeader ? 1 : 0;
+    const cuts = [0, ...vocabulary, ...blankExerciseCuts(plain), ...exerciseCuts, ...following, ...(ordered ? options.slice(answeredFirst).map(match => match.index! + match[0].indexOf(match[1])) : []),
       ...checkboxCuts,
       ...sideBySideParts(body).map(cut => cut + afterHeader),
       ...[...plain.matchAll(/【(?:参考答案|答案|解析|分析|详解|解答|点睛)】/g)].map(match => match.index!), plain.length];
@@ -670,8 +681,28 @@ export function strayAnswerMarks(blocks: ChalkLeeBlockNode[]): Set<string> {
   return marks;
 }
 
+/** Whether a line opens with a printed example or exercise label: 【典例1】, 例2, 变式1-1. */
+const printedExample = (text: string) => { const label = importQuestionLabel(text); return !!label && !!importPrintedExampleLabel(label.label); };
+
+/**
+ * The built-in reading of a unit, kept with its blocks: a paper is read again at every check. Blocks split in place, or
+ * roles and numbers given in place (a book's answers told apart), read anew; the words of a block are not changed in place.
+ */
+const readings = new WeakMap<ChalkLeeBlockNode[], { roles?: object; numbers?: object; stamp: string; entries: readonly WordSourceEntry[] }[]>();
+export type WordSourceEntry = ReturnType<typeof readWordSourceEntries>[number];
+
 /** `rules`: the teacher's own markers for a conversion by rules; without them only the built-in reading applies. */
-export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules) {
+export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules): WordSourceEntry[] {
+  if (answerStarts.size || rules) return readWordSourceEntries(blocks, roles, numbers, answerStarts, rules);
+  const stamp = `${blocks.length}|${JSON.stringify(roles ?? null)}|${JSON.stringify(numbers ?? null)}`;
+  const read = (readings.get(blocks) ?? []).filter(reading => reading.roles !== roles || reading.numbers !== numbers || reading.stamp === stamp);
+  readings.set(blocks, read);
+  let found = read.find(reading => reading.roles === roles && reading.numbers === numbers);
+  if (!found) read.push(found = { roles, numbers, stamp, entries: readWordSourceEntries(blocks, roles, numbers).map(entry => Object.freeze(entry)) });
+  return [...found.entries];
+}
+
+function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<string, "body" | "heading" | "answer" | "analysis">, numbers?: Record<string, string>, answerStarts = new Set<string>(), rules?: CompiledSplitRules) {
   let role: "answer" | "analysis" | "body" = "body";
   // "【答案】（1）" with nothing but a part number after it: the worked lines that follow ("解：∵…", "证明：…") are that answer.
   let workedAnswer = false;
@@ -681,10 +712,25 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
   let scope = 0;
   const questionAnswers = wordQuestionAnswerLabels(blocks);
   const marks = strayAnswerMarks(blocks);
+  let analysisKey = false;
   const answerTitle = (block: ChalkLeeBlockNode, text: string) => isImportAnswerHeading(text) && !questionAnswers.has(block.attrs.id) && !marks.has(block.attrs.id);
-  const scopes = blocks.map(block => {
+  // A compilation of parts, each with its questions and then its own key: the title of the next part ("专题02 状语从句100题"
+  // after the key of 专题01), whatever its style, ends the key above, and its numbers start again. A chapter's title in a
+  // key at the end of the book has no key of its own before the next one, and stays in the key.
+  const partStarts = new Set<number>();
+  {
+    const titled = blocks.map(block => { const text = wordSourceText(block).trim(); return text.length <= 30 && !/[，。；？！,;?!]/.test(text) && !!(chapterLabel(text) ?? testSetLabel(text)); });
+    const keyed = blocks.map(block => answerTitle(block, wordSourceText(block)));
+    let after = false;
+    titled.forEach((title, index) => {
+      if (keyed[index]) after = true;
+      if (!title || !after) return;
+      for (let at = index + 1; at < blocks.length && !titled[at]; at++) if (keyed[at]) { partStarts.add(index); break; }
+    });
+  }
+  const scopes = blocks.map((block, index) => {
     const text = wordSourceText(block);
-    if (answerTitle(block, text) || importSectionLabel(text)) scope++;
+    if (answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index)) scope++;
     return scope;
   });
   const numbered = printedQuestionNumbers(blocks, scopes);
@@ -716,7 +762,7 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
   const end = () => { solving = false; asked = new Set(); explained = new Set(); labels = []; pendingKnowledge = []; };
   blocks.forEach((block, index) => {
     const text = wordSourceText(block);
-    if (block.type === "heading" || answerTitle(block, text) || importSectionLabel(text)) { end(); return; }
+    if (block.type === "heading" || answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index)) { end(); return; }
     const answerLabel = text.match(wordAnswerLabel)?.[0];
     if (nonQuestion[index]) return;
     if (customAnswer[index] || customAnalysis[index]) {
@@ -789,12 +835,16 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
     const answerNote = isImportSubsectionHeading(text) || answerSection && (/^(?:评分标准|阅卷说明)\s*[:：]/.test(text.trim())
       || /^(?:语文|数学|英语|物理|化学|生物|历史|地理)\s*[（(][^（）()\n]{1,20}[）)]$/.test(text.trim()));
     // "测试题" over a part of the key is not part of the answer above it, and its numbers start again.
-    const heading = answerHeading || answerSection && isImportPartTitle(text) || exampleHeading || scoringHeading || answerNote || (answerSection && /^\s*(?:[·•-]\s*)?[A-H]\s*篇\s*[:：]?\s*$/.test(text)) || block.type === "heading" || (/^[A-H]$/.test(text.trim()) && block.type === "paragraph" && block.attrs.textAlign === "center") || !!importSectionLabel(text);
+    const partStart = answerSection && partStarts.has(index);
+    const heading = answerHeading || partStart || answerSection && isImportPartTitle(text) || exampleHeading || scoringHeading || answerNote || (answerSection && /^\s*(?:[·•-]\s*)?[A-H]\s*篇\s*[:：]?\s*$/.test(text)) || block.type === "heading" || (/^[A-H]$/.test(text.trim()) && block.type === "paragraph" && block.attrs.textAlign === "center") || !!importSectionLabel(text);
     if (answerHeading || exampleHeading || importSectionLabel(text)) scoringSection = false;
     if (scoringHeading) scoringSection = true;
-    if (answerHeading) answerSection = true;
+    if (answerHeading) {
+      answerSection = true;
+      analysisKey = /^试题解析$/.test(text.replace(/\s/g, ""));
+    }
     // An explicit new paper title ends a preceding answer key in a compilation; "测试题" over a part of the key does not.
-    else if (heading && !isImportPartTitle(text) && /试卷|试题|测试卷|练习卷/.test(text) && !/答案|解析/.test(text)) answerSection = scoringSection = false;
+    else if (partStart || heading && !isImportPartTitle(text) && /试卷|试题|测试卷|练习卷/.test(text) && !/答案|解析/.test(text)) answerSection = scoringSection = false;
     // Inside a solution, a number lower than its question's that the paper already used for a question is one of the
     // solution's points ("1.材料信息要点：…" in the writing guidance of question 23), not that question again. A short
     // key row ("1. B") is still an answer.
@@ -802,12 +852,15 @@ export function wordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<st
       && Number(numbered[index]) < Number(questionNumber) && askedNumbers.has(numbered[index]) && !/^(?:[A-H]{1,4}|.{0,3})$/.test(text.replace(/^\s*\d{1,3}\s*[.．、]/, "").trim());
     const item = listed.has(index) || backward;
     const again = restated.has(index) && !item;
-    if (heading || numbered[index] && !item && !again) role = answerSection ? "answer" : "body";
+    if (heading || numbered[index] && !item && !again) role = answerSection ? analysisKey ? "analysis" : "answer" : "body";
     if (heading) questionNumber = undefined;
     // "阅读下面的文字，完成18～22题。" starts the next questions' material, ending the answer before it.
     if (!heading && isImportQuestionLeadIn(text)) { role = "body"; questionNumber = undefined; }
     if (again) questionNumber = numbered[index];
     else if (numbered[index] && !item) questionNumber = answerSection || occurrences.get(`${scopes[index]}/${numbered[index]}`) === 1 ? numbered[index] : undefined;
+    // A worked example or exercise printed with its label (【典例1】, 例2, 变式1-1) is a question of its own: the number
+    // before it, as of a numbered point of knowledge, is not its. Converting by rules numbers it by its label itself.
+    else if (!rules && !item && !answerSection && printedExample(text)) questionNumber = undefined;
     // "【4 题详解】", "【24题答案】" name their question; "【1~3 题答案】" belongs to the group of them.
     const labelled = text.match(/^\s*【\s*(\d{1,3})\s*(?:[~～—–-]\s*(\d{1,3})\s*)?题\s*(?:答案|解析|详解|分析)\s*】/);
     const analysisNumber = labelled && !labelled[2] ? labelled[1] : undefined;

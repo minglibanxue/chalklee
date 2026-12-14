@@ -60,16 +60,23 @@ describe("converting a PDF part by part", () => {
     expect(queue.list()[0].rest).toBeUndefined();
   });
 
+  it("converts all of a book that one conversion takes at once", async () => {
+    const { queue, source, runs, ended } = await book(195);
+    await queue.convertPart(source, "rest", true);
+    expect(conversionPages(await ended())!.left).toEqual([]);
+    expect(ranges(runs)).toEqual([[1, 195]]);
+  });
+
   it("goes on by itself until every page is converted once, around those already done", async () => {
-    const { queue, source, runs, ended, state } = await book(195);
+    const { queue, source, runs, ended, state } = await book(450);
     await queue.convertPart(source, { from: 60, to: 67 }); await ended();
     await queue.convertPart(source, "rest", true);
-    await vi.waitFor(() => expect(countPages(state.parts)).toBe(195), { timeout: 4000 });
+    await vi.waitFor(() => expect(countPages(state.parts)).toBe(450), { timeout: 4000 });
     const task = await ended();
     expect(conversionPages(task)!.left).toEqual([]);
     expect(task).toMatchObject({ attempt: runs.length }); expect(task.rest).toBeUndefined(); expect(task.paused).toBeUndefined();
-    expect(ranges(runs).reduce((sum, [from, to]) => sum + to - from + 1, 0)).toBe(195);
-    expect(runs.find(run => run.to === 59)!.context).toEqual([run59(runs) - 1, 60]);
+    expect(ranges(runs)).toEqual([[60, 67], [1, 59], [68, 267], [268, 450]]);
+    expect(runs.map(run => run.context)).toEqual([[], [60], [67], [267]]);
     await expect(queue.convertPart(source, "next")).rejects.toThrow("都已转换");
   });
 
@@ -81,14 +88,14 @@ describe("converting a PDF part by part", () => {
   });
 
   it("waits for the teacher when many pages of a part fail or the model can't be used", async () => {
-    const pages = await book(195, async (_task, run) => run === 2 ? { failed: [21, 22, 23, 24, 25] } : {});
+    const pages = await book(450, async (_task, run) => run === 2 ? { failed: Array.from({ length: 41 }, (_, index) => 201 + index) } : {});
     await pages.queue.convertPart(pages.source, "rest");
-    await vi.waitFor(() => expect(pages.queue.list()[0].paused).toBe("第 21–40 页中有 5 页没转好，已暂停，看过后可以继续"), { timeout: 4000 });
-    expect(ranges(pages.runs)).toEqual([[1, 20], [21, 40]]);
+    await vi.waitFor(() => expect(pages.queue.list()[0].paused).toBe("第 201–400 页中有 41 页没转好，已暂停，看过后可以继续"), { timeout: 4000 });
+    expect(ranges(pages.runs)).toEqual([[1, 200], [201, 400]]);
     await pages.queue.convertPart(pages.source, "next"); const task = await pages.ended();
-    expect(task.paused).toBeUndefined(); expect(ranges(pages.runs)[2]).toEqual([41, 60]);
+    expect(task.paused).toBeUndefined(); expect(ranges(pages.runs)[2]).toEqual([401, 420]);
 
-    const service = await book(195, async (_task, run) => run === 1 ? { followUp: { questions: [], pages: [], service: "模型余额或额度不足" } } : {});
+    const service = await book(450, async (_task, run) => run === 1 ? { followUp: { questions: [], pages: [], service: "模型余额或额度不足" } } : {});
     await service.queue.convertPart(service.source, "rest");
     await vi.waitFor(() => expect(service.queue.list()[0].paused).toBe("模型余额或额度不足，已暂停，前面的内容已保存"), { timeout: 4000 });
     expect(service.runs).toHaveLength(1);
@@ -99,32 +106,32 @@ describe("converting a PDF part by part", () => {
   });
 
   it("never converts the same pages again when their progress isn't there", async () => {
-    const { queue, source, runs } = await book(195, async (_task, run) => run === 2 ? { forgets: true } : {});
+    const { queue, source, runs } = await book(450, async (_task, run) => run === 2 ? { forgets: true } : {});
     await queue.convertPart(source, "rest");
     await vi.waitFor(() => expect(queue.list()[0].paused).toContain("转换进度没有保存"), { timeout: 4000 });
-    expect(ranges(runs)).toEqual([[1, 20], [21, 40]]);
+    expect(ranges(runs)).toEqual([[1, 200], [201, 400]]);
   });
 
   it("continues the part that fell short before going on, with nothing converted twice", async () => {
-    const { queue, source, runs, state } = await book(60, async (_task, run) => ({ draft: run === 2 }));
+    const { queue, source, runs, state } = await book(450, async (_task, run) => ({ draft: run === 2 }));
     await queue.convertPart(source, "rest");
-    await vi.waitFor(() => expect(countPages(state.parts)).toBe(60), { timeout: 4000 });
-    expect(ranges(runs)).toEqual([[1, 20], [21, 40], [21, 40], [41, 60]]);
+    await vi.waitFor(() => expect(countPages(state.parts)).toBe(450), { timeout: 4000 });
+    expect(ranges(runs)).toEqual([[1, 200], [201, 400], [201, 400], [401, 450]]);
   });
 
   it("can be stopped, and continued after the app is opened again, with the rest", async () => {
     let stop!: () => void;
     const reached = new Promise<void>(resolve => { stop = resolve; });
-    const first = await book(60, async (task, run) => { if (run === 2) { stop(); await new Promise((_, reject) => setTimeout(() => reject(new Error("等得太久")), 1500)); } void task; });
+    const first = await book(450, async (task, run) => { if (run === 2) { stop(); await new Promise((_, reject) => setTimeout(() => reject(new Error("等得太久")), 1500)); } void task; });
     const task = await first.queue.convertPart(first.source, "rest");
     await reached;
     await first.queue.shutdown();
-    expect(first.queue.list()[0]).toMatchObject({ status: "interrupted", rest: true, part: { from: 21, to: 40 } });
+    expect(first.queue.list()[0]).toMatchObject({ status: "interrupted", rest: true, part: { from: 201, to: 400 } });
     const queue = new ConversionTaskQueue(first.options);
     open.push({ queue, directory: first.directory }); await queue.ready;
     await queue.resume(task.id);
-    await vi.waitFor(() => expect(countPages(first.state.parts)).toBe(60), { timeout: 4000 });
-    expect(ranges(first.runs)).toEqual([[1, 20], [21, 40], [21, 40], [41, 60]]);
+    await vi.waitFor(() => expect(countPages(first.state.parts)).toBe(450), { timeout: 4000 });
+    expect(ranges(first.runs)).toEqual([[1, 200], [201, 400], [201, 400], [401, 450]]);
   });
 
   it("takes the pages that are left from the document, not from earlier runs", async () => {
@@ -175,4 +182,3 @@ describe("converting a PDF part by part", () => {
   });
 });
 
-function run59(runs: PageRange[]) { return runs.find(run => run.to === 59)!.from; }

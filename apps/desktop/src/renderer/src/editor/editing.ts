@@ -1,9 +1,9 @@
 import type { JSONContent } from "@tiptap/core";
-import type { MarkType } from "@tiptap/pm/model";
+import type { MarkType, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_SCHEMA_VERSION, type ChalkLeeDocument } from "@chalklee/format";
-import { withUnknownAttrs } from "./unknownAttrs";
+import { UNKNOWN_ATTRS, withUnknownAttrs } from "./unknownAttrs";
 import { liftLeadingCitations } from "../../../shared/document/citation";
 
 export type ChalkLeeQuestionTemplate = "choice" | "single-choice" | "multiple-choice" | "true-false" | "fill-blank" | "free-response";
@@ -264,17 +264,17 @@ export function chalkLeeQuestionMoveSourceBlankIds(
     : [null, null];
 }
 
+export function recordFixedBlankLabel(labels: Map<string, string>, attrs: JSONContent["attrs"]) {
+  const id = attrs?.sourceBlankId, number = attrs?.number;
+  if (typeof id !== "string" || !id || number?.mode !== "fixed") return;
+  const label = String(number.label ?? "");
+  if (/^\d+$/.test(label)) labels.set(id, label);
+}
+
 export function chalkLeeFixedQuestionBlankLabels(questions: JSONContent[]): Record<string, string> {
-  const entries = questions.flatMap((question) => {
-    if (question.type !== "question") return [];
-    const sourceBlankId = typeof question.attrs?.sourceBlankId === "string" ? question.attrs.sourceBlankId : "";
-    const number = question.attrs?.number;
-    const label = number && typeof number === "object" && (number as { mode?: unknown }).mode === "fixed"
-      ? String((number as { label?: unknown }).label ?? "")
-      : "";
-    return sourceBlankId && /^\d+$/.test(label) ? [[sourceBlankId, label] as const] : [];
-  });
-  return Object.fromEntries(entries);
+  const labels = new Map<string, string>();
+  for (const question of questions) if (question.type === "question") recordFixedBlankLabel(labels, question.attrs);
+  return Object.fromEntries(labels);
 }
 
 /** A value for a text style attribute, or how to make it from the span's own: a font keeps the span's other script. */
@@ -312,14 +312,23 @@ export function applyChalkLeeTextStyleAttributeToRange(
   });
 }
 
+const savedEditorChild = (type: string | undefined, attrs?: Record<string, unknown>) =>
+  attrs?.runtimeAuto == null && type !== "outputAppendix";
+
 const chalkLeeEmptyContentContainers = new Set(["optionGroup", "questionAnswer", "questionAnalysis"]);
+
+// Most nodes have only the schema's null placeholder. The filters below
+// already discard it, so only copy attributes when there is data to restore.
+function savedAttributes(attrs: Record<string, unknown>) {
+  return attrs[UNKNOWN_ATTRS] == null ? attrs : withUnknownAttrs(attrs);
+}
 
 export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
   const visit = (node: JSONContent): JSONContent => {
     const next: JSONContent = { type: node.type };
     if (node.text !== undefined) next.text = node.text;
     if (node.attrs) {
-      const attrs = Object.fromEntries(Object.entries(withUnknownAttrs(node.attrs))
+      const attrs = Object.fromEntries(Object.entries(savedAttributes(node.attrs))
         .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "runtimeAuto", "src"].includes(key)
           && item !== null && item !== undefined
           // A question's note and citation are kept only with words in them.
@@ -328,18 +337,45 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
     }
     if (node.marks?.length) next.marks = node.marks.flatMap((mark) => {
       if (!mark.type) return [];
-      const attrs = mark.attrs ? Object.fromEntries(Object.entries(withUnknownAttrs(mark.attrs))
+      const attrs = mark.attrs ? Object.fromEntries(Object.entries(savedAttributes(mark.attrs))
         .filter(([, item]) => item !== null && item !== undefined)) : undefined;
       return [{ type: mark.type, ...(attrs && Object.keys(attrs).length ? { attrs } : {}) }];
     });
     // What the paper lays out as it prints is not part of the document: the room it gives while it shows no answers
     // (transientAnswerSpace.ts) and the solutions it collects at its end (solutionsAppendix.ts).
-    const content = node.content?.filter(child => child.attrs?.runtimeAuto == null && child.type !== "outputAppendix");
+    const content = node.content?.filter(child => savedEditorChild(child.type, child.attrs));
     if (content?.length) next.content = content.map(visit);
     else if (node.content || chalkLeeEmptyContentContainers.has(String(node.type))) next.content = [];
     return next;
   };
   return visit(restoreChalkLeeGroupSolutions(value));
+}
+
+export function yieldToEditorInput(): Promise<void> {
+  // A chain of scheduler.yield() continuations can outrank rendering and
+  // menu clicks for the entire save. Resume with ordinary background work.
+  const scheduler = (globalThis as typeof globalThis & {
+    scheduler?: { postTask(fn: () => void, options: { priority: "background" }): Promise<void> }
+  }).scheduler;
+  return scheduler?.postTask?.(() => {}, { priority: "background" }) ?? new Promise(resolve => setTimeout(resolve, 0));
+}
+
+/** Snapshot one immutable editor revision. Each top-level block owns its grouped solutions,
+ * so a long paper can yield to input between blocks without mixing edits from another revision. */
+export async function snapshotChalkLeeEditorContent(doc: ProseMirrorNode): Promise<JSONContent> {
+  if (doc.content.size < 32_768 || doc.childCount < 2) return sanitizeChalkLeeEditorJson(doc.toJSON());
+  const result = sanitizeChalkLeeEditorJson(doc.copy().toJSON());
+  const content: JSONContent[] = [];
+  let start = performance.now();
+  for (let index = 0; index < doc.childCount; index++) {
+    const child = doc.child(index);
+    if (savedEditorChild(child.type.name, child.attrs)) content.push(sanitizeChalkLeeEditorJson(child.toJSON()));
+    if (performance.now() - start >= 4) {
+      await yieldToEditorInput();
+      start = performance.now();
+    }
+  }
+  return { ...result, content };
 }
 
 export function chalkLeeTitleFromContent(content: JSONContent, fallback: string): string {

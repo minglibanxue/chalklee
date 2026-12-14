@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { AssistantPickedQuestion } from "../../../shared/agent/assistant";
+import type { KnowledgeEntry } from "../../../shared/questionBank/knowledge";
 
 /**
  * Questions the teacher ticked, from papers and the library alike: a light staging set kept for this session, until
@@ -7,31 +8,44 @@ import type { AssistantPickedQuestion } from "../../../shared/agent/assistant";
  */
 export type PickedQuestion = AssistantPickedQuestion;
 
-export const pickKey = (path: string, questionId: string) => `${path}\u0000${questionId}`;
+/** A piece of knowledge ticked in the library; carries its entry details so putting it in the basket renders at once. */
+export interface PickedKnowledge extends AssistantPickedQuestion {
+  kind: "knowledge";
+  relativePath: string;
+  contentHash: string;
+  wordsHash?: string;
+  knowledge?: KnowledgeEntry;
+}
 
-/** Ticks or unticks one question; a new one goes last, so the order is the order they were picked in. */
-export function togglePicked(picks: readonly PickedQuestion[], question: PickedQuestion): PickedQuestion[] {
-  const key = pickKey(question.path, question.questionId);
-  return picks.some(item => pickKey(item.path, item.questionId) === key)
-    ? picks.filter(item => pickKey(item.path, item.questionId) !== key)
+export type PickedItem = PickedQuestion | PickedKnowledge;
+
+export const pickKey = (path: string, questionId: string) => `${path}\u0000${questionId}`;
+export const knowledgePickKey = (path: string, knowledgeId: string) => `${path}\u0000knowledge\u0000${knowledgeId}`;
+export const pickItemKey = (item: PickedItem) => item.kind === "knowledge" ? knowledgePickKey(item.path, item.questionId) : pickKey(item.path, item.questionId);
+
+/** Ticks or unticks one item; a new one goes last, so the order is the order they were picked in. */
+export function togglePicked<T extends PickedItem>(picks: readonly T[], question: T): T[] {
+  const key = pickItemKey(question);
+  return picks.some(item => pickItemKey(item) === key)
+    ? picks.filter(item => pickItemKey(item) !== key)
     : [...picks, question];
 }
 
-/** Adds the questions not already ticked, in the order given (a range or "全选" in the order they are shown). */
-export function addPicked(picks: readonly PickedQuestion[], questions: readonly PickedQuestion[]): PickedQuestion[] {
-  const known = new Set(picks.map(item => pickKey(item.path, item.questionId)));
+/** Adds the items not already ticked, in the order given (a range or "全选" in the order they are shown). */
+export function addPicked<T extends PickedItem>(picks: readonly T[], questions: readonly T[]): T[] {
+  const known = new Set(picks.map(pickItemKey));
   const added = questions.filter(question => {
-    const key = pickKey(question.path, question.questionId);
+    const key = pickItemKey(question);
     if (known.has(key)) return false;
     known.add(key);
     return true;
   });
-  return added.length ? [...picks, ...added] : picks as PickedQuestion[];
+  return added.length ? [...picks, ...added] : picks as T[];
 }
 
-export function removePicked(picks: readonly PickedQuestion[], keys: ReadonlySet<string>): PickedQuestion[] {
-  const next = picks.filter(item => !keys.has(pickKey(item.path, item.questionId)));
-  return next.length === picks.length ? picks as PickedQuestion[] : next;
+export function removePicked<T extends PickedItem>(picks: readonly T[], keys: ReadonlySet<string>): T[] {
+  const next = picks.filter(item => !keys.has(pickItemKey(item)));
+  return next.length === picks.length ? picks as T[] : next;
 }
 
 /**

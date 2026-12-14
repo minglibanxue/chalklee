@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { openChalkLeeArchiveForEditing, readChalkLeeArchive } from "@chalklee/format";
 import { getDocument, GlobalWorkerOptions, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDF_DECODERS } from "../viewers/pdfDecoders";
 import { ChalkLeeEditorPane, LoadedChalkLeeEditor } from "../editor/ChalkLeeEditor";
 import { createChalkLeePrintRoot } from "../editor/printRoot";
 import { createChalkLeePaginatedPrintRoot } from "../editor/paginatedPrint";
@@ -154,7 +155,7 @@ export function startImportPreview() {
     },
     /** `forOcr` renders each page as a conversion sends it to OCR. */
     async pages(base64: string, selected: number[] = [], withText = false, forOcr = false) {
-      const task = getDocument({ data: decode(base64), isEvalSupported: false });
+      const task = getDocument({ data: decode(base64), isEvalSupported: false, ...PDF_DECODERS });
       const pdf = await task.promise;
       try {
         const images: { page: number; dataUrl: string; text?: string; region?: PdfSourceRegion }[] = [];

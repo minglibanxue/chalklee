@@ -2,13 +2,27 @@ import { Extension, Node } from "@tiptap/core";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { blockContentKinds, SOLUTION } from "./blockContent";
+
+type Solution = { node: PMNode; position: number };
+const solutionsByOwner = new WeakMap<PMNode, Map<string, Solution[]>>();
 
 export function chalkLeeSolutionsForQuestion(doc: PMNode, questionId: string) {
-  const result: { node: PMNode; position: number }[] = [];
-  doc.descendants((node, position) => {
-    if (node.type.name === "questionSolution" && node.attrs.questionId === questionId) result.push({node, position});
-  });
-  return result;
+  let owners = solutionsByOwner.get(doc);
+  if (!owners) {
+    const index = new Map<string, Solution[]>();
+    doc.descendants((node, position) => {
+      if (node.type.name === "questionSolution") {
+        const owner = node.attrs.questionId;
+        const items = index.get(owner) ?? [];
+        items.push({ node, position });
+        index.set(owner, items);
+      }
+      return Boolean(blockContentKinds(node) & SOLUTION);
+    });
+    solutionsByOwner.set(doc, owners = index);
+  }
+  return owners.get(questionId)?.slice() ?? [];
 }
 
 export function chalkLeeSolutionForQuestion(doc: PMNode, questionId: string, regionType?: string) {
@@ -71,19 +85,28 @@ export function chalkLeeSolutionTextSlice(slice: Slice): Slice {
 
 /** Groups found in the form normalizeChalkLeeGroupSolutions gives them. A group an edit leaves alone is the same node
  * in the next version of the document, and rebuilding every group on each key typed took a while in a book. */
-const normalGroups = new WeakSet<PMNode>();
+const projectedBlocks = new WeakSet<PMNode>();
+
+/** Only for documents built by prepareEditorContent or checked by the layout
+ * plugin. Editing any descendant replaces its immutable top-level block. */
+export function rememberProjectedSolutions(doc: PMNode) {
+  doc.forEach(block => projectedBlocks.add(block));
+}
 
 export function normalizeChalkLeeGroupSolutions(state: EditorState) {
   const replacements: { node: PMNode; position: number; next: PMNode }[] = [];
   state.doc.descendants((node, position) => {
+    if (projectedBlocks.has(node)) return false;
     if (node.type.name !== "questionGroup") return !node.isTextblock;
-    if (normalGroups.has(node)) return false;
     const next = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(node.toJSON()));
-    if (node.eq(next)) normalGroups.add(node);
+    if (node.eq(next)) projectedBlocks.add(node);
     else replacements.push({node, position, next});
     return false;
   });
-  if (!replacements.length) return null;
+  if (!replacements.length) {
+    rememberProjectedSolutions(state.doc);
+    return null;
+  }
   const tr = state.tr;
   for (const {node, position, next} of replacements.reverse()) tr.replaceWith(position, position + node.nodeSize, next);
   // A region can move from a child's tail to its group's summary. Keep both
@@ -114,21 +137,28 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
     questionId: {default:null, parseHTML: element => element.getAttribute("data-solution-question")},
     label: {default:"", parseHTML: element => element.getAttribute("data-label") ?? ""},
     heading: {default:"", parseHTML: element => element.getAttribute("data-heading") ?? ""},
+    // The heading stands for answers or analyses ChalkLee AI wrote, all of them, not checked yet: it says “答案（AI）”.
+    aiHeading: {default:false, parseHTML: element => element.hasAttribute("data-heading-ai")},
     regionType: {default:"", parseHTML: element => element.getAttribute("data-solution-region") ?? ""}
   }),
   parseHTML: () => [{tag: "section[data-chalklee-solution]"}],
   renderHTML: ({node}) => ["section", {"data-chalklee-solution":"", "data-node-id":node.attrs.id, "data-solution-question":node.attrs.questionId, "data-label":node.attrs.label,
-    "data-heading":node.attrs.heading, "data-solution-region":node.attrs.regionType, style:`--chalklee-solution-number: ${JSON.stringify(node.attrs.label)}`, class:"chalklee-group-solution"}, 0],
+    "data-heading":node.attrs.heading, "data-heading-ai":node.attrs.aiHeading ? "" : undefined, "data-solution-region":node.attrs.regionType, style:`--chalklee-solution-number: ${JSON.stringify(node.attrs.label)}`, class:"chalklee-group-solution"}, 0],
   addNodeView: () => ({node}) => {
     const dom = document.createElement("section");
     dom.className = "chalklee-group-solution";
     dom.dataset.chalkleeSolution = "";
+    let displayed: PMNode["attrs"] | undefined;
     const update = (next: PMNode) => {
       if (next.type.name !== "questionSolution") return false;
+      if (next.attrs === displayed) return true;
+      displayed = next.attrs;
       dom.dataset.nodeId = next.attrs.id;
       dom.dataset.solutionQuestion = next.attrs.questionId;
       dom.dataset.label = next.attrs.label;
       dom.dataset.heading = next.attrs.heading;
+      if (next.attrs.aiHeading) dom.dataset.headingAi = "";
+      else delete dom.dataset.headingAi;
       dom.dataset.solutionRegion = next.attrs.regionType;
       dom.style.setProperty("--chalklee-solution-number", JSON.stringify(next.attrs.label));
       return true;

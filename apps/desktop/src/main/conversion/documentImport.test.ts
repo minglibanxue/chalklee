@@ -12,7 +12,7 @@ const config = vi.hoisted(() => ({ baseUrl: "https://example.invalid/v1", model:
 vi.mock("../settings/ai", () => ({ getAiCredentials: async () => config }));
 vi.mock("./model", () => ({ IMPORT_PROMPT_VERSION: "test-1", PDF_IMPORT_SYSTEM_PROMPT: "pdf-test", runImportAgent: vi.fn() }));
 // Knowledge-point tagging has its own tests; these count the conversion's own model calls.
-vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
+vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {}, knowledgeVocabulary: async () => ({ course: null, points: [], tags: [] }), placeKnowledgeTags: async () => {} }));
 // Pixel-level transcription corrections have independent source-fidelity tests.
 vi.mock("./pdfTextFidelity", async importOriginal => {
   const actual = await importOriginal<typeof import("./pdfTextFidelity")>();
@@ -94,6 +94,34 @@ describe("single-document import", () => {
     await writeFile(path.join(root, ".chalklee", "sources", `${input.sourceHash}.docx`), "immutable original source");
     await writeFile(path.join(root, ".chalklee", "history", id, "import.json"), JSON.stringify({ ...record, sourcePath: `.chalklee/sources/${input.sourceHash}.docx` }));
     expect((await readImportHistory(root, result.file.path))?.source).toMatchObject({ name: "lesson.docx", extension: "docx" });
+  });
+
+  it("marks a converted handout's knowledge, and saves it without when that cannot be done", async () => {
+    const explanation = "分母中含有未知数的方程叫做分式方程，解分式方程要先去分母化为整式方程，求出的根要代入最简公分母检验，使最简公分母为零的根是增根，应当舍去。";
+    const blocks = [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "知识点1 分式方程" }] }, paragraph(explanation), question("1", "下列方程中是分式方程的是……")];
+    const asked: string[] = [];
+    complete.mockImplementation(async (_credentials, prompt, _images, _signal, _instructions, _observe, stage) => {
+      if (stage !== "knowledge") return reply(blocks);
+      asked.push(prompt);
+      const lines: string[] = JSON.parse(prompt).outline.split("\n");
+      const start = lines.find(line => line.includes("H2 知识点1"))!.split(" ")[0];
+      const end = lines.find(line => line.includes(" P 分母中"))!.split(" ")[0];
+      return JSON.stringify({ knowledge: [{ start, end, title: "分式方程的概念", points: [] }] });
+    });
+    const marked = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    expect(asked).toHaveLength(1);
+    let saved = (await readChalkLeeArchive(await readFile(marked.file.path))).document;
+    expect(saved.metadata.knowledgeMarked).toBe(true);
+    const heading = saved.content.content.find(node => node.type === "heading")!;
+    const body = saved.content.content.find(node => node.type === "paragraph" && importText(node).includes("分母中"))!;
+    expect(heading.attrs).toMatchObject({ knowledge: { title: "分式方程的概念", lastBlockId: body.attrs.id } });
+
+    complete.mockReset().mockImplementation(async (_credentials, _prompt, _images, _signal, _instructions, _observe, stage) => stage === "knowledge" ? "看不懂" : reply(blocks));
+    const unmarked = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    expect(complete.mock.calls.filter(call => call[6] === "knowledge")).toHaveLength(2);
+    saved = (await readChalkLeeArchive(await readFile(unmarked.file.path))).document;
+    expect(saved.metadata).not.toHaveProperty("knowledgeMarked");
+    expect(importText(saved.content)).toContain("分母中");
   });
 
   it("persists distinct question review owners and reads them back when reopened", async () => {
@@ -223,6 +251,21 @@ describe("single-document import", () => {
     expect(repeated.record.conversion?.cachedUnits).toBe(1);
     expect(repeated.record.conversion?.units?.[0].recognition).toBe("native-text");
     expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes on from what another model read when it continues with this one, and names both in the record", async () => {
+    input.units = [nativePdfUnit()];
+    complete.mockResolvedValueOnce(nativeCheck()).mockResolvedValueOnce("```json\n" + reply([{ type: "question", number: "1", kind: "solution", stem: [{ ref: "native_1", stripPrefix: "1." }] }]) + "\n```");
+    await importSingleDocument(root, input, new AbortController().signal, () => {});
+    const first = config.model;
+    try {
+      config.model = "vision-other";
+      // The page the first model checked is not checked again; only what this pipeline keeps by model is asked anew.
+      complete.mockResolvedValueOnce("```json\n" + reply([{ type: "question", number: "1", kind: "solution", stem: [{ ref: "native_1", stripPrefix: "1." }] }]) + "\n```");
+      const carried = await importSingleDocument(root, { ...input, cacheFrom: { baseUrl: config.baseUrl, model: first }, earlierModels: [first] }, new AbortController().signal, () => {});
+      expect(complete.mock.calls.slice(2).map(call => call[6])).toEqual(["structure-native"]);
+      expect(carried.record).toMatchObject({ model: "vision-other", models: [first, "vision-other"] });
+    } finally { config.model = first; }
   });
 
   it("falls back to the existing visual path when the native page contains unsupported layout", async () => {

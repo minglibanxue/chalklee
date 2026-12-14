@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { reserveInsertedAnswerSpace, studentAnswerRooms, studentAnswerSpace } from "./answerSpace";
+import { documentAnswerSpaceStyle, reserveInsertedAnswerSpace, studentAnswerRooms, studentAnswerSpace } from "./answerSpace";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 
 type Json = { type: string; attrs?: Record<string, unknown>; content?: Json[]; text?: string };
@@ -149,7 +149,7 @@ describe("room to write in on a student's paper", () => {
     expect(studentAnswerSpace(untold, { answerSpace: true }).document).toBe(untold);
   });
 
-  it("also reserves room for untyped handout questions that carry worked solutions, and respects document answerSpaceStyle", () => {
+  it("also reserves room for untyped handout questions that carry worked solutions, in the style chosen on the paper", () => {
     const handout = paper([
       heading("例题精讲"),
       question(["已知函数 f(x)=x²-2x，求 f(x) 的最小值。"], [answer("解：f(x)=(x-1)²-1", "当 x=1 时取得最小值 -1。")]),
@@ -163,5 +163,27 @@ describe("room to write in on a student's paper", () => {
     handout.appearance.answerSpaceStyle = "lines";
     const ruledOut = studentAnswerSpace(handout, { answers: false, analysis: false, answerSpace: true });
     expect(questionsOf(ruledOut.document)[0].content![0].content!.at(-1)!.attrs?.style).toBeUndefined();
+  });
+
+  it("rules the room like the document's own areas, else for subjects answered in sentences, unless the teacher chose", () => {
+    const worked = () => question(["阅读材料，概括作者的观点并说明理由。"], [answer("观点：……", "理由一：……", "理由二：……")], { typeName: "简答题" });
+    const styleOf = (document: ChalkLeeDocument) => questionsOf(studentAnswerSpace(document, { answers: false, analysis: false, answerSpace: true }).document)[0]
+      .content![0].content!.at(-1)!.attrs?.style ?? "lines";
+    expect(styleOf(paper([worked()]))).toBe("blank");
+    const english = paper([worked()]);
+    english.metadata.subject = "英语";
+    expect(documentAnswerSpaceStyle(english)).toBe("lines");
+    expect(styleOf(english)).toBe("lines");
+    // Named by its title as well.
+    const history = paper([worked()]);
+    history.metadata.title = "七年级历史期中";
+    expect(documentAnswerSpaceStyle(history)).toBe("lines");
+    // Its own areas outweigh the subject: most are blank here.
+    const own = (style?: string) => question(["写出过程。", { type: "answerLines", attrs: { id: `own${next++}`, ...(style ? { style } : {}) }, content: [{ type: "answerLine", attrs: { id: `own${next++}` } }] }]);
+    english.content.content.push(own("blank") as never, own("blank") as never, own() as never);
+    expect(documentAnswerSpaceStyle(english)).toBe("blank");
+    // Chosen on the paper, it holds.
+    english.appearance.answerSpaceStyle = "lines";
+    expect(styleOf(english)).toBe("lines");
   });
 });

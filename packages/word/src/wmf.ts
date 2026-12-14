@@ -19,8 +19,9 @@ const symbolSigns: Record<number, string> = {
   0xf3: "⌠", 0xf4: "⎮", 0xf5: "⌡", 0xf6: "⎞", 0xf7: "⎟", 0xf8: "⎠", 0xf9: "⎤", 0xfa: "⎥", 0xfb: "⎦", 0xfc: "⎫", 0xfd: "⎬", 0xfe: "⎭",
 };
 // MathType's MT Extra font has no published Unicode table. Keep only positions
-// confirmed by the MathType equation data stored with the same objects.
-const mtExtraSigns: Record<number, string> = { 0x50: "∥", 0x65: "⊙" };
+// confirmed by MathType equation data, or by consistent use in real equations:
+// Q always leads a step after "解：" or "证明：", as Symbol's ∴ concludes one.
+const mtExtraSigns: Record<number, string> = { 0x50: "∥", 0x51: "∵", 0x65: "⊙" };
 function mtExtraText(bytes: Uint8Array): string | undefined {
   let result = "";
   for (const code of bytes) { const char = mtExtraSigns[code]; if (!char) return; result += char; }

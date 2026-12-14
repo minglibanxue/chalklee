@@ -15,5 +15,5 @@ Brand artwork and trademarks belong to their respective owners.
 The crops remove the outer macOS icon padding. The original rounded backgrounds,
 brand colors, and artwork are retained; neither icon is redrawn.
 
-WorkBuddy and Codex reuse assets in `../ai-providers/`; see that directory's
-source attribution and MIT license.
+WorkBuddy, Codex, and Antigravity reuse assets in `../ai-providers/`; see that
+directory's source attribution and MIT license.

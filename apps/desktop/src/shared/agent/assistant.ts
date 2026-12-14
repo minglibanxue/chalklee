@@ -65,8 +65,8 @@ export const ASSISTANT_SOURCE_FRAME_LIMIT = 60;
 /** As many places as one message has read, a picture each. */
 export const ASSISTANT_SOURCE_FRAME_PLACES = 8;
 
-/** A question the teacher ticked: its document, its id there and its number as shown (“3” or “第 3 题”). */
-export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string }
+/** A question or piece of knowledge the teacher ticked: its document, its id there and its printed number or title. */
+export interface AssistantPickedQuestion { path: string; questionId: string; label: string | null; document: string; kind?: "knowledge" }
 /** As many as one message names; more are still counted. */
 export const ASSISTANT_PICKED_LIMIT = 100;
 
@@ -74,8 +74,8 @@ export const ASSISTANT_PICKED_LIMIT = 100;
 export interface AssistantImage { data: string; mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" }
 export const ASSISTANT_IMAGE_LIMIT = 4;
 
-/** The selected question as the teacher reads it: editors give "第 3 题" or "题组", others a bare number. */
-export const assistantQuestionLabel = (label: string) => /^第|题/.test(label) ? label : `第 ${label} 题`;
+/** A selected question as the teacher reads it: a bare number becomes “第 3 题”; “第 3 题”“【例1】”“题组” stay as they are. */
+export const assistantQuestionLabel = (label: string) => /^\d+$/.test(label.trim()) ? `第 ${label.trim()} 题` : label;
 /** A ticked question as the teacher reads it: a bare printed number becomes “第 7 题”; “例1”“题组” stay as they are. */
 export const assistantPickedLabel = (label: string | null) => !label ? "无题号" : /^\d+$/.test(label) ? `第 ${label} 题` : label;
 
@@ -111,7 +111,7 @@ export type AssistantContentPart =
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 
 export type AssistantChatMessage =
-  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; picked?: number; files?: string[]; images?: number }; timestamp: number }
+  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed"; files?: string[]; images?: number }; timestamp: number }
   | {
     role: "assistant"; id: string; content: AssistantContentPart[]; stopReason?: string; errorMessage?: string; timestamp: number;
     /** When the message ended, and for the first reply after a retry, when the retry asked again. */
@@ -246,11 +246,11 @@ export type AssistantUiAction =
   | { action: "file"; operation: "rename" | "move" | "copy" | "trash"; path: string; name?: string; directory?: string; keepQuestions?: boolean }
   | { action: "combine"; operation: "merge"; paths: string[]; name: string }
   | { action: "combine"; operation: "split"; path: string; parts: WorkspaceSplitPart[] }
-  | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }> }
+  | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }>; knowledge?: Array<{ path: string; knowledgeId: string }> }
   | { action: "conversion-mark"; path: string; needed: boolean }
   | { action: "conversion-delete"; id: string }
   | { action: "context" }
-  | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; afterQuestionId?: string; replaceQuestionId?: string }
+  | { action: "insert-bank-questions"; path: string; questions: Array<{ path: string; questionId: string }>; knowledge?: { path: string; knowledgeId: string }; afterQuestionId?: string; replaceQuestionId?: string }
   | { action: "version"; operation: "list" | "copy" | "restore"; path: string; versionId?: string }
   | { action: "figures"; path: string; request: FigureAgentRequest }
   | { action: "assistant-draft"; text: string }
@@ -293,7 +293,9 @@ const library = (value: unknown): AssistantLibraryContext | null => {
 const pickedQuestion = (value: unknown): AssistantPickedQuestion | null => {
   const item = value && typeof value === "object" ? value as Record<string, unknown> : null;
   const file = text(item?.path, 4096), questionId = text(item?.questionId, 200), document = text(item?.document, 400);
-  return file && questionId && document !== null ? { path: file, questionId, label: text(item?.label, 80), document } : null;
+  return file && questionId && document !== null
+    ? { path: file, questionId, label: text(item?.label, 80), document, ...(item?.kind === "knowledge" ? { kind: "knowledge" as const } : {}) }
+    : null;
 };
 
 const BLOCK_KINDS = new Set<AssistantBlockKind>(["paragraph", "heading", "image", "graphic", "formula", "table", "answerLines"]);

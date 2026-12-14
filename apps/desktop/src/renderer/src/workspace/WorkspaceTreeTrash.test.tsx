@@ -128,7 +128,7 @@ describe("trash confirmation", () => {
     expect(onTrash).not.toHaveBeenCalled();
   });
 
-  it("reports total and unique questions clearly, warns when unticked, and reassures when all questions remain elsewhere", async () => {
+  it("offers to keep unique questions only by opt-in on each deletion", async () => {
     const count = vi.fn(async () => ({ ready: true, total: 20, count: 12 }));
     Object.assign(window.chalkLee, { countOrphanQuestions: count });
     const note = file("讲义.pdf");
@@ -139,6 +139,9 @@ describe("trash confirmation", () => {
     const box = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!;
     expect(dialog()?.textContent).toContain("这份文档共有 20 道题，其中 12 道在其他文档里没有。");
     expect(dialog()?.textContent).toContain("将这 12 道题存进“收录题目”文件夹");
+    expect(box.checked).toBe(false);
+    expect(dialog()?.textContent).toContain("删除后，这 12 道题会随文档从题库中消失。");
+    act(() => { box.checked = true; box.click(); });
     expect(dialog()?.textContent).toContain("若不勾选，这 12 道题会随文档从题库中消失。");
     expect(box.checked).toBe(true);
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
@@ -148,7 +151,7 @@ describe("trash confirmation", () => {
     openTrash(chalklee.path);
     await act(async () => {});
     expect(dialog()?.textContent).toContain("这份文档共有 12 道题，其他文档里都没有。");
-    act(() => { const input = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!; input.checked = false; input.click(); });
+    expect(dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!.checked).toBe(false);
     expect(dialog()?.textContent).toContain("删除后，这 12 道题会随文档从题库中消失。");
     dispatch(dialog()!.querySelector("footer button.danger")!, "click");
     expect(onTrash).toHaveBeenLastCalledWith([chalklee], false);
@@ -165,7 +168,7 @@ describe("trash confirmation", () => {
     await act(async () => {});
     expect(dialog()?.textContent).toContain("题库还在整理，暂无法确认其中有多少道题在其他文档里没有。");
     expect(dialog()?.textContent).toContain("将只在这份文档里的题存进“收录题目”文件夹");
-    expect(dialog()?.textContent).toContain("若不勾选，这些题会随文档从题库中消失。");
+    expect(dialog()?.textContent).toContain("删除后，只在这里的题会随文档从题库中消失。");
     dispatch(dialog()!.querySelector("footer button")!, "click");
 
     count.mockClear();

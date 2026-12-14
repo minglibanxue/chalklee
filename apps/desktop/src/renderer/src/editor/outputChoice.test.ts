@@ -7,7 +7,7 @@ const none = { answers: false, analysis: false };
 describe("the paper as shown, printed and exported", () => {
   it("opens as the teacher's paper with answers under the questions and no room before them", () => {
     const view = initialPaperView(both);
-    expect(paperViewOptions(view, both)).toEqual({ version: "teacher", answers: true, analysis: true, solutionPlacement: "after-question", notes: true, answerSpace: false });
+    expect(paperViewOptions(view, both)).toEqual({ version: "teacher", answers: true, analysis: true, solutionPlacement: "after-question", notes: true, aiMarks: true, answerSpace: false });
     // A paper without answers or analysis is one paper, printed to be written on.
     expect(paperViewOptions(initialPaperView(none), none)).toEqual({ answers: true, analysis: true, solutionPlacement: "after-question", answerSpace: true, notes: true });
   });
@@ -54,6 +54,18 @@ describe("the paper as shown, printed and exported", () => {
     const student = paperViewFromOptions(teacher, { answers: false, analysis: false, answerSpace: true }, both);
     expect(student).toMatchObject({ version: "student", studentAnswerSpace: true, notes: false });
     expect(paperViewFromOptions(teacher, { version: "teacher", answers: true, analysis: false, answerSpace: false }, both)).toMatchObject({ analysis: false, answerSpace: false });
+  });
+
+  it("puts out the teacher's paper without the “（AI）” marks once they are switched off, until switched on again", () => {
+    const ai = { ...both, aiMarks: true };
+    const unmarked = changePaperView(initialPaperView(ai), { aiMarks: false }, ai);
+    expect(paperViewOptions(unmarked, ai)).toMatchObject({ version: "teacher", aiMarks: false });
+    expect(paperViewDetailsCustomized(unmarked, ai, false, false)).toBe(true);
+    // The student's paper has no answers to mark, and coming back keeps the choice; so does an output that does not say.
+    const student = changePaperView(unmarked, { version: "student" }, ai);
+    expect(paperViewOptions(student, ai)).not.toHaveProperty("aiMarks");
+    expect(changePaperView(student, { version: "teacher" }, ai).aiMarks).toBe(false);
+    expect(paperViewFromOptions(unmarked, { version: "teacher", answers: true, analysis: true }, ai).aiMarks).toBe(false);
   });
 });
 

@@ -7,7 +7,7 @@ vi.mock("electron", () => ({
   app: { getPath: () => state.directory },
   safeStorage: { isEncryptionAvailable: () => state.available, getSelectedStorageBackend: () => "keychain", encryptString: (key: string) => Buffer.from(`sealed:${key}`), decryptString: (buffer: Buffer) => buffer.toString().replace(/^sealed:/, "") }
 }));
-const { addDeepSeekOcr, chooseExternalOcr, chooseOcr, conversionOcr, deleteOcrConfig, externalOcr, getOcrSettings, ocrDraftConnection, revealOcrKey, saveOcrConfig } = await import("./ocr");
+const { addDeepSeekOcr, chooseExternalOcr, chooseOcr, conversionOcr, deleteOcrConfig, externalOcr, externalOcrFallbackAllowed, getOcrSettings, ocrDraftConnection, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchConversionOcrForBalance, switchExternalOcrForBalance } = await import("./ocr");
 const file = () => path.join(state.directory, "ocr-settings.json");
 const sealed = (key: string) => Buffer.from(`sealed:${key}`).toString("base64");
 const BAIDU = "百度智能云 PaddleOCR-VL";
@@ -18,7 +18,7 @@ afterEach(async () => { await rm(state.directory, { recursive: true, force: true
 
 describe("OCR settings", () => {
   it("uses the conversion model until a model is added", async () => {
-    expect(await getOcrSettings()).toEqual({ choice: "conversion", configs: [], external: "conversion" });
+    expect(await getOcrSettings()).toEqual({ choice: "conversion", configs: [], external: "conversion", externalFallback: false });
     await expect(chooseOcr("missing")).rejects.toThrow("已被删除");
     expect(await conversionOcr()).toBeUndefined();
   });
@@ -28,13 +28,13 @@ describe("OCR settings", () => {
     await expect(readFile(file())).rejects.toMatchObject({ code: "ENOENT" });
     const first = await saveOcrConfig({ name: "", apiKey: " ak-1 ", secretKey: "sk-1" });
     const firstId = first.configs[0].id;
-    expect(first).toEqual({ choice: firstId, configs: [config(firstId)], external: firstId });
+    expect(first).toEqual({ choice: firstId, configs: [config(firstId)], external: firstId, externalFallback: false });
     expect(await readFile(file(), "utf8")).not.toMatch(/ak-1|sk-1/);
     const second = await saveOcrConfig({ apiKey: "ak-2", secretKey: "sk-2" });
     const secondId = second.configs[1].id;
-    expect(second).toEqual({ choice: secondId, configs: [config(firstId), config(secondId, `${BAIDU} 2`)], external: secondId });
+    expect(second).toEqual({ choice: secondId, configs: [config(firstId), config(secondId, `${BAIDU} 2`)], external: secondId, externalFallback: false });
     const third = await saveOcrConfig({ provider: "deepseek", apiKey: "sk-deepseek", secretKey: "ignored" });
-    expect(third).toEqual({ choice: third.configs[2].id, configs: [config(firstId), config(secondId, `${BAIDU} 2`), deepSeek(third.configs[2].id)], external: third.configs[2].id });
+    expect(third).toEqual({ choice: third.configs[2].id, configs: [config(firstId), config(secondId, `${BAIDU} 2`), deepSeek(third.configs[2].id)], external: third.configs[2].id, externalFallback: false });
     expect(await conversionOcr()).toEqual({ provider: "deepseek", connection: { apiKey: "sk-deepseek" } });
     await expect(revealOcrKey(third.configs[2].id, "secretKey")).rejects.toThrow("Secret Key");
     await expect(saveOcrConfig({ name: "不用 OCR", apiKey: "ak", secretKey: "sk" })).rejects.toThrow("已有名为“不用 OCR”的选项");
@@ -44,7 +44,7 @@ describe("OCR settings", () => {
   it("changes one key of a model and keeps the other, its provider, its name and the current choice", async () => {
     const { configs: [added] } = await saveOcrConfig({ name: "学校账号", apiKey: "ak-1", secretKey: "sk-1" });
     await chooseOcr("conversion");
-    expect(await saveOcrConfig({ id: added.id, name: "学校账号", provider: "deepseek", secretKey: "sk-2" })).toEqual({ choice: "conversion", configs: [config(added.id, "学校账号")], external: added.id });
+    expect(await saveOcrConfig({ id: added.id, name: "学校账号", provider: "deepseek", secretKey: "sk-2" })).toEqual({ choice: "conversion", configs: [config(added.id, "学校账号")], external: added.id, externalFallback: false });
     expect(await revealOcrKey(added.id, "apiKey")).toBe("ak-1");
     expect(await revealOcrKey(added.id, "secretKey")).toBe("sk-2");
     expect(await ocrDraftConnection({ id: added.id, apiKey: "ak-draft" })).toEqual({ provider: "baidu-paddleocr-vl", credentials: { apiKey: "ak-draft", secretKey: "sk-2" } });
@@ -56,7 +56,7 @@ describe("OCR settings", () => {
   it("deletes a model with its keys; the conversion model takes over only when it was chosen", async () => {
     const { configs: [first] } = await saveOcrConfig({ apiKey: "ak-1", secretKey: "sk-1" });
     const { configs: [, second] } = await saveOcrConfig({ apiKey: "ak-2", secretKey: "sk-2" });
-    expect(await deleteOcrConfig(second.id)).toEqual({ choice: "conversion", configs: [config(first.id)], external: first.id });
+    expect(await deleteOcrConfig(second.id)).toEqual({ choice: "conversion", configs: [config(first.id)], external: first.id, externalFallback: false });
     await expect(revealOcrKey(second.id, "apiKey")).rejects.toThrow("已被删除");
     await chooseOcr(first.id);
     const { configs: [, third] } = await saveOcrConfig({ apiKey: "ak-3", secretKey: "sk-3" });
@@ -67,7 +67,7 @@ describe("OCR settings", () => {
   it("adds DeepSeek OCR with a copied key once, chosen unless the person chose something still there", async () => {
     await addDeepSeekOcr("sk-model");
     const view = await getOcrSettings();
-    expect(view).toEqual({ choice: view.configs[0].id, configs: [deepSeek(view.configs[0].id)], external: view.configs[0].id });
+    expect(view).toEqual({ choice: view.configs[0].id, configs: [deepSeek(view.configs[0].id)], external: view.configs[0].id, externalFallback: false });
     expect(await revealOcrKey(view.configs[0].id, "apiKey")).toBe("sk-model");
     await addDeepSeekOcr("sk-other");
     expect(await getOcrSettings()).toEqual(view);
@@ -83,7 +83,7 @@ describe("OCR settings", () => {
   });
   it("reads the earlier single model: turned on it stays chosen, turned off it is only listed", async () => {
     await writeFile(file(), JSON.stringify({ enabled: true, provider: "baidu-paddleocr-vl", encryptedApiKey: sealed("ak"), encryptedSecretKey: sealed("sk") }));
-    expect(await getOcrSettings()).toEqual({ choice: "paddleocr-vl", configs: [config("paddleocr-vl")], external: "paddleocr-vl" });
+    expect(await getOcrSettings()).toEqual({ choice: "paddleocr-vl", configs: [config("paddleocr-vl")], external: "paddleocr-vl", externalFallback: false });
     expect(await revealOcrKey("paddleocr-vl", "secretKey")).toBe("sk");
     await writeFile(file(), JSON.stringify({ enabled: false, provider: "baidu-paddleocr-vl", encryptedApiKey: sealed("ak"), encryptedSecretKey: sealed("sk") }));
     expect((await getOcrSettings()).choice).toBe("conversion");
@@ -107,7 +107,7 @@ describe("external AI OCR", () => {
     expect(withDeepSeek.external).toBe(deepSeekId);
     await chooseOcr("conversion");
     expect((await getOcrSettings()).external).toBe(baidu.id);
-    expect(await externalOcr()).toEqual({ name: BAIDU, ocr: { provider: "baidu-paddleocr-vl", credentials: { apiKey: "ak", secretKey: "sk" } } });
+    expect(await externalOcr()).toEqual({ id: baidu.id, name: BAIDU, ocr: { provider: "baidu-paddleocr-vl", credentials: { apiKey: "ak", secretKey: "sk" } } });
     // Chosen there, it stays apart from what ChalkLee AI converts with.
     expect((await chooseExternalOcr(deepSeekId)).external).toBe(deepSeekId);
     await chooseOcr(baidu.id);
@@ -127,6 +127,59 @@ describe("external AI OCR", () => {
     await chooseExternalOcr("conversion");
     await addDeepSeekOcr("sk-model");
     expect(await getOcrSettings()).toMatchObject({ external: "conversion" });
+  });
+  it("goes on with another OCR once the balance of theirs runs out, ChalkLee AI's own first, never one that ran out", async () => {
+    const { configs: [baidu] } = await saveOcrConfig({ apiKey: "ak", secretKey: "sk" });
+    const second = (await saveOcrConfig({ apiKey: "ak-2", secretKey: "sk-2" })).configs[1];
+    const deepSeekId = (await saveOcrConfig({ provider: "deepseek", apiKey: "sk-ds" })).configs[2].id;
+    await chooseExternalOcr(baidu.id);
+    expect(await switchExternalOcrForBalance(baidu.id, [])).toEqual({ id: deepSeekId, name: "DeepSeek OCR", ocr: { provider: "deepseek", connection: { apiKey: "sk-ds" } } });
+    expect(await getOcrSettings()).toMatchObject({ choice: deepSeekId, external: deepSeekId });
+    expect(await switchExternalOcrForBalance(deepSeekId, [baidu.id])).toMatchObject({ id: second.id, name: `${BAIDU} 2` });
+    expect(await switchExternalOcrForBalance(second.id, [baidu.id, deepSeekId])).toBeUndefined();
+    expect((await getOcrSettings()).external).toBe(second.id);
+    // Chosen again since, it goes on with that one; chosen to read without OCR, with none.
+    await chooseExternalOcr(baidu.id);
+    expect(await switchExternalOcrForBalance(second.id, [])).toMatchObject({ id: baidu.id });
+    await chooseExternalOcr("conversion");
+    expect(await switchExternalOcrForBalance(baidu.id, [])).toBeUndefined();
+    expect((await getOcrSettings()).external).toBe("conversion");
+  });
+  it("goes on with another OCR for ChalkLee AI's conversions, external AI's own first, and says so once per switch", async () => {
+    const heard: unknown[] = [];
+    const stop = onOcrSwitched(switched => heard.push(switched));
+    try {
+      const { configs: [baidu] } = await saveOcrConfig({ apiKey: "ak", secretKey: "sk" });
+      const second = (await saveOcrConfig({ apiKey: "ak-2", secretKey: "sk-2" })).configs[1];
+      const deepSeekId = (await saveOcrConfig({ provider: "deepseek", apiKey: "sk-ds" })).configs[2].id;
+      await chooseOcr(baidu.id);
+      await chooseExternalOcr(deepSeekId);
+      expect(await switchConversionOcrForBalance(baidu.id, [])).toMatchObject({ id: deepSeekId, name: "DeepSeek OCR" });
+      // It becomes ChalkLee AI's choice; external AI's stays as chosen.
+      expect(await getOcrSettings()).toMatchObject({ choice: deepSeekId, external: deepSeekId });
+      expect(heard).toEqual([{ from: BAIDU, to: "DeepSeek OCR", external: false }]);
+      // Another page of the same conversion, or another conversion, that found out late goes on with it, without saying it again.
+      expect(await switchConversionOcrForBalance(baidu.id, [])).toMatchObject({ id: deepSeekId });
+      expect(await switchConversionOcrForBalance(deepSeekId, [baidu.id])).toMatchObject({ id: second.id });
+      expect(await switchConversionOcrForBalance(second.id, [baidu.id, deepSeekId])).toBeUndefined();
+      expect(heard).toHaveLength(2);
+      await switchExternalOcrForBalance(deepSeekId, []);
+      expect(heard.at(-1)).toEqual({ from: "DeepSeek OCR", to: `${BAIDU} 2`, external: true });
+    } finally { stop(); }
+  });
+  it("goes on with another OCR only when turned on for external AI, off by default, kept as models come and go", async () => {
+    expect((await getOcrSettings()).externalFallback).toBe(false);
+    expect(await externalOcrFallbackAllowed()).toBe(false);
+    // Turned on before any model is added, it is still kept.
+    expect((await setExternalOcrFallback(true)).externalFallback).toBe(true);
+    const { configs: [baidu] } = await saveOcrConfig({ apiKey: "ak", secretKey: "sk" });
+    await saveOcrConfig({ provider: "deepseek", apiKey: "sk-ds" });
+    expect((await deleteOcrConfig(baidu.id)).externalFallback).toBe(true);
+    expect(JSON.parse(await readFile(file(), "utf8"))).toMatchObject({ externalFallback: true });
+    expect(await externalOcrFallbackAllowed()).toBe(true);
+    await setExternalOcrFallback(false);
+    expect(await externalOcrFallbackAllowed()).toBe(false);
+    expect(JSON.parse(await readFile(file(), "utf8"))).not.toHaveProperty("externalFallback");
   });
 });
 
@@ -177,6 +230,18 @@ it("keeps a Doc2X API Key and service address, with the key bound to that addres
   expect(await ocrDraftConnection({ id: doc2x.id })).toEqual({ provider: "doc2x", apiKey: "sk-doc2x", baseUrl: "https://v2.doc2x.noedgeai.com" });
   await expect(saveOcrConfig({ provider: "doc2x" })).rejects.toThrow("请填写 API Key");
   expect(await readFile(file(), "utf8")).not.toContain("sk-doc2x");
+});
+
+it("keeps the address of a self-hosted PaddleOCR-VL or GLM-OCR, which need no key", async () => {
+  const { configs: [local] } = await saveOcrConfig({ provider: "paddleocr-vl-local" });
+  expect(local).toEqual({ id: local.id, name: "PaddleOCR-VL 本地部署", provider: "paddleocr-vl-local", hasApiKey: false, hasSecretKey: false, baseUrl: "http://127.0.0.1:8080" });
+  // The service's API page, or its endpoint, copied from the browser.
+  for (const pasted of ["http://192.168.1.16:8000/docs", "http://192.168.1.16:8000/layout-parsing/"]) {
+    expect((await saveOcrConfig({ id: local.id, baseUrl: pasted })).configs[0]).toMatchObject({ baseUrl: "http://192.168.1.16:8000" });
+  }
+  expect(await conversionOcr()).toEqual({ provider: "paddleocr-vl-local", baseUrl: "http://192.168.1.16:8000" });
+  const { configs: [, glm] } = await saveOcrConfig({ provider: "glm-ocr-local", baseUrl: "http://192.168.1.16:5002/glmocr/parse" });
+  expect(glm).toEqual({ id: glm.id, name: "GLM-OCR 本地部署", provider: "glm-ocr-local", hasApiKey: false, hasSecretKey: false, baseUrl: "http://192.168.1.16:5002" });
 });
 
 it("keeps a self-hosted MinerU's address, with an optional key that only goes to the address it was entered for", async () => {

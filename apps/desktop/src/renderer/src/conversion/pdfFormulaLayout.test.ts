@@ -52,3 +52,14 @@ describe("formulas rebuilt from what a PDF prints", () => {
     expect(layoutLatex([run("R", 164.3, 194.9, 6.4), run("2", 170.7, 195.2, 3.4, 6.8), run("3", 174.3, 191.3, 3.4, 6.8)], italic)).toBe("R_{2}^{3}");
   });
 });
+
+it("names a root sign drawn whole whose radicand runs on past its bar", () => {
+  const bar: PdfRule = [250, 336.4, 6, 0], tick: PdfRule = [244, 336.4, 6, 11.9];
+  const read = rebuild([run("5", 250.5, 346.5, 5.2)], [bar], [tick, bar]);
+  expect(formulas(read.runs)).toEqual(["\\sqrt{5}"]);
+  expect(read.unsettled).toEqual([]);
+  // "5)" printed as one run: the root cannot be told from its words, which would lose it.
+  const left = rebuild([run("5)", 250.5, 346.5, 8.7)], [bar], [tick, bar]);
+  expect(formulas(left.runs)).toEqual([]);
+  expect(left.unsettled.map(box => box.map(value => Math.round(value * 10) / 10))).toEqual([[244, 336.4, 12, 11.9]]);
+});

@@ -118,6 +118,31 @@ describe("outline rail on the paper's edge", () => {
     expect(document.querySelector(".question-rail")).toBeNull();
   });
 
+  it("keeps an unmounted section highlighted over its ordinary paragraphs", () => {
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 200 }) as DOMRect;
+    const paper = document.createElement("div");
+    paper.dataset.paperFrom = "30";
+    scroller.append(paper);
+    const titles: OutlineItem[] = [0, 20, 40].map(headingBlock => ({
+      id: String(headingBlock), label: "标题", kind: "heading", level: 1, headingBlock
+    }));
+    expect(visibleOutlineIds(scroller, titles)).toEqual(new Set(["20"]));
+  });
+
+  it("ignores a hidden copy while a background range is being measured", () => {
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 200 }) as DOMRect;
+    const copy = document.createElement("div");
+    copy.dataset.paperMeasurement = "";
+    const question = document.createElement("div");
+    question.dataset.nodeId = "q2";
+    question.getBoundingClientRect = () => ({ top: 50, bottom: 100, height: 50 }) as DOMRect;
+    copy.appendChild(question);
+    scroller.appendChild(copy);
+    expect(visibleOutlineIds(scroller, outline)).toEqual(new Set());
+    scroller.appendChild(question);
+    expect(visibleOutlineIds(scroller, outline).has("q2")).toBe(true);
+  });
+
   it("highlights the new paper's visible questions when the two papers share question IDs", () => {
     const second = scroller.cloneNode() as HTMLElement;
     shell.appendChild(second);
@@ -157,6 +182,39 @@ describe("outline rail on the paper's edge", () => {
     advanceFrame();
     expect(entry("q1").hasAttribute("data-in-view")).toBe(false);
     expect(entry("q2").hasAttribute("data-in-view")).toBe(true);
+  });
+
+  it("tracks a moved continuation and yields only to controls still on the paper", async () => {
+    vi.stubGlobal("MutationObserver", window.MutationObserver);
+    const box = (top: number) => () => ({ left: 0, right: 30, width: 30, top, bottom: top + 40, height: 40 }) as DOMRect;
+    scroller.getBoundingClientRect = box(0);
+    scroller.innerHTML = '<div class="chalklee-editor-content"><section data-node-id="q1"></section></div>';
+    const content = scroller.firstElementChild!;
+    content.firstElementChild!.getBoundingClientRect = box(-100);
+    const { rail, track, entry } = mount();
+    track().getBoundingClientRect = box(0);
+    act(() => track().click());
+    const part = document.createElement("div");
+    part.innerHTML = '<section class="chalklee-question-object" data-node-id="q1"><div class="chalklee-question-object-head"><div class="chalklee-question-bar"></div></div></section>';
+    const question = part.firstElementChild!;
+    question.getBoundingClientRect = box(0);
+    part.querySelector(".chalklee-question-bar")!.getBoundingClientRect = box(0);
+    await act(async () => { content.appendChild(part); });
+    advanceFrame();
+    expect(entry("q1").hasAttribute("data-in-view")).toBe(true);
+    expect(rail()!.hasAttribute("data-yielding")).toBe(false);
+    await act(async () => {
+      question.classList.add("is-editing");
+      content.prepend(question);
+      part.remove();
+    });
+    advanceFrame();
+    expect(entry("q1").hasAttribute("data-in-view")).toBe(true);
+    expect(rail()!.hasAttribute("data-yielding")).toBe(true);
+    await act(async () => { question.remove(); });
+    advanceFrame();
+    expect(entry("q1").hasAttribute("data-in-view")).toBe(false);
+    expect(rail()!.hasAttribute("data-yielding")).toBe(false);
   });
 
   it("counts what is on screen, with the headings above it", () => {
@@ -276,6 +334,41 @@ describe("outline rail on the paper's edge", () => {
     expect(covers(even)).toEqual(long.map(item => item.id));
     expect(even).toHaveLength(4);
     expect(even.every(mark => !mark.heading)).toBe(true);
+  });
+
+  it("opens around a visible question in a long paper and still navigates to the beginning", () => {
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 700 }) as DOMRect;
+    const question = document.createElement("div");
+    question.dataset.nodeId = "u2s3q28";
+    question.getBoundingClientRect = () => ({ top: 50, bottom: 120, height: 70 }) as DOMRect;
+    scroller.append(question);
+    const { track, card, entry, onOutline } = mount({ outline: long });
+    act(() => track().click());
+    advanceFrame();
+    expect(entry("u2s3q28").hasAttribute("data-in-view")).toBe(true);
+    const nav = card().querySelector("nav")!;
+    expect(nav.scrollTop).toBeGreaterThan(0);
+    act(() => { nav.scrollTop = 0; nav.dispatchEvent(new window.Event("scroll")); });
+    act(() => entry("u0").click());
+    expect(onOutline).toHaveBeenCalledWith(long[0]);
+  });
+
+  it("only reports a slow jump and ignores completion of a previous request", async () => {
+    vi.useFakeTimers();
+    const pending: (() => void)[] = [];
+    const { track, card, entry } = mount({ onOutline: () => new Promise<void>(resolve => pending.push(resolve)) });
+    act(() => track().click());
+    act(() => entry("q1").click());
+    const status = () => card().querySelector('[role="status"]')?.textContent;
+    act(() => vi.advanceTimersByTime(100));
+    expect(status()).toBeUndefined();
+    act(() => entry("q2").click());
+    act(() => vi.advanceTimersByTime(160));
+    expect(status()).toBe("正在定位…");
+    await act(async () => { pending[0](); });
+    expect(status()).toBe("正在定位…");
+    await act(async () => { pending[1](); });
+    expect(status()).toBeUndefined();
   });
 
   it("darkens and colours a shared line for any entry in it", () => {

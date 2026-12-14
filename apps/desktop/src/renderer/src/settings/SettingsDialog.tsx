@@ -23,10 +23,13 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
-export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, tips, onClose }: {
+export function SettingsDialog({ workspaceRoot = null, initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, conversionHandOff, tips, onClose }: {
+  workspaceRoot?: string | null;
   initialPage?: SettingsPage; initialAiSection?: "search" | "ocr"; conversionGuide?: boolean; logoSrc: string;
   /** Opened to get something going: called, instead of staying open, once a saved model can convert. */
   onReady?(displayName?: string): void;
+  /** Opened to convert: copies the instruction for an AI app outside ChalkLee to convert the same originals instead. */
+  conversionHandOff?(): Promise<void>;
   /** The same appearance the top bar's theme menu changes. */
   appearance: AppearanceControls;
   updateState?: AppUpdateState | null;
@@ -165,7 +168,11 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   });
 
   const searchItems = useMemo(() => [
-    ...SETTINGS_SEARCH_ITEMS.filter(item => item.id !== "general-close-to-tray" || closeToTrayOffered()),
+    ...SETTINGS_SEARCH_ITEMS.filter(item => {
+      if (item.id === "general-close-to-tray") return closeToTrayOffered();
+      if (item.id === "ai-conversion-knowledge") return !!services?.services.length;
+      return true;
+    }),
     ...serviceSearchItems(services?.services ?? [])
   ], [services]);
   const trimmed = query.trim();
@@ -185,7 +192,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
       </button>)}
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
   </>;
-  else if (page === "ai") content = <AiModelSettings services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={() => go("mcp")} onRoute={route} onServices={setServices}
+  else if (page === "ai") content = <AiModelSettings workspaceRoot={workspaceRoot} services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={() => go("mcp")} conversionHandOff={conversionHandOff} onRoute={route} onServices={setServices}
     onSaved={(view, savedId) => {
       setServices(view);
       if (onReady && view.conversion) {
@@ -198,7 +205,7 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} client={mcpClient} onClient={openMcpClient} onSettings={setMcp}
-    requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
+    workspaceRoot={workspaceRoot} requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
   else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} tips={tips} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>

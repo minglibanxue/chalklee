@@ -2,26 +2,29 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chalkLeeGraphicSvgFile, openChalkLeeArchiveForReading, type ChalkLeeArchiveReader, type ChalkLeeDocument, type ChalkLeeImageAttrs } from "@chalklee/format";
-import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../shared/contracts";
+import type { WorkspaceDirectoryNode } from "../../shared/contracts";
 import { documentNote } from "../../shared/document/note";
+import { DEFAULT_TAGGING_PREFERENCES, KNOWLEDGE_KEY, normalizeTaggingPreferences, subjectKnowledgeGroup, type TaggingChange, type TaggingPreferences } from "../../shared/questionBank/taggingScope";
 import { chalkLeeContentHasMath } from "../../shared/document/bodyFonts";
 import {
   assignDuplicateGroups,
   extractDraftQuestionEntry,
   extractQuestionBankEntries,
-  indexQuestionBankEntry,
   isQuestionCollectionPath,
   joinWorkspacePath,
   normalizeQuestionBankRequest,
   prepareQuestionBankSearch,
   publicQuestionBankEntry,
+  storedQuestionBankEntry,
   QUESTION_COLLECTION_FOLDER,
   questionCollectionDocumentName,
-  questionContentHash,
   questionCopies,
   questionDuplicatePartition,
+  questionDuplicateBucket,
   questionSurroundings,
   summarizeQuestionBank,
+  rememberQuestionCandidates,
+  invalidateQuestionGroups,
   type IndexedQuestion,
   type PreparedQuestionBankSearch,
   type QuestionBankChange,
@@ -36,14 +39,24 @@ import {
   type QuestionBasketItem,
   type QuestionBasketReference,
   type QuestionSnapshot,
-  type QuestionThumbnail
+  type QuestionThumbnail,
+  normalizeQuestionFolder
 } from "../../shared/questionBank/search";
-import { figuresWithoutHeight, imageFileAspect } from "../../shared/questionBank/paperSize";
-import { documentKind, inspectWorkspaceDocument } from "../workspace/files";
+import { paperIndexData, type PaperData, type PaperReader } from "./paperIndexData";
+import {
+  indexKnowledgeEntry, knowledgeBlocks, normalizeKnowledgeRequest, publicKnowledgeEntry, searchKnowledge,
+  type IndexedKnowledge, type KnowledgeEntry, type KnowledgeSearchResponse, type KnowledgeSnapshot
+} from "../../shared/questionBank/knowledge";
+import { documentFingerprint, documentKind, inspectWorkspaceDocument } from "../workspace/files";
 import { openWorkspaceArchiveValidationCache, type WorkspaceArchiveValidationCache } from "../workspace/archiveValidationCache";
 import { workspaceStorageDirectory } from "../workspace/storage";
 import { EMPTY_QUESTION_TAG_TREE, normalizeQuestionTagTree, type QuestionTagTree } from "../../shared/questionBank/tagTree";
-import { standaloneQuestion, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
+import { collectAssetIds, findQuestionNode, snapshotFromArchive, standaloneSubquestion } from "../../shared/questionBank/snapshot";
+import { findSubquestion, subquestionNumber } from "../../shared/questionBank/groupPart";
+import { workspacePapers, type WorkspacePaper } from "./workspacePapers";
+import { DuplicatePartitions } from "./duplicatePartitions";
+import { DocumentQuestionStorage, type CachedSearchData } from "./packedQuestions";
+import { readQuestionCache, writeQuestionCache } from "./cacheFile";
 import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
 import {
   REMOVED_QUESTIONS_VERSION, addRemovedQuestions, followRemovedQuestions, removedQuestionMatcher, restoreRemovedQuestions, sanitizeRemovedQuestions,
@@ -51,17 +64,20 @@ import {
 } from "./removedQuestions";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-const CACHE_VERSION = 17;
+// Earlier indexes can omit whole questions previously embedded in a solution.
+const CACHE_VERSION = 23;
+/** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
+const KNOWLEDGE_RULE = 2;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
 const INDEX_CONCURRENCY = 4;
+const LARGE_PAPER_BYTES = 16 * 1024 * 1024;
 /** Recently read papers, so a page of library cards from one paper parses it once. */
 const ARCHIVE_CACHE = 6;
 const ARCHIVE_ASSET_CACHE_BYTES = 4 * 1024 * 1024;
 const ARCHIVE_CACHE_BYTES = 48 * 1024 * 1024;
 const SEARCH_CACHE_SIZE = 4;
-const SEARCH_CACHE_MATCHES = 80_000;
 const SEARCH_CACHE_TAGS = 1_000;
 const RECENT_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -76,36 +92,42 @@ interface IndexedDocument {
   /** The teacher's note on the document, which the file tree and AI tools search too. */
   note?: string;
   questions: IndexedQuestion[];
+  /** Its explanations, such as a 考点's definitions and method, for the library's 知识. */
+  knowledge: IndexedKnowledge[];
+  /** Its knowledge marked by ChalkLee AI or the teacher, or not yet and worth having ChalkLee AI go through. */
+  knowledgeState?: KnowledgeState;
   surroundings?: ReturnType<typeof questionSurroundings>;
+  repeatedQuestionIds?: boolean;
 }
 type IndexUpdate = { path: string; root: string; generation: number; cancelled: boolean; done: Array<() => void> };
 interface IndexCache {
   version: number;
   /** Identifies the base snapshot so an old overlay is ignored after compaction. */
   cacheId?: string;
-  documents: CachedDocument[];
   /** Figure prints by figure id; null for a picture that cannot be compared by its look. */
   figures?: Record<string, string | null>;
   /** Height over width of pictures whose documents do not say, by sha256; null when the file could not be read. */
   aspects?: Record<string, number | null>;
 }
 /** Entries leave out the document's note, kept once per document. */
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; failed: boolean; note?: string; entries: CachedEntry[] };
+type CachedKnowledge = Omit<KnowledgeEntry, "path" | "documentNote">;
+type KnowledgeState = "marked" | "open";
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; fingerprint?: string; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState; knowledgeRule?: number };
 type IndexOverlay = {
   version: number; baseId: string;
-  documents: CachedDocument[]; removed: string[];
+  removed: string[];
   figures: Record<string, string | null>; aspects: Record<string, number | null>;
 };
 type CacheState = {
   baseId: string | null;
-  changes: Map<string, CachedDocument | null>;
+  changes: Set<string>;
   figures: Map<string, string | null>;
   aspects: Map<string, number | null>;
   dirtyDocuments: Set<string>;
   dirtyFigures: Set<string>;
   dirtyAspects: Set<string>;
 };
-const emptyCacheState = (): CacheState => ({ baseId: null, changes: new Map(), figures: new Map(), aspects: new Map(),
+const emptyCacheState = (): CacheState => ({ baseId: null, changes: new Set(), figures: new Map(), aspects: new Map(),
   dirtyDocuments: new Set(), dirtyFigures: new Set(), dirtyAspects: new Set() });
 const CACHE_OVERLAY_DOCUMENTS = 128;
 const CACHE_OVERLAY_FIGURES = 2_000;
@@ -122,12 +144,14 @@ export class QuestionBankIndex {
   private generation = 0;
   private opening: Promise<void> = Promise.resolve();
   private documents = new Map<string, IndexedDocument>();
-  // Duplicate edges never cross partitions. A common unique numeric/formula
-  // signature needs only one map entry rather than three temporary buckets.
-  private partitions = new Map<string, IndexedQuestion | Set<IndexedQuestion>>();
-  private dirtyPartitions = new Set<string>();
-  private waitingFigurePartitions = new Set<string>();
+  private readonly partitions = new DuplicatePartitions();
+  private readonly candidates = new WeakSet<IndexedQuestion>();
+  private dirtyPartitions = new Set<number>();
+  private waitingFigurePartitions = new Set<number>();
   private questions: IndexedQuestion[] = [];
+  private appendFrom?: number;
+  private readonly questionStorage = new DocumentQuestionStorage();
+  private knowledge: IndexedKnowledge[] = [];
   private overviewCache?: { calculatedAt: number; expiresAt: number; value: QuestionBankOverview };
   private searches = new Map<string, PreparedQuestionBankSearch>();
   private revision = 0;
@@ -157,14 +181,15 @@ export class QuestionBankIndex {
   private figureAspects = new Map<string, number | null>();
   private printing: Promise<void> | null = null;
 
-  constructor(private readonly options: { changed?(change: QuestionBankChange): void; rebuildDelayMs?: number; persistDelayMs?: number } = {}) {}
+  constructor(private readonly options: { largePaperReader?: PaperReader; changed?(change: QuestionBankChange): void; rebuildDelayMs?: number; persistDelayMs?: number } = {}) {}
 
   /** Start indexing a newly opened workspace; resolves once every document has been read. */
-  open(root: string, tree: WorkspaceDirectoryNode, validationCacheDirectory?: string): Promise<void> {
-    return this.opening = this.openWorkspace(root, tree, validationCacheDirectory);
+  open(root: string, workspace: WorkspaceDirectoryNode | WorkspacePaper[], validationCacheDirectory?: string): Promise<void> {
+    const files = Array.isArray(workspace) ? workspace : workspacePapers(workspace);
+    return this.opening = this.openWorkspace(root, files, validationCacheDirectory);
   }
 
-  private async openWorkspace(root: string, tree: WorkspaceDirectoryNode, validationCacheDirectory?: string): Promise<void> {
+  private async openWorkspace(root: string, files: WorkspacePaper[], validationCacheDirectory?: string): Promise<void> {
     const generation = ++this.generation;
     this.clearTimers();
     this.cancelUpdates();
@@ -175,6 +200,9 @@ export class QuestionBankIndex {
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
     this.questions = [];
+    this.appendFrom = undefined;
+    this.questionStorage.clear();
+    this.knowledge = [];
     this.overviewCache = undefined;
     this.searches.clear();
     this.archives.clear();
@@ -185,10 +213,9 @@ export class QuestionBankIndex {
     this.tagTreeLoad = this.loadTagTree(root).then(tagTree => this.updateTagTree(tagTree, generation));
     this.setRemovedRecords([]);
     this.removedLoad = readWorkspaceRemovedQuestions(root).then(records => { if (generation === this.generation) this.setRemovedRecords(records); });
-    const files = chalkLeeFiles(tree);
     this.status = { state: "indexing", indexedDocuments: 0, totalDocuments: files.length, questionCount: 0, failedDocuments: 0 };
     const [{ documents: cache, figures, aspects, state }, , , verifiedArchives] = await Promise.all([
-      this.readCache(root), this.tagTreeLoad, this.removedLoad,
+      this.readCache(root, files), this.tagTreeLoad, this.removedLoad,
       validationCacheDirectory ? openWorkspaceArchiveValidationCache(validationCacheDirectory, root) : undefined
     ]);
     if (generation !== this.generation) return;
@@ -196,15 +223,15 @@ export class QuestionBankIndex {
     this.cacheState = state;
     this.figurePrints = figures;
     this.figureAspects = aspects;
-    const pending: WorkspaceFileNode[] = [];
+    let cachedRows = 0;
+    for (const document of cache.values()) cachedRows += document?.questions.length ?? 0;
+    this.partitions.reserve(cachedRows);
+    const pending: WorkspacePaper[] = [];
     for (const file of files) {
       const relativePath = this.relative(file.path);
       const cached = cache.get(relativePath);
-      if (cached && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt) {
-        const note = documentNote(cached.note) ?? undefined;
-        this.setIndexedDocument(file.path, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
-          ...(note ? { note } : {}),
-          questions: cached.entries.map(entry => indexQuestionBankEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })) }, false);
+      if (cached) {
+        this.setIndexedDocument(file.path, cached, false);
       } else {
         pending.push(file);
         state.dirtyDocuments.add(relativePath);
@@ -215,17 +242,27 @@ export class QuestionBankIndex {
     this.status = { state: pending.length ? "indexing" : "ready", indexedDocuments: files.length - pending.length, totalDocuments: files.length, questionCount: 0, failedDocuments: 0 };
     this.rebuild();
     if (!pending.length) { if (state.dirtyDocuments.size) this.schedulePersist(); return; }
-    let next = 0;
-    const worker = async () => {
-      while (next < pending.length && generation === this.generation) {
-        const file = pending[next++];
-        await this.indexFile(root, file.path, generation);
+    const scanReader = pending.length >= 128 ? this.options.largePaperReader?.forScan() : undefined;
+    // Start the large-paper reader before the rest of the index fills up.
+    // It serializes its own jobs, so keep one slot for it and leave the
+    // other slots free for small papers, even with many large ones queued.
+    const large = scanReader ? pending.filter(file => file.size >= LARGE_PAPER_BYTES) : [];
+    const ordinary = large.length ? pending.filter(file => file.size < LARGE_PAPER_BYTES) : pending;
+    const jobs = ordinary.values();
+    const worker = async (papers: IterableIterator<WorkspacePaper>) => {
+      for (const file of papers) {
+        if (generation !== this.generation) return;
+        await this.indexFile(root, file.path, generation, undefined, scanReader);
         if (generation !== this.generation) return;
         this.status = { ...this.status, indexedDocuments: this.status.indexedDocuments + 1 };
         this.scheduleRebuild();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(INDEX_CONCURRENCY, pending.length) }, worker));
+    const readers = large.length ? [worker(large.values())] : [];
+    const count = Math.min(INDEX_CONCURRENCY - readers.length, ordinary.length);
+    for (let i = 0; i < count; i++) readers.push(worker(jobs));
+    try { await Promise.all(readers); }
+    finally { await scanReader?.close(); }
     if (generation !== this.generation) return;
     this.status = { ...this.status, state: "ready" };
     this.rebuild();
@@ -243,6 +280,9 @@ export class QuestionBankIndex {
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
     this.questions = [];
+    this.appendFrom = undefined;
+    this.questionStorage.clear();
+    this.knowledge = [];
     this.overviewCache = undefined;
     this.searches.clear();
     this.archives.clear();
@@ -338,7 +378,13 @@ export class QuestionBankIndex {
         removed: this.isRemoved,
         documentModifiedAt: filePath => this.documents.get(filePath)?.modifiedAt ?? 0
       });
-      if (key !== null && prepared.total <= SEARCH_CACHE_MATCHES) this.rememberSearch(key, prepared);
+      if (key !== null) {
+        if (this.searches.size >= SEARCH_CACHE_SIZE) {
+          const oldest = this.searches.keys().next();
+          if (!oldest.done) this.searches.delete(oldest.value);
+        }
+        this.searches.set(key, prepared);
+      }
     }
     return { revision: this.revision, searchVersion: this.searchVersion, ...prepared.page(limit), status: this.status };
   }
@@ -351,15 +397,77 @@ export class QuestionBankIndex {
     return this.status.state === "ready" && knownVersion === this.searchVersion ? null : this.search(input);
   }
 
-  private rememberSearch(key: string, prepared: PreparedQuestionBankSearch) {
-    let retained = prepared.total;
-    for (const search of this.searches.values()) retained += search.total;
-    for (const [oldest, search] of this.searches) {
-      if (this.searches.size < SEARCH_CACHE_SIZE && retained <= SEARCH_CACHE_MATCHES) break;
-      this.searches.delete(oldest);
-      retained -= search.total;
+  /** Knowledge in the workspace: explanations under headings and in boxes, one card per explanation. */
+  searchKnowledge(input: unknown): KnowledgeSearchResponse {
+    const request = normalizeKnowledgeRequest(input);
+    const pending = this.knowledgeToOrganize({ folders: request.folders, document: request.document }).documents.length;
+    return {
+      revision: this.revision,
+      ...searchKnowledge(this.knowledge, request, {
+        tagTree: this.tagTree,
+        documentModifiedAt: filePath => this.documents.get(filePath)?.modifiedAt ?? 0
+      }),
+      pending,
+      status: this.status
+    };
+  }
+
+  /**
+   * The documents ChalkLee AI may go through for their knowledge: not yet marked and likely to hold some, in these
+   * folders (with their subfolders) or anywhere, or only the one `document` names. Test papers are left out, so going through a folder costs nothing for them.
+   */
+  knowledgeToOrganize(input: unknown): { documents: Array<{ path: string; relativePath: string }>; marked: number } {
+    const value = (input && typeof input === "object" ? input : {}) as { folders?: unknown; document?: unknown };
+    const folders = Array.isArray(value.folders) ? value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)) : [];
+    const only = typeof value.document === "string" && value.document ? value.document : null;
+    const inScope = (relativePath: string) => (!only || relativePath === only) && (!folders.length || folders.some(folder => relativePath.startsWith(`${folder}/`)));
+    const documents: Array<{ path: string; relativePath: string }> = [];
+    let marked = 0;
+    for (const [filePath, document] of this.documents) {
+      if (document.failed || !inScope(document.relativePath)) continue;
+      if (document.knowledgeState === "marked") marked++;
+      else if (document.knowledgeState === "open") documents.push({ path: filePath, relativePath: document.relativePath });
     }
-    this.searches.set(key, prepared);
+    documents.sort((left, right) => left.relativePath.localeCompare(right.relativePath, "zh-CN", { numeric: true }));
+    return { documents, marked };
+  }
+
+  /** The same explanation wherever the library holds it, this one first, as its card shows them as one. */
+  knowledgeCopies(filePath: string, knowledgeId: string): Array<{ path: string; relativePath: string; knowledgeId: string }> {
+    const entry = this.knowledge.find(item => item.path === filePath && item.knowledgeId === knowledgeId);
+    if (!entry) return [];
+    return [entry, ...this.knowledge.filter(item => item.core === entry.core && item !== entry)]
+      .map(item => ({ path: item.path, relativePath: item.relativePath, knowledgeId: item.knowledgeId }));
+  }
+
+  /** One piece of knowledge as saved now, with its pictures, for its card or for putting it in a document. */
+  async knowledgeSnapshot(filePath: string, knowledgeId: string): Promise<KnowledgeSnapshot> {
+    const root = this.requireRoot();
+    if (documentKind(filePath) !== "chalklee") throw new Error("只能从 ChalkLee 中读取知识。");
+    const archive = await this.readArchive(root, filePath);
+    const relativePath = this.relative(filePath);
+    const found = knowledgeBlocks(archive.document, relativePath, knowledgeId);
+    if (!found) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
+    const nodes = structuredClone(found.blocks) as KnowledgeSnapshot["nodes"];
+    const assetIds = new Set<string>();
+    for (const node of nodes) collectAssetIds(node as JsonNode, assetIds);
+    const assets: KnowledgeSnapshot["assets"] = [];
+    for (const asset of archive.manifest.assets) {
+      if (!assetIds.has(asset.id)) continue;
+      const data = await archive.readAsset(asset.id);
+      assets.push({ id: asset.id, path: asset.path, mediaType: asset.mediaType, sha256: asset.sha256, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
+    }
+    const { provenance: _provenance, ...shell } = archive.document;
+    return {
+      location: { path: filePath, relativePath, documentTitle: documentTitle(filePath), knowledgeId },
+      title: found.title,
+      contentHash: createHash("sha256").update(JSON.stringify(nodes)).digest("hex").slice(0, 16),
+      nodes,
+      assets,
+      document: { ...shell, content: { ...shell.content, content: nodes } } as ChalkLeeDocument,
+      paper: { hasMath: chalkLeeContentHasMath(archive.document.content) },
+      tags: found.tags
+    };
   }
 
   /** Workspace totals; a ChalkLee counts as recent when its file was created within the last week. */
@@ -391,47 +499,27 @@ export class QuestionBankIndex {
         pending.push(lookup.then(value => countRecent(filePath, value)));
       }
     }
-    if (pending.length) await Promise.all(pending);
+    if (pending.length) {
+      // This overview needs its current snapshot even if the scan advances.
+      this.appendFrom = undefined;
+      await Promise.all(pending);
+    }
     const value = { documents, recentDocuments: recent.size, ...summarizeQuestionBank(questions, recent, this.isRemoved) };
     // Waiting for disk may overlap a workspace switch or an index change.
     if (!pending.length) this.overviewCache = { calculatedAt: now, expiresAt, value };
     return { ...value };
   }
 
-  /** The saved question with its referenced images, read fresh from disk for preview or insertion. */
-  async snapshot(filePath: string, questionId: string, includeSolutionAssets = true): Promise<QuestionSnapshot> {
+  /**
+   * The saved question with its referenced images, read fresh from disk for preview or insertion. `part` reads
+   * subquestion `questionId` by itself with its group's material, as the basket holds one.
+   */
+  async snapshot(filePath: string, questionId: string, includeSolutionAssets = true, part = false): Promise<QuestionSnapshot> {
     const root = this.requireRoot();
     if (documentKind(filePath) !== "chalklee") throw new Error("只能从 ChalkLee 中读取题目。");
     const archive = await this.readArchive(root, filePath);
-    const node = findQuestionNode(archive.document.content.content as JsonNode[], questionId);
-    if (!node) throw new Error("题目已不存在，可能已被删除，请重新搜索。");
-    const number = this.findEntry(filePath, questionId)?.number ?? "";
-    const contentHash = questionContentHash(node);
-    const location = { path: filePath, relativePath: this.relative(filePath), documentTitle: documentTitle(filePath), questionId, number, contentHash };
-    const assetIds = new Set<string>();
-    const visibleAssetIds = includeSolutionAssets ? undefined : new Set<string>();
-    collectAssetIds(node, assetIds, visibleAssetIds);
-    const assets: QuestionSnapshot["assets"] = [];
-    const deferredAssetIds: string[] = [];
-    for (const asset of archive.manifest.assets) {
-      if (!assetIds.has(asset.id)) continue;
-      if (visibleAssetIds && !visibleAssetIds.has(asset.id)) { deferredAssetIds.push(asset.id); continue; }
-      const data = await archive.readAsset(asset.id);
-      assets.push({ id: asset.id, path: asset.path, mediaType: asset.mediaType, sha256: asset.sha256, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer });
-    }
-    // A copy keeps the type its section heading gave it, wherever it is inserted.
-    const copy = (standaloneQuestion(archive.document, location.relativePath, questionId) ?? structuredClone(node)) as QuestionSnapshot["node"];
-    const { provenance: _provenance, ...shell } = archive.document;
-    return {
-      location,
-      contentHash,
-      node: copy,
-      assets,
-      document: { ...shell, content: { ...shell.content, content: [copy] } } as ChalkLeeDocument,
-      paper: { fontFamilies: archive.document.appearance.body.fontFamilies, fontSizePt: archive.document.appearance.body.fontSizePt, hasMath: chalkLeeContentHasMath(archive.document.content) },
-      typeGiven: toldQuestionTypes(archive.document, location.relativePath).has(questionId),
-      ...(deferredAssetIds.length ? { deferredAssetIds } : {})
-    };
+    const number = part ? this.partNumber(filePath, archive.document, questionId) : this.findEntry(filePath, questionId)?.number ?? "";
+    return snapshotFromArchive(archive, { path: filePath, relativePath: this.relative(filePath), documentTitle: documentTitle(filePath), questionId, number }, includeSolutionAssets, part);
   }
 
   /** The question's first figure, stem first, for compact basket rows; null when it has none. */
@@ -456,7 +544,7 @@ export class QuestionBankIndex {
     this.requireRoot();
     // Group by what is saved now, not by the last debounced rebuild.
     if (this.rebuildTimer) this.rebuild();
-    return questionCopies(this.questions, filePath, questionId).map(publicQuestionBankEntry);
+    return this.savedCopies(filePath, questionId).map(publicQuestionBankEntry);
   }
 
   /**
@@ -487,18 +575,48 @@ export class QuestionBankIndex {
       if (this.removedMatch(question)) continue;
       seen.add(question.duplicateGroup);
       if (taken.has(question.duplicateGroup)) continue;
-      if (questionCopies(this.questions, question.path, question.questionId).some(copy => !inside(copy.path))) continue;
+      if (this.savedCopies(question.path, question.questionId, question).some(copy => !inside(copy.path))) continue;
       taken.add(question.duplicateGroup);
       questions.push({ path: question.path, questionId: question.questionId, tags: [...question.tags], years: [...question.years], grades: [...question.grades] });
     }
     return { ready: true, total: seen.size, questions };
   }
 
+  /** A saved question or group as the library lists it; for a subquestion, the part the basket takes of its group. */
   async entry(filePath: string, questionId: string): Promise<QuestionBankEntry | null> {
     this.requireRoot();
     await this.update(filePath);
     const question = this.findEntry(filePath, questionId);
-    return question ? publicQuestionBankEntry(question) : null;
+    return question ? publicQuestionBankEntry(question) : this.partEntry(filePath, questionId);
+  }
+
+  /** How the paper names a subquestion with its group, as 1(2). */
+  private partNumber(filePath: string, document: ChalkLeeDocument, subId: string) {
+    const found = findSubquestion(document.content.content as never, subId);
+    if (!found) return "";
+    const group = typeof found.group.attrs?.id === "string" ? this.findEntry(filePath, found.group.attrs.id) : undefined;
+    return subquestionNumber(found.group, subId, group?.number ?? "");
+  }
+
+  /**
+   * Subquestion `subId` of a saved paper as the basket lists it taken by itself: its group's material with only it,
+   * read from the file, since the library indexes whole questions and groups. Null when the paper has no such
+   * subquestion that stands alone, or cannot be read.
+   */
+  private async partEntry(filePath: string, subId: string): Promise<QuestionBankEntry | null> {
+    const root = this.requireRoot();
+    if (documentKind(filePath) !== "chalklee") return null;
+    let archive: ChalkLeeArchiveReader;
+    try { archive = await this.readArchive(root, filePath); } catch { return null; }
+    const relativePath = this.relative(filePath);
+    const taken = standaloneSubquestion(archive.document, relativePath, subId);
+    if (!taken) return null;
+    const alone = { ...archive.document, content: { ...archive.document.content, content: [taken.node] } } as ChalkLeeDocument;
+    const assetHashes = new Map(archive.manifest.assets.map(asset => [asset.id, asset.sha256]));
+    const [entry] = extractQuestionBankEntries(alone, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes });
+    if (!entry) return null;
+    const group = this.findEntry(filePath, taken.groupId);
+    return { ...entry, questionId: subId, partOf: taken.groupId, number: this.partNumber(filePath, archive.document, subId), order: group?.order ?? entry.order };
   }
 
   async readBasket(): Promise<QuestionBasketItem[]> {
@@ -510,19 +628,25 @@ export class QuestionBankIndex {
       const parsed = JSON.parse(await readFile(file, "utf8"));
       if (parsed?.version === BASKET_VERSION && Array.isArray(parsed.items)) references = sanitizeBasket(parsed.items);
     } catch { /* No basket yet, or an unreadable one: start empty. */ }
-    return references.map(reference => this.resolveBasketItem(reference));
+    return await this.resolveBasketItems(references);
   }
 
   async writeBasket(items: unknown): Promise<QuestionBasketItem[]> {
     const root = this.requireRoot();
     const references = sanitizeBasket(items);
+    const resolved = await this.resolveBasketItems(references);
     const write = this.basketWrite.then(async () => {
       const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
-      await writeAtomic(path.join(directory, "basket.json"), JSON.stringify({ version: BASKET_VERSION, items: references }));
+      // Knowledge is kept without a question id, which a version knowing only questions passes over;
+      // added from a paper, it keeps the content found for it, so a later edit shows as changed.
+      const saved = references.map(({ questionId, ...rest }, index) => rest.knowledgeId
+        ? { ...rest, contentHash: rest.contentHash || (resolved[index].knowledge ? resolved[index].contentHash : "") }
+        : { ...rest, questionId });
+      await writeAtomic(path.join(directory, "basket.json"), JSON.stringify({ version: BASKET_VERSION, items: saved }));
     });
     this.basketWrite = write.catch(() => undefined);
     await write;
-    return references.map(reference => this.resolveBasketItem(reference));
+    return resolved;
   }
 
   /** Documents with questions carrying any of these tags, as last indexed, and how many such questions each has. */
@@ -536,6 +660,16 @@ export class QuestionBankIndex {
     return [...this.documents].flatMap(([filePath, document]) => {
       const questions = document.questions.filter(question => question.tags.some(tag => wanted.has(tag))).length;
       return questions ? [{ path: filePath, questions }] : [];
+    });
+  }
+
+  /** Only saved questions still in the library are eligible for retroactive tagging. */
+  taggingPapers() {
+    this.requireRoot();
+    if (this.status.state !== "ready") throw new Error("题库还在整理中，请稍后再试。");
+    return [...this.documents].flatMap(([file, document]) => {
+      const ids = document.questions.filter(item => !this.isRemoved(item)).map(item => item.questionId);
+      return ids.length ? [{ file, ids }] : [];
     });
   }
 
@@ -593,7 +727,7 @@ export class QuestionBankIndex {
     const questions = new Set<string>();
     for (const target of targets) {
       const own = this.findEntry(target.filePath, target.questionId);
-      const group = questionCopies(this.questions, target.filePath, target.questionId);
+      const group = this.savedCopies(target.filePath, target.questionId, own);
       const found = [...(own ? [own] : []), ...group.filter(copy => copy.key !== own?.key)];
       questions.add(group[0]?.duplicateGroup ?? `${target.relativePath}\u0000${target.questionId}`);
       if (!found.length) copies.push({ relativePath: target.relativePath, questionId: target.questionId });
@@ -634,7 +768,7 @@ export class QuestionBankIndex {
     for (const question of this.questions) {
       if (!this.removedMatch(question) || groups.has(question.duplicateGroup)) continue;
       groups.add(question.duplicateGroup);
-      for (const copy of questionCopies(this.questions, question.path, question.questionId)) add(copy.path, copy.questionId);
+      for (const copy of this.savedCopies(question.path, question.questionId, question)) add(copy.path, copy.questionId);
     }
     // A question just saved, or not yet saved at all, is known by its own record until the index catches up.
     for (const document of this.documents.values()) for (const question of document.questions) {
@@ -651,7 +785,71 @@ export class QuestionBankIndex {
     this.tagRevision++;
   }
 
-  private resolveBasketItem(reference: QuestionBasketReference): QuestionBasketItem {
+  private async resolveBasketItems(references: QuestionBasketReference[]): Promise<QuestionBasketItem[]> {
+    // For renamed papers, look through the library once for just the IDs and
+    // saved contents the basket needs. Keep the first match in document order.
+    let moved: Map<string, Map<string, IndexedQuestion | null>> | undefined;
+    const findMoved = (reference: QuestionBasketReference) => {
+      if (!moved) {
+        moved = new Map();
+        for (const item of references) {
+          if (item.knowledgeId || item.draft || item.groupId) continue;
+          let hashes = moved.get(item.questionId);
+          if (!hashes) moved.set(item.questionId, hashes = new Map());
+          hashes.set(item.contentHash, null);
+        }
+        for (const document of this.documents.values()) for (const question of document.questions) {
+          const hashes = moved.get(question.questionId);
+          if (hashes?.get(question.contentHash) === null) hashes.set(question.contentHash, question);
+        }
+      }
+      return moved.get(reference.questionId)?.get(reference.contentHash);
+    };
+    return Promise.all(references.map(reference => reference.groupId && !reference.knowledgeId && !reference.draft
+      ? this.resolveBasketPart(reference)
+      : this.resolveBasketItem(reference, findMoved)));
+  }
+
+  /** A subquestion taken by itself, read from its paper; a paper renamed or moved is followed by its group's id. */
+  private async resolveBasketPart(reference: QuestionBasketReference): Promise<QuestionBasketItem> {
+    const filePath = joinWorkspacePath(this.root ?? "", reference.relativePath);
+    let entry = await this.partEntry(filePath, reference.questionId);
+    if (!entry) {
+      for (const [other, document] of this.documents) {
+        if (other === filePath || !document.questions.some(question => question.questionId === reference.groupId)) continue;
+        const moved = await this.partEntry(other, reference.questionId);
+        if (moved?.contentHash === reference.contentHash) { entry = moved; break; }
+      }
+    }
+    if (!entry) return { ...reference, status: this.status.state === "ready" ? "missing" : "pending", entry: null };
+    return {
+      ...reference,
+      relativePath: entry.relativePath,
+      groupId: entry.partOf ?? reference.groupId,
+      status: entry.contentHash === reference.contentHash ? "ready" : "changed",
+      entry
+    };
+  }
+
+  private resolveBasketItem(reference: QuestionBasketReference,
+    findMoved: (reference: QuestionBasketReference) => IndexedQuestion | null | undefined): QuestionBasketItem {
+    if (reference.knowledgeId) {
+      const knowledgeId = reference.knowledgeId;
+      const exact = this.documents.get(joinWorkspacePath(this.root ?? "", reference.relativePath))?.knowledge.find(entry => entry.knowledgeId === knowledgeId);
+      // A document renamed or moved keeps its blocks' ids: follow the same content.
+      const moved = exact ? undefined : this.knowledge.find(entry => entry.knowledgeId === knowledgeId && entry.contentHash === reference.contentHash);
+      const found = exact ?? moved;
+      if (!found) return { ...reference, status: this.status.state === "ready" ? "missing" : "pending", entry: null, knowledge: null };
+      return {
+        ...reference,
+        relativePath: found.relativePath,
+        // Added from a paper before the library had read it: as it is now.
+        contentHash: reference.contentHash || found.contentHash,
+        status: !reference.contentHash || found.contentHash === reference.contentHash ? "ready" : "changed",
+        entry: null,
+        knowledge: publicKnowledgeEntry(found)
+      };
+    }
     if (reference.draft) {
       const entry = extractDraftQuestionEntry(reference.draft, reference.relativePath, reference.questionId);
       return { ...reference, contentHash: entry.contentHash, status: "ready", entry };
@@ -659,9 +857,7 @@ export class QuestionBankIndex {
     // Per-document lookup sees a just re-indexed file before the debounced rebuild.
     const exact = this.findEntry(joinWorkspacePath(this.root ?? "", reference.relativePath), reference.questionId);
     // Renamed or moved documents keep their question IDs: follow the same content.
-    const moved = exact ? undefined : [...this.documents.values()].flatMap(document => document.questions)
-      .find(question => question.questionId === reference.questionId && question.contentHash === reference.contentHash);
-    const question = exact ?? moved;
+    const question = exact ?? findMoved(reference);
     if (!question) return { ...reference, status: this.status.state === "ready" ? "missing" : "pending", entry: null };
     return {
       ...reference,
@@ -675,8 +871,8 @@ export class QuestionBankIndex {
   private async readArchive(root: string, filePath: string) {
     const verifiedArchives = this.verifiedArchives;
     const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
-    const { dev, ino, size, mtimeMs, ctimeMs } = fileStats;
-    const fingerprint = `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+    const { size } = fileStats;
+    const fingerprint = documentFingerprint(fileStats);
     const cached = this.archives.get(canonicalFile);
     if (cached?.fingerprint === fingerprint) {
       this.archives.delete(canonicalFile);
@@ -717,43 +913,38 @@ export class QuestionBankIndex {
     }
   }
 
-  private async indexFile(root: string, filePath: string, generation: number, current = () => generation === this.generation): Promise<boolean> {
+  private async indexFile(root: string, filePath: string, generation: number, current = () => generation === this.generation, scanReader?: PaperReader): Promise<boolean> {
     const relativePath = this.relative(filePath);
     let createdAt: number | undefined;
     try {
       const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
       if (!current()) return false;
-      const fingerprint = `${fileStats.dev}:${fileStats.ino}:${fileStats.size}:${fileStats.mtimeMs}:${fileStats.ctimeMs}`;
+      // Basket reads recheck the same file identity and change time after a
+      // restart. Keep device/inode numbers out of the portable workspace.
+      const fingerprint = createHash("sha256")
+        .update(documentFingerprint(fileStats)).digest("hex");
       if (this.documents.get(filePath)?.fingerprint === fingerprint) return false;
       createdAt = fileStats.birthtimeMs;
-      const archive = await openChalkLeeArchiveForReading(await readFile(canonicalFile));
-      if (!current()) return false;
-      const { document, manifest } = archive;
-      const assetHashes = new Map(manifest.assets.map(asset => [asset.id, asset.sha256]));
-      const assetAspects = new Map<string, number>();
-      for (const id of figuresWithoutHeight(document.content.content as never)) {
-        const sha256 = assetHashes.get(id);
-        if (!sha256) continue;
-        // A picture that cannot be read only makes its card's reserved height a guess.
-        if (!this.figureAspects.has(sha256)) {
-          const aspect = await archive.readAsset(id).then(imageFileAspect, () => null);
-          if (!current()) return false;
-          this.figureAspects.set(sha256, aspect);
-          this.cacheState.dirtyAspects.add(sha256);
-        }
-        const aspect = this.figureAspects.get(sha256);
-        if (aspect) assetAspects.set(id, aspect);
+      const location = { path: filePath, relativePath, documentTitle: documentTitle(filePath) };
+      const reader = fileStats.size >= LARGE_PAPER_BYTES ? this.options.largePaperReader : scanReader;
+      const data: PaperData | undefined = reader ? await reader.read(root, location, this.figureAspects, current)
+        : await paperIndexData({ bytes: await readFile(canonicalFile), location }, this.figureAspects, current);
+      if (!data || !current()) return false;
+      const { entries, knowledge, knowledgeState, note } = data;
+      const questions = data.packed
+        ? this.questionStorage.restore(data.packed.pages, { path: filePath, relativePath, documentNote: note }, data.packed.searchData)
+        : this.questionStorage.index(entries);
+      for (const [hash, aspect] of data.added) {
+        this.figureAspects.set(hash, aspect);
+        this.cacheState.dirtyAspects.add(hash);
       }
-      const entries = extractQuestionBankEntries(document, { path: filePath, relativePath, documentTitle: documentTitle(filePath), assetHashes, assetAspects });
-      if (!current()) return false;
-      const note = documentNote(document.metadata.note) ?? undefined;
       this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
-        ...(note ? { note } : {}), questions: entries.map(indexQuestionBankEntry) });
+        ...(note ? { note } : {}), questions, knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}) });
     } catch (error) {
       if (!current()) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !this.documents.has(filePath)) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT") this.setIndexedDocument(filePath, undefined);
-      else this.setIndexedDocument(filePath, { relativePath, size: -1, modifiedAt: -1, createdAt, failed: true, questions: [] });
+      else this.setIndexedDocument(filePath, { relativePath, size: -1, modifiedAt: -1, createdAt, failed: true, questions: [], knowledge: [] });
     }
     this.overviewCache = undefined;
     return true;
@@ -775,6 +966,15 @@ export class QuestionBankIndex {
     return found;
   }
 
+  private savedCopies(filePath: string, questionId: string, known?: IndexedQuestion) {
+    const document = this.documents.get(filePath);
+    if (document && !document.repeatedQuestionIds && !this.rebuildTimer && this.status.state === "ready") {
+      const own = known ?? this.findEntry(filePath, questionId);
+      if (own && this.partitions.get(questionDuplicateBucket(own)) === own) return [own];
+    }
+    return questionCopies(this.questions, filePath, questionId);
+  }
+
   private findEntry(filePath: string, questionId: string) {
     const document = this.documents.get(filePath);
     return document?.questions.find(question => question.questionId === questionId);
@@ -782,68 +982,95 @@ export class QuestionBankIndex {
 
   private setIndexedDocument(filePath: string, document: IndexedDocument | undefined, dirty = true) {
     const before = this.documents.get(filePath);
+    if (before) this.appendFrom = undefined;
     if (dirty) this.cacheState.dirtyDocuments.add(document?.relativePath ?? before?.relativePath ?? this.relative(filePath));
     for (const question of before?.questions ?? []) {
-      const key = questionDuplicatePartition(question), partition = this.partitions.get(key);
-      if (partition instanceof Set) {
-        this.dirtyPartitions.add(key);
-        partition.delete(question);
-        if (partition.size === 1) this.partitions.set(key, partition.values().next().value!);
-        else if (!partition.size) this.partitions.delete(key);
-      } else {
-        this.partitions.delete(key);
-        this.dirtyPartitions.delete(key);
-      }
+      const key = questionDuplicateBucket(question);
+      if (this.partitions.remove(question)) this.dirtyPartitions.add(key);
+      else this.dirtyPartitions.delete(key);
     }
     if (!document) { this.documents.delete(filePath); return; }
+    document.repeatedQuestionIds = new Set(document.questions.map(question => question.questionId)).size !== document.questions.length;
     this.documents.set(filePath, document);
     for (const question of document.questions) {
-      const key = questionDuplicatePartition(question), partition = this.partitions.get(key);
-      // A new question with no candidate already has its own group id. No
-      // need to enqueue all the unique questions during a warm open.
-      if (partition) this.dirtyPartitions.add(key);
-      if (partition instanceof Set) partition.add(question);
-      else this.partitions.set(key, partition ? new Set([partition, question]) : question);
+      const changed = this.partitions.add(question);
+      if (changed !== undefined) this.dirtyPartitions.add(changed);
     }
   }
 
   private rebuild() {
     if (this.rebuildTimer) { clearTimeout(this.rebuildTimer); this.rebuildTimer = null; }
-    const questions = [...this.documents.values()].flatMap(document => document.questions);
+    // During an initial scan, a new document goes at the end of the map.
+    // Avoid copying all previously published rows at every progress tick.
+    // A replacement, deletion or pending async overview requires a new list.
+    const documents = [...this.documents.values()];
+    let questions: IndexedQuestion[];
+    if (this.appendFrom !== undefined) {
+      questions = this.questions;
+      invalidateQuestionGroups(questions);
+      for (let i = this.appendFrom; i < documents.length; i++) {
+        for (const question of documents[i].questions) questions.push(question);
+      }
+    } else {
+      questions = new Array<IndexedQuestion>(documents.reduce((size, doc) => size + doc.questions.length, 0));
+      let position = 0;
+      for (const document of documents) for (const question of document.questions) questions[position++] = question;
+    }
+    this.appendFrom = this.status.state === "indexing" ? documents.length : undefined;
     // Figures that differ in bytes are compared by look once read; until then the questions stay apart.
     const unread = new Set<string>();
     const figureKeys = new Map<string, string[]>();
     for (const key of this.dirtyPartitions) {
       const partition = this.partitions.get(key);
       if (!partition) continue;
-      if (!(partition instanceof Set)) { partition.duplicateGroup = partition.key; continue; }
+      if (!(partition instanceof Set)) {
+        this.candidates.delete(partition);
+        partition.duplicateGroup = partition.key;
+        continue;
+      }
       const consider = (figure: string) => {
         if (!this.figurePrints.has(figure) && figure.startsWith("sha256:")) {
           unread.add(figure);
           this.waitingFigurePartitions.add(key);
         }
       };
-      assignDuplicateGroups([...partition], (left, right) => {
-        consider(left); consider(right);
-        const a = this.figurePrints.get(left), b = this.figurePrints.get(right);
-        return a != null && b != null && sameFigurePrint(a, b);
-      }, question => {
-        const document = this.documents.get(question.path);
-        if (!document) return undefined;
-        document.surroundings ??= questionSurroundings(document.questions);
-        return document.surroundings.get(question.key);
-      }, { consider, keys: figure => {
-        let keys = figureKeys.get(figure);
-        if (!keys) {
-          const print = this.figurePrints.get(figure);
-          keys = print == null ? [] : figurePrintCandidateKeys(print);
-          figureKeys.set(figure, keys);
-        }
-        return keys;
-      } });
+      // A hash collision is only a candidate. Compare exact partitions before applying
+      // the size limits and figure matching rules within each genuine partition.
+      const exact = new Map<string, IndexedQuestion[]>();
+      for (const question of partition) {
+        this.candidates.add(question);
+        const signature = questionDuplicatePartition(question);
+        const matches = exact.get(signature);
+        if (matches) matches.push(question);
+        else exact.set(signature, [question]);
+      }
+      for (const candidates of exact.values()) {
+        assignDuplicateGroups(candidates, (left, right) => {
+          consider(left); consider(right);
+          const a = this.figurePrints.get(left), b = this.figurePrints.get(right);
+          return a != null && b != null && sameFigurePrint(a, b);
+        }, question => {
+          const document = this.documents.get(question.path);
+          if (!document) return undefined;
+          document.surroundings ??= questionSurroundings(document.questions);
+          return document.surroundings.get(question.key);
+        }, { consider, keys: figure => {
+          let keys = figureKeys.get(figure);
+          if (!keys) {
+            const print = this.figurePrints.get(figure);
+            keys = print == null ? [] : figurePrintCandidateKeys(print);
+            figureKeys.set(figure, keys);
+          }
+          return keys;
+        } });
+      }
     }
     this.dirtyPartitions.clear();
+    if (!documents.some(document => document.repeatedQuestionIds)) {
+      rememberQuestionCandidates(questions, this.partitions.size === questions.length ? undefined : this.candidates);
+    }
     this.questions = questions;
+    this.knowledge = documents.flatMap(document => document.knowledge);
     this.overviewCache = undefined;
     this.searches.clear();
     // Records follow their questions into moved documents and through edits.
@@ -854,7 +1081,7 @@ export class QuestionBankIndex {
     }
     if (unread.size) this.printFigures(unread, questions);
     this.revision++;
-    const failedDocuments = [...this.documents.values()].filter(document => document.failed).length;
+    const failedDocuments = documents.filter(document => document.failed).length;
     this.status = { ...this.status, questionCount: questions.length, failedDocuments };
     this.options.changed?.({ revision: this.revision, status: this.status });
   }
@@ -948,48 +1175,64 @@ export class QuestionBankIndex {
     }
   }
 
-  private async readCache(root: string) {
-    const documents = new Map<string, CachedDocument>(), figures = new Map<string, string | null>(), aspects = new Map<string, number | null>();
+  private async readCache(root: string, files: WorkspacePaper[]) {
+    const documents = new Map<string, IndexedDocument | null>(), figures = new Map<string, string | null>(), aspects = new Map<string, number | null>();
     const state = emptyCacheState();
-    const empty = () => ({ documents: new Map<string, CachedDocument>(), figures: new Map<string, string | null>(),
+    const empty = () => ({ documents: new Map<string, IndexedDocument | null>(), figures: new Map<string, string | null>(),
       aspects: new Map<string, number | null>(), state: emptyCacheState() });
-    const readDocument = (document: CachedDocument) => {
-      if (typeof document?.relativePath === "string" && Array.isArray(document.entries)) documents.set(document.relativePath, document);
+    const byPath = new Map(files.map(file => [this.relative(file.path), file]));
+    const readDocument = (cached: CachedDocument) => {
+      if (typeof cached?.relativePath !== "string" || (!Array.isArray(cached.entries) && !Array.isArray(cached.pages))) throw new Error("Invalid cached paper");
+      const relativePath = cached.relativePath;
+      const file = byPath.get(relativePath);
+      // Knowledge cached before it had grades or its paper's size, or a document left to go through by an older rule, is
+      // read again from its document; other documents stay as cached.
+      const knowledgeCurrent = (cached.knowledge ?? []).every(entry => Array.isArray(entry?.autoGrades) && typeof entry?.paper?.widthPx === "number")
+        && (cached.knowledgeState !== "open" || cached.knowledgeRule === KNOWLEDGE_RULE);
+      if (file && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt && knowledgeCurrent) {
+        const note = documentNote(cached.note) ?? undefined;
+        const location = { path: file.path, relativePath, ...(note ? { documentNote: note } : {}) };
+        documents.set(relativePath, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
+          fingerprint: typeof cached.fingerprint === "string" ? cached.fingerprint : undefined,
+          ...(note ? { note } : {}),
+          questions: Array.isArray(cached.pages) ? this.questionStorage.restore(cached.pages, location, cached.searchData)
+            : this.questionStorage.index(cached.entries!.map(entry => ({ ...entry, ...location }))),
+          knowledge: (cached.knowledge ?? []).map(entry => indexKnowledgeEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })),
+          ...(cached.knowledgeState ? { knowledgeState: cached.knowledgeState } : {}) });
+      } else {
+        documents.set(relativePath, null);
+      }
     };
     try {
       const directory = await workspaceStorageDirectory(root, ["question-bank"], false);
-      const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")) as IndexCache;
-      if (cache?.version !== CACHE_VERSION || !Array.isArray(cache.documents)) return empty();
+      const cache = await readQuestionCache<IndexCache, CachedDocument>(path.join(directory, "index.json"),
+        header => header?.version === CACHE_VERSION, readDocument);
+      if (!cache) return empty();
       state.baseId = typeof cache.cacheId === "string" ? cache.cacheId : "";
-      for (const document of cache.documents) readDocument(document);
       for (const [figure, print] of Object.entries(cache.figures ?? {})) if (typeof print === "string" || print === null) figures.set(figure, print);
       for (const [sha256, aspect] of Object.entries(cache.aspects ?? {})) if (typeof aspect === "number" || aspect === null) aspects.set(sha256, aspect);
       // Only overlays written against this base can supersede it. A damaged
       // overlay is not a reason to trust potentially older cached entries.
-      const overlayText = await readFile(path.join(directory, "index-changes.json"), "utf8").catch(error => {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        throw error;
-      });
-      if (overlayText !== undefined) {
-        const overlay = JSON.parse(overlayText) as IndexOverlay;
-        if (overlay?.version === CACHE_VERSION && overlay.baseId === state.baseId) {
-          if (!Array.isArray(overlay.documents) || !Array.isArray(overlay.removed)) return empty();
-          for (const document of overlay.documents) {
-            if (typeof document?.relativePath !== "string" || !Array.isArray(document.entries)) return empty();
-            readDocument(document);
-            state.changes.set(document.relativePath, document);
-          }
-          for (const relativePath of overlay.removed) {
-            if (typeof relativePath !== "string") return empty();
-            documents.delete(relativePath);
-            state.changes.set(relativePath, null);
-          }
-          for (const [figure, print] of Object.entries(overlay.figures ?? {})) if (typeof print === "string" || print === null) {
-            figures.set(figure, print); state.figures.set(figure, print);
-          }
-          for (const [sha256, aspect] of Object.entries(overlay.aspects ?? {})) if (typeof aspect === "number" || aspect === null) {
-            aspects.set(sha256, aspect); state.aspects.set(sha256, aspect);
-          }
+      const overlay = await readQuestionCache<IndexOverlay, CachedDocument>(path.join(directory, "index-changes.json"),
+        header => header?.version === cache.version && header.baseId === state.baseId, document => {
+          readDocument(document);
+          state.changes.add(document.relativePath);
+        }).catch(error => {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          return undefined;
+        });
+      if (overlay) {
+        if (!Array.isArray(overlay.removed)) return empty();
+        for (const relativePath of overlay.removed) {
+          if (typeof relativePath !== "string") return empty();
+          documents.delete(relativePath);
+          state.changes.add(relativePath);
+        }
+        for (const [figure, print] of Object.entries(overlay.figures ?? {})) if (typeof print === "string" || print === null) {
+          figures.set(figure, print); state.figures.set(figure, print);
+        }
+        for (const [sha256, aspect] of Object.entries(overlay.aspects ?? {})) if (typeof aspect === "number" || aspect === null) {
+          aspects.set(sha256, aspect); state.aspects.set(sha256, aspect);
         }
       }
       return { documents, figures, aspects, state };
@@ -1003,14 +1246,26 @@ export class QuestionBankIndex {
   }
 
   private cachedDocument(document: IndexedDocument): CachedDocument {
+    const pages = this.questionStorage.cachePages(document.questions);
     return {
       relativePath: document.relativePath, size: document.size, modifiedAt: document.modifiedAt, failed: document.failed,
+      fingerprint: document.fingerprint,
       ...(document.note ? { note: document.note } : {}),
-      entries: document.questions.map(question => {
-        const { path: _path, documentNote: _note, ...entry } = publicQuestionBankEntry(question);
+      ...(pages ?? { entries: document.questions.map(question => {
+        const { path: _path, documentNote: _note, ...entry } = storedQuestionBankEntry(question);
         return entry;
-      })
+      }) }),
+      ...(document.knowledge.length ? { knowledge: document.knowledge.map(item => {
+        const { path: _path, documentNote: _note, ...entry } = publicKnowledgeEntry(item);
+        return entry;
+      }) } : {}),
+      ...(document.knowledgeState ? { knowledgeState: document.knowledgeState } : {}),
+      ...(document.knowledgeState === "open" ? { knowledgeRule: KNOWLEDGE_RULE } : {})
     };
+  }
+
+  private *cachedDocuments(documents: Iterable<IndexedDocument>) {
+    for (const document of documents) yield this.cachedDocument(document);
   }
 
   private async writeCache(root: string) {
@@ -1028,32 +1283,33 @@ export class QuestionBankIndex {
       if (compact) {
         const used = new Set<string>();
         for (const document of this.documents.values()) for (const question of document.questions) for (const figure of question.figures) used.add(figure);
-        const cache: IndexCache = {
+        const cache = {
           version: CACHE_VERSION, cacheId: randomUUID(),
-          documents: [...this.documents.values()].filter(document => document.size >= 0).map(document => this.cachedDocument(document)),
           figures: Object.fromEntries([...this.figurePrints].filter(([figure]) => used.has(figure))),
           aspects: Object.fromEntries([...this.figureAspects].filter(([sha256]) => used.has(`sha256:${sha256}`)))
         };
-        await writeAtomic(path.join(directory, "index.json"), JSON.stringify(cache));
+        const documents = [...this.documents.values()].filter(document => document.size >= 0);
+        await writeQuestionCache(path.join(directory, "index.json"), cache, this.cachedDocuments(documents));
         // Even if interrupted here, the former overlay has another base id.
-        state.baseId = cache.cacheId!;
+        state.baseId = cache.cacheId;
         state.changes.clear(); state.figures.clear(); state.aspects.clear();
         await unlink(path.join(directory, "index-changes.json")).catch(() => undefined);
       } else {
-        const changes = new Map(state.changes), figures = new Map(state.figures), aspects = new Map(state.aspects);
-        for (const relativePath of dirtyDocuments) {
+        const changes = new Set([...state.changes, ...dirtyDocuments]), figures = new Map(state.figures), aspects = new Map(state.aspects);
+        const changed: IndexedDocument[] = [], removed: string[] = [];
+        for (const relativePath of changes) {
           const document = this.documents.get(joinWorkspacePath(root, relativePath));
-          changes.set(relativePath, document && document.size >= 0 ? this.cachedDocument(document) : null);
+          if (document && document.size >= 0) changed.push(document);
+          else removed.push(relativePath);
         }
         for (const figure of dirtyFigures) if (this.figurePrints.has(figure)) figures.set(figure, this.figurePrints.get(figure)!);
         for (const hash of dirtyAspects) if (this.figureAspects.has(hash)) aspects.set(hash, this.figureAspects.get(hash)!);
-        const overlay: IndexOverlay = {
+        const overlay = {
           version: CACHE_VERSION, baseId: state.baseId!,
-          documents: [...changes.values()].filter((document): document is CachedDocument => document !== null),
-          removed: [...changes].flatMap(([relativePath, document]) => document === null ? [relativePath] : []),
+          removed,
           figures: Object.fromEntries(figures), aspects: Object.fromEntries(aspects)
         };
-        await writeAtomic(path.join(directory, "index-changes.json"), JSON.stringify(overlay));
+        await writeQuestionCache(path.join(directory, "index-changes.json"), overlay, this.cachedDocuments(changed));
         state.changes = changes; state.figures = figures; state.aspects = aspects;
       }
     } catch (error) {
@@ -1115,35 +1371,12 @@ function cachePreviewAssets(archive: ChalkLeeArchiveReader): ChalkLeeArchiveRead
   };
 }
 
-function chalkLeeFiles(directory: WorkspaceDirectoryNode): WorkspaceFileNode[] {
-  return directory.children.flatMap(node => node.kind === "directory" ? chalkLeeFiles(node) : node.extension === "chalklee" ? [node] : []);
-}
 
 function isInternalPath(root: string, filePath: string) {
   return path.relative(root, filePath).split(path.sep).some(part => part.startsWith("."));
 }
 
 const documentTitle = (filePath: string) => path.basename(filePath).replace(/\.chalklee$/i, "");
-
-function findQuestionNode(nodes: JsonNode[], questionId: string): JsonNode | null {
-  for (const node of nodes) {
-    if ((node.type === "question" || node.type === "questionGroup") && node.attrs?.id === questionId) return node;
-    if (node.content) {
-      const found = findQuestionNode(node.content, questionId);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-function collectAssetIds(node: JsonNode, ids: Set<string>, visibleIds?: Set<string>) {
-  if ((node.type === "image" || node.type === "imageInline") && typeof node.attrs?.assetId === "string") {
-    ids.add(node.attrs.assetId);
-    visibleIds?.add(node.attrs.assetId);
-  }
-  const childVisibleIds = node.type === "questionAnswer" || node.type === "questionAnalysis" ? undefined : visibleIds;
-  node.content?.forEach(child => collectAssetIds(child, ids, childVisibleIds));
-}
 
 function findImage(node: JsonNode | undefined): ChalkLeeImageAttrs | null {
   if (!node) return null;
@@ -1194,18 +1427,24 @@ function sanitizeBasket(items: unknown): QuestionBasketReference[] {
   const result: QuestionBasketReference[] = [];
   for (const item of items.slice(0, MAX_BASKET_ITEMS)) {
     if (!item || typeof item !== "object") continue;
-    const { relativePath, questionId, contentHash, addedAt, insertedInto, draft } = item as Record<string, unknown>;
+    const { relativePath, questionId, knowledgeId, contentHash, addedAt, insertedInto, draft, groupId } = item as Record<string, unknown>;
     if (typeof relativePath !== "string" || !relativePath || relativePath.length > 1000 || relativePath.split("/").includes("..") || path.isAbsolute(relativePath)) continue;
-    if (typeof questionId !== "string" || !questionId || questionId.length > 200 || typeof contentHash !== "string" || contentHash.length > 64) continue;
-    const key = `${relativePath}\u0000${questionId}`;
+    if (typeof contentHash !== "string" || contentHash.length > 64) continue;
+    // A piece of knowledge, or a question.
+    const knowledge = typeof knowledgeId === "string" && knowledgeId && knowledgeId.length <= 200 ? knowledgeId : null;
+    if (!knowledge && (typeof questionId !== "string" || !questionId || questionId.length > 200)) continue;
+    const key = knowledge ? `${relativePath}\u0000knowledge\u0000${knowledge}` : `${relativePath}\u0000${questionId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const parsedDraft = sanitizeBasketDraft(draft);
+    const parsedDraft = knowledge ? undefined : sanitizeBasketDraft(draft);
+    const part = !knowledge && !parsedDraft && typeof groupId === "string" && groupId && groupId.length <= 200 ? groupId : null;
     result.push({
-      relativePath, questionId, contentHash,
+      relativePath, questionId: knowledge ? "" : questionId as string, contentHash,
       addedAt: typeof addedAt === "number" && Number.isFinite(addedAt) ? addedAt : Date.now(),
       insertedInto: Array.isArray(insertedInto) ? [...new Set(insertedInto.filter((value): value is string => typeof value === "string" && value.length <= 1000))].slice(0, 50) : [],
-      ...(parsedDraft ? { draft: parsedDraft } : {})
+      ...(parsedDraft ? { draft: parsedDraft } : {}),
+      ...(part ? { groupId: part } : {}),
+      ...(knowledge ? { knowledgeId: knowledge } : {})
     });
   }
   return result;
@@ -1224,6 +1463,52 @@ export async function readWorkspaceTagTree(root: string): Promise<QuestionTagTre
 export async function writeWorkspaceTagTree(root: string, tagTree: QuestionTagTree): Promise<void> {
   const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
   await writeAtomic(path.join(directory, "tags.json"), JSON.stringify({ version: TAG_TREE_VERSION, groups: tagTree.groups, tags: tagTree.tags }));
+}
+
+const TAGGING_PREFERENCES_VERSION = 1;
+let taggingPreferencesWrite: Promise<unknown> = Promise.resolve();
+
+export async function readWorkspaceTaggingPreferences(root: string): Promise<TaggingPreferences> {
+  await taggingPreferencesWrite;
+  return loadTaggingPreferences(root);
+}
+
+async function loadTaggingPreferences(root: string): Promise<TaggingPreferences> {
+  try {
+    const file = path.join(await workspaceStorageDirectory(root, ["question-bank"], false), "tagging.json");
+    const parsed = JSON.parse(await readFile(file, "utf8"));
+    if (parsed?.version === TAGGING_PREFERENCES_VERSION) return normalizeTaggingPreferences(parsed);
+  } catch { /* Not set yet, or an unreadable file: the defaults. */ }
+  return DEFAULT_TAGGING_PREFERENCES;
+}
+
+/** Changes them one change at a time, so recording a preset's groups and turning a choice on never lose each other. */
+export function updateWorkspaceTaggingPreferences(root: string, change: TaggingChange): Promise<TaggingPreferences> {
+  const next = taggingPreferencesWrite.then(async () => {
+    const current = await loadTaggingPreferences(root);
+    const choices = { ...current.choices, ...change.choices };
+    // An explicit opt-in can restart a deleted branch. Keep exclusions for groups that still exist.
+    if (change.supplementKnowledge === true) {
+      const tree = await readWorkspaceTagTree(root);
+      for (const [course, choice] of Object.entries(choices)) {
+        if (choice?.[KNOWLEDGE_KEY] === false && !subjectKnowledgeGroup(tree, course)) {
+          choices[course] = { ...choice };
+          delete choices[course][KNOWLEDGE_KEY];
+        }
+      }
+    }
+    const updated = normalizeTaggingPreferences({
+      ...current,
+      ...(typeof change.supplementKnowledge === "boolean" ? { supplementKnowledge: change.supplementKnowledge } : {}),
+      choices,
+      presets: [...current.presets, ...(change.addPresets ?? [])].filter(id => !change.removePresets?.includes(id))
+    });
+    const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
+    await writeAtomic(path.join(directory, "tagging.json"), JSON.stringify({ version: TAGGING_PREFERENCES_VERSION, ...updated }));
+    return updated;
+  });
+  taggingPreferencesWrite = next.catch(() => undefined);
+  return next;
 }
 
 async function readWorkspaceRemovedQuestions(root: string): Promise<RemovedQuestionRecord[]> {

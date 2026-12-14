@@ -1,18 +1,23 @@
+import type { WorkspaceListing } from "./workspaceListing";
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
-import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
+import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView, OcrSwitched } from "./settings/ocr";
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
+import type { TagBackfillResult, TaggingChange, TaggingPreferences } from "./questionBank/taggingScope";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
+import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
+import type { KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
+import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
 import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
-import type { DocumentVersions } from "./document/versions";
+import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
 import type { AssistantConversation, AssistantConversationSummary, AssistantEvent, AssistantSendRequest, AssistantStatus, AssistantUiReply, AssistantUiRequest, OrganizeRecord } from "./agent/assistant";
@@ -71,6 +76,8 @@ export interface WorkspaceFileNode {
   unreadable?: boolean;
   /** An original the teacher keeps for reading, such as a textbook: left out of conversion counts and batches. */
   noConversion?: boolean;
+  /** Teacher-selected originals beside this paper. An empty list disables automatic matching. */
+  answerPaths?: string[];
   /** Device and inode, to recognise the same file after it is moved or renamed outside ChalkLee. */
   identity?: string;
 }
@@ -137,12 +144,17 @@ export interface RecentWorkspace {
 }
 
 export interface DocumentBytes {
+  /** Present when a large paper was unchanged throughout its read. */
+  fingerprint?: string;
   data: ArrayBuffer;
   modifiedAt: number;
   size: number;
+  identity?: string;
 }
 
 export interface WriteDocumentResult {
+  /** Identifies the saved bytes for a preview of a large paper. */
+  fingerprint?: string;
   modifiedAt: number;
   size: number;
   /** A save replaces the file, so its identity changes with it. */
@@ -293,7 +305,7 @@ export interface ChalkLeeDesktopApi {
   getConversionRules(): Promise<MarkerRuleSet>;
   saveConversionRules(rules: MarkerRuleSet): Promise<MarkerRuleSet>;
   /** What converting by rules would make of the whole original with these markers, nothing saved; null when newer markers came first. */
-  previewRuleConversion(sourcePath: string, rules: MarkerRuleSet): Promise<RulePreview | null>;
+  previewRuleConversion(sourcePath: string, rules: MarkerRuleSet, joined?: string[]): Promise<RulePreview | null>;
   /** Done trying markers: the PDF pages read for it are let go. */
   endRuleConversionPreview(): Promise<void>;
   /** How far reading a PDF for trying markers has got. */
@@ -317,6 +329,9 @@ export interface ChalkLeeDesktopApi {
   chooseOcr(choice: string): Promise<OcrSettingsView>;
   /** What external AI applications may read scanned pages with. */
   chooseExternalOcr(choice: string): Promise<OcrSettingsView>;
+  setExternalOcrFallback(enabled: boolean): Promise<OcrSettingsView>;
+  /** The balance of the OCR external AI applications read with ran out, and another added one went on. */
+  onOcrSwitched(listener: (switched: OcrSwitched) => void): () => void;
   saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView>;
   deleteOcrConfig(id: string): Promise<OcrSettingsView>;
   revealOcrKey(id: string, field: OcrKeyField): Promise<string>;
@@ -329,7 +344,7 @@ export interface ChalkLeeDesktopApi {
   selectAiModel(serviceId: string, model: string): Promise<AiServicesView>;
   /** The model chosen in settings for converting originals. */
   selectConversionModel(serviceId: string, model: string): Promise<AiServicesView>;
-  setConversionTags(enabled: boolean): Promise<AiServicesView>;
+  setConversionFallback(enabled: boolean): Promise<AiServicesView>;
   /** The 转换要求 each converted paper is tidied by; empty text clears them. */
   setConversionRequirements(text: string): Promise<AiServicesView>;
   /** How much the AI panel's model thinks before answering. */
@@ -373,8 +388,10 @@ export interface ChalkLeeDesktopApi {
   cancelImport(sourcePath: string): Promise<void>;
   onImportProgress(listener: (progress: ImportProgress) => void): () => void;
   readImportHistory(documentPath: string): Promise<ImportHistory | null>;
+  /** The desktop tab associates the record's warnings with its verified copy of the paper. */
+  readOpenPaperImportRecord?(documentPath: string, paper: OpenPaperHistory): Promise<ImportHistory | null>;
   /** Automatic versions of a ChalkLee, newest first, with its first conversion when it has one. */
-  listDocumentVersions(documentPath: string): Promise<DocumentVersions>;
+  listDocumentVersions(documentPath: string, paper?: OpenPaperHistory): Promise<DocumentVersions>;
   /** A version (or "initial") as a new ChalkLee beside the document. */
   copyDocumentVersion(documentPath: string, versionId: string): Promise<WorkspaceFileNode>;
   /** Puts a version back in place; the current content is kept as a version first. */
@@ -386,13 +403,14 @@ export interface ChalkLeeDesktopApi {
   /** Takes a folder off that list, leaving the folder itself alone, and returns the list as it is now. */
   forgetRecentWorkspace(path: string): Promise<RecentWorkspace[]>;
   /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
-  openWorkspaceFolder(path: string): Promise<WorkspaceSnapshot>;
-  restoreWorkspace(): Promise<WorkspaceSnapshot | null>;
-  refreshWorkspace(): Promise<WorkspaceSnapshot>;
+  openWorkspaceFolder(path: string): Promise<WorkspaceListing>;
+  restoreWorkspace(): Promise<WorkspaceListing | null>;
+  refreshWorkspace(): Promise<WorkspaceListing>;
   revealWorkspaceEntry(path: string): Promise<void>;
   /** Opens a file ChalkLee cannot read, such as an EE document, with the program the system opens it with. */
   openInDefaultApp(path: string): Promise<void>;
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
+  setAnswerLinks(paper: string, answers: string[]): Promise<WorkspaceSnapshot>;
   setOriginalConversionNeeded(path: string, needed: boolean): Promise<WorkspaceSnapshot>;
   copyWorkspacePath(path: string, relative?: boolean): Promise<void>;
   /** Folders and files kept in 收藏夹 above the tree, as absolute paths; some may no longer be there. */
@@ -420,6 +438,7 @@ export interface ChalkLeeDesktopApi {
   /** The disk path of a dropped file; empty for content that is not a file on disk. */
   pathForFile(file: File): string;
   readDocument(path: string): Promise<DocumentBytes>;
+  matchesOpenPaper?(path: string, fingerprint: string): Promise<boolean>;
   /** A picture a Markdown note shows from its folder, by its address in the note; null when the workspace has no such picture. */
   readMarkdownImage(path: string, src: string): Promise<{ data: ArrayBuffer; mediaType: string } | null>;
   /** Where the desktop app serves a workspace HTML page; null where pages run from their bytes instead. */
@@ -470,7 +489,23 @@ export interface ChalkLeeDesktopApi {
   readQuestionBankOverview(): Promise<QuestionBankOverview>;
   /** Saved ChalkLee documents with a note, so the file tree can find a document by it. */
   readDocumentNotes?(): Promise<Array<{ path: string; note: string }>>;
-  readQuestionSnapshot(path: string, questionId: string, includeSolutionAssets?: boolean): Promise<QuestionSnapshot>;
+  /** `part` reads subquestion `questionId` by itself with its group's material, as a basket item with `groupId`. */
+  readQuestionSnapshot(path: string, questionId: string, includeSolutionAssets?: boolean, part?: boolean): Promise<QuestionSnapshot>;
+  /** Explanations under headings and in boxes of the saved ChalkLee documents, for the library's 知识. */
+  searchKnowledge?(request: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse>;
+  readKnowledgeSnapshot?(path: string, knowledgeId: string): Promise<KnowledgeSnapshot>;
+  dismissKnowledge?(path: string | ReadonlyArray<{ path: string; knowledgeId: string }>, knowledgeId?: string): Promise<{ undoId: string | null }>;
+  /** Renames a piece of knowledge or gives it other knowledge points, in every document holding it; an empty name or none goes back to its own. */
+  editKnowledge?(path: string, knowledgeId: string, patch: { title?: string | null; tags?: string[]; grade?: number | null }): Promise<{ undoId: string | null; papers: number }>;
+  undoKnowledgeChange?(undoId: string): Promise<KnowledgeUndoResult>;
+  /** A piece of knowledge as its document holds it now, unsaved edits included, for editing on its library card. */
+  readKnowledgeForEdit?(path: string, knowledgeId: string): Promise<KnowledgeForEdit>;
+  /**
+   * Saves a card's edit of a piece of knowledge to its document and to the copies that read the same; `key` is what it
+   * said when opened. `pictures` are the ones made on the card. Says the piece's first block, which an edit can change.
+   */
+  saveKnowledgeContent?(path: string, knowledgeId: string, key: string, after: QuestionContentNode[], pictures?: QuestionCardPicture[]): Promise<QuestionContentSaveResult & { knowledgeId: string }>;
+  undoKnowledgeContent?(undoId: string): Promise<KnowledgeUndoResult>;
   /** The question's first figure (stem first), for compact basket rows; null when it has none. */
   readQuestionThumbnail(path: string, questionId: string): Promise<QuestionThumbnail | null>;
   /** Re-reads the saved document; null when the question is not in its saved content. */
@@ -513,6 +548,13 @@ export interface ChalkLeeDesktopApi {
   readQuestionTagTree(): Promise<QuestionTagTree>;
   /** Saves the tag groups; resolves with the tree as stored (normalized). */
   writeQuestionTagTree(tree: QuestionTagTree): Promise<QuestionTagTree>;
+  /** The workspace's choices about tagging: selected classifications by subject, and which groups came from a preset. Desktop window only. */
+  readQuestionTagging?(): Promise<TaggingPreferences>;
+  /** Changes them; `addPresets` records groups just added from a preset, `removePresets` forgets those of an add undone. Resolves with them as stored. Desktop window only. */
+  updateQuestionTagging?(change: TaggingChange, workspaceRoot: string): Promise<TaggingPreferences>;
+  backfillQuestionTags?(root: string, course: string, groupIds: string[]): Promise<TagBackfillResult>;
+  stopTagBackfill?(root: string): Promise<void>;
+  undoTagBackfill?(root: string, id: string): Promise<QuestionAttributeUndoResult>;
   onQuestionBankChange(listener: (change: QuestionBankChange) => void): () => void;
   /** Tag groups changed by ChalkLee AI; the window's own edits do not come back here. Desktop window only. */
   onQuestionTagTreeChange?(listener: (tree: QuestionTagTree) => void): () => void;

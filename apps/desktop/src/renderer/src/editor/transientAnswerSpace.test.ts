@@ -6,8 +6,12 @@ import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument, type ChalkLeeRootNode } from "@chalklee/format";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { sanitizeChalkLeeEditorJson } from "./editing";
+import { paperRange } from "./paperRange";
 import { chalkLeeExtensions } from "./editorSchema";
-import { ChalkLeeTransientAnswerSpaceExtension, chalkLeeTransientRoomsChoice, chalkLeeTransientRoomsTransaction, isChalkLeeTransientRoom, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
+import {
+  ChalkLeeTransientAnswerSpaceExtension, chalkLeeAutoAnswerSpaceStyle, chalkLeeAutoAnswerSpaceStyleTransaction, chalkLeeTransientRoomsChoice, chalkLeeTransientRoomsTransaction, isChalkLeeTransientRoom,
+  setChalkLeeAnswerSpaceSubject, type ChalkLeeTransientRooms
+} from "./transientAnswerSpace";
 
 const schema = getSchema(chalkLeeExtensions);
 const date = "2026-12-09T00:00:00.000Z";
@@ -26,8 +30,8 @@ const rooms: ChalkLeeTransientRooms = doc => studentAnswerRooms({ ...document, c
 const plugins = (ChalkLeeTransientAnswerSpaceExtension.config.addProseMirrorPlugins as unknown as (this: unknown) => Plugin[]).call({});
 const apply = (state: EditorState, transaction: Transaction) => state.applyTransaction(transaction).state;
 /** The paper turned to the student's, with the room it gives put in, as the editor does just after. */
-function studentPaper() {
-  let state = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content }), plugins: [history(), ...plugins] });
+function studentPaper(blocks: unknown[] = content) {
+  let state = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", attrs: { runtimeLayout: { boxStyles: {} } }, content: blocks }), plugins: [history(), ...plugins] });
   state = apply(state, chalkLeeTransientRoomsChoice(state.tr, rooms));
   return apply(state, chalkLeeTransientRoomsTransaction(state)!);
 }
@@ -37,6 +41,13 @@ const roomsIn = (state: EditorState) => {
   return found;
 };
 const saved = (state: EditorState) => JSON.stringify(sanitizeChalkLeeEditorJson(state.doc.toJSON()));
+const styles = (state: EditorState) => {
+  const found: string[] = [];
+  state.doc.descendants(node => { if (node.type.name === "answerLines") found.push(`${isChalkLeeTransientRoom(node) ? "auto" : "own"} ${node.attrs.style === "blank" ? "blank" : "lines"}`); });
+  return found;
+};
+/** The paper puts its room right again, as its view does just after a change. */
+const settled = (state: EditorState) => { const transaction = chalkLeeTransientRoomsTransaction(state); return transaction ? apply(state, transaction) : state; };
 
 describe("room the student's paper gives worked questions", () => {
   it("is on the paper, paginated with it, but never saved or undone", () => {
@@ -107,5 +118,40 @@ describe("room the student's paper gives worked questions", () => {
     state = apply(state, resized!);
     expect(roomsIn(state)[0].rows).toBe(10);
     expect(saved(state)).not.toContain("answerLines");
+  });
+
+  it("is drawn one way throughout: chosen on any of it, all of it follows, in one step that undoes", () => {
+    let state = studentPaper();
+    expect(styles(state)).toEqual(["auto blank", "auto blank"]);
+    const [room] = roomsIn(state);
+    state = apply(state, state.tr.setSelection(TextSelection.create(state.doc, room.pos + 2)));
+    state = settled(apply(state, chalkLeeAutoAnswerSpaceStyleTransaction(state, "lines")!));
+    expect(styles(state)).toEqual(["auto lines", "auto lines"]);
+    expect(state.doc.attrs.runtimeLayout).toMatchObject({ answerSpaceStyle: "lines" });
+    // Only its look changed: the caret is still in it, and none of it became a question's own.
+    expect(state.selection.from).toBe(room.pos + 2);
+    expect(saved(state)).not.toContain("answerLines");
+    expect(chalkLeeAutoAnswerSpaceStyleTransaction(state, "lines")).toBeNull();
+    undo(state, transaction => { state = apply(state, transaction); });
+    state = settled(state);
+    expect(styles(state)).toEqual(["auto blank", "auto blank"]);
+    expect(state.doc.attrs.runtimeLayout).not.toHaveProperty("answerSpaceStyle");
+  });
+
+  it("is ruled like the paper's own areas, else for subjects answered in sentences", () => {
+    const composition = { type: "question", attrs: { id: "q3", number: { mode: "auto" }, typeName: "书面表达" }, content: [
+      { type: "questionStem", attrs: { id: "q3_stem" }, content: [text("q3_p", "以 My School 为题写一篇短文。"),
+        { type: "answerLines", attrs: { id: "q3_lines" }, content: [{ type: "answerLine", attrs: { id: "q3_l1" } }] }] }] };
+    expect(styles(studentPaper([...content, composition]))).toEqual(["auto lines", "auto lines", "own lines"]);
+    let state = studentPaper();
+    const view = { isDestroyed: false, get state() { return state; }, view: { dispatch: (transaction: Transaction) => { state = apply(state, transaction); } } };
+    setChalkLeeAnswerSpaceSubject(view as never, "英语");
+    expect(styles(settled(state))).toEqual(["auto lines", "auto lines"]);
+    setChalkLeeAnswerSpaceSubject(view as never, "数学");
+    expect(styles(settled(state))).toEqual(["auto blank", "auto blank"]);
+    // Holding only part of a long paper, the editor still counts the areas of the rest.
+    const whole = schema.nodeFromJSON({ type: "doc", attrs: { runtimeLayout: { boxStyles: {} } }, content: [...content, composition] });
+    const shown = EditorState.create({ schema, doc: paperRange(whole, 0, 2).doc });
+    expect(chalkLeeAutoAnswerSpaceStyle(shown)).toBe("lines");
   });
 });

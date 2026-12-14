@@ -54,11 +54,16 @@ export function chineseNumber(text: string): number | undefined {
   return (hundreds ? DIGITS.indexOf(hundreds) * 100 : 0) + (ten ? (tens ? DIGITS.indexOf(tens) : 1) * 10 : 0) + (ones ? DIGITS.indexOf(ones) : 0);
 }
 
-/** "第一讲 图形的规律" and "第1讲" are the same chapter. 课时 divides a 课, so it is a part of one. */
+/**
+ * "第一讲 图形的规律" and "第1讲" are the same chapter. 课时 divides a 课, so it is a part of one. A topic is numbered with
+ * 第 or without it: "专题02 状语从句100题" is "第二专题".
+ */
 export function chapterLabel(text: string): string | undefined {
-  const match = text.normalize("NFKC").trim().match(/^第\s*([一二三四五六七八九十百零〇]+|\d+)\s*(讲|章|单元|课|专题)(?!时|[一-鿿]*[，。；？！,;?!])/);
+  const title = text.normalize("NFKC").trim();
+  const match = title.match(/^第\s*([一二三四五六七八九十百零〇]+|\d+)\s*(讲|章|单元|课|专题)(?!时|[一-鿿]*[，。；？！,;?!])/)
+    ?? title.match(/^(?:专题)\s*([一二三四五六七八九十百零〇]+|\d+)()(?![一-鿿]*[，。；？！,;?!])/);
   const number = match && chineseNumber(match[1]);
-  return number ? `第${number}${match![2]}` : undefined;
+  return number ? `第${number}${match![2] || "专题"}` : undefined;
 }
 
 const TEST_SET = /^(?:综合|期中|期末|阶段|单元|模拟)[^，。；！？,.;!?]{0,8}(?:测试|检测|练习|试)(?:题|卷)?(?:[（(]?[一二三四五六七八九十\d]+[）)]?)?$/;

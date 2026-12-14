@@ -1,6 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { courseQuestionTypeName, questionShapeOf, questionTypeOf, questionTypeRole } from "../questionBank/questionTypes";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
+import { questionPaperSubject } from "../questionBank/search";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "./output";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
@@ -134,9 +135,40 @@ function hasWorkedSolution(question: Node): boolean {
   return false;
 }
 
+export type AnswerSpaceStyle = "blank" | "lines";
+
+/** Subjects answered in sentences, whose papers rule lines to write on; the others leave blank room for working. */
+const RULED_SUBJECTS = new Set(["语文", "英语", "历史", "地理", "道德与法治", "思想政治"]);
+
+/** The style most of a document's own answer areas take, from how many are ruled and how many blank; null when even. */
+export const answerSpaceStyleOfCount = (lines: number, blank: number): AnswerSpaceStyle | null =>
+  lines > blank ? "lines" : blank > lines ? "blank" : null;
+
+/**
+ * The style of the room the paper gives worked questions, and of a document's first area added by hand: the one the
+ * teacher chose on such room (`appearance.answerSpaceStyle`), else the one most of the document's own areas take, so
+ * an English paper ruled for its composition stays ruled, else ruled lines for subjects answered in sentences and
+ * blank room for the rest.
+ */
+export function autoAnswerSpaceStyle(chosen: unknown, own: AnswerSpaceStyle | null, subject: string | null): AnswerSpaceStyle {
+  if (chosen === "lines" || chosen === "blank") return chosen;
+  return own ?? (subject && RULED_SUBJECTS.has(subject) ? "lines" : "blank");
+}
+
+/** `autoAnswerSpaceStyle` for a saved document; its subject as the paper or document properties name it. */
+export function documentAnswerSpaceStyle(document: Pick<ChalkLeeDocument, "appearance" | "metadata" | "content">): AnswerSpaceStyle {
+  const count = { lines: 0, blank: 0 };
+  const visit = (node: Node) => {
+    if (node.type === "answerLines") count[node.attrs?.style === "blank" ? "blank" : "lines"]++;
+    else node.content?.forEach(visit);
+  };
+  visit(document.content as Node);
+  return autoAnswerSpaceStyle(document.appearance.answerSpaceStyle, answerSpaceStyleOfCount(count.lines, count.blank), questionPaperSubject(document, ""));
+}
+
 let created = 0;
 const newId = () => `node_answer_space_${Date.now().toString(36)}_${(created++).toString(36)}`;
-const addRoom = (stem: Node, rows: number, style: "blank" | "lines" = "blank") => {
+const addRoom = (stem: Node, rows: number, style: AnswerSpaceStyle = "blank") => {
   stem.content = [...stem.content ?? [], { type: "answerLines", attrs: { id: newId(), ...(style === "blank" ? { style: "blank" } : {}) },
     content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
 };
@@ -146,7 +178,7 @@ const addRoom = (stem: Node, rows: number, style: "blank" | "lines" = "blank") =
  * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
  * and has no room yet: as many as its written answer takes, else by the parts it asks for. `added` hears of each.
  */
-function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true, style: "blank" | "lines" = "blank"): number {
+function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank"): number {
   if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
@@ -175,7 +207,7 @@ function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, r
  * Gives room to an untyped question (or its subquestions) when it is not answered in place and carries a worked
  * multi-line solution, as in lecture handouts headed 例题精讲 or 变式训练.
  */
-function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: number) => void, apply = true, style: "blank" | "lines" = "blank"): number {
+function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank"): number {
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
     const stem = regionOf(question, "questionStem");
@@ -235,7 +267,8 @@ function studentAnswerSpaceApplies(document: ChalkLeeDocument, options: Document
 
 function reserveStudentAnswerSpace(document: ChalkLeeDocument, apply: boolean): { stemId: string; rows: number }[] {
   const told = toldQuestionTypes(document, "");
-  const style: "blank" | "lines" = document.appearance.answerSpaceStyle === "lines" ? "lines" : "blank";
+  // Only rooms written into the copy take a style: on screen the editor draws them (see transientAnswerSpace.ts).
+  const style = apply ? documentAnswerSpaceStyle(document) : "blank";
   const rooms: { stemId: string; rows: number }[] = [];
   const push = (stem: Node, rows: number) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); };
   const visit = (nodes: readonly Node[]) => {

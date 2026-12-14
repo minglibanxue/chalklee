@@ -66,6 +66,47 @@ it.each([
 });
 
 describe("saving an editable ChalkLee archive", () => {
+  it("saves large raster collections from the current assets through deletion, undo and replacement", async () => {
+    const document = createEmptyChalkLeeDocument("图文卷");
+    const photo = { ...image("photo", []), data: new Uint8Array(16 * 1024 * 1024).fill(47) };
+    const chart = { ...image("chart", []), data: new Uint8Array(4096).fill(1) };
+    const source = await JSZip.loadAsync(await createChalkLeeArchive(document, [photo, chart], { storeCompressedImages: true }));
+    source.file(chart.path, chart.data, { compression: "DEFLATE" });
+    const input = await source.generateAsync({ type: "uint8array" });
+    const editor = await openChalkLeeArchiveForEditing(input);
+    input.fill(0);
+    const changed = { ...chart, data: new Uint8Array(4096).fill(2) };
+    for (const assets of [[chart], [photo, chart], [photo, changed], [chart]]) {
+      const { data } = await editor.prepareSave(document, assets);
+      const zip = await JSZip.loadAsync(data, { checkCRC32: true });
+      expect(zip.file(photo.path) !== null).toBe(assets.includes(photo));
+      if (assets.includes(chart)) expect(zipCompressionMethods(data).get(chart.path)).toBe(8);
+      const saved = await readChalkLeeArchive(data);
+      expect(saved.assets.chart).toEqual(assets.at(-1)!.data);
+      if (assets.includes(photo)) expect(Buffer.from(saved.assets.photo).equals(photo.data)).toBe(true);
+      new Uint8Array(data).fill(0);
+    }
+  });
+
+  it("saves the same paper and resources with a separately compressed document entry or the ordinary encoder", async () => {
+    const paper = createEmptyChalkLeeDocument("试卷");
+    const figure = image("figure", [1, 2, 3]);
+    const opened = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, [figure]));
+    const edited = { ...paper, metadata: { ...paper.metadata, title: "已改" } };
+    const saved = await opened.prepareSave(edited, [figure], async (path, text, date) => {
+      const entry = new JSZip();
+      entry.file(path, text, { date });
+      const packed = await entry.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } });
+      return (await JSZip.loadAsync(packed)).file(path)!;
+    });
+    const fallback = await opened.prepareSave(edited, [figure], async () => undefined);
+    const zip = await JSZip.loadAsync(saved.data, { checkCRC32: true });
+    expect(zip.file("document.json")?.date).toEqual((await JSZip.loadAsync(fallback.data)).file("document.json")?.date);
+    expect(await readChalkLeeArchive(saved.data)).toEqual(fallback.canonical);
+    expect(await readChalkLeeArchive(fallback.data)).toEqual(saved.canonical);
+    expect(zipCompressionMethods(saved.data).get("document.json")).toBe(8);
+  });
+
   it("keeps STORE and DEFLATE entries in a mixed archive across text edits", async () => {
     const document = createEmptyChalkLeeDocument("试卷");
     const figure = image("figure", [1, 2, 3]);
@@ -110,6 +151,23 @@ describe("saving an editable ChalkLee archive", () => {
     expect(zip.file("extra.txt")).toBeNull();
   });
 
+  it("takes ownership only when requested and keeps the transferred images through repeated saves", async () => {
+    const paper = createEmptyChalkLeeDocument("试卷");
+    const figure = image("figure", [1, 2, 3]);
+    const bytes = await createChalkLeeArchive(paper, [figure]);
+    const input = Uint8Array.from(bytes).buffer;
+    await openChalkLeeArchiveForEditing(input);
+    expect(input.byteLength).toBe(bytes.length);
+    const opened = await openChalkLeeArchiveForEditing(input, { transfer: true });
+    expect(input.byteLength).toBe(0);
+    for (const title of ["修订", "定稿"]) {
+      const { data } = await opened.prepareSave({ ...paper, metadata: { ...paper.metadata, title } }, [figure]);
+      const saved = await readChalkLeeArchive(data);
+      expect(saved.assets.figure).toEqual(figure.data);
+      expect(saved.document.metadata.title).toBe(title);
+    }
+  });
+
   it("keeps its packed source independent of buffers handed to other callers", async () => {
     const document = createEmptyChalkLeeDocument("试卷");
     const figure = image("figure", [1, 2, 3]);
@@ -141,6 +199,44 @@ describe("saving an editable ChalkLee archive", () => {
       expect(await readChalkLeeArchive(output.data)).toEqual(output.canonical);
       const zip = await JSZip.loadAsync(output.data, { checkCRC32: true });
       expect(zip.file(figure.path)?.date.toISOString()).toBe(documents[index].metadata.updatedAt);
+    }
+  });
+
+  it("can retry after an interrupted save and replace a previously reused picture at the same path", async () => {
+    const paper = createEmptyChalkLeeDocument("试卷");
+    const figure = image("figure", [1, 2, 3]);
+    const opened = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, [figure]));
+    const first = await opened.prepareSave(paper, [figure]);
+    const edited = { ...paper, metadata: { ...paper.metadata, title: "重试" } };
+    const replacement = image("figure", [3, 2, 1]);
+    await expect(opened.prepareSave(edited, [replacement], async () => {
+      throw new Error("interrupted");
+    })).rejects.toThrow("interrupted");
+    const retry = await opened.prepareSave(edited, [replacement], undefined, async () => {});
+    expect((await readChalkLeeArchive(first.data)).assets.figure).toEqual(figure.data);
+    const next = await readChalkLeeArchive(retry.data);
+    expect(next).toEqual(retry.canonical);
+    expect(next.document.metadata.title).toBe("重试");
+    expect(next.assets.figure).toEqual(replacement.data);
+    await JSZip.loadAsync(retry.data, { checkCRC32: true });
+  });
+
+  it("keeps all long-paper blocks and only the current pictures through deletion and undo", async () => {
+    const paper = createEmptyChalkLeeDocument("图文卷");
+    const blocks = Array.from({ length: 1050 }, (_, i) => ({
+      type: "paragraph" as const, attrs: { id: "p" + i }, content: [{ type: "text" as const, text: "题目 " + i }]
+    }));
+    paper.content.content.push(...blocks);
+    const figures = Array.from({ length: 130 }, (_, i) => image("fig" + i, [i, 2, 3]));
+    const editor = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, figures));
+    for (const assets of [figures.slice(1), figures.slice(1), figures]) {
+      const { data, canonical } = await editor.prepareSave(paper, assets, undefined, async () => {});
+      const saved = await readChalkLeeArchive(data);
+      expect(saved).toEqual(canonical);
+      expect(saved.document.content).toEqual(paper.content);
+      expect(saved.assets).toEqual(Object.fromEntries(assets.map(a => [a.id, a.data])));
+      const zip = await JSZip.loadAsync(data, { checkCRC32: true });
+      expect(Boolean(zip.file(figures[0].path))).toBe(assets === figures);
     }
   });
 

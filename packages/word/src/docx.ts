@@ -121,6 +121,8 @@ export async function parseDocx(bytes: Uint8Array, options: { includeEquations?:
     const outline = number(value(child(n, "pPr"), "outlineLvl"));
     styles.set(n.attrs.styleId!, { basedOn: value(n, "basedOn"), p: paragraphProperties(child(n, "pPr")), r: runProperties(child(n, "rPr")), heading: outline !== undefined && outline < 9 ? outline + 1 : undefined, node: n });
   }
+  // An outline level on the default paragraph style would make every body paragraph a heading; some generated papers set it.
+  if (defaultStyle && styles.get(defaultStyle)?.heading !== undefined) styles.get(defaultStyle)!.heading = undefined;
   function style(id: string | undefined, seen = new Set<string>()): Omit<Style, "node"> {
     const s = id ? styles.get(id) : undefined;
     if (!s || seen.has(id!)) return { p: {}, r: {} };

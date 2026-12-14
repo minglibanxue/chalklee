@@ -6,6 +6,31 @@ import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
 describe("printing the editor's sheets", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("restores the live spacers and scroll position when copying a long print fails", () => {
+    const pages = Array.from({ length: 130 }, (_, i) => i + 1);
+    const { document } = parseHTML(`<div class="chalklee-editor-scroll"><article class="chalklee-paper">
+      <div class="chalklee-paper-sheets">${pages.map(() => '<div class="chalklee-paper-sheet"></div>').join("")}</div>
+      <div class="chalklee-editor-content">${pages.slice(1).map(i =>
+        `<span class="chalklee-page-gap" data-page="${i}" style="height:165px;--chalklee-gap-fill:13px;--chalklee-gap-mb:60px;--chalklee-gap-mt:60px;--chalklee-gap-band:32px"></span><p>Next sheet</p>`).join("")}</div>
+    </article></div>`);
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    paper.querySelector(".chalklee-paper-sheet")!.getBoundingClientRect = () => ({ top: 0, height: 1120 }) as DOMRect;
+    const scroll = paper.parentElement!;
+    scroll.scrollTop = 3200;
+    const spans = Array.from(paper.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
+    const original = spans.map(span => span.style.cssText);
+    vi.spyOn(paper, "cloneNode").mockImplementation(() => {
+      expect(spans[0].style.cssText).not.toBe(original[0]);
+      expect(scroll.scrollTop).toBe(0);
+      scroll.scrollTop = 2000;
+      throw Error("Cannot copy print sheet");
+    });
+    expect(() => createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("Paper").appearance.page))
+      .toThrow("Cannot copy print sheet");
+    expect(spans.map(span => span.style.cssText)).toEqual(original);
+    expect(scroll.scrollTop).toBe(3200);
+  });
+
   it("preserves each sheet's offset and the laid-out content without changing the live paper", () => {
     const { document } = parseHTML(`<article class="chalklee-paper hide-answers" style="transform:scale(.8)" data-zoom=".8">
       <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet" style="top:0px"></div><div class="chalklee-paper-sheet" style="top:1154px"></div></div>

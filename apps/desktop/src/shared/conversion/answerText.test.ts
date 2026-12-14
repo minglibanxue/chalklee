@@ -23,6 +23,12 @@ describe("source-only compact answers", () => {
     for (const text of texts) expect(compactImportAnswers(text, true)).toBeUndefined();
     expect(compactImportAnswers("21. first 23. next", true)?.map(entry => entry.number)).toEqual(["21", "23"]);
   });
+  it("reads a row of answers some of which are numbers, by the numbers with a point going up one by one", () => {
+    expect(compactImportAnswers("9. 2024 10. - 2 11. \uFFFC 12. 9 13. \uFFFC")?.map(entry => [entry.number, entry.text])).toEqual([["9", "2024"], ["10", "- 2"], ["11", "\uFFFC"], ["12", "9"], ["13", "\uFFFC"]]);
+    const paragraph = (id: string, content: any[]): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content });
+    const blocks = [paragraph("key", [{ type: "text", text: "数学答案" }]), paragraph("fill", [{ type: "text", text: "9. 2024 10. - 2 11. " }, { type: "mathInline", attrs: { latex: "\\dfrac{1}{a}" } }, { type: "text", text: " 12. 9" }])];
+    expect(expandWordAnswerSources(blocks).map(block => block.attrs.id)).toEqual(["key", "fill_answer_9", "fill_answer_10", "fill_answer_11", "fill_answer_12"]);
+  });
   describe("a book's answers under a part title", () => {
     const paragraph = (id: string, ...content: any[]): ChalkLeeBlockNode => ({ type: "paragraph", attrs: { id }, content: content.map(item => typeof item === "string" ? { type: "text", text: item } : item) });
     const picture = (assetId: string) => ({ type: "imageInline", attrs: { assetId, alt: "" } });
@@ -380,6 +386,20 @@ describe("source-only compact answers", () => {
       ["测试题", "heading", undefined], ["1. (1) 19, 21", "answer", "1"], ["(2) 55, 50", "answer", "1"], ["2. 8", "answer", "2"]
     ]);
     expect(compactImportAnswers("7. 1, 6, 1. 7", true)).toBeUndefined();
+  });
+
+  it("ends a part's key at the next part's title when that part has a key of its own, whatever the title's style", () => {
+    const entries = (texts: string[]) => wordSourceEntries(texts.map((text, i) => ({ type: "paragraph", attrs: { id: `s${i}` }, content: [{ type: "text", text }] })) as any)
+      .map(entry => [entry.text.slice(0, 6), entry.role, entry.questionNumber]);
+    const topic = (title: string, verbs: string[]) => [title, ...verbs.map((verb, i) => `${i + 1}. He ________ (${verb}) every day.`), "参考答案：",
+      ...verbs.flatMap((verb, i) => [`${i + 1}. ${verb}s`, "【详解】句意：……"])];
+    expect(entries([...topic("专题01 一般现在时", ["walk", "run"]), ...topic("专题02 现在进行时", ["swim", "read"])]).slice(8)).toEqual([
+      ["专题02 现", "heading", undefined], ["1. He ", "body", "1"], ["2. He ", "body", "2"], ["参考答案：", "heading", undefined],
+      ["1. swi", "answer", "1"], ["【详解】句意", "analysis", "1"], ["2. rea", "answer", "2"], ["【详解】句意", "analysis", "2"]
+    ]);
+    // A key at the end of the book, by chapters: the chapters' titles in it are the key's.
+    expect(entries(["第一章 一般现在时", "1. He ________ (walk) every day.", "第二章 现在进行时", "1. He ________ (swim) now.", "参考答案：", "第一章", "1. walks", "第二章", "1. is swimming"]).slice(5))
+      .toEqual([["第一章", "heading", undefined], ["1. wal", "answer", "1"], ["第二章", "heading", undefined], ["1. is ", "answer", "1"]]);
   });
 
   it("keeps a solution's points in an answer paper whose title opens an answer section", () => {

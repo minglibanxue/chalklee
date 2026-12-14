@@ -33,6 +33,8 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
 #chalklee-print-root :is(h1, h2, h3, h4, h5, h6) { break-after: avoid-page; }`;
   root.append(printStyle);
   const clone = paper.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll(".chalklee-image-preview").forEach(element => element.remove());
+  clone.querySelectorAll(".is-drag-source").forEach(element => element.classList.remove("is-drag-source", "is-drag-previewing", "is-drag-single-line"));
   for (const question of clone.querySelectorAll<HTMLElement>('.chalklee-question-object[data-pagination-keep-together="true"]')) {
     // Imported question styles may set break-inside:auto inline. Apply the
     // measured screen constraint at that same cascade level in the print copy.
@@ -94,6 +96,7 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
   if (options.analysis !== undefined) clone.classList.toggle("hide-analysis", !options.analysis);
   if (options.answerSpace !== undefined) clone.classList.toggle("hide-answer-space", !options.answerSpace);
   if (options.notes !== undefined) clone.classList.toggle("hide-notes", !options.notes);
+  if (options.aiMarks !== undefined) clone.classList.toggle("hide-ai-marks", !options.aiMarks);
   const designLayout = clone.querySelector<HTMLStyleElement>("style[data-chalklee-design-layout]");
   if (designLayout && paper.dataset.chalkleeDesign) designLayout.textContent = chalkLeeDesignLayoutCss(paper, paper.dataset.chalkleeDesign);
   // Apply pagination hints only to the detached print copy. Preserve its DOM
@@ -173,7 +176,7 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
     sheet.querySelectorAll("[data-empty]").forEach(element => element.remove());
     surface?.before(sheet);
   }
-  clone.querySelectorAll(".chalklee-image-tools, .chalklee-image-resize-controls, .chalklee-question-basket-mark, .chalklee-answer-lines-controls").forEach(element => element.remove());
+  clone.querySelectorAll(".chalklee-image-tools, .chalklee-image-resize-controls, .chalklee-question-bar, .chalklee-question-basket-mark, .chalklee-box-head, .chalklee-knowledge-layer, .chalklee-answer-lines-controls").forEach(element => element.remove());
   let pairedQuestions: ReturnType<typeof elementsByNodeId> | undefined;
   for (const row of clone.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
     const [firstId, secondId] = Array.from(row.querySelectorAll<HTMLElement>("[data-pair-question]"), cell => cell.dataset.pairQuestion);

@@ -22,14 +22,14 @@ beforeEach(() => {
   window.HTMLElement.prototype.matches = function (selector: string) {
     return selector === ":popover-open" ? this.hasAttribute("data-popover-open") : matches.call(this, selector);
   };
-  Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 180 });
   root = createRoot(document.getElementById("root")!);
 });
-afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root.unmount()); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function mount() {
+function mount(x = 1038, y = 675, height = 180) {
+  vi.spyOn(window.HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 200, height } as DOMRect);
   const open = vi.fn(), disabled = vi.fn(), copy = vi.fn(), close = vi.fn();
-  act(() => root.render(<AppContextMenu x={1038} y={675} label="文档操作" onClose={close} items={[
+  act(() => root.render(<AppContextMenu x={x} y={y} label="文档操作" onClose={close} items={[
     { value: "open", label: "打开", icon: null, onSelect: open },
     { value: "disabled", label: "不可用", icon: null, disabled: true, onSelect: disabled },
     { value: "copy", label: "复制路径", icon: null, separatorBefore: true, onSelect: copy }
@@ -47,10 +47,26 @@ describe("themed context menu", () => {
   it("keeps the menu inside the bottom/right window edges in the top layer", () => {
     const { menu } = mount();
     expect(menu.hasAttribute("data-popover-open")).toBe(true);
-    expect(Number.parseFloat(menu.style.left) + Number.parseFloat(menu.style.width)).toBeLessThanOrEqual(1032);
-    expect(Number.parseFloat(menu.style.top) + 180).toBeLessThanOrEqual(672);
+    expect(Number.parseFloat(menu.style.left) + Number.parseFloat(menu.style.width)).toBe(1038 - 6);
+    expect(Number.parseFloat(menu.style.top) + 180).toBe(675 - 6);
     expect(document.getElementById("root")!.contains(menu)).toBe(false);
     expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
+  });
+
+  it("shows the full menu beside the pointer when neither side has enough height", () => {
+    const { menu } = mount(90, 340, 600);
+    const top = Number.parseFloat(menu.style.top);
+    expect(Number.parseFloat(menu.style.left)).toBeGreaterThan(90);
+    expect(Number.parseFloat(menu.style.maxHeight)).toBeGreaterThanOrEqual(600);
+    expect(top).toBeGreaterThanOrEqual(8);
+    expect(top + 600).toBeLessThanOrEqual(672);
+  });
+
+  it("uses the entire available height for a menu taller than the window", () => {
+    const { menu } = mount(980, 400, 800);
+    expect(Number.parseFloat(menu.style.left) + Number.parseFloat(menu.style.width)).toBeLessThan(980);
+    expect(Number.parseFloat(menu.style.top)).toBe(8);
+    expect(Number.parseFloat(menu.style.maxHeight)).toBe(680 - 16);
   });
 
   it("skips disabled items, wraps navigation and invokes the highlighted action once", () => {

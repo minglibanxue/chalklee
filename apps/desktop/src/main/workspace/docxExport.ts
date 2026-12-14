@@ -15,7 +15,10 @@ export function setDocxDefaultFonts(value: unknown) {
   defaultFonts = { latin: face(fonts.latin), chinese: face(fonts.chinese) };
 }
 
-/** Normalize pictures to PNG so the exported document also opens in older Word versions. */
+/**
+ * Pictures go into Word as they are stored when Word reads them, JPEG photos and scans staying JPEG, so the document
+ * is no larger than it has to be; other pictures and drawings become PNG, which every Word version opens.
+ */
 export async function renderChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<Uint8Array> {
   let host: BrowserWindow | undefined;
   // The parts the document did not choose itself take this computer's defaults; already applied, they stay as they are.
@@ -38,6 +41,9 @@ export async function renderChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       }
       const image = nativeImage.createFromBuffer(Buffer.from(data));
       if (image.isEmpty()) throw new Error("这份文档中有无法导出的图片，请替换后重试。");
+      // By the bytes themselves: a picture's recorded type may not be what it holds.
+      const kind = data[0] === 0xff && data[1] === 0xd8 ? "image/jpeg" : data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47 ? "image/png" : undefined;
+      if (kind) return { data, mediaType: kind, ...image.getSize() };
       return { data: new Uint8Array(image.toPNG()), mediaType: "image/png", ...image.getSize() };
     });
   } finally { host?.destroy(); }

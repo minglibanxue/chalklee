@@ -51,8 +51,8 @@ export type FigureRedrawResult =
   | { status: "unsupported"; kind: string }
   /** The model's replies could not be used; nothing is tried again by itself. */
   | { status: "failed" }
-  /** No model service is set up to draw with; an AI app outside ChalkLee can still draw it. */
-  | { status: "no-model" }
+  /** No model service is set up to draw with, or its balance ran out (`balance`); an AI app outside ChalkLee can still draw it. */
+  | { status: "no-model"; balance?: true }
   | { status: "cancelled" };
 
 export const FIGURE_SAID_MAX_LENGTH = 500;

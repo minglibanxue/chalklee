@@ -19,7 +19,7 @@ describe("ChalkLee focused question frame", () => {
   });
 
   it("shares the explicit selection with the inspector, including while property controls have focus", () => {
-    expect(css).toMatch(/\.chalklee-question-object\.is-editing:not\(\.selected\):not\(\[data-question-drop\]\)::before\s*\{\s*opacity:\s*1;/);
+    expect(css).toMatch(/\.chalklee-question-object\.is-editing:not\(\.selected\):not\(\[data-question-drop\]\)::before\s*\{[^}]*opacity:\s*1;/);
     expect(css).toContain(".chalklee-question-object.selected.is-editing {");
     expect(/^\.chalklee-question-object\.selected \{/m.test(css)).toBe(false);
     expect(css).not.toContain(".ProseMirror-focused .chalklee-question-object.is-editing");

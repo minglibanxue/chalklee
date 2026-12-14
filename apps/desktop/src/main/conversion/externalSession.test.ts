@@ -6,19 +6,23 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
 import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
-import { makeDocument, readImportHistory } from "./documentImport";
+import { makeDocument, readImportHistory, saveImportDocument } from "./documentImport";
+import { preserveImportPage } from "./draft";
+import { builtInProgress } from "../../shared/conversion/tasks";
 import { scanWorkspace } from "../workspace/files";
+import { writeWorkspaceTagTree } from "../questionBank/questionIndex";
 
 const image = { getSize: () => ({ width: 1000, height: 1000 }), toBitmap: () => new Uint8Array(4000000).fill(255), crop: () => image, toDataURL: () => "data:image/png;base64,aW1hZ2U=", toPNG: () => Buffer.from("image") };
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => image, createFromBuffer: () => image, createFromBitmap: () => image } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(() => { throw new Error("External conversion must not load internal AI credentials"); }), conversionRequirements: vi.fn(async () => "") }));
 vi.mock("./model", () => ({ IMPORT_PROMPT_VERSION: "test", runImportAgent: vi.fn(() => { throw new Error("External conversion must not run internal AI"); }) }));
+const drawn = vi.hoisted(() => ({ count: 0 }));
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
-  async render() { return { pdf: Buffer.from("%PDF-test"), pageCount: 2, audit: { issues: [] } }; }
+  async render() { drawn.count++; return { pdf: Buffer.from("%PDF-test"), pageCount: 2, audit: { issues: [] } }; }
   async pages(_pdf: Buffer, pages: number[]) { return { count: 2, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }; }
   close() {}
 } }));
-import { ExternalImportService } from "./externalSession";
+import { ExternalImportService, renderChalkLeePreview } from "./externalSession";
 import type { ExternalConversionEvent } from "./taskQueue";
 import { getAiCredentials } from "../settings/ai";
 import { runImportAgent } from "./model";
@@ -44,6 +48,16 @@ async function writeOwnArchive(directory: string, name: string, stems: string[])
 }
 
 describe("external-agent conversion sessions", () => {
+  it("draws a document once to look at its pages a few at a time, and draws it again once it changes", async () => {
+    const shutdown = new AbortController().signal, before = drawn.count;
+    const document = Buffer.from(`document ${Math.random()}`), changed = Buffer.from(`changed ${Math.random()}`);
+    expect((await renderChalkLeePreview(document, [1], shutdown)).images.map(image => image.page)).toEqual([1]);
+    expect((await renderChalkLeePreview(document, [2], shutdown)).images.map(image => image.page)).toEqual([2]);
+    expect(drawn.count - before).toBe(1);
+    await renderChalkLeePreview(changed, [1], shutdown);
+    expect(drawn.count - before).toBe(2);
+  });
+
   it("delivers a whole document the agent made with its own tools as the conversion of the original", async () => {
     const opened = await service.openDocument(input.sourcePath);
     expect(opened).toMatchObject({ source: input.sourcePath, sourceKind: "pdf", pageCount: 1 });
@@ -54,7 +68,7 @@ describe("external-agent conversion sessions", () => {
       own.provenance!.sources[0].sha256 = "0".repeat(64);
       own.provenance!.anchors = [{ nodeId: "q1_p", sourceId: "original", locator: { kind: "pdf", page: 1, box: [80, 120, 600, 40] } }];
       own.content.content = [
-        { type: "question", attrs: { id: "q1", kind: "solution", number: { mode: "fixed", label: "1" } }, content: [{ type: "questionStem", attrs: { id: "q1_stem" }, content: [
+        { type: "question", attrs: { id: "q1", kind: "solution", number: { mode: "fixed", label: "1" }, tags: ["底稿里未选的标签"] }, content: [{ type: "questionStem", attrs: { id: "q1_stem" }, content: [
           { type: "paragraph", attrs: { id: "q1_p" }, content: [{ type: "text", text: "火柴摆成的算式 " }, { type: "mathInline", attrs: { latex: "5+7=12" } }] },
           { type: "graphic", attrs: { id: "q1_g", svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><line x1="0" y1="10" x2="40" y2="10" stroke="black"/></svg>', widthPercent: 40 } }
         ] }] }
@@ -69,7 +83,9 @@ describe("external-agent conversion sessions", () => {
       expect(await service.previewOwn(sessionId, file, [2])).toMatchObject({ pageCount: 2, pages: [2], audit: { issues: [] }, images: [{ page: 2 }] });
       const checks = [{ nodeId: "q1_g", question: "1", reason: "原稿火柴有一根看不清，按 12 根画的" }];
       // Tags come from the teacher's tree, chosen by the document's own question IDs before it is saved.
+      await writeWorkspaceTagTree(root, { groups: [{ id: "topic", name: "专题", children: ["火柴棒算式"] }], tags: [] });
       const asked: any = await service.finishOwn(sessionId, "Codex", { document: file, checks });
+      expect(asked.tagging.tagTree).toEqual([{ 专题: ["火柴棒算式"] }]);
       expect(asked).toMatchObject({ delivered: false });
       expect(asked.tagging.questions.map((question: { id: string }) => question.id)).toEqual(["q1"]);
       const result: any = await service.finishOwn(sessionId, "Codex", { document: file, checks }, false, { tags: { q1: ["火柴棒算式"] } });
@@ -95,22 +111,21 @@ describe("external-agent conversion sessions", () => {
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 
-  it("checks a document the agent made against the original's text, goes on with its draft, and converts into the original's document", async () => {
+  it("sends a document the agent made back once with what of the original's text it lacks, goes on with its draft, and converts into the original's document", async () => {
     const sentences = ["1．小明从家出发沿一条笔直的公路向东走了三千米到达学校", "2．把一张长方形纸片沿虚线折叠，使两条边互相重合"];
     input.units[0].pdfText = { candidate: true, reason: "", blocks: [], omittedMargins: [], lines: sentences.map((text, index) => ({ ref: `l${index}`, text, box: [80, 200 + index * 100, 800, 30] as [number, number, number, number] })) };
     const outside = await mkdtemp(path.join(tmpdir(), "chalklee-own-"));
     try {
       const { sessionId } = await service.openDocument(input.sourcePath);
       const half = await writeOwnArchive(outside, "half.chalklee", ["小明从家出发沿一条笔直的公路向东走了三千米到达学校"]);
-      // Shown while making it, required when delivering it.
+      // Shown while making it, asked about when delivering it.
       const preview: any = await service.previewOwn(sessionId, half);
-      expect(preview.missing).toEqual([expect.objectContaining({ id: expect.stringMatching(/^chk_[0-9a-f]{8}$/), issue: expect.stringContaining("把一张长方形纸片") })]);
-      await expect(service.finishOwn(sessionId, "Codex", { document: half }, false, { tags: {} })).rejects.toThrow(`[${preview.missing[0].id}]`);
+      expect(preview.problems).toEqual([expect.objectContaining({ id: expect.stringMatching(/^chk_[0-9a-f]{8}$/), page: 1, issue: expect.stringContaining("把一张长方形纸片") })]);
       // Unfinished, it is saved as a draft beside the original; delivered whole later, it goes into that same document.
       const draft: any = await service.finishOwn(sessionId, "Codex", { document: half }, true);
       expect(draft.record.conversion.status).toBe("draft");
-      // The draft's own file delivered whole is a new delivery, checked like any other.
-      await expect(service.finishOwn(sessionId, "Codex", { document: half }, false, { tags: {} })).rejects.toThrow(`[${preview.missing[0].id}]`);
+      // The draft's own file delivered whole is a delivery like any other: sent back once with what it lacks.
+      expect(await service.finishOwn(sessionId, "Codex", { document: half }, false, { tags: {} })).toMatchObject({ delivered: false, problems: [{ id: preview.problems[0].id }] });
       const whole: any = await service.finishOwn(sessionId, "Codex", { document: await writeOwnArchive(outside, "whole.chalklee", ["小明从家出发沿一条笔直的公路向东走了三千米到达学校", "把一张长方形纸片沿虚线折叠，使两条边互相重合"]) }, false, { tags: {} });
       expect(whole.file.path).toBe(draft.file.path);
       expect(whole.record.conversion.status).toBe("converted");
@@ -119,11 +134,44 @@ describe("external-agent conversion sessions", () => {
       // kept with the agent's reason, and the teacher is pointed to it.
       const again = await service.openDocument(input.sourcePath);
       expect(again).toMatchObject({ convertsInto: path.basename(whole.file.path) });
-      await expect(service.finishOwn(again.sessionId, "Claude Code", { document: half }, false, { tags: {} })).rejects.toThrow("找不到");
-      const kept: any = await service.finishOwn(again.sessionId, "Claude Code", { document: half }, false, { tags: {} }, [{ id: preview.missing[0].id, reason: "核对原稿，这一行印在图里，不是题目文字" }]);
+      expect(await service.finishOwn(again.sessionId, "Claude Code", { document: half }, false, { tags: {} })).toMatchObject({ delivered: false, next: expect.stringContaining("只退回这一次") });
+      const kept: any = await service.finishOwn(again.sessionId, "Claude Code", { document: half }, false, { tags: {} }, [{ id: preview.problems[0].id, reason: "核对原稿，这一行印在图里，不是题目文字" }]);
       expect(kept.file.path).toBe(whole.file.path);
       expect(kept.record.conversion.followUp.items).toEqual([expect.objectContaining({ page: 1, reason: expect.stringContaining("Claude Code 的说明：核对原稿，这一行印在图里") })]);
+      // Sent back once, what the agent leaves as it was is delivered and pointed out to the teacher.
+      const left = await service.openDocument(input.sourcePath);
+      expect(await service.finishOwn(left.sessionId, "Claude Code", { document: half }, false, { tags: {} })).toMatchObject({ delivered: false });
+      const delivered: any = await service.finishOwn(left.sessionId, "Claude Code", { document: half }, false, { tags: {} });
+      expect(delivered.record.conversion.followUp.items).toEqual([expect.objectContaining({ page: 1, reason: expect.stringContaining("有 1 行文字没有收进文档：“2．把一张长方形纸片") })]);
       expect((await readdir(root, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".chalklee")).map(entry => entry.name)).toEqual([path.basename(whole.file.path)]);
+    } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it("puts a delivered document right as ChalkLee's own conversion is put right: a solved copy joins the paper and a number printed in a stem is the question's", async () => {
+    const sentences = ["1．小明从家出发沿一条笔直的公路向东走了三千米到达学校", "2．把一张长方形纸片沿虚线折叠，使两条边互相重合"];
+    input.units[0].pdfText = { candidate: true, reason: "", blocks: [], omittedMargins: [], lines: sentences.map((text, index) => ({ ref: `l${index}`, text, box: [80, 200 + index * 100, 800, 30] as [number, number, number, number] })) };
+    const outside = await mkdtemp(path.join(tmpdir(), "chalklee-own-"));
+    try {
+      const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
+      const question = (id: string, number: object, stem: string, answer?: string) => ({ type: "question", attrs: { id, kind: "choice", number }, content: [
+        { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, stem)] },
+        ...answer ? [{ type: "questionAnswer", attrs: { id: `${id}_answer` }, content: [paragraph(`${id}_ap`, answer)] }] : []] });
+      const title = (id: string) => ({ type: "heading", attrs: { id, level: 1 }, content: [{ type: "text", text: "期中测试" }] });
+      const own = makeDocument("自己整理", input, "paper.pdf");
+      // The paper, its first number written again in its stem and its second only there, then its solved copy under its title again.
+      own.content.content = [title("h1"), question("q1", { mode: "fixed", label: "1" }, sentences[0]), question("q2", { mode: "auto" }, sentences[1]),
+        title("h2"), question("c1", { mode: "fixed", label: "1" }, sentences[0].slice(2), "三千米"), question("c2", { mode: "fixed", label: "2" }, sentences[1].slice(2), "两条边重合")] as any;
+      const file = path.join(outside, "own.chalklee");
+      await writeFile(file, await createChalkLeeArchive(own, []));
+      const { sessionId } = await service.openDocument(input.sourcePath);
+      const preview: any = await service.previewOwn(sessionId, file);
+      expect(preview.problems).toBeUndefined();
+      expect(preview.settledNote).toContain("程序修补");
+      const delivered: any = await service.finishOwn(sessionId, "Codex", { document: file }, false, { tags: {} });
+      const blocks = (await readChalkLeeArchive(await readFile(delivered.file.path))).document.content.content as any[];
+      expect(blocks.map(block => block.type)).toEqual(["heading", "question", "question"]);
+      expect(blocks.slice(1).map(block => [block.attrs.number, importText(block.content[0]), importText(block.content.find((region: any) => region.type === "questionAnswer"))]))
+        .toEqual([[{ mode: "fixed", label: "1" }, sentences[0].slice(2), "三千米"], [{ mode: "fixed", label: "2" }, sentences[1].slice(2), "两条边重合"]]);
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 
@@ -157,6 +205,48 @@ describe("external-agent conversion sessions", () => {
     const scan: any = await service.openDocument("paper.pdf");
     expect(scan.start).toBeUndefined();
     expect(scan.startNote).toContain("扫描件");
+  });
+
+  it("takes a plan written over the rules' reading, as ChalkLee AI's model writes one, and organizes it with the same checks", async () => {
+    const sourcePath = path.join(root, "期中.docx");
+    await writeFile(sourcePath, "word bytes");
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] }) as any;
+    input = { ...input, sourcePath, sourceHash: createHash("sha256").update("word bytes").digest("hex"), units: [{ id: "part_1", label: "第 1 部分", nativeReferences: true, images: [], blocks: [
+      paragraph("s1", "一、选择题"), paragraph("s2", "1．下列各数中，最小的数是（　　）"), paragraph("s3", "A．-2　　B．0　　C．1　　D．3"),
+      paragraph("s4", "2．一个三角形的两个内角分别是 4O° 和 60°，第三个内角是多少度？")] }] };
+    const opened: any = await service.openDocument("期中.docx");
+    expect(opened.start).toMatchObject({ plan: path.join(opened.start.folder, "plan.json"), source: path.join(opened.start.folder, "source.txt") });
+    // The listing is the one ChalkLee AI's model reads, the rules' items named in it; the plan cites them.
+    const source = await readFile(opened.start.source, "utf8");
+    expect(source).toContain("[s2 第1题 R2题干] 1．下列各数中");
+    const plan = JSON.parse(await readFile(opened.start.plan, "utf8"));
+    expect(plan.corrections).toEqual([]);
+    expect(plan.fragments.map((fragment: any) => fragment.blocks)).toContainEqual([{ rules: "R2" }]);
+    // Delivered as it is, it is the rules' document.
+    expect(await service.previewOwn(opened.sessionId, opened.start.plan)).toMatchObject({ pageCount: 2 });
+    expect((await service.previewOwn(opened.sessionId, opened.start.plan) as any).problems).toBeUndefined();
+    // A fragment the checks refuse is sent back once, said the way it is put right in the plan; its paragraphs are organized by the rules meanwhile.
+    const written = { corrections: [{ ref: "s4", text: "2．一个三角形的两个内角分别是 $40^{\\circ}$ 和 60°，第三个内角是多少度？" }],
+      fragments: [...plan.fragments.filter((fragment: any) => JSON.stringify(fragment.blocks) !== JSON.stringify([{ rules: "R3" }])),
+        { key: "q2", blocks: [{ type: "question", number: "2", kind: "solution", stem: [{ ref: "s4", stripPrefix: "2．" }, { ref: "s404" }] }] }] };
+    const planFile = opened.start.plan as string;
+    await writeFile(planFile, JSON.stringify(written));
+    const sent: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile });
+    expect(sent).toMatchObject({ delivered: false, problems: [{ id: expect.stringMatching(/^chk_/), issue: expect.stringContaining("片段 q2 没有收下") }] });
+    expect(sent.next).toContain("plan.json");
+    written.fragments[written.fragments.length - 1].blocks[0].stem.pop();
+    await writeFile(planFile, JSON.stringify(written));
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ delivered: false, tagging: expect.anything() });
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile }, false, { tags: {} });
+    const blocks = (await readChalkLeeArchive(await readFile(delivered.file.path))).document.content.content as any[];
+    const questions = blocks.filter(block => block.type === "question");
+    expect(questions.map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+    // The words corrected read as corrected, the formula a formula.
+    expect(JSON.stringify(questions[1])).toContain('"latex":"40^{\\\\circ}"');
+    expect(importText(questions[1].content[0])).toContain("和 60°，第三个内角是多少度？");
+    expect(importText(questions[1].content[0])).not.toContain("2．");
+    // Delivered again, the plan is that delivery.
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ file: { path: delivered.file.path } });
   });
 
   it("points out once a question converting by rules was not sure of, delivered as written, and writes the starting document where asked", async () => {
@@ -194,6 +284,53 @@ describe("external-agent conversion sessions", () => {
     expect(await service.finishOwn(kept.sessionId, "WorkBuddy", { document: kept.start.folder }, false, undefined, [{ id, reason: "对照原稿，原稿确实没有第 2 题" }])).toMatchObject({ tagging: expect.anything() });
   });
 
+  it("goes on from what ChalkLee AI converted before its balance ran out, and delivers back into that document with the teacher's edits", async () => {
+    const pageImage = (page: number) => ({ id: `page_${page}`, dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 });
+    input = { ...input, units: [1, 2].map(page => ({ id: `page_${page}`, label: `第${page}页`, page, blocks: [], text: "", images: [pageImage(page)] })) };
+    // ChalkLee AI converted page 1; its balance ran out before page 2, which stays as its image.
+    const made = makeDocument("paper", input, "paper.pdf");
+    const kept = preserveImportPage(input.units[1], pageImage(2));
+    made.content.content = [
+      { type: "question", attrs: { id: "q_ai_1", number: { mode: "fixed", label: "1" } }, content: [{ type: "questionStem", attrs: { id: "q_ai_1_stem" }, content: [
+        { type: "paragraph", attrs: { id: "q_ai_1_p" }, content: [{ type: "text", text: "计算 3+4 的结果" }] }] }] },
+      ...kept.blocks
+    ] as any;
+    const saved = await saveImportDocument({ root, input, title: "paper", sourceName: "paper.pdf", credentials: { model: "deepseek-flash", baseUrl: "https://api.deepseek.com", apiKey: "" } },
+      made, [kept.asset], [], { strategy: "autonomous-v1", status: "converted", structureModel: "deepseek-flash", calls: [], cachedUnits: 0,
+        followUp: { service: "模型余额或额度不足", questions: [], pages: [2], items: [{ page: 2, reason: "这一页还没整理好，保留了原稿图像" }] },
+        units: [{ id: "page_1", label: "第1页", page: 1, status: "converted" }, { id: "page_2", label: "第2页", page: 2, status: "source-preserved", reason: "402 Insufficient Balance" }] },
+      new AbortController().signal, () => {});
+    expect(builtInProgress(saved.record)).toEqual({ pages: [2], service: "模型余额或额度不足" });
+    // The teacher corrects question 1 before handing the rest on.
+    const teacher = await readChalkLeeArchive(await readFile(saved.file.path));
+    (teacher.document.content.content[0] as any).content[0].content[0].content[0].text = "计算 3+4 的结果（老师改过）";
+    await writeFile(saved.file.path, await createChalkLeeArchive(teacher.document, teacher.manifest.assets.map(asset => ({ ...asset, data: teacher.assets[asset.id] }))));
+
+    const opened: any = await service.openDocument("paper.pdf", "WorkBuddy");
+    expect(opened).toMatchObject({ convertsInto: path.basename(saved.file.path), start: { questions: 1, imagePages: [2], note: expect.stringContaining("ChalkLee AI 转了一部分") } });
+    const start = JSON.parse(await readFile(opened.start.document, "utf8"));
+    expect(JSON.stringify(start.content)).toContain("老师改过");
+    expect(await readdir(path.join(opened.start.folder, "assets", "pages"))).toEqual([expect.stringContaining("page_2_unconverted_source")]);
+    // Delivered with page 2 still its image, it is sent back once with that page to write out.
+    expect(await service.previewOwn(opened.sessionId, opened.start.folder)).toMatchObject({ problems: [{ page: 2, issue: expect.stringContaining("第2页还是底稿里整页保留的图片") }] });
+    // The agent writes page 2 in place of its image, and leaves the rest as it is.
+    const keptIds = new Set(start.content.content.filter((node: any) => JSON.stringify(node).includes("第 2 页") || JSON.stringify(node).includes("本页还没转好")).map((node: any) => node.attrs.id));
+    expect(keptIds.size).toBe(3);
+    start.content.content = [...start.content.content.filter((node: any) => !keptIds.has(node.attrs.id)),
+      { type: "question", attrs: { id: "q_new", number: { mode: "fixed", label: "2" } }, content: [{ type: "questionStem", attrs: { id: "q_new_stem" }, content: [
+        { type: "paragraph", attrs: { id: "q_new_p" }, content: [{ type: "text", text: "比较 5 和 8 的大小" }] }] }] }];
+    await writeFile(opened.start.document, JSON.stringify(start));
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder }, false, { tags: {} });
+    // Back into the same document: the teacher's edit, ChalkLee AI's question and the agent's new one; no page image left.
+    expect(delivered.file.path).toBe(saved.file.path);
+    const text = importText((await readChalkLeeArchive(await readFile(saved.file.path))).document.content);
+    expect(text).toContain("计算 3+4 的结果（老师改过）");
+    expect(text).toContain("比较 5 和 8 的大小");
+    expect(text).not.toContain("第 2 页原稿");
+    expect((await readdir(root, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.endsWith(".chalklee")).map(entry => entry.name)).toEqual([path.basename(saved.file.path)]);
+    expect(getAiCredentials).not.toHaveBeenCalled(); expect(runImportAgent).not.toHaveBeenCalled();
+  });
+
   it("cuts a picture named by its place in a PDF original, and says where none can be cut", async () => {
     const opened: any = await service.openDocument(input.sourcePath);
     const outside = await mkdtemp(path.join(tmpdir(), "chalklee-own-"));
@@ -213,6 +350,25 @@ describe("external-agent conversion sessions", () => {
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 
+  it("asks once about a page the starting document keeps as its picture, still not written out", async () => {
+    const reading = { unitId: "page_1", provider: "test", status: "unverified-reference", coordinateSystem: "whole-page-0..1000-[x,y,width,height]", tables: [], imageCandidates: [], layouts: [
+      { id: "l1", type: "text", box: [100, 100, 800, 30], text: "1．下列各数中，最小的数是（　　）" }, { id: "l2", type: "text", box: [100, 140, 800, 30], text: "A．-2　　B．0　　C．1　　D．3" }] };
+    // Page 1 is read; page 2 cannot be, and is kept as its picture.
+    const recognize = vi.fn(async (_png: string, file: string) => { if (file.startsWith("page_2")) throw new Error("识别失败"); return reading; });
+    input = { ...input, units: [1, 2].map(page => ({ id: `page_${page}`, label: `第${page}页`, page, blocks: [], text: "", images: [{ id: `page_${page}`, dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] })) };
+    await service.close();
+    service = new ExternalImportService(options({ ocr: async () => ({ provider: "paddleocr-vl" }), recognizer: { recognize },
+      render: async (_pdf: Uint8Array, pages: number[]) => ({ count: 2, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }) }));
+    const opened: any = await service.openDocument(input.sourcePath);
+    expect(opened.start).toMatchObject({ ocrPages: [1], imagePages: [2] });
+    const problem = { page: 2, issue: expect.stringContaining("第2页还是底稿里整页保留的图片") };
+    expect(await service.previewOwn(opened.sessionId, opened.start.folder)).toMatchObject({ problems: [problem] });
+    expect(await service.finishOwn(opened.sessionId, "Codex", { document: opened.start.folder }, false, { tags: {} })).toMatchObject({ delivered: false, problems: [problem] });
+    // Delivered again as it was, the page is pointed out to the teacher.
+    const delivered: any = await service.finishOwn(opened.sessionId, "Codex", { document: opened.start.folder }, false, { tags: {} });
+    expect(delivered.record.conversion.followUp.items).toEqual(expect.arrayContaining([expect.objectContaining({ page: 2, reason: "第2页还是整页图片，没有转成文字" })]));
+  });
+
   it("reads a scan's pages with the OCR chosen for external AI into its starting document, as far as there is time for", async () => {
     const reading = { unitId: "page_1", provider: "test", status: "unverified-reference", coordinateSystem: "whole-page-0..1000-[x,y,width,height]", tables: [], imageCandidates: [], layouts: [
       { id: "l1", type: "paragraph_title", box: [100, 50, 400, 30], text: "一、选择题" },
@@ -230,6 +386,9 @@ describe("external-agent conversion sessions", () => {
     // Read once: the page is kept, and opening again does not ask the service for it.
     await service.openDocument(input.sourcePath);
     expect(recognize).toHaveBeenCalledTimes(1);
+    // The conversion's record names the service and the pages it read.
+    const delivered: any = await service.finishOwn(opened.sessionId, "Codex", { document: opened.start.folder }, false, { tags: {} });
+    expect(delivered.record.conversion.ocrPages).toEqual([{ service: "paddleocr-vl", pages: [1] }]);
     // With no time to read a page not read before there is no starting document, and the agent is told why.
     await service.close();
     service = new ExternalImportService(options(scanReading(0)));

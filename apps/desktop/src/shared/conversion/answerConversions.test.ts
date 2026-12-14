@@ -4,7 +4,7 @@ import { conversionItemFor, conversionItems } from "./answerConversions";
 
 const file = (path: string, more: Partial<WorkspaceFileNode> = {}): WorkspaceFileNode => ({ kind: "file", id: `file:${path}`, fileId: path, path, name: path.split("/").pop()!,
   extension: path.split(".").pop() as WorkspaceFileNode["extension"], size: 1, modifiedAt: 1, status: "unparsed", ...more });
-const paths = (item: ReturnType<typeof conversionItemFor>) => ({ file: item.file.path, joined: item.joined?.path, into: item.into });
+const paths = (item: ReturnType<typeof conversionItemFor>) => ({ file: item.file.path, joined: item.joined?.map(entry => entry.path).join(","), into: item.into });
 
 describe("what converting an original takes", () => {
   const paper = file("/w/期中数学试卷.pdf"), answers = file("/w/期中数学答案.pdf"), notes = file("/w/讲义.pdf"), elsewhere = file("/w/旧/期中数学答案.pdf");

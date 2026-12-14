@@ -1,10 +1,13 @@
 import { Extension } from "@tiptap/core";
+import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { ReplaceStep } from "@tiptap/pm/transform";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
+import { onlyQuestionNumbersChanged, removedPaperQuestions } from "./questionNumberStep";
+import { paperRangeOrigin } from "./paperRange";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { questionRoleOf, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
+import { questionRoleOf, questionTypeFromHeading, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
 
 /** What a question's type means on the page: the type teachers see (null for a subquestion without its own, which shows its group's) and its role. */
 export interface ChalkLeeQuestionTypeMark { type: string | null; role: QuestionTypeRole | null }
@@ -40,7 +43,37 @@ export function chalkLeeIsPlainQuestion(question: ProseMirrorNode) {
 }
 
 const ownType = (node: ProseMirrorNode) => typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : null;
+const headingText = (text: string) => text.replace(/\s+/g, " ").trim();
 const typed = (node: ProseMirrorNode): QuestionTypeInput => ({ ...chalkLeeQuestionShape(node), typeName: node.attrs.typeName });
+
+function enterHeading(headings: string[], node: ProseMirrorNode) {
+  const level = Math.max(1, Math.min(6, Number(node.attrs.level) || 1));
+  headings.length = level;
+  headings[level - 1] = headingText(node.textContent);
+}
+
+// A section can begin many pages above the first visible question. Share
+// each unchanged heading path between all blocks in that section.
+const outlines = new WeakMap<ProseMirrorNode, string[][]>();
+function precedingHeadings(doc: ProseMirrorNode): string[] {
+  const origin = paperRangeOrigin(doc);
+  if (!origin?.from) return [];
+  const { paper, from } = origin;
+  let paths = outlines.get(paper);
+  if (!paths) {
+    const index: string[][] = [];
+    let path: string[] = [];
+    const advance = (node: ProseMirrorNode) => {
+      if (node.type.name === "heading") {
+        path = path.slice();
+        enterHeading(path, node);
+      } else if (node.type.name === "box") node.forEach(advance);
+    };
+    paper.forEach(node => { index.push(path); advance(node); });
+    outlines.set(paper, paths = index);
+  }
+  return paths[from].slice();
+}
 
 function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
   const marks = new Map<string, ChalkLeeQuestionTypeMark>();
@@ -59,13 +92,11 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
       if (sub.type.name === "questionGroup") subQuestions(sub, at);
     });
   });
-  const headings: string[] = [];
+  const headings = precedingHeadings(doc);
   const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((child, offset) => {
     const at = start + offset;
     if (child.type.name === "heading") {
-      const level = Math.max(1, Math.min(6, Number(child.attrs.level) || 1));
-      headings.length = level;
-      headings[level - 1] = child.textContent.replace(/\s+/g, " ").trim();
+      enterHeading(headings, child);
     } else if (child.type.name === "box") visit(child, at + 1);
     else if (QUESTION_NODES.has(child.type.name)) {
       const input = typed(child), nearest = headings.filter(Boolean).reverse();
@@ -74,22 +105,7 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
     }
   });
   visit(doc, 0);
-  return { marks, decorations: DecorationSet.create(doc, decorations) };
-}
-
-/** Whether the transaction only types or deletes text inside paragraphs other than headings, which leaves every
- * question's type as it was: its shape, its own type and the headings over it stay the same. */
-function onlyTextChanged(transaction: Transaction) {
-  return transaction.steps.every((step, index) => {
-    if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd) return false;
-    let text = true;
-    step.slice.content.forEach(node => { if (!node.isText) text = false; });
-    const doc = transaction.docs[index], { from, to } = step;
-    const $from = doc.resolve(from);
-    if (!text || !$from.parent.isTextblock || $from.parent.type.name === "heading" || to > $from.end()) return false;
-    $from.parent.nodesBetween($from.parentOffset, to - $from.start(), node => { if (!node.isText) text = false; });
-    return text;
-  });
+  return { marks, decorations: blockDecorationSet(doc, decorations) };
 }
 
 /**
@@ -103,15 +119,37 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
     apply: (transaction, value) => {
       const course = transaction.getMeta(questionTypesKey) as string | null | undefined;
       if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
-      if (!transaction.docChanged) return value;
+      if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return value;
       // Typing in a book would otherwise read all of its questions again on each key.
-      if (onlyTextChanged(transaction)) return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+      if (chalkLeeQuestionBodyEdit(transaction, (before, after) =>
+        questionTypeFromHeading(headingText(before), value.course) === questionTypeFromHeading(headingText(after), value.course))) {
+        return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
+      }
+      const deletion = removedPaperQuestions(transaction);
+      if (deletion) {
+        const marks = new Map(value.marks);
+        deletion.removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });
+        // At a nested boundary ordinary mapping rebuilds the root set by
+        // scanning every mark for every block. Map the surviving nodes once.
+        const next = transaction.doc.maybeChild(deletion.index);
+        const nested = next?.type.name === "box" || next?.type.name === "questionGroup" ||
+          deletion.removed.content.some(node => node.type.name === "questionGroup");
+        const decorations = nested
+          ? blockDecorationSet(transaction.doc, value.decorations.find().flatMap(mark => {
+            if (mark.to <= deletion.from) return mark;
+            const size = deletion.removed.size;
+            return mark.from < deletion.from + size ? [] : Decoration.node(mark.from - size, mark.to - size, {}, mark.spec);
+          }))
+          : value.decorations.map(transaction.mapping, transaction.doc);
+        return { ...value, marks, decorations };
+      }
       return { course: value.course, ...questionTypeMarks(transaction.doc, value.course) };
     }
   },
   props: {
     decorations(state) {
-      return this.getState(state)?.decorations;
+      const set = this.getState(state)?.decorations;
+      return set && blockDecorationView(state.doc, set);
     }
   }
 });

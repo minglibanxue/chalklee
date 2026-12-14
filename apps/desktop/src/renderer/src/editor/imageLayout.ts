@@ -1,19 +1,32 @@
+import { blockContentKinds, PICTURE } from "./blockContent";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
+import type { ImagePlacement } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
+
+const resetPosition = { insetPt: null, offsetYPt: null };
 
 export type ChalkLeeImageLayout = "auto" | "block" | "inline" | "wrap-left" | "wrap-right";
 export const isChalkLeeImage = (node: PMNode | null | undefined): node is PMNode => Boolean(node && ["image", "imageInline"].includes(node.type.name));
+// Pointer moves repeatedly resolve the same picture against the same immutable
+// document. A transaction or undo automatically selects the right positions.
+const lastImage = new WeakMap<PMNode, { node: PMNode; pos: number }>();
 export function findChalkLeeImage(doc: PMNode, id: string) {
+  const cached = lastImage.get(doc);
+  if (cached && cached.node.attrs.id === id) return cached;
   let result: { node: PMNode; pos: number } | null = null;
-  doc.descendants((node, pos) => { if (isChalkLeeImage(node) && node.attrs.id === id) result = { node, pos }; });
+  doc.descendants((node, pos) => {
+    if (!(blockContentKinds(node) & PICTURE)) return false;
+    if (isChalkLeeImage(node) && node.attrs.id === id) result = { node, pos };
+  });
+  if (result) lastImage.set(doc, result);
   return result as { node: PMNode; pos: number } | null;
 }
-function selectImage(tr: Transaction, id: string) {
-  const image = findChalkLeeImage(tr.doc, id);
+function selectImage(tr: Transaction, id: string, knownPosition?: number) {
+  const image = knownPosition == null ? findChalkLeeImage(tr.doc, id) : { pos: knownPosition };
   return image ? tr.setSelection(NodeSelection.create(tr.doc, image.pos)).scrollIntoView() : tr;
 }
 
@@ -23,7 +36,7 @@ export function chalkLeeImageLayoutTransaction(state: EditorState, id: string, l
   if (!found || (layout === "inline" && !state.schema.nodes.imageInline)) return null;
   const { node, pos } = found;
   if (layout === "inline" && chalkLeeImageRole(state.doc, pos) === "figure") return embedFigureTransaction(state, id);
-  const attrs = { ...node.attrs, imagePairId: null, layout: layout === "auto" ? null : layout === "inline" ? "block" : layout };
+  const attrs = { ...node.attrs, ...resetPosition, imagePairId: null, layout: layout === "auto" ? null : layout === "inline" ? "block" : layout };
   const tr = closeHistory(state.tr);
   const $pos = state.doc.resolve(pos);
   if (layout === "inline" && node.type.name === "image") {
@@ -153,7 +166,7 @@ export function chalkLeePairImagesTransaction(state: EditorState, firstId: strin
   });
   // Later one first, so a figure line turned into a block picture does not shift the other.
   for (const item of [first, second].sort((a, b) => b.pos - a.pos)) {
-    const attrs = { ...item.node.attrs, layout: "block", imagePairId: id };
+    const attrs = { ...item.node.attrs, ...resetPosition, layout: "block", imagePairId: id };
     if (item.node.isInline) {
       const $pos = tr.doc.resolve(item.pos);
       tr.replaceWith($pos.before(), $pos.after(), state.schema.nodes.image.create(attrs));
@@ -176,6 +189,7 @@ export type ChalkLeeImageAlign = "left" | "center" | "right";
  * as conversion writes figures: one picture is a figure on its own line, several a row. */
 export type ChalkLeeImageRole = "block" | "figure" | "row" | "text";
 export type ChalkLeeImageDrop =
+  | { kind: "place"; pos: number; placement: ImagePlacement }
   | { kind: "line"; pos: number }
   | { kind: "wrap"; pos: number; side: "left" | "right" }
   | { kind: "inline"; pos: number }
@@ -221,7 +235,7 @@ export function chalkLeeImageAlignment(doc: PMNode, pos: number): ChalkLeeImageA
 /** A picture line keeps its paragraph and aligns with it; a wrapped picture changes side. */
 export function chalkLeeAlignImageTransaction(state: EditorState, id: string, align: ChalkLeeImageAlign) {
   const found = findChalkLeeImage(state.doc, id);
-  if (!found || found.node.attrs.imagePairId || chalkLeeImageAlignment(state.doc, found.pos) === align) return null;
+  if (!found || found.node.attrs.imagePairId || (!found.node.attrs.insetPt && chalkLeeImageAlignment(state.doc, found.pos) === align)) return null;
   const { node, pos } = found;
   const role = chalkLeeImageRole(state.doc, pos);
   if (role === "text") return null;
@@ -229,7 +243,7 @@ export function chalkLeeAlignImageTransaction(state: EditorState, id: string, al
   if (role === "block") {
     const wrapped = String(node.attrs.layout ?? "").startsWith("wrap-");
     if (wrapped && align === "center") return null;
-    tr.setNodeMarkup(pos, undefined, wrapped ? { ...node.attrs, layout: `wrap-${align}` } : { ...node.attrs, textAlign: align }, node.marks);
+    tr.setNodeMarkup(pos, undefined, wrapped ? { ...node.attrs, insetPt: null, layout: `wrap-${align}` } : { ...node.attrs, insetPt: null, textAlign: align }, node.marks);
   } else {
     const $pos = state.doc.resolve(pos);
     tr.setNodeMarkup($pos.before(), undefined, { ...$pos.parent.attrs, textAlign: align }, $pos.parent.marks);
@@ -244,7 +258,8 @@ function removeFromFlow(tr: Transaction, from: number, node: PMNode) {
   else tr.replaceWith(from, from + node.nodeSize, tr.doc.type.schema.nodes.paragraph.create({ id: newNodeId() }));
 }
 
-/** One undoable move. `line` puts the picture on its own line at a block boundary; `wrap`
+/** One undoable move. `place` keeps a position relative to a block in the flow.
+ * `line` puts the picture on its own line at a block boundary; `wrap`
  * floats it beside the text block that starts at `pos`; `inline` places it in text or a
  * picture row. Positions refer to `state.doc`. A figure line moves with its paragraph. */
 export function chalkLeeDropImageTransaction(state: EditorState, id: string, drop: ChalkLeeImageDrop) {
@@ -256,11 +271,20 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   const { schema } = state;
   const role = chalkLeeImageRole(state.doc, pos);
   const $pos = state.doc.resolve(pos);
-  const attrs = { ...node.attrs, imagePairId: null };
+  const attrs = { ...node.attrs, ...resetPosition, imagePairId: null };
   const from = role === "figure" ? $pos.before() : pos;
   const removed = role === "figure" ? $pos.parent : node;
   let insert: PMNode;
-  if (drop.kind === "line") {
+  if (drop.kind === "place") {
+    const { layout, textAlign, insetPt, offsetYPt } = drop.placement;
+    if (role === "text" || ![insetPt, offsetYPt].every(n => Number.isFinite(n) && n >= 0)) return null;
+    const paragraph = role === "figure" ? removed.attrs : null;
+    insert = schema.nodes.image.create({
+      ...attrs, layout, textAlign, insetPt: insetPt || null, offsetYPt: offsetYPt || null,
+      spaceBeforePt: paragraph?.spaceBeforePt ?? node.attrs.spaceBeforePt,
+      spaceAfterPt: paragraph?.spaceAfterPt ?? node.attrs.spaceAfterPt
+    });
+  } else if (drop.kind === "line") {
     insert = role === "figure" ? removed
       : node.isInline ? schema.nodes.paragraph.create(role === "row" ? { ...$pos.parent.attrs, id: newNodeId() } : { id: newNodeId() }, node.type.create(attrs, null, node.marks))
       : node.type.create(String(node.attrs.layout ?? "").startsWith("wrap-") ? { ...attrs, layout: "block" } : attrs, null, node.marks);
@@ -270,6 +294,12 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
     insert = node.isInline ? node.type.create(attrs, null, node.marks) : schema.nodes.imageInline.create({ ...attrs, layout: "block" });
   }
   const tr = closeHistory(state.tr);
+  // Repositioning the only picture in a required region must not leave a filler paragraph.
+  if (drop.kind !== "inline" && (drop.pos === from || drop.pos === from + removed.nodeSize)) {
+    const at = state.doc.resolve(from);
+    if (insert.eq(removed) || !at.parent.canReplaceWith(at.index(), at.index() + 1, insert.type)) return null;
+    return selectImage(tr.replaceWith(from, from + removed.nodeSize, insert), id, drop.kind === "place" ? from : undefined);
+  }
   removeFromFlow(tr, from, removed);
   const target = tr.mapping.map(drop.pos);
   const $target = tr.doc.resolve(target);
@@ -277,7 +307,7 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   if (!$target.parent.canReplaceWith($target.index(), $target.index(), insert.type)) return null;
   tr.insert(target, insert);
   if (tr.doc.eq(state.doc)) return null;
-  return selectImage(tr, id);
+  return selectImage(tr, id, drop.kind === "place" ? target : undefined);
 }
 
 /** A picture dropped beside a picture on its own line makes a picture row with it, aligned as that picture was. */
@@ -294,7 +324,7 @@ function besideBlockImageTransaction(state: EditorState, id: string, otherId: st
   const tr = closeHistory(state.tr);
   removeFromFlow(tr, from, role === "figure" ? $pos.parent : found.node);
   const target = findChalkLeeImage(tr.doc, otherId)!;
-  const picture = (node: PMNode) => schema.nodes.imageInline.create({ ...node.attrs, layout: "block", imagePairId: null }, null, node.marks);
+  const picture = (node: PMNode) => schema.nodes.imageInline.create({ ...node.attrs, ...resetPosition, layout: "block", imagePairId: null }, null, node.marks);
   const pictures = [picture(target.node), picture(found.node)];
   const line = schema.nodes.paragraph.create({ id: newNodeId(), textAlign: align }, after ? pictures : pictures.reverse());
   const $target = tr.doc.resolve(target.pos);

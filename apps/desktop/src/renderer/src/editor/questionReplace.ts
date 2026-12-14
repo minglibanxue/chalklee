@@ -31,6 +31,8 @@ export function chalkLeeQuestionReplaceRequest(state: EditorState, questionId: s
 export interface QuestionReplaceControls {
   target: { path: string; id: string } | null;
   open(path: string, request: QuestionReplaceRequest): void;
+  /** 配题 from a piece of knowledge on the paper: questions on it beside the paper, each put in after the last; `after`, the question the caret was put in. */
+  pair?(path: string, knowledge: { title: string; tags: readonly string[]; after: string | null }): void;
 }
 
 export const QuestionReplaceContext = createContext<QuestionReplaceControls | null>(null);

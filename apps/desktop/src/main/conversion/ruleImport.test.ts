@@ -334,6 +334,26 @@ describe("converting by rules", () => {
       .toEqual(["——（美）布莱恩·蒂尔尼《西欧中世纪史》", "问题：根据材料，概括中世纪西欧城市兴起的原因。"]);
   });
 
+  it("leaves out a picture printed in the same place in the bottom margin of every page, as a sharing site's mark, and keeps a figure", () => {
+    const mark = "data:image/png;base64,bWFyaw==", corner: [number, number, number, number] = [788, 938, 178, 38];
+    const page = (number: number, extra: any[] = [], regions: any[] = []) => {
+      const read = unit(number, [text(`p${number}_1`, `${number}. 第${number}题（  ）`), ...options(number, 1), ...extra, figure(`pdf_${number}_figure_9`)],
+        [...regions, { ref: `pdf_${number}_figure_9`, text: "", box: corner, figure: true }]);
+      read.images.push({ id: `pdf_image_${number}_9`, dataUrl: mark, widthPt: 120, heightPt: 26, pageBounds: corner } as any);
+      return read;
+    };
+    const figured = page(2, [figure("pdf_2_figure_1")], [{ ref: "pdf_2_figure_1", text: "", box: [100, 420, 200, 120], figure: true }]);
+    figured.images.push({ id: "pdf_image_2_1", dataUrl: blank, widthPt: 120, heightPt: 72, pageBounds: [100, 420, 200, 120] } as any);
+    const read = (pages: any[]) => {
+      const preview = previewRuleConversion({ ...twoPages(pages[0], pages[1]), units: pages } as any);
+      if (!("lines" in preview)) throw new Error("not read");
+      return preview.lines.filter(line => line.text.includes("［图片］")).map(line => line.page);
+    };
+    expect(read([page(1), figured, page(3)])).toEqual([2]);
+    // On two pages it may still be a figure printed again.
+    expect(read([page(1), page(2)])).toEqual([1, 2]);
+  });
+
   it("takes a figure captioned with its question to that question, from a row of figures on the next page, before its options", () => {
     const input = {
       sourcePath: "/tmp/卷.pdf", sourceHash: "0".repeat(64), page: importAppearance().page, warnings: [], splitRules: compileMarkerRules({ version: 1, rules: [] }), units: [
@@ -353,4 +373,26 @@ describe("converting by rules", () => {
     // The figure is still found where it is printed.
     expect(preview.lines[1]).toMatchObject({ page: 2, box: [100, 420, 200, 120] });
   });
+});
+
+it("attaches separately numbered keys and explanations to a complete paper with an ordinary title", async () => {
+  root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-answers-")));
+  const files = await Promise.all(["周测", "速查表", "讲评稿"].map(async name => {
+    const sourcePath = path.join(root, name + ".docx");
+    await writeFile(sourcePath, name);
+    return { sourcePath, sourceHash: createHash("sha256").update(name).digest("hex") };
+  }));
+  const signal = new AbortController().signal;
+  const text = ["数学周测", "1．计算 2 + 3。", "2．计算 4 + 6。", "参考答案", "1．5", "2．10", "试题解析", "1．【解析】从二开始向后数三次。", "2．【解析】四和六可以凑十。"];
+  const document = parseMarkdownDocument(new TextEncoder().encode(text.join("\n\n")).buffer as ArrayBuffer, signal);
+  const input = await prepareStructuredImport({ ...files[0], joined: files.slice(1), page: importAppearance().page,
+    units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) }, { ...document, format: "docx" }, signal, async () => null);
+  const result = await importDocumentByRules(root, input, signal, () => {});
+  const archive = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+  expect(archive.document.provenance?.sources.map(source => source.fileName)).toEqual(["周测.docx", "速查表.docx", "讲评稿.docx"]);
+  const blocks = archive.document.content.content;
+  expect(blocks.map(block => block.type)).toEqual(["paragraph", "question", "question"]);
+  expect(blocks.flatMap(block => block.type === "question" ? block.content.filter(region =>
+    region.type === "questionAnswer" || region.type === "questionAnalysis").map(region => importText(region).trim()) : []))
+    .toEqual(["5", "从二开始向后数三次。", "10", "四和六可以凑十。"]);
 });

@@ -49,6 +49,42 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("editing a question's content from the library", () => {
+  it("removes extra paragraphs from an imported stem and restores each copy's source locations on undo", async () => {
+    const copies = [at("甲", "a"), at("乙", "b")];
+    const read = async (file: string) => (await readChalkLeeArchive(await readFile(file))).document;
+    const stem = "两小时是（ ）分钟。";
+    for (const [index, { path, questionId: id }] of copies.entries()) {
+      const document = createEmptyChalkLeeDocument(id);
+      document.content.content = [{ type: "question", attrs: { id, number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: `${id}_stem` }, content: [
+          { type: "paragraph", attrs: { id: `${id}_info` }, content: [{ type: "text", text: "班级____ 姓名" }, { type: "blank", attrs: { id: `${id}_blank` } }] },
+          paragraph(`${id}_title`, "一、填空题"), paragraph(`${id}_body`, stem)
+        ] }
+      ] }, question(`${id}_next`)];
+      document.provenance = {
+        method: "import", sources: [{ id: "pdf", type: "pdf", fileName: `${id}.pdf` }],
+        anchors: ["info", "blank", "title", "body", "next"].map(key => ({
+          nodeId: `${id}_${key}`, sourceId: "pdf", locator: { kind: "pdf", page: index + 1 }
+        }))
+      };
+      await writeFile(path, await createChalkLeeArchive(document));
+    }
+    const originals = await Promise.all(copies.map(copy => read(copy.path)));
+    const { node } = await service.readQuestionForEdit(fileOf("甲"), "a", copies);
+    const after = structuredClone(node);
+    after.content![0].content!.splice(0, 2);
+    const result = await service.saveQuestionContent({ ...copies[0], before: node, after }, copies);
+    expect(result.changes).toHaveLength(2);
+    for (const [index, change] of result.changes.entries()) {
+      const edited = await read(change.path), original = originals[index];
+      expect(textOf(edited.content.content[0])).toBe(stem);
+      expect(edited.content.content[1]).toEqual(original.content.content[1]);
+      expect(edited.provenance?.anchors).toEqual(original.provenance!.anchors!.slice(3));
+      expect(await service.restoreQuestionContent(change)).toMatchObject({ saved: true, kept: false });
+      expect(await read(change.path)).toMatchObject({ content: original.content, provenance: original.provenance });
+    }
+  });
+
   it("changes identical copies, keeping each document's number, score, tags and alignment", async () => {
     await write("甲", question("a"));
     await write("乙", question("b", { score: 5, align: "center" }));
@@ -252,6 +288,10 @@ describe("pictures changed on the card", () => {
     const document: ChalkLeeDocument = createEmptyChalkLeeDocument(name), node = question(id);
     node.content[0].content!.push({ type: "image", attrs: { id: `${id}_figure`, assetId: original.id, widthPt } } as never);
     document.content.content = [node];
+    document.provenance = {
+      method: "import", sources: [{ id: "pdf", type: "pdf", fileName: "figures.pdf" }],
+      anchors: [{ nodeId: `${id}_figure`, sourceId: "pdf", locator: { kind: "pdf", page: 1 } }]
+    };
     await writeFile(fileOf(name), await createChalkLeeArchive(document, [original]));
   }
   const figureOf = (node: QuestionContentNode) => node.content!.find(child => child.type === "questionStem")!.content!.find(child => child.type === "image");
@@ -267,6 +307,38 @@ describe("pictures changed on the card", () => {
     return next;
   };
   const cropped = { id: `asset_${crypto.randomUUID()}`, mediaType: "image/png", data: new Uint8Array([9, 8, 7, 6]) };
+
+  it("moves a converted figure on one card, retaining its source pages once, and restores the figure line on undo", async () => {
+    const document = createEmptyChalkLeeDocument("图题"), node = question("q");
+    const attrs = { id: "picture", assetId: original.id, widthPt: 120 };
+    node.content[0].content!.push({ type: "paragraph", attrs: { id: "line" }, content: [{ type: "imageInline", attrs }] } as never);
+    document.content.content = [node];
+    const anchor = (nodeId: string, page: number) => ({ nodeId, sourceId: "pdf", locator: { kind: "pdf" as const, page } });
+    document.provenance = {
+      method: "import", sources: [{ id: "pdf", type: "pdf", fileName: "figures.pdf" }],
+      anchors: [anchor("line", 1), anchor("picture", 1), anchor("q_p", 2), anchor("line", 2), anchor("picture", 2), anchor("line", 3)]
+    };
+    const bytes = await createChalkLeeArchive(document, [original]);
+    await writeFile(fileOf("甲"), bytes);
+    await writeFile(fileOf("乙"), bytes);
+    const copies = [at("甲", "q"), at("乙", "q")];
+    const loaded = await service.readQuestionForEdit(fileOf("甲"), "q", copies);
+    const after = structuredClone(loaded.node), stem = after.content![0];
+    const moved = { type: "image", attrs: { ...attrs, layout: "wrap-left", insetPt: 15, offsetYPt: 42 } };
+    stem.content = [moved, stem.content![0]];
+    const result = await service.saveQuestionContent({ ...copies[0], before: loaded.node, after }, copies);
+    expect(result).toMatchObject({ different: [], failed: [], error: null });
+    expect(result.changes).toHaveLength(1);
+    expect((await readFile(fileOf("乙"))).equals(bytes)).toBe(true);
+    const saved = await readChalkLeeArchive(await readFile(fileOf("甲")));
+    expect(saved.document.provenance?.anchors).toEqual([anchor("picture", 1), anchor("q_p", 2), anchor("picture", 2), anchor("picture", 3)]);
+    expect(figureOf(saved.document.content.content[0] as QuestionContentNode)).toMatchObject(moved);
+    expect(saved.assets[original.id]).toEqual(original.data);
+    expect(await service.restoreQuestionContent(result.changes[0])).toMatchObject({ saved: true, kept: false });
+    const restored = await readChalkLeeArchive(await readFile(fileOf("甲")));
+    expect(restored.document.provenance).toEqual(document.provenance);
+    expect(restored.document.content).toEqual(document.content);
+  });
 
   it("saves a picture made on the card to its document and to the copies, and undo brings the old one back", async () => {
     await writeFigure("甲", "a"); await writeFigure("乙", "b", 200);
@@ -288,13 +360,17 @@ describe("pictures changed on the card", () => {
   it("deletes a picture in the copies too, and puts it back on undo", async () => {
     await writeFigure("甲", "a"); await writeFigure("乙", "b");
     const copies = [at("甲", "a"), at("乙", "b")];
+    const sources = () => Promise.all(copies.map(async copy => (await readChalkLeeArchive(await readFile(copy.path))).document.provenance));
+    const before = await sources();
     const loaded = await service.readQuestionForEdit(fileOf("甲"), "a", copies);
     const { changes, different } = await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withPicture(loaded.node, null) }, copies);
     expect(different).toEqual([]);
     expect([await pictureIn("甲", "a"), await pictureIn("乙", "b")]).toEqual([null, null]);
+    expect((await sources()).map(source => source?.anchors)).toEqual([[], []]);
     expect((await readChalkLeeArchive(await readFile(fileOf("甲")))).assets[original.id]).toBeUndefined();
     for (const change of [...changes].reverse()) expect(await service.restoreQuestionContent(change)).toMatchObject({ kept: false, saved: true });
     expect([await pictureIn("甲", "a"), await pictureIn("乙", "b")]).toEqual([original.data, original.data]);
+    expect(await sources()).toEqual(before);
   });
 
   it("does not reuse an id a copy already has for another picture", async () => {

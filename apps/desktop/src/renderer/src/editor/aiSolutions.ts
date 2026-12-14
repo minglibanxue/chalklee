@@ -1,6 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { chalkLeeSolutionLabel } from "./solutionLabel";
 
 const SOLUTION_TYPES = ["questionAnswer", "questionAnalysis"];
 
@@ -48,10 +47,9 @@ export function chalkLeeConfirmAiSolutionsTransaction(state: EditorState, questi
     for (const type of SOLUTION_TYPES) {
       const items = summaries.filter(item => (item.node.attrs.regionType || item.node.firstChild?.type.name) === type);
       const first = items[0];
-      const base = String(first?.node.attrs.heading ?? "").replace(/（AI）$/, "");
-      if (!first || !base) continue;
-      const heading = chalkLeeSolutionLabel(base, items.every(item => item.node.firstChild?.attrs.origin === "ai") ? "ai" : null);
-      if (heading !== first.node.attrs.heading) transaction.setNodeMarkup(first.position, undefined, { ...first.node.attrs, heading }, first.node.marks);
+      if (!first?.node.attrs.heading) continue;
+      const aiHeading = items.every(item => item.node.firstChild?.attrs.origin === "ai");
+      if (aiHeading !== first.node.attrs.aiHeading) transaction.setNodeMarkup(first.position, undefined, { ...first.node.attrs, aiHeading }, first.node.marks);
     }
     return false;
   });

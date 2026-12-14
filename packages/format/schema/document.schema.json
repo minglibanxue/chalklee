@@ -34,8 +34,18 @@
         "grade": { "type": "integer", "minimum": 1, "maximum": 12 },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "knowledgeMarked": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "knowledgeMark": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "maxItems": 6 },
+        "lastBlockId": { "$ref": "#/$defs/id" }
       }
     },
     "rootNode": {
@@ -123,7 +133,8 @@
             "role": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
             "lineHeight": { "$ref": "#/$defs/positive" },
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
-            "spaceAfterPt": { "$ref": "#/$defs/nonNegative" }
+            "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
+            "knowledge": { "$ref": "#/$defs/knowledgeMark" }
           }
         },
         "content": { "type": "array", "items": { "$ref": "#/$defs/inlineNode" } }
@@ -149,7 +160,8 @@
             "firstLineIndentPt": { "type": "number" },
             "lineHeight": { "$ref": "#/$defs/positive" },
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
-            "spaceAfterPt": { "$ref": "#/$defs/nonNegative" }
+            "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
+            "knowledge": { "$ref": "#/$defs/knowledgeMark" }
           }
         },
         "content": { "type": "array", "items": { "$ref": "#/$defs/inlineNode" } }
@@ -176,6 +188,8 @@
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
+            "insetPt": { "$ref": "#/$defs/nonNegative" },
+            "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
@@ -216,6 +230,8 @@
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
+            "insetPt": { "$ref": "#/$defs/nonNegative" },
+            "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
@@ -482,7 +498,8 @@
           "properties": {
             "id": { "$ref": "#/$defs/id" },
             "styleRef": { "$ref": "#/$defs/id" },
-            "label": { "type": "string", "maxLength": 120 }
+            "label": { "type": "string", "maxLength": 120 },
+            "knowledge": { "$ref": "#/$defs/knowledgeMark" }
           }
         },
         "content": {

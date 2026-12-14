@@ -112,6 +112,21 @@ describe("agent document structure editing", () => {
     expect((removeAgentNodes(asked, ["fig4"]).content.content[2] as any).content[0].content).toEqual([{ type: "paragraph" }]);
   });
 
+  it("marks a document's knowledge whole, shows it in the outline and keeps it when the heading is replaced", () => {
+    const document = sample();
+    document.content.content.splice(2, 0, paragraph("method", "先判断电路的连接方式，再看滑片移动时接入电阻怎样变化。"));
+    const marked = updateAgentBlocks(document, [{ knowledge: [{ start: "h1", end: "method", title: "动态电路分析", points: ["动态电路"] }] }]).document;
+    expect(marked.metadata.knowledgeMarked).toBe(true);
+    const outline = agentDocumentOutline(marked);
+    expect(outline.knowledgeMarked).toBe(true);
+    expect(outline.blocks.find(block => block.id === "h1")?.knowledge).toEqual({ title: "动态电路分析", tags: ["动态电路"], lastBlockId: "method" });
+    const [heading] = agentContentBlocks([{ type: "heading", level: 2, text: "考点一" }]);
+    expect((updateAgentBlocks(marked, [{ id: "h1", block: heading }]).document.content.content[1].attrs as Record<string, unknown>).knowledge).toEqual({ title: "动态电路分析", tags: ["动态电路"], lastBlockId: "method" });
+    // None at all is said with an empty list; a question is never a start.
+    expect(agentDocumentOutline(updateAgentBlocks(marked, [{ knowledge: [] }]).document).blocks.some(block => block.knowledge)).toBe(false);
+    expect(() => updateAgentBlocks(document, [{ knowledge: [{ start: "q1" }] }])).toThrow("start「q1」");
+  });
+
   it("replaces a heading or note in place and changes words anywhere without touching formulas", () => {
     const document = sample();
     (document.content.content[1] as any).attrs.textAlign = "center";

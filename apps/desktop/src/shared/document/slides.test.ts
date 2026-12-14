@@ -27,7 +27,7 @@ describe("slides", () => {
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document));
     const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(archive, {}, vi.fn()))).file("word/document.xml")!.async("text");
-    const breaks = xml.split('<w:br w:type="page"/>').map(part => part.replace(/<[^>]+>/g, ""));
+    const breaks = xml.split("<w:pageBreakBefore/>").map(part => part.replace(/<[^>]+>/g, ""));
     expect(breaks).toHaveLength(3);
     expect(breaks[1]).toContain("第一题");
     expect(breaks[2]).toContain("第二题");

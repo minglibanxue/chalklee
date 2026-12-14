@@ -3,6 +3,7 @@ import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
+import { knowledgeItemsFrom, knowledgeMarksFor, knowledgeOutline, withKnowledgeMarks } from "../questionBank/knowledgeMarks";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
@@ -97,6 +98,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if (depth) entry.depth = depth;
       if (node.type === "heading") entry.level = node.attrs.level;
       if ((node.type === "paragraph" || node.type === "heading") && node.attrs.role) entry.role = node.attrs.role;
+      if (!depth && node.attrs?.knowledge && typeof node.attrs.knowledge === "object") entry.knowledge = node.attrs.knowledge;
       if (node.type === "box") {
         if (typeof node.attrs.label === "string") entry.label = node.attrs.label;
         if (node.attrs.styleRef) entry.style = node.attrs.styleRef;
@@ -136,7 +138,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
     }
   };
   visit(document.content.content, 0);
-  return { title: document.metadata.title, page: document.appearance.page, blocks };
+  return { title: document.metadata.title, page: document.appearance.page, ...(document.metadata.knowledgeMarked ? { knowledgeMarked: true } : {}), blocks };
 }
 
 const DOCUMENT_TEXT_LIMIT = 30_000;
@@ -281,7 +283,8 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { wrap: string[]; label?: string; style?: string }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null };
+  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
+  | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
 const hasImage = (node: any): boolean => node.type === "image" || (node.content ?? []).some(hasImage);
@@ -291,6 +294,14 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
   const next = structuredClone(document);
   let replaced = 0;
   for (const edit of edits) {
+    if ("knowledge" in edit) {
+      // The document's knowledge, whole: marks it had and that are not named go.
+      const marked = withKnowledgeMarks(next, knowledgeMarksFor(knowledgeItemsFrom(knowledgeOutline(next), edit, null, true)));
+      next.content = marked.content;
+      next.metadata = marked.metadata;
+      replaced++;
+      continue;
+    }
     if ("wrap" in edit) {
       wrapAgentBox(next, edit);
       replaced++;

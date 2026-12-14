@@ -1,4 +1,5 @@
 import type { Worker } from "node:worker_threads";
+import path from "node:path";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode } from "../../shared/contracts";
 import type { WorkspaceTreeReply } from "./treeWorker";
 
@@ -43,7 +44,23 @@ export class WorkspaceTreeService {
       if ("error" in reply) request.reject(Object.assign(new Error(reply.error.message), { code: reply.error.code }));
       else {
         request.root.children = reply.children;
+        if (reply.relativeFiles) {
+          const pending = [request.root];
+          while (pending.length) {
+            const folder = pending.pop()!;
+            const prefix = folder.path.endsWith(path.sep) ? folder.path : folder.path + path.sep;
+            for (const child of folder.children) {
+              if (child.kind === "directory") pending.push(child);
+              else {
+                child.path = child.fileId = prefix + child.name;
+                child.id = "file:" + child.path;
+              }
+            }
+          }
+        }
         request.resolve(reply.files);
+        // Once a large listing has been delivered its scan heap can be released.
+        if (reply.files.length >= 10000 && !this.pending.size) this.close();
       }
     });
     const unavailable = () => { if (this.worker === worker) this.close(); };

@@ -1,4 +1,5 @@
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
+import type { ChalkLeeArchive, ChalkLeeDocument } from "@chalklee/format";
 import { isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DocumentKind, WorkspaceFileNode, WriteDocumentResult } from "../../../shared/contracts";
@@ -50,7 +51,7 @@ export function prepareDocumentViewer(kind: DocumentKind, original = false) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, original, banner, sourceCompare, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, original, banner, sourceCompare, libraryBeside, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
   tab: OpenTab;
   active: boolean;
   showToolbar: boolean;
@@ -63,6 +64,8 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   original?: boolean;
   banner?: ReactNode;
   sourceCompare?: { shown: boolean; onToggle(): void };
+  /** 分屏搜索 beside the paper, from the toolbar. */
+  libraryBeside?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
   /** Whether the Markdown open here reads like a paper for students. */
   onMarkdownPaper?(filePath: string, paper: boolean): void;
@@ -105,7 +108,16 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     docxViewAnchorRef.current = anchor;
   }, []);
   const handleDirtyChange = useCallback((dirty: boolean) => onDirtyChange(tab.file.fileId, dirty), [onDirtyChange, tab.file.fileId]);
-  const handleSaved = useCallback((result: WriteDocumentResult, automatic: boolean) => onSaved(tab.file.fileId, result, automatic), [onSaved, tab.file.fileId]);
+  const handleSaved = useCallback((result: WriteDocumentResult, automatic: boolean, document?: ChalkLeeDocument, savedArchive?: ChalkLeeArchive) => {
+    // Keep the exact saved revision for conversion warnings. The live editor
+    // may already contain newer changes while a save finishes.
+    const value = tab.content?.value;
+    if (document && value && "archive" in value) {
+      value.savedDocument = document;
+      value.preview = result.fingerprint && savedArchive ? { fingerprint: result.fingerprint, archive: savedArchive } : undefined;
+    }
+    onSaved(tab.file.fileId, result, automatic);
+  }, [onSaved, tab.file.fileId, tab.content]);
   const handleFigureActivity = useCallback((activity: FigureActivity) => onFigureActivity?.(tab.file.fileId, activity), [onFigureActivity, tab.file.fileId]);
   const handlePaperLike = useCallback((paper: boolean) => onMarkdownPaper?.(tab.file.path, paper), [onMarkdownPaper, tab.file.path]);
 
@@ -163,7 +175,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     const attempt = () => {
       if (connection.busy) { timer = window.setTimeout(attempt, 1000); return; }
       const saved = controllerRef.current?.captureDormantView?.();
-      if (saved) { dormantView.current = saved; setState(DEFAULT_PREVIEW_STATE); setSleeping(true); }
+      if (saved) { dormantView.current = saved; setOutline([]); setState(DEFAULT_PREVIEW_STATE); setSleeping(true); }
     };
     timer = window.setTimeout(attempt, 5000);
     return () => window.clearTimeout(timer);
@@ -195,6 +207,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             banner={banner}
             layoutSample={tab.layoutSample}
             sourceCompare={sourceCompare}
+            libraryBeside={libraryBeside}
             onController={handleController}
             onState={handlePreviewState}
             onOutline={handleOutline}

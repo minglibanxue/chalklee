@@ -1,0 +1,82 @@
+import type { CSSProperties } from "react";
+import type { ChalkLeeImageAlign, ChalkLeeImageLayout } from "./imageLayout";
+
+export type ImagePlacement = {
+  layout: "block" | "wrap-left" | "wrap-right";
+  textAlign: ChalkLeeImageAlign;
+  insetPt: number;
+  offsetYPt: number;
+};
+
+type Dimensions = { widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number };
+
+/** The preview and the saved picture use the same box. Keep the image in the flow even
+ * at a custom position, so the following question clears its whole height. */
+export function imageBoxStyle(attrs: Dimensions, layout: ChalkLeeImageLayout, alignment: ChalkLeeImageAlign): CSSProperties {
+  const wrap = layout.startsWith("wrap-");
+  const inset = layout !== "inline" && alignment !== "center" ? attrs.insetPt || 0 : 0;
+  // When a narrower column or a resize leaves less room, take it from the inset first.
+  const limit = wrap ? "78%" : "100%";
+  const maxWidth = wrap ? "55%" : "100%";
+  const available = attrs.widthPt ? `max(0pt, ${limit} - min(${maxWidth}, ${attrs.widthPt}pt))` : "50%";
+  const gap = inset ? `min(${inset}pt, ${available})` : "0pt";
+  const top = layout !== "inline" && attrs.offsetYPt ? `min(${attrs.offsetYPt}pt, max(0pt, var(--chalklee-page-content-height, 10000pt) - ${(attrs.heightPt || 0) + 12}pt))` : "0pt";
+  const left = alignment === "left", right = alignment === "right";
+  return {
+    width: "fit-content", textAlign: alignment,
+    maxWidth: inset && !attrs.widthPt ? `min(${maxWidth}, ${limit} - ${gap})` : maxWidth,
+    marginLeft: left ? gap : wrap ? "12pt" : "auto",
+    marginRight: right ? gap : wrap ? "12pt" : "auto",
+    marginTop: wrap ? top : attrs.offsetYPt ? `calc(${top} + ${attrs.spaceBeforePt || 0}pt)`
+      : attrs.spaceBeforePt == null ? undefined : `${attrs.spaceBeforePt}pt`,
+    marginBottom: wrap ? "6pt" : attrs.spaceAfterPt == null ? undefined : `${attrs.spaceAfterPt}pt`,
+    // Only the part beside the picture excludes text. Full lines fit above it.
+    shapeOutside: wrap && attrs.offsetYPt ? `inset(${top} 0 0 0) margin-box` : undefined
+  };
+}
+
+export type DragPicture = {
+  width: number; height: number;
+  /** Fractional grab point survives a change of available width. */
+  grabX?: number; grabY?: number;
+};
+
+// The top edge is a larger target than the incidental guides from other pictures.
+export const IMAGE_EDGE_SNAP = 10;
+
+const snap = (value: number, targets: number[]) => {
+  let distance = 5, best = value;
+  for (const target of targets) {
+    const delta = Math.abs(value - target);
+    if (delta < distance) { best = target; distance = delta; }
+  }
+  return best;
+};
+
+/** Pointer and snap distances are screen pixels. Only the final offsets use paper points. */
+export function placeImageAt(
+  x: number, y: number, size: DragPicture, column: { left: number; right: number }, top: number,
+  wrap: boolean, scale: number, pageHeight: number, nearby: DOMRect[]
+) {
+  const span = column.right - column.left;
+  const width = Math.min(size.width, span * (wrap ? .55 : 1)), height = size.height * width / size.width;
+  const end = column.right - width, middle = (column.left + end) / 2;
+  const across = [column.left, middle, end], down: number[] = [];
+  for (const other of nearby) {
+    across.push(other.left, other.right - width, (other.left + other.right - width) / 2);
+    down.push(other.top, other.bottom - height);
+  }
+  const left = Math.max(column.left, Math.min(end, snap(x - width * (size.grabX ?? .5), across)));
+  const maxOffset = Math.max(0, (pageHeight - 16) * scale - height);
+  const desiredTop = y - height * (size.grabY ?? .5);
+  const offset = desiredTop <= top + IMAGE_EDGE_SNAP ? 0 : Math.min(maxOffset, snap(desiredTop, down) - top);
+  const side = left < middle ? "left" : "right";
+  const textAlign = !wrap && left === middle ? "center" : side;
+  const points = (px: number) => Math.round(px * 75 / scale) / 100;
+  const placement: ImagePlacement = {
+    layout: wrap ? `wrap-${side}` : "block", textAlign,
+    insetPt: textAlign === "center" ? 0 : points(Math.min(left - column.left, end - left)),
+    offsetYPt: points(offset)
+  };
+  return { placement, box: { left, top: top + offset, width, height } };
+}

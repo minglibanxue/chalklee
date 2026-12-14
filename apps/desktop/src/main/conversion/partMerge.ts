@@ -5,6 +5,7 @@ import { isImportAnswerHeading } from "../../shared/conversion/answerSource";
 import { joinPageRanges, pageRangesInclude, partlyConverted, remainingPages } from "../../shared/conversion/parts";
 import type { ImportAnswerReport, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportPart, ImportPendingAnswer, ImportRecord, PartialOriginal } from "../../shared/conversion/types";
 import { reconcileImportAnswers, type ImportAnswerEntry } from "./answers";
+import { dropTrailingRepeatedTitles, reconcileRepeatedQuestions } from "./repeatedQuestions";
 
 type Node = any;
 const isQuestion = (node: Node) => node.type === "question" || node.type === "questionGroup";
@@ -153,14 +154,32 @@ export function composeConvertedPart(base: ConvertedPages, next: ConvertedPages,
     return present.has(anchor.nodeId) && !seen.has(key) && !!seen.add(key);
   }) };
   document.appearance = { ...document.appearance, questionStyles: { ...added.appearance.questionStyles, ...document.appearance.questionStyles } };
-
+  // A paper's solved copy printed after it can run over into these pages, or start in them: a question of it here was
+  // not seen with the paper when converted, and joins it now as it would have then.
+  const questions = rest.filter(isQuestion), answered = answerPages(document), last = part.from - 1;
+  const continued = questions.some((block, index) => answered(block).includes(last)
+    && questions.slice(index + 1).some(later => before(later).length > 0 && Math.max(...before(later)) < last));
+  // An answer waiting for its question is its label, then each region's title and blocks, as they are settled.
+  const waiting = new Set<string>();
+  for (const answer of pendingNext) {
+    const index = own.findIndex(block => block.attrs?.id === answer.nodeId);
+    if (index < 0) continue;
+    let at = index + 1;
+    for (const region of answer.regions) at += 1 + region.blocks;
+    own.slice(index, at).forEach(block => waiting.add(block.attrs?.id));
+  }
   const converted = recordConvertedPart(document, added, part, pageCount, finished && !own.length, finished);
   const complete = !remainingPages(pageCount, converted).length;
+  const repeated = reconcileRepeatedQuestions(document, [], [], { added: new Set(own.map(block => block.attrs.id).filter(id => !waiting.has(id))), continued }, !complete);
+  notices.push(...repeated.notices.map(notice => ({ message: notice.message, ...(notice.questionIds?.length ? { nodeId: notice.questionIds[0] } : {}), page: part.from })));
+  const kept = new Set(idsIn(document.content));
+
   const [first] = joinPageRanges(converted);
-  const answers = [...base.pending, ...pendingNext].filter(answer => present.has(answer.nodeId));
+  const answers = [...base.pending, ...pendingNext].filter(answer => kept.has(answer.nodeId));
   const settled = settlePendingAnswers(document, answers, complete ? undefined : { through: first?.from === 1 ? first.to : 0 });
+  settled.report.links.push(...repeated.links);
   const titles = [...new Set([...keyTitles, ...settled.keyTitles])];
-  if (complete) dropEmptyKeyTitles(document, new Set(titles));
+  if (complete) { dropEmptyKeyTitles(document, new Set(titles)); dropTrailingRepeatedTitles(document); }
   return { document, pending: settled.pending, keyTitles: titles, report: settled.report, notices: [...notices, ...settled.notices], extended, renamed: clashes, complete };
 }
 
@@ -322,6 +341,22 @@ function pageLookup(document: ChalkLeeDocument) {
     found = [...home].sort((a, b) => a - b);
     cache.set(block, found);
     return found;
+  };
+}
+
+/** The pages a question's answers and analyses were printed on. */
+function answerPages(document: ChalkLeeDocument) {
+  const pages = new Map<string, number[]>();
+  for (const { nodeId, locator } of document.provenance?.anchors ?? []) {
+    if (locator.kind === "pdf" && locator.page) pages.set(nodeId, [...pages.get(nodeId) ?? [], locator.page]);
+  }
+  return (block: Node): number[] => {
+    const found = new Set<number>();
+    walk(block, node => {
+      if (node.type !== "questionAnswer" && node.type !== "questionAnalysis") return;
+      walk(node, child => { const id = child.attrs?.id; for (const page of [recognizedPage(id), ...pages.get(id) ?? []]) if (page) found.add(page); });
+    });
+    return [...found];
   };
 }
 

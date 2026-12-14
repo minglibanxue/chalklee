@@ -1,3 +1,4 @@
+import { PICTURE, blockContentKinds } from "./blockContent";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
@@ -31,13 +32,17 @@ export interface FigureRedrawState {
 }
 /** A place the teacher marked, on the original or on the drawing. */
 export interface FigureMark { on: "original" | "current"; area: FigureArea }
-/** Pictures to hand to an AI app outside ChalkLee, as there is no model service here; `said` changes the one drawing. */
-export interface FigureHandOff { figures: FigureHandOffItem[]; said?: string }
+/**
+ * Pictures to hand to an AI app outside ChalkLee, as there is no model service here, or its balance ran out (`balance`);
+ * `said` changes the one drawing.
+ */
+export interface FigureHandOff { figures: FigureHandOffItem[]; said?: string; balance?: true }
 
 const IDLE: FigureRedrawState = { running: null, waiting: false, problem: null, declined: null, change: null, steps: [], loaded: false, handOff: null };
 const NO_IDS: readonly string[] = [];
 /** Told where nothing offers to hand the picture on. */
 const WITHOUT_MODEL = "请先在设置的“ChalkLee AI”中添加模型服务。已连接外部 AI 应用的，也可以让它重画这张图。";
+const WITHOUT_BALANCE = "模型余额或额度不足，充值后可以再试。已连接外部 AI 应用的，也可以让它重画这张图。";
 
 export interface FigureRedrawApi {
   redraw(request: FigureRedrawRequest): Promise<FigureRedrawResult>;
@@ -65,6 +70,7 @@ function figureIndex(doc: ProseMirrorNode): FigureIndex {
   if (!index) {
     const found: FigureIndex["found"] = new Map(), ids = new Set<string>();
     doc.descendants((node, position) => {
+      if (!(blockContentKinds(node) & PICTURE)) return false;
       if (node.type.name !== "image" && node.type.name !== "imageInline") return true;
       if (!found.has(node.attrs.id)) found.set(node.attrs.id, { node, position });
       if (node.attrs.id && node.attrs.assetId) ids.add(String(node.attrs.id));
@@ -294,6 +300,8 @@ export class FigureRedraws {
   private progress: FigureBatch | null = null;
   /** Whether the service failed while the pictures were drawn. */
   private broke = false;
+  /** The last picture handed on was for a balance that ran out, not for want of a model service. */
+  private spent = false;
   private list = false;
   /** Let go of the paper while pictures were still being drawn: they go on, and wait for the teacher. */
   private detached = false;
@@ -656,7 +664,7 @@ export class FigureRedraws {
         this.broke = true;
         const asked = [...new Set([id, ...this.batched, ...this.queue])];
         this.stopAll();
-        if (!this.detached) this.withoutModel(asked, false);
+        if (!this.detached) this.withoutModel(asked, false, undefined, this.spent);
       }
       this.changed();
     }
@@ -799,9 +807,10 @@ export class FigureRedraws {
       const result = await this.api.redraw({ id: run.id, ...request });
       if (this.disposed || result.status === "cancelled") return "stopped";
       if (result.status === "no-model") {
+        this.spent = !!result.balance;
         if (this.detached) this.outcomes.failed++;
         // Drawn with the others, it is handed on with them.
-        else if (!this.batched.has(imageId)) this.withoutModel([imageId], base !== null, said);
+        else if (!this.batched.has(imageId)) this.withoutModel([imageId], base !== null, said, this.spent);
         return "no-model";
       }
       if (result.status !== "done") {
@@ -858,12 +867,12 @@ export class FigureRedraws {
    * Nothing was asked of a model, so nothing is written down. Beside a drawing the panel says so; otherwise the paper
    * offers to hand the pictures on, or says where to add a model service.
    */
-  private withoutModel(imageIds: string[], beside: boolean, said?: string): void {
-    const doc = this.doc(), names = chalkLeeQuestionNames(doc);
-    const handOff: FigureHandOff = { figures: imageIds.map(imageId => ({ imageId, question: figureQuestion(doc, imageId, names) })), ...(said === undefined ? {} : { said }) };
-    if (beside) this.update(imageIds[0], { problem: `${said === undefined ? "题图重画失败" : "没有改成"}：${WITHOUT_MODEL}`, handOff });
+  private withoutModel(imageIds: string[], beside: boolean, said?: string, balance = false): void {
+    const doc = this.doc(), names = chalkLeeQuestionNames(doc), why = balance ? WITHOUT_BALANCE : WITHOUT_MODEL;
+    const handOff: FigureHandOff = { figures: imageIds.map(imageId => ({ imageId, question: figureQuestion(doc, imageId, names) })), ...(said === undefined ? {} : { said }), ...(balance ? { balance } : {}) };
+    if (beside) this.update(imageIds[0], { problem: `${said === undefined ? "题图重画失败" : "没有改成"}：${why}`, handOff });
     else if (this.handsOff) this.handsOff(handOff);
-    else this.notify(`题图重画失败：${WITHOUT_MODEL}`);
+    else this.notify(`题图重画失败：${why}`);
   }
 
   stop(imageId: string): void {

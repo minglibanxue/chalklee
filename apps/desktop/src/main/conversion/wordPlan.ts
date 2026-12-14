@@ -6,7 +6,7 @@ import { isImportSampleHeading, normalizeImportNumber } from "../../shared/conve
 /** A worked solution's own title: one restating a part ("(1) 求离心率。", "(2)(i) 求轨迹方程。") or a short bracketed
  * heading on a line of its own ("【审题】", "【误区提示】"). */
 const restatesPart = (text: string) => /^\s*[（(]\s*(?:\d{1,2}|[ⅰ-ⅻⅠ-Ⅻ]|[ivx]{1,4})\s*[)）]/i.test(text) || /^\s*【[^】\n]{1,8}】\s*$/.test(text);
-import { importPunctuatedQuestionStart, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
+import { importAnswerBracket, importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { numbersUnderPictures } from "./structuredContent";
 
 /**
@@ -233,7 +233,7 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
         // Refuse the requested deletion of a score or stem, but still accept
         // its leading printed label. Hydration keeps every remaining source
         // character, including “（13分）”, in the editable document.
-        const label = value.stripPrefix.match(wordAnswerLabel)?.[0] ?? value.stripPrefix.match(wordAnalysisLabel)?.[0] ?? value.stripPrefix.match(/^\s*(?:[（(]\s*[）)]\s*)?\d+[.．、)）](?:\s*[A-H][.．、:：)）])?/)?.[0];
+        const label = value.stripPrefix.match(wordAnswerLabel)?.[0] ?? value.stripPrefix.match(wordAnalysisLabel)?.[0] ?? value.stripPrefix.match(/^\s*(?:[（(]\s*(?:[A-H]{1,4}|[TF√×✓✗])?\s*[）)]\s*)?\d+[.．、)）](?:\s*[A-H][.．、:：)）])?/)?.[0];
         const { stripPrefix: _rejected, ...retained } = value;
         value = retained;
         if (label) {
@@ -478,10 +478,13 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
     const misprintedHere = (printed?: string) => !!slip && slip.printed === printed && slip.expected === normalizeImportNumber(number ?? "");
     if (node.ref && node.stripPrefix) {
       const prefix = String(node.stripPrefix);
-      const numbered = prefix.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）,，]|\s))/);
+      const numbered = prefix.match(/^\s*(?:[（(]\s*(?:[A-H]{1,4}|[TF√×✓✗])?\s*[）)]\s*)?(?:[（(]\s*(\d{1,3})\s*[）)]|(\d{1,3})(?:[.．、)）,，]|\s))/);
       // A (1)/(2) inside question 15 is source content, not question 15's label; "(1) 15." is, with a mark misprinted before it.
       const after = prefix.match(/^\s*[（(]\s*\d{1,2}\s*[）)]\s*(\d{1,3})\s*[.．、]\s*$/)?.[1];
-      if (numbered && normalizeImportNumber(number ?? "") !== (after ?? numbered[1] ?? numbered[2]) && !misprintedHere(numbered[2])
+      // A key prints a part's answer with its question's number before the part's, "15.⑴" or "15.(1)": the part's own label.
+      const keyed = prefix.match(/^\s*\d{1,3}\s*[.．、]\s*(?:([⑴-⒇])|[（(]\s*(\d{1,2})\s*[）)])\s*$/);
+      const keyedPart = keyed && (keyed[1] ? String(keyed[1].codePointAt(0)! - 0x2473) : keyed[2]);
+      if (numbered && normalizeImportNumber(number ?? "") !== (after ?? numbered[1] ?? numbered[2]) && !misprintedHere(numbered[2]) && !(keyedPart && normalizeImportNumber(number ?? "") === keyedPart)
         // "3，因为…" in the answer of question 3 is the answer.
         || /^\s*\d+\s*[,，]\s*$/.test(prefix) && !questionOpenings.has(node)) delete node.stripPrefix;
       // "①" and "②" in part (1) are steps or statements of it; taken off as numbers, they would be lost without a word.
@@ -496,17 +499,22 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       const text = source.get(node.ref) ?? "";
       // "A dog …" on an option's second line is the article, not the label.
       const printedOption = text.match(optionOpenings.has(node) ? /^\s*(?:[（(][ \t]*)?([A-H])(?:[ \t]*[.．、:：)）][ \t]*|[ \t]+)/ : /^\s*(?:[（(][ \t]*)?([A-H])[ \t]*[.．、:：)）][ \t]*/);
-      const printedQuestion = text.match(/^\s*(?:[（(]\s*[）)]\s*)?(?:(\d{1,3})[ \t]*(?:\.(?!\d)|[．、])|[（(]\s*(\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)])[ \t]*/i);
+      // "(B) 1." has the answer filled in before the number: it goes with the number, to be the question's answer.
+      const answered = importAnswerBracket(text)?.prefix ?? "";
+      const printedQuestion = text.slice(answered.length).match(/^\s*(?:[（(]\s*[）)]\s*)?(?:(\d{1,3})[ \t]*(?:\.(?!\d)|[．、])|[（(]\s*(\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)])[ \t]*/i);
       const sameNumber = printedQuestion && (printedQuestion[1] ?? printedQuestion[2]).normalize("NFKC").toUpperCase()
         === (number ?? "").normalize("NFKC").replace(/[()\s]/g, "").replace(/[.．、]$/, "").toUpperCase();
       const regionLabel = region === "answer" ? text.match(wordAnswerLabel)?.[0] : region === "analysis" ? text.match(wordAnalysisRegionLabel)?.[0] : undefined;
-      const prefix = regionLabel ?? (option && printedOption?.[1] === option ? printedOption[0]
+      // "41.A.fantasy", "(B) 41.A.fantasy": the question's number printed on its first option goes with the letter.
+      const numberedOption = option === "A" ? importNumberedFirstOption(text) : undefined;
+      const prefix = regionLabel ?? (numberedOption && importPunctuatedQuestionStart(text) === normalizeImportNumber(number ?? "") ? numberedOption
+        : option && printedOption?.[1] === option ? printedOption[0]
         // An answer split from "【答案】26. F 27. A" keeps its item number; inside question 26 it is that question's label.
         : ["stem", "material", "answer", "analysis"].includes(region ?? "") && printedQuestion
           && sameNumber
           && (!printedQuestion[2] || /^[（(]/.test(number ?? ""))
-          && (region !== "material" || !/^\s*_{2,}/.test(text.slice(printedQuestion[0].length))) ? printedQuestion[0]
-        : printedQuestion && misprintedHere(printedQuestion[1]) ? printedQuestion[0]
+          && (region !== "material" || !/^\s*_{2,}/.test(text.slice(answered.length + printedQuestion[0].length))) ? answered + printedQuestion[0]
+        : printedQuestion && misprintedHere(printedQuestion[1]) ? answered + printedQuestion[0]
         // Its number misprinted with a comma after it.
         : questionOpenings.has(node) && !/^[（(]/.test(number ?? "") && text.match(/^\s*(\d{1,3})\s*[,，](?=\s*[A-Za-z\p{Script=Han}])/u)?.[1] === normalizeImportNumber(number ?? "") ? text.match(/^\s*\d{1,3}\s*[,，]/)![0]
         // A part numbered "①" would have it twice.
@@ -606,21 +614,26 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
         const split = (leadingIsMain: boolean) => {
           const material: any[] = [], questions: any[] = [];
           let region = material;
+          // A title printed over a part ("【探究证明】" over "(2)…") goes with that part.
+          let titles: any[] = [];
           for (const ref of node.stem) {
+            if (/^\s*【[^】\n]{1,24}】\s*$/.test(source.get(ref.ref) ?? "")) { titles.push(ref); continue; }
             const match = source.get(ref.ref)?.match(/^\s*([（(][ \t]*(\d{1,2}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])[ \t]*[）)])\s*/i);
             // A paper may bracket the main number too. Its leading source
             // paragraph belongs to the material, not the first child in a run.
             if (match && !material.length && !questions.length && (ref.stripPrefix || leadingIsMain)
-              && normalizeImportNumber(match[2]) === normalizeImportNumber(String(node.number))) { material.push(ref.stripPrefix ? ref : { ...ref, stripPrefix: match[1] }); continue; }
+              && normalizeImportNumber(match[2]) === normalizeImportNumber(String(node.number))) { material.push(...titles, ref.stripPrefix ? ref : { ...ref, stripPrefix: match[1] }); titles = []; continue; }
             // "（ⅰ）" or "(i)" after "(2)" is a part of (2) and stays in its stem: a part cannot hold parts of its own.
             const inner = (label: string) => /^(?:[ⅰ-ⅻ]+|[ivx]+)$/.test(label);
-            if (match && questions.length && inner(match[2]) && !inner(questions.at(-1)!.number.slice(1, -1))) { region.push(ref); continue; }
+            if (match && questions.length && inner(match[2]) && !inner(questions.at(-1)!.number.slice(1, -1))) { region.push(...titles, ref); titles = []; continue; }
             if (match) {
               const child = { type: "question", number: `(${match[2]})`, kind: kind === "fill-blank" ? "blank" : "solution", stem: [] as any[] };
               questions.push(child); region = child.stem;
-              region.push({ ...ref, stripPrefix: match[1] });
-            } else region.push(ref);
+              region.push(...titles, { ...ref, stripPrefix: match[1] });
+            } else region.push(...titles, ref);
+            titles = [];
           }
+          region.push(...titles);
           const label = /^\s*[（(][ \t]*(?:\d{1,2}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])[ \t]*[）)]\s*$/i;
           const under = questions.every(question => label.test(source.get(question.stem[0].ref) ?? "")) && numbersUnderPictures(node.stem.map((ref: any) => {
             const text = source.get(ref.ref) ?? "";
@@ -734,6 +747,13 @@ export function plainTitlesInQuestions(blocks: any[], unit: ImportUnit): any[] {
  * at the end, which may vouch for a blank whose number was not recognized, is not in it.
  */
 export interface WordPaperContext { answered: Set<string> }
+/** The longest paragraph a citation may leave out, as a running header or "第 3 页 共 7 页" is. */
+export const OMITTED_LINE_LIMIT = 40;
+
+/** Whether a citation may leave its paragraph out: page furniture only, a short line cited with nothing besides. */
+export const mayOmit = (entry: { type: string; text: string }, citation: object) =>
+  ["paragraph", "heading"].includes(entry.type) && entry.text.trim().length <= OMITTED_LINE_LIMIT && Object.keys(citation).length <= 2;
+
 export const wordPaperContext = (entries: { role: string; questionNumber?: string }[]): WordPaperContext =>
   ({ answered: new Set(entries.filter(entry => entry.role === "answer" && entry.questionNumber).map(entry => entry.questionNumber!)) });
 
@@ -789,7 +809,8 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
       if (!entry) throw new Error(`原稿片段不存在：${value.ref}`);
       if (seen.has(value.ref)) throw new Error(`原稿片段重复：${value.ref}；每个ref只能使用一次。`);
       seen.add(value.ref);
-      const sourceOption = entry.text.match(/^\s*(?:[（(]\s*)?([A-H])[.．、:：)）]/)?.[1];
+      // "(B) 1.A.rainy" opens with the answer filled in before the number, not with option B.
+      const sourceOption = importAnswerBracket(entry.text) ? undefined : entry.text.match(/^\s*(?:[（(]\s*)?([A-H])[.．、:：)）]/)?.[1];
       if (sourceOption && optionLabel && sourceOption !== optionLabel) throw new Error(`原稿片段 ${entry.ref} 是 ${sourceOption} 选项，不能移入 ${optionLabel} 选项。`);
       const subNumbers = childNumbers.get(entry.ref) ?? [];
       // The part's own number; a nested part may be written with its parent's ("(2)(ⅰ)").
@@ -867,7 +888,7 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
       if (value.join !== undefined && value.join !== true && !(value.join === "row" && entry.type === "table")) throw new Error(`${entry.ref} 的 join 只能是 true；跨页表格首行接续上一表末行时可用 "row"。`);
       if (value.omit !== undefined && value.omit !== true) throw new Error(`${entry.ref} 的 omit 只能写 true。`);
       // Only page furniture such as a running header or "第 3 页 共 7 页" may be left out, never a question's words.
-      if (value.omit && (!["paragraph", "heading"].includes(entry.type) || entry.text.trim().length > 40 || Object.keys(value).length > 2)) throw new Error(`${entry.ref} 不能省略：omit 只用于页码、页眉页脚这类不超过 40 字的段落，不能删除作答横线、表格或图片，且不与其他设置同用。`);
+      if (value.omit && !mayOmit(entry, value)) throw new Error(`${entry.ref} 不能省略：omit 只用于页码、页眉页脚这类不超过 ${OMITTED_LINE_LIMIT} 字的段落，不能删除作答横线、表格或图片，且不与其他设置同用。`);
       if (value.blanks !== undefined && (!Array.isArray(value.blanks) || !value.blanks.length || value.blanks.some((label: unknown) => typeof label !== "string" || !/^\d{1,3}$/.test(label)))) throw new Error(`${entry.ref} 的 blanks 必须是题号字符串数组，如 ["46"]。`);
       return;
     }

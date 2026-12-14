@@ -2,7 +2,7 @@
  * A paper and its answers are often two files beside each other, named alike: 期中数学试卷.pdf and 期中数学答案.pdf, or
  * 某某卷（原卷版）.docx and 某某卷（解析版）.docx. Such a pair is converted into one ChalkLee, the answers after the paper.
  */
-interface NamedFile { path: string; name: string; extension: string }
+interface NamedFile { answerPaths?: readonly string[]; path: string; name: string; extension: string }
 
 // Longest first, so that 参考答案 goes before 答案 and 解析版 before 解析.
 const ANSWER_WORDS = ["答案与解析", "答案及解析", "答案和解析", "答案解析", "参考答案", "详细解析", "试题解析", "解析版", "答案版", "教师版", "教师用", "详解", "答案", "解析"];
@@ -16,12 +16,13 @@ const plain = (name: string) => name.normalize("NFKC").replace(/\.[^.]+$/, "").t
 const family = (extension: string) => extension === "pdf" ? "pdf" : extension === "doc" || extension === "docx" ? "word" : undefined;
 /** Two originals that can be converted as one: both PDF, or both Word. */
 export const sameKindOfOriginal = (a: string, b: string) => !!family(a) && family(a) === family(b);
-const folderOf = (file: NamedFile) => file.path.slice(0, Math.max(file.path.lastIndexOf("/"), file.path.lastIndexOf("\\")));
+export const folderOf = (file: { path: string }) => file.path.slice(0, Math.max(file.path.lastIndexOf("/"), file.path.lastIndexOf("\\")));
 
 /** What is left of a name once the words for the version of the file are taken out. */
+const versionWords = [...ANSWER_WORDS, ...PAPER_WORDS].sort((a, b) => b.length - a.length);
 function nameKey(name: string): string {
   let key = plain(name);
-  for (const word of [...ANSWER_WORDS, ...PAPER_WORDS].sort((a, b) => b.length - a.length)) key = key.split(word).join(" ");
+  for (const word of versionWords) key = key.split(word).join(" ");
   return key.replace(/[\s()[\]{}<>【】《》\-_—–·.,、:;!?+]/g, "");
 }
 
@@ -37,29 +38,45 @@ export function isAnswerFileName(name: string): boolean {
   return ANSWER_WORDS.some(word => text.includes(word)) && !BOTH.test(text);
 }
 
-/**
- * The answer file of each paper among these files, by the paper's path: one beside it, of the same kind (PDF with PDF,
- * Word with Word), whose name is the paper's but for the words saying it is the answers. A paper that two answer files
- * fit, or an answer file that two papers fit, is left alone: there is no telling which belongs to which.
- */
-export function answerFilePairs<T extends NamedFile>(files: readonly T[]): Map<string, T> {
-  const papers = files.filter(file => family(file.extension) && !isAnswerFileName(file.name) && !BOTH.test(plain(file.name)));
-  const answers = files.filter(file => family(file.extension) && isAnswerFileName(file.name));
-  const fits = (paper: T, answer: T) => paper.path !== answer.path && folderOf(paper) === folderOf(answer) && family(paper.extension) === family(answer.extension)
-    && nameKey(paper.name) === nameKey(answer.name);
-  const pairs = new Map<string, T>();
-  for (const paper of papers) {
-    const found = answers.filter(answer => fits(paper, answer));
-    if (found.length === 1 && papers.filter(other => fits(other, found[0])).length === 1) pairs.set(paper.path, found[0]);
-  }
-  return pairs;
+export const canLinkAnswers = (file: NamedFile) => !!family(file.extension);
+
+/** A key and a commentary are complementary. Two versions of either need a teacher's choice. */
+function role(file: NamedFile) {
+  const name = plain(file.name);
+  const explanation = /解析|详解/.test(name);
+  return /教师/.test(name) || explanation && name.includes("答案") ? "both" : explanation ? "analysis" : "key";
 }
 
-/** The paper and its answer file that `file` is one of, among the files of its folder; undefined when it is neither. */
-export function answerFilePairOf<T extends NamedFile>(file: T, siblings: readonly T[]): { paper: T; answers: T } | undefined {
-  const all = siblings.some(item => item.path === file.path) ? siblings : [file, ...siblings];
-  for (const [paperPath, answers] of answerFilePairs(all)) {
-    if (paperPath === file.path || answers.path === file.path) return { paper: all.find(item => item.path === paperPath)!, answers };
+export interface AnswerGroup<T> { paper: T; answers: T[] }
+
+/** Index a group by every member. An explicit empty list opts the paper out of name matching. */
+export function answerGroups<T extends NamedFile>(files: readonly T[]): Map<string, AnswerGroup<T>> {
+  const groups = new Map<string, AnswerGroup<T>>();
+  const add = (paper: T, answers: T[]) => {
+    const group = { paper, answers };
+    for (const file of [paper, ...answers]) groups.set(file.path, group);
+  };
+  const byPath = new Map(files.map(file => [file.path, file]));
+  for (const file of files) {
+    if (!file.answerPaths) continue;
+    const answers = file.answerPaths.map(path => byPath.get(path));
+    if (answers.length && answers.every((answer): answer is T => !!answer)) add(file, answers);
   }
-  return undefined;
+  const buckets = new Map<string, { papers: T[]; answers: T[] }>();
+  for (const file of files) {
+    if (!canLinkAnswers(file) || groups.has(file.path) || file.answerPaths || holdsPaperAndAnswers(file.name)) continue;
+    const key = JSON.stringify([folderOf(file), family(file.extension), nameKey(file.name)]);
+    const bucket = buckets.get(key) ?? { papers: [], answers: [] };
+    (isAnswerFileName(file.name) ? bucket.answers : bucket.papers).push(file);
+    buckets.set(key, bucket);
+  }
+  for (const { papers, answers } of buckets.values()) {
+    if (papers.length !== 1) continue;
+    if (answers.length === 1) add(papers[0], answers);
+    if (answers.length === 2) {
+      const key = answers.find(file => role(file) === "key"), analysis = answers.find(file => role(file) === "analysis");
+      if (key && analysis) add(papers[0], [key, analysis]);
+    }
+  }
+  return groups;
 }

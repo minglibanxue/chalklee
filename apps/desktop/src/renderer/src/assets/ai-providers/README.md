@@ -23,8 +23,9 @@ under the same MIT license, with unmodified artwork.
 from the npm package [`@lobehub/icons-static-svg` 1.106.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.106.0.tgz),
 under the same MIT license, with unmodified artwork.
 
-`baiducloud-color.svg`, `bocha-color.svg` and `doc2x-color.svg` identify Baidu AI
-Cloud OCR, Bocha Search and Doc2X OCR. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
+`antigravity-color.svg`, `baiducloud-color.svg`, `bocha-color.svg` and
+`doc2x-color.svg` identify Antigravity, Baidu AI Cloud OCR, Bocha Search and
+Doc2X OCR. They are from the npm package [`@lobehub/icons-static-svg` 1.107.0](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz),
 under the same MIT license, with unmodified artwork.
 
 `mineru.svg` identifies MinerU's hosted and self-hosted OCR services. Its
@@ -36,5 +37,9 @@ and black fill. It is brand artwork, not a Lobe Icons asset.
 light and dark appearance. They are the official favicons served by
 [somark.cn](https://somark.cn/), with unmodified artwork. They are brand
 artwork, not Lobe Icons assets.
+
+`paddlepaddle.png` identifies self-hosted PaddleOCR-VL, PaddlePaddle's open model.
+It is the official 128×128 favicon served by [paddlepaddle.org.cn](https://www.paddlepaddle.org.cn/),
+with unmodified artwork. It is brand artwork, not a Lobe Icons asset.
 
 Logos identify their respective services. Trademarks belong to their owners.

@@ -4,7 +4,9 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
-import { applyChalkLeeFixedNumberRuns, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
+import { paperViewport } from "../paperViewport";
+import { setQuestionNumbers, type QuestionNumberChange } from "../questionNumberStep";
+import { applyChalkLeeFixedNumberRuns, finishPaperQuestionDeletion, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberShowsPosition } from "../../../../shared/document/numbering";
@@ -142,14 +144,16 @@ export function renumberFixedQuestionsAfterDeletion(
     const siblings = chalkLeePaperQuestions(transaction.doc);
     const start = siblings.findIndex(({ position }) => position >= deletedAt);
     if (start >= 0) {
+      const changes: QuestionNumberChange[] = [];
       let expectedOldNumber = deletedNumber + 1;
       for (let index = start; index < siblings.length; index += 1) {
         const { node, position } = siblings[index];
         const currentNumber = chalkLeeFixedNumericQuestionNumber(node);
         if (currentNumber !== expectedOldNumber) break;
-        transaction.setNodeAttribute(position, "number", { ...node.attrs.number, mode: "fixed", label: String(currentNumber - 1) });
+        changes.push({ pos: position, number: { ...node.attrs.number, mode: "fixed", label: String(currentNumber - 1) } });
         expectedOldNumber += 1;
       }
+      setQuestionNumbers(transaction, changes);
     }
   }
   syncChalkLeeFixedQuestionBlankLabels(transaction);
@@ -168,21 +172,21 @@ export function makeChalkLeeSequentialNumbersAuto(transaction: Transaction, past
   const named = chalkLeeBoxNamedQuestionIds(transaction.doc);
   const questions = chalkLeePaperQuestions(transaction.doc).filter(({ node }) => !named.has(String(node.attrs.id)));
   const makeAuto = (items: typeof questions) => {
-    for (const { node, position } of items) {
-      if (node.attrs.number?.mode === "fixed") transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } }, node.marks);
-    }
+    setQuestionNumbers(transaction, items.flatMap(({ node, position }) => node.attrs.number?.mode === "fixed"
+      ? [{ pos: position, number: { mode: "auto" } }] : []));
   };
   if (pasted) {
-    const before = questions.filter(({ position }) => position < pasted.from);
-    const batch = questions.filter(({ position }) => position >= pasted.from && position < pasted.to);
+    const inBatch = (position: number) => position >= pasted.from && position < pasted.to;
+    const batch = questions.filter(({ position }) => inBatch(position));
     const restartsAtOne = batch.length > 0 && batch.every(({ node }, index) => node.attrs.number?.mode === "fixed" && chalkLeeNumberShowsPosition(node.attrs.number, index));
     // Automatic, the batch follows on from the question above it: a position in an
     // automatic paper, or the next number of a fixed run (see ChalkLeeFixedNumberRunsExtension).
-    if (before.length && restartsAtOne) {
-      makeAuto(batch);
-      // Fixed numbers after the batch may now fit the sequence too.
-      const rest = questions.filter(question => !batch.includes(question));
-      if (chalkLeeFixedNumbersFollowSequence(questions.map(question => batch.includes(question) ? { mode: "auto" } : question.node.attrs.number))) makeAuto(rest);
+    if (restartsAtOne && questions[0].position < pasted.from) {
+      // The pasted questions will be automatic. Include the other fixed numbers
+      // in this transaction only if the resulting paper follows one sequence.
+      const continuous = chalkLeeFixedNumbersFollowSequence(questions.map(({ node, position }) =>
+        inBatch(position) ? { mode: "auto" } : node.attrs.number));
+      makeAuto(continuous ? questions : batch);
       return true;
     }
   }
@@ -287,7 +291,8 @@ export function duplicateQuestion(editor: Editor, position: number) {
 export function chalkLeeDeleteQuestionInTransaction(
   state: EditorState,
   transaction: Transaction,
-  position: number
+  position: number,
+  inlineNumbering = false
 ): boolean {
   const current = state.doc.nodeAt(position);
   if (!current || !isQuestionObject(current.type.name)) return false;
@@ -320,13 +325,15 @@ export function chalkLeeDeleteQuestionInTransaction(
     transaction.setSelection(Selection.near(transaction.doc.resolve(clamped)));
   }
   if (inSubQuestionList) applyChalkLeeFixedNumberRuns(transaction, state.doc);
-  else renumberFixedQuestionsAfterDeletion(transaction, mappedPosition, deletedFixedNumber);
+  else if (!inlineNumbering || deletedFixedNumber !== null || !finishPaperQuestionDeletion(transaction)) {
+    renumberFixedQuestionsAfterDeletion(transaction, mappedPosition, deletedFixedNumber);
+  }
   return true;
 }
 
 export function deleteQuestion(editor: Editor, position: number) {
   const transaction = editor.state.tr;
-  if (!chalkLeeDeleteQuestionInTransaction(editor.state, transaction, position)) return;
+  if (!chalkLeeDeleteQuestionInTransaction(editor.state, transaction, position, Boolean(paperViewport(editor)))) return;
   editor.view.dispatch(closeHistory(transaction).scrollIntoView());
   editor.view.dispatch(closeHistory(editor.state.tr));
 }

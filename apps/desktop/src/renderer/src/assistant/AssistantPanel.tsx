@@ -8,7 +8,7 @@ import {
 import "mathlive/static.css";
 import "./assistant.css";
 import { ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelMeta, aiServiceReady, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
+import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelLabel, aiModelMeta, aiServiceReady, balanceFallback, textWithName, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
@@ -17,6 +17,8 @@ import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { parseAssistantDocumentLink, renderAssistantMarkdown } from "./assistantMarkdown";
 import { assistantTurnLayout, assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
 import { assistantErrorView } from "./assistantErrors";
+import { assistantHandOffText, externalRequestText } from "./assistantHandOff";
+import { EXTERNAL, ExternalHandOffButton, useExternalHandOff, windowConnectionActions } from "../conversion/ExternalHandOff";
 import { useAssistant, type AssistantConversationActivity } from "./useAssistant";
 import { assistantSuggestions, type AssistantSuggestion, type AssistantSuggestionHints } from "./assistantSuggestions";
 import { assistantDragKind, assistantImageFiles, prepareAssistantImage, type AssistantImageAttachment } from "./assistantImages";
@@ -29,7 +31,7 @@ import {
 } from "./assistantTabs";
 import {
   SimilarQuestionConfigCard, SimilarQuestionsBoard, buildSimilarQuestionPrompt, parseSimilarQuestionPrompt, rememberSimilarConfig,
-  rememberedSimilarConfig, similarConfigFromPlan, similarSlots,
+  rememberedSimilarConfig, similarConfigFromPlan, similarQuestionExternalText, similarSlots,
   type SimilarQuestionConfig, type SimilarQuestionTarget, type SimilarQuestionsCardCallbacks, type SimilarSessionPlan
 } from "./SimilarQuestions";
 
@@ -70,7 +72,7 @@ export interface AssistantPanelProps {
   settingsRevision: number;
   /** Where the caret or selection is in the open paper, read when a message is sent. */
   describeSelection?(): AssistantSelection | null;
-  onOpenSettings(page?: "ai" | "search"): void;
+  onOpenSettings(page?: "ai" | "search" | "mcp"): void;
   onOpenDocument(path: string, questionId?: string): void;
   /** Lists a search's questions in the library, keeping the conversation open. */
   onShowSearch(search: AssistantQuestionSearch): void;
@@ -118,6 +120,11 @@ function joinWorkspaceFile(root: string, relativePath: string) {
 
 export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, similarCallbacks, suggestionHints }: AssistantPanelProps) {
   const assistant = useAssistant(workspaceRoot, active, settingsRevision);
+  // Another model added in settings, to try again with when the balance of this one runs out: not one whose balance ran
+  // out here already, until settings change.
+  const [spent, setSpent] = useState<string[]>([]);
+  useEffect(() => setSpent([]), [settingsRevision]);
+  const fallback = useMemo(() => assistant.models ? balanceFallback(assistant.models, "assistant", spent) : undefined, [assistant.models, spent]);
   const { status } = assistant;
   const [tabsState, setTabsState] = useState<AssistantTabsState>(() => loadAssistantTabs(workspaceRoot));
   const tabsStateRef = useRef(tabsState);
@@ -250,19 +257,27 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     if (follow && tab.conversationId) followedIdRef.current = tab.conversationId;
   }, [assistant]);
 
-  const send = useCallback((text: string, includeContext: ComposerInclude, attachments: ComposerAttachments = NO_ATTACHMENTS) => {
-    const library = context.questionLibrary;
-    const scoped: AssistantUiContext = {
-      ...context,
-      pickedQuestions: includeContext.picked ? context.pickedQuestions : [],
-      pickedTotal: includeContext.picked ? context.pickedTotal : undefined,
+  /** What goes along with a message: what the chips leave in, and where a request from elsewhere pointed, if it did. */
+  const scopedContext = useCallback((includeContext: ComposerInclude, attachments: ComposerAttachments, scope?: DraftScope): AssistantUiContext => {
+    const base = draftContext(context, scope);
+    const library = base.questionLibrary;
+    const pointing = includeContext.document && includeContext.question;
+    return {
+      ...base,
+      pickedQuestions: includeContext.picked ? base.pickedQuestions : [],
+      pickedTotal: includeContext.picked ? base.pickedTotal : undefined,
       attachedFiles: attachments.files,
-      activeDocument: includeContext.document ? context.activeDocument : null,
-      selectedQuestion: includeContext.document && includeContext.question ? context.selectedQuestion : null,
+      activeDocument: includeContext.document ? base.activeDocument : null,
+      selectedQuestion: pointing ? base.selectedQuestion : null,
       // Removing the selection's chip leaves out the caret too; a bare caret has no chip and always goes along.
-      selection: context.place !== "library" && context.activeDocument?.kind === "chalklee" && includeContext.document && includeContext.question ? describeSelection?.() ?? null : null,
+      selection: !pointing ? null : scope ? scope.selection ?? null
+        : base.place !== "library" && base.activeDocument?.kind === "chalklee" ? describeSelection?.() ?? null : null,
       questionLibrary: library && includeContext.document ? { ...library, selected: includeContext.question ? library.selected : null } : null
     };
+  }, [context, describeSelection]);
+
+  const send = useCallback((text: string, includeContext: ComposerInclude, attachments: ComposerAttachments = NO_ATTACHMENTS, scope?: DraftScope) => {
+    const scoped = scopedContext(includeContext, attachments, scope);
     const activeTabNow = activeAssistantTab(tabsStateRef.current);
     setSimilarConfigs(current => {
       if (!current.has(activeTabNow.tabId)) return current;
@@ -271,7 +286,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       return updated;
     });
     sendToTab(activeTabNow, text, scoped, attachments.images);
-  }, [context, describeSelection, sendToTab]);
+  }, [scopedContext, sendToTab]);
 
   const openNewTab = useCallback(() => {
     setTabsState(current => newAssistantTab(current));
@@ -366,7 +381,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     const kind = dropKind(event);
     if (!kind) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = kind === "add" && !disabledReason && configured ? "copy" : "none";
+    event.dataTransfer.dropEffect = kind === "add" && !disabledReason ? "copy" : "none";
     setDropHint(kind);
   };
   const onDrop = (event: DragEvent) => {
@@ -375,7 +390,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     event.preventDefault();
     setDropHint(null);
     if (kind === "import") { assistant.showNotice("PDF、Word 等文件请先拖到左侧目录导入，再从目录拖进对话。"); return; }
-    if (disabledReason || !configured) return;
+    if (disabledReason) return;
     const files = readWorkspaceFileDrag(event.dataTransfer);
     composerRef.current?.attach(files, files.length ? [] : Array.from(event.dataTransfer.files));
   };
@@ -409,11 +424,19 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       request.follow?.onEnded(false);
       return;
     }
-    // Without a model, or for open-ended drafts, the words and picture wait in the message box.
+    // Without a model, or for open-ended drafts, the words and picture wait in the message box, still about the question
+    // or picture they were asked on, to be sent once there is a model or handed to an AI app outside ChalkLee.
     if (request.draft || disabledReason || !configured) {
+      const scope: DraftScope | undefined = request.activeDocument && (request.question || request.selection) ? {
+        activeDocument: requestDocument(context, request.activeDocument),
+        selectedQuestion: request.question ?? null,
+        selection: request.selection ?? null,
+        pointedAt: !request.question && request.selection ? { kind: "text" } : null
+      } : undefined;
       updateDraft(targetTab.tabId, current => ({
         ...current,
         text: request.text,
+        scope,
         ...(request.activeDocument || request.question ? { excludedDocument: undefined, excludedQuestion: undefined } : {})
       }));
       if (request.images?.length && !disabledReason) {
@@ -435,9 +458,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       sendToTab(targetTab, request.text, context, [], follow);
       return;
     }
-    const document = context.openDocuments.find(item => item.path === request.activeDocument);
-    const activeDocument = context.activeDocument?.path === request.activeDocument ? context.activeDocument
-      : document ? { ...document, dirty: false } : context.activeDocument;
+    const activeDocument = requestDocument(context, request.activeDocument);
     const scoped: AssistantUiContext = { ...context, place: "documents", questionLibrary: null, activeDocument, selectedQuestion: request.question ?? null, selection: request.selection ?? null, ...(request.sourceFrames ? { sourceFrames: request.sourceFrames } : {}), pickedQuestions: [], pickedTotal: undefined };
     if (!request.images?.length) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
     void Promise.all(request.images.map(image => prepareAssistantImage(image))).then(images => sendToTab(targetTab, request.text, scoped, images, follow))
@@ -507,11 +528,63 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     updateDraft(activeTab.tabId, updater);
   }, [activeTab.tabId, updateDraft]);
 
+  // Without a model, what is asked here goes to an AI app outside ChalkLee: the words, and what goes along with them by
+  // path and id, copied to paste there. Read when copying (the hand-off keeps the latest of these actions), which may
+  // wait for the connection to be turned on.
+  const [handOffFailure, setHandOffFailure] = useState("");
+  const composerHandOff = useExternalHandOff({
+    ...windowConnectionActions,
+    onCopyInstruction: async () => {
+      const tabId = activeTab.tabId;
+      const draft = draftsRef.current.get(tabId) ?? EMPTY_DRAFT;
+      if (!draft.text.trim()) throw new Error(`先写下要交给${EXTERNAL}做的事。`);
+      const sent = scopedContext(composerTargets(draft, draftContext(context, draft.scope)).include, draft.attachments, draft.scope);
+      await window.chalkLee.copyText(externalRequestText(draft.text, sent, file => workspaceRelative(workspaceRoot, file), draft.attachments.images.length));
+      // Handed over like a message sent: the box is ready for the next one.
+      updateDraft(tabId, current => ({ ...current, text: "", attachments: NO_ATTACHMENTS, scope: undefined }));
+    },
+    onSetUpAgent: () => onOpenSettings("mcp")
+  }, setHandOffFailure);
+  const similarHandOff = useExternalHandOff({
+    ...windowConnectionActions,
+    onCopyInstruction: async () => {
+      const tabId = activeTab.tabId;
+      const entry = similarConfigsRef.current.get(tabId);
+      if (!entry) return;
+      await window.chalkLee.copyText(similarQuestionExternalText(entry.config, entry.target, workspaceRelative(workspaceRoot, entry.target.filePath)));
+      rememberSimilarConfig(entry.config);
+      setSimilarConfigs(current => {
+        if (current.get(tabId) !== entry) return current;
+        const updated = new Map(current);
+        updated.delete(tabId);
+        return updated;
+      });
+    },
+    onSetUpAgent: () => onOpenSettings("mcp")
+  }, setHandOffFailure);
+  const handedOff = composerHandOff.handedOff || similarHandOff.handedOff;
+  // Where to paste stays said until the teacher writes or asks for something else.
+  const { setHandedOff: setComposerHandedOff } = composerHandOff, { setHandedOff: setSimilarHandedOff } = similarHandOff;
+  const askedRef = useRef({ text: activeDraft.text, similar: activeSimilarConfig });
+  useEffect(() => {
+    const before = askedRef.current;
+    askedRef.current = { text: activeDraft.text, similar: activeSimilarConfig };
+    if (!(activeDraft.text && activeDraft.text !== before.text) && !(activeSimilarConfig && activeSimilarConfig !== before.similar)) return;
+    setComposerHandedOff(false); setSimilarHandedOff(false); setHandOffFailure("");
+  }, [activeDraft.text, activeSimilarConfig, setComposerHandedOff, setSimilarHandedOff]);
+  // A suggestion becomes the words to hand off, for the teacher to look over first.
+  const pickSuggestion = useCallback((text: string) => {
+    if (configured) { send(text, { document: true, question: true, picked: true }); return; }
+    updateDraft(activeTab.tabId, current => ({ ...current, text }));
+    requestAnimationFrame(() => composerRef.current?.focusEnd(text.length));
+  }, [activeTab.tabId, configured, send, updateDraft]);
+  const composerContext = useMemo(() => draftContext(context, activeDraft.scope), [context, activeDraft.scope]);
+
   return (
     <section className="assistant-panel" aria-label="ChalkLee AI" onDragOver={onDragOver} onDrop={onDrop}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropHint(null); }}>
-      {dropHint ? <div className={`assistant-drop-hint${dropHint === "import" || disabledReason || !configured ? " rejected" : ""}`} aria-hidden="true">
-        <span>{dropHint === "import" ? "PDF、Word 等文件请先拖到左侧目录导入" : disabledReason ?? (!configured ? "先配置模型才能添加" : "松手添加到对话")}</span>
+      {dropHint ? <div className={`assistant-drop-hint${dropHint === "import" || disabledReason ? " rejected" : ""}`} aria-hidden="true">
+        <span>{dropHint === "import" ? "PDF、Word 等文件请先拖到左侧目录导入" : disabledReason ?? "松手添加到对话"}</span>
       </div> : null}
       <header className="question-pane-header assistant-header">
         <div ref={tabsScrollRef} className="assistant-tabs" role="tablist" aria-label="对话标签页" onWheel={onTabsWheel}>
@@ -578,13 +651,19 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
           <SimilarQuestionConfigCard
             target={activeSimilarConfig.target}
             config={activeSimilarConfig.config}
-            disabled={Boolean(disabledReason) || !configured}
+            disabled={Boolean(disabledReason)}
+            handOff={configured ? undefined : similarHandOff}
             onChange={next => setSimilarConfigs(current => new Map(current).set(activeTab.tabId, { target: activeSimilarConfig.target, config: next }))}
             onSubmit={submitActiveSimilarConfig}
             onCancel={clearActiveSimilarConfig}
           />
-        ) : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason) || !configured} onPick={text => send(text, { document: true, question: true, picked: true })} />}
+        ) : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason)} onPick={pickSuggestion} />}
         onApprove={(id, allow) => assistant.approve(activeTab.conversationId, id, allow)} onRetry={() => assistant.retry(activeTab.conversationId)}
+        retryWith={fallback && { name: fallback.name, retry: () => {
+          const from = assistant.models?.current?.serviceId;
+          if (from) setSpent(list => list.includes(from) ? list : [...list, from]);
+          void assistant.selectModel(fallback.serviceId, fallback.model).then(chosen => { if (chosen) assistant.retry(activeTab.conversationId); });
+        } }}
         onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={openLink}
         organize={organize} runUndo={runUndo} similarCallbacks={similarCallbacks}
         canAsk={!running && !disabledReason && configured} onReplaceSimilar={replaceSimilar} onAdjustSimilar={adjustSimilar} />
@@ -592,16 +671,21 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       <footer className="assistant-footer">
         {assistant.notice ? <div className="assistant-notice" role="alert"><CircleAlert size={14} /><span>{assistant.notice}</span>
           <button type="button" className="question-bank-icon-button" aria-label="关闭提示" onClick={assistant.clearNotice}><X size={13} /></button></div> : null}
-        {!configured && !disabledReason ? <div className="assistant-setup">
-          <Settings size={15} aria-hidden="true" />
-          <span>先接上 AI 大模型，即可开始对话。</span>
-          <button type="button" className="assistant-setup-action" onClick={() => onOpenSettings()}>去设置<ChevronRight size={13} aria-hidden="true" /></button>
+        {/* No model: set one up, or write what to do and hand it to an AI app outside ChalkLee from the message box. */}
+        {!configured && !disabledReason ? <div className={`assistant-setup${handOffFailure ? " has-error" : ""}`} role="status">
+          {handOffFailure ? <CircleAlert size={15} aria-hidden="true" /> : handedOff ? <Check size={15} aria-hidden="true" /> : <Settings size={15} aria-hidden="true" />}
+          <span>{handOffFailure || (handedOff ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，由它来做` : `接上 AI 大模型即可对话，也可以把要做的事交给${EXTERNAL}`)}</span>
+          {handedOff ? <button type="button" className="assistant-setup-link" onClick={() => onOpenSettings("mcp")}>如何接入</button>
+            : <button type="button" className="assistant-setup-action" onClick={() => onOpenSettings()}>去设置<ChevronRight size={13} aria-hidden="true" /></button>}
         </div> : null}
-        <AssistantComposer ref={composerRef} draft={activeDraft} onDraftChange={onActiveDraftChange} context={context} running={running}
+        <AssistantComposer ref={composerRef} draft={activeDraft} onDraftChange={onActiveDraftChange} context={composerContext} running={running}
           modelPicker={configured && assistant.models?.current ? <AssistantModelPicker services={assistant.models} onSelect={assistant.selectModel}
             onSelectReasoning={assistant.selectReasoning} onManage={() => onOpenSettings()} /> : null}
-          disabledReason={disabledReason ?? (!configured ? "尚未配置模型" : null)} onSend={send} onStop={() => assistant.stop(activeTab.conversationId)} onNotice={assistant.showNotice} />
+          handOff={configured || disabledReason ? undefined : composerHandOff}
+          disabledReason={disabledReason} onSend={send} onStop={() => assistant.stop(activeTab.conversationId)} onNotice={assistant.showNotice} />
       </footer>
+      {composerHandOff.prompt}
+      {similarHandOff.prompt}
     </section>
   );
 }
@@ -701,9 +785,9 @@ function useStickToBottom(
   return { stuck, toBottom };
 }
 
-function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similarCallbacks, canAsk, onReplaceSimilar, onAdjustSimilar }: {
+function AssistantMessages({ scrollKey, loading, turns, running, approval, activity, requestedAt, empty, onApprove, onRetry, retryWith, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similarCallbacks, canAsk, onReplaceSimilar, onAdjustSimilar }: {
   scrollKey: string; loading: boolean; turns: AssistantTurn[]; running: boolean; approval: AssistantApproval | null; activity: string | null; requestedAt: number | null; empty: ReactNode;
-  onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
+  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search" | "mcp"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null; similarCallbacks?: SimilarQuestionsCardCallbacks;
   canAsk: boolean; onReplaceSimilar(slot: number, direction: string): void; onAdjustSimilar(plan: SimilarSessionPlan): void;
 }) {
@@ -728,7 +812,7 @@ function AssistantMessages({ scrollKey, loading, turns, running, approval, activ
             onReplace={onReplaceSimilar} onAdjust={similarPlan.location ? () => onAdjustSimilar(similarPlan) : null} /> : null}
           {turns.length ? turns.map((turn, index) => <AssistantTurnView key={turn.id} turn={turn} latest={index === turns.length - 1} approval={turn.active ? approval : null} activity={turn.active ? activity : null}
             since={turn.active ? Math.max(turn.startedAt ?? 0, requestedAt ?? 0) || null : null}
-            onApprove={onApprove} onRetry={onRetry} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} organize={organize}
+            onApprove={onApprove} onRetry={onRetry} retryWith={retryWith} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} organize={organize}
             runUndo={index === turns.length - 1 ? runUndo : null} similar={similarPlan ? (index === 0 ? "first" : "later") : null} />) : empty}
         </div>
       </div>
@@ -764,11 +848,11 @@ function AssistantEmpty({ suggestions, disabled, onPick }: { suggestions: Assist
   );
 }
 
-const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approval, activity, since, onApprove, onRetry, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similar }: {
+const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approval, activity, since, onApprove, onRetry, retryWith, onOpenSettings, onOpenDocument, onShowSearch, onLink, organize, runUndo, similar }: {
   turn: AssistantTurn; latest: boolean; approval: AssistantApproval | null; activity: string | null;
   /** While the reply is under way, when it was asked for: the time so far counts up under it. */
   since: number | null;
-  onApprove(id: string, allow: boolean): void; onRetry(): void; onOpenSettings(page?: "ai" | "search"): void; onOpenDocument(path: string, questionId?: string): void;
+  onApprove(id: string, allow: boolean): void; onRetry(): void; retryWith?: RetryWith; onOpenSettings(page?: "ai" | "search" | "mcp"): void; onOpenDocument(path: string, questionId?: string): void;
   onShowSearch(search: AssistantQuestionSearch): void; onLink(href: string): void; organize: OrganizeCards; runUndo: RunUndo | null;
   /** In a similar-question tab the cards above stand for the work: the first request becomes their top line, the rest are single lines. */
   similar: "first" | "later" | null;
@@ -798,7 +882,7 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
           {since ? <TurnClock since={since} /> : null}
         </div> : null}
         {turn.stopped && !turn.active ? <div className="assistant-stopped">已停止</div> : null}
-        {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} onOpenSettings={onOpenSettings} /> : null}
+        {turn.error && !turn.active ? <TurnError message={turn.error} onRetry={onRetry} latest={latest ? turn : undefined} retryWith={retryWith} onOpenSettings={onOpenSettings} /> : null}
         {runUndo && !turn.active ? <RunUndoView undo={runUndo} /> : null}
         {!turn.active ? <TurnActions turn={turn} text={layout.blocks.flatMap(block => block.kind === "text" ? [block.text] : []).join("\n\n")} latest={latest} onRetry={onRetry} /> : null}
       </div>
@@ -939,21 +1023,50 @@ function TurnActions({ turn, text, latest, onRetry }: { turn: AssistantTurn; tex
   );
 }
 
-function TurnError({ message, onRetry, onOpenSettings }: { message: string; onRetry(): void; onOpenSettings(): void }) {
+/** Another model added in settings, not the one that could not go on. */
+interface RetryWith { name: string; retry(): void }
+
+/**
+ * Why the reply stopped, and what to do. When the model itself cannot be used now (its balance, Key, access or service),
+ * the latest request can go on two other ways side by side: again with another model (the one already added, or one
+ * chosen in settings), or handed to an AI app outside ChalkLee, which goes on with its own model from what was done.
+ */
+function TurnError({ message, onRetry, latest, retryWith, onOpenSettings }: {
+  message: string; onRetry(): void;
+  /** The turn, when it is the conversation's latest: only that one goes on elsewhere. */
+  latest?: AssistantTurn;
+  retryWith?: RetryWith; onOpenSettings(page?: "mcp"): void;
+}) {
   const view = assistantErrorView(message);
   const [open, setOpen] = useState(false);
-  return (
+  const [failure, setFailure] = useState("");
+  const elsewhere = latest && view.unavailable;
+  const handOffText = elsewhere ? assistantHandOffText(latest, view.balance ? "模型余额或额度不足" : "模型暂时用不了") : undefined;
+  const external = useExternalHandOff({
+    ...windowConnectionActions,
+    onCopyInstruction: () => window.chalkLee.copyText(handOffText ?? ""),
+    onSetUpAgent: () => onOpenSettings("mcp")
+  }, setFailure);
+  // The prompt opens in the top layer, outside the row and its buttons' styles.
+  return (<>
     <div className="assistant-error" role="alert">
       <CircleAlert size={14} aria-hidden="true" />
       <div className="assistant-error-copy">
-        <span>{view.title}</span>
+        <span>{failure || (external.handedOff ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，由它接着做` : view.title)}</span>
         {view.detail ? <button type="button" className="assistant-error-detail-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "收起详情" : "查看详情"}</button> : null}
         {open && view.detail ? <small>{view.detail}</small> : null}
       </div>
-      {view.settings
-        ? <button type="button" onClick={() => onOpenSettings()}><Settings size={13} aria-hidden="true" />去设置</button>
-        : <button type="button" onClick={onRetry}><RotateCcw size={13} aria-hidden="true" />重试</button>}
+      <span className="assistant-error-actions">
+        {view.settings ? <button type="button" onClick={() => onOpenSettings()}><Settings size={13} aria-hidden="true" />去设置</button>
+          : <button type="button" onClick={onRetry}><RotateCcw size={13} aria-hidden="true" />重试</button>}
+        {/* Settings already lead to another model where they are offered. */}
+        {elsewhere && retryWith ? <button type="button" onClick={retryWith.retry}>{textWithName("改用", retryWith.name, "重试")}</button>
+          : elsewhere && !view.settings ? <button type="button" onClick={() => onOpenSettings()}>更换模型</button> : null}
+        {handOffText ? <ExternalHandOffButton handOff={external} iconSize={13} title={`复制这次的请求，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送，由它用自己的模型接着做`} /> : null}
+      </span>
     </div>
+    {external.prompt}
+  </>
   );
 }
 
@@ -963,7 +1076,7 @@ function UserBubble({ message }: { message: Extract<AssistantChatMessage, { role
   const items: Array<{ key: string; icon: LucideIcon; text: string }> = [
     ...context?.library !== undefined ? [{ key: "library", icon: List, text: `题库${context.library ? ` · ${context.library}` : ""}${context.question ? ` · ${context.question}` : ""}` }]
       : context?.document ? [{ key: "document", icon: FileText, text: `${context.document}${context.question ? ` · ${context.question}` : ""}` }] : [],
-    ...context?.picked ? [{ key: "picked", icon: SquareCheck, text: `已选 ${context.picked} 题` }] : [],
+    ...context?.picked ? [{ key: "picked", icon: SquareCheck, text: context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题` }] : [],
     ...context?.files?.length ? [{ key: "files", icon: FileText, text: context.files.join("、") }] : [],
     ...context?.images ? [{ key: "images", icon: ImageIcon, text: `${context.images} 张图片` }] : []
   ];
@@ -1221,9 +1334,37 @@ function AssistantHistory({ conversations, currentId, activity, anchor, onSelect
 
 interface ComposerHandle { focus(): void; focusEnd(position: number): void; attach(files: AssistantDocumentRef[], images: File[]): void }
 interface ComposerAttachments { files: AssistantDocumentRef[]; images: AssistantImageAttachment[] }
+/** What a request from elsewhere (a question's menu, a picture's 识别题目) named, kept with its words in the message box. */
+type DraftScope = Pick<AssistantUiContext, "activeDocument" | "selectedQuestion" | "selection" | "pointedAt">;
+/** The context the message box shows and sends: a request's own document and question, in place of what is in view now. */
+function draftContext(context: AssistantUiContext, scope: DraftScope | undefined): AssistantUiContext {
+  return scope ? { ...context, place: "documents", questionLibrary: null, ...scope } : context;
+}
+/** The open document a request names, as the context describes documents. */
+function requestDocument(context: AssistantUiContext, path: string): AssistantUiContext["activeDocument"] {
+  if (context.activeDocument?.path === path) return context.activeDocument;
+  const document = context.openDocuments.find(item => item.path === path);
+  return document ? { ...document, dirty: false } : context.activeDocument;
+}
+/** What the chips stand for, each by a key that changes when the teacher looks at something else, and which are left in. */
+function composerTargets(draft: ComposerDraft, context: AssistantUiContext) {
+  const library = context.place === "library" ? context.questionLibrary ?? null : null;
+  const documentPath = library ? "\u0000library" : context.activeDocument?.path;
+  const pointed = context.pointedAt?.kind === "box" ? `box\u0000${context.pointedAt.id}` : context.pointedAt?.kind;
+  const questionId = library ? library.selected && `${library.selected.path}\u0000${library.selected.questionId}` : context.selectedQuestion?.id ?? pointed;
+  const picked = context.pickedQuestions ?? [];
+  const pickedSignature = picked.length ? picked.map(item => `${item.kind ?? "q"}\u0000${item.path}\u0000${item.questionId}`).join("\u0001") : undefined;
+  const include: ComposerInclude = {
+    document: !documentPath || draft.excludedDocument !== documentPath,
+    question: !questionId || draft.excludedQuestion !== questionId,
+    picked: !pickedSignature || draft.excludedPicks !== pickedSignature
+  };
+  return { library, documentPath, questionId, picked, pickedSignature, include };
+}
 interface ComposerDraft {
   text: string;
   attachments: ComposerAttachments;
+  scope?: DraftScope;
   /** Document path or library marker the teacher removed on this tab; switching to another document includes it again. */
   excludedDocument?: string;
   /** Question or selection marker the teacher removed on this tab; selecting another question includes it again. */
@@ -1233,16 +1374,21 @@ interface ComposerDraft {
 }
 interface ComposerInclude { document: boolean; question: boolean; picked: boolean }
 const NO_ATTACHMENTS: ComposerAttachments = { files: [], images: [] };
-/** The ticked questions by document, as the chip's tooltip: “《期中卷》第 3、5 题”. */
+/** The ticked questions or knowledge by document, as the chip's tooltip: “《期中卷》第 3、5 题”. */
 function pickedChipTitle(picked: readonly NonNullable<AssistantUiContext["pickedQuestions"]>[number][], total: number) {
   const byDocument = new Map<string, string[]>();
-  for (const item of picked) byDocument.set(item.document, [...byDocument.get(item.document) ?? [], assistantPickedLabel(item.label)]);
+  for (const item of picked) {
+    const label = item.kind === "knowledge" ? `“${item.label || "未命名知识"}”` : assistantPickedLabel(item.label);
+    byDocument.set(item.document, [...byDocument.get(item.document) ?? [], label]);
+  }
+  const hasKnowledge = picked.some(item => item.kind === "knowledge");
+  const hasQuestions = picked.some(item => item.kind !== "knowledge");
   // “第 1、2 题” where every one is numbered; otherwise each as it is read, “例1、第 3 题、题组”.
   const lines = [...byDocument].map(([document, labels]) => {
     const numbers = labels.map(label => /^第 (.+) 题$/.exec(label)?.[1]);
     return `《${document}》${numbers.every(Boolean) ? `第 ${numbers.join("、")} 题` : labels.join("、")}`;
   });
-  if (total > picked.length) lines.push(`另有 ${total - picked.length} 题`);
+  if (total > picked.length) lines.push(`另有 ${total - picked.length} ${hasKnowledge && !hasQuestions ? "条知识" : hasKnowledge ? "项" : "题"}`);
   return lines.join("\n");
 }
 const EMPTY_DRAFT: ComposerDraft = { text: "", attachments: NO_ATTACHMENTS };
@@ -1273,14 +1419,14 @@ function AssistantModelPicker({ services, onSelect, onSelectReasoning, onManage 
   const current = services.current;
   const service = services.services.find(item => item.id === current?.serviceId);
   // A configuration named after its model needs no second mention of it, nor a tool left to its own default.
-  const meta = aiModelMeta;
   const providers = new Map<string, AiServiceView["provider"]>();
   const options: AppSelectOption[] = [
     ...services.services.flatMap(item => item.models.map(model => {
       providers.set(modelValue(item.id, model), item.provider);
+      const label = aiModelLabel(item.provider, model);
       return {
-        value: modelValue(item.id, model), label: item.name, meta: meta(item.name, model), group: "", disabled: !aiServiceReady(item),
-        title: aiServiceReady(item) ? meta(item.name, model) ?? (model === AI_CLI_DEFAULT_MODEL ? item.name : model) : "请先在设置中填写这个服务的 API Key"
+        value: modelValue(item.id, model), label: item.name, meta: aiModelMeta(item.name, label), group: "", disabled: !aiServiceReady(item),
+        title: aiServiceReady(item) ? (model === AI_CLI_DEFAULT_MODEL ? item.name : label) : "请先在设置中填写这个服务的 API Key"
       };
     })),
     ...services.reasoningLevels.map(level => ({ value: thinkingValue(level), label: AI_REASONING_LABELS[level], group: "思考程度" })),
@@ -1289,7 +1435,8 @@ function AssistantModelPicker({ services, onSelect, onSelectReasoning, onManage 
   const chosen = current ? modelValue(current.serviceId, current.model) : "";
   const thinking = services.reasoning === "default" ? null : AI_REASONING_LABELS[services.reasoning];
   // The trigger names the configuration and, when one is chosen, the thinking level; the model shows in the tooltip.
-  const shownModel = !current ? "" : service && meta(service.name, current.model) ? `${service.name}（${current.model}）` : current.model === AI_CLI_DEFAULT_MODEL && service ? service.name : current.model;
+  const modelLabel = aiModelLabel(service?.provider, current?.model ?? "");
+  const shownModel = service && aiModelMeta(service.name, modelLabel) ? `${service.name}（${modelLabel}）` : modelLabel === AI_CLI_DEFAULT_MODEL && service ? service.name : modelLabel;
   const title = [current ? `模型：${shownModel}` : "选择模型",
     `思考程度：${AI_REASONING_LABELS[services.reasoning]}`].join("\n");
   return <AppSelect className="assistant-model-select" label="选择模型和思考程度" menuWidth={240}
@@ -1313,25 +1460,17 @@ function AssistantModelPicker({ services, onSelect, onSelectReasoning, onManage 
 const AssistantComposer = memo(forwardRef<ComposerHandle, {
   draft: ComposerDraft; onDraftChange(updater: (draft: ComposerDraft) => ComposerDraft): void;
   context: AssistantUiContext; running: boolean; modelPicker: ReactNode; disabledReason: string | null;
-  onSend(text: string, include: ComposerInclude, attachments: ComposerAttachments): void; onStop(): void; onNotice(text: string): void;
-}>(function AssistantComposer({ draft, onDraftChange, context, running, modelPicker, disabledReason, onSend, onStop, onNotice }, ref) {
+  /** Without a model, what is written goes to an AI app outside ChalkLee: copied, to paste there, in place of sending. */
+  handOff?: ReturnType<typeof useExternalHandOff>;
+  onSend(text: string, include: ComposerInclude, attachments: ComposerAttachments, scope?: DraftScope): void; onStop(): void; onNotice(text: string): void;
+}>(function AssistantComposer({ draft, onDraftChange, context, running, modelPicker, disabledReason, handOff, onSend, onStop, onNotice }, ref) {
   const { text, attachments } = draft;
   const imageCountRef = useRef(0);
   imageCountRef.current = attachments.images.length;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composingRef = useRef(false);
   const [height, setHeight] = useState<number | null>(loadComposerHeight);
-  const library = context.place === "library" ? context.questionLibrary ?? null : null;
-  const documentPath = library ? "\u0000library" : context.activeDocument?.path;
-  const pointed = context.pointedAt?.kind === "box" ? `box\u0000${context.pointedAt.id}` : context.pointedAt?.kind;
-  const questionId = library ? library.selected && `${library.selected.path}\u0000${library.selected.questionId}` : context.selectedQuestion?.id ?? pointed;
-  const picked = context.pickedQuestions ?? [];
-  const pickedSignature = picked.length ? picked.map(item => `${item.path}\u0000${item.questionId}`).join("\u0001") : undefined;
-  const include: ComposerInclude = {
-    document: !documentPath || draft.excludedDocument !== documentPath,
-    question: !questionId || draft.excludedQuestion !== questionId,
-    picked: !pickedSignature || draft.excludedPicks !== pickedSignature
-  };
+  const { library, documentPath, questionId, picked, pickedSignature, include } = composerTargets(draft, context);
   const pickedTotal = Math.max(picked.length, context.pickedTotal ?? 0);
   // The question picked in the library or the paper is already among the ticked ones: one chip says it.
   const selectedIsPicked = include.picked && picked.some(item => library
@@ -1418,10 +1557,13 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
   };
   const disabled = Boolean(disabledReason);
   const canSend = !disabled && (text.trim().length > 0 || attachments.images.length > 0);
+  // Handing off is copying: the words are what tell the other app what to do.
+  const canHandOff = !disabled && text.trim().length > 0;
   const submit = () => {
+    if (handOff) { if (canHandOff) void handOff.handOff(); return; }
     if (!canSend) return;
-    onSend(text.trim(), include, attachments);
-    onDraftChange(current => ({ ...current, text: "", attachments: NO_ATTACHMENTS }));
+    onSend(text.trim(), include, attachments, draft.scope);
+    onDraftChange(current => ({ ...current, text: "", attachments: NO_ATTACHMENTS, scope: undefined }));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1432,9 +1574,15 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
   const excludeDocument = () => { if (documentPath) onDraftChange(current => ({ ...current, excludedDocument: documentPath })); };
   const excludeQuestion = () => { if (questionId) onDraftChange(current => ({ ...current, excludedQuestion: questionId })); };
   const excludePicks = () => { if (pickedSignature) onDraftChange(current => ({ ...current, excludedPicks: pickedSignature })); };
+  const pickedKnowledgeCount = picked.filter(item => item.kind === "knowledge").length;
+  const pickedHasQuestions = picked.length > pickedKnowledgeCount;
+  const pickedChipLabel = pickedKnowledgeCount && !pickedHasQuestions ? `已选 ${pickedTotal} 条知识`
+    : pickedKnowledgeCount ? (pickedTotal === picked.length ? `已选 ${pickedKnowledgeCount} 条知识和 ${picked.length - pickedKnowledgeCount} 题` : `已选 ${pickedTotal} 项`)
+    : `已选 ${pickedTotal} 题`;
+  const pickedExcludeLabel = pickedKnowledgeCount && !pickedHasQuestions ? "不附带勾选的知识" : pickedKnowledgeCount ? "不附带勾选的内容" : "不附带勾选的题目";
   const pickedChip = pickedSignature && include.picked ? <span className="assistant-context-chip" title={pickedChipTitle(picked, pickedTotal)}>
-    <SquareCheck size={12} aria-hidden="true" /><span>已选 {pickedTotal} 题</span>
-    <button type="button" aria-label="不附带勾选的题目" title="不附带勾选的题目" onClick={excludePicks}><X size={11} /></button>
+    <SquareCheck size={12} aria-hidden="true" /><span>{pickedChipLabel}</span>
+    <button type="button" aria-label={pickedExcludeLabel} title={pickedExcludeLabel} onClick={excludePicks}><X size={11} /></button>
   </span> : null;
   return (
     <div className={`assistant-composer${disabled ? " disabled" : ""}`} onClick={event => { if (event.target === event.currentTarget) inputRef.current?.focus(); }}>
@@ -1483,7 +1631,9 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
         onCompositionStart={() => { composingRef.current = true; }} onCompositionEnd={() => { composingRef.current = false; }} />
       <div className="assistant-composer-bar">
         <div className="assistant-model">{modelPicker}</div>
-        {running && !canSend
+        {handOff ? <ExternalHandOffButton handOff={handOff} className="assistant-handoff" disabled={!canHandOff} iconSize={13}
+          title={`复制这段话和附带的文档、题目，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送，由它用自己的模型来做（Enter）`} />
+        : running && !canSend
           ? <button type="button" className="assistant-send stop" title="停止" aria-label="停止" onClick={onStop}><Square size={11} fill="currentColor" /></button>
           : <button type="button" className="assistant-send" title="发送（Enter）" aria-label="发送" disabled={!canSend} onClick={submit}><ArrowUp size={15} /></button>}
       </div>

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, write
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { configureConversionStorage, conversionStorageNames, conversionTranscriptText, openConversionStorage, removeSupersededCacheFiles, removeUnusedConversionStorage, writeConversionRunRecord } from "./cacheStorage";
+import { carryOverConversionStorage, configureConversionStorage, conversionStorageNames, conversionTranscriptText, openConversionStorage, removeSupersededCacheFiles, removeUnusedConversionStorage, writeConversionRunRecord } from "./cacheStorage";
 
 const day = 24 * 60 * 60 * 1000;
 const cacheName = (digit: string) => digit.repeat(64);
@@ -117,5 +117,32 @@ describe("conversion caches kept with the app", () => {
     await removeUnusedConversionStorage(root);
     expect(await conversionStorageNames(root, "external-imports")).toEqual([recent]);
     expect(await readdir(path.join(app, "import-cache"))).toEqual([]);
+  });
+
+  it("carries another model's pages and progress over, keeping what is newer and leaving its conversation behind", async () => {
+    const earlier = await openConversionStorage(root, "import-cache", cacheName("1")), later = await openConversionStorage(root, "import-cache", cacheName("2"));
+    const write = async (directory: string, name: string, text: string, ageDays: number) => {
+      await writeFile(path.join(directory, name), text);
+      const time = new Date(Date.now() - ageDays * day);
+      await utimes(path.join(directory, name), time, time);
+    };
+    await write(earlier, "source.json", "earlier", 3);
+    await write(earlier, "page_1-references.json", "page 1 read before", 3);
+    await write(earlier, "document-a.json", "progress before", 1);
+    await write(earlier, "reference-agent-messages-1.json", "conversation before", 1);
+    await write(later, "source.json", "later", 0);
+    await write(later, "document-a.json", "older progress", 2);
+    await write(later, "page_2-references.json", "page 2 read later", 0);
+    await carryOverConversionStorage(root, "import-cache", cacheName("1"), later);
+    const read = (name: string) => readFile(path.join(later, name), "utf8");
+    expect(await readdir(later)).toEqual(["document-a.json", "page_1-references.json", "page_2-references.json", "source.json"]);
+    expect([await read("document-a.json"), await read("page_1-references.json"), await read("page_2-references.json"), await read("source.json")])
+      .toEqual(["progress before", "page 1 read before", "page 2 read later", "later"]);
+    // Carried over again, nothing newer is overwritten.
+    await write(later, "document-a.json", "progress later", 0);
+    await carryOverConversionStorage(root, "import-cache", cacheName("1"), later);
+    expect(await read("document-a.json")).toBe("progress later");
+    // A model with no cache leaves nothing to carry over.
+    await expect(carryOverConversionStorage(root, "import-cache", cacheName("3"), later)).resolves.toBeUndefined();
   });
 });

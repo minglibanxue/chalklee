@@ -3,10 +3,12 @@ import { readMarkdownSource } from "../../shared/markdown/source";
 import { validateMarkdownBytes } from "./markdownSource";
 import { recordPageVersion } from "./pageVersions";
 import type { Stats } from "node:fs";
+import type { Worker } from "node:worker_threads";
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { linkWorkspaceConversions } from "../conversion/workspaceLinks";
+import { applyAnswerLinks } from "./answerLinks";
 import { markOriginalsNotNeedingConversion } from "./conversionMarks";
 import { latexSubfiles, pruneWorkspaceNodes } from "./latexSubfiles";
 import { readChalkLeeArchiveMetadata } from "@chalklee/format";
@@ -14,8 +16,8 @@ import type { VerifyWorkspaceArchive } from "./archiveValidation";
 import { openWorkspaceArchiveValidationCache } from "./archiveValidationCache";
 import { chalkLeeSkillDescription, isWorkspaceSkill, markSkills } from "./skills";
 import { SKILLS_FOLDER, skillDescription } from "../../shared/skills";
-import { recordDocumentVersion } from "./versions";
-import type { DocumentVersionReason } from "../../shared/document/versions";
+import { recordDocumentVersion, recordLargeFileVersion } from "./versions";
+import type { DocumentVersionReason, OpenPaperHistory } from "../../shared/document/versions";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { compareWorkspaceEntries, directoryEntry, documentKind, fileEntry, fileIdentity, isGoneTreeEntry, isIgnoredName } from "./treeEntries";
 import type {
@@ -137,6 +139,7 @@ export async function scanWorkspace(rootPath: string, { workspaceRoot = rootPath
   await Promise.all([
     ...(verifyLinks ? [linkWorkspaceConversions(files, { archiveCache, verifyArchive, skillsFolder: path.join(canonicalWorkspaceRoot, SKILLS_FOLDER) }, workspaceRoot === rootPath).then(() => archiveCache?.save())] : []),
     markSkills(canonicalWorkspaceRoot, files),
+    applyAnswerLinks(canonicalWorkspaceRoot, files).catch(error => console.warn("[workspace] 无法读取答案关联", error)),
     // A damaged marks file must not stop the folder from opening.
     markOriginalsNotNeedingConversion(canonicalRoot, files).catch(error => console.warn("[workspace] 无法读取不需要转换的原稿记录", error))
   ]);
@@ -160,11 +163,35 @@ export async function inspectWorkspaceDocument(rootPath: string, filePath: strin
   return { canonicalFile, fileStats };
 }
 
+/** Only for displaying history alongside an already validated tab. Commands
+ * such as restore and copy must resolve the identity from disk themselves. */
+export async function openPaperHistoryId(root: string, filePath: string, paper: OpenPaperHistory) {
+  const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
+  if (documentKind(canonicalFile) !== "chalklee" || typeof paper?.documentId !== "string"
+      || (paper.identity !== undefined && paper.identity !== fileIdentity(fileStats))
+      || fileStats.mtimeMs !== paper.modifiedAt || fileStats.size !== paper.size)
+    throw new Error("文档已更改，请重新打开后查看记录。");
+  return paper.documentId;
+}
+
+/** Use the same change discriminator as the question bank preview cache.
+ * Size and modification time alone can survive a replacement. */
+export function documentFingerprint(stats: Stats) {
+  return [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(":");
+}
+
+export const PREVIEW_PAPER_BYTES = 4 * 1024 * 1024;
+
 export async function readWorkspaceDocument(rootPath: string, filePath: string): Promise<DocumentBytes> {
   const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
   const buffer = await readFile(canonicalFile);
-  const data = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
-  return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size };
+  // This read belongs exclusively to the caller. Only copy a subrange when
+  // the backing store could expose bytes outside the file to the renderer.
+  const data = buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
+    ? buffer.buffer : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+  const fingerprint = data.byteLength >= PREVIEW_PAPER_BYTES && documentKind(canonicalFile) === "chalklee"
+    && documentFingerprint(fileStats) === documentFingerprint(await lstat(canonicalFile)) ? documentFingerprint(fileStats) : undefined;
+  return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size, identity: fileIdentity(fileStats), fingerprint };
 }
 
 /** Resolve menu targets against the current workspace before handing them to the OS. */
@@ -187,7 +214,7 @@ export async function writeWorkspaceDocument(
   filePath: string,
   data: ArrayBuffer,
   expectedModifiedAt: number | null,
-  version: { reason: DocumentVersionReason; by?: string; label?: string } = { reason: "edit" }
+  version: { reason: DocumentVersionReason; by?: string; label?: string; createWorker?: () => Worker } = { reason: "edit" }
 ): Promise<WriteDocumentResult> {
   const canonicalRoot = await realpath(rootPath);
   const sourceStats = await lstat(filePath);
@@ -204,7 +231,7 @@ export async function writeWorkspaceDocument(
   }
   const conflict = "文件已被其他程序修改，请重新加载后再保存。";
   if (expectedModifiedAt !== null && sourceStats.mtimeMs !== expectedModifiedAt) throw new Error(conflict);
-  const assertMarkdownUnchanged = (current: Stats) => {
+  const assertUnchanged = (current: Stats) => {
     if (!current.isFile() || current.dev !== sourceStats.dev || current.ino !== sourceStats.ino ||
       current.mtimeMs !== sourceStats.mtimeMs || current.ctimeMs !== sourceStats.ctimeMs || current.size !== sourceStats.size) {
       throw new Error(conflict);
@@ -216,18 +243,22 @@ export async function writeWorkspaceDocument(
     try {
       await recordPageVersion(canonicalRoot, canonicalFile, async () => {
         const previous = await source.readFile();
-        assertMarkdownUnchanged(await source.stat());
+        assertUnchanged(await source.stat());
         return previous;
       }, version.reason, { by: version.by, required: true });
     } finally {
       await source.close();
     }
-  } else await recordDocumentVersion(canonicalRoot, canonicalFile, async () => new Uint8Array(await readFile(canonicalFile)), version.reason, { by: version.by, label: version.label });
+  } else if (version.createWorker && sourceStats.size >= 8 * 1024 * 1024) {
+    await recordLargeFileVersion(canonicalRoot, canonicalFile, version.reason, { by: version.by, label: version.label }, version.createWorker);
+  } else await recordDocumentVersion(canonicalRoot, canonicalFile, () => readFile(canonicalFile), version.reason, { by: version.by, label: version.label });
 
   const temporary = path.join(path.dirname(canonicalFile), `.${path.basename(canonicalFile)}.${process.pid}.${randomUUID()}.next`);
+  let previewSource: Stats | undefined;
   try {
     await writeFile(temporary, new Uint8Array(data), { mode: sourceStats.mode });
-    if (markdown) assertMarkdownUnchanged(await lstat(canonicalFile));
+    if (!markdown && data.byteLength >= PREVIEW_PAPER_BYTES) previewSource = await lstat(temporary);
+    assertUnchanged(await lstat(canonicalFile));
     await rename(temporary, canonicalFile);
   } catch (error) {
     await unlink(temporary).catch(() => undefined);
@@ -238,7 +269,9 @@ export async function writeWorkspaceDocument(
   // The window skips its own saves when rescanning, so a skill's new use travels with the result.
   const skill = await isWorkspaceSkill(canonicalRoot, canonicalFile) ? { skill: { description: markdown ? skillDescription(readMarkdownSource(data))
     : await readChalkLeeArchiveMetadata(data).then(({ document }) => chalkLeeSkillDescription(document), () => "") } } : {};
-  return { modifiedAt: savedStats.mtimeMs, size: savedStats.size, identity: fileIdentity(savedStats), ...skill };
+  const fingerprint = previewSource && fileIdentity(previewSource) === fileIdentity(savedStats)
+    && previewSource.mtimeMs === savedStats.mtimeMs && data.byteLength === savedStats.size ? documentFingerprint(savedStats) : undefined;
+  return { modifiedAt: savedStats.mtimeMs, size: savedStats.size, identity: fileIdentity(savedStats), fingerprint, ...skill };
 }
 
 export async function createWorkspaceChalkLee(

@@ -5,15 +5,18 @@ import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { splitBlock } from "@tiptap/pm/commands";
 import type { DecorationSet } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
+import { setQuestionNumbers } from "./questionNumberStep";
 import { createQuestionTemplate } from "./editing";
-import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { chalkLeeDropImageTransaction, findChalkLeeImage } from "./imageLayout";
+import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
+import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
   ChalkLeeDocumentNode,
-  ChalkLeeParagraphNode,
+  ChalkLeeParagraphNode, ChalkLeeBlankNode, ChalkLeeInlineImageNode, ChalkLeeTableNode, ChalkLeeTableRowNode, ChalkLeeTableCellNode,
   ...chalkLeeStructuralExtensions
 ]);
 
@@ -51,6 +54,79 @@ const position = (doc: ProseMirrorNode, found: (node: ProseMirrorNode, parent: P
 };
 
 describe("question type marks while editing", () => {
+  it("follows a picture moved into a table and still detects a new blank in the same cell", () => {
+    const { nodes } = schema;
+    const image = nodes.imageInline.create({ id: "picture", assetId: "asset" });
+    const line = nodes.paragraph.create({ id: "figure" }, image);
+    const cell = nodes.tableCell.create(null, nodes.paragraph.create({ id: "cell-text" }, schema.text("内容")));
+    const table = nodes.table.create(null, nodes.tableRow.create(null, cell));
+    const stem = nodes.questionStem.create(null, [nodes.paragraph.create(), line, table]);
+    const doc = nodes.doc.create(null, [nodes.question.create({ id: "first" }, stem), schema.nodeFromJSON(question("next"))]);
+    let state = EditorState.create({ schema, doc, plugins: [chalkLeeQuestionTypePlugin()] });
+    const target = position(doc, node => node.attrs.id === "cell-text");
+    state = state.apply(chalkLeeDropImageTransaction(state, "picture", { kind: "line", pos: target })!);
+    const at = findChalkLeeImage(state.doc, "picture")!.pos;
+    expect(state.doc.resolve(at).node(-1).type.name).toBe("tableCell");
+    expect(marks(state).kept).toEqual(marks(state).read);
+    const before = chalkLeeQuestionTypeMark(state, "first");
+    state = state.apply(state.tr.replaceWith(at, at + 1, nodes.blank.create({ id: "blank" })));
+    expect(findChalkLeeImage(state.doc, "picture")).toBeNull();
+    expect(chalkLeeQuestionTypeMark(state, "first")).not.toEqual(before);
+    expect(marks(state).kept).toEqual(marks(state).read);
+  });
+
+  it("drops a deleted question from the type map and keeps the following question under its heading", () => {
+    const first = paper();
+    const start = first.doc.child(0).nodeSize, question = first.doc.child(1);
+    const removed = first.apply(first.tr.delete(start, start + question.nodeSize));
+    expect(chalkLeeQuestionTypeMark(removed, "first")).toBeNull();
+    expect(chalkLeeQuestionTypeMark(removed, "second")).toEqual(chalkLeeQuestionTypeMark(first, "second"));
+    expect(marks(removed).kept).toEqual(marks(removed).read);
+    const restored = removed.apply(removed.tr.insert(start, question));
+    expect(marks(restored).kept).toEqual(marks(first).read);
+  });
+
+  it("retains section types across deletion and bulk renumbering, and applies a simultaneous type edit", () => {
+    const questions = Array.from({ length: 350 }, (_, i) => question("q" + i));
+    const state = EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({
+      type: "doc", content: [paper().doc.firstChild!.toJSON(), ...questions]
+    }) });
+    const start = state.doc.firstChild!.nodeSize;
+    const tr = state.tr.delete(start, start + state.doc.child(1).nodeSize);
+    const changes: Array<{ pos: number; number: unknown }> = [];
+    tr.doc.forEach((node, pos) => {
+      if (node.type.name === "question") changes.push({ pos, number: { mode: "fixed", label: String(101 + changes.length) } });
+    });
+    setQuestionNumbers(tr, changes);
+    const removed = state.apply(tr);
+    expect(chalkLeeQuestionTypeMark(removed, "q0")).toBeNull();
+    expect(marks(removed).kept).toEqual(marks(removed).read);
+    tr.setNodeAttribute(start, "typeName", "判断题");
+    const changed = state.apply(tr);
+    expect(chalkLeeQuestionTypeMark(changed, "q1")?.type).toBe("判断题");
+    expect(marks(changed).kept).toEqual(marks(changed).read);
+  });
+
+  it("retains the types of grouped questions when the preceding question is removed", () => {
+    const state = EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({
+      type: "doc", content: [
+        ...Array.from({ length: 330 }, (_, i) => question("q" + i)),
+        { type: "questionGroup", attrs: { id: "group" }, content: [
+          { type: "questionMaterial", content: [{ type: "paragraph" }] },
+          { type: "subQuestionList", content: [question("sub")] }
+        ] }
+      ]
+    }) });
+    const groupStart = state.doc.content.size - state.doc.lastChild!.nodeSize;
+    const removed = state.apply(state.tr.delete(groupStart - state.doc.child(329).nodeSize, groupStart));
+    expect(chalkLeeQuestionTypeMark(removed, "q329")).toBeNull();
+    expect(chalkLeeQuestionTypeMark(removed, "sub")).toEqual(chalkLeeQuestionTypeMark(state, "sub"));
+    expect(marks(removed).kept).toEqual(marks(removed).read);
+    const noGroup = removed.apply(removed.tr.delete(removed.doc.content.size - removed.doc.lastChild!.nodeSize, removed.doc.content.size));
+    expect(chalkLeeQuestionTypeMark(noGroup, "sub")).toBeNull();
+    expect(marks(noGroup).kept).toEqual(marks(noGroup).read);
+  });
+
   it("keep each question's mark in place while text is typed and deleted in a question", () => {
     let state = paper();
     const stem = position(state.doc, (node, parent) => node.isTextblock && parent?.type.name === "questionStem") + 1;

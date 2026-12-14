@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { chalkLeeReferencedAssetIds, type ChalkLeeBlockNode } from "@chalklee/format";
@@ -13,7 +14,7 @@ import { preserveImportPage } from "./draft";
 import { readConversionSource } from "./originals";
 import { framedImportBlocks } from "./pdfFrames";
 import { assignPdfSourceRoles } from "./pdfReferenceSource";
-import { compileUnfinishedReferenceDraft, referenceSourceEntries } from "./referenceDraft";
+import { compileUnfinishedReferenceDraft, referenceSourceEntries, withOriginalParagraphs } from "./referenceDraft";
 import { followUpInDocument, organizeRemainingReferences, referenceFollowUp } from "./referenceFallback";
 import { cropImportFigure, sharpenPdfFigures } from "./sharpFigures";
 import { compactConvertedPictures } from "./compactPictures";
@@ -110,6 +111,25 @@ export const unreadUnits = (input: PreparedImport) => input.units.every(unit => 
  * any other page, such as a scan, stays as its image for ChalkLee AI to convert later. `crop`: cut the formulas the
  * text layer cannot hold from the page, which only a document to save needs.
  */
+/**
+ * The pictures printed in the same place on three pages or more, in the top or bottom margin, as a publisher's or a
+ * sharing site's mark is: page decoration, left out. Each is the same bitmap in the PDF each time, where a question's
+ * figure is not printed again in the same place. By the ID of its block.
+ */
+function marginMarks(read: readonly ImportUnit[]): Set<string> {
+  const near = (a: readonly number[], b: readonly number[]) => a.every((value, index) => Math.abs(value - b[index]) <= 15);
+  const found = new Map<string, { page: number; box: readonly number[]; id: string }[]>();
+  for (const unit of read) for (const region of ruleLayer(unit)?.regions ?? []) {
+    const [, top, , height] = region.box;
+    if (!("figure" in region && region.figure) || !unit.page || top < 880 && top + height > 120) continue;
+    const image = unit.images.find(image => image.id !== unit.id && image.pageBounds && near(image.pageBounds, region.box));
+    if (!image) continue;
+    const hash = createHash("sha256").update(image.dataUrl).digest("hex");
+    found.set(hash, [...found.get(hash) ?? [], { page: unit.page, box: region.box, id: `${region.ref}_image` }]);
+  }
+  return new Set([...found.values()].flatMap(places => new Set(places.map(place => place.page)).size >= 3 && places.every(place => near(place.box, places[0].box)) ? places.map(place => place.id) : []));
+}
+
 function pdfPagesByText(input: PreparedImport, crop = true, recognized: RecognizedPages = new Map()): { units: ImportUnit[]; kept: number[] } {
   const kept: number[] = [];
   const units = input.units.map(unit => {
@@ -122,6 +142,8 @@ function pdfPagesByText(input: PreparedImport, crop = true, recognized: Recogniz
     const preserved = preserveImportPage(unit, page);
     return { ...unit, nativeReferences: true, blocks: preserved.blocks, images: [{ ...page, id: preserved.asset.id }] };
   });
+  const marks = marginMarks(input.units);
+  for (const unit of units) unit.blocks = unit.blocks.filter(block => block.type !== "image" || !marks.has(String(block.attrs?.id)));
   joinParagraphsAcrossPages(units, input.units);
   placeCaptionedFigures(units);
   if (kept.length < units.length) assignPdfSourceRoles(units, compileSplitRules(input.splitRules!));
@@ -134,15 +156,38 @@ function pdfPagesByText(input: PreparedImport, crop = true, recognized: Recogniz
  */
 function organizeByRules(input: PreparedImport, sourcePath: string, title: string, crop: boolean, recognized?: RecognizedPages) {
   let kept: number[] = [];
-  if (input.units.every(unit => unit.page)) {
-    const pages = pdfPagesByText(input, crop, recognized);
-    if (pages.kept.length === pages.units.length) return undefined;
-    input = { ...input, units: pages.units }; kept = pages.kept;
+  if (input.units.some(unit => unit.page)) {
+    const pages = pdfPagesByText({ ...input, units: input.units.filter(unit => unit.page) }, crop, recognized);
+    if (pages.kept.length === input.units.length) return undefined;
+    const prepared = new Map(pages.units.map(unit => [unit.id, unit]));
+    input = { ...input, units: input.units.map(unit => prepared.get(unit.id) ?? unit) }; kept = pages.kept;
   }
   input = { ...input, units: splitOptionRuns(input.units) };
   const template = makeDocument(title, input, sourcePath);
   // A ChalkLee AI conversion points such a question out itself, where its rules step leaves it.
-  return { input, kept, template, filled: organizeRemainingReferences(input, template, newAutonomousDraft(), { inlineOptions: true }) };
+  const filled = organizeRemainingReferences(input, template, newAutonomousDraft(), { inlineOptions: true });
+  if (input.joined?.length && !kept.length && !filled.left.length) {
+    // The entire paper was read. A title or instruction left as prose does not mean pages are missing.
+    // Keep a number on its own line with its solution so it never becomes an empty, competing answer.
+    const entries = referenceSourceEntries(input);
+    const complete = withOriginalParagraphs(input, filled.draft);
+    const fragments = [...filled.draft.fragments];
+    for (const fragment of complete.fragments.slice(fragments.length)) {
+      const entry = entries[fragment.order], previous = fragments.at(-1);
+      if (entry?.questionNumber && (entry.role === "answer" || entry.role === "analysis")) {
+        filled.parts.set(entry.ref, { part: entry.role });
+        if (previous?.key.startsWith("original_") && previous.order + previous.blocks.length === fragment.order &&
+          entries[previous.order].unitId === entry.unitId && entries[previous.order].questionNumber === entry.questionNumber &&
+          entries[previous.order].role === entry.role) {
+          previous.blocks.push(...fragment.blocks);
+          continue;
+        }
+      }
+      fragments.push(fragment);
+    }
+    filled.draft = { ...complete, fragments };
+  }
+  return { input, kept, template, filled };
 }
 
 /** A PDF's pages as read for trying the markers, without their pictures: only where lines are printed is needed. Each
@@ -188,6 +233,16 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
   return { lines, questions: filled.organized.length };
 }
 
+const withMarkers = (prepared: PreparedImport): PreparedImport => prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) };
+
+/**
+ * An original as the rules read it for its starting document, each paragraph a ref the starting plan cites: the pages a
+ * text layer holds read from it, a scan's from what recognized them. `undefined` when no page can be read.
+ */
+export function ruleStartInput(prepared: PreparedImport, sourcePath: string, title: string, recognized?: RecognizedPages): PreparedImport | undefined {
+  return organizeByRules(withMarkers(prepared), sourcePath, title, true, recognized)?.input;
+}
+
 /**
  * A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why,
  * and the question it went in (or the block, outside any question).
@@ -201,7 +256,7 @@ export interface RuleStartPlace { question?: string; page?: number; text?: strin
  * `undefined` when no page can be read, as with a scan.
  */
 export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal, recognized?: RecognizedPages) {
-  const organized = organizeByRules(prepared.splitRules ? prepared : { ...prepared, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, sourcePath, title, true, recognized);
+  const organized = organizeByRules(withMarkers(prepared), sourcePath, title, true, recognized);
   if (!organized) return undefined;
   const { input, kept, template, filled } = organized;
   const compiled = compileUnfinishedReferenceDraft(input, template, filled.draft);
@@ -236,7 +291,7 @@ export async function ruleStartDocument(root: string, prepared: PreparedImport, 
     const page = pages.get(line.unitId), node = compiled.sourceNodes.get(doubt.ref), nodeId = node && owners.get(node);
     return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}) }];
   });
-  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure };
+  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure, input };
 }
 
 /**
@@ -250,6 +305,10 @@ export async function importDocumentByRules(rootPath: string, input: PreparedImp
   const root = await realpath(rootPath);
   const { path: sourceFile } = await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash);
   signal.throwIfAborted();
+  if (input.joined) input = { ...input, joined: await Promise.all(input.joined.map(async entry => {
+    const found = await readConversionSource(root, entry.sourceSnapshotPath ?? entry.sourcePath, entry.sourceHash);
+    return { ...entry, relativePath: path.relative(root, found.path).split(path.sep).join("/") };
+  })) };
   const retry = await readImportRetryHistory(root, input.retryOf, input.sourceHash);
   if (input.retryOf && !retry) input = { ...input, retryOf: undefined };
   const sourceName = retry?.record.sourceName ?? path.basename(input.sourcePath);

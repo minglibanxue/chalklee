@@ -44,13 +44,15 @@ export function sanitizeRemovedQuestions(input: unknown): RemovedQuestionRecord[
 
 /** Whether a saved copy is out of the library: its own record, or a record of the same question in a moved document. */
 export function removedQuestionMatcher(records: readonly RemovedQuestionRecord[]) {
+  if (!records.length) return (_copy: RemovedQuestionCopy) => false;
+  const ids = new Set(records.map(record => record.questionId));
   const exact = new Set<string>(), moved = new Set<string>();
   for (const record of records) {
     exact.add(exactKey(record.relativePath, record.questionId));
     if (record.contentHash) moved.add(movedKey(record.questionId, record.contentHash));
   }
-  return (copy: RemovedQuestionCopy) => exact.has(exactKey(copy.relativePath, copy.questionId))
-    || Boolean(copy.contentHash && moved.has(movedKey(copy.questionId, copy.contentHash)));
+  return (copy: RemovedQuestionCopy) => ids.has(copy.questionId) && (exact.has(exactKey(copy.relativePath, copy.questionId))
+    || Boolean(copy.contentHash && moved.has(movedKey(copy.questionId, copy.contentHash))));
 }
 
 /** Takes these copies out; copies already out keep their record. */
@@ -81,12 +83,17 @@ export function restoreRemovedQuestions(records: readonly RemovedQuestionRecord[
  */
 export function followRemovedQuestions(records: readonly RemovedQuestionRecord[], copies: Iterable<Required<RemovedQuestionCopy>>): RemovedQuestionRecord[] | null {
   if (!records.length) return null;
+  const ids = new Set(records.map(record => record.questionId));
+  const taken = new Set(records.map(record => exactKey(record.relativePath, record.questionId)));
+  const wantedContent = new Set(records.flatMap(record => record.contentHash ? [movedKey(record.questionId, record.contentHash)] : []));
   const byPlace = new Map<string, Required<RemovedQuestionCopy>>(), byContent = new Map<string, Required<RemovedQuestionCopy>>();
   for (const copy of copies) {
-    byPlace.set(exactKey(copy.relativePath, copy.questionId), copy);
-    byContent.set(movedKey(copy.questionId, copy.contentHash), copy);
+    if (!ids.has(copy.questionId)) continue;
+    const place = exactKey(copy.relativePath, copy.questionId);
+    if (taken.has(place)) byPlace.set(place, copy);
+    const content = movedKey(copy.questionId, copy.contentHash);
+    if (wantedContent.has(content)) byContent.set(content, copy);
   }
-  const taken = new Set(records.map(record => exactKey(record.relativePath, record.questionId)));
   let changed = false;
   const next = records.map(record => {
     const here = byPlace.get(exactKey(record.relativePath, record.questionId));

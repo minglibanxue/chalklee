@@ -15,12 +15,13 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const digest = (content: string) => createHash("sha256").update(content).digest("hex");
 async function original(name: string, content: string) { await writeFile(path.join(root, name), content); return path.join(root, name); }
 /** A ChalkLee converted from 数学.pdf and, as its answers, 参考答案.pdf: names no rule pairs. */
-async function pairedDocument() {
+async function pairedDocument(withAnalysis = false) {
   const document = createEmptyChalkLeeDocument("数学");
   document.provenance = { method: "import", sources: [
     { id: "original", type: "pdf", fileName: "数学.pdf", relativePath: "数学.pdf", sha256: digest("paper") },
     { id: "joined_1", type: "pdf", fileName: "参考答案.pdf", relativePath: "参考答案.pdf", sha256: digest("answers") }
   ] };
+  if (withAnalysis) document.provenance.sources.push({ id: "joined_2", type: "docx", fileName: "讲评.docx", relativePath: "讲评.docx", sha256: digest("analysis") });
   await writeFile(path.join(root, "数学.chalklee"), await createChalkLeeArchive(document));
   return path.join(root, "数学.chalklee");
 }
@@ -32,6 +33,17 @@ describe("what one start converts", () => {
     expect(paths(await snapshotConversionSources(root, { sourcePath: paper, into }))).toEqual([["数学.pdf", "参考答案.pdf", "数学.chalklee"]]);
     await writeFile(answers, "answers, put right");
     expect(paths(await snapshotConversionSources(root, { sourcePath: answers, into }))).toEqual([["数学.pdf", "参考答案.pdf", "数学.chalklee"]]);
+  });
+
+  it("keeps both companions exactly once and refuses an incomplete reconversion", async () => {
+    const sourcePath = await original("数学.pdf", "paper"), answers = await original("参考答案.pdf", "answers");
+    const notes = await original("讲评.docx", "analysis"), into = await pairedDocument(true);
+    expect(paths(await snapshotConversionSources(root, { sourcePath, joined: [sourcePath, answers, notes, answers] })))
+      .toEqual([["数学.pdf", "参考答案.pdf", "讲评.docx", undefined]]);
+    expect(paths(await snapshotConversionSources(root, { sourcePath: notes, into })))
+      .toEqual([["数学.pdf", "参考答案.pdf", "讲评.docx", "数学.chalklee"]]);
+    await rm(notes);
+    await expect(snapshotConversionSources(root, { sourcePath, into })).rejects.toThrow("找不到原来关联的答案或解析");
   });
 
   it("does not write an answer file alone into its paper's ChalkLee once the paper is gone", async () => {

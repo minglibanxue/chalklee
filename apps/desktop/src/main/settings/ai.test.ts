@@ -17,7 +17,8 @@ vi.mock("electron", () => ({
 
 const {
   deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices,
-  parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning
+  parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning,
+  conversionModelInUse, setConversionFallback, switchConversionForBalance, withLegacyTagPreference
 } = await import("./ai");
 const { getOcrSettings } = await import("./ocr");
 
@@ -32,6 +33,16 @@ beforeEach(async () => { electron.userData = await mkdtemp(path.join(tmpdir(), "
 afterEach(async () => { await rm(electron.userData, { recursive: true, force: true }); vi.unstubAllGlobals(); });
 
 describe("AI service settings", () => {
+  it("uses the former opt-out only as a fallback for the workspace's knowledge choice", async () => {
+    const preferences = { onlyExisting: false, presets: [] };
+    await saveAiService(draft({ apiKey: "sk-one" }));
+    expect(await withLegacyTagPreference(preferences)).toEqual(preferences);
+    await writeFile(path.join(electron.userData, "ai-settings.json"), JSON.stringify({ ...await stored(), conversionTags: false }));
+    expect(await withLegacyTagPreference(preferences)).toEqual({ ...preferences, supplementKnowledge: false });
+    expect(await withLegacyTagPreference({ ...preferences, supplementKnowledge: true })).toMatchObject({ supplementKnowledge: true });
+    expect(await getAiCredentials("conversion")).not.toHaveProperty("tagQuestions");
+  });
+
   it("starts empty, makes the first saved service current and switches models chosen in the AI panel", async () => {
     expect(await getAiSettings()).toMatchObject({ ready: false, hasApiKey: false });
     await expect(getAiCredentials()).rejects.toThrow("添加模型服务");
@@ -83,6 +94,29 @@ describe("AI service settings", () => {
     expect(await getAiCredentials("conversion")).toMatchObject({ model: "qwen3-vl-plus", apiKey: "sk-vision" });
     // Deleting the conversion service falls back to the first usable one.
     expect((await deleteAiService(vision.savedId)).conversion).toEqual({ serviceId: chat.savedId, model: "deepseek-v4-flash" });
+  });
+
+  it("goes on converting with another service's model when the balance runs out, only when the teacher allows it", async () => {
+    const deepseek = await saveAiService(draft({ apiKey: "sk-deepseek" }));
+    const claude = await saveAiService(draft({ provider: "anthropic", name: "Claude", baseUrl: "https://api.anthropic.com", api: "anthropic-messages", models: ["claude-haiku-5", "claude-sonnet-5"], apiKey: "sk-claude" }));
+    const qwen = await saveAiService(draft({ provider: "bailian", name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", models: ["qwen3-vl-plus"], apiKey: "sk-qwen" }));
+    expect(await conversionModelInUse()).toEqual({ serviceId: deepseek.savedId, name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-v4-flash" });
+    // Off until chosen: the conversion stops as before.
+    expect((await listAiServices()).conversionFallback).toBe(false);
+    expect(await switchConversionForBalance(deepseek.savedId, [])).toBeUndefined();
+    expect((await setConversionFallback(true)).conversionFallback).toBe(true);
+    // The AI panel's model comes first, when it is another service's.
+    await selectAiModel(qwen.savedId, "qwen3-vl-plus");
+    expect(await switchConversionForBalance(deepseek.savedId, [])).toEqual({ serviceId: qwen.savedId, name: "百炼", model: "qwen3-vl-plus" });
+    expect((await listAiServices()).conversion).toEqual({ serviceId: qwen.savedId, model: "qwen3-vl-plus" });
+    // Another conversion that ran out on DeepSeek goes on with the model now chosen, without switching again.
+    expect(await switchConversionForBalance(deepseek.savedId, [])).toEqual({ serviceId: qwen.savedId, name: "百炼", model: "qwen3-vl-plus" });
+    // Out on 百炼 too: the next service, never one already out of balance.
+    expect(await switchConversionForBalance(qwen.savedId, [deepseek.savedId])).toEqual({ serviceId: claude.savedId, name: "Claude", model: "claude-haiku-5" });
+    expect(await switchConversionForBalance(claude.savedId, [deepseek.savedId, qwen.savedId])).toBeUndefined();
+    expect((await listAiServices()).conversion).toEqual({ serviceId: claude.savedId, model: "claude-haiku-5" });
+    expect((await setConversionFallback(false)).conversionFallback).toBe(false);
+    expect(await stored()).not.toHaveProperty("conversionFallback");
   });
 
   it("switches to DeepSeek OCR only for DeepSeek conversion and otherwise lets the model recognize pages", async () => {
@@ -186,25 +220,40 @@ describe("AI service settings", () => {
     expect(parseAiSettings({ ...(await stored()), reasoning: "extreme" }).reasoning).toBeUndefined();
   });
 
-  it("uses a command-line tool for conversations only, without an address or key", async () => {
-    const cli = await saveAiService({ provider: "claude-code", name: "", baseUrl: "https://ignored.example", api: "openai-completions", models: [" "], proxy: "custom", proxyUrl: "x", command: " ~/bin/claude ", apiKey: "ignored" });
-    expect(cli.services[0]).toMatchObject({ provider: "claude-code", name: "Claude Code CLI", baseUrl: "", models: ["default"], proxy: "direct", command: "~/bin/claude", hasApiKey: false });
+  it("uses a command-line tool without an address or key, converting only with one that takes pictures", async () => {
+    const cli = await saveAiService({ provider: "claude-code", name: "", baseUrl: "https://ignored.example", api: "openai-completions", models: [" "], proxy: "custom", proxyUrl: "x", command: " ~/bin/chalklee-missing-claude ", apiKey: "ignored" });
+    expect(cli.services[0]).toMatchObject({ provider: "claude-code", name: "Claude Code CLI", baseUrl: "", models: ["default"], proxy: "direct", command: "~/bin/chalklee-missing-claude", hasApiKey: false });
     expect(cli.current).toEqual({ serviceId: cli.savedId, model: "default" });
-    // Conversion has no model to send page images to until another configuration is added.
-    expect(cli.conversion).toBeNull();
-    await expect(getAiCredentials("conversion")).rejects.toThrow("命令行工具只用于对话");
-    await expect(selectAiModel(cli.savedId, "default", "conversion")).rejects.toThrow("命令行工具只用于对话");
-    expect(await getAiCredentials()).toEqual({ baseUrl: "", model: "default", apiKey: "", provider: "claude-code", cli: { provider: "claude-code", command: "~/bin/claude" } });
-    // Its own thinking option, sent only from the AI panel.
-    expect((await setAiReasoning("max")).reasoningLevels).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
-    expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "max" });
+    // Claude Code takes page images, so it converts too: told apart from other tools by its own address.
+    expect(cli.conversion).toEqual({ serviceId: cli.savedId, model: "default" });
+    expect(await getAiCredentials()).toEqual({ baseUrl: "", model: "default", apiKey: "", provider: "claude-code", cli: { provider: "claude-code", command: "~/bin/chalklee-missing-claude" } });
+    // Without a readable program there are no verified levels to offer.
+    expect((await setAiReasoning("max")).reasoningLevels).toEqual(["default"]);
+    expect((await getAiCredentials()).cli?.reasoning).toBeUndefined();
+    const converting = await getAiCredentials("conversion");
+    expect(converting).toMatchObject({ baseUrl: "cli:claude-code", model: "default", provider: "claude-code", cli: { provider: "claude-code", command: "~/bin/chalklee-missing-claude" } });
+    expect(converting.apiKey).toBeTruthy();
+    expect(converting.reasoningEffort).toBeUndefined();
+    // A tool that takes no pictures answers conversations only.
+    const open = await saveAiService({ provider: "opencode", command: path.join(electron.userData, "missing"), name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct" });
+    await expect(selectAiModel(open.savedId, "default", "conversion")).rejects.toThrow("看不到图片");
+    expect(open.conversion?.serviceId).toBe(cli.savedId);
+    await expect(saveAiService({ provider: "codex", name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct", command: "HTTPS_PROXY=x codex" })).rejects.toThrow("不要加环境变量");
+    const api = await saveAiService(draft({ apiKey: "sk" }));
+    expect(api.conversion?.serviceId).toBe(cli.savedId);
+    expect(api.current?.serviceId).toBe(cli.savedId);
+    await selectAiModel(open.savedId, "default", "assistant");
     const named = await saveAiService({ id: cli.savedId, provider: "claude-code", name: "", baseUrl: "", api: "openai-completions", models: ["opus"], proxy: "direct" });
     expect(named.services[0]).toMatchObject({ name: "Claude Code CLI opus", models: ["opus"] });
     expect(named.services[0].command).toBeUndefined();
-    await expect(saveAiService({ provider: "codex", name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct", command: "HTTPS_PROXY=x codex" })).rejects.toThrow("不要加环境变量");
+  });
+
+  it("converts with no command-line tool that takes no pictures", async () => {
+    const open = await saveAiService({ provider: "opencode", command: path.join(electron.userData, "missing"), name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct" });
+    expect(open.conversion).toBeNull();
+    await expect(getAiCredentials("conversion")).rejects.toThrow("看不到图片");
     const api = await saveAiService(draft({ apiKey: "sk" }));
     expect(api.conversion?.serviceId).toBe(api.savedId);
-    expect(api.current?.serviceId).toBe(cli.savedId);
   });
 
   it("starts conversion from the shared model in settings saved before the two were separate", () => {
@@ -251,6 +300,145 @@ describe("AI service settings", () => {
       baseUrl: "http://localhost:8000", models: ["school-model-2"], api: "openai-responses" }));
     expect((await listAiServices()).services[0]).toMatchObject({ provider: "custom", name: "学校模型", nameIsCustom: true, api: "openai-responses" });
     expect((await stored()).services[0].nameIsCustom).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("uses the configured Codex model, follows pagination, and keeps extended modes out of conversion and other models", async () => {
+    const command = path.join(electron.userData, "local codex");
+    await writeFile(command, `#!/usr/bin/env node
+if (process.argv[2] !== "app-server") process.exit(1);
+const model = (id, levels) => ({ id, model: id, supportedReasoningEfforts: levels.map(reasoningEffort => ({reasoningEffort})) });
+require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+  const {id, method, params} = JSON.parse(line);
+  const reply = result => console.log(JSON.stringify({id,result}));
+  if (method === "initialize") reply({});
+  else if (method === "initialized") return;
+  else if (method === "config/read") reply({config:{model:"long"}});
+  else if (method === "model/list") {
+    if (params.cursor === "more") reply({data:[model("long", ["low","medium","high","max","ultra","persistent"])]});
+    else reply({data:[{...model("short", ["high","low"]), isDefault:true},{...model("old", []),hidden:true}],nextCursor:"more"});
+  } else process.exit(1);
+});`, { mode: 0o700 });
+    const config = draft({ provider: "codex", name: "", models: [], command });
+    expect(await listAiModels(config)).toEqual(["short", "long"]);
+    const follow = await saveAiService(config);
+    expect(follow.reasoningLevels).toEqual(["default", "low", "medium", "high", "max", "ultra", "persistent"]);
+    await setAiReasoning("persistent");
+    expect((await getAiCredentials()).cli?.reasoning).toBe("persistent");
+    const conversion = await getAiCredentials("conversion");
+    expect(conversion.cli?.levels).toContain("medium");
+    expect(conversion.cli?.reasoning).toBeUndefined();
+    const short = await saveAiService({ ...config, models: ["short"] });
+    expect(await selectAiModel(short.savedId, "short")).toMatchObject({ reasoning: "high", reasoningLevels: ["default", "low", "high"] });
+    expect((await selectAiModel(follow.savedId, "default")).reasoning).toBe("persistent");
+    await setAiReasoning("ultra");
+    expect((await getAiCredentials()).cli?.reasoning).toBe("ultra");
+    const api = await saveAiService(draft({ apiKey: "sk", models: ["deepseek-flash"] }));
+    expect((await selectAiModel(api.savedId, "deepseek-flash")).reasoning).toBe("max");
+    expect((await getAiCredentials()).reasoningEffort).toBe("max");
+  });
+
+  it.skipIf(process.platform === "win32")("reads Claude Code aliases and their capabilities without sending a message", async () => {
+    const command = path.join(electron.userData, "local claude");
+    await writeFile(command, `#!/usr/bin/env node
+const input = JSON.parse(require("fs").readFileSync(0,"utf8"));
+if (input.type !== "control_request" || input.request.subtype !== "initialize") process.exit(1);
+const models = [
+  {value:"default",supportedEffortLevels:["low","high"]},
+  {value:"opus",supportedEffortLevels:["low","medium","high","xhigh","max"]},
+  {value:"small",supportsEffort:false,supportedEffortLevels:["high"]}
+];
+console.log(JSON.stringify({type:"control_response",response:{request_id:input.request_id,subtype:"success",response:{models}}}));`, { mode: 0o700 });
+    const config = draft({ provider: "claude-code", name: "", models: [], command });
+    expect(await listAiModels(config)).toEqual(["opus", "small"]);
+    expect((await saveAiService(config)).reasoningLevels).toEqual(["default", "low", "high"]);
+    const opus = await saveAiService({ ...config, models: ["opus"] });
+    await selectAiModel(opus.savedId, "opus");
+    expect((await setAiReasoning("max")).reasoningLevels).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
+    expect((await getAiCredentials()).cli?.reasoning).toBe("max");
+    expect((await getAiCredentials("conversion")).cli?.levels).toEqual(["low", "high"]);
+    const small = await saveAiService({ ...config, models: ["small"] });
+    expect((await selectAiModel(small.savedId, "small")).reasoningLevels).toEqual(["default"]);
+  });
+
+  it.skipIf(process.platform === "win32")("selects only listed Cursor variants and keeps the configured ID when following the CLI", async () => {
+    const command = path.join(electron.userData, "local cursor");
+    await writeFile(command, `#!/usr/bin/env node
+if (process.argv[2] !== "--list-models") process.exit(1);
+console.log("Available models:");
+console.log("demo-low - Example Low");
+console.log("demo-high - Example High");
+console.log("unrelated-max - Another model");
+`, { mode: 0o700 });
+    const config = draft({ provider: "cursor", name: "", models: ["demo-low"], command });
+    expect(await listAiModels(config)).toEqual(["demo-low", "demo-high", "unrelated-max"]);
+    expect((await saveAiService(config)).reasoningLevels).toEqual(["default", "low", "high"]);
+    await setAiReasoning("high");
+    expect((await getAiCredentials()).model).toBe("demo-high");
+    await setAiReasoning("default");
+    expect((await getAiCredentials()).model).toBe("demo-low");
+  });
+
+  it.skipIf(process.platform === "win32")("uses Doubao for conversion with its own model and effort levels", async () => {
+    const command = path.join(electron.userData, "local doubao");
+    await writeFile(command, `#!/usr/bin/env node
+if (process.argv.slice(2).join(" ") !== "model list --json") process.exit(1);
+console.log(JSON.stringify({type:"result",is_error:false,result:{type:"model_list",models:[
+  {id:"9",name:"Auto",is_default:true,efforts:["low","medium","high"]},
+  {id:"seed-lite",name:"豆包 Lite",efforts:["high","none","low","unknown"]},
+  {id:"--invalid",efforts:["low"]}
+]}}));`, { mode: 0o700 });
+    const config = draft({ provider: "doubao-cli", name: "", models: [], command });
+    expect(await listAiModels(config)).toEqual(["9", "seed-lite"]);
+    const follow = await saveAiService(config);
+    expect(follow.services[0]).toMatchObject({ name: "豆包 CLI", hasApiKey: false, models: ["default"] });
+    expect(follow.reasoningLevels).toEqual(["default", "low", "medium", "high"]);
+    expect(follow.conversion).toEqual({ serviceId: follow.savedId, model: "default" });
+    const named = await saveAiService({ ...config, models: ["seed-lite"] });
+    expect((await selectAiModel(named.savedId, "seed-lite")).reasoningLevels).toEqual(["default", "off", "low", "high"]);
+    await setAiReasoning("high");
+    expect(await getAiCredentials()).toMatchObject({ model: "seed-lite", cli: { provider: "doubao-cli", command, reasoning: "high" } });
+    expect(await getAiCredentials("conversion")).toMatchObject({ baseUrl: "cli:doubao-cli", model: "default", cli: { provider: "doubao-cli", command, levels: ["low", "medium", "high"] } });
+    await selectAiModel(named.savedId, "seed-lite", "conversion");
+    const conversion = await getAiCredentials("conversion");
+    expect(conversion).toMatchObject({ model: "seed-lite", cli: { provider: "doubao-cli", levels: ["off", "low", "high"] } });
+    expect(conversion.cli?.reasoning).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === "win32")("reads CodeBuddy models and keeps chat effort separate from conversion steps", async () => {
+    const command = path.join(electron.userData, "local codebuddy");
+    await writeFile(command, `#!/usr/bin/env node
+const lines = require("node:readline").createInterface({ input: process.stdin });
+lines.on("line", line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "initialize") {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { protocolVersion: 1 } }));
+  } else if (method === "session/new" && !params.mcpServers.length) {
+    const availableModels = [{ modelId: "fast-free", name: "Fast" }, { modelId: "fast", name: "Fast",
+      _meta: { effortOptions: ["max", "low", "high", "high", "unknown"].map(value => ({ value })) } },
+      { modelId: "fast" }, { modelId: "bad id" }, null];
+    const configOptions = [{ id: "thought_level", options: [{ value: "high" }, { value: "enabled" }] }];
+    console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { models: { currentModelId: "fast-free", availableModels }, configOptions } }));
+  } else process.exit(1);
+});`, { mode: 0o700 });
+    const config = draft({ provider: "codebuddy", name: "", models: [], command });
+    expect(await listAiModels(config)).toEqual(["fast-free", "fast"]);
+    await rm(command);
+    const follow = await saveAiService(config);
+    expect(follow.reasoningLevels).toEqual(["default", "off", "high"]);
+    const fast = await saveAiService({ ...config, models: ["fast"] });
+    expect((await selectAiModel(fast.savedId, "fast")).reasoningLevels).toEqual(["default", "off", "low", "high", "max"]);
+    await setAiReasoning("low");
+    expect((await getAiCredentials()).cli?.reasoning).toBe("low");
+    expect((await selectAiModel(follow.savedId, "default")).reasoning).toBe("high");
+    expect((await selectAiModel(fast.savedId, "fast")).reasoning).toBe("low");
+    await selectAiModel(fast.savedId, "fast", "conversion");
+    const conversion = await getAiCredentials("conversion");
+    expect(conversion.cli?.levels).toEqual(["off", "low", "high", "max"]);
+    expect(conversion.reasoningEffort).toBeUndefined();
+    await setAiReasoning("default");
+    expect((await getAiCredentials()).cli?.reasoning).toBeUndefined();
+    await expect(listAiModels(config)).rejects.toThrow("找不到 CodeBuddy CLI");
+    expect((await listAiServices()).reasoningLevels).toEqual(["default"]);
   });
 
   it("lists the service's models with the right authentication per format", async () => {

@@ -68,6 +68,32 @@ export function chalkLeeAnswerLineRows<T>(value: T): T {
 
 type LegacyNode = { type?: string; attrs?: Record<string, unknown>; content?: LegacyNode[] };
 
+/** Some converted papers put subsequent whole questions in a solution, even inside a
+ * subquestion. Restore them beside the enclosing question before indexing or editing.
+ * Only the freshly decoded archive tree is changed. */
+export function restoreQuestionsInSolutions(document: ChalkLeeDocument) {
+  const whole = (node: LegacyNode) => node.type === "question" || node.type === "questionGroup";
+  function restore(block: LegacyNode): LegacyNode[] {
+    if (block.type === "box" && block.content) block.content = block.content.flatMap(restore);
+    const blocks = [block];
+    function visitQuestion(question: LegacyNode) {
+      for (const region of question.content ?? []) {
+        if (region.type === "subQuestionList") region.content?.forEach(visitQuestion);
+        if (region.type !== "questionAnswer" && region.type !== "questionAnalysis") continue;
+        if (!region.content?.some(whole)) continue;
+        const nested = region.content.filter(whole);
+        region.content = region.content.filter(child => !whole(child));
+        blocks.push(...nested.flatMap(restore));
+      }
+    }
+    if (whole(block)) visitQuestion(block);
+    return blocks;
+  }
+  const blocks = document.content.content as LegacyNode[];
+  document.content.content = blocks.flatMap(restore) as ChalkLeeDocument["content"]["content"];
+  return document;
+}
+
 /** What a question style could draw until 2026-12-05, when the frames of questions became boxes. */
 const QUESTION_DECORATION = ["backgroundColor", "border", "borderRadiusPt", "paddingPt", "frame"] as const;
 /** What a framed question's box takes from its style besides the decoration: the space and page breaks around it. */

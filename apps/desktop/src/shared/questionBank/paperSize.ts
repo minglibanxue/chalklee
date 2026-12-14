@@ -154,6 +154,14 @@ function questionHeights(node: PaperNode, width: number, type: PaperType): { bod
   return total;
 }
 
+/** How much room a run of top-level blocks, as a piece of knowledge, takes in its document's column. */
+export function estimateBlocksPaperSize(nodes: readonly PaperNode[], appearance: ChalkLeeDocument["appearance"]): { widthPx: number; heightPx: number } {
+  const { body } = appearance;
+  const width = chalkLeeColumnLayout(appearance.page).widthPt;
+  const height = blocksHeight([...nodes], width, { font: body.fontSizePt, line: body.fontSizePt * body.lineHeight, after: body.paragraphSpaceAfterPt ?? 0 });
+  return { widthPx: Math.round(width * PX_PER_PT), heightPx: Math.round(height * PX_PER_PT) };
+}
+
 /** The width of the document's text column a question sits in, its number column included. */
 export function questionPaperColumnPx(paper: QuestionPaperSize, group: boolean) {
   return group ? paper.widthPx : paper.widthPx + Math.round(NUMBER_COLUMN_PT * PX_PER_PT);

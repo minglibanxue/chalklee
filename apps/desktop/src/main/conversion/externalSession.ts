@@ -1,3 +1,5 @@
+import { isQuestionContextTag } from "../../shared/questionBank/search";
+import { agentQuestionInventory } from "../../shared/agent/editing";
 import { conversionTaggingRequest, type ExternalConversionTags } from "./tagging";
 import { conversionRequirements } from "../settings/ai";
 import { sourceFormat } from "../../shared/document/kinds";
@@ -7,7 +9,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
-import { readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeReferencedAssetIds, readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
 import { renderChalkLeeDocx } from "../workspace/docxExport";
 import type { PreparedImport, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportRecord, ImportResult } from "../../shared/conversion/types";
 import { AgentWorkspaceService, type AgentWorkspaceOptions } from "../agent/workspace";
@@ -19,13 +21,20 @@ import { applyProofread } from "./proofread";
 import { finalizeImportDocument, makeDocument, readImportHistory, saveImportDocument } from "./documentImport";
 import { conversionStorageDirectory, conversionStorageNames, openConversionStorage } from "./cacheStorage";
 import { autonomousIssueId } from "./autonomous/state";
-import { ImportPreviewHost, type PreviewView } from "./previewHost";
+import { ImportPreviewHost, type AutonomousPreview, type PreviewView } from "./previewHost";
 import { readSourcePages, recognizeSourcePages, type SourceOcrOptions } from "./sourceOcr";
-import { externalOcr } from "../settings/ocr";
-import { isIgnoredName, resolveWorkspaceEntry } from "../workspace/files";
-import { ownDocumentGaps } from "./ownDocumentGaps";
+import { ocrSwitchedText } from "../../shared/settings/ocr";
+import { externalOcr, type ChosenOcr } from "../settings/ocr";
+import { isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry } from "../workspace/files";
+import { builtInProgress } from "../../shared/conversion/tasks";
+import { ownDocumentGaps, type OwnDocumentGap } from "./ownDocumentGaps";
+import { settleDeliveredDocument } from "./organizedDocument";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
-import { ruleStartDocument, unreadUnits, type RuleStartPlace } from "./ruleImport";
+import { ruleStartDocument, ruleStartInput, unreadUnits, type RuleStartPlace } from "./ruleImport";
+import { PLAN_FILE, PLAN_SOURCE_FILE, planFileText, planPaper, planProblems, planReminders, readPlan, startingPlan } from "./externalPlan";
+import { writerRuleReading } from "./referenceAgent";
+import { sharpenPdfFigures } from "./sharpFigures";
+import { compactConvertedPictures } from "./compactPictures";
 import { isOwnFolder, OWN_FOLDER_DOCUMENT, packOwnFolder, writeOwnFolder, type Cutter, type CutPlace } from "./ownFolder";
 import { nativeImage } from "electron";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
@@ -34,10 +43,10 @@ import { cropImportFigure } from "./sharpFigures";
 import { fitFigure, type PageWords } from "./cropFit";
 import { pageInkShapes, sparseTypeHeight, type PageSize } from "./pageInk";
 import type { OcrBox, OcrReference, PageRecognizer } from "./ocrReference";
-import type { ConversionOcr } from "./pageOcr";
+import { ocrServiceName, type ConversionOcr } from "./pageOcr";
 import { ocrPageTranscript } from "./ocrTranscript";
 import { pdfTranscriptReferences } from "./pdfReferenceSource";
-import { delimitBareFormulas, type ImportBox } from "./transcript";
+import { delimitBareFormulas, type ImportBox, type ImportTranscript } from "./transcript";
 import { compileMarkerRules } from "../../shared/conversion/markerRules";
 import { readMarkerRules } from "../workspace/conversionRules";
 
@@ -55,8 +64,14 @@ interface ExternalSession {
   startFolder?: string;
   /** Places of the starting document converting by rules was not sure of, each with the digest of its question as written. */
   unsure?: StartDoubt[];
-  /** Whether a delivery has already pointed out those left as they were written. */
-  unsureAsked?: boolean;
+  /** Whether a delivery was already sent back with what its checks found: the next is delivered, and what is left pointed out to the teacher. */
+  sentBack?: boolean;
+  /** The pages the starting document keeps as their picture, to be written out: still there at delivery, they are asked about. */
+  keptPages?: { assetId: string; page: number }[];
+  /** The starting document is ChalkLee AI's unfinished conversion, not what converting by rules makes of the original. */
+  relay?: boolean;
+  /** The digest of source.txt, the rules' reading a plan.json delivered is written over: there is one only where one was given. */
+  planSource?: string;
 }
 
 /** A question of the starting document converting by rules was not sure of: delivered as it was written, it is pointed out once. */
@@ -77,6 +92,11 @@ export interface ExternalImportOptions {
   startRoot?: string;
   /** How a scan's pages are read for its starting document: the OCR chosen for external AI and the pages as sent to it; tests stand in for them. */
   scanReading?: { ocr(): Promise<ConversionOcr | undefined>; recognizer?: PageRecognizer; render?: SourceOcrOptions["render"]; ms?: number };
+  /**
+   * The OCR to go on with once the balance of the one external AI applications read with (`from`) ran out, where the
+   * teacher allows it in settings; never one whose balance ran out already (`skip`).
+   */
+  ocrFallback?(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined>;
 }
 
 interface ExternalClient { connectionId?: string; agent?: string; signal?: AbortSignal }
@@ -94,12 +114,16 @@ interface Delivery {
 }
 
 const OWN_DOCUMENT_BYTES = 200 * 1024 * 1024;
+/** Told where the program changed a document before checking it, so the agent does not undo the change in its own file. */
+const SETTLED_NOTE = "预览和交付的是 ChalkLee 程序修补后的文档：合并解析版中重复的题，把各小问的答案解析放到小问下，题干开头印着的题号写成题号，拼接断开的行等，和 ChalkLee AI 转换时一样。这些不用在你的文件里照着改。";
 
 /** Where each session's starting document is written: outside the workspace, where the agent's own tools can change it. */
 const START_ROOT = () => path.join(tmpdir(), "chalklee-conversion");
 /** Starting documents of sessions this old are cleared away when another is written. */
 const START_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const UNSURE_LISTED = 40;
+/** The picture of a page ChalkLee AI did not convert, kept in its place (preserveImportPage). */
+const KEPT_PAGE = "_unconverted_source";
 /** How long opening a session reads a scan's pages for its starting document; pages not reached by then stay as images. */
 const START_OCR_MS = 45_000;
 /** Pages rendered for OCR at a time while making a starting document. */
@@ -113,6 +137,23 @@ const START_ELSEWHERE = "elsewhere.json";
 interface ExternalStart {
   folder: string; document: string; questions: number; imagePages?: number[]; ocrPages?: number[]; ocrService?: string; formulaPictures?: number; tablePictures?: number;
   unsure?: RuleStartPlace[]; unsureCount?: number; note: string;
+  /** The starting plan and the listing it is written over, to deliver the plan instead of the whole document. */
+  plan?: string; source?: string;
+}
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+/** A plan.json delivered in place of a document, the way ChalkLee AI's model writes a conversion. */
+const isPlanFile = (file: string) => /\.json$/i.test(file);
+/** Where a session keeps what a plan is organized from, and the plan last organized. */
+const SCANS_FILE = "scans.json", PLAN_PAPER = "plan-paper.json", PLAN_ARCHIVE = "plan-paper.chalklee";
+
+const PLAN_PROBLEMS_NOTE = "交付时的检查会问到这些地方：没收下的片段（程序已改按规则整理它的段落）、漏写的段落、看起来分错的结构等。在 plan.json 中改好；核对原稿后确实不用改的，交付时在 keep 中写 id 和 reason。";
+const PLAN_SENT_BACK = "problems 是交付前的检查找到的问题。逐处对照原稿，在 plan.json 中改好再交；核对后确实不用改的，再调用 conversion_deliver 时在 keep 中写这一处的 id 和 reason。只退回这一次：再交时没有处理的，会逐处列给老师核对。";
+const PLAN_FAILED_NEXT = "这份 plan 整理不成文档。按 problems 改好 plan.json 再交；改不好就改 document.json 交付文件夹。";
+
+/** Problems a plan's checks found, as finish and preview give them. */
+interface PlanResult {
+  problems: { id: string; issue: string }[]; failure: string; notices: ImportNotice[]; followUp?: ImportFollowUp;
 }
 
 async function clearOldStarts(root: string, now = Date.now()) {
@@ -221,11 +262,29 @@ function ownChecks(document: ChalkLeeDocument, checks: ExternalCheck[]): { follo
   };
 }
 
+/**
+ * The documents last drawn through the editor and print path, by their bytes. An agent looks at a document a few pages at
+ * a time, and delivers what it last looked at: the same document is drawn once while it reads the same, for some minutes,
+ * so that a font or setting changed meanwhile is soon drawn with.
+ */
+const drawnPreviews: { key: string; at: number; value: AutonomousPreview }[] = [];
+const DRAWN_PREVIEWS = 2, DRAWN_PREVIEW_BYTES = 32 * 1024 * 1024, DRAWN_PREVIEW_MS = 10 * 60_000;
+async function drawPreview(host: ImportPreviewHost, bytes: Uint8Array, signal: AbortSignal): Promise<AutonomousPreview> {
+  const key = createHash("sha256").update(bytes).digest("hex");
+  const drawn = drawnPreviews.find(item => item.key === key && Date.now() - item.at < DRAWN_PREVIEW_MS);
+  if (drawn) return drawn.value;
+  const value = await host.render(bytes, signal);
+  const others = drawnPreviews.filter(item => item.key !== key);
+  drawnPreviews.splice(0, Infinity, ...value.pdf.byteLength <= DRAWN_PREVIEW_BYTES ? [{ key, at: Date.now(), value }] : [], ...others);
+  drawnPreviews.splice(DRAWN_PREVIEWS);
+  return value;
+}
+
 /** Render a ChalkLee through the real editor and print path; at most three page images. `stop` is the request's own stop, such as ChalkLee AI's stop button. */
 export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal) {
   const host = new ImportPreviewHost(), signal = stop ? AbortSignal.any([shutdown, stop]) : shutdown;
   try {
-    const value = await host.render(bytes, signal);
+    const value = await drawPreview(host, bytes, signal);
     const selected = pages ?? Array.from({ length: Math.min(3, value.pageCount) }, (_, i) => i + 1);
     if (selected.some(page => page > value.pageCount)) throw new Error(`文档共 ${value.pageCount} 页，请选择有效页码；首次预览可省略 pages。`);
     const images = await host.pages(value.pdf, selected, signal);
@@ -256,6 +315,13 @@ export class ExternalImportService {
   /** Sessions still preparing their original, which the teacher can stop without waiting for the preparation to end. */
   private preparing = new Map<string, AbortController>();
   private controller = new AbortController();
+  /**
+   * Pages of each original read with OCR for external AI since ChalkLee started, by the original's hash and service: for
+   * its starting document and by document_ocr, which the agent may call before opening a session or apart from it.
+   */
+  private ocrRead = new Map<string, Map<string, Set<number>>>();
+  /** The original as the rules read it for a session's plans, the same for every plan delivered in it while the session is in memory. */
+  private planInputs = new WeakMap<ExternalSession, PreparedImport>();
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
@@ -263,11 +329,41 @@ export class ExternalImportService {
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
-      recognizeSource: async (pdf, pages, root, signal) => recognizeSourcePages({ pdf, pages, root, ocr: (await externalOcr())?.ocr, signal,
-        render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) }),
+      recognizeSource: async (pdf, pages, root, signal) => {
+        const chosen = await externalOcr(), going = this.goingOn(chosen);
+        const result = await recognizeSourcePages({ pdf, pages, root, ocr: chosen?.ocr, name: chosen?.name, fallback: going?.fallback, signal,
+          render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) });
+        const hash = createHash("sha256").update(pdf).digest("hex");
+        for (const [page, service] of result.readBy) this.noteOcr(hash, service, [page]);
+        if (going && result.readBy.size) this.ocrSpent.delete(going.current());
+        return result;
+      },
       history: async file => readImportHistory(await options.workspace(), file),
       agentName: () => "外部 Agent"
     });
+  }
+  /** OCR found out of balance while the app runs, which is not gone on with again until it reads a page once more. */
+  private ocrSpent = new Set<string>();
+  /** Goes on from the chosen OCR to another each time the balance of the one reading runs out; tests stand in for the service. */
+  private goingOn(chosen: { id: string } | undefined, recognizer?: PageRecognizer) {
+    const next = this.options.ocrFallback;
+    if (!chosen?.id || !next) return undefined;
+    let current = chosen.id;
+    const fallback = async () => {
+      this.ocrSpent.add(current);
+      const found = await next(current, [...this.ocrSpent]).catch(() => undefined);
+      if (!found) return undefined;
+      current = found.id;
+      return { name: found.name, ocr: found.ocr, ...(recognizer ? { recognizer } : {}) };
+    };
+    return { fallback, current: () => current };
+  }
+  private noteOcr(sourceHash: string, service: string, pages: number[]) {
+    if (!pages.length) return;
+    const services = this.ocrRead.get(sourceHash) ?? new Map<string, Set<number>>();
+    const read = services.get(service) ?? new Set<number>();
+    for (const page of pages) read.add(page);
+    services.set(service, read); this.ocrRead.set(sourceHash, services);
   }
   private run<T>(task: () => Promise<T>): Promise<T> {
     const next = this.pending.then(() => {
@@ -397,8 +493,13 @@ export class ExternalImportService {
    * OCR the teacher chose for external AI, where there is one, as far as there is time for.
    */
   private async start(session: ExternalSession, title: string, signal: AbortSignal, startIn?: string): Promise<{ start: ExternalStart } | { startNote: string }> {
+    // What ChalkLee AI already converted is gone on with; failing that, the original is started from as it would be anyway.
+    const relay = await this.relayStart(session, title, startIn).catch(error => { console.warn("[conversion:external-relay]", error instanceof Error ? error.message : error); return undefined; });
+    if (relay) return relay;
+    signal.throwIfAborted();
     const folder = await this.startFolder(session, title, startIn);
     const scans = await this.readScans(session, signal);
+    for (const [page, service] of scans.readBy) this.noteOcr(session.input.sourceHash, service, [page]);
     let made: Awaited<ReturnType<typeof ruleStartDocument>>;
     try { made = await ruleStartDocument(session.root, session.input, session.template.provenance!.sources[0].relativePath!, title, signal, scans.units); }
     catch (error) {
@@ -411,13 +512,13 @@ export class ExternalImportService {
       return { startNote: `这份 PDF 的文字不能直接读取（多为扫描件），${why}没有底稿。返回了 ocr 时用 document_ocr 识别各页，否则看页面图转写，按 conversion_guide 的推荐做法从头写成文件夹。` };
     }
     const { ids } = await writeOwnFolder(folder, made.bytes, made.pictures);
-    if (startIn) {
-      session.startFolder = folder;
-      // Cleared away with the temporary folder's own starting documents.
-      const root = this.options.startRoot ?? START_ROOT();
-      await mkdir(path.join(root, session.id), { recursive: true });
-      await writeFile(path.join(root, session.id, START_ELSEWHERE), JSON.stringify({ folder }));
-    }
+    if (startIn) await this.startedElsewhere(session, folder);
+    // A page kept whole is written as its words in the document itself: the plan is given only where every page is read.
+    const planned = !made.imagePages.length && await this.writePlan(session, folder, made.input, scans.transcripts)
+      .then(() => true, error => { console.warn("[conversion:external-plan]", error instanceof Error ? error.message : error); return false; });
+    // A page kept whole is its picture under its unit's name ("page_4" + KEPT_PAGE), as the reading keeps it.
+    const pageOf = (asset: string) => session.input.units.find(unit => asset === `${unit.id}${KEPT_PAGE}` || unit.images.some(image => image.id === asset))?.page;
+    session.keptPages = [...made.pictures].flatMap(([assetId, kind]) => { const page = kind === "pages" ? pageOf(assetId) : undefined; return page ? [{ assetId, page }] : []; });
     const unsure = [...made.unsure.map(({ nodeId, ...place }) => ({ ...place, ...(nodeId && ids.has(nodeId) ? { nodeId: ids.get(nodeId)! } : {}) })), ...scans.unsure];
     await this.rememberDoubts(session, folder, unsure);
     const count = (kind: string) => [...made.pictures.values()].filter(group => group === kind).length;
@@ -432,13 +533,82 @@ export class ExternalImportService {
       note: [
         `ChalkLee 按原稿${scans.pages.length ? "文字层（扫描页用文字识别）" : "文字层"}和题号、选项、答案的写法整理的底稿，没有经过 AI：文字照原稿，题目怎么分、答案归属和题图位置要核对。`,
         ...pdf ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
-        ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：识别没有经过核对，文字、公式和数字要对照原稿逐处检查，题图范围也要看。"] : [],
+        ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：文字通常也准确，看页面时看出读错的再改，不必逐字核对；题图范围在 preview 的成品页面上对照原稿看，不必逐张打开 assets 里的图片。"] : [],
+        ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
         ...scans.left.length ? [`第 ${pageRuns(scans.left)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
         "imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。",
-        "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
-      ].join("")
+        planned ? "推荐对照原稿改 plan（plan.json，写法见 conversion_guide({part:\"plan\"})）：source 是它依据的原稿清单，每段一行，标着程序的整理；只改分错的结构和读错的字，再把 plan.json 交给 conversion_deliver，比改整份 document.json 快得多。也可以改 document.json 交付文件夹，或自己做整份文档。"
+          : "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
+      ].join(""),
+      ...(planned ? { plan: path.join(folder, PLAN_FILE), source: path.join(folder, PLAN_SOURCE_FILE) } : {})
     };
     return { start };
+  }
+  /**
+   * ChalkLee AI's own conversion of this original that stopped short, as when its model's balance ran out, as the agent's
+   * starting document: that document as the teacher has it now, with the pages still kept as their image to convert and the
+   * places it left to check, so what ChalkLee AI did is not done again. Delivered, it goes back into that document, merged
+   * with what the teacher changed meanwhile. Undefined where the original has no such document.
+   */
+  private async relayStart(session: ExternalSession, title: string, startIn?: string): Promise<{ start: ExternalStart } | undefined> {
+    const into = session.input.into, history = into ? await readImportHistory(session.root, into).catch(() => null) : null;
+    const progress = builtInProgress(history?.record);
+    if (!into || !progress) return undefined;
+    const bytes = new Uint8Array((await readWorkspaceDocument(session.root, into)).data);
+    const { document } = await readChalkLeeArchive(bytes);
+    // Pages kept as their image: their picture, and which page each is.
+    const kept = new Map<string, number>();
+    const owners = new Map<string, string>();
+    const visit = (node: any, block?: string, question?: string) => {
+      const id = typeof node?.attrs?.id === "string" ? node.attrs.id as string : undefined;
+      const asked = question ?? (id && (node.type === "question" || node.type === "questionGroup") ? id : undefined), top = block ?? id;
+      if (id) owners.set(id, asked ?? top!);
+      const asset = node?.type === "image" && typeof node.attrs?.assetId === "string" ? node.attrs.assetId as string : "";
+      if (asset.endsWith(KEPT_PAGE)) {
+        const page = session.input.units.find(unit => `${unit.id}${KEPT_PAGE}` === asset)?.page ?? Number(/第 (\d+) 页/.exec(String(node.attrs.alt ?? ""))?.[1]);
+        if (page) kept.set(asset, page);
+      }
+      if (Array.isArray(node?.content)) for (const child of node.content) visit(child, top, asked);
+    };
+    for (const child of document.content.content ?? []) visit(child);
+    const folder = await this.startFolder(session, title, startIn);
+    const { ids } = await writeOwnFolder(folder, bytes, new Map([...kept.keys()].map(asset => [asset, "pages"])));
+    if (startIn) await this.startedElsewhere(session, folder);
+    session.relay = true;
+    session.keptPages = [...kept].map(([assetId, page]) => ({ assetId, page }));
+    const keptAssets = new Set(kept.keys());
+    // The pages kept are listed as imagePages; the rest is where ChalkLee AI, or the program after it, was not sure.
+    const unsure = (history!.record.conversion?.followUp?.items ?? []).flatMap((item): RuleStartPlace[] => {
+      if (item.assetId && keptAssets.has(item.assetId) || !item.question && !item.nodeId && item.page && [...kept.values()].includes(item.page)) return [];
+      const owner = item.nodeId && owners.get(item.nodeId), nodeId = owner && ids.get(owner);
+      return [{ ...(item.question ? { question: item.question } : {}), ...(item.page ? { page: item.page } : {}),
+        ...(item.sourceText ? { text: item.sourceText.length > 60 ? `${item.sourceText.slice(0, 60)}…` : item.sourceText } : {}), reason: item.reason, ...(nodeId ? { nodeId } : {}) }];
+    });
+    await this.rememberDoubts(session, folder, unsure);
+    let questions = 0;
+    const count = (node: any) => { if (node?.type === "question" || node?.type === "questionGroup") questions++; else if (Array.isArray(node?.content)) node.content.forEach(count); };
+    count(document.content);
+    const imagePages = [...new Set(kept.values())].sort((a, b) => a - b);
+    const start: ExternalStart = {
+      folder, document: path.join(folder, OWN_FOLDER_DOCUMENT), questions, ...(imagePages.length ? { imagePages } : {}),
+      ...(unsure.length ? { unsure: unsure.slice(0, UNSURE_LISTED), ...(unsure.length > UNSURE_LISTED ? { unsureCount: unsure.length } : {}) } : {}),
+      note: [
+        `这是 ChalkLee AI 转了一部分的文档${progress.service ? `（因${progress.service}停下）` : ""}，老师可能已经改过。其余是 ChalkLee AI 转好的，不用重做，也不要改动老师改过的地方。`,
+        imagePages.length ? `imagePages 是还没转的页：整页保留成图片（在 assets/pages/），前面有“第 N 页原稿（待核对）”标题和一句说明；对照原稿把这一页转写成题目和段落，放在原来的位置，换掉标题、说明和图片。${sourceFormat(session.sourceName) === "pdf" ? "扫描页可用 document_ocr 识别（老师给外部 AI 选了文字识别时）。" : ""}` : "",
+        progress.service && !imagePages.length ? "ChalkLee AI 停下后，没整理完的部分由程序按原稿整理过，unsure 列出了要核对的地方。" : "",
+        !progress.service && !imagePages.length ? "没整理进题目的段落是 ChalkLee AI 还没来得及整理的原稿文字，按原稿整理成题目。" : "",
+        unsure.length ? "unsure 是要对照原稿核对的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。" : "",
+        "改好这个文件夹里的 document.json，再把文件夹交给 conversion_deliver，结果写回原来那份 ChalkLee，老师改过的内容保留。"
+      ].filter(Boolean).join("")
+    };
+    return { start };
+  }
+  /** Cleared away with the temporary folder's own starting documents, where the agent asked for it to be written elsewhere. */
+  private async startedElsewhere(session: ExternalSession, folder: string) {
+    session.startFolder = folder;
+    const root = this.options.startRoot ?? START_ROOT();
+    await mkdir(path.join(root, session.id), { recursive: true });
+    await writeFile(path.join(root, session.id, START_ELSEWHERE), JSON.stringify({ folder }));
   }
   /**
    * Where the starting document is written: a new folder in the system's temporary folder, or in the folder the agent
@@ -488,23 +658,34 @@ export class ExternalImportService {
    * rules organizes, as the text layer's pages are. Only as many pages as there is time for: the rest stay as their image,
    * and what was being read is still read to the end and kept for document_ocr.
    */
-  private async readScans(session: ExternalSession, signal: AbortSignal): Promise<{ units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string }> {
+  private async readScans(session: ExternalSession, signal: AbortSignal): Promise<{
+    units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
+    readBy: Map<number, string>; switched?: { from: string; to: string }; transcripts: Map<string, ImportTranscript>;
+  }> {
     const unread = unreadUnits(session.input), units = new Map<string, ImportUnit>(), done = new Set<number>(), unsure: RuleStartPlace[] = [];
-    if (!unread.length) return { units, pages: [], left: [], unsure, ocr: false };
+    const transcripts = new Map<string, ImportTranscript>();
+    const readBy = new Map<number, string>();
+    if (!unread.length) return { units, pages: [], left: [], unsure, ocr: false, readBy, transcripts };
     const reading = this.options.scanReading;
-    const ocr = await (reading?.ocr ?? (async () => (await externalOcr())?.ocr))().catch(() => undefined);
-    if (!ocr) return { units, pages: [], left: [], unsure, ocr: false };
+    const chosen: ChosenOcr | undefined = await (reading?.ocr ? reading.ocr().then(ocr => ocr && { id: "", name: ocrServiceName(ocr), ocr }) : externalOcr()).catch(() => undefined);
+    if (!chosen) return { units, pages: [], left: [], unsure, ocr: false, readBy, transcripts };
+    const going = this.goingOn(chosen, reading?.recognizer);
+    let { ocr, name } = chosen;
     const pages = [...new Set(unread.map(unit => unit.page!))].sort((a, b) => a - b), readings = new Map<number, OcrReference>();
     const until = Date.now() + (reading?.ms ?? START_OCR_MS);
-    let service: string | undefined, error: string | undefined;
+    let service: string | undefined, error: string | undefined, switched: { from: string; to: string } | undefined;
     try {
       const pdf = new Uint8Array((await readConversionSource(session.root, session.input.sourceSnapshotPath ?? session.input.sourcePath, session.input.sourceHash)).bytes.data);
       const render: SourceOcrOptions["render"] = reading?.render ?? ((bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true));
       for (let at = 0; at < pages.length && Date.now() < until; at += START_OCR_BATCH) {
-        const found = await readSourcePages({ pdf, root: session.root, ocr, render, signal, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
-        service = found.service;
+        const found = await readSourcePages({ pdf, root: session.root, ocr, name, render, signal, fallback: going?.fallback, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
+        service = found.service; ocr = found.ocr;
+        // The next pages are read with the one that went on.
+        if (found.switched) { switched = { from: switched?.from ?? found.switched.from, to: found.switched.to }; name = found.switched.to; }
         for (const [page, value] of found.readings) readings.set(page, value);
+        for (const [page, by] of found.readBy) readBy.set(page, by);
       }
+      if (going && readings.size) this.ocrSpent.delete(going.current());
     } catch (problem) {
       signal.throwIfAborted();
       error = problem instanceof Error ? problem.message : String(problem);
@@ -514,12 +695,15 @@ export class ExternalImportService {
       if (!found) continue;
       try {
         const transcript = ocrPageTranscript(unit.sourceRegion ? inRegion(found, unit.sourceRegion) : found, { firstPage: unit.page === 1, figureNames: true });
-        units.set(unit.id, pdfTranscriptReferences(unit, { ...transcript, markdown: delimitBareFormulas(transcript.markdown) }));
+        const read = { ...transcript, markdown: delimitBareFormulas(transcript.markdown) };
+        units.set(unit.id, pdfTranscriptReferences(unit, read)); transcripts.set(unit.id, read);
         done.add(unit.page!);
         unsure.push(...transcript.uncertainties.map(item => ({ page: unit.page!, reason: `文字识别没把握：${item.reason}` })));
       } catch (problem) { console.warn("[conversion:external-start]", unit.label, problem instanceof Error ? problem.message : problem); }
     }
-    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unsure, ocr: true, ...(service ? { service } : {}), ...(error ? { error } : {}) };
+    for (const page of readBy.keys()) if (!done.has(page)) readBy.delete(page);
+    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unsure, ocr: true, readBy, transcripts,
+      ...(service ? { service } : {}), ...(error ? { error } : {}), ...(switched ? { switched } : {}) };
   }
   /**
    * Cuts the pictures a delivered folder names by their place in the original, as ChalkLee's own conversion cuts one: the
@@ -606,15 +790,28 @@ export class ExternalImportService {
   previewOwn(id: string, file: string, pages?: number[], html = false) {
     this.notify({ kind: "activity", sessionId: id, own: true });
     return this.runSession(id, async () => {
-      const session = await this.session(id), mine = await this.ownDocument(session, file);
-      const { renderedHtml, htmlTruncated, ...value } = await renderChalkLeePreview(mine.bytes, pages, this.controller.signal);
+      const session = await this.session(id);
+      // A plan is organized and put right as ChalkLee AI's is: what its checks find, and what the teacher will be shown.
+      if (isPlanFile(file)) {
+        const mine = await this.planDocument(session, file);
+        const { renderedHtml, htmlTruncated, ...value } = await renderChalkLeePreview(mine.bytes, pages, this.controller.signal);
+        const problems = mine.plan.problems.map(problem => ({ ...problem, ...(session.keepReasons?.[problem.id] ? { kept: true } : {}) }));
+        const reminders = planReminders(mine.plan.followUp);
+        return { ...value, pages: value.images.map(image => image.page), ...(html ? { renderedHtml, htmlTruncated } : {}),
+          ...(problems.length ? { problems, problemsNote: PLAN_PROBLEMS_NOTE } : {}),
+          ...(reminders.length ? { reminders: reminders.slice(0, 30), ...(reminders.length > 30 ? { reminderCount: reminders.length } : {}),
+            remindersNote: "程序整理时拿不准、交付后会列给老师核对的地方。对照原稿能改好的，在 plan.json 中改好；原稿就是这样的不用管。" } : {}) };
+      }
+      const mine = await this.ownDocument(session, file), paper = await this.settled(session, mine);
+      const { renderedHtml, htmlTruncated, ...value } = await renderChalkLeePreview(paper.bytes, pages, this.controller.signal);
       // What finish will ask about, shown while the document is still being made.
-      const gaps = ownDocumentGaps(session.input.units, mine.document).map(gap => ({ id: autonomousIssueId(gap.issue), issue: gap.issue, ...(session.keepReasons?.[autonomousIssueId(gap.issue)] ? { kept: true } : {}) }));
+      const problems = this.problems(session, paper).map(({ id, issue, nodeId, page }) => ({ id, issue, ...(nodeId ? { nodeId } : {}), ...(page ? { page } : {}), ...(session.keepReasons?.[id] ? { kept: true } : {}) }));
       const unsure = this.unchangedDoubts(session, mine.document);
       return { ...value, pages: value.images.map(image => image.page), ...(html ? { renderedHtml, htmlTruncated } : {}),
-        ...(gaps.length ? { missing: gaps, missingNote: "原稿这些文字在文档中找不到。漏掉的补进文档；确实不该收进文档的，交付时在 keep 中写 id 和 reason。" } : {}),
+        ...(paper.changed ? { settledNote: SETTLED_NOTE } : {}),
+        ...(problems.length ? { problems, problemsNote: "交付时的检查会问到这些地方：原稿中找不到的文字、排错的题号、看起来分错的结构等。要改的改好；核对原稿后确实不用改的，交付时在 keep 中写 id 和 reason。" } : {}),
         ...(mine.cuts.length ? { cuts: mine.cuts, cutsNote: "用 page 和 crop 指定的图片由 ChalkLee 从原稿裁出：box 是实际裁的范围（整页 0–1000），fitted 为 true 表示裁框已按图形边缘调整过。在预览图中核对，裁错了就改 crop 再预览。" } : {}),
-        ...(unsure.length ? { unsure: unsure.map(({ digest, ...place }) => place), unsureNote: "底稿中规则没把握、至今没有改动的题目。对照原稿核对，要改的改好；确认没问题的，交付时在 keep 中写 id 和 reason。" } : {}) };
+        ...(unsure.length ? { unsure: unsure.map(({ digest, ...place }) => place), unsureNote: "底稿中要核对、至今没有改动的题目。对照原稿核对，要改的改好；确认没问题的，交付时在 keep 中写 id 和 reason。" } : {}) };
     });
   }
   /** Delivers a whole document the agent made its own way. Its first whole delivery is tagged from the teacher's tree,
@@ -626,55 +823,158 @@ export class ExternalImportService {
       // After a whole delivery, the next is that document's proofread. A draft delivered before is gone on with in its document.
       const proofreading = !!session.result && proofreadable(session);
       // The starting document delivered whole is gone from the workspace; delivered again, as when the answer was lost, it is that delivery.
-      if (proofreading && session.startFolder && path.resolve(own.document) === session.startFolder && !await stat(own.document).catch(() => null))
+      if (proofreading && session.startFolder && [path.resolve(own.document), path.dirname(path.resolve(own.document))].includes(session.startFolder) && !await stat(own.document).catch(() => null))
         return { ...session.result!, previewUrl: this.options.editorUrl(session.result!.file.path), note: "这份底稿已经交付，ChalkLee 已删除工作区中的底稿文件夹。" };
-      const mine = await this.ownDocument(session, own.document);
+      const planned = isPlanFile(own.document);
+      const mine = planned ? await this.planDocument(session, own.document) : { ...await this.ownDocument(session, own.document), plan: undefined };
+      // A plan that could not be organized into a document at all is not delivered, however often it comes.
+      if (mine.plan?.failure) return { delivered: false, problems: mine.plan.problems, next: PLAN_FAILED_NEXT };
       // The same file delivered the same way again is that delivery; the draft's file delivered whole is not.
       const again = session.deliveredRevision === mine.revision && (session.result?.record.conversion?.status === "draft") === draft;
       if (session.result && (again || proofreading && draft)) return { ...session.result, previewUrl: this.options.editorUrl(session.result.file.path) };
-      if (tags && (draft || proofreading)) throw new Error("题型、难度和知识点随首次完整转换交付，已交付文档请使用正常题目编辑。");
+      if (tags && (draft || proofreading)) throw new Error("题型、难度和标签随首次完整转换交付，已交付文档请使用正常题目编辑。");
       const checks = ownChecks(mine.document, own.checks ?? []);
-      // The program cannot read the paper for the agent, but it can tell what of the original's text is not in the document.
-      // Each place is put in or kept with a reason, and those kept are shown to the teacher.
-      let kept: { issue: string; reason: string }[] = [], keptPlaces: ImportFollowUpItem[] = [];
+      // A whole delivery is put right by the program as what ChalkLee's own conversion organizes is; a draft is kept as it was made.
+      // A plan was put right as it was organized.
+      const paper = mine.plan ? { ...mine, notices: mine.plan.notices, copies: [], changed: false }
+        : draft ? { ...mine, notices: [] as ImportNotice[], copies: [], changed: false } : await this.settled(session, mine);
+      // Then it is checked as ChalkLee's own conversion is: what of the original is not in it, what reads wrong, and, where it
+      // started from the rules' document, the questions they were not sure of that it delivers as they were written. What is
+      // found is sent back once, as ChalkLee's own first pass is; what the agent leaves of it is pointed out to the teacher,
+      // with the agent's reason where it gave one.
+      let kept: { issue: string; reason: string }[] = [], keptPlaces: ImportFollowUpItem[] = [], doubtPlaces: ImportFollowUpItem[] = [];
       if (!draft) {
         if (keep.length) { session.keepReasons = { ...session.keepReasons, ...Object.fromEntries(keep.map(item => [item.id, item.reason])) }; await this.store(session); }
-        const gaps = ownDocumentGaps(session.input.units, mine.document);
-        const unexplained = gaps.filter(gap => !session.keepReasons?.[autonomousIssueId(gap.issue)]);
-        if (unexplained.length) throw new Error(`${unexplained.map(gap => `[${autonomousIssueId(gap.issue)}] ${gap.issue}`).join("\n")}\n逐条处理：漏掉的内容按原稿补进文档再交；核对原稿后确实不该收进文档的（页眉页脚、水印、印在图里的字等），或这一部分原稿的文字层本身不对，再调用 conversion_deliver 时在 keep 中写这一条的 id 和 reason，reason 写清原稿那里是什么。`);
-        kept = gaps.map(gap => ({ issue: gap.issue, reason: session.keepReasons![autonomousIssueId(gap.issue)] }));
-        keptPlaces = gaps.map((gap, index) => ({ ...(gap.page ? { page: gap.page } : {}), reason: `${gap.place}。${agentName} 的说明：${kept[index].reason}` }));
-      }
-      // Where converting by rules was not sure, and the question is delivered as it was written, the agent is asked once,
-      // as ChalkLee's own conversion asks once about each; what it leaves unchecked is pointed out to the teacher.
-      let doubtPlaces: ImportFollowUpItem[] = [];
-      if (!draft && !proofreading) {
-        const unchanged = this.unchangedDoubts(session, mine.document);
-        if (unchanged.length && !session.unsureAsked) {
-          session.unsureAsked = true; await this.store(session);
-          return { delivered: false, unsure: unchanged.map(({ digest, ...place }) => place),
-            next: "这些是 ChalkLee 按规则整理时没把握的地方，交来的文档里这几道题和底稿一模一样。逐处对照原稿：要改的改好再交；核对后确实没问题的，再调用 conversion_deliver 时在 keep 中写这一处的 id 和 reason（如“对照原稿，第 5 题确实只有两问”）。只提醒这一次，没有核对的会列给老师核对。" };
+        const problems = mine.plan ? mine.plan.problems.map(problem => ({ ...problem, place: problem.issue, nodeId: undefined, page: undefined })) : this.problems(session, paper);
+        const reason = (id: string) => session.keepReasons?.[id];
+        const unsure = proofreading || mine.plan ? [] : this.unchangedDoubts(session, mine.document), open = problems.filter(problem => !reason(problem.id));
+        if ((open.length || unsure.length) && !session.sentBack) {
+          session.sentBack = true; await this.store(session);
+          return { delivered: false,
+            ...(open.length ? { problems: open.map(({ id, issue, nodeId, page }) => ({ id, issue, ...(nodeId ? { nodeId } : {}), ...(page ? { page } : {}) })) } : {}),
+            ...(unsure.length ? { unsure: unsure.map(({ digest, ...place }) => place) } : {}),
+            ...(paper.changed ? { settledNote: SETTLED_NOTE } : {}),
+            next: mine.plan ? PLAN_SENT_BACK : [open.length ? "problems 是交付前的检查找到的问题" : "",
+              unsure.length ? `unsure 是${session.relay ? "底稿中要核对" : " ChalkLee 按规则整理时没把握"}的地方，交来的文档里这几道题和底稿一模一样` : ""].filter(Boolean).join("；")
+              + "。逐处对照原稿：要改的改好再交；核对后确实不用改的（页眉页脚、水印、印在图里的字、原稿就是这样印的等），再调用 conversion_deliver 时在 keep 中写这一处的 id 和 reason，写清原稿那里是什么。只退回这一次：再交时没有处理的，会逐处列给老师核对。" };
         }
-        doubtPlaces = unchanged.map(place => ({ nodeId: place.nodeId, ...(place.question ? { question: place.question } : {}), ...(place.page ? { page: place.page } : {}),
-          reason: `ChalkLee 按规则整理时没把握，${agentName} 没有改动：${place.reason}` }));
+        kept = problems.flatMap(problem => reason(problem.id) ? [{ issue: problem.issue, reason: reason(problem.id)! }] : []);
+        // What is left in a plan is pointed out as ChalkLee AI's conversion points it out, in its follow-up.
+        if (!mine.plan) keptPlaces = problems.map(problem => ({ ...(problem.nodeId ? { nodeId: problem.nodeId } : {}), ...(problem.page ? { page: problem.page } : {}),
+          reason: reason(problem.id) ? `${problem.place}。${agentName} 的说明：${reason(problem.id)}` : problem.place }));
+        doubtPlaces = unsure.map(place => ({ nodeId: place.nodeId, ...(place.question ? { question: place.question } : {}), ...(place.page ? { page: place.page } : {}),
+          reason: `${session.relay ? "ChalkLee AI 转换时要核对" : "ChalkLee 按规则整理时没把握"}，${agentName} 没有改动：${place.reason}` }));
       }
-      const pageCount = await this.renderOwn(mine.bytes);
+      const pageCount = await this.renderOwn(paper.bytes);
       if (!draft && !proofreading && !tags) {
-        const tagging = await conversionTaggingRequest(session.root, mine.document, path.relative(session.root, session.input.sourcePath), true);
-        if (tagging) return { delivered: false, tagging, next: "文档已通过检查。按 tagging.instructions 给每道题标注题型、难度和知识点，再调用 conversion_deliver，document 不变，传 tags:{types:{\"题目id\":\"题型\"},difficulty:{\"题目id\":\"medium\"},tags:{\"题目id\":[\"知识点\"]},groups:{…}}；都不标传 tags:{tags:{}}。" };
+        const tagging = await conversionTaggingRequest(session.root, paper.document, path.relative(session.root, session.input.sourcePath), true);
+        const left = keptPlaces.length + doubtPlaces.length;
+        if (tagging) return { delivered: false, tagging, next: `${left ? `文档已检查，还有 ${left} 处会列给老师核对。` : "文档已通过检查。"}按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{types:{"题目id":"题型"},difficulty:{"题目id":"medium"},tags:{"题目id":["标签名"]}}。都不标传 tags:{tags:{}}。` };
       }
-      const places = [...checks.followUp?.items ?? [], ...keptPlaces, ...doubtPlaces];
-      const followUp: ImportFollowUp | undefined = !draft && !proofreading && places.length ? { questions: checks.followUp?.questions ?? [], pages: [], items: places } : undefined;
-      const notices = [...checks.notices, ...[...keptPlaces, ...doubtPlaces].map(place => ({ message: place.reason, ...(place.page ? { page: place.page } : {}), ...(place.nodeId ? { nodeId: place.nodeId } : {}) }))];
-      return this.deliver(session, agentName, { document: mine.document, assets: mine.assets, notices,
+      // The agent's own draft cannot bypass the vocabulary by embedding labels in the question nodes.
+      // Existing editor changes are preserved separately by the proofread merge.
+      for (const { node } of agentQuestionInventory(paper.document)) {
+        if (!node.attrs.tags?.length) continue;
+        const context = node.attrs.tags.filter(isQuestionContextTag);
+        if (context.length) node.attrs.tags = context;
+        else delete node.attrs.tags;
+      }
+      const fromPlan = mine.plan?.followUp, places = [...checks.followUp?.items ?? [], ...fromPlan?.items ?? [], ...keptPlaces, ...doubtPlaces];
+      const followUp: ImportFollowUp | undefined = !draft && !proofreading && (places.length || fromPlan?.questions.length)
+        ? { questions: [...new Set([...checks.followUp?.questions ?? [], ...fromPlan?.questions ?? []])], pages: fromPlan?.pages ?? [], items: places } : undefined;
+      const notices = [...checks.notices, ...paper.notices, ...[...keptPlaces, ...doubtPlaces].map(place => ({ message: place.reason, ...(place.page ? { page: place.page } : {}), ...(place.nodeId ? { nodeId: place.nodeId } : {}) }))];
+      return this.deliver(session, agentName, { document: paper.document, assets: paper.assets, notices,
         conversion: { ...(followUp ? { followUp } : {}), agent: { rounds: 0, resumed: false, actions: [], previewPages: pageCount, ...(kept.length ? { kept } : {}) } } },
         mine.revision, draft, tags && { ...tags, byId: true });
     });
   }
+  /**
+   * The starting plan beside the starting document: the rules' reading listed as ChalkLee AI's model is shown it
+   * (source.txt) and the plan that, delivered as it is, is that reading (plan.json). What the plan is organized from
+   * again is kept with the session: the recognized pages' transcripts, and the digest of the listing.
+   */
+  private async writePlan(session: ExternalSession, folder: string, input: PreparedImport, transcripts: Map<string, ImportTranscript>) {
+    const reading = writerRuleReading(input, session.template, input.splitRules);
+    const directory = await openConversionStorage(session.root, "external-imports", session.id);
+    await writeFile(path.join(directory, SCANS_FILE), JSON.stringify([...transcripts]), { mode: 0o600 });
+    await writeFile(path.join(folder, PLAN_SOURCE_FILE), `${reading.source}\n`, "utf8");
+    await writeFile(path.join(folder, PLAN_FILE), planFileText({ corrections: [], fragments: startingPlan(reading, input) }), "utf8");
+    session.planSource = digest(reading.source);
+  }
+  /**
+   * A delivered plan.json as the document it stands for, organized as ChalkLee AI's own first pass is, with what its checks
+   * found. The same plan organized the same way again is the paper made before, so a delivery's questions keep their IDs
+   * from the preview to the tags.
+   */
+  private async planDocument(session: ExternalSession, file: string): Promise<{ document: ChalkLeeDocument; assets: ChalkLeeArchiveAssetInput[]; bytes: Uint8Array; revision: string; cuts: CutPlace[]; plan: PlanResult }> {
+    if (!session.planSource) throw new Error("这次会话没有给 plan.json，请交付文件夹（含 document.json 和 assets/）。");
+    if (!path.isAbsolute(file)) throw new Error("plan.json 请传本机绝对路径。");
+    const info = await lstat(file).catch(() => null);
+    if (!info?.isFile()) throw new Error(`找不到 ${file}。`);
+    const text = await readFile(file, "utf8"), plan = readPlan(text), asked = !!session.sentBack;
+    const revision = `plan:${digest(text)}`, key = digest(`${revision}:${asked}`);
+    const directory = await openConversionStorage(session.root, "external-imports", session.id);
+    try {
+      const saved = JSON.parse(await readFile(path.join(directory, PLAN_PAPER), "utf8")) as { key: string; plan: PlanResult };
+      if (saved.key === key) {
+        const bytes = new Uint8Array(await readFile(path.join(directory, PLAN_ARCHIVE))), archive = await readChalkLeeArchive(bytes);
+        const assets = archive.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: archive.assets[asset.id] }));
+        return { document: archive.document, assets, bytes, revision, cuts: [], plan: saved.plan };
+      }
+    } catch { /* Organized again. */ }
+    const signal = this.controller.signal;
+    let input = this.planInputs.get(session);
+    if (!input) {
+      const recognized = new Map<string, ImportUnit>();
+      const transcripts = JSON.parse(await readFile(path.join(directory, SCANS_FILE), "utf8").catch(() => "[]")) as [string, ImportTranscript][];
+      for (const [id, transcript] of transcripts) { const unit = session.input.units.find(item => item.id === id); if (unit) recognized.set(id, pdfTranscriptReferences(unit, transcript)); }
+      const original = session.template.provenance!.sources[0];
+      input = ruleStartInput(session.input, original.relativePath!, session.template.metadata.title, recognized);
+      if (!input) throw new Error("没能按规则读出原稿，请交付文件夹。");
+      this.planInputs.set(session, input);
+    }
+    const paper = await planPaper({ input, template: session.template, plan, asked, rules: input.splitRules, sourceName: session.sourceName, signal });
+    if (digest(paper.source) !== session.planSource) throw new Error("原稿清单和建立会话时不一样了，plan 中的 R 编号对不上。请重新调用 conversion_open 建立会话。");
+    const used = chalkLeeReferencedAssetIds(paper.compiled.document);
+    let assets = paper.compiled.assets.filter(asset => used.has(asset.id));
+    assets = await sharpenPdfFigures(paper.input, assets, async () => new Uint8Array((await readConversionSource(session.root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
+    assets = await compactConvertedPictures(assets, signal);
+    const document = paper.compiled.document, bytes = await validatedImportArchive(document, assets);
+    const result: PlanResult = { problems: planProblems(paper).map(issue => ({ id: autonomousIssueId(issue), issue })), failure: paper.failure,
+      notices: paper.compiled.notices, ...(paper.followUp ? { followUp: paper.followUp } : {}) };
+    await writeFile(path.join(directory, PLAN_ARCHIVE), bytes, { mode: 0o600 });
+    await writeFile(path.join(directory, PLAN_PAPER), JSON.stringify({ key, plan: result }), { mode: 0o600 });
+    return { document, assets, bytes, revision, cuts: [], plan: result };
+  }
+  /** What the delivery checks ask about in a document, each with the ID a reason to keep it is given by. */
+  private problems(session: ExternalSession, paper: { document: ChalkLeeDocument; copies: { id: string; number: string }[] }) {
+    // A page the starting document kept as its picture is still to be written out.
+    const used = chalkLeeReferencedAssetIds(paper.document);
+    const pages = [...new Set((session.keptPages ?? []).filter(kept => used.has(kept.assetId)).map(kept => kept.page))].sort((a, b) => a - b);
+    const kept: OwnDocumentGap[] = pages.length ? [{
+      issue: `第${pages.join("、")}页还是底稿里整页保留的图片：对照原稿转成文字和题目，换掉“第 N 页原稿（待核对）”标题、说明和这张图片；确实转不了的，在 keep 中说明。`,
+      place: `第${pages.join("、")}页还是整页图片，没有转成文字`, page: pages[0], lines: [] }] : [];
+    return [...kept, ...ownDocumentGaps(session.input.units, paper.document, paper.copies)].map(gap => ({ ...gap, id: autonomousIssueId(gap.issue) }));
+  }
+  /** A document put right as ChalkLee's own conversion puts right what its model organized. A fix after which the document
+   * would not be saved is not made: it is delivered as the agent made it. */
+  private async settled(session: ExternalSession, mine: Awaited<ReturnType<ExternalImportService["ownDocument"]>>) {
+    const document = structuredClone(mine.document);
+    try {
+      const { notices, copies } = settleDeliveredDocument(document, mine.assets, session.input);
+      const bytes = await validatedImportArchive(document, mine.assets);
+      return { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
+    } catch (error) {
+      console.warn("[conversion:external-settle]", error instanceof Error ? error.message : error);
+      return { ...mine, notices: [] as ImportNotice[], copies: [], changed: false };
+    }
+  }
   /** Saves a delivery as the session's conversion. Once one was delivered whole, the next is its proofread and goes into that document in place. */
   private async deliver(session: ExternalSession, agentName: string, delivery: Delivery, revision: string, draft: boolean, tags?: ExternalConversionTags) {
     const id = session.id, title = session.sourceName.replace(/\.(pdf|docx?|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
-    const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0 });
+    const ocrPages = [...this.ocrRead.get(session.input.sourceHash) ?? []].map(([service, pages]) => ({ service, pages: [...pages].sort((a, b) => a - b) }));
+    const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0,
+      ...(ocrPages.length ? { ocrPages } : {}) });
     if (session.result && proofreadable(session)) {
       const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, delivery.document, delivery.assets, delivery.notices, { ...record("converted"), proofread: "done" });
       const updated = await applyProofread({ root: session.root, file: session.result.file, by: agentName, editors: this.options.editors, changed: this.options.changed }, proofread);
@@ -734,7 +1034,7 @@ export class ExternalImportService {
   private async renderOwn(bytes: Uint8Array) {
     const host = new ImportPreviewHost();
     try {
-      const value = await host.render(bytes, this.controller.signal);
+      const value = await drawPreview(host, bytes, this.controller.signal);
       if (value.audit.issues.length) throw new Error(`排版检查未通过：\n${value.audit.issues.join("\n")}`);
       return value.pageCount;
     } finally { host.close(); }

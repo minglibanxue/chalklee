@@ -1,5 +1,6 @@
 import { getDocument, GlobalWorkerOptions, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDF_DECODERS } from "../viewers/pdfDecoders";
 import { IMPORT_PDF_FIGURE_MAX_PIXELS, importPdfFigureScale, importPdfPageImageScale } from "../../../shared/conversion/pdfPage";
 import type { PdfFigureRegion } from "../../../shared/conversion/tasks";
 
@@ -30,7 +31,7 @@ export function pdfFigureRendering(
 
 /** Draw each figure again from the original PDF at print resolution, at exactly the place it was cropped from. */
 export async function renderPdfFigures(data: ArrayBuffer, regions: PdfFigureRegion[], signal: AbortSignal): Promise<(string | null)[]> {
-  const task = getDocument({ data: data.slice(0) });
+  const task = getDocument({ data: data.slice(0), ...PDF_DECODERS });
   const abort = () => { void task.destroy(); };
   signal.addEventListener("abort", abort, { once: true });
   try {

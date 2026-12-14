@@ -7,6 +7,7 @@ import type { QuestionBankChange } from "../shared/questionBank/search";
 import type { QuestionTagTree } from "../shared/questionBank/tagTree";
 import type { AssistantEvent, AssistantUiRequest, OrganizeRecord } from "../shared/agent/assistant";
 import type { AppUpdateState } from "../shared/settings/app";
+import type { OcrSwitched } from "../shared/settings/ocr";
 
 const windowControls: WindowControlsApi = {
   act: action => ipcRenderer.send("window:control", action),
@@ -71,7 +72,7 @@ const api: ChalkLeeDesktopApi = {
   fetchRemoteImage: url => ipcRenderer.invoke("remote-image:fetch", url),
   getConversionRules: () => ipcRenderer.invoke("conversion:rules"),
   saveConversionRules: rules => ipcRenderer.invoke("conversion:save-rules", rules),
-  previewRuleConversion: (sourcePath, rules) => ipcRenderer.invoke("conversion:rule-preview", sourcePath, rules),
+  previewRuleConversion: (sourcePath, rules, joined) => ipcRenderer.invoke("conversion:rule-preview", sourcePath, rules, joined),
   endRuleConversionPreview: () => ipcRenderer.invoke("conversion:rule-preview-end"),
   onRuleConversionPreviewProgress: listener => {
     const handler = (_event: Electron.IpcRendererEvent, progress: { sourcePath: string; message: string }) => listener(progress);
@@ -91,6 +92,12 @@ const api: ChalkLeeDesktopApi = {
   getOcrSettings: () => ipcRenderer.invoke("ocr:settings"),
   chooseOcr: choice => ipcRenderer.invoke("ocr:choose", choice),
   chooseExternalOcr: choice => ipcRenderer.invoke("ocr:choose-external", choice),
+  setExternalOcrFallback: enabled => ipcRenderer.invoke("ocr:external-fallback", enabled),
+  onOcrSwitched: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, switched: OcrSwitched) => listener(switched);
+    ipcRenderer.on("ocr:switched", handler);
+    return () => ipcRenderer.removeListener("ocr:switched", handler);
+  },
   saveOcrConfig: draft => ipcRenderer.invoke("ocr:save", draft),
   deleteOcrConfig: id => ipcRenderer.invoke("ocr:delete", id),
   revealOcrKey: (id, field) => ipcRenderer.invoke("ocr:reveal-key", id, field),
@@ -100,7 +107,7 @@ const api: ChalkLeeDesktopApi = {
   revealAiKey: id => ipcRenderer.invoke("ai:reveal-key", id),
   selectAiModel: (serviceId, model) => ipcRenderer.invoke("ai:select-model", serviceId, model),
   selectConversionModel: (serviceId, model) => ipcRenderer.invoke("ai:select-conversion-model", serviceId, model),
-  setConversionTags: enabled => ipcRenderer.invoke("ai:set-conversion-tags", enabled),
+  setConversionFallback: enabled => ipcRenderer.invoke("ai:set-conversion-fallback", enabled),
   setConversionRequirements: text => ipcRenderer.invoke("ai:set-conversion-requirements", text),
   setAiReasoning: level => ipcRenderer.invoke("ai:set-reasoning", level),
   testAiService: draft => ipcRenderer.invoke("ai:test-service", draft),
@@ -137,7 +144,8 @@ const api: ChalkLeeDesktopApi = {
   importDocument: input => ipcRenderer.invoke("ai:import", input),
   cancelImport: sourcePath => ipcRenderer.invoke("ai:cancel-import", sourcePath),
   readImportHistory: documentPath => ipcRenderer.invoke("ai:import-history", documentPath),
-  listDocumentVersions: documentPath => ipcRenderer.invoke("document-versions:list", documentPath),
+  readOpenPaperImportRecord: (documentPath, paper) => ipcRenderer.invoke("document:open-import-record", documentPath, paper),
+  listDocumentVersions: (documentPath, paper) => ipcRenderer.invoke("document-versions:list", documentPath, paper),
   copyDocumentVersion: (documentPath, versionId) => ipcRenderer.invoke("document-versions:copy", documentPath, versionId),
   restoreDocumentVersion: (documentPath, versionId, expectedModifiedAt) => ipcRenderer.invoke("document-versions:restore", documentPath, versionId, expectedModifiedAt),
   onImportProgress: listener => {
@@ -153,6 +161,7 @@ const api: ChalkLeeDesktopApi = {
   refreshWorkspace: () => ipcRenderer.invoke("workspace:refresh"),
   revealWorkspaceEntry: path => ipcRenderer.invoke("workspace:reveal-entry", path),
   openInDefaultApp: path => ipcRenderer.invoke("workspace:open-in-default-app", path),
+  setAnswerLinks: (paper, answers) => ipcRenderer.invoke("workspace:set-answer-links", paper, answers),
   setOriginalConversionNeeded: (path, needed) => ipcRenderer.invoke("workspace:set-conversion-needed", path, needed),
   copyWorkspacePath: (path, relative = false) => ipcRenderer.invoke("workspace:copy-path", path, relative),
   listWorkspaceFavorites: () => ipcRenderer.invoke("workspace:favorites"),
@@ -169,7 +178,12 @@ const api: ChalkLeeDesktopApi = {
   mergeWorkspaceEntries: (paths, name) => ipcRenderer.invoke("workspace:merge-entries", paths, name),
   splitWorkspaceEntry: (entryPath, parts) => ipcRenderer.invoke("workspace:split-entry", entryPath, parts),
   pathForFile: file => webUtils.getPathForFile(file),
-  readDocument: (path) => ipcRenderer.invoke("document:read", path),
+  readDocument: async path => {
+    const { receipt, ...file } = await ipcRenderer.invoke("document:read", path);
+    if (receipt) ipcRenderer.send("document:received", receipt);
+    return file;
+  },
+  matchesOpenPaper: (path, fingerprint) => ipcRenderer.invoke("document:matches-open-paper", path, fingerprint),
   readMarkdownImage: (path, src) => ipcRenderer.invoke("document:read-image", path, src),
   htmlPageUrl: path => ipcRenderer.invoke("document:html-page-url", path),
   openDocumentInApp: request => ipcRenderer.invoke("document:open-in-app", request),
@@ -213,7 +227,15 @@ const api: ChalkLeeDesktopApi = {
   searchQuestionBankIfChanged: (request, version) => ipcRenderer.invoke("question-bank:search-if-changed", request, version),
   readQuestionBankOverview: () => ipcRenderer.invoke("question-bank:overview"),
   readDocumentNotes: () => ipcRenderer.invoke("question-bank:document-notes"),
-  readQuestionSnapshot: (path, questionId, includeSolutionAssets) => ipcRenderer.invoke("question-bank:snapshot", path, questionId, includeSolutionAssets),
+  readQuestionSnapshot: (path, questionId, includeSolutionAssets, part) => ipcRenderer.invoke("question-bank:snapshot", path, questionId, includeSolutionAssets, part),
+  searchKnowledge: request => ipcRenderer.invoke("question-bank:search-knowledge", request),
+  readKnowledgeSnapshot: (path, knowledgeId) => ipcRenderer.invoke("question-bank:knowledge-snapshot", path, knowledgeId),
+  dismissKnowledge: (path, knowledgeId) => ipcRenderer.invoke("question-bank:dismiss-knowledge", path, knowledgeId),
+  editKnowledge: (path, knowledgeId, patch) => ipcRenderer.invoke("question-bank:edit-knowledge", path, knowledgeId, patch),
+  undoKnowledgeChange: undoId => ipcRenderer.invoke("question-bank:undo-knowledge", undoId),
+  readKnowledgeForEdit: (path, knowledgeId) => ipcRenderer.invoke("question-bank:knowledge-for-edit", path, knowledgeId),
+  saveKnowledgeContent: (path, knowledgeId, key, after, pictures) => ipcRenderer.invoke("question-bank:update-knowledge-content", path, knowledgeId, key, after, pictures),
+  undoKnowledgeContent: undoId => ipcRenderer.invoke("question-bank:undo-knowledge-content", undoId),
   readQuestionThumbnail: (path, questionId) => ipcRenderer.invoke("question-bank:thumbnail", path, questionId),
   readQuestionBankEntry: (path, questionId) => ipcRenderer.invoke("question-bank:entry", path, questionId),
   readQuestionBasket: () => ipcRenderer.invoke("question-basket:read"),
@@ -232,6 +254,11 @@ const api: ChalkLeeDesktopApi = {
   setQuestionsRemoved: (questions, removed) => ipcRenderer.invoke("question-bank:set-removed", questions, removed),
   readQuestionTagTree: () => ipcRenderer.invoke("question-tags:read"),
   writeQuestionTagTree: tree => ipcRenderer.invoke("question-tags:write", tree),
+  backfillQuestionTags: (root, course, ids) => ipcRenderer.invoke("question-tagging:backfill", root, course, ids),
+  stopTagBackfill: root => ipcRenderer.invoke("question-tagging:stop", root),
+  undoTagBackfill: (root, id) => ipcRenderer.invoke("question-tagging:undo", root, id),
+  readQuestionTagging: () => ipcRenderer.invoke("question-tagging:read"),
+  updateQuestionTagging: (change, root) => ipcRenderer.invoke("question-tagging:update", change, root),
   onQuestionTagTreeChange: listener => {
     const handler = (_event: Electron.IpcRendererEvent, tree: QuestionTagTree) => listener(tree);
     ipcRenderer.on("question-tags:changed", handler);

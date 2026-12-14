@@ -301,15 +301,17 @@
 .assistant-organize-actions .assistant-undo { align-self: auto; }
 .assistant-undo:disabled { opacity: .55; cursor: default; }
 .assistant-error {
-  display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border-radius: 10px;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 7px; padding: 9px 10px; border-radius: 10px;
   color: var(--cm-ui-danger); background: var(--cm-ui-danger-surface); font-size: var(--cm-font-size-small); line-height: 1.55;
 }
 .assistant-error > svg { flex: none; margin-top: 3px; }
-.assistant-error-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
+.assistant-error-copy { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
 .assistant-error-copy small { color: inherit; opacity: .8; font-size: var(--cm-font-size-small); user-select: text; }
 .assistant-error-copy .assistant-error-detail-toggle { height: auto; margin: 0; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; font-size: var(--cm-font-size-small); opacity: .75; text-decoration: underline; cursor: pointer; }
-.assistant-error > button:last-child {
-  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; margin: -2px -4px -2px 0;
+/* Beside the message while it fits; below it, at the right, in a narrow panel. */
+.assistant-error-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin: -2px -4px -2px auto; }
+.assistant-error-actions button {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
   border: 0; border-radius: 6px; color: inherit; background: transparent; font: inherit; font-weight: 500; cursor: pointer;
 }
 
@@ -362,6 +364,12 @@
 .assistant-notice > svg { flex: none; color: var(--cm-ui-danger); }
 .assistant-notice > span, .assistant-setup > span { flex: 1; min-width: 0; }
 .assistant-setup > svg { flex: none; color: var(--cm-theme-accent-ink); }
+.assistant-setup.has-error > svg { color: var(--cm-ui-danger); }
+/* After copying, how to connect an app is a quiet second thought, not the way forward. */
+.assistant-setup > .assistant-setup-link {
+  flex: none; height: 26px; padding: 0 6px; border: 0; border-radius: 7px; color: var(--cm-theme-accent-ink); background: transparent;
+  font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
+}
 .assistant-setup > .assistant-setup-action {
   flex: none; display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 6px 0 10px; border: 0; border-radius: 7px;
   color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); box-shadow: 0 1px 2px rgb(var(--cm-theme-accent-rgb) / .28);
@@ -442,6 +450,13 @@
 /* Nothing to send yet: a grey disc, so the theme colour only appears once the message can go. */
 .assistant-send:disabled { color: var(--cm-ui-subtle); background: var(--cm-ui-fill); cursor: default; }
 .assistant-send.stop { color: var(--cm-ui-text); background: transparent; box-shadow: inset 0 0 0 0.5px var(--cm-ui-border-strong); }
+/* Without a model the send disc becomes a labelled pill with the same colours: what it does is not sending. */
+.assistant-handoff {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 11px 0 9px;
+  border: 0; border-radius: 14px; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong);
+  font: inherit; font-size: var(--cm-font-size-small); font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.assistant-handoff:disabled { color: var(--cm-ui-subtle); background: var(--cm-ui-fill); cursor: default; }
 
 /* Similar questions: lightweight generation config + right-pane candidate cards */
 .assistant-similar-config {

@@ -3,6 +3,7 @@ import type { Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiServiceDraft, AiServicesView } from "../../../shared/settings/aiProviders";
+import type { TaggingChange, TaggingPreferences } from "../../../shared/questionBank/taggingScope";
 import type { AppUpdateState } from "../../../shared/settings/app";
 import { activeChoice } from "../../../shared/settings/addedServices";
 import { DEFAULT_FETCH_BASE_URL, DEFAULT_SEARCH_BASE_URL, SEARCH_SERVICE_LABELS, searchProviderEndpoints, type SearchConfigDraft, type SearchConfigView, type SearchSettingsView } from "../../../shared/settings/webSearch";
@@ -18,7 +19,7 @@ const { SettingsDialog } = await import("./SettingsDialog");
 let root: Root;
 let container: HTMLElement;
 const services: AiServicesView = {
-  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"],
+  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"],
   services: [{ id: "s1", provider: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", api: "openai-completions", models: ["deepseek-v4-flash", "deepseek-v4-pro"], proxy: "direct", hasApiKey: true }]
 };
 /**
@@ -29,6 +30,7 @@ function addedServices(deepSeek: boolean) {
   const ocr = {
     choice: deepSeek ? "ocr-deepseek" as string | undefined : undefined,
     external: undefined as string | undefined,
+    externalFallback: false,
     configs: deepSeek ? [{ id: "ocr-deepseek", name: "DeepSeek OCR", provider: "deepseek" as const, hasApiKey: true, hasSecretKey: false }] : [] as OcrConfigView[]
   };
   const search = {
@@ -38,13 +40,14 @@ function addedServices(deepSeek: boolean) {
   const ocrView = (): OcrSettingsView => {
     const choice = activeChoice(ocr.choice, { none: "conversion", ids: ocr.configs.map(item => item.id) });
     const external = ocr.external === "conversion" || ocr.configs.some(item => item.id === ocr.external) ? ocr.external! : choice !== "conversion" ? choice : ocr.configs[0]?.id ?? "conversion";
-    return { choice, configs: ocr.configs, external };
+    return { choice, configs: ocr.configs, external, externalFallback: ocr.externalFallback };
   };
   const searchView = (): SearchSettingsView => ({ choice: activeChoice(search.choice, { none: "off", ids: ["chat-model", ...search.configs.map(item => item.id)] }), configs: search.configs });
   return {
     getOcrSettings: vi.fn(async () => ocrView()),
     chooseOcr: vi.fn(async (choice: string) => { ocr.choice = choice; return ocrView(); }),
     chooseExternalOcr: vi.fn(async (choice: string) => { ocr.external = choice; return ocrView(); }),
+    setExternalOcrFallback: vi.fn(async (enabled: boolean) => { ocr.externalFallback = enabled; return ocrView(); }),
     saveOcrConfig: vi.fn(async ({ id, name = "", provider = "baidu-paddleocr-vl", external }: OcrConfigDraft) => {
       const config = { id: id ?? `ocr-${ocr.configs.length + 1}`, name: name || "百度智能云 PaddleOCR-VL", provider, hasApiKey: true, hasSecretKey: provider !== "deepseek" };
       if (id) ocr.configs = ocr.configs.map(item => item.id === id ? config : item);
@@ -94,6 +97,8 @@ const api = (deepSeek = false) => ({
   deleteAiService: vi.fn(async (_id: string) => services),
   selectAiModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, current: { serviceId, model } })),
   selectConversionModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, conversion: { serviceId, model } })),
+  readQuestionTagging: vi.fn(async (): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [] })),
+  updateQuestionTagging: vi.fn(async (change: TaggingChange, _root: string): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [], ...change })),
   setConversionRequirements: vi.fn(async (text: string) => ({ ...services, conversionRequirements: text.trim() })),
   listAiModels: vi.fn(async () => [] as string[]),
   revealAiKey: vi.fn(async () => "sk-saved-123"),
@@ -127,6 +132,8 @@ const menuOptions = () => Array.from(container.querySelectorAll(".app-select-men
 /** Opens a row's dropdown and lists its options. */
 async function menu(id: string) { await click(trigger(id)); return menuOptions().map(item => item.textContent); }
 const pick = (label: string) => click(menuOptions().find(item => item.textContent === label)!);
+/** Picks an option under one of the menu's headings, where the same name can appear twice. */
+const pickIn = (group: string, label: string) => click(Array.from(container.querySelectorAll(`.app-select-menu [role="group"][aria-label="${group}"] .app-select-option`)).find(item => item.textContent === label)!);
 /** The list's "添加" asks for the type first, then opens that type's form. */
 async function addFromMenu(type = "AI 大模型") { await menu("ai-add"); await pick(type); await flush(); }
 async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -136,7 +143,7 @@ async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string
 const appearance = () => ({ mode: "light" as const, color: "blue" as const, appearance: "light" as const, onMode: vi.fn(), onColor: vi.fn() });
 async function mount(chalkLee = api(), onClose = vi.fn(), initialTarget: "general" | "ai" | "search" = "ai", theme = appearance(), conversionGuide = false, onReady?: () => void) {
   Object.assign(window, { chalkLee });
-  act(() => root.render(<SettingsDialog initialPage={initialTarget === "search" ? "ai" : initialTarget} initialAiSection={initialTarget === "search" ? "search" : undefined} conversionGuide={conversionGuide} logoSrc="logo.svg" appearance={theme} onReady={onReady} onClose={onClose} />));
+  act(() => root.render(<SettingsDialog workspaceRoot="/math" initialPage={initialTarget === "search" ? "ai" : initialTarget} initialAiSection={initialTarget === "search" ? "search" : undefined} conversionGuide={conversionGuide} logoSrc="logo.svg" appearance={theme} onReady={onReady} onClose={onClose} />));
   await flush();
   return { chalkLee, onClose, theme };
 }
@@ -148,7 +155,7 @@ describe("settings window", () => {
     Object.assign(chalkLee, { copyText: writeText });
     await click(button("外部 AI 连接"));
     await flush();
-    expect(Array.from(container.querySelectorAll(".settings-client-row strong")).map(item => item.textContent)).toEqual(["WorkBuddy", "豆包工作", "千问办公", "Codex", "其他 AI 应用"]);
+    expect(Array.from(container.querySelectorAll(".settings-client-row strong")).map(item => item.textContent)).toEqual(["WorkBuddy", "豆包工作", "千问办公", "Codex", "Antigravity", "其他 AI 应用"]);
     await click(container.querySelector('[data-setting-id="mcp-doubao-work"]')!);
     expect(container.querySelector("h1")?.textContent).toBe("在豆包工作中添加 ChalkLee");
     expect(container.querySelector('[data-setting-id="mcp-doubao-work"]')?.textContent).toContain("STDIO");
@@ -175,6 +182,13 @@ describe("settings window", () => {
     await click(container.querySelector('[aria-label="复制环境变量 ELECTRON_RUN_AS_NODE"]')!);
     expect(writeText).toHaveBeenLastCalledWith("1");
     await click(container.querySelector(".settings-back")!);
+    await click(container.querySelector('[data-setting-id="mcp-antigravity"]')!);
+    expect(container.querySelector("h1")?.textContent).toBe("在 Antigravity 中添加 ChalkLee");
+    expect(container.querySelector('[data-setting-id="mcp-antigravity"]')?.textContent).toContain("Plugins");
+    expect(container.querySelector('[data-setting-id="mcp-antigravity"]')?.textContent).toContain("MCP Servers");
+    await click(container.querySelector('[aria-label="复制Antigravity 配置"]')!);
+    expect(JSON.parse(writeText.mock.lastCall![0])).toEqual({ mcpServers: { chalklee: (await chalkLee.getMcpSettings()).launch } });
+    await click(container.querySelector(".settings-back")!);
     await click(container.querySelector('[data-setting-id="mcp-json"]')!);
     const otherPanel = container.querySelector('[data-setting-id="mcp-json"]')!;
     expect(Array.from(otherPanel.querySelectorAll(".settings-connection-heading > span")).map(item => item.textContent)).toEqual(["支持 JSON 配置 MCP 的应用", "需要手动配置 MCP 的应用", "支持 HTTP 连接 MCP 的应用"]);
@@ -193,13 +207,27 @@ describe("settings window", () => {
     expect(container.querySelector("h1")?.textContent).toBe("外部 AI 连接");
   });
 
+  it("keeps the workspace knowledge switch visible and preserves the saved choice on failure", async () => {
+    const { chalkLee } = await mount();
+    expect(container.querySelector('[aria-label="自动打标签"]')).toBeNull();
+    const toggle = container.querySelector('[aria-label="自动补充内置知识点标签"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    chalkLee.updateQuestionTagging.mockRejectedValueOnce(new Error("无法保存"));
+    await click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("无法保存");
+    await click(toggle);
+    expect(chalkLee.updateQuestionTagging).toHaveBeenLastCalledWith({ supplementKnowledge: false }, "/math");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("groups search under conversations and OCR and tags under conversion, every option with an icon", async () => {
     const { chalkLee } = await mount(api(true));
     expect(Array.from(container.querySelectorAll(".settings-nav button")).map(item => item.textContent)).toEqual(["通用", "ChalkLee AI", "外部 AI 连接", "关于"]);
     expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["对话", "转换原稿", "模型和服务"]);
     const rowsIn = (group: string) => Array.from(container.querySelectorAll(`[data-setting-id="${group}"] .settings-row`)).map(row => row.getAttribute("data-setting-id"));
     expect(rowsIn("ai-chat")).toEqual(["ai-chat-model", "ai-search"]);
-    expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-tags", "ai-conversion-requirements"]);
+    expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-knowledge", "ai-conversion-fallback", "ai-conversion-requirements"]);
     expect(["ai-chat-model", "ai-conversion-model", "ai-conversion-ocr", "ai-search"].map(id => trigger(id).textContent)).toEqual(["DeepSeek", "DeepSeek", "DeepSeek OCR", "DeepSeek 搜索"]);
     expect((await menu("ai-chat-model")).at(-1)).toBe("添加 AI 大模型…");
     expect(menuOptions()[0].querySelector(".app-select-check")).not.toBeNull();
@@ -287,6 +315,13 @@ describe("settings window", () => {
     await flush();
     expect(chalkLee.chooseExternalOcr).toHaveBeenLastCalledWith("conversion");
     expect(chalkLee.chooseOcr).not.toHaveBeenCalled();
+    // Going on with another OCR once the balance runs out is theirs alone, apart from ChalkLee AI's conversions.
+    const fallback = () => container.querySelector<HTMLButtonElement>('[data-setting-id="mcp-ocr-fallback"] [role="switch"]')!;
+    expect(fallback().getAttribute("aria-checked")).toBe("false");
+    await click(fallback());
+    await flush();
+    expect(chalkLee.setExternalOcrFallback).toHaveBeenLastCalledWith(true);
+    expect(fallback().getAttribute("aria-checked")).toBe("true");
     expect(trigger("mcp-ocr").textContent).toBe("由外部 AI 自己识别");
     await menu("mcp-ocr");
     await pick("添加文字识别…");
@@ -319,6 +354,43 @@ describe("settings window", () => {
     await pick("由外部 AI 自己识别");
     await flush();
     expect(edit()).toBeNull();
+  });
+
+  it("finds the workspace choice by its old name in external AI without a configured model", async () => {
+    const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
+    const { chalkLee } = await mount({ ...api(), listAiServices: vi.fn(async () => empty) });
+    const search = container.querySelector<HTMLInputElement>('[aria-label="搜索设置"]')!;
+    await type(search, "自动打标签");
+    const hits = container.querySelectorAll(".settings-result");
+    expect(hits).toHaveLength(1);
+    expect(hits[0].textContent).toContain("外部 AI");
+    await click(hits[0]);
+    await flush();
+    const section = container.querySelector('[data-setting-id="mcp-conversion"]')!;
+    expect(section.querySelector('[aria-label="自动打标签"]')).toBeNull();
+    const toggle = section.querySelector('[aria-label="自动补充内置知识点标签"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await click(toggle);
+    expect(chalkLee.updateQuestionTagging).toHaveBeenCalledWith({ supplementKnowledge: false }, "/math");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shares the workspace knowledge choice between external AI and ChalkLee AI in either direction", async () => {
+    const state: TaggingPreferences = { onlyExisting: false, presets: [] };
+    await mount({
+      ...api(),
+      readQuestionTagging: vi.fn(async () => ({ ...state })),
+      updateQuestionTagging: vi.fn(async (change: TaggingChange, _root: string) => ({ ...Object.assign(state, change) }))
+    });
+    const toggle = () => container.querySelector('[aria-label="自动补充内置知识点标签"]')!;
+    await click(toggle());
+    await click(button("外部 AI 连接"));
+    await flush();
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    await click(toggle());
+    await click(button("ChalkLee AI"));
+    await flush();
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 
   it("shares 转换要求 between 外部 AI 连接 and ChalkLee AI, even without an AI model configured", async () => {
@@ -365,7 +437,9 @@ describe("settings window", () => {
     // DeepSeek OCR comes first while there is none; it needs only an API Key.
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
     expect(container.querySelector('[data-setting-id="ocr-secret-key"]')).toBeNull();
-    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "MinerU 本地部署", "SoMark", "Doc2X"]);
+    // Services the teacher or the school deployed come last, under their own heading.
+    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "SoMark", "Doc2X", "PaddleOCR-VL", "GLM-OCR", "MinerU"]);
+    expect(Array.from(container.querySelectorAll(".app-select-menu .app-select-group-label")).map(item => item.textContent)).toEqual(["在线服务", "本地部署"]);
     // SoMark has its own API Key and a service address the recognizer adds /api/v1/parse/sync to.
     await pick("SoMark");
     expect(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!.value).toBe("https://somark.cn");
@@ -378,7 +452,8 @@ describe("settings window", () => {
     expect(button("测试连接").title).toBe("检查 Key 和上传权限，不消耗识别额度");
     // A self-hosted MinerU needs its address; its key is only for a service that set one.
     await click(trigger("ocr-provider"));
-    await pick("MinerU 本地部署");
+    await pickIn("本地部署", "MinerU");
+    expect(trigger("ocr-provider").textContent).toBe("MinerU 本地部署");
     const address = () => container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!;
     expect(address().value).toBe("http://127.0.0.1:8000");
     expect(container.querySelector('[data-setting-id="ocr-api-key"]')?.textContent).toContain("服务设置了 API Key 时填写");
@@ -386,6 +461,22 @@ describe("settings window", () => {
     await type(address(), "http://192.168.1.20:8000");
     await click(button("测试连接"));
     expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({ name: "MinerU 本地部署", provider: "mineru-local", baseUrl: "http://192.168.1.20:8000" });
+    // A self-hosted PaddleOCR-VL has no key at all.
+    await click(trigger("ocr-provider"));
+    await pickIn("本地部署", "PaddleOCR-VL");
+    expect(trigger("ocr-provider").textContent).toBe("PaddleOCR-VL 本地部署");
+    expect(address().value).toBe("http://127.0.0.1:8080");
+    expect(container.querySelector('[data-setting-id="ocr-api-key"]')).toBeNull();
+    expect(button("测试连接").title).toBe("识别一页测试图片");
+    await type(address(), "http://192.168.1.16:8000");
+    await click(button("测试连接"));
+    expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({ name: "PaddleOCR-VL 本地部署", provider: "paddleocr-vl-local", baseUrl: "http://192.168.1.16:8000" });
+    // So has GLM-OCR's own parsing service.
+    await click(trigger("ocr-provider"));
+    await pickIn("本地部署", "GLM-OCR");
+    expect(trigger("ocr-provider").textContent).toBe("GLM-OCR 本地部署");
+    expect(address().value).toBe("http://127.0.0.1:5002");
+    expect(container.querySelector('[data-setting-id="ocr-api-key"]')).toBeNull();
     await click(trigger("ocr-provider"));
     await pick("百度智能云 PaddleOCR-VL");
     expect(container.querySelector('[data-setting-id="ocr-base-url"]')).toBeNull();
@@ -594,7 +685,7 @@ describe("settings window", () => {
   });
 
   it("explains the model and next step when built-in conversion opens settings", async () => {
-    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
+    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
     await mount(empty, vi.fn(), "ai", appearance(), true);
     const guide = "转换需要先接上 AI 大模型，接好后会接着转换。不想配置的话，也可以在外部 AI 连接中接入 WorkBuddy 等应用，用它们自己的模型转换。";
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
@@ -633,7 +724,7 @@ describe("settings window", () => {
     ];
     let ocrChoice = "deepseek";
     const chalkLee = { ...api(), listAiServices: vi.fn(async () => both),
-      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs, external: "deepseek" })),
+      getOcrSettings: vi.fn(async () => ({ choice: ocrChoice, configs, external: "deepseek", externalFallback: false })),
       selectConversionModel: vi.fn(async (serviceId: string, model: string) => {
         ocrChoice = "conversion";
         return { ...both, conversion: { serviceId, model } };
@@ -655,7 +746,7 @@ describe("settings window", () => {
     expect(row().querySelector(".app-select-trigger")?.textContent).toBe("百炼");
     // Another model has no OCR picked for it: the row says so rather than naming that model.
     expect(ocrRow().textContent).toBe("不用 OCR");
-    expect(container.querySelector('[data-setting-id="ai-conversion-tags"]')).not.toBeNull();
+    expect(container.querySelector('[data-setting-id="ai-conversion-knowledge"]')).not.toBeNull();
   });
 
   it("asks in the middle of the window whether to save, wherever the person leaves from", async () => {
@@ -948,7 +1039,7 @@ describe("settings window", () => {
 
   it("opens an existing Token Plan configuration under Bailian without changing its saved settings", async () => {
     const chalkLee = api();
-    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
+    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
       name: "百炼套餐", baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", api: "openai-completions", models: ["qwen3.8-flash"], proxy: "direct", hasApiKey: true }] });
     await mount(chalkLee);
     await click(container.querySelector(".settings-service-row")!);
@@ -965,7 +1056,7 @@ describe("settings window", () => {
   it("keeps an earlier generated name until the form changes, then follows the model until a name is typed", async () => {
     const chalkLee = api();
     const claude = { ...services.services[0], provider: "anthropic" as const, baseUrl: "https://api.anthropic.com", api: "anthropic-messages" as const };
-    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionTags: true, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
+    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
       { ...claude, id: "auto", name: "claude-sonnet-5-Anthropic", models: ["claude-sonnet-5"], nameIsCustom: false },
       { ...claude, id: "other", name: "claude-opus-5-5", models: ["claude-opus-5-5"] }
     ] };
@@ -1018,17 +1109,22 @@ describe("settings window", () => {
       baseUrl: "https://school.example.com/v1", api: "anthropic-messages", models: ["school-model-2"] }));
   });
 
-  it("adds a command-line tool with its own sign-in, keeping it out of conversion", async () => {
+  it("adds a command-line tool with its own sign-in, converting only with one that takes pictures", async () => {
     const chalkLee = api();
     chalkLee.listAiServices.mockResolvedValue({ ...services, services: [...services.services,
-      { id: "cli", provider: "claude-code", name: "Claude Code CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false }] });
+      { id: "cli", provider: "claude-code", name: "Claude Code CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false },
+      { id: "doubao", provider: "doubao-cli", name: "豆包 CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false },
+      { id: "open", provider: "opencode", name: "OpenCode CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false }] });
     await mount(chalkLee);
     // Its row is named after the tool, so it only adds its type, not the tool's own default model.
     const row = container.querySelector('[data-setting-id="service-cli"]')!;
     expect(row.querySelector(".settings-kind")?.textContent).toBe("AI 大模型");
     expect(row.querySelector("small")).toBeNull();
     await click(container.querySelector('[data-setting-id="ai-conversion-model"] .app-select-trigger')!);
-    expect(Array.from(container.querySelectorAll(".app-select-option")).map(option => option.textContent)).not.toContain("Claude Code CLI");
+    const choices = Array.from(container.querySelectorAll(".app-select-option")).map(option => option.textContent);
+    expect(choices).toContain("Claude Code CLI");
+    expect(choices).toContain("豆包 CLI");
+    expect(choices).not.toContain("OpenCode CLI");
     await addFromMenu();
     // Command-line tools are AI models too, listed after the services that take a key.
     const providers = await menu("ai-provider");
@@ -1043,7 +1139,7 @@ describe("settings window", () => {
     expect(field("ai-key")).toBeNull();
     expect(field("ai-base-url")).toBeNull();
     expect(container.querySelector('[data-setting-id="ai-proxy"]')).toBeNull();
-    expect(field("ai-model")!.placeholder).toBe("默认");
+    expect(field("ai-model")!.placeholder).toBe("跟随 Codex 设置");
     expect(field("ai-name")!.value).toBe("Codex CLI");
     await type(field("ai-command")!, "/opt/tools/codex");
     await click(button("保存"));
@@ -1105,6 +1201,65 @@ describe("settings window", () => {
     clipboardText = "";
     menuEl = await contextMenu(urlInput, 0, 0);
     expect(item(menuEl!, "paste").disabled).toBe(true);
+  });
+
+  it.each([
+    ["codex", "Codex"], ["claude-code", "Claude Code"], ["codebuddy", "CodeBuddy"], ["doubao-cli", "豆包"],
+    ["opencode", "OpenCode"], ["cursor", "Cursor"], ["qoder", "Qoder"]
+  ])("refreshes %s models on open and supports picking a model or following the CLI", async (provider, name) => {
+    const follow = `跟随 ${name} 设置`;
+    const { chalkLee } = await mount();
+    chalkLee.listAiModels.mockResolvedValueOnce(["fast-free", "fast"]).mockResolvedValueOnce(["pro"]);
+    await addFromMenu();
+    await menu("ai-provider"); await pick(`${name} CLI`);
+    const input = container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    expect(input.value).toBe("");
+    expect(chalkLee.listAiModels).not.toHaveBeenCalled();
+    expect(await menu("ai-model")).toEqual([follow, "fast-free", "fast"]);
+    await pick("fast");
+    expect(input.value).toBe("fast");
+    expect(await menu("ai-model")).toEqual([follow, "pro"]);
+    expect(input.value).toBe("fast");
+    await pick(follow);
+    expect(input.value).toBe("");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider, models: [] }));
+  });
+
+  it.each([["9", "Auto"], ["4", "Doubao 2.1 Turbo"]])("shows Doubao model %s by name and saves its numeric ID", async (id, label) => {
+    const { chalkLee } = await mount();
+    chalkLee.listAiModels.mockResolvedValue(["9", "seed-lite-7b", "4"]);
+    const saved = { ...services, savedId: "doubao", services: [...services.services, {
+      ...services.services[0], id: "doubao", provider: "doubao-cli" as const, name: `豆包 CLI ${label}`, baseUrl: "", models: [id], hasApiKey: false
+    }] };
+    chalkLee.saveAiService.mockResolvedValue(saved);
+    const input = () => container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    await addFromMenu();
+    await menu("ai-provider"); await pick("豆包 CLI");
+    expect(await menu("ai-model")).toEqual(["跟随 豆包 设置", "Auto", "seed-lite-7b", "Doubao 2.1 Turbo"]);
+    await pick(label);
+    expect(input().value).toBe(label);
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ name: `豆包 CLI ${label}`, models: [id] }));
+    await click(container.querySelector('[data-setting-id="service-doubao"]')!);
+    expect(input().value).toBe(label);
+    await menu("ai-model");
+    expect(menuOptions().find(item => item.getAttribute("aria-selected") === "true")?.textContent).toBe(label);
+  });
+
+  it("keeps a typed model when the configured CodeBuddy cannot return its list", async () => {
+    const { chalkLee } = await mount();
+    chalkLee.listAiModels.mockRejectedValueOnce(new Error("未能读取 CodeBuddy 的模型列表。"));
+    await addFromMenu();
+    await menu("ai-provider"); await pick("CodeBuddy CLI");
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ai-command"] input')!, "/tools/codebuddy");
+    const input = container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    await type(input, "custom-vl");
+    expect(await menu("ai-model")).toContain("未能读取列表，可手动填写");
+    expect(chalkLee.listAiModels).toHaveBeenCalledWith(expect.objectContaining({ provider: "codebuddy", command: "/tools/codebuddy" }));
+    expect(input.value).toBe("custom-vl");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "codebuddy", models: ["custom-vl"] }));
   });
 
   it("allows typing a model ID directly on preset providers before entering an API key and still picking from suggestions", async () => {

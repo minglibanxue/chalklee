@@ -79,7 +79,7 @@ export function BatchConversionDialog({ root, targets, converting, model, onConf
   const [items] = useState(() => conversionItems(targets.start, filesOf(root), converting));
   const chosen = items.filter(item => !skipped.has(item.file.path));
   // Counted by original, as the menu that opened it: a paper with its answers is two.
-  const count = (list: readonly ConversionItem[]) => list.reduce((sum, item) => sum + (item.joined ? 2 : 1), 0);
+  const count = (list: readonly ConversionItem[]) => list.reduce((sum, item) => sum + 1 + (item.joined?.length ?? 0), 0);
   const groups = new Map<string, ConversionItem[]>();
   for (const item of items) {
     const folder = item.file.path.slice(root.path.length + 1).split(/[\\/]/).slice(0, -1).join("/");
@@ -106,7 +106,7 @@ export function BatchConversionDialog({ root, targets, converting, model, onConf
         {groups.size > 1 || folder ? <h4>{folder ? `${folder}/` : "根目录"}</h4> : null}
         {entries.map(({ file, joined }) => <label key={file.path} className={joined ? "conversion-batch-pair" : undefined}>
           <input type="checkbox" checked={!skipped.has(file.path)} onChange={event => toggle([file.path], event.currentTarget.checked)} />
-          <span>{file.name}{joined ? <small>和答案《{joined.name}》合成一份</small> : null}</span>
+          <span>{file.name}{joined ? <small>和答案《{joined.map(item => item.name).join("》《")}》合成一份</small> : null}</span>
         </label>)}
       </section>)}
     </div>

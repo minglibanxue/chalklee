@@ -80,14 +80,15 @@ type FillAnswersArgs = {
 
 async function resolveCredentials(host: ToolHost): Promise<ImportCredentials> {
   let credentials = await host.fillCredentials?.().catch(() => null) ?? null;
-  if (!credentials?.apiKey || credentials.cli) {
+  // A conversation's command-line tool runs a whole conversation; the conversion model, which may be one too, answers requests.
+  if (!credentials?.apiKey) {
     try {
       const { getAiCredentials } = await import("../../settings/ai");
       credentials = await getAiCredentials("conversion").catch(() => null);
     } catch { credentials = null; }
   }
-  if (!credentials?.apiKey || credentials.cli) {
-    throw new Error("批量补答案需要一个已配置 API Key 的模型。请在设置的“ChalkLee AI”中配置 API 模型后再试，或对少量题目直接逐题补写。");
+  if (!credentials?.apiKey) {
+    throw new Error("批量补答案用设置中转换原稿的模型。请在设置的“ChalkLee AI”中选择转换模型后再试，或对少量题目直接逐题补写。");
   }
   return credentials;
 }

@@ -98,6 +98,6 @@ export function useQuestionCardLook(source: ChalkLeeDocument, page: RefObject<HT
     scale: fit.scale,
     /** The question's height at the document's own width. */
     height: fit.height,
-    style: fit.scale < 1 ? { ...style, transform: `scale(${fit.scale})`, marginBottom: -fit.trim } : style
+    style: fit.scale < 1 ? { ...style, transform: `scale(${fit.scale})`, marginBottom: -fit.trim, "--chalklee-paper-zoom": fit.scale } as CSSProperties : style
   };
 }

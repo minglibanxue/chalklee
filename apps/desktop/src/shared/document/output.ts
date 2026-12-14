@@ -9,6 +9,8 @@ export interface DocumentOutputOptions {
   answerSpace?: boolean;
   /** The teacher's notes under questions; included unless false, and never in a student version. */
   notes?: boolean;
+  /** Answers and analyses ChalkLee AI wrote and the teacher has not checked are labelled “答案（AI）”, unless false. */
+  aiMarks?: boolean;
   /** The paper chosen in the output dialog, which an exported file's default name tells. */
   version?: "student" | "teacher";
   /** Exporting only: a student version without answers and analysis, with room to write in, is saved beside this one. */

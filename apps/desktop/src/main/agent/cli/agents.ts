@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import type { AiCliProviderId, AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import { AI_CLI_DEFAULT_MODEL, aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliDialect } from "./events";
@@ -6,13 +9,20 @@ import type { CliDialect } from "./events";
 export const CLI_MCP_SERVER = "chalklee";
 /** Codex reads the run's connection token from this variable instead of the command line. */
 export const CLI_TOKEN_ENV = "CHALKLEE_AI_TOKEN";
+/**
+ * The run's server in Codex, under a name of its own: Codex refuses an address for a server of the person's config
+ * that starts a program, as the "chalklee" one added for ChalkLee as an AI app outside it does.
+ */
+const CODEX_SERVER = `${CLI_MCP_SERVER}_run`;
 /** Asking the teacher to confirm a step can take a while; the tools must not give up on the call meanwhile. */
 const TOOL_TIMEOUT_SECONDS = 30 * 60;
 
 export interface CliImage { path: string; mimeType: string; data: string }
+/** A piece of a request, where the pictures must stay where they are among the words. */
+export type CliBlock = { type: "text"; text: string } | { type: "image"; image: CliImage };
 
 export interface CliRunInput {
-  provider: AiCliProviderId;
+  provider: Exclude<AiCliProviderId, "doubao-cli">;
   model: string;
   reasoning?: AiThinkingLevel;
   systemPrompt: string;
@@ -20,12 +30,19 @@ export interface CliRunInput {
   prompt: string;
   /** Pictures sent with the request, already written into `directory`. */
   images: readonly CliImage[];
+  /**
+   * The request as words and pictures in their order, in place of `prompt` and `images`: a conversion names each
+   * picture in the words just before it. Tools that take pictures only as files get them numbered in the words.
+   */
+  blocks?: readonly CliBlock[];
   /** The run's own MCP address and token, serving ChalkLee AI's tools. */
   mcp: { url: string; token: string };
   /** ChalkLee AI's tool names, without any prefix. */
   tools: readonly string[];
   /** An empty folder of the run's own, so project settings and instructions elsewhere do not apply. */
   directory: string;
+  /** MCP servers in the person's Codex config, switched off for the run as other tools leave theirs out. */
+  codexServers?: readonly string[];
 }
 
 export interface CliLaunch {
@@ -42,6 +59,22 @@ export interface CliLaunch {
 
 const useModel = (model: string) => model.trim() && model !== AI_CLI_DEFAULT_MODEL ? model.trim() : undefined;
 const toml = (value: string) => JSON.stringify(value);
+const tomlKey = (name: string) => /^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name);
+
+/** The MCP servers a Codex config file sets up, by their table names. */
+export function codexConfigServers(config: string): string[] {
+  const names = new Set<string>();
+  for (const match of config.matchAll(/^\s*\[\s*mcp_servers\s*\.\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*\]\s*(?:#.*)?$/gm)) {
+    names.add(match[1] !== undefined ? JSON.parse(`"${match[1]}"`) as string : match[2] ?? match[3]);
+  }
+  return [...names];
+}
+
+/** What the person's Codex config sets up, read where Codex reads it; nothing when there is none. */
+export async function readCodexServers(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const home = env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  try { return codexConfigServers(await readFile(path.join(home, "config.toml"), "utf8")); } catch { return []; }
+}
 
 /** Tools that cannot take a system prompt get it at the head of the message, as the instructions to follow. */
 function withInstructions(input: CliRunInput) {
@@ -53,10 +86,25 @@ function mcpServers(input: CliRunInput, type?: "http") {
   return JSON.stringify({ mcpServers: { [CLI_MCP_SERVER]: { ...(type ? { type } : {}), url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } });
 }
 
-/** Claude Code's stream input: the text, then the pictures, as one user message. */
-function claudeStdin(input: CliRunInput) {
-  const content = [{ type: "text", text: input.prompt }, ...input.images.map(image => ({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } }))];
+const imagePart = (image: CliImage) => ({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } });
+
+/** Claude Code's stream input (CodeBuddy's too): the text, then the pictures, as one user message; blocks keep their order. */
+function claudeStdin(input: CliRunInput, head = "") {
+  const content = input.blocks
+    ? [...head ? [{ type: "text", text: head }] : [], ...input.blocks.map(block => block.type === "text" ? { type: "text", text: block.text } : imagePart(block.image))]
+    : [{ type: "text", text: `${head}${input.prompt}` }, ...input.images.map(imagePart)];
   return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
+}
+
+/** Preserve the position of each picture when it travels separately from the words. */
+export function numberedPrompt(blocks: readonly ({ type: "text"; text: string } | { type: "image" })[]): string {
+  let count = 0;
+  const text = blocks.map(block => block.type === "text" ? block.text : `[图片 ${++count}]`).join("\n");
+  return count ? `随消息附上的图片按先后编号，[图片 1] 是第 1 张，以此类推；文中的 [图片 N] 指第 N 张图片。\n\n${text}` : text;
+}
+
+export function numberedBlocks(blocks: readonly CliBlock[]): { prompt: string; images: CliImage[] } {
+  return { prompt: numberedPrompt(blocks), images: blocks.flatMap(block => block.type === "image" ? [block.image] : []) };
 }
 
 export function cliLaunch(input: CliRunInput): CliLaunch {
@@ -80,44 +128,52 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
       stdin: claudeStdin(input), dialect: "claude",
       files: { "mcp.json": mcpServers(input, "http"), "system.md": input.systemPrompt }
     };
-    case "codex": return {
-      args: [
-        "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral",
-        ...[
-          // No commands, web or local pictures: workspace files are reached only through ChalkLee's tools.
-          "features.shell_tool=false", `web_search="disabled"`, "tools.view_image=false", `developer_instructions=${toml(input.systemPrompt)}`,
-          `mcp_servers.${CLI_MCP_SERVER}.url=${toml(input.mcp.url)}`, `mcp_servers.${CLI_MCP_SERVER}.bearer_token_env_var=${toml(CLI_TOKEN_ENV)}`,
-          `mcp_servers.${CLI_MCP_SERVER}.required=true`, `mcp_servers.${CLI_MCP_SERVER}.startup_timeout_sec=30`,
-          `mcp_servers.${CLI_MCP_SERVER}.tool_timeout_sec=${TOOL_TIMEOUT_SECONDS}`, `mcp_servers.${CLI_MCP_SERVER}.default_tools_approval_mode="approve"`,
-          ...(input.reasoning && input.reasoning !== "off" ? [`model_reasoning_effort=${toml(input.reasoning)}`] : [])
-        ].flatMap(value => ["-c", value]),
-        ...(model ? ["--model", model] : []), ...input.images.flatMap(image => ["--image", image.path]), "-"
-      ],
-      env: { [CLI_TOKEN_ENV]: input.mcp.token }, stdin: input.prompt, dialect: "codex", files: {}
-    };
+    case "codex": {
+      const { prompt, images } = input.blocks ? numberedBlocks(input.blocks) : input;
+      return {
+        args: [
+          "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral",
+          ...[
+            // No commands, web or local pictures: workspace files are reached only through ChalkLee's tools.
+            // Codex since 0.170 refuses settings it no longer has, such as the one that switched its picture viewer off.
+            "features.shell_tool=false", `web_search="disabled"`, `developer_instructions=${toml(input.systemPrompt)}`,
+            ...(input.codexServers ?? []).filter(name => name !== CODEX_SERVER).map(name => `mcp_servers.${tomlKey(name)}.enabled=false`),
+            `mcp_servers.${CODEX_SERVER}.url=${toml(input.mcp.url)}`, `mcp_servers.${CODEX_SERVER}.bearer_token_env_var=${toml(CLI_TOKEN_ENV)}`,
+            `mcp_servers.${CODEX_SERVER}.required=true`, `mcp_servers.${CODEX_SERVER}.startup_timeout_sec=30`,
+            `mcp_servers.${CODEX_SERVER}.tool_timeout_sec=${TOOL_TIMEOUT_SECONDS}`, `mcp_servers.${CODEX_SERVER}.default_tools_approval_mode="approve"`,
+            ...(input.reasoning && input.reasoning !== "off" ? [`model_reasoning_effort=${toml(input.reasoning)}`] : [])
+          ].flatMap(value => ["-c", value]),
+          ...(model ? ["--model", model] : []), ...images.flatMap(image => ["--image", image.path]), "-"
+        ],
+        env: { [CLI_TOKEN_ENV]: input.mcp.token }, stdin: prompt, dialect: "codex", files: {}
+      };
+    }
     case "codebuddy": return {
       args: [
-        "--print", "--output-format", "stream-json", "--verbose", "--input-format", "text", "--no-session-persistence",
+        // Stream input, as Claude Code's, carries the pictures with the words.
+        "--print", "--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--no-session-persistence",
         "--permission-mode", "dontAsk", "--mcp-config", "mcp.json", "--strict-mcp-config",
-        "--settings", JSON.stringify({ enabledMcpjsonServers: [CLI_MCP_SERVER] }),
+        // Its efforts have no none: thought stops only through this setting, which then sends the service none.
+        "--settings", JSON.stringify({ enabledMcpjsonServers: [CLI_MCP_SERVER], ...(input.reasoning === "off" ? { alwaysThinkingEnabled: false } : {}) }),
         // Listing only the MCP tools keeps the built-in file and command tools out.
         "--tools", prefixed.map(name => `NoDefer(${name})`).join(","), ...(prefixed.length ? ["--allowedTools", ...prefixed] : []),
-        ...(model ? ["--model", model] : [])
+        ...(model ? ["--model", model] : []), ...(input.reasoning && input.reasoning !== "off" ? ["--effort", input.reasoning] : [])
       ],
       env: { MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_SECONDS * 1000) }, removeEnv: ["CLAUDECODE"],
-      stdin: withInstructions(input), dialect: "claude", files: { "mcp.json": mcpServers(input, "http") }
+      stdin: claudeStdin(input, `${input.systemPrompt}\n\n---\n\n`), dialect: "claude", files: { "mcp.json": mcpServers(input, "http") }
     };
     case "qoder": return {
       args: [
         "--print", "--output-format", "stream-json", "--input-format", "text", "--no-session-persistence",
         "--permission-mode", "dont_ask", "--mcp-config", "mcp.json", "--strict-mcp-config", "--allowed-mcp-server-names", CLI_MCP_SERVER,
         "--setting-sources", "user", "--tools", prefixed.join(","), "--allowed-tools", prefixed.join(","),
-        ...(model ? ["--model", model] : [])
+        ...(model ? ["--model", model] : []), ...(input.reasoning ? ["--reasoning-effort", input.reasoning] : [])
       ],
       env: {}, stdin: withInstructions(input), dialect: "claude", files: { "mcp.json": mcpServers(input, "http") }
     };
     case "opencode": return {
-      args: ["run", "--format", "json", ...(model ? ["--model", model] : [])],
+      args: ["run", "--format", "json", ...(model ? ["--model", model] : []),
+        ...(input.reasoning ? ["--variant", input.reasoning === "off" ? "none" : input.reasoning] : [])],
       env: {
         OPENCODE_DISABLE_PROJECT_CONFIG: "1",
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
@@ -141,7 +197,7 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
 /** Tool names as each tool prints them, back to ChalkLee's own: `mcp__chalklee__x`, `chalklee_x`, `chalklee:x`, `chalklee-x`. */
 export function cliToolName(name: string, known: ReadonlySet<string>): string {
   if (known.has(name)) return name;
-  const bare = name.replace(new RegExp(`^(?:mcp__)?${CLI_MCP_SERVER}(?:__|[_:.\\-/])`), "");
+  const bare = name.replace(new RegExp(`^(?:mcp__)?${CLI_MCP_SERVER}(?:_run)?(?:__|[_:.\\-/])`), "");
   return known.has(bare) ? bare : name;
 }
 
@@ -151,7 +207,14 @@ export function cliErrorMessage(provider: AiCliProviderId, raw: string, missing 
   const label = preset.label;
   if (missing) return `没有找到 ${label}。请先安装 ${label}，或在 ChalkLee AI 设置中填写它的程序位置。`;
   const detail = raw.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 400);
-  if (/not (?:logged|signed) in|please (?:log|sign) ?in|login required|run .{0,20}login|authenticat(?:e|ion) (?:required|failed)|unauthori[sz]ed|\b401\b|invalid api key|oauth token/i.test(raw)) {
+  // A plan's allowance used up, which another model's may not be: said in the words a conversion knows a spent balance by.
+  // Doubao says "Too many requests" once an account has asked a couple of hundred times, and goes on saying it for about
+  // half an hour (2.40.2): an allowance, not a pace that waiting a few seconds gets past.
+  if ((provider === "doubao-cli" && /too many requests/i.test(raw)) || (/usage.?limit|hit your (?:usage )?limit|(?:5-hour|weekly|daily|monthly) limit|limit (?:reached|exceeded)|out of (?:credits|quota)|insufficient.{0,10}(?:credits|quota|balance)|credits? (?:exhausted|used up)|额度|余额/i.test(raw)
+    && !(/rate.?limit|too many requests|\b429\b/i.test(raw) && !/usage.?limit|hit your|额度已?用(?:尽|完)|余额不足|加量包|out of (?:credits|quota)|insufficient/i.test(raw)))) {
+    return `${label} 的使用额度已用完，额度恢复后可以继续。${detail ? `（${detail}）` : ""}`;
+  }
+  if (/not (?:logged|signed) in|please (?:log|sign) ?in|login[ _]required|未登录|登录已过期|run .{0,20}login|authenticat(?:e|ion) (?:required|failed)|unauthori[sz]ed|\b401\b|invalid api key|oauth token/i.test(raw)) {
     return `${label} 尚未登录或登录已过期。请在终端运行 ${preset.cli?.login ?? label} 登录后再试。${detail ? `（${detail}）` : ""}`;
   }
   return `${label} 运行失败${detail ? `：${detail}` : "。"}`;

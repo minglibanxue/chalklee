@@ -288,6 +288,13 @@ describe("independent Word readers", () => {
     expect(model.sections[0]?.page).toMatchObject({ left: 48, right: 48 });
   });
 
+  it("reads body paragraphs as body when the default paragraph style carries an outline level", async () => {
+    const bytes = await docx('<w:p><w:pPr><w:pStyle w:val="title"/></w:pPr><w:r><w:t>期中练习</w:t></w:r></w:p><w:p><w:r><w:t>1. 计算 1+1。</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="indented"/></w:pPr><w:r><w:t>A. 2</w:t></w:r></w:p>', {
+      "word/styles.xml": `<w:styles ${namespace}><w:style w:type="paragraph" w:default="1" w:styleId="normal"><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="indented"><w:basedOn w:val="normal"/></w:style><w:style w:type="paragraph" w:styleId="title"><w:basedOn w:val="normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style></w:styles>`
+    });
+    expect(paragraphs(await parseWord(bytes)).map(paragraph => paragraph.heading)).toEqual([1, undefined, undefined]);
+  });
+
   it("reads tables, merged cells, inline images and OMML fractions", async () => {
     const bytes = await docx('<w:tbl><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>合并</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge/><w:gridSpan w:val="2"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p><w:r><w:drawing><wp:inline><wp:extent cx="457200" cy="228600"/><a:blip r:embed="pic"/></wp:inline></w:drawing></w:r><m:oMath><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p>', {
       "word/_rels/document.xml.rels": '<Relationships><Relationship Id="pic" Target="media/a.png"/></Relationships>', "word/media/a.png": new Uint8Array([137, 80, 78, 71])

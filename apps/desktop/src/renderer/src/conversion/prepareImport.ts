@@ -1,5 +1,6 @@
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDF_DECODERS } from "../viewers/pdfDecoders";
 import { importAppearance } from "../../../shared/conversion/importDocument";
 import type { ImportPart, PreparedImport } from "../../../shared/conversion/types";
 import type { SplitRules } from "../../../shared/conversion/splitRules";
@@ -7,6 +8,7 @@ import { pendingRemoteImages, remoteImageWarnings, resolveRemoteImages, type Fet
 import { MAX_PART_PAGES, pageRangeProblem } from "../../../shared/conversion/parts";
 import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
+import { withoutHiddenText } from "./pdfHiddenText";
 import { extractPdfNativeText, pdfNativeGeometry, readPdfPageByRules } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { printedBodySize, scannedBodySize, textLayerBodySize } from "../../../shared/conversion/printedText";
@@ -27,7 +29,7 @@ export async function pdfPageCounts(files: readonly ArrayBuffer[], signal: Abort
   const counts: number[] = [];
   for (const data of files) {
     signal.throwIfAborted();
-    const task = getDocument({ data: data.slice(0) });
+    const task = getDocument({ data: data.slice(0), ...PDF_DECODERS });
     try { counts.push((await task.promise).numPages); } finally { await task.destroy(); }
   }
   return counts;
@@ -37,13 +39,30 @@ const hashOf = async (data: ArrayBuffer) => Array.from(new Uint8Array(await cryp
 
 /** `joined`: originals converted after this one into the same ChalkLee, as its answers printed in a file of their own. */
 export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, part?: ImportPart,
-  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules, fetchImage?: FetchRemoteImage): Promise<PreparedImport> {
+  joined: readonly { sourcePath: string; data: ArrayBuffer }[] = [], splitRules?: SplitRules, fetchImage?: FetchRemoteImage, answersOnly = false): Promise<PreparedImport> {
   if ([data, ...joined.map(item => item.data)].reduce((sum, item) => sum + item.byteLength, 0) > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
   const sourceHash = await hashOf(data);
   const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [], ...(splitRules ? { splitRules } : {}) };
   const check = () => signal.throwIfAborted();
+  // Keep the PDF page numbers continuous and Word references unique. Convert each format with its
+  // own reader, then give the organizer one sequence, paper first, with provenance in selection order.
+  const pdfFile = (item: { sourcePath: string }) => /\.pdf$/i.test(item.sourcePath);
+  if (joined.some(item => pdfFile(item) !== pdfFile(result))) {
+    const files = [{ sourcePath, data }, ...joined];
+    const [pdf, ...pdfs] = files.filter(pdfFile), [word, ...words] = files.filter(item => !pdfFile(item));
+    const pages = await prepareImport(pdf.sourcePath, pdf.data, signal, progress, undefined, undefined, pdfs, splitRules, undefined, !pdfFile(result));
+    const text = await prepareImport(word.sourcePath, word.data, signal, progress, undefined, undefined, words, splitRules);
+    const sources = [
+      { sourcePath: pdf.sourcePath, sourceHash: pages.sourceHash, firstPage: 1, pageCount: pages.pageCount }, ...pages.joined ?? [],
+      { sourcePath: word.sourcePath, sourceHash: text.sourceHash }, ...text.joined ?? []
+    ];
+    const first = pdfFile(result) ? pages : text, next = first === pages ? text : pages;
+    return { ...first, units: [...first.units, ...next.units], warnings: [...first.warnings, ...next.warnings],
+      mathType: text.mathType, printedBodyPt: pages.printedBodyPt,
+      joined: joined.map(item => sources.find(source => source.sourcePath === item.sourcePath)!) };
+  }
   if (/\.pdf$/i.test(sourcePath)) {
-    const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0) }));
+    const tasks = [data, ...joined.map(item => item.data)].map(bytes => getDocument({ data: bytes.slice(0), ...PDF_DECODERS }));
     const abort = () => { for (const task of tasks) void task.destroy(); };
     signal.addEventListener("abort", abort, { once: true });
     try {
@@ -58,7 +77,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       if (pages) result.part = { from: pages.from, to: pages.to, context: pages.context.filter(page => page >= 1 && page <= pdf.numPages && (page < pages.from || page > pages.to)) };
       // Pages keep their numbers in the original, so a part is placed and compared with it like a whole conversion.
       // The answers' pages come after, numbered on from the paper's as if printed at its end.
-      const entries = Array.from({ length: pdf.numPages }, (_, index) => ({ pdf, pageNumber: index + 1, numbered: index + 1, name: "" }))
+      const entries = Array.from({ length: pdf.numPages }, (_, index) => ({ pdf, pageNumber: index + 1, numbered: index + 1, name: answersOnly ? "答案" : "" }))
         .filter(({ pageNumber: page }) => !result.part || page >= result.part.from && page <= result.part.to || result.part.context.includes(page));
       let offset = pdf.numPages;
       for (const [index, item] of more.entries()) {
@@ -91,7 +110,12 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         let steps = 0;
         await page.render({ canvas, canvasContext: context, viewport, operationsFilter: step => { steps = Math.max(steps, step + 1); return true; } }).promise;
         check();
-        const text = await page.getTextContent();
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const geometry = await pdfNativeGeometry(page);
+        // Words in white or drawn invisibly that leave no mark on the page, such as a distributor's code, are not read.
+        const text = withoutHiddenText(await page.getTextContent(), geometry.hiddenText, {
+          pixels, width: canvas.width, height: canvas.height, toPixels: (x, y) => viewport.convertToViewportPoint(x, y)
+        });
         const textRuns = text.items.flatMap(item => {
           if (!("str" in item) || !item.str.trim()) return [];
           const [vx] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
@@ -100,9 +124,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         });
         // Only scans are split, a scanner's hidden text layer being no text to read from. A page with a text layer,
         // such as an A3 exam in two columns, keeps it whole: its words are read from the layer, which the halves would not carry.
-        const geometry = await pdfNativeGeometry(page);
         const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join("")) || geometry.fullPageImage && geometry.invisibleText;
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         const spread = scanned ? detectPdfSpread(pixels, canvas.width, canvas.height, { widthPt: original.width, heightPt: original.height, textRuns }) : undefined;
         const extractedFigures = await extractPdfFigures(page, pageNumber, signal);
         const scannedSize = scanned ? scannedBodySize(pixels, canvas.width, canvas.height) : undefined;
@@ -179,7 +201,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
           const figures = images.filter(image => image.id !== `page_${pageNumber}`);
           const pdfText = extractPdfNativeText(text, geometry, pageNumber, figures);
           // Converting by rules reads the page apart, keeping figures and whatever the text layer cannot hold as printed.
-          const byRules = scanned ? undefined : readPdfPageByRules(text, geometry, pageNumber, figures);
+          const byRules = scanned && !entry.name ? undefined : readPdfPageByRules(text, geometry, pageNumber, figures);
           if (byRules) pdfText.local = byRules;
           result.units.push({
             id: `page_${pageNumber}`, label: `${entry.name}第 ${entry.pageNumber} 页`, page: pageNumber, blocks: [],
@@ -269,7 +291,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
 
 /** First page of a PDF picture as a PNG, at about 300 DPI (at most 2400 px on the long side). */
 async function renderPdfPicture(bytes: Uint8Array, signal: AbortSignal): Promise<{ dataUrl: string; widthPt: number; heightPt: number }> {
-  const task = getDocument({ data: bytes.slice() });
+  const task = getDocument({ data: bytes.slice(), ...PDF_DECODERS });
   const abort = () => { void task.destroy(); };
   signal.addEventListener("abort", abort, { once: true });
   try {

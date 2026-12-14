@@ -1,7 +1,7 @@
 import { isPlausibleImportFormula } from "./importDocument";
 import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode } from "@chalklee/format";
 import type { ImportImage, PreparedImport } from "./types";
-import { chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, splitWordSourceBlocks, tidyWordInlines, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
+import { chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
 import { expandWordAnswerSources } from "./answerText";
 import { compileOptionalSplitRules } from "./splitRules";
 import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
@@ -131,7 +131,8 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         ...(/^#[\da-f]{6}$/i.test(inline.style.color ?? "") ? { color: inline.style.color } : {})
       };
       if (Object.keys(style).length) marks.push({ type: "textStyle", attrs: style });
-      const text = document.format === "doc" ? inline.text.replaceAll("〔配图或嵌入对象未显示〕", "[待核对]（配图或嵌入对象未提取）") : inline.text;
+      const text = (document.format === "doc" ? inline.text.replaceAll("〔配图或嵌入对象未显示〕", "[待核对]（配图或嵌入对象未提取）") : inline.text)
+        .replace(wordAiSolutionLabel, "【$1】（AI）");
       text.split(/\r?\n/).forEach((piece, index) => {
         if (index) output.push({ type: "hardBreak" });
         if (piece) output.push({ type: "text", text: piece, ...(marks.length ? { marks } : {}) });

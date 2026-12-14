@@ -2,9 +2,10 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, goToNextCell, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
+import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, fixTables, goToNextCell, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { insertChalkLeeTableColumnWidth, removeChalkLeeTableColumnWidth, resizeChalkLeeTableRowHeight } from "../editing";
+import { QuestionNumberStep } from "../questionNumberStep";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 
 export type ChalkLeeTablePasteMatrix = {
@@ -153,6 +154,22 @@ export function handleChalkLeeTablePaste(
   return true;
 }
 
+/** When thousands of question wrappers change together, comparing their old
+ * and new siblings to discover tables is quadratic. Check the tables in the
+ * current paper directly. The stock plugin still handles cell selections and
+ * uses its normal repair path if it finds a malformed table. */
+function paperTableEditing() {
+  const editing = tableEditing();
+  const append = editing.spec.appendTransaction!;
+  return new Plugin({ ...editing.spec,
+    appendTransaction(transactions, previous, state) {
+      const renumbered = transactions.some(tr => tr.steps.some(step => step instanceof QuestionNumberStep && step.changes.length >= 128));
+      const checked = renumbered && !fixTables(state);
+      return append.call(this, transactions, checked ? state : previous, state);
+    }
+  });
+}
+
 export const ChalkLeeTableKeyboardExtension = Extension.create({
   name: "chalkLeeTableKeyboard",
   addKeyboardShortcuts() {
@@ -174,7 +191,7 @@ export const ChalkLeeTableKeyboardExtension = Extension.create({
     };
   },
   addProseMirrorPlugins() {
-    return [tableEditing(), new Plugin({
+    return [paperTableEditing(), new Plugin({
       key: new PluginKey("chalkLeeActiveTableCell"),
       appendTransaction(transactions, _previous, state) {
         if (!transactions.some((transaction) => transaction.selectionSet)) return null;

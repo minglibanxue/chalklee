@@ -55,10 +55,11 @@ const SCROLL_SETTLE_MS = 180;
  */
 export function createQuestionPaperQueue(list: () => HTMLElement | null) {
   const jobs = new Map<Element, () => void>();
+  let queryUntil = 0;
   let frame = 0, timer = 0, sampleTop = 0, sampleAt = -Infinity, busyUntil = 0;
   const schedule = () => {
     if (frame || timer || !jobs.size) return;
-    const wait = busyUntil - performance.now();
+    const wait = Math.max(busyUntil, queryUntil) - performance.now();
     if (wait > 0) timer = window.setTimeout(() => { timer = 0; schedule(); }, wait);
     else frame = window.requestAnimationFrame(run);
   };
@@ -66,7 +67,7 @@ export function createQuestionPaperQueue(list: () => HTMLElement | null) {
     frame = 0;
     const root = list();
     if (!root?.clientHeight || !jobs.size) return;
-    if (performance.now() < busyUntil) { schedule(); return; }
+    if (performance.now() < Math.max(busyUntil, queryUntil)) { schedule(); return; }
     const view = root.getBoundingClientRect();
     let nearest: Element | null = null, farthest: Element | null = null, least = Infinity, most = -1;
     for (const card of jobs.keys()) {
@@ -83,6 +84,13 @@ export function createQuestionPaperQueue(list: () => HTMLElement | null) {
     schedule();
   };
   return {
+    // Keep the displayed papers while typing, but don't build more editors
+    // for a list about to be replaced. Slow searches must still allow scrolling.
+    searching(pending: boolean) {
+      queryUntil = pending ? performance.now() + SCROLL_SETTLE_MS : 0;
+      if (timer) { window.clearTimeout(timer); timer = 0; }
+      schedule();
+    },
     noteScroll(top: number) {
       const now = performance.now();
       const elapsed = now - sampleAt;
@@ -122,7 +130,7 @@ export function useQuestionCardViewport() {
     if (!root || typeof IntersectionObserver === "undefined") { callback(); return; }
     const shared = observer.current ??= new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) reveal(entry.target);
-    }, { root, rootMargin: "600px 0px" });
+    }, { root, rootMargin: "0px" });
     callbacks.current.set(card, callback);
     shared.observe(card);
     return () => {
@@ -147,23 +155,49 @@ export function useQuestionCardViewport() {
   }, [reveal]);
   // Only cards around the view keep a live paper; the rest hold their height.
   const nearObserver = useRef<IntersectionObserver>();
+  // Fill the viewport immediately. Only preload the next screen once a
+  // query has settled, or as soon as scrolling starts. A rapid sequence of
+  // searches otherwise builds and discards a second screen for each result.
+  const pending = useRef(new Set<Element>());
+  const warmup = useRef(0);
   const nearCallbacks = useRef(new Map<Element, (near: boolean) => void>());
+  const warm = useCallback(() => {
+    window.clearTimeout(warmup.current);
+    warmup.current = 0;
+    for (const card of pending.current) nearCallbacks.current.get(card)?.(true);
+    pending.current.clear();
+  }, []);
   const observeNear = useCallback((card: HTMLElement, callback: (near: boolean) => void) => {
     const root = card.closest(".question-library-list");
     if (!root || typeof IntersectionObserver === "undefined") { callback(true); return; }
+    if (!nearObserver.current) {
+      warmup.current = window.setTimeout(warm, SCROLL_SETTLE_MS);
+      root.addEventListener("scroll", warm, { once: true });
+    }
     const shared = nearObserver.current ??= new IntersectionObserver(entries => {
-      for (const entry of entries) nearCallbacks.current.get(entry.target)?.(entry.isIntersecting);
+      for (const entry of entries) {
+        if (entry.isIntersecting && warmup.current) pending.current.add(entry.target);
+        else {
+          pending.current.delete(entry.target);
+          nearCallbacks.current.get(entry.target)?.(entry.isIntersecting);
+        }
+      }
     }, { root, rootMargin: "900px 0px" });
     nearCallbacks.current.set(card, callback);
     shared.observe(card);
     return () => {
+      pending.current.delete(card);
       nearCallbacks.current.delete(card);
       shared.unobserve(card);
       if (!nearCallbacks.current.size && nearObserver.current === shared) {
         shared.disconnect();
         nearObserver.current = undefined;
+        root.removeEventListener("scroll", warm);
+        window.clearTimeout(warmup.current);
+        warmup.current = 0;
+        pending.current.clear();
       }
     };
-  }, []);
+  }, [warm]);
   return { observe, observeNear, revealVisible };
 }

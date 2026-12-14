@@ -3,6 +3,9 @@ import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model"
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { AttrStep, ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
+import { answerSpaceStyleOfCount, autoAnswerSpaceStyle, type AnswerSpaceStyle } from "../../../shared/document/answerSpace";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { paperRangeOrigin } from "./paperRange";
 
 /**
  * Room the paper gives worked questions while it prints no solutions under them, as the student's paper does: blank
@@ -17,17 +20,53 @@ export const CHALKLEE_TRANSIENT_ROOMS_META = "chalkLeeTransientRooms";
 
 /** Where the paper gives room, by stem, in a document as the editor holds it. */
 export type ChalkLeeTransientRooms = (doc: ProseMirrorNode) => readonly { stemId: string; rows: number }[];
-type TransientRoomsState = { rooms: ChalkLeeTransientRooms | null; leftover: boolean };
+type TransientRoomsState = { rooms: ChalkLeeTransientRooms | null; leftover: boolean; subject: string | null };
 const transientRoomsKey = new PluginKey<TransientRoomsState>("chalkLeeTransientRooms");
 
 /** Room the paper gave and the teacher has not taken as the question's own. */
 export const isChalkLeeTransientRoom = (node: ProseMirrorNode) => node.type.name === "answerLines" && node.attrs.runtimeAuto != null;
 
-const autoRoomStyle = (doc: ProseMirrorNode): "blank" | null =>
-  (doc.attrs.runtimeLayout as { answerSpaceStyle?: string } | null)?.answerSpaceStyle === "lines" ? null : "blank";
+type Tally = { lines: number; blank: number };
+const NO_ROOM: Tally = { lines: 0, blank: 0 };
+// Kept by node, so a keystroke counts again only the blocks it changed, not the whole paper.
+const tallies = new WeakMap<ProseMirrorNode, Tally>();
 
-const untouched = (node: ProseMirrorNode, doc: ProseMirrorNode) => node.childCount === node.attrs.runtimeAuto && !node.textContent
-  && node.attrs.style === autoRoomStyle(doc) && node.attrs.spacingPt == null;
+/** The paper's own answer areas, ruled and blank; not the room it gives. */
+function ownRoom(node: ProseMirrorNode): Tally {
+  if (node.type.name === "answerLines") return isChalkLeeTransientRoom(node) ? NO_ROOM : node.attrs.style === "blank" ? { lines: 0, blank: 1 } : { lines: 1, blank: 0 };
+  if (node.isTextblock || node.isLeaf) return NO_ROOM;
+  let tally = tallies.get(node);
+  if (!tally) {
+    let lines = 0, blank = 0;
+    node.forEach(child => { const own = ownRoom(child); lines += own.lines; blank += own.blank; });
+    tallies.set(node, tally = lines || blank ? { lines, blank } : NO_ROOM);
+  }
+  return tally;
+}
+
+/** The whole paper's own answer areas, also where the editor holds only part of it. */
+function paperOwnRoom(doc: ProseMirrorNode): Tally {
+  const own = ownRoom(doc), origin = paperRangeOrigin(doc);
+  if (!origin) return own;
+  const paper = ownRoom(origin.paper), shown = ownRoom(origin.initial);
+  return { lines: paper.lines - shown.lines + own.lines, blank: paper.blank - shown.blank + own.blank };
+}
+
+/**
+ * The style of the room the paper gives, as `autoAnswerSpaceStyle` decides it: chosen on such room, else that of the
+ * paper's own areas, else by its subject.
+ */
+export function chalkLeeAutoAnswerSpaceStyle(state: EditorState): AnswerSpaceStyle {
+  const own = paperOwnRoom(state.doc);
+  return autoAnswerSpaceStyle((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.answerSpaceStyle,
+    answerSpaceStyleOfCount(own.lines, own.blank), transientRoomsKey.getState(state)?.subject ?? null);
+}
+
+/** The node's `style` for a style. */
+const styleAttr = (style: AnswerSpaceStyle) => style === "blank" ? "blank" : null;
+
+const untouched = (node: ProseMirrorNode, style: AnswerSpaceStyle) => node.childCount === node.attrs.runtimeAuto && !node.textContent
+  && node.attrs.style === styleAttr(style) && node.attrs.spacingPt == null;
 
 const holdsTransientRoom = (fragment: Fragment) => {
   let found = false;
@@ -67,11 +106,10 @@ function stemsWithRooms(doc: ProseMirrorNode) {
   return stems;
 }
 
-function createRoom(state: EditorState, rows: number) {
+function createRoom(state: EditorState, rows: number, style: AnswerSpaceStyle) {
   const { answerLines, answerLine } = state.schema.nodes;
   const id = () => `node_answer_space_${crypto.randomUUID()}`;
-  const style = autoRoomStyle(state.doc);
-  return answerLines.create({ id: id(), ...(style ? { style } : {}), runtimeAuto: rows }, Array.from({ length: rows }, () => answerLine.create({ id: id() })));
+  return answerLines.create({ id: id(), style: styleAttr(style), runtimeAuto: rows }, Array.from({ length: rows }, () => answerLine.create({ id: id() })));
 }
 
 /** Puts in and takes away the room the paper wants now, in one step that is no edit of the document; null if it is in. */
@@ -79,24 +117,28 @@ export function chalkLeeTransientRoomsTransaction(state: EditorState): Transacti
   const wanted = transientRoomsKey.getState(state)?.rooms;
   const stems = stemsWithRooms(state.doc);
   const desired = new Map<string, number>();
-  const style = autoRoomStyle(state.doc);
+  const style = chalkLeeAutoAnswerSpaceStyle(state);
   if (wanted) for (const { stemId, rows } of wanted(state.doc)) if (stems.has(stemId)) desired.set(stemId, rows);
   const changes: { from: number; to: number; rows: number | null }[] = [];
+  const restyled: number[] = [];
   for (const [stemId, { pos, node, room }] of stems) {
     const rows = desired.get(stemId);
     if (room) {
-      if (rows !== room.node.attrs.runtimeAuto || room.node.attrs.style !== style) changes.push({ from: room.pos, to: room.pos + room.node.nodeSize, rows: rows ?? null });
+      if (rows !== room.node.attrs.runtimeAuto) changes.push({ from: room.pos, to: room.pos + room.node.nodeSize, rows: rows ?? null });
+      // Only its look changes: the caret stays in it.
+      else if (room.node.attrs.style !== styleAttr(style)) restyled.push(room.pos);
     } else if (rows !== undefined) {
       const end = pos + node.nodeSize - 1;
       changes.push({ from: end, to: end, rows });
     }
   }
-  if (!changes.length) return null;
+  if (!changes.length && !restyled.length) return null;
   const transaction = state.tr;
+  for (const pos of restyled) transaction.setNodeAttribute(pos, "style", styleAttr(style));
   // From the end of the paper back, so each place still stands where it was read.
   for (const { from, to, rows } of changes.sort((a, b) => b.from - a.from)) {
     if (rows == null) transaction.delete(from, to);
-    else transaction.replaceWith(from, to, createRoom(state, rows));
+    else transaction.replaceWith(from, to, createRoom(state, rows, style));
   }
   return transaction.setMeta(CHALKLEE_TRANSIENT_ROOMS_META, true).setMeta("addToHistory", false);
 }
@@ -149,11 +191,11 @@ function settleTeacherEdits(transactions: readonly Transaction[], _old: EditorSt
       });
     });
   });
-  const transaction = state.tr, doc = state.doc;
+  const transaction = state.tr, doc = state.doc, style = chalkLeeAutoAnswerSpaceStyle(state);
   for (const [from, to] of ranges) {
     if (to < from || from < 0 || to > doc.content.size) continue;
     doc.nodesBetween(from, to, (node, pos) => {
-      if (isChalkLeeTransientRoom(node) && !untouched(node, doc)) transaction.setNodeAttribute(pos, "runtimeAuto", null);
+      if (isChalkLeeTransientRoom(node) && !untouched(node, style)) transaction.setNodeAttribute(pos, "runtimeAuto", null);
       return !node.isTextblock;
     });
   }
@@ -180,14 +222,15 @@ export const ChalkLeeTransientAnswerSpaceExtension = Extension.create({
     return [new Plugin<TransientRoomsState>({
       key: transientRoomsKey,
       state: {
-        init: () => ({ rooms: null, leftover: false }),
+        init: () => ({ rooms: null, leftover: false, subject: null }),
         apply(transaction, value) {
-          const asked = transaction.getMeta(transientRoomsKey) as { rooms: ChalkLeeTransientRooms | null } | undefined;
-          const rooms = asked ? asked.rooms : value.rooms;
+          const asked = transaction.getMeta(transientRoomsKey) as { rooms: ChalkLeeTransientRooms | null } | { subject: string | null } | undefined;
+          const rooms = asked && "rooms" in asked ? asked.rooms : value.rooms;
+          const subject = asked && "subject" in asked ? asked.subject : value.subject;
           // Room an undo or a paste brought back while the paper gives none.
           const leftover = !rooms && transaction.docChanged && !transaction.getMeta(CHALKLEE_TRANSIENT_ROOMS_META)
             && transaction.steps.some(step => step instanceof ReplaceStep && holdsTransientRoom(step.slice.content));
-          return rooms === value.rooms && leftover === value.leftover ? value : { rooms, leftover };
+          return rooms === value.rooms && leftover === value.leftover && subject === value.subject ? value : { rooms, leftover, subject };
         }
       },
       appendTransaction: settleTeacherEdits,
@@ -225,8 +268,8 @@ export const ChalkLeeTransientAnswerSpaceExtension = Extension.create({
         return {
           update(current, previous) {
             const now = transientRoomsKey.getState(current.state), before = transientRoomsKey.getState(previous);
-            // Turned on/off or default style changed: at once, so the pages and what is put out show it. Edits: once typing pauses.
-            if (now?.rooms !== before?.rooms || (now?.rooms && autoRoomStyle(current.state.doc) !== autoRoomStyle(previous.doc))) soon();
+            // Turned on/off or its style changed: at once, so the pages and what is put out show it. Edits: once typing pauses.
+            if (now?.rooms !== before?.rooms || (now?.rooms && chalkLeeAutoAnswerSpaceStyle(current.state) !== chalkLeeAutoAnswerSpaceStyle(previous))) soon();
             else if ((now?.rooms || now?.leftover) && current.state.doc !== previous.doc && current.state.doc !== synced && !queued) {
               window.clearTimeout(timer);
               timer = window.setTimeout(sync, 250);
@@ -247,6 +290,22 @@ export const ChalkLeeTransientAnswerSpaceExtension = Extension.create({
 export function setChalkLeeTransientRooms(editor: Editor, rooms: ChalkLeeTransientRooms | null) {
   if (editor.isDestroyed || transientRoomsKey.getState(editor.state)?.rooms === rooms) return;
   editor.view.dispatch(chalkLeeTransientRoomsChoice(editor.state.tr, rooms));
+}
+
+/** The subject the paper is of, as document properties name it: room the paper gives is ruled for subjects answered in sentences. */
+export function setChalkLeeAnswerSpaceSubject(editor: Editor, subject: string | null) {
+  if (editor.isDestroyed || (transientRoomsKey.getState(editor.state)?.subject ?? null) === subject) return;
+  editor.view.dispatch(editor.state.tr.setMeta(transientRoomsKey, { subject }).setMeta("addToHistory", false));
+}
+
+/**
+ * One undoable step that draws all the room the paper gives as ruled lines or blank room, chosen on any of it. Room
+ * that became a question's own keeps its style; the paper's own areas are changed one by one.
+ */
+export function chalkLeeAutoAnswerSpaceStyleTransaction(state: EditorState, style: AnswerSpaceStyle): Transaction | null {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout || chalkLeeAutoAnswerSpaceStyle(state) === style) return null;
+  return state.tr.setDocAttribute("runtimeLayout", { ...layout, answerSpaceStyle: style });
 }
 
 /** A transaction that tells the paper where it gives room from now on. */

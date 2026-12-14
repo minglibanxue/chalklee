@@ -50,7 +50,7 @@ describe("paper year and grade in document properties", () => {
     document.metadata = withChalkLeePaperSettings(document.metadata, state.doc.attrs.runtimeMetadata);
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, []));
     expect(archive.document.metadata).toMatchObject({ subject: "数学", tags: ["原有文档标签"], year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
-    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null, subject: "数学" });
+    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null, subject: "数学", knowledgeMarked: false });
     expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);
@@ -74,6 +74,15 @@ describe("paper year and grade in document properties", () => {
     expect(state.doc.attrs.runtimeMetadata).toMatchObject({ subject: "英语" });
     expect(chalkLeePaperSettingsTransaction(state, { subject: "英语" })).toBeNull();
     expect(chalkLeePaperSettingsTransaction(state, { subject: "体育" })).toBeNull();
+  });
+
+  it("keeps whether the knowledge is marked, unless the editor's settings say otherwise", () => {
+    const metadata = { ...createEmptyChalkLeeDocument("讲义").metadata, knowledgeMarked: true };
+    const paper = chalkLeePaperSettings(metadata);
+    expect(paper.knowledgeMarked).toBe(true);
+    expect(withChalkLeePaperSettings(metadata, { ...paper, grade: 8 })).toMatchObject({ knowledgeMarked: true, grade: 8 });
+    expect(withChalkLeePaperSettings(metadata, { year: null, grade: null, note: null })).toMatchObject({ knowledgeMarked: true });
+    expect(withChalkLeePaperSettings(metadata, { ...paper, knowledgeMarked: false })).not.toHaveProperty("knowledgeMarked");
   });
 });
 

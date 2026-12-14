@@ -38,6 +38,14 @@
 @container (max-width: 296px) { .app-shell .inspector-section-toggle.three-pages > svg { display: none; } }
 @container (max-width: 265px) { .app-shell .inspector-section-toggle.three-pages > .inspector-pages-title { display: none; } }
 @container (max-width: 219px) { .app-shell .inspector-section-toggle.three-pages > .inspector-pages > button { min-width: 36px; padding: 0 6px; } }
+/* Four pages give way sooner still. */
+@container (max-width: 383px) {
+  .app-shell .inspector-section-toggle.four-pages > .inspector-section-detail { display: none; }
+  .app-shell .inspector-section-toggle.four-pages > .inspector-section-detail + .inspector-question-steps { margin-left: auto; }
+}
+@container (max-width: 340px) { .app-shell .inspector-section-toggle.four-pages > svg { display: none; } }
+@container (max-width: 309px) { .app-shell .inspector-section-toggle.four-pages > .inspector-pages-title { display: none; } }
+@container (max-width: 263px) { .app-shell .inspector-section-toggle.four-pages > .inspector-pages > button { min-width: 36px; padding: 0 6px; } }
 
 .app-shell .document-outline-tree,
 .app-shell .traditional-outline {
@@ -287,6 +295,8 @@
   inset: 0 10px 0 0;
   pointer-events: none;
 }
+/* Only the open outline takes precedence over the page and zoom controls (25). */
+.question-rail.is-open { z-index: 26; }
 .question-rail-track {
   position: absolute;
   top: 50%;
@@ -363,6 +373,16 @@
   line-height: 20px;
 }
 .question-rail-heading > svg { flex: none; color: var(--cm-theme-accent-ink); }
+.question-rail-heading > [role="status"] {
+  margin-left: auto;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  font-weight: 400;
+}
+.question-rail-card .outline-rows { position: relative; width: 100%; }
+.question-rail-card .outline-row { position: absolute; inset-inline: 0; display: flex; gap: 4px; }
+.app-shell .question-rail-card .outline-row .outline-entry.heading-entry { width: 100%; }
+.app-shell .question-rail-card .outline-row .outline-entry.question-entry { flex-shrink: 1; }
 /* The card is as tall as its outline, up to the paper's height, then scrolls. */
 .question-rail-card > .sidebar-overlay-scroll-shell { flex: 1 1 auto; display: flex; flex-direction: column; }
 .question-rail-card > .sidebar-overlay-scroll-shell > .sidebar-overlay-scroll-area { position: relative !important; inset: auto; flex: 1 1 auto; min-height: 0; }

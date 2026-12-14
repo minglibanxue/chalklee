@@ -1,3 +1,4 @@
+import { OutlineRows } from "./OutlineRows";
 import { List } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +12,7 @@ interface QuestionRailProps {
   /** Questions of the open file that sit in the basket; the outline marks their numbers. */
   basketQuestionIds?: ReadonlySet<string>;
   currentQuestionId: string | null;
-  onOutline(item: OutlineItem): void;
+  onOutline(item: OutlineItem): void | Promise<void>;
 }
 
 const OPEN_DELAY_MS = 90;
@@ -20,8 +21,9 @@ const RAIL_INSET_PX = 24;
 const HEADING_WEIGHT = 1.6;
 /** A 2px line and a 2px gap: tighter, a long document's lines read as a grey band rather than a structure. */
 const MIN_STEP = 4;
-/** Controls a question puts in the paper's right margin while it is being edited; the rail gives way to them. */
-const MARGIN_CONTROLS = ".chalklee-question-add";
+/** Controls a question puts near the paper's right edge while active; the rail gives way if they overlap. */
+const CONTROL_TARGET = ".chalklee-question-add, .chalklee-question-bar";
+const MARGIN_CONTROLS = ".chalklee-question-add, .chalklee-question-object:is(.is-editing, .selected, .menu-open) > .chalklee-question-object-head > .chalklee-question-bar";
 const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
 
 interface RailMeasurement {
@@ -42,7 +44,29 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const [open, setOpen] = useState(false);
   const [openedPapers] = useState(() => new WeakSet<HTMLElement>());
   // Changing tabs moves the portal. Build the outline list the first time it opens on that paper.
-  const showEntries = open || Boolean(scroller && openedPapers.has(scroller));
+  const windowed = outline.length > 300;
+  const showEntries = open || (!windowed && Boolean(scroller && openedPapers.has(scroller)));
+  const [status, setStatus] = useState("");
+  const navigation = useRef(0);
+  useEffect(() => {
+    setStatus("");
+    return () => { navigation.current++; };
+  }, [scroller, open]);
+  const navigate = async (item: OutlineItem) => {
+    const request = ++navigation.current;
+    setStatus("");
+    const timer = window.setTimeout(() => {
+      if (request === navigation.current) setStatus("正在定位…");
+    }, 150);
+    try {
+      await onOutline(item);
+      if (request === navigation.current) setStatus("");
+    } catch {
+      if (request === navigation.current) setStatus("暂时无法定位，请重试");
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
   useLayoutEffect(() => {
     if (open && scroller) openedPapers.add(scroller);
   }, [open, openedPapers, scroller]);
@@ -52,7 +76,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const measurementRef = useRef<RailMeasurement | null>(null);
   const scheduleRef = useRef<(() => void) | null>(null);
   const hasOutline = outline.length > 0;
-  const marks = useMemo(() => railMarks(outline, available / MIN_STEP), [outline, available]);
+  const marks = useMemo(() => railMarks(outline, available / MIN_STEP || (windowed ? 1 : 0)), [outline, available]);
   const marksRef = useRef(marks);
   const step = railStep(available, marks.reduce((sum, mark) => sum + (mark.heading ? HEADING_WEIGHT : 1), 0));
   const openTimer = useRef<number | null>(null);
@@ -102,6 +126,8 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     if (!scroller || !hasOutline) return;
     let frame: number | null = null;
     let index: { outline: readonly OutlineItem[]; elements: OutlineElements } | undefined;
+    // Track bars as they mount and unmount. Their parent determines whether they are active.
+    const controls = new Set([...scroller.querySelectorAll<HTMLElement>(CONTROL_TARGET)].filter(node => !node.closest(MEASUREMENT)));
     const schedule = () => {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
@@ -114,9 +140,11 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
         const inView = measureOutlineVisibility(scroller, outline, index.elements);
         const height = scroller.clientHeight - RAIL_INSET_PX * 2;
         const track = trackRef.current;
-        const controls = scroller.querySelectorAll<HTMLElement>(MARGIN_CONTROLS);
-        const yielding = Boolean(track && controls.length
-          && railYields(track.getBoundingClientRect(), Array.from(controls, element => element.getBoundingClientRect())));
+        const active: DOMRect[] = [];
+        for (const control of controls) {
+          if (control.matches(MARGIN_CONTROLS)) active.push(control.getBoundingClientRect());
+        }
+        const yielding = Boolean(track && active.length && railYields(track.getBoundingClientRect(), active));
         measurementRef.current = { scroller, outline, inView, yielding };
         // Only line packing affects the React tree. Scroll highlights are paint.
         paintRailVisibility(track, cardRef.current, marksRef.current, measurementRef.current);
@@ -137,13 +165,12 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     resize?.observe(scroller);
     // Text edits can change geometry. Reindex only when navigation targets can change.
     const mutations = typeof MutationObserver === "undefined" ? null : new MutationObserver(records => {
-      if (records.some(changesOutlineTargets)) { index = undefined; schedule(); }
-      // ChalkLee publishes changed pagination explicitly. An ordinary text
-      // edit that keeps its page geometry does not need another full outline
-      // measurement. Other viewer surfaces still follow their DOM mutations.
-      else if (!scroller.querySelector(".chalklee-editor-content") || records.some(changesMarginControls)) schedule();
+      const changed = updateRailTargets(scroller, records, index?.elements, controls);
+      // The editor also publishes changed pagination. Other viewer surfaces
+      // can resize on text edits alone.
+      if (changed || !scroller.querySelector(".chalklee-editor-content")) schedule();
     });
-    mutations?.observe(scroller, { childList: true, characterData: true, attributes: true, attributeFilter: ["data-node-id"], subtree: true });
+    mutations?.observe(scroller, { childList: true, characterData: true, attributes: true, attributeFilter: ["data-node-id"], attributeOldValue: true, subtree: true });
     return () => {
       scheduleRef.current = null;
       measurementRef.current = null;
@@ -161,9 +188,37 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
 
   const isCurrent = (item: OutlineItem) => Boolean(item.kind === "question" && currentQuestionId
     && (item.id === currentQuestionId || item.groupId === currentQuestionId || item.childQuestionIds?.includes(currentQuestionId)));
+  const inView = measurementRef.current?.inView ?? EMPTY_OUTLINE_IDS;
+  const initial = open && windowed ? outline.find(item => inView.has(item.id) && isCurrent(item))
+    ?? outline.find(item => item.kind === "question" && inView.has(item.id))
+    ?? outline.findLast(item => inView.has(item.id)) : undefined;
+  const entry = (item: OutlineItem) => {
+    const question = item.kind === "question" ? questionOutlinePresentation(item.label, item.number) : null;
+    const level = Math.min(3, Math.max(1, item.level || 1));
+    const inBasket = Boolean(question && (basketQuestionIds?.has(item.id) || item.groupId && basketQuestionIds?.has(item.groupId) || item.childQuestionIds?.some(id => basketQuestionIds?.has(id))));
+    const tooltip = [item.label, inBasket ? "已在选题篮" : null].filter(Boolean).join("\n");
+    return (
+      <button
+        type="button"
+        key={item.id}
+        className={`outline-entry level-${level}${question ? " question-entry" : " heading-entry"}${question?.unnumbered ? " is-unnumbered" : ""}${inBasket ? " in-basket" : ""}`}
+        data-outline-kind={item.kind ?? "heading"}
+        data-outline-id={item.id}
+        title={tooltip}
+        aria-label={question ? tooltip : undefined}
+        aria-current={isCurrent(item) ? "true" : undefined}
+        data-in-view={question && measurementRef.current?.inView.has(item.id) ? "" : undefined}
+        onClick={() => void navigate(item)}
+      >
+        {question ? <span className="outline-index">{question.index}</span> : null}
+        {inBasket ? <i className="outline-basket-dot" aria-hidden="true" /> : null}
+        <span className="outline-label">{question ? question.text : item.label}</span>
+      </button>
+    );
+  };
   const focusEntry = () => {
     const card = cardRef.current;
-    (card?.querySelector<HTMLElement>('.outline-entry[aria-current="true"]') ?? card?.querySelector<HTMLElement>(".outline-entry"))?.focus();
+    (card?.querySelector<HTMLElement>('.outline-entry[aria-current="true"]') ?? card?.querySelector<HTMLElement>(".outline-entry[data-in-view]") ?? card?.querySelector<HTMLElement>(".outline-entry"))?.focus();
   };
   const onCardKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -184,31 +239,9 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
       <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label="章节目录"
         onMouseEnter={() => enter(0)} onMouseLeave={leave} onKeyDown={onCardKeyDown}
         onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
-        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span></h2>
+        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span>{status && <span role="status">{status}</span>}</h2>
         {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel="当前文档目录">
-          {outline.map(item => {
-            const question = item.kind === "question" ? questionOutlinePresentation(item.label, item.number) : null;
-            const level = Math.min(3, Math.max(1, item.level || 1));
-            const inBasket = Boolean(question && (basketQuestionIds?.has(item.id) || item.groupId && basketQuestionIds?.has(item.groupId) || item.childQuestionIds?.some(id => basketQuestionIds?.has(id))));
-            const tooltip = [item.label, inBasket ? "已在选题篮" : null].filter(Boolean).join("\n");
-            return (
-              <button
-                type="button"
-                key={item.id}
-                className={`outline-entry level-${level}${question ? " question-entry" : " heading-entry"}${question?.unnumbered ? " is-unnumbered" : ""}${inBasket ? " in-basket" : ""}`}
-                data-outline-kind={item.kind ?? "heading"}
-                data-outline-id={item.id}
-                title={tooltip}
-                aria-label={question ? tooltip : undefined}
-                aria-current={isCurrent(item) ? "true" : undefined}
-                onClick={() => onOutline(item)}
-              >
-                {question ? <span className="outline-index">{question.index}</span> : null}
-                {inBasket ? <i className="outline-basket-dot" aria-hidden="true" /> : null}
-                <span className="outline-label">{question ? question.text : item.label}</span>
-              </button>
-            );
-          })}
+          {windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry)}
         </SidebarOverlayScrollArea> : null}
       </div>
     </div>,
@@ -297,38 +330,66 @@ function paintRailVisibility(
   }
 }
 
+const MEASUREMENT = "[data-paper-measurement]";
 const OUTLINE_TARGET = "[data-node-id]";
-type OutlineElements = Map<string, HTMLElement[]>;
-
-function changesOutlineTargets(record: MutationRecord) {
-  if (record.type === "attributes") return true;
-  if (record.type !== "childList") return false;
-  const containsTarget = (nodes: NodeList) => Array.from(nodes).some(node => {
-    if (node.nodeType !== 1) return false;
-    const element = node as Element;
-    return element.matches(OUTLINE_TARGET) || Boolean(element.querySelector(OUTLINE_TARGET));
-  });
-  return containsTarget(record.addedNodes) || containsTarget(record.removedNodes);
-}
-
-function changesMarginControls(record: MutationRecord) {
-  if (record.type !== "childList") return false;
-  return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element
-    && (node.matches(MARGIN_CONTROLS) || node.querySelector(MARGIN_CONTROLS)));
-}
+type OutlineElements = Map<string, Set<HTMLElement>>;
 
 function findOutlineElements(scroller: HTMLElement, outline: readonly OutlineItem[]): OutlineElements {
-  const wanted = new Set(outline.flatMap(item => [item.id, item.blankId, item.groupId]));
   const elements: OutlineElements = new Map();
+  for (const item of outline) {
+    for (const id of [item.id, item.blankId, item.groupId]) {
+      if (id && !elements.has(id)) elements.set(id, new Set());
+    }
+  }
   // A node broken across pages shows as several pieces carrying the same id.
   for (const element of scroller.querySelectorAll<HTMLElement>(OUTLINE_TARGET)) {
+    if (element.closest?.(MEASUREMENT)) continue;
     const id = element.dataset.nodeId;
-    if (!id || !wanted.has(id)) continue;
-    const siblings = elements.get(id);
-    if (siblings) siblings.push(element);
-    else elements.set(id, [element]);
+    if (id) elements.get(id)?.add(element);
   }
   return elements;
+}
+
+// Editing an image, paragraph or formula replaces nodes with their own IDs.
+// Reconcile just those subtrees, including nodes moved between two parents
+// in the same commit, without rescanning the rest of the book.
+function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], elements: OutlineElements | undefined, controls: Set<HTMLElement>) {
+  let changed = false;
+  const update = (element: HTMLElement) => {
+    const id = element.getAttribute("data-node-id");
+    const targets = id && elements?.get(id);
+    const control = element.matches(CONTROL_TARGET);
+    if (!targets && !control) return;
+    const present = scroller.contains(element);
+    if (targets) {
+      if (present) targets.add(element);
+      else targets.delete(element);
+    }
+    if (control) {
+      if (present) controls.add(element);
+      else controls.delete(element);
+    }
+    changed = true;
+  };
+  for (const record of records) {
+    if ((record.target as HTMLElement).closest?.(MEASUREMENT)) continue;
+    if (record.type === "attributes") {
+      const target = record.target as HTMLElement;
+      if (record.oldValue && elements?.get(record.oldValue)?.delete(target)) changed = true;
+      update(target);
+    } else if (record.type === "childList") {
+      for (const node of [...record.removedNodes, ...record.addedNodes]) {
+        if (node.nodeType !== 1) continue;
+        const element = node as HTMLElement;
+        if (element.matches(MEASUREMENT)) continue;
+        update(element);
+        if (element.childElementCount) {
+          for (const child of element.querySelectorAll<HTMLElement>(`${OUTLINE_TARGET}, ${CONTROL_TARGET}`)) update(child);
+        }
+      }
+    }
+  }
+  return changed;
 }
 
 /**
@@ -355,11 +416,16 @@ function measureOutlineVisibility(scroller: HTMLElement, outline: readonly Outli
   }
   // A section includes ordinary paragraphs and source-page images as well as
   // structured questions. Its heading stays current until the next peer or ancestor.
+  // Full papers have no data-paper-from. Stop at the editor root instead of
+  // walking every question in search of a missing attribute on each scroll.
+  const firstBlock = Number(scroller.querySelector<HTMLElement>(".chalklee-editor-content, [data-paper-from]")?.dataset.paperFrom);
   const sectionsInView = new Set<string>();
   const nextSections: { level: number; top: number }[] = [];
   for (let index = outline.length - 1; index >= 0; index--) {
     const item = outline[index];
-    const top = item.kind !== "question" ? geometry.get(item.id)?.top : undefined;
+    if (item.kind === "question") continue;
+    // The currently visible paragraphs can belong to an unmounted section.
+    const top = geometry.get(item.id)?.top ?? (item.headingBlock !== undefined && item.headingBlock < firstBlock ? -Infinity : undefined);
     if (top === undefined) continue;
     while (nextSections.length && nextSections.at(-1)!.level > item.level) nextSections.pop();
     const next = nextSections.at(-1);
