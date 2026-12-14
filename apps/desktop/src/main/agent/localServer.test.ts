@@ -207,7 +207,7 @@ describe("local external-agent MCP and browser editor", () => {
     const listing = readBody(await agent.callTool({ name: "document_questions", arguments: { path: "paper.chalklee", includeContent: true } }));
     expect(listing.questions[0]).toMatchObject({ id: "q1", number: "3" });
     const edits = [{ questionId: "q1", patch: { answer: ["B"], attrs: { score: 5, tags: ["代数"] } } }];
-    expect(readBody(await agent.callTool({ name: "question_update", arguments: { path: "paper.chalklee", expectedRevision: listing.revision, edits } }))).toMatchObject({ saved: true });
+    expect(readBody(await agent.callTool({ name: "question_update", arguments: { path: "paper.chalklee", expectedRevision: listing.revision, edits, teacherTags: true } }))).toMatchObject({ saved: true });
     expect(service.workspaceService.updateQuestions).toHaveBeenCalledWith("paper.chalklee", listing.revision, edits, { outside: true });
     const invalid = await agent.callTool({ name: "question_update", arguments: { path: "paper.chalklee", expectedRevision: listing.revision, edits: [{ questionId: "q1", patch: { attrs: { id: "overwrite" } } }] } });
     expect(invalid.isError).toBe(true); expect(service.workspaceService.updateQuestions).toHaveBeenCalledOnce();
