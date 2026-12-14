@@ -32,9 +32,9 @@ interface InspectorProps {
   onOutline(item: OutlineItem): void;
   /**
    * Selects a question or box on the paper for its page: the one given, else the one selected last, else the one the
-   * teacher is looking at; false when there is none.
+   * teacher is looking at; false when there is none. Quietly, only its page shows it, the caret and view kept.
    */
-  onSelect?(kind: "question" | "box" | "knowledge", id?: string): boolean;
+  onSelect?(kind: "question" | "box" | "knowledge", id?: string, options?: { quiet?: boolean }): boolean;
   /**
    * Where the app puts rows of the document's properties: a ChalkLee's original and conversion record and its version
    * history go in its overview card; a page's or note's version history in a card of its own.
@@ -50,7 +50,8 @@ interface InspectorProps {
  * question and one for the box selected last, each kept while the other is used. Opening either selects that question
  * or box on the paper, or the one in view before any is selected, and steps through them. Selecting on the paper turns
  * to its page only until the teacher chooses or works on the document's, which then stays put while the teacher selects
- * and types. A row that opens many choices, such as the document's heading looks, opens them on a page of their own
+ * and types. A page that shows with none selected in this document, as on opening another or after removing the one it
+ * showed, shows the one in view without moving the caret. A row that opens many choices, such as the document's heading looks, opens them on a page of their own
  * over its page, with a way back to the row; a cover, contents, header or footer selected opens so too.
  *
  * A template's sample paper shows only what the template keeps: its looks, paper, header and footer, and its boxes.
@@ -136,6 +137,19 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
   const steps = questionStepsShown ?? listedSteps;
   const unit = shownTab === "box" ? "个盒子" : shownTab === "knowledge" ? "条知识" : "题";
   const selectionHeld = shownTab === "box" ? heldBox : shownTab === "knowledge" ? heldKnowledge : heldQuestion;
+  // None selected yet in this document, the page takes the one in view rather than sending the teacher to the paper;
+  // quietly, as the teacher did not ask: selecting a whole question or piece would let a keystroke replace it.
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+  const unheld = paged && !hidden && shownTab !== "document" && !selectionHeld ? shownTab : null;
+  useEffect(() => {
+    if (!unheld) return;
+    // A document just opened publishes its properties a moment before its paper can be asked: tried again until then.
+    let timer = 0, tries = 0;
+    const attempt = () => { if (!selectRef.current?.(unheld, undefined, { quiet: true }) && ++tries < 10) timer = window.setTimeout(attempt, 100); };
+    attempt();
+    return () => window.clearTimeout(timer);
+  }, [unheld, file?.path]);
 
   return (
     <aside className="workspace-inspector document-outline-panel" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>

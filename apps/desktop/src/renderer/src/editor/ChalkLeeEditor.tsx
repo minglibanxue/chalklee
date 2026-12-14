@@ -4324,9 +4324,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return true;
     },
     scrollElement: () => scrollerRef.current,
-    selectForProperties: (kind, id) => {
+    selectForProperties: (kind, id, options) => {
       const scroller = scrollerRef.current;
-      if (!editor || !scroller) return false;
+      // A document in a tab behind the shown one has no part in the properties.
+      if (!editor || !scroller?.getClientRects().length) return false;
       const view = scroller.getBoundingClientRect();
       if (kind === "knowledge") {
         const spans = knowledgeSpansRef.current;
@@ -4343,6 +4344,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           return rect && rect.bottom > view.top && rect.top < view.bottom;
         }) ?? spans.find(span => (firstOf(span)?.getBoundingClientRect().top ?? -Infinity) >= view.bottom) ?? spans.at(-1);
         if (!chosen) return false;
+        if (options?.quiet) { setHeldKnowledgeId(chosen.id); return true; }
         flushChalkLeePendingEditorDrafts(editor);
         const transaction = chalkLeeSelectKnowledgeTransaction(editor.state, chosen);
         if (transaction) editor.view.dispatch(transaction);
@@ -4377,6 +4379,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
       const chosenId = chosen?.dataset.nodeId;
       if (!chosen || !chosenId) return false;
+      if (options?.quiet) {
+        if (kind === "box" ? !findChalkLeeBox(editor.state.doc, chosenId) : !findChalkLeeQuestionContext(editor.state.doc, chosenId)) return false;
+        (kind === "box" ? setHeldBoxId : setHeldQuestionId)(chosenId);
+        return true;
+      }
       // Scrolled to unless half of it shows already.
       const away = inView(chosen) ? undefined : chosen;
       if (kind === "box") {
