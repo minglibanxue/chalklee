@@ -208,8 +208,10 @@ export function cliErrorMessage(provider: AiCliProviderId, raw: string, missing 
   if (missing) return `没有找到 ${label}。请先安装 ${label}，或在 ChalkLee AI 设置中填写它的程序位置。`;
   const detail = raw.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 400);
   // A plan's allowance used up, which another model's may not be: said in the words a conversion knows a spent balance by.
-  if (/usage.?limit|hit your (?:usage )?limit|(?:5-hour|weekly|daily|monthly) limit|limit (?:reached|exceeded)|out of (?:credits|quota)|insufficient.{0,10}(?:credits|quota|balance)|credits? (?:exhausted|used up)|额度|余额/i.test(raw)
-    && !(/rate.?limit|too many requests|\b429\b/i.test(raw) && !/usage.?limit|hit your|额度已?用(?:尽|完)|余额不足|加量包|out of (?:credits|quota)|insufficient/i.test(raw))) {
+  // Doubao says "Too many requests" once an account has asked a couple of hundred times, and goes on saying it for about
+  // half an hour (2.40.2): an allowance, not a pace that waiting a few seconds gets past.
+  if ((provider === "doubao-cli" && /too many requests/i.test(raw)) || (/usage.?limit|hit your (?:usage )?limit|(?:5-hour|weekly|daily|monthly) limit|limit (?:reached|exceeded)|out of (?:credits|quota)|insufficient.{0,10}(?:credits|quota|balance)|credits? (?:exhausted|used up)|额度|余额/i.test(raw)
+    && !(/rate.?limit|too many requests|\b429\b/i.test(raw) && !/usage.?limit|hit your|额度已?用(?:尽|完)|余额不足|加量包|out of (?:credits|quota)|insufficient/i.test(raw)))) {
     return `${label} 的使用额度已用完，额度恢复后可以继续。${detail ? `（${detail}）` : ""}`;
   }
   if (/not (?:logged|signed) in|please (?:log|sign) ?in|login[ _]required|未登录|登录已过期|run .{0,20}login|authenticat(?:e|ion) (?:required|failed)|unauthori[sz]ed|\b401\b|invalid api key|oauth token/i.test(raw)) {

@@ -84,6 +84,9 @@ describe("a conversion's request as one message to a command-line tool", () => {
     expect(conversionServiceProblem(spent)).toBe(BALANCE_PROBLEM);
     expect(conversionServiceProblem(cliErrorMessage("codex", "You've hit your usage limit. Try again in 2 hours."))).toBe(BALANCE_PROBLEM);
     expect(conversionServiceProblem(cliErrorMessage("codebuddy", "429 额度已用尽，请访问以下链接，购买加量包以获取更多额度：https://www.codebuddy.cn/profile/usage"))).toBe(BALANCE_PROBLEM);
+    const doubao = cliErrorMessage("doubao-cli", "Too many requests. Please try again later. (error code 710022004)");
+    expect(conversionServiceProblem(doubao)).toBe(BALANCE_PROBLEM);
+    expect(isRateLimitFailure(doubao)).toBe(false);
     const limited = cliErrorMessage("claude-code", "API Error: 429 rate_limit_error: Number of requests has exceeded your rate limit");
     expect(conversionServiceProblem(limited)).toBeUndefined();
     expect(isRateLimitFailure(limited)).toBe(true);
