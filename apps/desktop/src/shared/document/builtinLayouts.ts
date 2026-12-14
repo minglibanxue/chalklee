@@ -345,6 +345,12 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
     // A4 with the margins a printed handout is bound at: 上 1.85cm, 下 1.75cm, 左右 2cm.
     page: { size: "A4", orientation: "portrait", marginsPt: { top: 52.4, right: 56.7, bottom: 49.6, left: 56.7 } },
     body: { fontFamilies: SERIF_CN, fontSizePt: 10.5, lineHeight: 1.485714 },
+    // 页眉照蓝绿：左边讲义名称、右边页码，字与讲义正文同是思源宋体，底下一道细线。页码在页眉，页脚就不
+    // 再印一遍。
+    headerFooter: {
+      header: { left: "{title}", right: "第 {page} 页／共 {pages} 页", rule: true },
+      fontFamilies: SERIF_CN, color: "#374151", ruleColor: "#4b5563"
+    },
     questionNumbering: numbers("#3b5b92", { style: "plain", fontWeight: "bold" })
   }
 ];

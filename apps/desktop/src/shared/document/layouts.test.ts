@@ -234,6 +234,13 @@ describe("ChalkLee layouts", () => {
     expect(looks.body.look).toMatchObject({ fontSizePt: 10.5, textAlign: "justify", firstLineIndentPt: 21 });
     expect(looks["q.analysis"].look).toMatchObject({ fontSizePt: 10.5, textAlign: "left", spaceBeforePt: 0, spaceAfterPt: 0 });
     expect(looks.h1.look.fontFamilies?.[0]).toBe("Source Han Serif CN");
+    // 页眉照蓝绿：左边讲义名称、右边页码，底下一道细线，字与正文同是思源宋体；页码搬到了页眉。
+    expect(document.appearance.headerFooter).toMatchObject({
+      header: { left: "{title}", right: "第 {page} 页／共 {pages} 页", rule: true },
+      color: "#374151", ruleColor: "#4b5563"
+    });
+    expect(document.appearance.headerFooter?.fontFamilies?.[0]).toBe("Source Han Serif CN");
+    expect(document.appearance.headerFooter?.footer).toBeUndefined();
     // 例题 counts 例1, 练习 counts 练1, both in the blue the headings use.
     const example = chalkLeeCategoryNumbering(document.appearance.styles, "example")!;
     expect(chalkLeeCategoryNumberText(example, 1)).toBe("例1");
