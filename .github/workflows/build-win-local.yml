@@ -1,0 +1,51 @@
+name: Build Windows x64 installer (download only)
+
+# 只打包，不发布：没有 tag、不建 Release、不上架。安装包只挂在这一次运行的
+# Artifacts 上，下载要登录 GitHub，公开仓库也一样，默认保留 30 天。
+#
+# 怎么用：把要打包的提交推到 build-win-local 分支（或在这里点 Run workflow）。
+#   git push origin feat/line-height:build-win-local
+# 跑完在 Actions → 这次运行 → 页面底部的 Artifacts 里下载
+# ChalkLee-win-x64-installer.zip，解压得到安装程序。
+on:
+  push:
+    branches: [build-win-local]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # electron-builder 带 --publish never，所以这一步只产出 dist/ 下的文件。
+      - name: Build Windows x64 installer
+        run: npm run package:win
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path dist -Filter '*.exe' -File | Where-Object { $_.Name -notlike '*uninstaller*' } | Select-Object -First 1
+          if (-not $exe) { throw 'No installer was produced in dist/.' }
+          Write-Host "Installer: $($exe.Name) ($([math]::Round($exe.Length / 1MB, 1)) MB)"
+          "EXE_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChalkLee-win-x64-installer
+          path: ${{ env.EXE_PATH }}
+          if-no-files-found: error
+          # 自己用，留一个月够了；要更久就把数字调大（最多 90）。
+          retention-days: 30
