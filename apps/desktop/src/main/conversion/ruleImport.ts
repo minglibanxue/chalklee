@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { chalkLeeReferencedAssetIds, type ChalkLeeBlockNode } from "@chalklee/format";
@@ -110,6 +111,25 @@ export const unreadUnits = (input: PreparedImport) => input.units.every(unit => 
  * any other page, such as a scan, stays as its image for ChalkLee AI to convert later. `crop`: cut the formulas the
  * text layer cannot hold from the page, which only a document to save needs.
  */
+/**
+ * The pictures printed in the same place on three pages or more, in the top or bottom margin, as a publisher's or a
+ * sharing site's mark is: page decoration, left out. Each is the same bitmap in the PDF each time, where a question's
+ * figure is not printed again in the same place. By the ID of its block.
+ */
+function marginMarks(read: readonly ImportUnit[]): Set<string> {
+  const near = (a: readonly number[], b: readonly number[]) => a.every((value, index) => Math.abs(value - b[index]) <= 15);
+  const found = new Map<string, { page: number; box: readonly number[]; id: string }[]>();
+  for (const unit of read) for (const region of ruleLayer(unit)?.regions ?? []) {
+    const [, top, , height] = region.box;
+    if (!("figure" in region && region.figure) || !unit.page || top < 880 && top + height > 120) continue;
+    const image = unit.images.find(image => image.id !== unit.id && image.pageBounds && near(image.pageBounds, region.box));
+    if (!image) continue;
+    const hash = createHash("sha256").update(image.dataUrl).digest("hex");
+    found.set(hash, [...found.get(hash) ?? [], { page: unit.page, box: region.box, id: `${region.ref}_image` }]);
+  }
+  return new Set([...found.values()].flatMap(places => new Set(places.map(place => place.page)).size >= 3 && places.every(place => near(place.box, places[0].box)) ? places.map(place => place.id) : []));
+}
+
 function pdfPagesByText(input: PreparedImport, crop = true, recognized: RecognizedPages = new Map()): { units: ImportUnit[]; kept: number[] } {
   const kept: number[] = [];
   const units = input.units.map(unit => {
@@ -122,6 +142,8 @@ function pdfPagesByText(input: PreparedImport, crop = true, recognized: Recogniz
     const preserved = preserveImportPage(unit, page);
     return { ...unit, nativeReferences: true, blocks: preserved.blocks, images: [{ ...page, id: preserved.asset.id }] };
   });
+  const marks = marginMarks(input.units);
+  for (const unit of units) unit.blocks = unit.blocks.filter(block => block.type !== "image" || !marks.has(String(block.attrs?.id)));
   joinParagraphsAcrossPages(units, input.units);
   placeCaptionedFigures(units);
   if (kept.length < units.length) assignPdfSourceRoles(units, compileSplitRules(input.splitRules!));

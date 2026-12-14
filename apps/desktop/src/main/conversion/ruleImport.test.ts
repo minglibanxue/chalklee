@@ -334,6 +334,26 @@ describe("converting by rules", () => {
       .toEqual(["——（美）布莱恩·蒂尔尼《西欧中世纪史》", "问题：根据材料，概括中世纪西欧城市兴起的原因。"]);
   });
 
+  it("leaves out a picture printed in the same place in the bottom margin of every page, as a sharing site's mark, and keeps a figure", () => {
+    const mark = "data:image/png;base64,bWFyaw==", corner: [number, number, number, number] = [788, 938, 178, 38];
+    const page = (number: number, extra: any[] = [], regions: any[] = []) => {
+      const read = unit(number, [text(`p${number}_1`, `${number}. 第${number}题（  ）`), ...options(number, 1), ...extra, figure(`pdf_${number}_figure_9`)],
+        [...regions, { ref: `pdf_${number}_figure_9`, text: "", box: corner, figure: true }]);
+      read.images.push({ id: `pdf_image_${number}_9`, dataUrl: mark, widthPt: 120, heightPt: 26, pageBounds: corner } as any);
+      return read;
+    };
+    const figured = page(2, [figure("pdf_2_figure_1")], [{ ref: "pdf_2_figure_1", text: "", box: [100, 420, 200, 120], figure: true }]);
+    figured.images.push({ id: "pdf_image_2_1", dataUrl: blank, widthPt: 120, heightPt: 72, pageBounds: [100, 420, 200, 120] } as any);
+    const read = (pages: any[]) => {
+      const preview = previewRuleConversion({ ...twoPages(pages[0], pages[1]), units: pages } as any);
+      if (!("lines" in preview)) throw new Error("not read");
+      return preview.lines.filter(line => line.text.includes("［图片］")).map(line => line.page);
+    };
+    expect(read([page(1), figured, page(3)])).toEqual([2]);
+    // On two pages it may still be a figure printed again.
+    expect(read([page(1), page(2)])).toEqual([1, 2]);
+  });
+
   it("takes a figure captioned with its question to that question, from a row of figures on the next page, before its options", () => {
     const input = {
       sourcePath: "/tmp/卷.pdf", sourceHash: "0".repeat(64), page: importAppearance().page, warnings: [], splitRules: compileMarkerRules({ version: 1, rules: [] }), units: [
