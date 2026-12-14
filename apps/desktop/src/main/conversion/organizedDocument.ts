@@ -4,6 +4,7 @@ import { importPunctuatedQuestionStart, importQuestionAnchors } from "../../shar
 import { normalizeImportLayout } from "./documentImport";
 import { placePartSolutions } from "./partSolutions";
 import { moveNamedFiguresToStems } from "./stemFigures";
+import { settleSectionTitles } from "./sectionTitles";
 import { dropRepeatedEndings } from "./repeatedEndings";
 import { missingChoiceNotices } from "./missingChoices";
 import { joinBrokenLines } from "./brokenLines";
@@ -21,14 +22,16 @@ type Block = ChalkLeeDocument["content"]["content"][number];
  * What the program puts right in a whole paper once it is organized, whoever organized it: solutions printed part by part
  * go to their parts, an answer key's ending that only repeats the paper's beginning goes, a group with nothing in common is
  * no group, choices left after their question go back to it, a question holding two sets of choices is two, a material
- * goes with the questions it says it is for, a figure the stem names goes to the stem, printed scores are read, and lines
- * broken over a page and pictures printed in a row are put together. `layout` is the paper's own layout, set before the layout is normalized. Returns what is to
+ * goes with the questions it says it is for, a figure the stem names goes to the stem, the paper's title printed again on
+ * its pages goes and titles of one series are titles alike, printed scores are read, and lines broken over a page and
+ * pictures printed in a row are put together. `layout` is the paper's own layout, set before the layout is normalized. Returns what is to
  * be told of the paper and the formulas taken out on purpose, which are not missing from it.
  */
 export function settleOrganizedDocument(document: ChalkLeeDocument, input: PreparedImport, layout?: (document: ChalkLeeDocument) => void) {
   placePartSolutions(document);
   moveNamedFiguresToStems(document);
   const removedFormulas = dropRepeatedEndings(document);
+  settleSectionTitles(document);
   document.content.content = document.content.content.flatMap(ungroupBareQuestions);
   takeBackChoices(document);
   // Two sets of choices in one question mean the number of the next question went unread: it is put back as a question.

@@ -2,6 +2,7 @@ import { importSectionLabel, isImportAnswerHeading } from "../../shared/conversi
 import { importPunctuatedQuestionStart } from "../../shared/conversion/questionAnchors";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
 import { serviceTurns } from "./serviceTurns";
+import { isOpeningTitle, openingTitle, sectionSeries } from "./sectionTitles";
 
 /**
  * The first pass of reference assembly: the whole paper is organized in one reply per part,
@@ -54,9 +55,19 @@ function turns(options: { source: string; credentials: ImportCredentials; signal
 /** "【拓展运用】" before "(4)…": a title printed inside a question; a part cut there leaves the question's last parts to the next one. */
 const titleInQuestion = (entry: PlanEntry, next: PlanEntry | undefined) => /^\s*【[^【】]{1,12}】\s*$/.test(entry.text)
   && !(next && (next.role === "heading" || importSectionLabel(next.text) || importPunctuatedQuestionStart(next.text)));
-const startsSection = (entries: PlanEntry[], index: number) => {
+/**
+ * Where a book or paper of no printed titles shows its parts all the same: its title printed again at the top of a page,
+ * and titles of one series ("第 1 天打卡练习", "第 2 天打卡练习", …).
+ */
+function titledStarts(entries: PlanEntry[]): Set<number> {
+  const title = openingTitle(entries.map(entry => ({ text: entry.text, question: entry.questionNumber !== undefined })));
+  const first = entries.findIndex(entry => isOpeningTitle(title, entry.text));
+  const short = entries.flatMap((entry, at) => ["body", "heading"].includes(entry.role) && entry.text.length <= 40 ? [{ at, text: entry.text }] : []);
+  return new Set([...entries.flatMap((entry, at) => at > first && isOpeningTitle(title, entry.text) ? [at] : []), ...[...sectionSeries(short)].map(index => short[index].at)]);
+}
+const startsSection = (entries: PlanEntry[], index: number, titled: Set<number>) => {
   const entry = entries[index];
-  return entry.role === "heading" && !titleInQuestion(entry, entries[index + 1]) || Boolean(importSectionLabel(entry.text)) || entry.role !== "answer" && isImportAnswerHeading(entry.text);
+  return entry.role === "heading" && !titleInQuestion(entry, entries[index + 1]) || titled.has(index) || Boolean(importSectionLabel(entry.text)) || entry.role !== "answer" && isImportAnswerHeading(entry.text);
 };
 const startsQuestion = (entry: PlanEntry, previous: PlanEntry | undefined) =>
   entry.role === "body" && entry.questionNumber !== undefined && entry.questionNumber !== previous?.questionNumber;
@@ -73,12 +84,12 @@ export function referencePlanRanges(entries: PlanEntry[], within: (index: number
   const length = upTo.at(-1)!, byLength = long ? Math.ceil(length / PART_CHARACTERS) : 0;
   const parts = Math.min(long ? Infinity : MAX_PARTS, Math.max(1, Math.round(entries.length / PART_SIZE), byLength));
   const even = (part: number) => !long ? Math.round(entries.length * part / parts) : part >= parts ? entries.length : Math.max(1, upTo.findIndex(at => at >= length * part / parts));
-  const cuts = [0];
+  const cuts = [0], titled = titledStarts(entries);
   for (let part = 1; part < parts; part++) {
     const target = even(part), window = long ? Math.floor(Math.min(target - even(part - 1), even(part + 1) - target) / 2) : Math.floor(entries.length / parts / 2);
     let best: number | undefined, bestScore = Infinity;
     for (let index = Math.max(cuts.at(-1)! + 1, target - window); index <= Math.min(entries.length - 1, target + window); index++) {
-      const kind = within(index) ? undefined : startsSection(entries, index) ? 0 : startsQuestion(entries[index], entries[index - 1]) ? 1 : undefined;
+      const kind = within(index) ? undefined : startsSection(entries, index, titled) ? 0 : startsQuestion(entries[index], entries[index - 1]) ? 1 : undefined;
       if (kind === undefined) continue;
       const score = kind * window + Math.abs(index - target);
       if (score < bestScore) { best = index; bestScore = score; }
@@ -93,10 +104,10 @@ export function referencePlanRanges(entries: PlanEntry[], within: (index: number
 
 /** Where to halve a part that did not come back: at a section or question start nearest the middle. */
 function splitPoint(entries: PlanEntry[], range: { from: number; to: number }, within: (index: number) => boolean = () => false): number {
-  const target = Math.floor((range.from + range.to) / 2), window = Math.floor((range.to - range.from) / 4);
+  const target = Math.floor((range.from + range.to) / 2), window = Math.floor((range.to - range.from) / 4), titled = titledStarts(entries);
   let best = target, bestScore = Infinity;
   for (let index = Math.max(range.from + 1, target - window); index <= Math.min(range.to - 1, target + window); index++) {
-    const kind = within(index) ? undefined : startsSection(entries, index) ? 0 : startsQuestion(entries[index], entries[index - 1]) ? 1 : undefined;
+    const kind = within(index) ? undefined : startsSection(entries, index, titled) ? 0 : startsQuestion(entries[index], entries[index - 1]) ? 1 : undefined;
     if (kind === undefined) continue;
     const score = kind * window + Math.abs(index - target);
     if (score < bestScore) { best = index; bestScore = score; }
