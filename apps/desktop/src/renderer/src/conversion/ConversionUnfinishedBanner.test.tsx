@@ -127,7 +127,7 @@ describe("unfinished conversion banner on a document", () => {
     expect(place.title).toBe(`第 5 题：${item.reason}`);
     await click(place.textContent!);
     expect(handlers.onReveal).toHaveBeenCalledWith(item);
-    await click("框出修改");
+    await click("框出给 AI 改");
     expect(handlers.onFrame).toHaveBeenCalledWith(item, "q5");
   });
   it("checks a place off only when ChalkLee AI changed the document, and brings it back on undo", async () => {
@@ -150,7 +150,7 @@ describe("unfinished conversion banner on a document", () => {
     const handlers = { ...callbacks(), onFrame: vi.fn(() => true), missing: (place: { question?: string }) => place.question === "26" };
     render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 25, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] }), handlers);
     expect(container.querySelector(".source-conversion-place")!.textContent).toBe("第 26 题：文档里没有这道题，原稿上的题目可能没有转换出来");
-    await click("框出修改");
+    await click("框出给 AI 改");
     expect(handlers.onFrame).toHaveBeenLastCalledWith(expect.objectContaining({ question: "26", reason: "文档里没有这道题，原稿上的题目可能没有转换出来" }), "q26@6");
   });
   it("steps through the places to check and leaves each one once it is checked", async () => {
