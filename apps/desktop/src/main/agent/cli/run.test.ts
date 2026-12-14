@@ -6,6 +6,8 @@ import type { AssistantEvent, AssistantUiContext } from "../../../shared/agent/a
 import { AssistantMemory } from "../assistant/memory";
 import { AssistantService } from "../assistant/service";
 import { LocalAgentServer } from "../localServer";
+import { cliRequestStream } from "./request";
+import { setCliRunHost } from "./runHost";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
 
@@ -41,10 +43,95 @@ process.stdin.on("end", async () => {
 });
 `;
 
+// ACP sends notifications, permission requests and responses on the same pipe. Exercise the actual
+// stdio relay against the run's private MCP server, including the confirmation that holds up the call.
+const FAKE_DOUBAO = String.raw`#!/usr/bin/env node
+const assert = require("node:assert/strict");
+const { createInterface } = require("node:readline");
+const { spawn } = require("node:child_process");
+const send = value => console.log(JSON.stringify({jsonrpc:"2.0", ...value}));
+const sessionId = "test";
+const update = update => send({method:"session/update",params:{sessionId,update}});
+const scenario = process.env.FAKE_CLI_SCENARIO;
+const conversion = scenario === "pages" || scenario === "skipped";
+const images = conversion || scenario === "picture";
+const args = images ? {} : {path:"旧试卷.chalklee"};
+let server, relay, replies;
+const permission = (id, title) => send({id,method:"session/request_permission",params:{sessionId,
+  toolCall:{kind:"other",toolCallId:"step" + id,title,rawInput:args}, options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
+const call = async (id,method,params) => {
+  relay.stdin.write(JSON.stringify({jsonrpc:"2.0",id,method,params}) + "\n");
+  return JSON.parse((await replies.next()).value);
+};
+createInterface({ input: process.stdin }).on("line", async line => {
+  const {id,method,params,result} = JSON.parse(line);
+  if (method === "initialize") {
+    assert.deepEqual(process.argv.slice(2), ["acp","serve","--permission-mode","default",...(conversion ? ["--model","4","--effort","low"] : [])]);
+    if (process.env.FAKE_CLI_SCENARIO === "login") return send({id,error:{code:-32000,message:"login_required: 当前未登录"}});
+    send({id,result:{protocolVersion:1}});
+  } else if (method === "session/new") {
+    assert.deepEqual(require("node:fs").readdirSync(params.cwd), []);
+    [server] = params.mcpServers;
+    relay = spawn(server.command,server.args,{env:Object.fromEntries(server.env.map(({name,value})=>[name,value]))});
+    replies = createInterface({input:relay.stdout})[Symbol.asyncIterator]();
+    assert.equal((await call("discover","server/discover",{})).error.code,-32601);
+    const listed = (await call(1,"tools/list",{})).result.tools.map(tool=>tool.name);
+    assert.equal(listed.includes("view_attachments"), images);
+    if (conversion) assert.deepEqual(listed, ["view_attachments"]);
+    else assert.ok(listed.includes("file_trash") && !listed.includes("conversion_open"));
+    send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});
+  } else if (method === "session/prompt") {
+    if (images) {
+      const prompt = params.prompt[0].text;
+      if (conversion) assert.ok(prompt.includes("上页\n[图片 1]\n下页\n[图片 2]") && !prompt.includes("UEFHRQ=="));
+      if (scenario === "skipped") {
+        relay.stdin.end();
+        update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"猜测的结果"}});
+        return send({id:3,result:{stopReason:"end_turn"}});
+      }
+      update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"正在使用mcp__acp_ab12__view_attachments"});
+      return permission(4, server.name + " / view_attachments");
+    }
+    assert.ok(params.prompt[0].text.includes("旧试卷"));
+    if (process.env.FAKE_CLI_SCENARIO === "read") {
+      update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"读取文件内容"});
+      return;
+    }
+    update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"正在使用mcp__acp_abc123__file_trash"});
+    permission(1, "other / file_trash");
+  } else if (id === 4) {
+    assert.equal(result.outcome.optionId, "ok");
+    const response = await call(2,"tools/call",{name:"view_attachments",arguments:{}});
+    relay.stdin.end();
+    const content = response.result.content;
+    assert.deepEqual(content.filter(part=>part.type==="image").map(part=>part.data),conversion?["UEFHRQ==","Q1JPUA=="]:["UEFHRQ=="]);
+    update({sessionUpdate:"tool_call_update",toolCallId:"step4",status:"completed",rawOutput:response.result});
+    update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"已看图"}});
+    send({id:3,result:{stopReason:"end_turn"}});
+  } else if (id === 1) {
+    assert.equal(result.outcome.optionId, "no");
+    permission(2, server.name + " / shell");
+  } else if (id === 2) {
+    assert.equal(result.outcome.optionId, "no");
+    permission(3, server.name + " / file_trash");
+  } else if (id === 3) {
+    assert.equal(result.outcome.optionId, "ok");
+    const response = await call(2,"tools/call",{name:"file_trash",arguments:args});
+    relay.stdin.end();
+    assert.equal(response.result.isError,true);
+    update({sessionUpdate:"tool_call_update",toolCallId:"step3",status:"completed",rawOutput:response.result});
+    update({sessionUpdate:"tool_call_update",toolCallId:"duplicate",status:"completed",rawOutput:response.result});
+    for (const text of ["已","取消。"]) update({sessionUpdate:"agent_message_chunk",content:{type:"text",text}});
+    send({id:3,result:{stopReason:"end_turn"}});
+  }
+});
+`;
+
 describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-line tool", () => {
   let root: string, state: string, bin: string, log: string, events: AssistantEvent[], server: LocalAgentServer, service: AssistantService, ui: ReturnType<typeof vi.fn>;
   /** The program location set in the configuration, if any. */
   let command: string | undefined;
+  let provider: "claude-code" | "doubao-cli";
   const context = (): AssistantUiContext => ({ workspaceRoot: root, activeDocument: { path: path.join(root, "期中试卷.chalklee"), name: "期中试卷.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null, openDocuments: [], basketCount: 0 });
   const settled = (conversationId: string, after = 0) => vi.waitFor(() => {
     const done = events.slice(after).find(event => event.type === "conversation" && event.conversation.id === conversationId && !event.conversation.running);
@@ -63,12 +150,13 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     process.env.FAKE_CLI_LOG = log;
     events = [];
     command = undefined;
+    provider = "claude-code";
     ui = vi.fn(async () => ({}));
     server = new LocalAgentServer({ port: 0, rendererDirectory: state, createMcp: () => { throw new Error("unused"); }, invoke: async () => undefined });
     await server.start();
     service = new AssistantService({
       root: () => root, memory: new AssistantMemory(path.join(state, "memory.json")), stateDirectory: state, emit: event => events.push(event),
-      credentials: async () => ({ baseUrl: "", model: "default", apiKey: "", cli: { provider: "claude-code", ...(command ? { command } : {}) } }),
+      credentials: async () => ({ baseUrl: "", model: "default", apiKey: "", cli: { provider, ...(command ? { command } : {}) } }),
       toolContext: () => ({
         documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), editedDocuments: () => [], undoneDocuments: () => [] } as any,
         app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
@@ -127,6 +215,73 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     expect(second).toMatch(/## 老师\n把旧试卷删掉[\s\S]*\[步骤 file_trash[\s\S]*已移到废纸篓。[\s\S]*现在需要你回应的消息：[\s\S]*谢谢/);
     // Earlier messages leave out the interface state they carried.
     expect(second.indexOf("当前文档")).toBeGreaterThan(second.indexOf("现在需要你回应的消息"));
+  });
+
+  it("routes only the current Doubao session's tools to the assistant and respects a declined action", async () => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    const { conversationId } = await service.send({ text: "把旧试卷删掉", context: context() });
+    const approval = await vi.waitFor(() => {
+      const event = events.find(item => item.type === "approval" && item.approval);
+      if (event?.type !== "approval" || !event.approval) throw new Error("no approval yet");
+      return event.approval;
+    }, { timeout: 4000 });
+    expect(approval.title).toContain("旧试卷.chalklee");
+    service.approve(conversationId, approval.id, false);
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBeNull();
+    expect(ui).not.toHaveBeenCalled();
+    expect(conversation.messages.map(message => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
+    expect(conversation.messages[1]).toMatchObject({ content: [{ type: "toolCall", id: approval.toolCallId, name: "file_trash" }] });
+    expect(conversation.messages[2]).toMatchObject({ isError: true, toolName: "file_trash" });
+    expect(conversation.messages[3]).toMatchObject({ content: [{ type: "text", text: "已取消。" }] });
+  });
+
+  it("delivers a picture to Doubao without adding an attachment lookup to the chat history", async () => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    process.env.FAKE_CLI_SCENARIO = "picture";
+    const { conversationId } = await service.send({ text: "看这张图", context: context(), images: [{ data: "UEFHRQ==", mimeType: "image/png" }] });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBeNull();
+    expect(conversation.messages.map(message => message.role)).toEqual(["user", "assistant"]);
+    expect(conversation.messages[1]).toMatchObject({ role: "assistant", content: [{ type: "text", text: "已看图" }] });
+  });
+
+  it.each(["pages", "skipped"])("only accepts a Doubao conversion after it receives the ordered pictures (%s)", async scenario => {
+    const command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    process.env.FAKE_CLI_SCENARIO = scenario;
+    setCliRunHost(create => server.registerRun(create));
+    try {
+      const ask = cliRequestStream({ provider: "doubao-cli", command, model: "4", levels: ["low", "medium", "high"], searchPath: path.dirname(process.execPath) });
+      const reply = await ask({ id: "4", api: "openai-completions", provider: "chalklee" }, { messages: [{
+        role: "user", timestamp: 1, content: [
+          { type: "text", text: "上页" }, { type: "image", data: "UEFHRQ==", mimeType: "image/png" },
+          { type: "text", text: "下页" }, { type: "image", data: "Q1JPUA==", mimeType: "image/png" }
+        ]
+      }] }).result();
+      if (scenario === "skipped") {
+        expect(reply.stopReason).toBe("error");
+        expect(reply.errorMessage).toContain("未能获取本次图片");
+        expect(reply.content).toEqual([]);
+      } else {
+        expect(reply.stopReason).toBe("stop");
+        expect(reply.content).toEqual([{ type: "text", text: "已看图" }]);
+      }
+    } finally { setCliRunHost(undefined); }
+  });
+
+  it.each([["login", "doubao login"], ["read", "已停止本次回答"]])("handles Doubao %s without authorizing other operations", async (scenario, reason) => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    process.env.FAKE_CLI_SCENARIO = scenario;
+    const { conversationId } = await service.send({ text: "看看旧试卷", context: context() });
+    expect((await settled(conversationId)).error).toContain(reason);
+    expect(ui).not.toHaveBeenCalled();
   });
 
   it("stops the tool when the teacher stops the reply", async () => {

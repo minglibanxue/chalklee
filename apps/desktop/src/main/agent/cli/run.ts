@@ -9,9 +9,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import type { ChalkLeeTool } from "../tools/toolKit";
 import { cliErrorMessage, cliLaunch, cliToolName, readCodexServers, type CliImage } from "./agents";
+import { runDoubao } from "./doubao";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
 import { cliConversationPrompt } from "./prompt";
+import { cliAttachments } from "./runHost";
 import { cliToolText, createCliRunMcp, type CliToolAnswer } from "./runMcp";
 import { appLog } from "../../diagnostics/log";
 
@@ -130,7 +132,8 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
   if (!program) throw new Error(cliErrorMessage(provider, "", true));
   const directory = await mkdtemp(path.join(os.tmpdir(), "chalklee-ai-"));
   let calls = Promise.resolve();
-  const run = options.openRun(() => createCliRunMcp(options.tools, (name, args, callSignal) => {
+  const attachments = cliAttachments(provider, options.images);
+  const run = options.openRun(() => createCliRunMcp(options.tools, attachments, (name, args, callSignal) => {
     // One call at a time, as in the built-in assistant: edits to the same document must not race.
     const step = calls.then(async (): Promise<CliToolAnswer> => {
       const tool = cliToolName(name, known);
@@ -145,7 +148,13 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
     calls = step.then(() => undefined, () => undefined);
     return step;
   }));
-  try {
+  const execute = async () => {
+    const input = {
+      model: options.model, reasoning: options.reasoning, systemPrompt: options.systemPrompt, prompt: cliConversationPrompt(options.branch),
+      mcp: { url: run.url, token: run.token }, tools: options.tools.map(tool => tool.name), directory
+    };
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath };
+    if (provider === "doubao-cli") return runDoubao({ program, env, signal }, { ...input, attachments }, handle);
     const images: CliImage[] = [];
     for (const [index, image] of options.images.entries()) {
       const file = path.join(directory, `picture-${index + 1}.${IMAGE_EXTENSIONS[image.mimeType] ?? "png"}`);
@@ -153,8 +162,7 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
       images.push({ path: file, mimeType: image.mimeType, data: image.data });
     }
     const launch = cliLaunch({
-      provider, model: options.model, reasoning: options.reasoning, systemPrompt: options.systemPrompt, prompt: cliConversationPrompt(options.branch),
-      images, mcp: { url: run.url, token: run.token }, tools: options.tools.map(tool => tool.name), directory,
+      ...input, provider, images,
       ...(provider === "codex" ? { codexServers: await readCodexServers() } : {})
     });
     for (const [name, content] of Object.entries(launch.files)) {
@@ -162,12 +170,15 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
       await mkdir(path.dirname(file), { recursive: true });
       await writeFile(file, content, { mode: 0o600 });
     }
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath, ...launch.env };
+    Object.assign(env, launch.env);
     for (const name of launch.removeEnv ?? []) delete env[name];
     const parse = createCliParser(launch.dialect);
+    return runCliProcess({ program, args: launch.args, cwd: directory, env, stdin: launch.stdin, signal, onLine: line => parse(line).forEach(handle) });
+  };
+  try {
     let exit: Awaited<ReturnType<typeof runCliProcess>>;
     try {
-      exit = await runCliProcess({ program, args: launch.args, cwd: directory, env, stdin: launch.stdin, signal, onLine: line => parse(line).forEach(handle) });
+      exit = await execute();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       throw new Error(cliErrorMessage(provider, error instanceof Error ? error.message : "", code === "ENOENT" || code === "EACCES"));

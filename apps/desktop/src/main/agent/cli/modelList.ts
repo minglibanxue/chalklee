@@ -102,9 +102,25 @@ function parseRows(catalog: CliCatalog, lines: string[]) {
   }
 }
 
-export function parseModelList(catalog: CliCatalog, provider: "cursor" | "qoder" | "opencode", output: string[]) {
+export function parseModelList(catalog: CliCatalog, provider: "cursor" | "qoder" | "opencode" | "doubao-cli", output: string[]) {
   const lines = output.map(stripVTControlCharacters);
   if (provider === "opencode") return openCode(catalog, lines);
+  if (provider === "doubao-cli") {
+    for (const line of lines) {
+      let reply;
+      try { reply = JSON.parse(line); } catch { continue; }
+      const list = reply?.result;
+      if (reply?.is_error || list?.type !== "model_list" || !Array.isArray(list.models)) continue;
+      for (const model of list.models) {
+        addModel(catalog, model?.id, model?.efforts);
+        const levels = catalog.models.get(model?.id)?.levels;
+        if (!levels) continue;
+        if (model.is_default) catalog.current = model.id;
+        if (Array.isArray(model.efforts) && model.efforts.includes("none") && !levels.includes("off")) levels.unshift("off");
+      }
+    }
+    return;
+  }
   parseRows(catalog, lines);
   if (provider === "cursor") cursorVariants(catalog);
 }

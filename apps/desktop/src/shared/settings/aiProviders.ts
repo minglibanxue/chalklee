@@ -8,7 +8,7 @@ export type AiProviderId =
   | "ollama" | "openai-compatible" | "anthropic-compatible" | "custom" | AiCliProviderId;
 
 /** Coding tools installed on this computer that run ChalkLee AI's conversations with the account they are signed in to. */
-export type AiCliProviderId = "claude-code" | "codex" | "codebuddy" | "opencode" | "cursor" | "qoder";
+export type AiCliProviderId = "claude-code" | "codex" | "codebuddy" | "doubao-cli" | "opencode" | "cursor" | "qoder";
 
 /** Providers that run separate sites per region; keys from one site do not work on the other. */
 export interface AiProviderRegion {
@@ -41,7 +41,7 @@ export interface AiProviderPreset {
   custom?: boolean;
   /** The service is run by the maker of its own models, so a configuration is named by the model alone. */
   official?: boolean;
-  /** A command-line tool on this computer: no address or key, conversations only. */
+  /** A command-line tool on this computer: no address or key needed. */
   cli?: AiCliPreset;
 }
 
@@ -68,6 +68,15 @@ export const AI_PROXY_MODES: readonly { value: AiProxyMode; label: string }[] = 
 
 /** The tool chooses its own model unless a configuration names one. */
 export const AI_CLI_DEFAULT_MODEL = "default";
+
+/** Keep Doubao's numeric IDs for requests, including Auto, which differs from following the CLI. */
+const doubaoModelLabels = new Map([["9", "Auto"], ["4", "Doubao 2.1 Turbo"]]);
+const doubaoModelIds = new Map([...doubaoModelLabels].map(([id, label]) => [label.toLowerCase(), id]));
+
+export const aiModelLabel = (provider: AiProviderId | undefined, id: string) =>
+  provider === "doubao-cli" ? doubaoModelLabels.get(id) ?? id : id;
+export const aiModelId = (provider: AiProviderId, label: string) =>
+  provider === "doubao-cli" ? doubaoModelIds.get(label.toLowerCase()) ?? label : label;
 
 const OPENAI_APIS: readonly AiApiStyle[] = ["openai-completions", "openai-responses"];
 const CHAT: readonly AiApiStyle[] = ["openai-completions"];
@@ -207,6 +216,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     { id: "codex", label: "Codex CLI", mark: "X", description: "使用本机 Codex 登录的账号", cli: { programs: ["codex"], login: "codex login", pictures: true } },
     { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", pictures: true } },
     { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy", pictures: true } },
+    { id: "doubao-cli", label: "豆包 CLI", mark: "豆", description: "使用本机豆包 CLI 登录的账号", cli: { programs: ["doubao"], login: "doubao login", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
     { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli", "qoder"], login: "qodercli" } }
@@ -241,7 +251,7 @@ const AUTO_NAME_LENGTH = 56;
  */
 export function defaultAiServiceName(provider: AiProviderId, model?: string): string {
   const label = aiProviderPreset(aiProviderGroup(provider)).label;
-  const id = model?.trim();
+  const id = aiModelLabel(provider, model?.trim() ?? "");
   if (!id || id === AI_CLI_DEFAULT_MODEL && isAiCliProvider(provider)) return label;
   return (aiProviderPreset(provider).official ? id : `${label} ${id}`).slice(0, AUTO_NAME_LENGTH).trim();
 }

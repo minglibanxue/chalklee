@@ -4,17 +4,16 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage, ImageContent, Message, TextContent, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import { effectiveThinking } from "../modelThinking";
 import { serviceTurns } from "../../conversion/serviceTurns";
 import { appLog } from "../../diagnostics/log";
-import { version as desktopVersion } from "../../../../package.json";
-import { cliErrorMessage, cliLaunch, readCodexServers, type CliBlock, type CliImage } from "./agents";
+import { cliErrorMessage, cliLaunch, numberedPrompt, readCodexServers, type CliBlock, type CliImage } from "./agents";
+import { runDoubao } from "./doubao";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
-import { openCliRun } from "./runHost";
+import { cliAttachments, createCliMcp, openCliRun, type CliAttachments } from "./runHost";
 
 /**
  * A command-line tool answering a model request of a conversion, as a model service would: one run of the tool for
@@ -113,20 +112,16 @@ export function cliRequest(messages: readonly Message[]): Request {
 }
 
 /** The request's tools over MCP; a call is only taken down, never run here: the conversion runs it once this run ends. */
-function relayMcp(tools: readonly Tool[], take: (name: string, args: Record<string, unknown>) => void) {
-  const server = new McpServer({ name: "chalklee", version: desktopVersion });
-  server.server.registerCapabilities({ tools: { listChanged: false } });
-  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(tool => ({ name: tool.name, description: tool.description, inputSchema: JSON.parse(JSON.stringify(tool.parameters)) }))
-  }));
-  server.server.setRequestHandler(CallToolRequestSchema, (request, extra) => {
-    take(request.params.name, (request.params.arguments ?? {}) as Record<string, unknown>);
+function relayMcp(tools: readonly Tool[], attachments: CliAttachments, take: (name: string, args: Record<string, unknown>) => void) {
+  return createCliMcp(tools.map(tool => ({
+    name: tool.name, description: tool.description, inputSchema: JSON.parse(JSON.stringify(tool.parameters))
+  })), attachments, (name, args, signal) => {
+    take(name, args);
     // The run is stopped before this is answered.
     return new Promise<CallToolResult>(resolve => {
-      extra.signal.addEventListener("abort", () => resolve({ isError: true, content: [{ type: "text", text: "已停止。" }] }), { once: true });
+      signal.addEventListener("abort", () => resolve({ isError: true, content: [{ type: "text", text: "已停止。" }] }), { once: true });
     });
   });
-  return server;
 }
 
 const emptyUsage = (): AssistantMessage["usage"] => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
@@ -215,34 +210,18 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
       const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
       const stopper = new AbortController();
       let settle: ReturnType<typeof setTimeout> | undefined;
-      run = openCliRun(() => relayMcp(request.tools, (name, args) => {
+      const attachments = cliAttachments(setup.provider, request.blocks.filter(block => block.type === "image"));
+      run = openCliRun(() => relayMcp(request.tools, attachments, (name, args) => {
         calls.push({ name, args });
         clearTimeout(settle);
         settle = setTimeout(() => stopper.abort(), CALLS_SETTLE_MS);
       }));
 
-      const blocks: CliBlock[] = [];
-      for (const block of request.blocks) {
-        if (block.type === "text") { blocks.push(block); continue; }
-        const file = path.join(directory, `picture-${blocks.length + 1}.${EXTENSIONS[block.mimeType] ?? "png"}`);
-        await writeFile(file, Buffer.from(block.data, "base64"));
-        blocks.push({ type: "image", image: { path: file, mimeType: block.mimeType, data: block.data } satisfies CliImage });
-      }
-      const launch = cliLaunch({
-        provider: setup.provider, model: setup.model, reasoning: cliReasoning(setup.reasoning ?? options?.reasoning, setup.levels),
+      const input = {
+        model: setup.model, reasoning: cliReasoning(setup.reasoning ?? options?.reasoning, setup.levels),
         systemPrompt: setup.json ? `${request.systemPrompt}\n\n${JSON_ONLY}` : request.systemPrompt,
-        prompt: "", images: [], blocks, mcp: { url: run.url, token: run.token }, tools: request.tools.map(tool => tool.name), directory,
-        ...(setup.provider === "codex" ? { codexServers: await readCodexServers() } : {})
-      });
-      for (const [name, content] of Object.entries(launch.files)) {
-        const file = path.join(directory, name);
-        await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, content, { mode: 0o600 });
-      }
-      const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath, ...launch.env };
-      for (const name of launch.removeEnv ?? []) delete env[name];
-
-      const parse = createCliParser(launch.dialect);
+        mcp: { url: run.url, token: run.token }, tools: request.tools.map(tool => tool.name), directory
+      };
       let fatal: string | undefined, usage: AssistantMessage["usage"] | undefined;
       let silent: ReturnType<typeof setTimeout> | undefined;
       const quiet = new AbortController();
@@ -253,12 +232,43 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
         if (event.type === "text" || event.type === "thinking") grow(event.type, event.text);
         else if (event.type === "error" && event.fatal) fatal ??= event.message;
       };
-      let exit: Awaited<ReturnType<typeof runCliProcess>>;
-      try {
-        exit = await runCliProcess({
-          program, args: launch.args, cwd: directory, env, stdin: launch.stdin, signal: AbortSignal.any([outer, stopper.signal, quiet.signal, ...late ? [late] : []]),
+      const execute = async () => {
+        const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath };
+        const signal = AbortSignal.any([outer, stopper.signal, quiet.signal, ...late ? [late] : []]);
+        if (setup.provider === "doubao-cli") {
+          return runDoubao({ program, env, signal }, { ...input, attachments, prompt: numberedPrompt(request.blocks) }, event => {
+            heard();
+            handle(event);
+          });
+        }
+        const blocks: CliBlock[] = [];
+        for (const block of request.blocks) {
+          if (block.type === "text") { blocks.push(block); continue; }
+          const file = path.join(input.directory, `picture-${blocks.length + 1}.${EXTENSIONS[block.mimeType] ?? "png"}`);
+          await writeFile(file, Buffer.from(block.data, "base64"));
+          blocks.push({ type: "image", image: { path: file, mimeType: block.mimeType, data: block.data } satisfies CliImage });
+        }
+        const launch = cliLaunch({
+          ...input, provider: setup.provider, prompt: "", images: [], blocks,
+          ...(setup.provider === "codex" ? { codexServers: await readCodexServers() } : {})
+        });
+        for (const [name, content] of Object.entries(launch.files)) {
+          const file = path.join(input.directory, name);
+          await mkdir(path.dirname(file), { recursive: true });
+          await writeFile(file, content, { mode: 0o600 });
+        }
+        Object.assign(env, launch.env);
+        for (const name of launch.removeEnv ?? []) delete env[name];
+
+        const parse = createCliParser(launch.dialect);
+        return runCliProcess({
+          program, args: launch.args, cwd: input.directory, env, stdin: launch.stdin, signal,
           onLine: line => { heard(); usage = reportedUsage(line) ?? usage; parse(line).forEach(handle); }
         });
+      };
+      let exit: Awaited<ReturnType<typeof runCliProcess>>;
+      try {
+        exit = await execute();
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         throw new Error(cliErrorMessage(setup.provider, error instanceof Error ? error.message : "", code === "ENOENT" || code === "EACCES"));

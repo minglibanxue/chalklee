@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type MutableRefO
 import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
-  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
+  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelId, aiModelLabel, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
@@ -334,10 +334,13 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
   const listed = services.services.filter(item => purpose === "chat" || aiConvertsOriginals(item.provider));
   // One configuration holds one model, so the choice is named by the configuration.
   const options: AppSelectOption[] = [
-    ...listed.flatMap(item => item.models.map(model => ({
-      value: modelValue(item.id, model), label: item.name, meta: aiModelMeta(item.name, model), disabled: !aiServiceReady(item),
-      title: aiServiceReady(item) ? aiModelMeta(item.name, model) ?? item.name : "请先填写这个配置的 API Key"
-    }))),
+    ...listed.flatMap(item => item.models.map(model => {
+      const meta = aiModelMeta(item.name, aiModelLabel(item.provider, model));
+      return {
+        value: modelValue(item.id, model), label: item.name, meta, disabled: !aiServiceReady(item),
+        title: aiServiceReady(item) ? meta ?? item.name : "请先填写这个配置的 API Key"
+      };
+    })),
     { value: ADD_CHOICE, label: "添加 AI 大模型…", group: "", action: true }
   ];
   const providerOf = (value: string) => services.services.find(item => item.id === value.split("\u0000")[0])?.provider;
@@ -385,7 +388,7 @@ function ConfigRow({ service, onOpen }: { service: AiServiceView; onOpen(): void
   // A typed address tells two compatible services apart; a configuration named after its model or tool already shows it.
   const source = preset.cli ? service.name === label ? "" : label : region ? `${label}（${region.label}）` : label;
   const detail = [source, ...(preset.custom ? [hostOf(service.baseUrl)] : []),
-    ...service.models.map(model => aiModelMeta(service.name, model)).filter((model): model is string => Boolean(model))].filter(Boolean).join("，");
+    ...service.models.map(model => aiModelMeta(service.name, aiModelLabel(service.provider, model))).filter((model): model is string => Boolean(model))].filter(Boolean).join("，");
   return <ServiceRow settingId={`service-${service.id}`} icon={service.provider} name={service.name} kind={SERVICE_TYPE_LABELS.model} detail={detail} onOpen={onOpen}
     warning={aiServiceReady(service) ? undefined : service.models.length ? "未填写 Key" : "未添加模型"} />;
 }
@@ -439,7 +442,9 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
     const fields = providerFields(defaultProviderPlan(initialProvider));
     return service
     ? { name: service.name, nameIsCustom: service.nameIsCustom ?? true, provider: service.provider, baseUrl: service.baseUrl, api: service.api,
-      models: service.models.slice(0, 1).filter(model => !(isAiCliProvider(service.provider) && model === AI_CLI_DEFAULT_MODEL)), proxy: service.proxy, proxyUrl: service.proxyUrl ?? "", command: service.command ?? "" }
+      models: service.models.slice(0, 1).filter(model => !(isAiCliProvider(service.provider) && model === AI_CLI_DEFAULT_MODEL))
+        .map(model => aiModelLabel(service.provider, model)),
+      proxy: service.proxy, proxyUrl: service.proxyUrl ?? "", command: service.command ?? "" }
     : { ...fields, name: defaultConfigName(defaultAiServiceName(fields.provider, fields.models[0]), others), nameIsCustom: false, proxy: "direct", proxyUrl: "", command: "" };
   },
     // Fixed per form: the form is keyed by configuration, and saving returns to the list.
@@ -499,7 +504,8 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
     changed();
   };
   const draft = (): AiServiceDraft => ({
-    id: service?.id, provider: form.provider, name: form.name, nameIsCustom: form.nameIsCustom, baseUrl: form.baseUrl, api: form.api, models: form.models,
+    id: service?.id, provider: form.provider, name: form.name, nameIsCustom: form.nameIsCustom, baseUrl: form.baseUrl, api: form.api,
+    models: form.models.map(model => aiModelId(form.provider, model)),
     proxy: form.proxy, proxyUrl: form.proxy === "custom" ? form.proxyUrl : undefined, structureModel: service?.structureModel,
     apiKey: keyChanged ? apiKey.trim() : undefined, ...(preset.cli && form.command.trim() ? { command: form.command.trim() } : {})
   });
@@ -591,7 +597,7 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
   const fetched = models.key === modelKey ? models.items.filter(id => !recommendedModels.includes(id)) : [];
   const modelOptions: AppSelectOption[] = preset.cli ? [
     { value: "", label: followCli },
-    ...fetched.map(id => ({ value: id, label: id })),
+    ...fetched.map(id => aiModelLabel(form.provider, id)).map(label => ({ value: label, label })),
     ...(models.key === modelKey && (models.loading || models.error) ? [{
       value: FETCH_MODELS, label: models.loading ? "正在读取模型列表…" : "未能读取列表，可手动填写", disabled: true, title: models.error
     }] : [])
@@ -622,10 +628,12 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
   return <div className="settings-form" data-tour={service ? undefined : "ai-new"}>
     <SettingsBackLink label="ChalkLee AI" onClick={onBack} />
     <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps, conversionHandOff) : undefined} />
-    <SettingsGroup footnote={!service && isDeepSeekService(form.baseUrl)
-      ? "保存后会自动补齐 DeepSeek OCR 和 DeepSeek 搜索，可在“模型和服务”中分别修改或删除。"
-      : !service && isZhipuCnService(form.baseUrl)
-        ? "保存后会自动补齐智谱 GLM-OCR 和智谱联网搜索，可在“模型和服务”中分别修改或删除。" : undefined}>
+    <SettingsGroup footnote={form.provider === "doubao-cli"
+      ? "豆包可能保留对话和原稿内容，也可能读取工作区外的本机文件。"
+      : !service && isDeepSeekService(form.baseUrl)
+        ? "保存后会自动补齐 DeepSeek OCR 和 DeepSeek 搜索，可在“模型和服务”中分别修改或删除。"
+        : !service && isZhipuCnService(form.baseUrl)
+          ? "保存后会自动补齐智谱 GLM-OCR 和智谱联网搜索，可在“模型和服务”中分别修改或删除。" : undefined}>
       <SettingsRow id="ai-provider" label="提供商">
         <AppSelect className="settings-select" label="提供商" value={providerOption} options={providerOptions("model")} menuWidth={260}
           renderOptionIcon={option => <ServiceIcon value={option.value} />}

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { AI_CLI_DEFAULT_MODEL, AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId } from "../../../shared/settings/aiProviders";
 import { cliSearchPath, resolveCliProgram, runCliProcess, type CliProcessOptions } from "./process";
+import { cliErrorMessage } from "./agents";
 import { addCodeBuddyModel, addModel, parseModelList, type CliCatalog, type CliModelThinking } from "./modelList";
 
 export type { CliModelThinking } from "./modelList";
@@ -126,7 +127,12 @@ async function readCatalog(provider: AiCliProviderId, command?: string): Promise
         if (size > 16 * 1024 * 1024) stop.abort();
         else lines.push(line);
       } });
-      let result = await list(provider === "opencode" ? ["models", "--verbose", "--pure"] : ["--list-models"]);
+      let result = await list(provider === "opencode" ? ["models", "--verbose", "--pure"]
+        : provider === "doubao-cli" ? ["model", "list", "--json"] : ["--list-models"]);
+      if (provider === "doubao-cli" && !result.aborted && result.code !== 0) {
+        const error = json(lines.at(-1) ?? "")?.error;
+        throw new Error(cliErrorMessage(provider, error?.message ?? (typeof error === "string" ? error : result.stderr)));
+      }
       if (provider === "opencode" && result.code !== 0 && !result.aborted) {
         // Older tools can list IDs even when they cannot print variants.
         lines.length = 0;

@@ -378,6 +378,32 @@ console.log("unrelated-max - Another model");
     expect((await getAiCredentials()).model).toBe("demo-low");
   });
 
+  it.skipIf(process.platform === "win32")("uses Doubao for conversion with its own model and effort levels", async () => {
+    const command = path.join(electron.userData, "local doubao");
+    await writeFile(command, `#!/usr/bin/env node
+if (process.argv.slice(2).join(" ") !== "model list --json") process.exit(1);
+console.log(JSON.stringify({type:"result",is_error:false,result:{type:"model_list",models:[
+  {id:"9",name:"Auto",is_default:true,efforts:["low","medium","high"]},
+  {id:"seed-lite",name:"豆包 Lite",efforts:["high","none","low","unknown"]},
+  {id:"--invalid",efforts:["low"]}
+]}}));`, { mode: 0o700 });
+    const config = draft({ provider: "doubao-cli", name: "", models: [], command });
+    expect(await listAiModels(config)).toEqual(["9", "seed-lite"]);
+    const follow = await saveAiService(config);
+    expect(follow.services[0]).toMatchObject({ name: "豆包 CLI", hasApiKey: false, models: ["default"] });
+    expect(follow.reasoningLevels).toEqual(["default", "low", "medium", "high"]);
+    expect(follow.conversion).toEqual({ serviceId: follow.savedId, model: "default" });
+    const named = await saveAiService({ ...config, models: ["seed-lite"] });
+    expect((await selectAiModel(named.savedId, "seed-lite")).reasoningLevels).toEqual(["default", "off", "low", "high"]);
+    await setAiReasoning("high");
+    expect(await getAiCredentials()).toMatchObject({ model: "seed-lite", cli: { provider: "doubao-cli", command, reasoning: "high" } });
+    expect(await getAiCredentials("conversion")).toMatchObject({ baseUrl: "cli:doubao-cli", model: "default", cli: { provider: "doubao-cli", command, levels: ["low", "medium", "high"] } });
+    await selectAiModel(named.savedId, "seed-lite", "conversion");
+    const conversion = await getAiCredentials("conversion");
+    expect(conversion).toMatchObject({ model: "seed-lite", cli: { provider: "doubao-cli", levels: ["off", "low", "high"] } });
+    expect(conversion.cli?.reasoning).toBeUndefined();
+  });
+
   it.skipIf(process.platform === "win32")("reads CodeBuddy models and keeps chat effort separate from conversion steps", async () => {
     const command = path.join(electron.userData, "local codebuddy");
     await writeFile(command, `#!/usr/bin/env node

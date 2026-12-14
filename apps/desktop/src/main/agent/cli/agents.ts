@@ -22,7 +22,7 @@ export interface CliImage { path: string; mimeType: string; data: string }
 export type CliBlock = { type: "text"; text: string } | { type: "image"; image: CliImage };
 
 export interface CliRunInput {
-  provider: AiCliProviderId;
+  provider: Exclude<AiCliProviderId, "doubao-cli">;
   model: string;
   reasoning?: AiThinkingLevel;
   systemPrompt: string;
@@ -96,16 +96,15 @@ function claudeStdin(input: CliRunInput, head = "") {
   return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
-/** Words and pictures for a tool that takes pictures as files ahead of the words: each picture is named by its number. */
+/** Preserve the position of each picture when it travels separately from the words. */
+export function numberedPrompt(blocks: readonly ({ type: "text"; text: string } | { type: "image" })[]): string {
+  let count = 0;
+  const text = blocks.map(block => block.type === "text" ? block.text : `[图片 ${++count}]`).join("\n");
+  return count ? `随消息附上的图片按先后编号，[图片 1] 是第 1 张，以此类推；文中的 [图片 N] 指第 N 张图片。\n\n${text}` : text;
+}
+
 export function numberedBlocks(blocks: readonly CliBlock[]): { prompt: string; images: CliImage[] } {
-  const images: CliImage[] = [];
-  const text = blocks.map(block => {
-    if (block.type === "text") return block.text;
-    images.push(block.image);
-    return `[图片 ${images.length}]`;
-  }).join("\n");
-  const prompt = images.length ? `随消息附上的图片按先后编号，[图片 1] 是第 1 张，以此类推；文中的 [图片 N] 指第 N 张图片。\n\n${text}` : text;
-  return { prompt, images };
+  return { prompt: numberedPrompt(blocks), images: blocks.flatMap(block => block.type === "image" ? [block.image] : []) };
 }
 
 export function cliLaunch(input: CliRunInput): CliLaunch {
@@ -213,7 +212,7 @@ export function cliErrorMessage(provider: AiCliProviderId, raw: string, missing 
     && !(/rate.?limit|too many requests|\b429\b/i.test(raw) && !/usage.?limit|hit your|额度已?用(?:尽|完)|余额不足|加量包|out of (?:credits|quota)|insufficient/i.test(raw))) {
     return `${label} 的使用额度已用完，额度恢复后可以继续。${detail ? `（${detail}）` : ""}`;
   }
-  if (/not (?:logged|signed) in|please (?:log|sign) ?in|login required|run .{0,20}login|authenticat(?:e|ion) (?:required|failed)|unauthori[sz]ed|\b401\b|invalid api key|oauth token/i.test(raw)) {
+  if (/not (?:logged|signed) in|please (?:log|sign) ?in|login[ _]required|未登录|登录已过期|run .{0,20}login|authenticat(?:e|ion) (?:required|failed)|unauthori[sz]ed|\b401\b|invalid api key|oauth token/i.test(raw)) {
     return `${label} 尚未登录或登录已过期。请在终端运行 ${preset.cli?.login ?? label} 登录后再试。${detail ? `（${detail}）` : ""}`;
   }
   return `${label} 运行失败${detail ? `：${detail}` : "。"}`;

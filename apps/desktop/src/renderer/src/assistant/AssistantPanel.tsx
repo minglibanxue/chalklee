@@ -8,7 +8,7 @@ import {
 import "mathlive/static.css";
 import "./assistant.css";
 import { ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelMeta, aiServiceReady, balanceFallback, textWithName, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
+import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelLabel, aiModelMeta, aiServiceReady, balanceFallback, textWithName, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
@@ -1419,14 +1419,14 @@ function AssistantModelPicker({ services, onSelect, onSelectReasoning, onManage 
   const current = services.current;
   const service = services.services.find(item => item.id === current?.serviceId);
   // A configuration named after its model needs no second mention of it, nor a tool left to its own default.
-  const meta = aiModelMeta;
   const providers = new Map<string, AiServiceView["provider"]>();
   const options: AppSelectOption[] = [
     ...services.services.flatMap(item => item.models.map(model => {
       providers.set(modelValue(item.id, model), item.provider);
+      const label = aiModelLabel(item.provider, model);
       return {
-        value: modelValue(item.id, model), label: item.name, meta: meta(item.name, model), group: "", disabled: !aiServiceReady(item),
-        title: aiServiceReady(item) ? meta(item.name, model) ?? (model === AI_CLI_DEFAULT_MODEL ? item.name : model) : "请先在设置中填写这个服务的 API Key"
+        value: modelValue(item.id, model), label: item.name, meta: aiModelMeta(item.name, label), group: "", disabled: !aiServiceReady(item),
+        title: aiServiceReady(item) ? (model === AI_CLI_DEFAULT_MODEL ? item.name : label) : "请先在设置中填写这个服务的 API Key"
       };
     })),
     ...services.reasoningLevels.map(level => ({ value: thinkingValue(level), label: AI_REASONING_LABELS[level], group: "思考程度" })),
@@ -1435,7 +1435,8 @@ function AssistantModelPicker({ services, onSelect, onSelectReasoning, onManage 
   const chosen = current ? modelValue(current.serviceId, current.model) : "";
   const thinking = services.reasoning === "default" ? null : AI_REASONING_LABELS[services.reasoning];
   // The trigger names the configuration and, when one is chosen, the thinking level; the model shows in the tooltip.
-  const shownModel = !current ? "" : service && meta(service.name, current.model) ? `${service.name}（${current.model}）` : current.model === AI_CLI_DEFAULT_MODEL && service ? service.name : current.model;
+  const modelLabel = aiModelLabel(service?.provider, current?.model ?? "");
+  const shownModel = service && aiModelMeta(service.name, modelLabel) ? `${service.name}（${modelLabel}）` : modelLabel === AI_CLI_DEFAULT_MODEL && service ? service.name : modelLabel;
   const title = [current ? `模型：${shownModel}` : "选择模型",
     `思考程度：${AI_REASONING_LABELS[services.reasoning]}`].join("\n");
   return <AppSelect className="assistant-model-select" label="选择模型和思考程度" menuWidth={240}

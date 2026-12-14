@@ -1113,6 +1113,7 @@ describe("settings window", () => {
     const chalkLee = api();
     chalkLee.listAiServices.mockResolvedValue({ ...services, services: [...services.services,
       { id: "cli", provider: "claude-code", name: "Claude Code CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false },
+      { id: "doubao", provider: "doubao-cli", name: "豆包 CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false },
       { id: "open", provider: "opencode", name: "OpenCode CLI", baseUrl: "", api: "openai-completions", models: ["default"], proxy: "direct", hasApiKey: false }] });
     await mount(chalkLee);
     // Its row is named after the tool, so it only adds its type, not the tool's own default model.
@@ -1122,6 +1123,7 @@ describe("settings window", () => {
     await click(container.querySelector('[data-setting-id="ai-conversion-model"] .app-select-trigger')!);
     const choices = Array.from(container.querySelectorAll(".app-select-option")).map(option => option.textContent);
     expect(choices).toContain("Claude Code CLI");
+    expect(choices).toContain("豆包 CLI");
     expect(choices).not.toContain("OpenCode CLI");
     await addFromMenu();
     // Command-line tools are AI models too, listed after the services that take a key.
@@ -1202,7 +1204,7 @@ describe("settings window", () => {
   });
 
   it.each([
-    ["codex", "Codex"], ["claude-code", "Claude Code"], ["codebuddy", "CodeBuddy"],
+    ["codex", "Codex"], ["claude-code", "Claude Code"], ["codebuddy", "CodeBuddy"], ["doubao-cli", "豆包"],
     ["opencode", "OpenCode"], ["cursor", "Cursor"], ["qoder", "Qoder"]
   ])("refreshes %s models on open and supports picking a model or following the CLI", async (provider, name) => {
     const follow = `跟随 ${name} 设置`;
@@ -1222,6 +1224,27 @@ describe("settings window", () => {
     expect(input.value).toBe("");
     await click(button("保存"));
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider, models: [] }));
+  });
+
+  it.each([["9", "Auto"], ["4", "Doubao 2.1 Turbo"]])("shows Doubao model %s by name and saves its numeric ID", async (id, label) => {
+    const { chalkLee } = await mount();
+    chalkLee.listAiModels.mockResolvedValue(["9", "seed-lite-7b", "4"]);
+    const saved = { ...services, savedId: "doubao", services: [...services.services, {
+      ...services.services[0], id: "doubao", provider: "doubao-cli" as const, name: `豆包 CLI ${label}`, baseUrl: "", models: [id], hasApiKey: false
+    }] };
+    chalkLee.saveAiService.mockResolvedValue(saved);
+    const input = () => container.querySelector<HTMLInputElement>('[data-setting-id="ai-model"] input')!;
+    await addFromMenu();
+    await menu("ai-provider"); await pick("豆包 CLI");
+    expect(await menu("ai-model")).toEqual(["跟随 豆包 设置", "Auto", "seed-lite-7b", "Doubao 2.1 Turbo"]);
+    await pick(label);
+    expect(input().value).toBe(label);
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ name: `豆包 CLI ${label}`, models: [id] }));
+    await click(container.querySelector('[data-setting-id="service-doubao"]')!);
+    expect(input().value).toBe(label);
+    await menu("ai-model");
+    expect(menuOptions().find(item => item.getAttribute("aria-selected") === "true")?.textContent).toBe(label);
   });
 
   it("keeps a typed model when the configured CodeBuddy cannot return its list", async () => {
