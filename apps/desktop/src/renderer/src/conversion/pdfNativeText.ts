@@ -18,6 +18,8 @@ export interface PdfNativeGeometry { transform: Matrix; width: number; height: n
   paints?: Map<Box, string>;
   /** Those of `paths` drawn as a box: straight along most of each side, its corners square or rounded. */
   boxes?: Set<Box>; invisibleText: boolean; fullPageImage: boolean;
+  /** Where runs of words set in white or drawn invisibly begin, in the page's own space as its text items are placed. */
+  hiddenText?: [number, number][];
   fonts?: Record<string, { bold: boolean; italic: boolean; name?: string; measure: (text: string, size: number) => number }> }
 const multiply = (a: Matrix, b: Matrix): Matrix => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 const bounds = (m: Matrix, x: number, y: number, width: number, height: number): Box => {
@@ -37,7 +39,11 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
   const stack: Matrix[] = [], rules: Box[] = [], formulaRules: Box[] = [], paths: Box[] = [], corners = new Map<Box, [number, number][]>(), paints = new Map<Box, string>(), boxes = new Set<Box>();
   // Where forms are drawn (an equation editor's equations often are), and in what colours, for the shapes that show.
   let placed: Matrix = [1, 0, 0, 1, 0, 0], fill = "#000000", stroke = "#000000";
-  const placedStack: { placed: Matrix; fill: string; stroke: string }[] = [], forms: Matrix[] = [];
+  // Where the next words start, while it is known: after words are shown it has moved on by their width.
+  let textMatrix: Matrix | undefined, lineMatrix: Matrix = [1, 0, 0, 1, 0, 0], leading = 0, rise = 0, renderMode = 0;
+  const placedStack: { placed: Matrix; fill: string; stroke: string; leading: number; rise: number; renderMode: number }[] = [], forms: Matrix[] = [];
+  const hiddenText: [number, number][] = [];
+  const line = (matrix: Matrix) => { lineMatrix = matrix; textMatrix = matrix; };
   const fonts: NonNullable<PdfNativeGeometry["fonts"]> = {};
   const context = document.createElement("canvas").getContext("2d");
   ops.fnArray.forEach((op, i) => {
@@ -49,14 +55,32 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
           measure: (text, size) => { context.font = `${size}px "${font.loadedName}"`; return context.measureText(text).width; } };
       } catch { /* Unavailable font metrics keep partial underlines on the visual path. */ }
     }
-    if (op === OPS.save) { stack.push([...matrix]); placedStack.push({ placed: [...placed], fill, stroke }); }
-    else if (op === OPS.restore) { matrix = stack.pop() ?? [1, 0, 0, 1, 0, 0]; ({ placed, fill, stroke } = placedStack.pop() ?? { placed: [1, 0, 0, 1, 0, 0], fill: "#000000", stroke: "#000000" }); }
+    if (op === OPS.save) { stack.push([...matrix]); placedStack.push({ placed: [...placed], fill, stroke, leading, rise, renderMode }); }
+    else if (op === OPS.restore) {
+      matrix = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+      ({ placed, fill, stroke, leading, rise, renderMode } = placedStack.pop() ?? { placed: [1, 0, 0, 1, 0, 0], fill: "#000000", stroke: "#000000", leading: 0, rise: 0, renderMode: 0 });
+    }
     else if (op === OPS.transform) { matrix = multiply(matrix, args); placed = multiply(placed, args); }
     else if (op === OPS.paintFormXObjectBegin) { forms.push([...placed]); if (args?.[0]?.length === 6) placed = multiply(placed, Array.from(args[0] as ArrayLike<number>)); }
     else if (op === OPS.paintFormXObjectEnd) placed = forms.pop() ?? placed;
     else if (op === OPS.setFillRGBColor && typeof args?.[0] === "string") fill = args[0].toLowerCase();
     else if (op === OPS.setStrokeRGBColor && typeof args?.[0] === "string") stroke = args[0].toLowerCase();
-    else if (op === OPS.setTextRenderingMode && [3, 7].includes(args[0])) invisibleText = true;
+    else if (op === OPS.setTextRenderingMode) { renderMode = args[0]; if ([3, 7].includes(renderMode)) invisibleText = true; }
+    else if (op === OPS.beginText) line([1, 0, 0, 1, 0, 0]);
+    else if (op === OPS.setTextMatrix) line(Array.from((args?.length === 6 ? args : args?.[0]) as ArrayLike<number>));
+    else if (op === OPS.moveText || op === OPS.setLeadingMoveText) {
+      if (op === OPS.setLeadingMoveText) leading = -args[1];
+      line(multiply(lineMatrix, [1, 0, 0, 1, args[0], args[1]]));
+    } else if (op === OPS.nextLine) line(multiply(lineMatrix, [1, 0, 0, 1, 0, -leading]));
+    else if (op === OPS.setLeading) leading = args[0];
+    else if (op === OPS.setTextRise) rise = args[0];
+    else if (op === OPS.showText || op === OPS.showSpacedText) {
+      if (textMatrix && ([3, 7].includes(renderMode) || /^#f[0-9a-f]f[0-9a-f]f[0-9a-f]$/.test(fill))) {
+        const start = multiply(placed, multiply(textMatrix, [1, 0, 0, 1, 0, rise]));
+        hiddenText.push([start[4], start[5]]);
+      }
+      textMatrix = undefined;
+    }
     else if ([OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(op)) {
       const box = bounds(multiply(viewport.transform, matrix), 0, 0, 1, 1);
       if (box[2] * box[3] > viewport.width * viewport.height * .65) fullPageImage = true;
@@ -78,7 +102,7 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
       }
     }
   });
-  return { transform: viewport.transform, width: viewport.width, height: viewport.height, rules, formulaRules, paths, corners, paints, boxes, invisibleText, fullPageImage, fonts };
+  return { transform: viewport.transform, width: viewport.width, height: viewport.height, rules, formulaRules, paths, corners, paints, boxes, invisibleText, fullPageImage, fonts, hiddenText };
 }
 
 /** Whether a path, `box` on the page, is drawn as a box: straight lines along at least 60% of each of its sides. */

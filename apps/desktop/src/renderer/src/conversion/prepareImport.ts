@@ -8,6 +8,7 @@ import { pendingRemoteImages, remoteImageWarnings, resolveRemoteImages, type Fet
 import { MAX_PART_PAGES, pageRangeProblem } from "../../../shared/conversion/parts";
 import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
+import { withoutHiddenText } from "./pdfHiddenText";
 import { extractPdfNativeText, pdfNativeGeometry, readPdfPageByRules } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { printedBodySize, scannedBodySize, textLayerBodySize } from "../../../shared/conversion/printedText";
@@ -109,7 +110,12 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         let steps = 0;
         await page.render({ canvas, canvasContext: context, viewport, operationsFilter: step => { steps = Math.max(steps, step + 1); return true; } }).promise;
         check();
-        const text = await page.getTextContent();
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const geometry = await pdfNativeGeometry(page);
+        // Words in white or drawn invisibly that leave no mark on the page, such as a distributor's code, are not read.
+        const text = withoutHiddenText(await page.getTextContent(), geometry.hiddenText, {
+          pixels, width: canvas.width, height: canvas.height, toPixels: (x, y) => viewport.convertToViewportPoint(x, y)
+        });
         const textRuns = text.items.flatMap(item => {
           if (!("str" in item) || !item.str.trim()) return [];
           const [vx] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
@@ -118,9 +124,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
         });
         // Only scans are split, a scanner's hidden text layer being no text to read from. A page with a text layer,
         // such as an A3 exam in two columns, keeps it whole: its words are read from the layer, which the halves would not carry.
-        const geometry = await pdfNativeGeometry(page);
         const scanned = pdfTextLayerThin(textRuns.map(run => run.text).join("")) || geometry.fullPageImage && geometry.invisibleText;
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         const spread = scanned ? detectPdfSpread(pixels, canvas.width, canvas.height, { widthPt: original.width, heightPt: original.height, textRuns }) : undefined;
         const extractedFigures = await extractPdfFigures(page, pageNumber, signal);
         const scannedSize = scanned ? scannedBodySize(pixels, canvas.width, canvas.height) : undefined;
