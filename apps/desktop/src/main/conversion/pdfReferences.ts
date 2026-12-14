@@ -90,6 +90,17 @@ const UNREAD_BAND = 80;
 const UNREAD_LINES = 40;
 /** Fewer printed shapes than this, and a page is blank, or not a page. */
 const LEAST_PRINT = 20;
+/**
+ * Whether a page whose reading kept nothing has nothing printed between its running header and footer: all OCR read is
+ * in the page's top or bottom fifth, and no row of print lies between the lowest of it at the top and the highest at
+ * the bottom. Their own bars and marks, outside what OCR boxed, are left to them.
+ */
+const blankBetweenMargins = (dataUrl: string, layouts: readonly { box: readonly number[] }[]) => {
+  const top = layouts.filter(layout => layout.box[1] + layout.box[3] <= 200), bottom = layouts.filter(layout => layout.box[1] >= 800);
+  if (top.length + bottom.length < layouts.length) return false;
+  const from = Math.max(0, ...top.map(layout => layout.box[1] + layout.box[3])), to = Math.min(1000, ...bottom.map(layout => layout.box[1]));
+  return !uncoveredPageInk(dataUrl, [[0, 0, 1000, from], [0, to, 1000, 1000 - to]]);
+};
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 type PdfReading = Pick<ImportUnitResult, "ocr" | "ocrFallback"> & { recognition: "native-text" | "visual"; recognitionReason: string };
 export interface PdfReferences {
@@ -246,12 +257,14 @@ export async function preparePdfReferences(options: {
     const fingerprint = hash([VERSION, original.id, modelPdfText(original.pdfText), original.text, original.images.map(({ dataUrl: _pixels, ...image }) => image),
       ...original.drawings?.length ? [original.drawings.map(({ dataUrl: _pixels, ...image }) => image)] : []]);
     const file = path.join(cacheDirectory, `${original.id}-${fingerprint}-references.json`);
-    let saved: PdfReading & { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"] } | undefined;
+    let saved: PdfReading & { blocks: ImportUnit["blocks"]; images: ImportUnit["images"]; answerStartRef?: string; warnings: string[]; figureDoubts?: ImportUnit["figureDoubts"]; textDoubts?: ImportUnit["textDoubts"]; sourceBoxes?: ImportUnit["sourceBoxes"];
+      /** Nothing printed on the page but its running header, footer and page number. */
+      blank?: true } | undefined;
     try {
       if ((await lstat(file)).isSymbolicLink()) throw new Error("原稿识别缓存不能是符号链接。");
       const value = JSON.parse(await readFile(file, "utf8"));
       const now = new Date(0).toISOString();
-      if (value.fingerprint !== fingerprint || !Array.isArray(value.blocks) || !value.blocks.length || !Array.isArray(value.images)
+      if (value.fingerprint !== fingerprint || !Array.isArray(value.blocks) || !value.blocks.length && value.blank !== true || value.blank !== undefined && value.blank !== true || !Array.isArray(value.images)
         || !Array.isArray(value.warnings) || value.warnings.some((item: unknown) => typeof item !== "string")
         || !["native-text", "visual"].includes(value.recognition) || typeof value.recognitionReason !== "string" || value.ocr !== undefined && typeof value.ocr !== "string"
         || value.figureDoubts !== undefined && (!Array.isArray(value.figureDoubts) || value.figureDoubts.some((doubt: any) => typeof doubt?.assetId !== "string" || typeof doubt.issue !== "string"))
@@ -301,7 +314,7 @@ export async function preparePdfReferences(options: {
         }
         const decision = source ? await checkPdfNativeText(credentials, source, signal, observe)
           : { useNative: false, reason: `部分公式未能按文字层可靠识别，使用视觉识别（${rejectedStrips.map(detail => `${detail.ref}：${detail.error}`).join("；")}）` };
-        let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false, readBy = ocrService, figureDoubts: ImportUnit["figureDoubts"], textDoubts: ImportUnit["textDoubts"];
+        let unit: ImportUnit, pageWarnings: string[] = [], recognizedByOcr = false, correctedOcr = false, blank = false, readBy = ocrService, figureDoubts: ImportUnit["figureDoubts"], textDoubts: ImportUnit["textDoubts"];
         /** Words with their places on the page, from the reading the page's words came from: OCR's or the text layer's. */
         let placed: PlacedText[] | undefined;
         const placedBy = (layouts: readonly { text?: string; box: number[] }[]): PlacedText[] => layouts.flatMap(layout => layout.text ? [{ text: layout.text, box: layout.box.slice(0, 4) as PlacedText["box"] }] : []);
@@ -676,6 +689,13 @@ export async function preparePdfReferences(options: {
                 unsettledLines.push(...inline.unsure.map(layout => ({ line: firstLine(layout), note: "这里有画在文字中的图，识别结果可能不完整，请对照原稿检查" })));
               }
               const transcript = ocrPageTranscript(recognition, { firstPage: index === 0, ...printedOnce(original), figureNames: true });
+              // All OCR read is the running header, footer and page number, with nothing printed between them: a page left
+              // blank, as a book leaves one before a new part. It has nothing for the paper, and no model is asked for more.
+              if (!transcript.markdown.trim() && !transcript.figures.length && blankBetweenMargins(page.dataUrl, recognition.layouts)) {
+                recognized = { unit: { ...figureSource, blocks: [], images: [] }, warnings: [], figureDoubts: [], textDoubts: [] };
+                recognizedByOcr = blank = true;
+                break;
+              }
               reading = formatTranscript(transcript);
               // Kept when the conversion model corrects this reading too: most of its words stay where OCR found them.
               placed = placedBy(recognition.layouts);
@@ -779,7 +799,7 @@ export async function preparePdfReferences(options: {
           const halves = halvesRead && await halvesRead;
           if (halves) textDoubts = [...textDoubts, ...halfDoubts(unit.blocks, halfDisagreements(unit.blocks.map(wordSourceText).join("\n"), halves))];
         }
-        saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings,
+        saved = { blocks: unit.blocks, images: unit.images.filter(image => image.id !== original.id), answerStartRef: unit.answerStartRef, warnings: pageWarnings, ...(blank ? { blank: true as const } : {}),
           recognition: decision.useNative ? "native-text" : "visual", recognitionReason: recognizedByOcr ? `${decision.reason}；${OCR_READ_NOTE}` : correctedOcr ? `${decision.reason}；${OCR_READ_NOTE}，转换模型对照原页修正` : decision.reason,
           ...(!decision.useNative && readBy ? recognizedByOcr || correctedOcr ? { ocr: readBy } : { ocrFallback: true as const } : {}),
           ...(figureDoubts?.length ? { figureDoubts } : {}), ...(textDoubts?.length ? { textDoubts } : {}) };

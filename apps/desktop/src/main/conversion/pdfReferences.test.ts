@@ -894,6 +894,43 @@ describe("PDF content references", () => {
     expect(result.units[0].ocrFallback).toBeUndefined();
   });
 
+  it("leaves out a page with nothing printed between its running header and page number, without asking the model", async () => {
+    const furniture: OcrReference = { ...ocrPage(""), unitId: "page_2", layouts: [{ id: "h", type: "header", box: [350, 30, 600, 30], text: "八年级寒假 大鹏一日同风起 扶摇直上九万里" },
+      { id: "n", type: "number", box: [900, 950, 40, 30], text: "3" }] };
+    ocr.recognize.mockImplementation(async (_image: string, name: string) => name === "page_2.png" ? furniture : ocrPage("1. 如图，计算 $ x+1 $"));
+    const result = (await prepare([unit(1), unit(2)], false, undefined, true))!;
+    expect(runImportAgent).not.toHaveBeenCalled();
+    expect(result.failure).toBe("");
+    expect(result.failedUnits).toEqual([]);
+    expect(importText({ content: result.input.units[0].blocks })).toContain("计算");
+    expect(result.input.units[1].blocks).toEqual([]);
+    expect(result.input.units[1].images.map(image => image.id)).toEqual(["page_2"]);
+    expect(result.units[1].ocr).toBe("百度智能云 PaddleOCR-VL");
+    // Continuing takes the blank page from the cache, as any page read.
+    const cached = (await prepare([unit(1), unit(2)], true, undefined, true))!;
+    expect(cached.cachedUnits).toBe(2);
+    expect(cached.input.units[1].blocks).toEqual([]);
+    expect(ocr.recognize).toHaveBeenCalledTimes(2);
+
+    // Print between the header and the page number that OCR did not read is no blank page: the model reads it.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    vi.mocked(uncoveredPageInk).mockReturnValue(30);
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify(transcript("1. 页中间的一道题")));
+    try {
+      const unread = (await prepare([unit(1), unit(2)], false, undefined, true))!;
+      expect(runImportAgent).toHaveBeenCalled();
+      expect(importText({ content: unread.input.units[1].blocks })).toContain("页中间的一道题");
+    } finally { vi.mocked(uncoveredPageInk).mockReturnValue(0); }
+
+    // Something OCR saw in the page's middle and left out, such as words down its side, is no blank page either.
+    await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+    vi.mocked(runImportAgent).mockClear();
+    furniture.layouts.push({ id: "s", type: "aside_text", box: [20, 300, 30, 400], text: "密封线内不要答题" });
+    const aside = (await prepare([unit(1), unit(2)], false, undefined, true))!;
+    expect(runImportAgent).toHaveBeenCalled();
+    expect(importText({ content: aside.input.units[1].blocks })).toContain("页中间的一道题");
+  });
+
   it("puts a figure found to be the question's own above the choices without reading the page again", async () => {
     vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify({ ...transcript("2. 说法正确的是\nA. 甲\nB. 乙\nC. 丙\nD. 丁 [[figure_1]]"),
       figures: [{ id: "figure_1", crop: [100, 100, 200, 200], alt: "第2题图", questionNumber: "2" }] }));
