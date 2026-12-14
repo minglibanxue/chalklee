@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
+import { lonePicture, type CardAnchorChange } from "./cardSources";
 import { subQuestionRoleOf } from "./questionTypes";
 
 /** A question or a part of one, as saved in a document. */
@@ -35,7 +36,14 @@ export interface QuestionPicture { id: string; path: string; mediaType: string; 
  * One document's question before and after a library edit, so the edit can be put back. `pictures` are the ones the
  * edit took out of the question, which saving leaves out of the document: undoing brings them back.
  */
-export interface QuestionContentChange { path: string; questionId: string; before: QuestionContentNode; after: QuestionContentNode; pictures?: QuestionPicture[] }
+export interface QuestionContentChange {
+  path: string;
+  questionId: string;
+  before: QuestionContentNode;
+  after: QuestionContentNode;
+  pictures?: QuestionPicture[];
+  anchors?: CardAnchorChange[];
+}
 
 /** The pictures a question shows, by asset id. */
 export function questionAssetIds(node: QuestionContentNode): Set<string> {
@@ -237,6 +245,21 @@ export function questionCopyWithEdit(
 /** What a run of top-level blocks says, as {@link questionContentKey} reads a question: ids, look and spacing aside. */
 export function blocksContentKey(blocks: readonly QuestionContentNode[], hashes: QuestionAssetHashes): string {
   return JSON.stringify(blocks.filter(hasContent).map(block => contentShape(block, hashes, true)));
+}
+
+/** For deciding whether to sync an edit, compare independent pictures within their own region
+ * regardless of the line they sit on. Pictures embedded in a sentence stay part of that sentence. */
+export function onlyPictureLayoutChanged(before: readonly QuestionContentNode[], after: readonly QuestionContentNode[], hashes: QuestionAssetHashes) {
+  const ordered = (parts: readonly QuestionContentNode[]): QuestionContentNode[] => {
+    const flow: QuestionContentNode[] = [], pictures: QuestionContentNode[] = [];
+    for (const part of parts) {
+      const picture = part.type === "image" ? part : lonePicture(part);
+      if (picture) pictures.push({ ...picture, type: "image" });
+      else flow.push(part.content ? { ...part, content: ordered(part.content) } : part);
+    }
+    return flow.concat(pictures.sort((a, b) => String(a.attrs?.id).localeCompare(String(b.attrs?.id))));
+  };
+  return blocksContentKey(ordered(before), hashes) === blocksContentKey(ordered(after), hashes);
 }
 
 /**

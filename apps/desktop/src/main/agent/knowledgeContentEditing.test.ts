@@ -54,6 +54,34 @@ describe("editing a piece of knowledge from the library", () => {
     expect(await words("乙")).toEqual(["一、知识要点", "能被 2 整除的数叫偶数。"]);
   });
 
+  it("keeps source links and the knowledge range when moving a figure out of its paragraph", async () => {
+    const document = createEmptyChalkLeeDocument("讲解");
+    const asset = { id: "figure", path: "assets/figure.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) };
+    const attrs = { id: "picture", assetId: asset.id, widthPt: 100 };
+    document.metadata.knowledgeMarked = true;
+    document.content.content = [
+      heading("k", "考点", { lastBlockId: "line" }), paragraph("p", "讲解"),
+      { type: "paragraph", attrs: { id: "line" }, content: [{ type: "imageInline", attrs }] }
+    ] as ChalkLeeDocument["content"]["content"];
+    const source = { nodeId: "line", sourceId: "pdf", locator: { kind: "pdf" as const, page: 1 } };
+    document.provenance = { method: "import", sources: [{ id: "pdf", type: "pdf", fileName: "lesson.pdf" }], anchors: [source] };
+    const bytes = await createChalkLeeArchive(document, [asset]);
+    await writeFile(fileOf("甲"), bytes);
+    await writeFile(fileOf("乙"), bytes);
+    const loaded = await service.readKnowledgeForEdit(fileOf("甲"), "k");
+    const after = [loaded.nodes[0], { type: "image", attrs: { ...attrs, layout: "wrap-left" } }, loaded.nodes[1]];
+    const result = await service.saveKnowledgeContent({ path: fileOf("甲"), knowledgeId: "k", key: loaded.key, after }, [copyOf("乙", "k")]);
+    expect(result.changes).toHaveLength(1);
+    expect((await readFile(fileOf("乙"))).equals(bytes)).toBe(true);
+    const saved = await savedDocument("甲");
+    expect(saved.provenance?.anchors).toEqual([{ ...source, nodeId: "picture" }]);
+    expect(saved.content.content[0]).toMatchObject({ attrs: { knowledge: { lastBlockId: "p" } } });
+    expect(await service.restoreKnowledgeContent(result.changes[0])).toMatchObject({ saved: true, kept: false });
+    const restored = await savedDocument("甲");
+    expect(restored.provenance).toEqual(document.provenance);
+    expect(restored.content).toEqual(document.content);
+  });
+
   it("writes nothing when the piece was changed somewhere else after it was opened", async () => {
     await write("甲", [heading("k", "考点", { lastBlockId: "p" }), paragraph("p", "原来的讲解。")]);
     const loaded = await service.readKnowledgeForEdit(fileOf("甲"), "k");

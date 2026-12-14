@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
+import { editCardAnchors, restoreCardAnchors, type CardAnchorChange } from "./cardSources";
 import { blocksContentKey, blocksCopyWithEdit, type QuestionAssetHashes, type QuestionContentNode, type QuestionPicture } from "./contentEdit";
 import { knowledgeRanges, knowledgeShownBlocks } from "./knowledge";
 import { knowledgeMarksShown, knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "./knowledgeMarks";
@@ -31,6 +32,7 @@ export interface KnowledgeContentChange {
   after: Block[];
   marks: { before: KnowledgeMarkState; after: KnowledgeMarkState };
   pictures?: QuestionPicture[];
+  anchors?: CardAnchorChange[];
 }
 
 /** Where a piece of knowledge is in its document, with its blocks as they are and as its card shows them. */
@@ -77,7 +79,8 @@ function replaced(document: ChalkLeeDocument, target: KnowledgeEditTarget, knowl
   if (renamed) delete mark.title;
   const marks: KnowledgeMarkState = { marked: true, marks: { ...others, [idOf(blocks[0])]: mark } };
   const next = withKnowledgeMarks({ ...document, content: { ...document.content, content: content as never } }, marks);
-  return { document: next, marks: { before: knowledgeMarkState(document), after: marks }, knowledgeId: idOf(blocks[0]) };
+  const anchors = editCardAnchors(next, target.blocks, blocks);
+  return { document: next, anchors, marks: { before: knowledgeMarkState(document), after: marks }, knowledgeId: idOf(blocks[0]) };
 }
 
 /**
@@ -161,5 +164,7 @@ export function withKnowledgeEditUndone(document: ChalkLeeDocument, change: Omit
   if (now.map(idOf).join("\u0000") !== change.after.map(idOf).join("\u0000") || knowledgeContentKey(now, hashes) !== knowledgeContentKey(change.after, hashes)) return null;
   if (!sameKnowledgeMarks(knowledgeMarkState(document), change.marks.after)) return null;
   const content = [...all.slice(0, from), ...structuredClone(change.before), ...all.slice(from + change.after.length)];
-  return withKnowledgeMarks({ ...document, content: { ...document.content, content: content as never } }, change.marks.before);
+  const restored = withKnowledgeMarks({ ...document, content: { ...document.content, content: content as never } }, change.marks.before);
+  restoreCardAnchors(restored, change.anchors);
+  return restored;
 }
