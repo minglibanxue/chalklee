@@ -126,7 +126,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
       const tagFrames = tagged ? tagged === framed ? frames : framesOf(editor, tagged, paper, scale) : [];
       const top = tagFrames[0];
       // Ride the top-left border of the knowledge frame, matching the question toolbar's placement and height.
-      const room = Math.max(4, paper.offsetWidth - (tagRef.current?.offsetWidth ?? 160) - 4);
+      const room = Math.max(4, paper.offsetWidth - (tagRef.current?.offsetWidth ?? 200) - 4);
       setMark(tagged && top ? { id: tagged.id, top: Math.max(4, top.top - 26), left: Math.min(Math.max(4, top.left + 8), room) } : null);
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
@@ -181,6 +181,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   };
 
   const held = Boolean(span && basket?.hasKnowledge(span.id));
+  const hasTools = Boolean(basket || onPair || properties.propertiesAvailable !== false);
   if (!shown) return null;
   return <div className="chalklee-knowledge-layer" aria-hidden={drawn || mark ? undefined : true}>
     {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}${deletePreview ? " is-delete-preview" : ""}`} style={box} />)}
@@ -193,17 +194,26 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); select(span); editor.view.focus(); }}>
           <BookOpenText size={14} strokeWidth={1.9} aria-hidden="true" /><span>知识</span>
         </button>
+        {hasTools ? <>
+          <i className="chalklee-question-bar-divider" aria-hidden="true" />
+          {basket ? <button type="button" className={held ? "selected" : undefined}
+            title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
+            aria-label={held ? "移出选题篮" : "加入选题篮"} aria-pressed={held}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(piece => {
+              void basket.toggleKnowledge(piece.id).then(() => onNotice(held ? "已移出选题篮" : `已把“${piece.title}”加入选题篮`), error => onNotice(`未能加入选题篮：${error instanceof Error ? error.message : String(error)}`));
+            })}><ShoppingBasket size={14} strokeWidth={1.9} /></button> : null}
+          {onPair ? <button type="button" title="配题：在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(onPair)}><ListPlus size={14} strokeWidth={1.9} /></button> : null}
+          {properties.propertiesAvailable !== false ? <button type="button"
+            className={properties.shownTab === "knowledge" ? "selected" : undefined}
+            title="知识属性" aria-label="知识属性" aria-pressed={properties.shownTab === "knowledge"}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(piece => { onSelect(piece); properties.showProperties("knowledge"); })}
+          ><SlidersHorizontal size={14} strokeWidth={1.9} /></button> : null}
+        </> : null}
         <i className="chalklee-question-bar-divider" aria-hidden="true" />
-        {onPair ? <button type="button" title="配题：在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={run(onPair)}><ListPlus size={14} strokeWidth={1.9} /></button> : null}
-        {basket ? <button type="button" className={held ? "selected" : undefined}
-          title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
-          aria-label={held ? "移出选题篮" : "加入选题篮"} aria-pressed={held}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={run(piece => {
-            void basket.toggleKnowledge(piece.id).then(() => onNotice(held ? "已移出选题篮" : `已把“${piece.title}”加入选题篮`), error => onNotice(`未能加入选题篮：${error instanceof Error ? error.message : String(error)}`));
-          })}><ShoppingBasket size={14} strokeWidth={1.9} /></button> : null}
         {editor.isEditable ? <button type="button" className="chalklee-knowledge-bar-delete"
           title="删除这段知识的内容（可撤销）" aria-label="删除知识"
           onMouseDown={(event) => event.preventDefault()}
@@ -222,8 +232,6 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           }}><MoreHorizontal size={15} strokeWidth={1.9} /></button>
       </div>
       {menu === span.id ? <ChalkLeeObjectActions label="知识操作" anchorSelector=".chalklee-knowledge-bar-more" onClose={() => setMenu(null)}>
-        {properties.propertiesAvailable !== false && properties.shownTab !== "knowledge" ? <button type="button" title="知识属性" aria-label="知识属性"
-          onClick={run(piece => { select(piece); properties.showProperties("knowledge"); })}><SlidersHorizontal size={14} /><span>属性</span></button> : null}
         <button type="button" title="不再算作知识，内容留在原处" aria-label="不是知识" onClick={run(onDismiss)}><BookX size={14} /><span>不是知识</span></button>
       </ChalkLeeObjectActions> : null}
     </div> : null}
