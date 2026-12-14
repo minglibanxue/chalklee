@@ -10,7 +10,7 @@ import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from 
 let root: Root;
 let initialTasks: ConversionTask[];
 let listener: (tasks: ConversionTask[]) => void;
-const onError = vi.fn(), onFinished = vi.fn(), onDismiss = vi.fn(), onOpenTask = vi.fn(), onProofread = vi.fn(), onSkipProofread = vi.fn(), onBatch = vi.fn(), onDelete = vi.fn();
+const onError = vi.fn(), onFinished = vi.fn(), onDismiss = vi.fn(), onOpenTask = vi.fn(), onResume = vi.fn(), onProofread = vi.fn(), onSkipProofread = vi.fn(), onBatch = vi.fn(), onDelete = vi.fn();
 const unsubscribe = vi.fn();
 const getConversionTasks = vi.fn(async () => initialTasks);
 const onConversionTasks = vi.fn((next: typeof listener) => { listener = next; return unsubscribe; });
@@ -19,15 +19,19 @@ const task = (id: string, workspaceRoot: string, patch: Partial<ConversionTask> 
   id, workspaceRoot, source: file(`${workspaceRoot}/${id}.pdf`), snapshot: file(`${workspaceRoot}/.chalklee/sources/${id}.pdf`), sourceHash: id,
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch
 });
+const finished = (conversion: Partial<NonNullable<ImportRecord["conversion"]>>, warnings: ImportRecord["warnings"] = []) =>
+  task("卷", "/current", { status: "completed", elapsedMs: 180_000,
+    result: { file: file("/current/卷.chalklee"), record: { conversion, warnings } } as ConversionTask["result"] });
 
 function Tasks({ workspaceRoot }: { workspaceRoot: string | undefined }) {
   const tasks = useConversionTasks(workspaceRoot, onError, onFinished);
   return <><ConversionTasksToggle tasks={tasks} shown onClick={() => {}} />
-    <ConversionTasksPanel tasks={tasks} onOpenTask={onOpenTask} onStop={() => {}} onResume={() => {}} onDelete={onDelete} onProofread={onProofread} onSkipProofread={onSkipProofread}
+    <ConversionTasksPanel tasks={tasks} onOpenTask={onOpenTask} onStop={() => {}} onResume={onResume} onDelete={onDelete} onProofread={onProofread} onSkipProofread={onSkipProofread}
       onCopyInstruction={async () => {}} onDismiss={onDismiss} onError={onError} onBatch={onBatch} /></>;
 }
 async function render(workspaceRoot: string | undefined) { await act(async () => root.render(<Tasks workspaceRoot={workspaceRoot} />)); }
 function emit(tasks: ConversionTask[]) { act(() => listener(tasks)); }
+const taskFile = () => document.querySelector<HTMLButtonElement>(".conversion-task-file")!;
 const trigger = () => document.querySelector(".conversion-tasks-trigger")!;
 const rows = () => Array.from(document.querySelectorAll(".conversion-task-row strong")).map(item => item.textContent);
 
@@ -44,32 +48,107 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 describe("workspace conversion tasks", () => {
-  it("reports the pages OCR read once each, with any fallback, only for the delivered attempt", async () => {
+  it("shows the current conversion method as a title badge without a redundant full-row hover tooltip", async () => {
+    const original = task("试卷", "/current", { status: "queued", method: "rules" });
+    const method = () => document.querySelector(".conversion-task-heading .conversion-task-method")?.textContent;
+    const desc = () => taskFile().getAttribute("aria-description");
+    initialTasks = [original];
+    await render("/current");
+    expect(method()).toBe("按规则转换");
+    expect(document.querySelector(".conversion-task-step")?.textContent).toBe("等待转换");
+    expect(taskFile().hasAttribute("title")).toBe(false);
+    expect(document.querySelector(".conversion-task-heading strong")?.getAttribute("data-overflow-tooltip")).toBe("试卷.pdf");
+    expect(desc()).toContain("按规则转换，等待转换");
+    emit([{ ...original, status: "completed" }]);
+    expect(method()).toBe("按规则转换");
+    expect(document.querySelector(".conversion-task-meta")).toBeNull();
+    expect(desc()).toContain("按规则转换，转换完成");
+
+    const external = { ...original, status: "running" as const, agent: "WorkBuddy" };
+    emit([external]);
+    expect(method()).toBe("外部 AI");
+    expect(document.querySelector(".conversion-task-step")?.textContent).toBe("正在转换");
+    expect(desc()).toContain("外部 AI，正在转换");
+    emit([{ ...external, status: "completed" }]);
+    expect(method()).toBe("外部 AI");
+    expect(desc()).toContain("外部 AI，转换完成");
+
+    const retry = { ...original, method: undefined };
+    emit([retry]);
+    expect(method()).toBe("ChalkLee AI");
+    expect(desc()).toContain("ChalkLee AI，等待转换");
+    emit([{ ...retry, status: "completed", joined: [{ source: file("/current/答案.pdf"), sourceHash: "ans" }] }]);
+    expect(method()).toBe("ChalkLee AI");
+    expect(taskFile().title).toBe("试卷.pdf和答案《答案.pdf》");
+    expect(desc()).toContain("ChalkLee AI，转换完成");
+  });
+
+  it("shows OCR page counts in metadata and fallback notes directly, only for the delivered attempt", async () => {
     const unit = (page: number, patch: Partial<ImportUnitResult> = {}): ImportUnitResult =>
       ({ id: `page_${page}`, label: `第 ${page} 页`, page, status: "converted", ...patch });
-    const finished = (conversion: Partial<NonNullable<ImportRecord["conversion"]>>, warnings: ImportRecord["warnings"] = []) =>
-      task("卷", "/current", { status: "completed", elapsedMs: 180_000,
-        result: { file: file("/current/卷.chalklee"), record: { conversion, warnings } } as ConversionTask["result"] });
     const mixed = finished({ units: [
       unit(1, { id: "page_1_left", ocr: "DeepSeek OCR" }), unit(1, { id: "page_1_right", ocr: "DeepSeek OCR" }),
       unit(2, { ocr: "Doc2X" }), unit(3, { recognition: "native-text" }), unit(4, { ocrFallback: true })
     ] });
-    const status = () => document.querySelector(".conversion-task-row small")!.textContent;
+    const meta = () => Array.from(document.querySelectorAll(".conversion-task-meta > span")).map(item => item.textContent);
+    const note = () => document.querySelector(".conversion-task-note")?.textContent;
+    const desc = () => taskFile().getAttribute("aria-description");
     initialTasks = [mixed];
     await render("/current");
-    expect(status()).toBe("转换完成，用时 3 分钟，OCR 识别 2 页，部分页面改用转换模型");
+    expect(document.querySelector(".conversion-task-heading .conversion-task-method")?.textContent).toBe("ChalkLee AI");
+    expect(meta()).toEqual(["用时 3 分钟", "2 页由 OCR 识别"]);
+    expect(note()).toBe("部分页面改用转换模型");
+    expect(document.querySelector(".conversion-task-note")?.getAttribute("data-overflow-tooltip")).toBe("部分页面改用转换模型");
+    expect(desc()).toContain("OCR 识别 2 页，部分页面改用转换模型");
     emit([{ ...mixed, status: "running", progress: { sourcePath: mixed.source.path, completed: 0, total: 4, message: "正在用 Doc2X 识别第 1 页" } }]);
-    expect(status()).toBe("已用 3 分钟，正在用 Doc2X 识别第 1 页");
+    expect(meta()).toEqual(["正在用 Doc2X 识别第 1 页", "已用 3 分钟"]);
+    expect(document.querySelector(".conversion-task-step")?.getAttribute("data-overflow-tooltip")).toBe("正在用 Doc2X 识别第 1 页");
+    expect(note()).toBeUndefined();
+    expect(desc()).not.toContain("OCR");
     emit([{ ...mixed, status: "stopped" }]);
-    expect(status()).not.toContain("OCR");
+    expect(meta()).toEqual(["已停止", "用时 3 分钟"]);
+    expect(note()).toBeUndefined();
+    expect(desc()).not.toContain("OCR");
     emit([finished({ units: [unit(1, { ocrFallback: true })] })]);
-    expect(status()).toBe("转换完成，用时 3 分钟，OCR 未成功，已改用转换模型");
+    expect(meta()).toEqual(["用时 3 分钟"]);
+    expect(note()).toBe("OCR 未成功，已改用转换模型");
+    expect(desc()).toContain("OCR 未成功，已改用转换模型");
     emit([finished({ units: [unit(1, { recognition: "native-text" })] })]);
-    expect(status()).toBe("转换完成，用时 3 分钟");
+    expect(meta()).toEqual(["用时 3 分钟"]);
+    expect(note()).toBeUndefined();
+    expect(desc()).not.toContain("OCR");
     emit([{ ...finished({ ocrPages: [{ service: "Doc2X", pages: [1, 2] }, { service: "DeepSeek OCR", pages: [2, 3] }] }), agent: "WorkBuddy" }]);
-    expect(status()).toBe("转换完成，用时 3 分钟，OCR 识别 3 页");
+    expect(document.querySelector(".conversion-task-heading .conversion-task-method")?.textContent).toBe("外部 AI");
+    expect(meta()).toEqual(["用时 3 分钟", "3 页由 OCR 识别"]);
+    expect(note()).toBeUndefined();
+    expect(desc()).toContain("OCR 识别 3 页");
+    expect(desc()).toContain("外部 AI");
     emit([finished({ units: [unit(1, { recognitionReason: "已用 OCR 模型识别" })] }, [{ message: "第 2 页的 OCR 识别未完成（超时），已改用转换模型识别。" }])]);
-    expect(status()).toContain("OCR 识别 1 页，部分页面改用转换模型");
+    expect(meta()).toEqual(["用时 3 分钟", "1 页由 OCR 识别"]);
+    expect(note()).toBe("部分页面改用转换模型");
+    expect(desc()).toContain("OCR 识别 1 页，部分页面改用转换模型");
+  });
+
+  it("keeps the remaining checks calm without a retry button and shows partial page ranges", async () => {
+    const checkable = finished({ followUp: { questions: ["5", "7"], pages: [] } });
+    initialTasks = [checkable];
+    await render("/current");
+    const row = document.querySelector(".conversion-task-row")!;
+    expect(row.classList.contains("is-success")).toBe(true);
+    expect(document.querySelector(".conversion-task-note")?.classList.contains("is-warning")).toBe(true);
+    expect(row.textContent).toContain("第 5、7 题请检查");
+    expect(document.querySelector(".conversion-task-retry")).toBeNull();
+    // Closing the document's review banner keeps the finished task visible in the list.
+    emit([{ ...checkable, noticeDismissed: true }]);
+    expect(rows()).toEqual(["卷.pdf"]);
+    expect(document.querySelector(".conversion-task-row")?.textContent).toContain("第 5、7 题请检查");
+    // Once every place is reviewed, the stale check reminder drops off the row.
+    emit([{ ...checkable, noticeDismissed: true, reviewed: ["q5", "q7"] }]);
+    expect(rows()).toEqual(["卷.pdf"]);
+    expect(document.querySelector(".conversion-task-note")).toBeNull();
+    const partial = { file: file("/current/长卷.chalklee"), record: { pages: { count: 12, parts: [{ from: 1, to: 5 }] } } } as ConversionTask["result"];
+    emit([task("长卷", "/current", { status: "completed", result: partial })]);
+    expect(document.querySelector(".conversion-task-row")?.textContent).toContain("已转换第 1–5 页");
   });
 
   it("tells what an unfinished conversion left and continues it, opening the original when nothing came out", async () => {
@@ -78,11 +157,16 @@ describe("workspace conversion tasks", () => {
     await render("/current");
     const text = document.querySelector(".conversion-task-row")!.textContent;
     expect(text).toContain("转换未完成"); expect(text).toContain("第 3 页没转好，其余已保存"); expect(text).not.toContain("草稿");
-    expect(document.querySelector(".conversion-task-retry")!.textContent).toBe("继续");
+    const retry = document.querySelector<HTMLButtonElement>(".conversion-task-meta .conversion-task-inline")!;
+    expect(retry.textContent).toBe("继续");
+    act(() => retry.click());
+    expect(onResume).toHaveBeenCalledWith("卷");
+    expect(onOpenTask).not.toHaveBeenCalled();
     act(() => (document.querySelector(".conversion-task-file") as HTMLElement).click());
     expect(onOpenTask).toHaveBeenCalledWith(initialTasks[0], "result");
-    // Taken back as though never converted, next to continuing.
-    act(() => document.querySelector<HTMLButtonElement>('[aria-label="删除：卷.pdf"]')!.click());
+    // Taken back as though never converted, from the hover close button in the top right.
+    const remove = document.querySelector<HTMLButtonElement>('.conversion-task-delete[aria-label="删除：卷.pdf"]')!;
+    act(() => remove.click());
     expect(onDelete).toHaveBeenCalledWith(initialTasks[0]);
     const empty = task("卷", "/current", { status: "draft", result: { ...result(0)!, record: { questionCount: 0, conversion: { units: [{ status: "source-preserved", page: 1 }] } } } as unknown as ConversionTask["result"] });
     emit([empty]);
@@ -120,8 +204,7 @@ describe("workspace conversion tasks", () => {
       task("其他转换", "/other", { agent: "Codex" }), task("其他记录", "/other", { status: "completed" })];
     await render("/current");
     expect(rows()).toEqual(["内置转换.pdf", "Agent转换.pdf", "本区记录.pdf"]);
-    expect(document.querySelectorAll(".conversion-task-row small")[1]?.textContent).toBe("外部 AI 正在转换");
-    expect(Array.from(document.querySelectorAll(".conversion-task-file")).map(item => item.getAttribute("title"))).toEqual(["查看原稿", "查看原稿", "打开转换后的文档"]);
+    expect(Array.from(document.querySelectorAll(".conversion-task-file")).map(item => item.getAttribute("aria-label"))).toEqual(["查看原稿：内置转换.pdf", "查看原稿：Agent转换.pdf", "打开转换后的文档：本区记录.pdf"]);
     expect(trigger().getAttribute("aria-label")).toBe("转换任务，2 份转换中");
     expect(trigger().getAttribute("title")).toBe("转换任务，2 份转换中");
     expect(trigger().querySelector(".activity-rail-badge")?.textContent).toBe("2");
@@ -182,6 +265,11 @@ describe("workspace conversion tasks", () => {
     expect(buttons.map(item => item.textContent)).toEqual(["全部停止", "继续 1 份", "全部不校对", "全部校对（2 份）"]);
     buttons.forEach(button => act(() => button.click()));
     expect(onBatch.mock.calls).toEqual([["b1", "stop"], ["b1", "resume"], ["b1", "skip-proofread"], ["b1", "proofread"]]);
+
+    emit(initialTasks.filter(item => item.id === "三" || item.id === "四"));
+    expect(card().querySelector("header")?.textContent).toContain("已转换 0 / 2 份");
+    expect(card().textContent).not.toContain("份等待");
+    expect(card().textContent).toContain("全部停止");
 
     emit(initialTasks.map(item => item.batchId ? { ...item, status: item.status === "drafted" ? "completed" : "drafted", result: draft(item.id) } : { ...item, status: "completed" }));
     expect(card().querySelector("header strong")?.textContent).toBe("批量转换已结束");

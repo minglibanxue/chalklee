@@ -305,16 +305,16 @@ describe("durable document conversion tasks", () => {
     jobs.get("paper")!.resolve(redone); await wait("paper", "completed");
     expect(convert).toHaveBeenCalledTimes(4);
     await queue.reviewFollowUp(task.id, "q18");
-    expect(queue.list()[0]).toMatchObject({ dismissed: true, reviewed: ["q18"] });
+    expect(queue.list()[0]).toMatchObject({ dismissed: false, noticeDismissed: true, reviewed: ["q18"] });
     await queue.reviewFollowUp(task.id, "q18", false);
-    expect(queue.list()[0]).toMatchObject({ dismissed: false, reviewed: [] });
+    expect(queue.list()[0]).toMatchObject({ dismissed: false, noticeDismissed: false, reviewed: [] });
     await queue.acknowledgeUnfinished(task.id);
-    expect(queue.list()[0].dismissed).toBe(true);
+    expect(queue.list()[0]).toMatchObject({ dismissed: false, noticeDismissed: true });
     await queue.reopenFollowUp(task.id);
-    expect(queue.list()[0].dismissed).toBe(false);
+    expect(queue.list()[0]).toMatchObject({ dismissed: false, noticeDismissed: false });
     await queue.reviewFollowUp(task.id, "q18");
     await queue.reopenFollowUp(task.id);
-    expect(queue.list()[0].dismissed).toBe(true);
+    expect(queue.list()[0]).toMatchObject({ dismissed: false, noticeDismissed: true });
   });
 
   it("keeps one full result per document across retries and drops partial saves left by a crash", async () => {
@@ -477,7 +477,8 @@ describe("durable document conversion tasks", () => {
     const a = await queue.enqueue(source("a")); await wait("a", "running");
     jobs.get("a")!.resolve(stoppedAt(jobs.get("a")!.task, "模型余额或额度不足，进度已保存")); await wait("a", "draft");
     await queue.acknowledgeUnfinished(a.id);
-    expect(queue.list()[0]).toMatchObject({ status: "draft", dismissed: true });
+    expect(queue.list()[0]).toMatchObject({ status: "draft", noticeDismissed: true });
+    expect(queue.list()[0].dismissed).not.toBe(true);
   });
   it.each(["deleted", "unreadable"])("starts again after the previous result is %s without retrying through the unavailable document", async failure => {
     const { queue, jobs, wait, options, convert } = await setup();

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
-import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft,EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask, type ConversionModelUse } from "../../shared/conversion/tasks";
+import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionNoticeDismissed, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft, EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask, type ConversionModelUse } from "../../shared/conversion/tasks";
 import { neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
 import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
 import { UsageMeter, usageBudget, withUsageMeter } from "./usageBudget";
@@ -316,7 +316,7 @@ export class ConversionTaskQueue {
     // What was checked in earlier parts stays checked.
     if (!task.part) task.reviewed = undefined;
     delete task.paused;
-    task.attempt += 1; task.status = "queued"; task.dismissed = false;
+    task.attempt += 1; task.status = "queued"; task.dismissed = false; task.noticeDismissed = false;
     task.updatedAt = Date.now(); task.startedAt = undefined; task.finishedAt = undefined;
     task.progress = undefined; task.error = undefined; task.proofreadChanges = undefined;
     if (priority) { task.priority = true; task.requested = true; } else { delete task.priority; delete task.requested; }
@@ -335,8 +335,8 @@ export class ConversionTaskQueue {
   async acknowledgeUnfinished(id: string) {
     await this.ready;
     const task = this.find(id);
-    if (task.status !== "draft" && !conversionFollowUp(task) && !conversionPages(task)?.left.length || task.dismissed) return;
-    task.dismissed = true;
+    if (task.status !== "draft" && !conversionFollowUp(task) && !conversionPages(task)?.left.length || conversionNoticeDismissed(task)) return;
+    task.noticeDismissed = true;
     await this.persist(); this.changed();
   }
   /** One place checked, or back on the list when its fix was undone; once none is left the notice has done its job. */
@@ -350,12 +350,12 @@ export class ConversionTaskQueue {
       if (!followUpItemReviewed(place, items, task.reviewed)) return;
       // Every place it covered is kept as checked in its own right, except this one.
       task.reviewed = items.filter(item => item !== place && followUpItemReviewed(item, items, task.reviewed)).map(followUpItemKey);
-      task.dismissed = false;
+      task.noticeDismissed = false;
     } else {
-      if (task.dismissed) return;
+      if (conversionNoticeDismissed(task)) return;
       task.reviewed = [...new Set([...(task.reviewed ?? []), key])];
       // More of the PDF is still to be converted from the same notice.
-      if (items.every(item => followUpItemReviewed(item, items, task.reviewed)) && !conversionPages(task)?.left.length) task.dismissed = true;
+      if (items.every(item => followUpItemReviewed(item, items, task.reviewed)) && !conversionPages(task)?.left.length) task.noticeDismissed = true;
     }
     await this.persist(); this.changed();
   }
@@ -363,8 +363,8 @@ export class ConversionTaskQueue {
   async reopenFollowUp(id: string) {
     await this.ready;
     const task = this.find(id);
-    if (!task.dismissed || conversionIsActive(task) || !followUpPlacesLeft(task)) return;
-    task.dismissed = false;
+    if (!conversionNoticeDismissed(task) || conversionIsActive(task) || !followUpPlacesLeft(task)) return;
+    task.noticeDismissed = false;
     await this.persist(); this.changed();
   }
   async stop(id: string) {
@@ -467,7 +467,7 @@ export class ConversionTaskQueue {
         this.tasks.push(task);
       }
       Object.assign(task, { source: event.source, snapshot: event.snapshot, agent: event.agent, sessionId: event.sessionId, status: "running", externalOwn: event.own || undefined,
-        startedAt: now, updatedAt: now, finishedAt: undefined, progress: undefined, error: undefined, externalWait: undefined, retryOf: undefined, into: undefined, dismissed: false, reviewed: undefined,
+        startedAt: now, updatedAt: now, finishedAt: undefined, progress: undefined, error: undefined, externalWait: undefined, retryOf: undefined, into: undefined, dismissed: false, noticeDismissed: false, reviewed: undefined,
         // A new conversion by another hand: an earlier proofread, batch or count of unfinished runs is not this one's.
         phase: undefined, proofreadFromMs: undefined, proofreadChanges: undefined, unfinishedRuns: undefined, batchId: undefined, priority: undefined, requested: undefined });
       this.bindExternalConnection(event.sessionId, event.connectionId);

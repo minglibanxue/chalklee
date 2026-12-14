@@ -170,7 +170,8 @@
     .chalklee-box-bar-delete,
     .chalklee-knowledge-bar-delete,
     .chalklee-table-tools .chalklee-table-tools-delete,
-    .chalklee-image-tools button.danger
+    .chalklee-image-tools button.danger,
+    .conversion-task-delete
   ):hover {
     color: var(--cm-ui-danger);
     background: var(--cm-ui-danger-surface);
@@ -236,7 +237,7 @@
   }
 
   /* Controls that already rest on the grey fill step up one alpha shade. */
-  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .app-select-remove, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file), .source-conversion-actions button.is-quiet, .figure-notice-secondary, .chalklee-toolbar-split-tray.is-single > .chalklee-toolbar-source-trigger:not(.active)):hover:not(:disabled),
+  :root[data-appearance] body :is(.app-crash-recovery button, .assistant-history-delete, .app-select-remove, .assistant-tab.secondary .assistant-tab-close, .conversion-task-row button:not(.conversion-task-file, .conversion-task-delete), .conversion-batch-actions button, .source-conversion-actions button.is-quiet, .figure-notice-secondary, .chalklee-toolbar-split-tray.is-single > .chalklee-toolbar-source-trigger:not(.active)):hover:not(:disabled),
   :root[data-appearance] .question-card.striped:not(.selected, .editing, .question-card-placeholder):hover {
     background: var(--cm-ui-fill-hover);
   }

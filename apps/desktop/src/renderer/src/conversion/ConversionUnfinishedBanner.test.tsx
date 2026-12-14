@@ -29,6 +29,8 @@ describe("unfinished conversion banner on a document", () => {
   it("shows on the document of an unfinished conversion until the teacher says they know", () => {
     expect(unfinishedConversionFor([task()], path)?.id).toBe("t1");
     expect(unfinishedConversionFor([task({ dismissed: true })], path)).toBeUndefined();
+    expect(unfinishedConversionFor([task({ noticeDismissed: true })], path)).toBeUndefined();
+    expect(unfinishedConversionFor([task({ dismissed: true, noticeDismissed: false })], path)?.id).toBe("t1");
     expect(unfinishedConversionFor([task({ status: "completed" })], path)).toBeUndefined();
     expect(unfinishedConversionFor([task({ status: "running" })], path)).toBeUndefined();
     expect(unfinishedConversionFor([task({ status: "running", into: path })], path)?.id).toBe("t1");

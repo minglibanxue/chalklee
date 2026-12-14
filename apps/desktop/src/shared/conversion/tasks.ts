@@ -46,6 +46,8 @@ export interface ConversionTask {
   sessionId?: string;
   attempts: { attempt: number; status: ConversionStatus; finishedAt: number; result?: ImportResult; pendingReviewCount?: number; agent?: string }[];
   dismissed?: boolean;
+  /** Closed the document's follow-up/unfinished banner without removing this task from the task list. */
+  noticeDismissed?: boolean;
   /** Places of the delivered result the teacher has checked. */
   reviewed?: string[];
   pendingReviewCount?: number;
@@ -170,6 +172,9 @@ export function conversionPartTrouble(task: Pick<ConversionTask, "part" | "resul
 export function conversionPagesText(pages: { count: number; left: readonly PageRange[] }, paused?: string): string {
   return paused ?? `共 ${pages.count} 页，还有 ${countPages(pages.left)} 页没转`;
 }
+/** Whether the document's top conversion notice is closed; falls back to `dismissed` for older saved records. */
+export const conversionNoticeDismissed = (task: Pick<ConversionTask, "noticeDismissed" | "dismissed">) =>
+  Boolean(task.noticeDismissed ?? task.dismissed);
 /** What a delivered conversion leaves to check. */
 export const conversionFollowUp = (task: Pick<ConversionTask, "status" | "result">) =>
   task.status === "completed" ? task.result?.record?.conversion?.followUp : undefined;
@@ -275,9 +280,9 @@ export const EXTERNAL_CONVERSION_IDLE_MS = 2 * 60_000;
 export const EXTERNAL_OWN_DOCUMENT_IDLE_MS = 15 * 60_000;
 export const EXTERNAL_CONNECTION_HEARTBEAT_MS = 15_000;
 export const EXTERNAL_CONNECTION_TIMEOUT_MS = 45_000;
-export function conversionStatusText(task: ConversionTask): string {
+export function conversionStatusText(task: ConversionTask, options?: { methodShown?: boolean }): string {
   if (task.agent && task.status === "interrupted" && task.externalWait) return "等待继续转换";
-  if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return "外部 AI 正在转换";
+  if (task.agent && task.status !== "stopping" && conversionIsRunning(task)) return options?.methodShown ? "正在转换" : "外部 AI 正在转换";
   const pages = conversionPages(task);
   if (task.status === "completed" && pages?.left.length) return `已转换第 ${pageRangesText(pages.parts)} 页`;
   if (task.part && !task.agent && task.status !== "stopping" && conversionIsRunning(task)) return `正在转换第 ${pageRangesText([task.part])} 页`;
@@ -315,18 +320,25 @@ export function conversionOcrUse(conversion: ImportRecord["conversion"]): { serv
   }
   return [...pages].map(([service, read]) => ({ ...(service ? { service } : {}), pages: read.size }));
 }
-/** Only a delivered result belongs to this attempt. A stopped retry can still have the preceding result. */
-export function conversionTaskOcrText(task: Pick<ConversionTask, "status" | "result">): string[] {
-  if (!["completed", "drafted", "draft"].includes(task.status)) return [];
+/** OCR usage for a delivered attempt: unique page count and whether any page fell back to the conversion model. */
+export function conversionTaskOcrSummary(task: Pick<ConversionTask, "status" | "result">): { pages: number; fallback: boolean } | undefined {
+  if (!["completed", "drafted", "draft"].includes(task.status)) return undefined;
   const record = task.result?.record;
-  if (!record) return [];
+  if (!record) return undefined;
   const pages = new Set<number | string>();
   for (const { page } of ocrReadings(record.conversion)) pages.add(page);
   // Earlier conversions recorded the handover only in their notices.
-  const fallback = record.conversion?.units?.some(unit => unit.ocrFallback) || record.warnings?.some(({ message }) =>
-    (message.includes("的 OCR 识别未完成（") || message.startsWith("OCR 模型不可用（")) && message.endsWith("改用转换模型识别。"));
-  if (!pages.size) return fallback ? ["OCR 未成功", "已改用转换模型"] : [];
-  return [`OCR 识别 ${pages.size} 页`, ...(fallback ? ["部分页面改用转换模型"] : [])];
+  const fallback = Boolean(record.conversion?.units?.some(unit => unit.ocrFallback) || record.warnings?.some(({ message }) =>
+    (message.includes("的 OCR 识别未完成（") || message.startsWith("OCR 模型不可用（")) && message.endsWith("改用转换模型识别。")));
+  if (!pages.size && !fallback) return undefined;
+  return { pages: pages.size, fallback };
+}
+/** Only a delivered result belongs to this attempt. A stopped retry can still have the preceding result. */
+export function conversionTaskOcrText(task: Pick<ConversionTask, "status" | "result">): string[] {
+  const ocr = conversionTaskOcrSummary(task);
+  if (!ocr) return [];
+  if (!ocr.pages) return ocr.fallback ? ["OCR 未成功", "已改用转换模型"] : [];
+  return [`OCR 识别 ${ocr.pages} 页`, ...(ocr.fallback ? ["部分页面改用转换模型"] : [])];
 }
 /**
  * Text a person pastes into their own agent; the agent resolves the workspace-relative path through ChalkLee MCP.

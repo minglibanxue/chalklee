@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, X } from "lucide-react";
-import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemLocation, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
+import { conversionActivity, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionIsActive, conversionNextStep, conversionNoticeDismissed, conversionPages, conversionPagesText, conversionUnfinished, followUpItemKey, followUpItemLocation, followUpItemReviewed, followUpItemRequest, followUpItemText, type ConversionPartRequest, type ConversionTask } from "../../../shared/conversion/tasks";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import { pageRangesText } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
@@ -41,7 +41,7 @@ function reviewReason(reason: string) {
 export function unfinishedConversionFor(tasks: readonly ConversionTask[], documentPath: string) {
   return [...tasks].reverse().find(task => task.phase !== "proofread" && (conversionIsActive(task)
     ? task.into === documentPath
-    : task.result?.file.path === documentPath && (task.status === "draft" || !!conversionFollowUp(task) || task.status === "completed" && !!conversionPages(task)?.left.length) && !task.dismissed));
+    : task.result?.file.path === documentPath && (task.status === "draft" || !!conversionFollowUp(task) || task.status === "completed" && !!conversionPages(task)?.left.length) && !conversionNoticeDismissed(task)));
 }
 
 /**

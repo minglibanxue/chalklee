@@ -82,7 +82,7 @@ import { DocumentVersionsControls } from "../workspace/DocumentVersions";
 import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
@@ -556,7 +556,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   unfinishedTaskRef.current = unfinishedTask;
   // Closing the notice does not settle what it listed: the places stay one click away in the document's properties.
   const closedPlaces = activeTab?.file.extension === "chalklee" && !unfinishedTask
-    ? [...conversionTasks].reverse().find(task => task.result?.file.path === activeTab.file.path && task.phase !== "proofread" && !!task.dismissed && followUpPlacesLeft(task) > 0) : undefined;
+    ? [...conversionTasks].reverse().find(task => task.result?.file.path === activeTab.file.path && task.phase !== "proofread" && conversionNoticeDismissed(task) && followUpPlacesLeft(task) > 0) : undefined;
   // Named on the built-in conversion button's tooltip; re-read when an original is shown or settings close.
   const [conversionModel, setConversionModel] = useState<string>();
   const [conversionModelId, setConversionModelId] = useState<string>();

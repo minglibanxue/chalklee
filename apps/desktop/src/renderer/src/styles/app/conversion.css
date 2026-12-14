@@ -67,7 +67,7 @@
   box-shadow: inset 0 0 0 1px var(--cm-ui-danger-border), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06);
 }
 /* No progress for a while: still running, but no longer shown as a confident spinner. */
-.source-conversion-banner.is-stalled .source-conversion-symbol, .conversion-task-row.is-stalled .conversion-task-symbol { color: var(--cm-ui-warning); }
+.source-conversion-banner.is-stalled .source-conversion-symbol { color: var(--cm-ui-warning); }
 .source-conversion-banner.is-stalled .source-conversion-symbol { box-shadow: inset 0 0 0 1px var(--cm-ui-warning-border), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06); }
 /* Keep one row across normal pane widths and truncate the description; buttons wrap only when even the status label cannot fit. */
 .source-conversion-copy { display: flex; align-items: baseline; flex: 1 1 100px; gap: 10px; min-width: 0; font-size: var(--cm-font-size-small); line-height: 1.5; }
@@ -818,45 +818,130 @@ button.source-conversion-place {
   overscroll-behavior: contain;
 }
 /* The floating scrollbar takes no width, so rows keep equal margins on both sides. */
-.conversion-tasks-scroll { padding: 6px; overscroll-behavior: contain; }
+.conversion-tasks-scroll { padding: 2px 6px 10px; overscroll-behavior: contain; }
 .conversion-tasks-panel button { font: inherit; cursor: pointer; }
-.conversion-tasks-scroll h3 { margin: 8px 8px 4px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; }
-:is(.conversion-tasks-scroll h3, .conversion-tasks-recent summary) > span { margin-left: 6px; color: var(--cm-ui-subtle); font-weight: 400; font-variant-numeric: tabular-nums; }
-/* One row per original: name and status across the full width, its actions underneath. */
-.conversion-task-row { position: relative; border-radius: 6px; }
-.conversion-task-file { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; padding: 8px; border: 0; border-radius: inherit; background: transparent; text-align: left; color: var(--cm-ui-text); }
-.conversion-task-row.is-active .conversion-task-file { padding-right: 34px; }
-.conversion-task-file > svg { flex: none; margin-top: 2px; color: var(--cm-ui-subtle); }
-.conversion-task-symbol { display: grid; place-items: center; width: 16px; height: 18px; flex: none; color: var(--cm-ui-muted); }
-.conversion-task-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; line-height: 18px; }
-.conversion-task-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.conversion-task-copy small, .conversion-task-error { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-/* Lines break between phrases, never inside one; a phrase too wide for its line is cut short. */
-.conversion-task-copy small > span { display: inline-block; overflow: hidden; max-width: 100%; text-overflow: ellipsis; vertical-align: top; white-space: nowrap; }
-.conversion-task-copy small.is-single-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conversion-task-error { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-:root[data-appearance] .conversion-tasks-panel .conversion-task-stop { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 4px; background: transparent; color: var(--cm-ui-muted); }
-/* Text buttons start where the text does: the button padding hangs into the gutter.
-   The root prefix outweighs the dark shell rule that recolours every button. */
-.conversion-task-actions { display: flex; flex-wrap: wrap; gap: 2px; margin-top: -4px; padding: 0 8px 6px 24px; }
-:root[data-appearance] .conversion-tasks-panel :is(.conversion-task-actions, .conversion-batch-actions) button { height: 24px; padding: 0 8px; border: 0; border-radius: 4px; color: var(--cm-theme-accent-ink); background: transparent; font-size: var(--cm-font-size-small); white-space: nowrap; }
-:root[data-appearance] .conversion-tasks-panel :is(.conversion-task-actions, .conversion-batch-actions) button.is-quiet { color: var(--cm-ui-muted); }
+.conversion-tasks-group + .conversion-tasks-group, .conversion-tasks-recent.has-divider {
+  margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--cm-ui-divider);
+}
+.conversion-tasks-scroll h3, .conversion-tasks-recent summary {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 2px; padding: 5px 8px;
+  color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500;
+}
+:is(.conversion-tasks-scroll h3, .conversion-tasks-recent summary) > span {
+  color: var(--cm-ui-subtle); font-weight: 400; font-variant-numeric: tabular-nums;
+}
+/* Quiet task rows: subtle status icon on the left, full-width title with a right-aligned
+   method badge, concise progress or summary below, and alerts only for real problems. */
+.conversion-task-row { position: relative; border-radius: 8px; }
+.conversion-task-row + .conversion-task-row::before {
+  content: ""; position: absolute; top: 0; left: 32px; right: 10px; height: 0.5px;
+  background: var(--cm-ui-divider); pointer-events: none;
+}
+.conversion-task-row:is(:hover, :focus-within)::before,
+.conversion-task-row:is(:hover, :focus-within) + .conversion-task-row::before { opacity: 0; }
+.conversion-task-file {
+  position: absolute; inset: 0; z-index: 0; border: 0; border-radius: inherit; padding: 0; background: transparent;
+}
+.conversion-task-body {
+  position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 8px; min-width: 0; box-sizing: border-box;
+  padding: 9px 10px 9px 8px; color: var(--cm-ui-text); pointer-events: none;
+}
+.conversion-task-row:has(> .conversion-task-actions) > .conversion-task-body { padding-bottom: 5px; }
+.conversion-task-body [data-overflow-tooltip] { pointer-events: auto; cursor: pointer; }
+.conversion-task-symbol {
+  display: grid; place-items: center; flex: none; width: 16px; height: 20px; color: var(--cm-ui-subtle);
+}
+.conversion-task-row.is-running .conversion-task-symbol { color: var(--cm-theme-accent-ink); }
+.conversion-task-row.is-success .conversion-task-symbol { color: var(--cm-ui-success); }
+.conversion-task-row.is-warning .conversion-task-symbol { color: var(--cm-ui-warning); }
+.conversion-task-row.is-danger .conversion-task-symbol { color: var(--cm-ui-danger); }
+.conversion-task-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.conversion-task-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.conversion-task-row.is-active .conversion-task-heading,
+.conversion-task-row.is-deletable:is(:hover, :focus-within) .conversion-task-heading { padding-right: 26px; }
+.conversion-task-heading > strong {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--cm-ui-heading); font-size: var(--cm-font-size-body); font-weight: 500; line-height: 20px;
+}
+.conversion-task-method {
+  flex: none; height: 18px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 5px;
+  border: 0.5px solid var(--cm-ui-divider); border-radius: 4px;
+  color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1; white-space: nowrap;
+}
+.conversion-task-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0;
+  color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 17px; font-variant-numeric: tabular-nums;
+}
+.conversion-task-meta.is-active-meta { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
+.conversion-task-meta > span { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversion-task-step { flex: 1; color: var(--cm-ui-muted); }
+.conversion-task-step.is-warning {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; color: var(--cm-ui-warning);
+}
+.conversion-task-status { color: var(--cm-ui-muted); }
+.conversion-task-row.is-warning .conversion-task-status { color: var(--cm-ui-warning); }
+.conversion-task-row.is-danger .conversion-task-status { color: var(--cm-ui-danger); }
+.conversion-task-meta.is-active-meta .conversion-task-time { flex: none; margin-left: auto; }
+.conversion-task-note {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 17px; overflow-wrap: anywhere;
+}
+.conversion-task-note.is-warning { color: var(--cm-ui-warning); }
+.conversion-task-note.is-danger { color: var(--cm-ui-danger); }
+:root[data-appearance] .conversion-tasks-panel :is(.conversion-task-stop, .conversion-task-delete) {
+  position: absolute; top: 7px; right: 6px; z-index: 2; display: grid; place-items: center; width: 24px; height: 24px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-subtle);
+}
+.conversion-task-delete { opacity: 0; pointer-events: none; transition: opacity 150ms ease-out; }
+.conversion-task-row:is(:hover, :focus-within) .conversion-task-delete { opacity: 1; pointer-events: auto; }
+:root[data-appearance] .conversion-tasks-panel .conversion-task-inline {
+  position: relative; z-index: 2; pointer-events: auto; flex: none;
+  display: inline-flex; align-items: center; height: 20px; margin: -2px -5px -1px -3px; padding: 0 5px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--cm-theme-accent-ink);
+  font-size: var(--cm-font-size-small); font-weight: 500; line-height: 1; white-space: nowrap;
+}
+/* Multi-button actions sit quietly underneath, text-aligned with the file name. */
+.conversion-task-actions { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 7px 26px; }
+:root[data-appearance] .conversion-tasks-panel .conversion-task-actions button {
+  height: 24px; padding: 0 6px; border: 0; border-radius: 5px;
+  color: var(--cm-theme-accent-ink); background: transparent;
+  font-size: var(--cm-font-size-small); font-weight: 500; white-space: nowrap;
+}
+:root[data-appearance] .conversion-tasks-panel .conversion-batch-actions button {
+  height: 24px; padding: 0 10px; border: 0; border-radius: 6px;
+  color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface);
+  box-shadow: inset 0 0 0 0.5px var(--cm-ui-border);
+  font-size: var(--cm-font-size-small); font-weight: 500; white-space: nowrap;
+}
+:root[data-appearance] .conversion-tasks-panel :is(.conversion-task-actions, .conversion-batch-actions) button.is-quiet {
+  padding: 0 6px; color: var(--cm-ui-muted); background: transparent; box-shadow: none; font-weight: 400;
+}
 .conversion-tasks-panel button:focus-visible, .conversion-tasks-panel summary:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 .conversion-tasks-panel button:disabled { opacity: .4; cursor: default; }
-/* Only ended tasks left: one quiet line above them instead of the empty pane. */
-.conversion-tasks-idle { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 2px 16px; padding: 6px 0 6px 8px; color: var(--cm-ui-muted); }
-.conversion-tasks-idle > span { white-space: nowrap; }
-.conversion-tasks-recent { margin-top: 4px; border-top: 0.5px solid var(--cm-ui-divider); }
-.conversion-tasks-recent summary { margin-top: 4px; padding: 6px 8px; border-radius: 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; cursor: pointer; }
-.conversion-batch { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 8px; padding: 12px; border-radius: 8px; background: var(--cm-ui-surface-soft); }
-.conversion-batch > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
-.conversion-batch > header > * { white-space: nowrap; }
+.conversion-tasks-recent summary { list-style: none; border-radius: 6px; cursor: pointer; }
+.conversion-tasks-recent summary::-webkit-details-marker { display: none; }
+.conversion-tasks-chevron { margin-left: auto; flex: none; color: var(--cm-ui-subtle); transition: transform 150ms ease-out; }
+.conversion-tasks-recent:not([open]) .conversion-tasks-chevron { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .conversion-tasks-chevron, .conversion-task-delete { transition: none; } }
+.conversion-batch {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 6px;
+  margin: 4px 2px 10px; padding: 10px 12px;
+  border: 0.5px solid var(--cm-ui-divider); border-radius: 10px; background: var(--cm-ui-surface-soft);
+}
+.conversion-batch > :not(.conversion-batch-stop) { grid-column: 1 / -1; }
+.conversion-batch.is-converting > header { grid-column-end: 2; }
+.conversion-batch > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.conversion-tasks-panel .conversion-batch-stop {
+  height: 24px; padding: 0 7px; border: 0; border-radius: 6px;
+  color: var(--cm-ui-muted); background: transparent; font-size: var(--cm-font-size-small);
+}
 .conversion-batch > header strong { color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); font-weight: 600; }
-.conversion-batch > header span { color: var(--cm-ui-text); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
-.conversion-batch-bar { height: 4px; overflow: hidden; border-radius: 2px; background: var(--cm-theme-step-5); }
+.conversion-batch > header span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
+.conversion-batch-bar { height: 4px; overflow: hidden; border-radius: 999px; background: var(--cm-ui-fill-hover); }
 .conversion-batch-bar span { display: block; height: 100%; border-radius: inherit; background: var(--cm-theme-accent-strong); transition: width .25s ease-out; }
-.conversion-batch p { margin: 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 18px; }
-.conversion-batch-actions { display: flex; flex-wrap: wrap; gap: 2px; margin: -2px 0 -4px -8px; }
+.conversion-batch p { margin: 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 17px; }
+.conversion-batch p span { display: inline-block; white-space: nowrap; }
+.conversion-batch-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .conversion-batch-picker { max-height: 260px; overflow-y: auto; margin: 14px 0 4px; padding: 4px 10px 8px; border: 1px solid rgb(var(--cm-theme-shadow-rgb) / .12); border-radius: 9px; overscroll-behavior: contain; }
 .ai-import-dialog .conversion-batch-picker label { flex-direction: row; align-items: center; gap: 8px; margin: 0; padding: 5px 0; font-size: var(--cm-font-size-small); cursor: pointer; }
 .ai-import-dialog .conversion-batch-picker input { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--cm-theme-accent-strong); }
@@ -869,8 +954,8 @@ button.source-conversion-place {
 .conversion-batch-picker h4 { margin: 9px 0 2px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; }
 .conversion-batch-notes { margin: 12px 0 0; padding-left: 18px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.7; }
 .conversion-batch-notes li:not(:first-child) { margin-top: 3px; }
-.conversion-tasks-panel > footer { display: flex; justify-content: flex-end; flex: none; padding: 6px; border-top: 0.5px solid var(--cm-ui-divider); }
-:root[data-appearance] .conversion-tasks-panel > footer button { height: 24px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.conversion-tasks-panel > footer { display: flex; justify-content: flex-end; flex: none; padding: 6px 8px; border-top: 0.5px solid var(--cm-ui-divider); }
+:root[data-appearance] .conversion-tasks-panel > footer button { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 @media print { .source-conversion-banner, .source-conversion-prompt, .conversion-tasks-panel, .source-capture-overlay { display: none !important; } }
 
 .ai-import-dialog.answer-links { width: min(420px, calc(100vw - 40px)); border-width: .5px; font-size: var(--cm-font-size-small); }

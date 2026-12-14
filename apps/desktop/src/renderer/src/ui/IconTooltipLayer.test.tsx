@@ -64,6 +64,41 @@ describe("title bar icon tooltips", () => {
     expect(hidePopover).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps task details to the left and preserves newer progress when focus leaves", () => {
+    const task = document.createElement("button");
+    task.className = "conversion-task-file";
+    task.title = "正在识别题目";
+    document.body.append(task);
+    act(() => { task.dispatchEvent(new window.Event("focusin", { bubbles: true })); });
+    act(() => { vi.advanceTimersByTime(320); });
+    const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(tooltip.textContent).toBe("正在识别题目");
+    expect(Number.parseFloat(tooltip.style.left)).toBeLessThan(task.getBoundingClientRect().left);
+    task.title = "正在保存文档";
+    act(() => { task.dispatchEvent(new window.Event("focusout", { bubbles: true })); });
+    expect(task.title).toBe("正在保存文档");
+  });
+
+  it("shows overflow tooltips for vertically clamped task notes only when they overflow", () => {
+    const task = document.createElement("button");
+    task.className = "conversion-task-file";
+    const note = document.createElement("span");
+    note.dataset.overflowTooltip = "第 1、2、3、4、5 题请检查";
+    Object.defineProperties(note, {
+      scrollWidth: { value: 180, configurable: true },
+      clientWidth: { value: 180, configurable: true },
+      scrollHeight: { value: 34, configurable: true },
+      clientHeight: { value: 34, configurable: true }
+    });
+    task.append(note);
+    document.body.append(task);
+    act(() => { note.dispatchEvent(new window.Event("pointerover", { bubbles: true })); vi.advanceTimersByTime(320); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    Object.defineProperty(note, "scrollHeight", { value: 52, configurable: true });
+    act(() => { note.dispatchEvent(new window.Event("pointerover", { bubbles: true })); vi.advanceTimersByTime(320); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("第 1、2、3、4、5 题请检查");
+  });
+
   it("places dropdown option tooltips beside the menu and promotes them to the top layer", () => {
     const showPopover = vi.fn();
     const hidePopover = vi.fn();

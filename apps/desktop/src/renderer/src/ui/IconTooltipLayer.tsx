@@ -60,7 +60,8 @@ export function IconTooltipLayer() {
 
     const restoreTitle = (target: HTMLElement | null) => {
       if (!target?.dataset.chalkLeeTooltip) return;
-      target.title = target.dataset.chalkLeeTooltip;
+      // A running task can report a new step while its tooltip is open.
+      if (!target.hasAttribute("title")) target.title = target.dataset.chalkLeeTooltip;
       delete target.dataset.chalkLeeTooltip;
     };
 
@@ -72,8 +73,8 @@ export function IconTooltipLayer() {
     const tooltipFor = (target: HTMLElement): TooltipState => {
       const rect = target.getBoundingClientRect();
       const filename = target.dataset.overflowTooltip;
-      const label = filename ?? target.dataset.chalkLeeTooltip ?? target.title;
-      const variant = filename === undefined ? "default" : "filename";
+      const label = filename ?? (target.title || target.dataset.chalkLeeTooltip || "");
+      const variant = filename !== undefined || target.matches(".conversion-task-file") ? "filename" : "default";
       const menu = target.closest<HTMLElement>(".app-select-menu");
       if (menu) {
         const menuRect = menu.getBoundingClientRect();
@@ -91,7 +92,7 @@ export function IconTooltipLayer() {
         return { label, left: rect.left + rect.width / 2, top: rect.bottom + 8, placement: "bottom", variant };
       }
       // Inspector rows keep left placement; paper floating toolbars keep top placement.
-      if (target.closest(".workspace-inspector")) {
+      if (target.closest(".workspace-inspector, .conversion-task-file, .conversion-task-row")) {
         return { label, left: rect.left - 8, top: rect.top + rect.height / 2, placement: "left", variant };
       }
       return { label, left: rect.left + rect.width / 2, top: rect.top - 8, placement: "top", variant };
@@ -104,7 +105,7 @@ export function IconTooltipLayer() {
       activeTargetRef.current = null;
       setTooltip(null);
       const overflowLabel = target.dataset.overflowTooltip;
-      if (overflowLabel !== undefined && target.scrollWidth <= target.clientWidth) return;
+      if (overflowLabel !== undefined && target.scrollWidth <= target.clientWidth && target.scrollHeight <= target.clientHeight + 1) return;
       const label = overflowLabel ?? target.title;
       if (!label) return;
       activeTargetRef.current = target;
