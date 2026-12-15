@@ -219,21 +219,39 @@ export function requestImages(branch: readonly SessionEntry[]): ImageContent[] {
   return images;
 }
 
-/** Settings' connection test: one short message through the tool, with no ChalkLee tools offered. */
+const CONNECTED = "连接成功";
+
+/**
+ * Settings' connection test: one short message through the tool, with no ChalkLee tools offered. The reply it asks
+ * for is proof enough, so the test passes as soon as the tool has said it and the tool is stopped behind it: Doubao
+ * takes about two more seconds to end its turn and over a second more to quit. Anything else it says, such as a
+ * sign-in message printed as a reply, waits for the run's own end.
+ */
 export async function testCliConnection(options: Pick<CliTurnOptions, "provider" | "model" | "command" | "openRun" | "signal" | "searchPath">): Promise<string> {
   let reply = "", failure: string | undefined;
+  const answered = new AbortController();
+  const said = new Promise<void>(resolve => answered.signal.addEventListener("abort", () => resolve(), { once: true }));
   const now = Date.now();
-  const request = { type: "message", id: "test", parentId: null, timestamp: new Date(now).toISOString(), message: { role: "user", content: "请只回复：连接成功", timestamp: now } } as unknown as SessionEntry;
-  await runCliTurn({
-    ...options, systemPrompt: "你是连接测试助手，请简短回复。", branch: [request], images: [], tools: [],
+  const request = { type: "message", id: "test", parentId: null, timestamp: new Date(now).toISOString(), message: { role: "user", content: `请只回复：${CONNECTED}`, timestamp: now } } as unknown as SessionEntry;
+  const textOf = (message: AssistantMessage) => message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("");
+  const run = runCliTurn({
+    ...options, signal: AbortSignal.any([options.signal, answered.signal]),
+    systemPrompt: "你是连接测试助手，请简短回复。", branch: [request], images: [], tools: [],
     callTool: async () => ({ error: "测试连接不使用工具。" }),
     onMessage: (message, done) => {
-      if (!done || message.role !== "assistant") return;
-      reply += message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("");
+      if (message.role !== "assistant" || answered.signal.aborted) return;
+      if (!done) {
+        if (textOf(message).includes(CONNECTED)) answered.abort();
+        return;
+      }
+      reply += textOf(message);
       if (message.stopReason === "error") failure = message.errorMessage;
       if (message.stopReason === "aborted") failure = "连接测试超时，请检查网络或稍后再试。";
     }
   });
+  run.catch(() => undefined);
+  await Promise.race([run, said]);
+  if (answered.signal.aborted) return CONNECTED;
   if (failure) throw new Error(failure);
   if (!reply.trim()) throw new Error(`${aiProviderPreset(options.provider).label} 没有回复，请在终端中确认它可以正常使用。`);
   return reply.trim();

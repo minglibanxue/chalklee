@@ -7,6 +7,7 @@ import { AssistantMemory } from "../assistant/memory";
 import { AssistantService } from "../assistant/service";
 import { LocalAgentServer } from "../localServer";
 import { cliRequestStream } from "./request";
+import { testCliConnection } from "./run";
 import { setCliRunHost } from "./runHost";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
@@ -28,6 +29,19 @@ process.stdin.on("end", async () => {
     out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "正在看" } } });
     setInterval(() => undefined, 1000);
     return;
+  }
+  // The connection test's reply, after which the tool would still take a while to end its turn.
+  if (process.env.FAKE_CLI_SCENARIO === "connected") {
+    fs.writeFileSync(process.env.FAKE_CLI_LOG + ".pid", String(process.pid));
+    for (const text of ["连接", "成功"]) out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
+    setInterval(() => undefined, 1000);
+    return;
+  }
+  // As Claude Code says it is signed out: as a reply, then a failed result.
+  if (process.env.FAKE_CLI_SCENARIO === "signed-out-reply") {
+    out({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: "Invalid API key · Please run /login" }] } });
+    out({ type: "result", subtype: "success", is_error: true, result: "Invalid API key · Please run /login" });
+    process.exit(1);
   }
   if (process.env.FAKE_CLI_SCENARIO === "trash") {
     out({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "mcp__chalklee__file_trash", input: { path: "旧试卷.chalklee" } }] } });
@@ -322,6 +336,17 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     const conversation = await settled(conversationId);
     expect(conversation.error).toContain("Claude Code CLI 尚未登录");
     expect(conversation.messages.map(message => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("passes the connection test as soon as the tool replies, and fails it on any other reply", async () => {
+    const test = (scenario: string) => {
+      process.env.FAKE_CLI_SCENARIO = scenario;
+      return testCliConnection({ provider: "claude-code", model: "default", openRun: createMcp => server.registerRun(createMcp), signal: AbortSignal.timeout(10_000), searchPath: [bin, path.dirname(process.execPath)].join(path.delimiter) });
+    };
+    await expect(test("connected")).resolves.toBe("连接成功");
+    const pid = Number(await readFile(`${log}.pid`, "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+    await expect(test("signed-out-reply")).rejects.toThrow("Claude Code CLI 尚未登录");
   });
 
   it("says when the tool is not installed where the configuration says", async () => {
