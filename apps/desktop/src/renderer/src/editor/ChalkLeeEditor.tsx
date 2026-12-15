@@ -269,7 +269,8 @@ const LAYOUT_ASSETS_WAIT_MS = 1500;
 const HEADING_LOOK_EVERYWHERE = "heading-look-everywhere";
 
 /** How the paragraph type keys are written: ⌘1 on a Mac, Ctrl+1 elsewhere. */
-const blockStyleKey = (key: number) => `${window.chalkLee.platform === "darwin" ? "⌘" : "Ctrl+"}${key}`;
+// The isolated print/preview window has no desktop API: the toolbar still draws there, as Ctrl+.
+const blockStyleKey = (key: number) => `${window.chalkLee?.platform === "darwin" ? "⌘" : "Ctrl+"}${key}`;
 
 /** The parts of questions a selection is in, innermost first, as `questionParts` gives them. */
 function selectionQuestionParts(selection: EditorState["selection"]): QuestionPart[] {
