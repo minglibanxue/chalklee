@@ -232,6 +232,19 @@ export function chalkLeeSelectionToBlankTransaction(state: EditorState, widthPt?
   return transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize));
 }
 
+/**
+ * The toolbar's 设为填空线: the selected words become one fill-in line, measured on the paper, as one undoable step.
+ * True when there was a selection to replace; nothing changes otherwise.
+ */
+export function fillChalkLeeSelectionBlank(view: EditorView): boolean {
+  const { from, to } = view.state.selection;
+  const transaction = chalkLeeSelectionToBlankTransaction(view.state, chalkLeeSelectionWidthPt(view, from, to));
+  if (!transaction) return false;
+  view.dispatch(closeHistory(transaction));
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
+}
+
 /** The drawn blank's width and the edges of its number's characters, in its own unzoomed pixels. */
 function blankGeometry(dom: HTMLElement) {
   const box = dom.getBoundingClientRect(), scale = dom.offsetWidth ? box.width / dom.offsetWidth : 1;
@@ -293,6 +306,12 @@ export const ChalkLeeBlankTypingExtension = Extension.create({
   name: "chalkLeeBlankTyping",
   // Ahead of the question authoring handlers, which leave these keys alone beside a blank.
   priority: 1_300,
+  addKeyboardShortcuts() {
+    return {
+      // ⌘/Ctrl+Shift+U: beside ⌘/Ctrl+U for 下划线, the fill-in line the selected words make.
+      "Mod-Shift-u": () => fillChalkLeeSelectionBlank(this.editor.view)
+    };
+  },
   addProseMirrorPlugins: () => [new Plugin<ChalkLeeBlankCaret | null>({
     key: caretKey,
     state: {

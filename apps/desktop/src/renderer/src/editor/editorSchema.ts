@@ -34,6 +34,7 @@ import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
 import { ChalkLeeBlockStyleKeysExtension } from "./blockStyleKeys";
+import { ChalkLeeClearManualNumbersKeysExtension } from "./clearManualNumbers";
 
 const ChalkLeeTextStyle = TextStyle.extend({
   addAttributes() {
@@ -158,6 +159,7 @@ export const chalkLeeExtensions = [
   ChalkLeeAutoNumberExtension,
   ChalkLeeQuestionCategoryCursor,
   ChalkLeeQuestionCategoryKeysExtension,
+  ChalkLeeClearManualNumbersKeysExtension,
   ChalkLeeQuestionStripesExtension,
   ChalkLeeTransientAnswerSpaceExtension,
   ChalkLeeOutputAppendixNode,
