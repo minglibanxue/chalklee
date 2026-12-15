@@ -32,6 +32,11 @@ function forgetSession(program: string, env: NodeJS.ProcessEnv, cwd: string) {
   }).finally(() => { sweeping = undefined; });
 }
 
+/** Settles once the sessions of runs that have ended have been deleted, or given up on. */
+export function doubaoSessionsForgotten(): Promise<void> {
+  return sweeping ?? Promise.resolve();
+}
+
 async function doubao(program: string, env: NodeJS.ProcessEnv, args: string[]) {
   const lines: string[] = [];
   await runCliProcess({ program, env, args, cwd: os.tmpdir(), stdin: "", signal: AbortSignal.timeout(30_000), onLine: line => lines.push(line) });

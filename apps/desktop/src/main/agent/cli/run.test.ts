@@ -6,6 +6,7 @@ import type { AssistantEvent, AssistantUiContext } from "../../../shared/agent/a
 import { AssistantMemory } from "../assistant/memory";
 import { AssistantService } from "../assistant/service";
 import { LocalAgentServer } from "../localServer";
+import { doubaoSessionsForgotten } from "./doubao";
 import { cliRequestStream } from "./request";
 import { testCliConnection } from "./run";
 import { setCliRunHost } from "./runHost";
@@ -199,6 +200,8 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
   afterEach(async () => {
     delete process.env.FAKE_CLI_LOG; delete process.env.FAKE_CLI_SCENARIO;
     await service.shutdown(); await server.close();
+    // A run's Doubao session is deleted after it ends, with the fake tool and its log, which go next.
+    await doubaoSessionsForgotten();
     await Promise.all([root, state, bin].map(directory => rm(directory, { recursive: true, force: true })));
   });
 
