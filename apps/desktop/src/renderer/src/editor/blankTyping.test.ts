@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionShape } from "./questionTypeMarks";
-import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction } from "./blankTyping";
+import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction, chalkLeeCanSelectionToBlank, chalkLeeSelectionToBlankTransaction } from "./blankTyping";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode]);
 const plugins = ChalkLeeBlankTypingExtension.config.addProseMirrorPlugins!.call({} as never) as Plugin[];
@@ -106,6 +106,45 @@ describe("ChalkLee blanks edited like underscores", () => {
     state = state.apply(chalkLeeBlankTypingTransaction(state, 6, 7, "_")!);
     expect(shape(state.doc)).toBe("Stay [5:30].");
     expect(chalkLeeBlankCaret(state)).toEqual({ pos: 6, offset: 2 });
+  });
+});
+
+describe("replacing selected words with a fill-in line", () => {
+  const selected = (doc: ProseMirrorNode, word: string) => {
+    const from = 1 + doc.textContent.indexOf(word);
+    return EditorState.create({ doc, selection: TextSelection.create(doc, from, from + word.length) });
+  };
+
+  it("turns the selected words of one paragraph into one blank as wide as they were", () => {
+    const doc = line(text("光速约为 30 万千米每秒，是宇宙最快速度。"));
+    const state = selected(doc, "30 万千米每秒");
+    expect(chalkLeeCanSelectionToBlank(state)).toBe(true);
+    const transaction = chalkLeeSelectionToBlankTransaction(state)!;
+    const after = state.apply(transaction);
+    const [before, blank, rest] = after.doc.firstChild!.content.content;
+    expect(before.text).toBe("光速约为 ");
+    expect(blank.type.name).toBe("blank");
+    expect(blank.attrs.widthPt).toBe(78);
+    expect(blank.attrs.id).toMatch(/^node_/);
+    expect(rest.text).toBe("，是宇宙最快速度。");
+    // The caret leaves right after the line, ready for whatever is typed next.
+    expect(after.selection.from).toBe(1 + before.nodeSize + blank.nodeSize);
+  });
+
+  it("takes the measured width, stays within three underscores to the longest line, and leaves other selections alone", () => {
+    const doc = line(text("答案是 42。"));
+    const state = selected(doc, "42");
+    expect(chalkLeeSelectionToBlankTransaction(state, 90)!.doc.firstChild!.content.content[1].attrs.widthPt).toBe(90);
+    expect(chalkLeeSelectionToBlankTransaction(state, 900)!.doc.firstChild!.content.content[1].attrs.widthPt).toBe(360);
+    expect(chalkLeeSelectionToBlankTransaction(state, 4)!.doc.firstChild!.content.content[1].attrs.widthPt).toBe(18);
+    expect(chalkLeeCanSelectionToBlank(EditorState.create({ doc, selection: TextSelection.create(doc, 1) }))).toBe(false);
+    const two = schema.nodeFromJSON({ type: "doc", content: [
+      { type: "paragraph", attrs: { id: "a" }, content: [text("第一段")] },
+      { type: "paragraph", attrs: { id: "b" }, content: [text("第二段")] }
+    ] });
+    const across = EditorState.create({ doc: two, selection: TextSelection.create(two, 2, 7) });
+    expect(chalkLeeCanSelectionToBlank(across)).toBe(false);
+    expect(chalkLeeSelectionToBlankTransaction(across)).toBeNull();
   });
 });
 

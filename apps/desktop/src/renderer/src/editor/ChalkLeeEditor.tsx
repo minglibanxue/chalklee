@@ -1,5 +1,6 @@
 import { keptPageHeading } from "../../../shared/conversion/tasks";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
+import { chalkLeeCanSelectionToBlank, chalkLeeSelectionToBlankTransaction, chalkLeeSelectionWidthPt } from "./blankTyping";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
 import { croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "./figureEditing";
 import { insertTableAtCaret } from "./caretInsertions";
@@ -13,7 +14,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, ListChecks, Save, Wand2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, Eraser, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListChecks, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, TextCursorInput, Type, Underline as UnderlineIcon, Undo2, Wand2, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -1104,6 +1105,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || !transaction) return;
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
+  }, [editor]);
+  /** Replaces the selected words of one paragraph with a fill-in line, one undoable step as typing underscores is. */
+  const fillBlankSelection = useCallback(() => {
+    if (!editor || editor.isDestroyed) return;
+    const { from, to } = editor.state.selection;
+    const transaction = chalkLeeSelectionToBlankTransaction(editor.state, chalkLeeSelectionWidthPt(editor.view, from, to));
+    if (!transaction) {
+      setEditorNotice("请先选中同一段落里的文字，再设为填空线");
+      return;
+    }
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.commands.focus();
   }, [editor]);
   // Citations can be hidden once a question has one, or while they are hidden.
   const hasCitations = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasCitations(editorDoc)), [editorDoc]);
@@ -4600,6 +4614,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const activeBlock = editor ? currentTextBlock(editor) : null;
   const toolbarAlignment = editor ? activeTextAlignment(editor) : lastAlignmentAction;
   const markActive = (mark: string) => Boolean(caretPlaced && editor?.isActive(mark));
+  const canFillBlank = Boolean(editor && chalkLeeCanSelectionToBlank(editor.state));
   const additionalFontStyleActive = ["italic", "underline", "strike", "superscript", "subscript"].some(markActive);
   const activeLineHeight = activeBlock?.attrs.lineHeight == null
     ? ""
@@ -4890,6 +4905,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           {flatSlot("underline", "fontSettings", 2, (
             <ToolbarButton label="下划线" active={markActive("underline")} disabled={!editor} onClick={() => editor?.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolbarButton>
           ))}
+          {flatSlot("fillBlank", "fontSettings", 2, (
+            <ToolbarButton label="设为填空线" active={false} disabled={!canFillBlank} onClick={fillBlankSelection}><TextCursorInput size={15} /></ToolbarButton>
+          ))}
           {flatSlot("strike", "fontSettings", 2, (
             <ToolbarButton label="删除线" active={markActive("strike")} disabled={!editor} onClick={() => editor?.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></ToolbarButton>
           ))}
@@ -4925,6 +4943,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <div className="chalklee-font-settings-popover" role="menu" aria-label="更多字体设置">
                 <FontSettingMenuItem label="斜体" active={markActive("italic")} icon={<Italic size={15} />} onClick={() => editor.chain().focus().toggleItalic().run()} />
                 <FontSettingMenuItem label="下划线" active={markActive("underline")} icon={<UnderlineIcon size={15} />} onClick={() => editor.chain().focus().toggleUnderline().run()} />
+                <FontSettingMenuItem label="设为填空线" icon={<TextCursorInput size={15} />} action disabled={!canFillBlank} onClick={() => { fillBlankSelection(); setFormatMenuOpen(false); }} />
                 <FontSettingMenuItem label="删除线" active={markActive("strike")} icon={<Strikethrough size={15} />} onClick={() => editor.chain().focus().toggleStrike().run()} />
                 <FontSettingMenuItem label="上标" active={markActive("superscript")} icon={<SuperscriptIcon size={15} />} onClick={() => editor.chain().focus().toggleSuperscript().run()} />
                 <FontSettingMenuItem label="下标" active={markActive("subscript")} icon={<SubscriptIcon size={15} />} onClick={() => editor.chain().focus().toggleSubscript().run()} />
