@@ -226,19 +226,63 @@ function updateReplacedColumnQuestion(
   const start = previous.content.findDiffStart(doc.content);
   if (start === null) return false;
   const at = doc.resolve(start), node = at.nodeAfter;
-  if (at.depth !== 0 || node?.type.name !== "question") return false;
+  const replacement = (block: ProseMirrorNode) => block.type.name === "question" || block.type.name === "questionGroup";
+  if (at.depth !== 0 || !node || !replacement(node)) return false;
   const old = previous.child(at.index());
   const end = previous.content.findDiffEnd(doc.content);
-  if (old.type !== node.type || old.attrs.id === node.attrs.id || !end
+  if (!replacement(old) || old.attrs.id === node.attrs.id || !end
     || end.a !== start + old.nodeSize || end.b !== start + node.nodeSize) return false;
   const host = editor.view.nodeDOM(start);
   if (!(host instanceof HTMLElement) || host.parentElement !== content || content.querySelector("[data-image-layout^='wrap-']")) return false;
-  const question = host.querySelector<HTMLElement>(":scope > [data-chalklee-question]");
-  if (!question || question.getClientRects().length !== 1 || question.dataset.linkedPlaceholder === "true"
+  const question = host.querySelector<HTMLElement>(":scope > .chalklee-question-object");
+  if (!question || question.dataset.nodeId !== node.attrs.id || question.dataset.linkedPlaceholder === "true"
     || question.querySelector("[data-chalklee-page-break], .chalklee-column-page-skip, .chalklee-page-repeat-header")) return false;
-  measureChalkLeeColumnHints(host, contentHeight, scale, false, false);
-  // Wrapping long options can push the tail into the next column.
-  return question.getClientRects().length === 1;
+  if (question.getClientRects().length === 1) {
+    measureChalkLeeColumnHints(host, contentHeight, scale, false, false);
+    if (question.getClientRects().length === 1) return true;
+  }
+  return measureFragmentedReplacement(content, host, question, contentHeight, scale);
+}
+
+// Fragment rectangles include the gap between columns. Use the normal
+// unfragmented measuring width on a temporary sibling, outside the editable
+// DOM. Only pagination hints travel back, never content or editor state.
+function measureFragmentedReplacement(
+  content: HTMLElement, host: HTMLElement, question: HTMLElement, contentHeight: number, scale: number
+) {
+  if (question.querySelector("canvas, video, iframe, [data-chalklee-table], .chalklee-box, .chalklee-image-pair-row")) return false;
+  const flow = content.cloneNode(false) as HTMLElement;
+  flow.inert = true;
+  Object.assign(flow.style, { position: "absolute", inset: "0 auto auto 0", visibility: "hidden", contain: "strict" });
+  flow.classList.add("chalklee-column-measuring");
+  const copy = host.cloneNode(true) as HTMLElement;
+  flow.append(copy);
+  content.after(flow);
+  try {
+    measureChalkLeeColumnHints(copy, contentHeight, scale, false, false);
+    const live = question.getClientRects()[0];
+    const sample = copy.querySelector<HTMLElement>(":scope > .chalklee-question-object")!;
+    if (!live || !live.width || Math.abs(live.width - sample.getBoundingClientRect().width) > .5) return false;
+    const images = host.querySelectorAll<HTMLElement>("[data-chalklee-image]");
+    for (const [i, image] of copy.querySelectorAll<HTMLElement>("[data-chalklee-image]").entries()) {
+      const rect = image.getBoundingClientRect(), original = images[i].getBoundingClientRect();
+      if (Math.abs(rect.height - original.height) > .5 || Math.abs(rect.width - original.width) > .5) return false;
+    }
+    const selector = ".chalklee-question-object, .chalklee-group-solution, [data-chalklee-options]";
+    const targets = host.querySelectorAll<HTMLElement>(selector);
+    for (const [i, source] of copy.querySelectorAll<HTMLElement>(selector).entries()) {
+      const target = targets[i];
+      for (const key of ["paginationSplit", "paginationKeepTogether", "paginationKeepBody", "paginationKeepRegions", "paginationOverflow", "columnOptionsWrap"]) {
+        const value = source.dataset[key];
+        if (target.dataset[key] === value) continue;
+        if (value === undefined) delete target.dataset[key];
+        else target.dataset[key] = value;
+      }
+    }
+    return true;
+  } finally {
+    flow.remove();
+  }
 }
 
 function updateEditedChalkLeeColumnQuestion(

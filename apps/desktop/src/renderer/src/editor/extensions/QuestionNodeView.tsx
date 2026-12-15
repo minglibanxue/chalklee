@@ -99,7 +99,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const { basket, inBasket } = useChalkLeeQuestionBasket(String(publishedNode.attrs.id));
   const picks = useChalkLeeQuestionPicks();
   const removal = useChalkLeeQuestionRemoval();
-  const replace = useChalkLeeQuestionReplace();
+  const { replace, replaceTarget } = useChalkLeeQuestionReplace(String(publishedNode.attrs.id));
   const askAssistant = useChalkLeeQuestionAssistant();
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
   const root = indexedRootQuestion(editor.state.doc, publishedNode);
@@ -140,7 +140,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const removedFromLibrary = removable && removal!.has(String(node.attrs.id));
   // A whole question or group can be replaced by one from the library; a subquestion goes with its group.
   const replaceable = Boolean(replace) && wholeQuestion;
-  const replaceTarget = Boolean(replace?.target) && replace!.target === node.attrs.id;
   const toggleBasket = () => {
     if (!basket || basketBusy) return;
     setBasketBusy(true);

@@ -4,6 +4,7 @@ import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeManifest } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
 import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, snapshotPaperQuestion, questionInsertionAnchorPosition } from "./questionInsertion";
@@ -79,6 +80,36 @@ describe("question bank insertion", () => {
     expect(assets.left[0]).toBe(1);
     expect(document.content).toEqual(target().document.content);
     await expect(snapshotPaperQuestion(schema.node("doc"), archive, location)).rejects.toThrow("题目已不存在");
+  });
+
+  it("preserves the full paper's subject, citation, section type and math setting when copying one question", async () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "(heading | question)*" },
+      heading: { content: "text*", attrs: { level: {} } },
+      question: { content: "questionStem", attrs: { id: {} } },
+      questionStem: { content: "paragraph" },
+      paragraph: { content: "(text | mathInline)*" },
+      mathInline: { inline: true, attrs: { latex: {} } },
+      text: {}
+    } });
+    const heading = (level: number, value: string) => schema.node("heading", { level }, schema.text(value));
+    const item = (id: string, math = false) => schema.node("question", { id }, schema.node("questionStem", null,
+      schema.node("paragraph", null, math ? schema.node("mathInline", { latex: "x" }) : schema.text(id))));
+    const title = "2025 年高考数学试卷";
+    const doc = schema.node("doc", null, [
+      heading(1, title), item("first"), item("formula", true), item("before"),
+      heading(2, "二、填空题"), item("another"), item("wanted"), item("after")
+    ]);
+    const { document, manifest } = target();
+    const source = snapshot("卷.chalklee", "wanted", choice("wanted")).location;
+    const actual = await snapshotPaperQuestion(doc, { document, manifest, assets: {} }, source);
+    const expected = await snapshotFromArchive({
+      document: { ...document, metadata: { ...document.metadata, title }, content: doc.toJSON() },
+      manifest, readAsset: async () => { throw Error("No pictures in this paper"); }
+    }, source);
+    expect(actual).toEqual(expected);
+    expect(actual.paper?.hasMath).toBe(true);
+    expect(actual.typeGiven).toBe(true);
   });
 
   it("copies questions as independent, valid snapshots in the target document", () => {

@@ -101,7 +101,7 @@ import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
-import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
+import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, usePaperQuestionReplace, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
 import type { WhiteboardQuestionDescriptor } from "../whiteboard/WhiteboardOverlay";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
@@ -1984,6 +1984,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }, 260);
     }
   } : null, [replaceControls, replaceTargetId, filePath, revealQuestion]);
+  const paperQuestionReplace = usePaperQuestionReplace(replaceBinding);
   // ⌘-click (Ctrl-click) anywhere on a question ticks it, as in Finder; the paper's own node selection gives way.
   useEffect(() => {
     const scroller = scrollerRef.current, content = editor?.view.dom;
@@ -3301,6 +3302,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
       // Typing a new line resizes the paper too. A reflow waiting for a pause takes it in: it measures again
       // every block whose size changed, whatever changed it.
+      // Native columns can change the paper height before React publishes
+      // the edit. The pending edit will measure it at the same column width.
+      if (paginationReadyRevisionRef.current < revisionRef.current && paper.hasAttribute("data-column-blocks")) return;
       if (!reflowScheduler.waiting()) scheduleFull();
     });
     const viewportObserver = new ResizeObserver(viewportScheduler.schedule);
@@ -3414,7 +3418,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       appended = true;
     }
     archiveRef.current = nextArchive;
-    if (!insertContentsAt(editor, position, content, 0, "node", replacementEnd)) throw new Error(replacing ? "题目替换失败，请重试。" : "题目插入失败，请重试。");
+    const scroll = scrollerRef.current;
+    const reveal = replacing && paperRef.current?.hasAttribute("data-column-blocks") ? "afterLayout" : "immediate";
+    const before = reveal === "afterLayout" ? scroll?.scrollTop : undefined;
+    if (!insertContentsAt(editor, position, content, 0, "node", replacementEnd, reveal)) throw new Error(replacing ? "题目替换失败，请重试。" : "题目插入失败，请重试。");
     setEditorNotice(replacing
       ? `已${content.length > 1 ? `用 ${content.length} 道题` : ""}替换${replacing.label}，可撤销`
       : `已插入 ${content.length} 道题${appended ? "到文末" : ""}，可撤销`);
@@ -3423,8 +3430,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: firstId } }));
     // A visible replacement stays in place. Do not pull the paper back if
     // the teacher has already started scrolling to the next question.
-    const scroll = scrollerRef.current;
-    const top = scroll?.scrollTop;
+    const top = before ?? scroll?.scrollTop;
     window.setTimeout(() => {
       if (!scroll || scroll !== scrollerRef.current || editor.isDestroyed || !firstId) return;
       if (replacing && (scroll.scrollTop !== top || editor.state.selection.from !== position)) return;
@@ -5227,6 +5233,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-zoom={zoom / 100}
               data-column-count={columnCount}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}
+              data-column-blocks={columnCount > 1 && !designSource ? "" : undefined}
               data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource ? "true" : undefined}
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place !== "content") ? "true" : undefined}
@@ -5271,7 +5278,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <ChalkLeeInspectorContext.Provider value={sampleInspector}>
               <ChalkLeeQuestionPickBindingContext.Provider value={pickBinding}>
               <ChalkLeeQuestionRemovalBindingContext.Provider value={removalBinding}>
-              <ChalkLeeQuestionReplaceBindingContext.Provider value={replaceBinding}>
+              <ChalkLeeQuestionReplaceBindingContext.Provider value={paperQuestionReplace}>
               <ChalkLeeQuestionBasketBindingContext.Provider value={paperQuestionBasket}>
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>

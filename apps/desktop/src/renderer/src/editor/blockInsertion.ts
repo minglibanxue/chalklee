@@ -29,7 +29,8 @@ export function insertContentsAt(
   contents: JSONContent[],
   selectedIndex: number,
   selection: ChalkLeeInsertedContentSelection = "node",
-  replacementEnd = position
+  replacementEnd = position,
+  reveal: "immediate" | "afterLayout" = "immediate"
 ) {
   if (!contents.length) return false;
   const nodes = contents.map((content) => editor.schema.nodeFromJSON(content));
@@ -37,12 +38,19 @@ export function insertContentsAt(
   const selectedAt = position + nodes.slice(0, safeSelectedIndex).reduce((size, node) => size + node.nodeSize, 0);
   const transaction = closeHistory(editor.state.tr.replaceWith(position, replacementEnd, nodes));
   setChalkLeeInsertedContentSelection(transaction, selectedAt, selection);
-  editor.view.dispatch(transaction.scrollIntoView());
+  // A column replacement reveals its target once the question and options
+  // have mounted. Scrolling and focusing here would fragment the paper twice.
+  editor.view.dispatch(reveal === "afterLayout" ? transaction : transaction.scrollIntoView());
   // closeHistory on the insertion starts a boundary before it. This trailing,
   // no-step boundary keeps the teacher's first keystroke as a separate undo:
   // undo #1 restores the placeholder; undo #2 removes the inserted object.
   editor.view.dispatch(closeHistory(editor.state.tr));
-  editor.view.focus();
+  if (reveal === "afterLayout") {
+    const doc = editor.state.doc;
+    queueMicrotask(() => {
+      if (!editor.isDestroyed && editor.state.doc === doc && editor.state.selection.from === selectedAt) editor.view.focus();
+    });
+  } else editor.view.focus();
   return true;
 }
 

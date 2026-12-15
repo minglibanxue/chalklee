@@ -1,5 +1,5 @@
 import type { EditorState } from "@tiptap/pm/state";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { isQuestionContextTag } from "../../../shared/questionBank/search";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeQuestionTypeMark } from "./questionTypeMarks";
@@ -44,6 +44,35 @@ export interface ChalkLeeQuestionReplaceBinding {
   open(request: QuestionReplaceRequest): void;
 }
 
-export const ChalkLeeQuestionReplaceBindingContext = createContext<ChalkLeeQuestionReplaceBinding | null>(null);
+/** Changing the replace target should repaint only the old and new questions. */
+class PaperQuestionReplace {
+  private readonly listeners = new Set<() => void>();
+  constructor(private binding: ChalkLeeQuestionReplaceBinding | null) {}
 
-export const useChalkLeeQuestionReplace = () => useContext(ChalkLeeQuestionReplaceBindingContext);
+  update(binding: ChalkLeeQuestionReplaceBinding | null) {
+    const previous = this.binding?.target;
+    this.binding = binding;
+    if (previous !== binding?.target) this.listeners.forEach(listener => listener());
+  }
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  isTarget(id: string) { return this.binding?.target === id; }
+  open(request: QuestionReplaceRequest) { this.binding?.open(request); }
+}
+
+export function usePaperQuestionReplace(binding: ChalkLeeQuestionReplaceBinding | null) {
+  const [replace] = useState(() => new PaperQuestionReplace(binding));
+  useLayoutEffect(() => { replace.update(binding); }, [replace, binding]);
+  return binding ? replace : null;
+}
+
+export const ChalkLeeQuestionReplaceBindingContext = createContext<PaperQuestionReplace | null>(null);
+const subscribeToNothing = () => () => {};
+export function useChalkLeeQuestionReplace(id: string) {
+  const replace = useContext(ChalkLeeQuestionReplaceBindingContext);
+  const read = () => replace?.isTarget(id) ?? false;
+  const replaceTarget = useSyncExternalStore(replace?.subscribe ?? subscribeToNothing, read, read);
+  return { replace, replaceTarget };
+}

@@ -1,5 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { ChalkLeeArchive, ChalkLeeDocument, ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
@@ -10,10 +10,34 @@ import { knowledgeInsertLevel, withKnowledgeLevel } from "../../../shared/questi
 
 export { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset, type PreparedQuestionInsertion } from "../../../shared/questionBank/questionCopy";
 
+/** The question bank reads the paper opening up to the first question,
+ * headings (also inside boxes), and whether the paper contains math. Keep
+ * that context but skip serializing the bodies of unrelated single questions.
+ * Keep groups intact for their solution links. Nested sources use the full paper. */
+function paperQuestionContext(doc: ProseMirrorNode, id: string) {
+  if (!doc.content.content.some(block => block.attrs.id === id && (block.type.name === "question" || block.type.name === "questionGroup"))) return doc;
+  let first = true, math = false;
+  const blocks = doc.content.content.filter(block => {
+    if (block.type.name !== "question" || block.attrs.runtimeAuto != null) return true;
+    let keep = first || block.attrs.id === id;
+    first = false;
+    if (!math) block.descendants(node => {
+      if (math || node.attrs.runtimeAuto != null || node.type.name === "outputAppendix") return false;
+      if (node.type.name === "mathInline" || node.type.name === "blockMath") {
+        math = true;
+        keep = true;
+        return false;
+      }
+    });
+    return keep;
+  });
+  return blocks.length === doc.childCount ? doc : doc.copy(Fragment.fromArray(blocks));
+}
+
 /** Take the question from one full editor revision, including unsaved pictures,
  * the surrounding headings used for type and citation, and grouped solutions. */
 export async function snapshotPaperQuestion(doc: ProseMirrorNode, archive: ChalkLeeArchive, source: QuestionBankLocation) {
-  const content = await snapshotChalkLeeEditorContent(doc) as ChalkLeeRootNode;
+  const content = await snapshotChalkLeeEditorContent(paperQuestionContext(doc, source.questionId)) as ChalkLeeRootNode;
   content.content ??= [];
   const { metadata } = archive.document;
   return snapshotFromArchive({
