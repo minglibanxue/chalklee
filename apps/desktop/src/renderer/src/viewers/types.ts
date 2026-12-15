@@ -6,7 +6,7 @@ import type { SourceFrameReplaced } from "../editor/sourceFraming";
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
-import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import type { QuestionBankLocation, QuestionSnapshot } from "../../../shared/questionBank/search";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
 import type { AssistantSelection } from "../../../shared/agent/assistant";
@@ -362,6 +362,8 @@ export interface PreviewController {
   revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   /** ChalkLee editors only: the whole questions and groups a teacher can tick, in paper order, named as read (第 3 题). */
   pickableQuestions?(): Array<{ id: string; label: string }>;
+  /** Read a question from this editor's current revision, including unsaved pictures. */
+  readPaperQuestion?(source: QuestionBankLocation): Promise<QuestionSnapshot>;
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
   /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */

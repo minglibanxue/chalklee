@@ -1,12 +1,27 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeArchive, ChalkLeeDocument, ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import type { QuestionSnapshot } from "../../../shared/questionBank/search";
+import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
+import { chalkLeeTitleFromContent, snapshotChalkLeeEditorContent } from "./editing";
+import type { QuestionBankLocation, QuestionSnapshot } from "../../../shared/questionBank/search";
 import { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset } from "../../../shared/questionBank/questionCopy";
 import { knowledgeInsertLevel, withKnowledgeLevel } from "../../../shared/questionBank/knowledgeMarks";
 
 export { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset, type PreparedQuestionInsertion } from "../../../shared/questionBank/questionCopy";
+
+/** Take the question from one full editor revision, including unsaved pictures,
+ * the surrounding headings used for type and citation, and grouped solutions. */
+export async function snapshotPaperQuestion(doc: ProseMirrorNode, archive: ChalkLeeArchive, source: QuestionBankLocation) {
+  const content = await snapshotChalkLeeEditorContent(doc) as ChalkLeeRootNode;
+  content.content ??= [];
+  const { metadata } = archive.document;
+  return snapshotFromArchive({
+    document: { ...archive.document, metadata: { ...metadata, title: chalkLeeTitleFromContent(content, metadata.title) }, content },
+    manifest: archive.manifest,
+    readAsset: async id => archive.assets[id]
+  }, source);
+}
 
 /** Where inserted questions go next to a named top-level block; null once that block is gone. */
 export function questionInsertionAnchorPosition(doc: ProseMirrorNode, placement: { afterId: string } | { beforeId: string }) {

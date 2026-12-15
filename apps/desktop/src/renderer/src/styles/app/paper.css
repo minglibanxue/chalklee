@@ -1,3 +1,9 @@
+/* Updating the page mask must not invalidate every formula below the surface. */
+@property --chalklee-mounted-pages {
+  syntax: "*";
+  inherits: false;
+}
+
 .chalklee-paper-viewport {
   position: relative;
   margin: 0 auto;

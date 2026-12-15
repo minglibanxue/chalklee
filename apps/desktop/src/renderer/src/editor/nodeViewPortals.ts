@@ -1,10 +1,19 @@
 import type { Editor } from "@tiptap/core";
 import type { createContentComponent, NodeViewProps } from "@tiptap/react";
 import { createElement, Fragment, memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactPortal } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { installPaperTextSelection } from "./paperTextSelection";
 
 type ContentComponent = ReturnType<typeof createContentComponent>;
+
+const pendingPortals = new WeakMap<ContentComponent, () => void>();
+
+/** Finish one scroll batch before measuring its new questions. The temporary
+ * ProseMirror wrappers have neither the final ancestors nor their widths. */
+export function mountPaperPortals(editor: PaperEditor) {
+  const notify = editor.contentComponent && pendingPortals.get(editor.contentComponent);
+  if (notify) flushSync(notify);
+}
 
 /** How many node views render together. */
 const GROUP_SIZE = 64;
@@ -29,7 +38,6 @@ export function createNodeViewPortals(): ContentComponent {
   let nextKey = 0;
   let snapshot: Record<string, ReactPortal> = {};
   let stale = false;
-  let queued = false;
   const changed = (group: Group, immediate = false) => {
     group.element = null;
     stale = true;
@@ -37,12 +45,14 @@ export function createNodeViewPortals(): ContentComponent {
       subscribers.forEach(subscriber => subscriber());
       return;
     }
-    if (queued || !subscribers.size) return;
-    queued = true;
-    queueMicrotask(() => {
-      queued = false;
+    if (!subscribers.size || pendingPortals.has(registry)) return;
+    const notify = () => {
+      if (pendingPortals.get(registry) !== notify) return;
+      pendingPortals.delete(registry);
       subscribers.forEach(subscriber => subscriber());
-    });
+    };
+    pendingPortals.set(registry, notify);
+    queueMicrotask(notify);
   };
   const getSnapshot = () => {
     if (stale) {
@@ -56,7 +66,7 @@ export function createNodeViewPortals(): ContentComponent {
     }
     return snapshot;
   };
-  return {
+  const registry: ContentComponent = {
     subscribe(callback) {
       subscribers.add(callback);
       return () => { subscribers.delete(callback); };
@@ -98,6 +108,7 @@ export function createNodeViewPortals(): ContentComponent {
       changed(group);
     }
   };
+  return registry;
 }
 
 type PaperEditor = Editor & { contentComponent?: ContentComponent; isEditorContentInitialized?: boolean };

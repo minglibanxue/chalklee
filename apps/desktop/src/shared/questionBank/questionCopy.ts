@@ -53,7 +53,8 @@ function blockCopier(
         const id = createAssetId();
         const data = new Uint8Array(asset.data.slice(0));
         assets.push({ id, path: `assets/${id}.${EXTENSIONS[asset.mediaType] ?? asset.path.split(".").pop() ?? "bin"}`, mediaType: asset.mediaType, sha256: asset.sha256, data });
-        bySha.set(asset.sha256, id);
+        // Multiple pictures in an unsaved paper can have the same placeholder hash.
+        if (/^[0-9a-f]{64}$/.test(asset.sha256)) bySha.set(asset.sha256, id);
         assetIds.set(asset.id, id);
       }
       const collectIds = (node: QuestionCopyNode) => {

@@ -3273,7 +3273,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!tab || !controller?.insertQuestions || insertingQuestions || !questionInsertTarget.title || (mode === "replace" && !target)) return;
     setInsertingQuestions(true);
     try {
-      const snapshots = await readPickedSnapshots([libraryPick(item)]);
+      // Copying within the active paper is an editor operation. Reading the
+      // on-disk version would require saving the whole paper on every choice.
+      const snapshots = item.path === tab.file.path && !tab.stale && !tab.missing && controller.readPaperQuestion
+        ? [await controller.readPaperQuestion(questionLocationOf(item))]
+        : await readPickedSnapshots([libraryPick(item)]);
       if (activeTabIdRef.current !== tab.file.fileId || !controller.insertQuestions) { notify("当前文档已切换，题目没有放进去"); return; }
       if (!snapshots.length) { notify("这道题已删除或无法读取"); return; }
       // The paper says what it did, with its undo; the caret goes to what went in, which the list does not follow.

@@ -386,6 +386,17 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
     inputRef.current?.select();
   }, [active, focusRequest]);
 
+  // Keep the selected question marked, but let typing go straight to search.
+  // Keeping native selection focus in a long multicolumn paper makes Chromium
+  // recompute its selection bounds on every scroll of the adjacent list.
+  useEffect(() => {
+    if (!active || !beside || beside.insertOnly || beside.pinned || knowledgeMode) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement?.matches(".chalklee-editor-content")) inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
+
   const tokens = knowledgeMode ? knowledge?.tokens : response?.tokens;
   const shownQuery = knowledgeMode ? query : response?.query ?? query;
   const highlight = useMemo(() => questionBankHighlight(shownQuery, tokens ?? []), [shownQuery, tokens]);

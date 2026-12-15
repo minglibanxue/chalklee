@@ -23,12 +23,13 @@ import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, Prev
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
 import { detectedPaperCitation, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
-import { keepReplacedQuestionPlace, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
+import { keepReplacedQuestionPlace, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
 import { deferPaperNodeScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { paginateViewport, suspendPaperPagination } from "./paperPagination";
+import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { chalkLeeElementScale } from "./viewport";
@@ -4021,6 +4022,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   const controller = useMemo<PreviewController>(() => ({
     captureDormantView: () => captureDormantView.current(),
+    async readPaperQuestion(source) {
+      if (!editor || editor.isDestroyed || source.path !== filePath) throw new Error("文档已切换，请重新选择题目。");
+      flushChalkLeePendingEditorDrafts(editor);
+      const doc = paperSnapshot(editor);
+      const snapshot = await snapshotPaperQuestion(doc, archiveRef.current, source);
+      if (editor.isDestroyed || paperSnapshot(editor) !== doc) throw new Error("卷面已改动，请重新选择题目。");
+      return snapshot;
+    },
     insertQuestions,
     insertKnowledge,
     insertBasket,
@@ -4450,6 +4459,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
   const columnCount = chalkLeeColumnLayout(layoutDocument.appearance.page).count;
+  useEffect(() => {
+    if (active && editor && !editor.isDestroyed && columnCount > 1 && replaceTargetId) {
+      return pauseQuestionRangeOnListScroll(editor, replaceTargetId);
+    }
+  }, [active, editor, columnCount, replaceTargetId]);
   const pageMarginTop = layoutDocument.appearance.page.marginsPt.top * 4 / 3;
   // Changing the page count updates the surface without invalidating inherited
   // styles for every text run and formula in the editor.

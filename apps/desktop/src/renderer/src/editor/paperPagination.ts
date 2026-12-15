@@ -7,6 +7,7 @@ import { pageContentHeightPx, pageSizePx } from "./pageView";
 import { alignChalkLeePageGaps, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, measureWithoutChalkLeePageGaps,
   syncChalkLeeMatchingPaginationLayout, type ChalkLeePaginationBreak } from "./pagination";
 import { chalkLeeGapPlacement, fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
+import { mountPaperPortals } from "./nodeViewPortals";
 import { collectPaperFormulas, preparePaperFormulas } from "./paperFormulas";
 import { hasDenseContent, measurePaperTiles, paginatePaperRows, PaperTiles } from "./paperTiles";
 import { paperViewport, type PaperViewport } from "./paperViewport";
@@ -117,8 +118,17 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     if (dense) {
       first = top;
       last = bottom;
-      from = Math.min(through - 1, root(top - 1));
-      to = Math.min(through, root(bottom) + 1);
+      // Keep up to one already-mounted block on either side. One formula
+      // group can span several pages. Crossing a page edge and coming back
+      // should not rebuild that group or reposition its existing page gaps.
+      const left = root(top - 1), right = root(bottom);
+      if (!force && viewport.from <= right && viewport.to > left) {
+        const min = Math.max(viewport.from, left - 1), max = Math.min(viewport.to - 1, right + 1);
+        while (first > 0 && first > top - 3 && root(first - 2) >= min) first--;
+        while (last < breaks.length && last < bottom + 3 && root(last + 1) <= max) last++;
+      }
+      from = Math.min(through - 1, root(first - 1));
+      to = Math.min(through, root(last) + 1);
     }
     // Do not replace the source of a drag or a native text selection.
     if (content.querySelector(".chalklee-image-node:is(.is-resizing,.is-drag-source)")) {
@@ -132,11 +142,12 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     const mount = () => viewport.show(from, to, spansNextPage);
     if (dense) {
       const tasks = collectPaperFormulas(editor, mount);
+      if (!force) mountPaperPortals(editor);
       for (const drawFormula of tasks) drawFormula();
     } else mount();
     const current = () => live() && paint === token && editor.state.doc === doc;
     if (dense) {
-      const a = upward ? root(top - 2) : to, b = upward ? from : Math.min(through, root(bottom + 1) + 1);
+      const a = upward ? root(first - 2) : to, b = upward ? from : Math.min(through, root(last + 1) + 1);
       void preparePaperFormulas(editor, doc, a, b, current);
     }
     const margins = layout.appearance.page.marginsPt;

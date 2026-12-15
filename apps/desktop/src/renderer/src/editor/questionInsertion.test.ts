@@ -6,7 +6,7 @@ import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, 
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
-import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, snapshotPaperQuestion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 
 const sha = (character: string) => character.repeat(64);
@@ -48,6 +48,39 @@ function target(): { document: ChalkLeeDocument; manifest: ChalkLeeManifest } {
 }
 
 describe("question bank insertion", () => {
+  it("copies the live revision with distinct unsaved pictures and rejects a question removed since indexing", async () => {
+    const { document, manifest } = target();
+    const ids = ["left", "right"];
+    manifest.assets = ids.map(id => ({ ...manifest.assets[0], id, path: `assets/${id}.png`, sha256: "pending-save" }));
+    const assets = { left: new Uint8Array(bytes(1)), right: new Uint8Array(bytes(2)) };
+    const archive = { document, manifest, assets };
+    const schema = new Schema({ nodes: {
+      doc: { content: "question*" },
+      question: { content: "questionStem questionAnswer", attrs: { id: {} } },
+      questionStem: { content: "paragraph image*" },
+      questionAnswer: { content: "paragraph" },
+      paragraph: { content: "text*" },
+      image: { attrs: { assetId: {} } },
+      text: {}
+    } });
+    const line = (text: string) => schema.node("paragraph", null, [schema.text(text)]);
+    const question = schema.node("question", { id: "existing" }, [
+      schema.node("questionStem", null, [line("修改后"), ...ids.map(assetId => schema.node("image", { assetId }))]),
+      schema.node("questionAnswer", null, [line("新答案")])
+    ]);
+    const location = snapshot("卷.chalklee", "existing", choice("existing")).location;
+    const current = await snapshotPaperQuestion(schema.node("doc", null, [question]), archive, location);
+    const copied = prepareQuestionInsertion([current], archive);
+    expect(copied.nodes[0].content?.[0].content?.[0].content?.[0].text).toBe("修改后");
+    expect(copied.nodes[0].content?.[1].content?.[0].content?.[0].text).toBe("新答案");
+    expect(copied.assets.map(asset => asset.data)).toEqual([assets.left, assets.right]);
+    expect(copied.nodes[0].content?.[0].content?.slice(1).map(image => image.attrs?.assetId)).toEqual(copied.assets.map(asset => asset.id));
+    new Uint8Array(current.assets[0].data)[0] = 0;
+    expect(assets.left[0]).toBe(1);
+    expect(document.content).toEqual(target().document.content);
+    await expect(snapshotPaperQuestion(schema.node("doc"), archive, location)).rejects.toThrow("题目已不存在");
+  });
+
   it("copies questions as independent, valid snapshots in the target document", () => {
     const destination = target();
     const keptStyle = Object.keys(destination.document.appearance.questionStyles)[0];
