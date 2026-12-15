@@ -169,6 +169,15 @@ export function chalkLeeFixedNumberRunChanges(
    */
   continuing: ReadonlySet<string> = new Set()
 ): Array<{ index: number; label: string }> {
+  // A library replacement has a fresh id but takes the old question's
+  // number. Treating it as a deletion would close a gap that isn't there.
+  if (!moved.size && before.length === after.length && before.every((old, i) => {
+    if (old.id === after[i].id) return true;
+    const a = old.number as { mode?: string; label?: string } | null;
+    const b = after[i].number as typeof a;
+    return (a?.mode === "fixed" && b?.mode === "fixed" && a.label === b.label)
+      || (isAutomatic(a) && isAutomatic(b));
+  })) return [];
   type Run = { start: number; before: string; after: string };
   const runOf = new Map<string, Run>();
   let run: Run | null = null;

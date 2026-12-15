@@ -77,6 +77,13 @@ describe("a run of fixed numbers when questions are added or removed", () => {
     expect(labels(["4", "5"], ["4", "5", "+", "+"])).toEqual(["4", "5", "6", "7"]);
   });
 
+  it("keeps the run intact when a replacement inherits its place", () => {
+    const replacement = { id: "replacement", number: fixed("5") };
+    expect(labels(["4", "5", "6", "7"], ["4", replacement, "6", "7"])).toEqual(["4", "5", "6", "7"]);
+    expect(labels(["4", "5", "a"], ["4", "5", "+"])).toEqual(["4", "5", "auto"]);
+    expect(labels(["4", "5", "6", "7"], ["4", "6", "7", "+"])).toEqual(["4", "5", "6", "7"]);
+  });
+
   it("closes the gap a deleted question leaves", () => {
     expect(labels(["4", "5", "6", "7"], ["4", "6", "7"])).toEqual(["4", "5", "6"]);
     expect(labels(["4", "5", "6", "7"], ["5", "6", "7"])).toEqual(["4", "5", "6"]);
