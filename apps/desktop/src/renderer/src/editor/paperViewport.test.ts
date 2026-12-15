@@ -7,7 +7,7 @@ import { paperSnapshot } from "./paperSession";
 import { paperBlockOffset } from "./paperRange";
 import { paginateChalkLeeFlow } from "./pagination";
 import { PaperTiles, resumePaperFlow } from "./paperTiles";
-import { deferPaperNodeScroll, needsPaperViewport, paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
+import { deferPaperSelectionScroll, needsPaperViewport, paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
 
 const schema = getSchema([StarterKit]);
 const paragraph = (id: number) => schema.nodes.paragraph.create(null, schema.text("第" + id + "段"));
@@ -47,31 +47,69 @@ describe("paged editor", () => {
       const content = original.toJSON();
       editor = new Editor({
         element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit], content,
-        editorProps: { handleScrollToSelection: deferPaperNodeScroll },
+        editorProps: { handleScrollToSelection: deferPaperSelectionScroll },
         onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
       });
       const view = editor.view, doc = view.state.doc, viewport = paperViewport(editor)!;
       const at = paperBlockOffset(doc, 5);
       editor.commands.setNodeSelection(at);
-      expect(deferPaperNodeScroll(view)).toBe(false);
+      expect(deferPaperSelectionScroll(view)).toBe(false);
       viewport.show(80, 90);
       const reveal = vi.fn(() => false);
       viewport.reveal = reveal;
       const tr = view.state.tr.replaceWith(at, at + doc.child(5).nodeSize,
         view.state.schema.nodes.paragraph.create(null, view.state.schema.text("第999段")));
       view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView());
-      expect(deferPaperNodeScroll(view)).toBe(true);
+      expect(deferPaperSelectionScroll(view)).toBe(true);
       expect(reveal).toHaveBeenCalledWith(at);
       expect(view.state.doc.child(5).textContent).toBe("第999段");
       expect(editor.commands.undo()).toBe(true);
       expect(view.state.doc.eq(doc)).toBe(true);
-      expect(deferPaperNodeScroll(view)).toBe(true);
+      expect(deferPaperSelectionScroll(view)).toBe(true);
       viewport.show(5, 9);
-      expect(deferPaperNodeScroll(view)).toBe(false);
+      expect(deferPaperSelectionScroll(view)).toBe(false);
       viewport.show(0, 5);
-      expect(deferPaperNodeScroll(view)).toBe(true);
+      expect(deferPaperSelectionScroll(view)).toBe(true);
       viewport.expand();
-      expect(deferPaperNodeScroll(view)).toBe(false);
+      expect(deferPaperSelectionScroll(view)).toBe(false);
+    } finally {
+      editor?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reveals the original caret when undoing an insertion at the end of a long paper", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    let editor: Editor | undefined;
+    try {
+      const content = original.toJSON();
+      editor = new Editor({
+        element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit], content,
+        editorProps: { handleScrollToSelection: deferPaperSelectionScroll },
+        onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+      });
+      const view = editor.view, viewport = paperViewport(editor)!;
+      const { doc, selection } = view.state;
+      const at = doc.content.size;
+      const tr = view.state.tr.insert(at, view.state.schema.nodes.paragraph.create());
+      view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)));
+      viewport.show(115, 121);
+      const reveal = vi.fn(() => false);
+      viewport.reveal = reveal;
+      expect(editor.commands.undo()).toBe(true);
+      expect(view.state.doc.eq(doc)).toBe(true);
+      expect(view.state.selection.eq(selection)).toBe(true);
+      expect(deferPaperSelectionScroll(view)).toBe(true);
+      expect(reveal).toHaveBeenCalledWith(selection.head);
+      viewport.show(0, 10);
+      expect(deferPaperSelectionScroll(view)).toBe(false);
+      expect(editor.commands.redo()).toBe(true);
+      expect(view.state.doc.eq(tr.doc)).toBe(true);
+      expect(reveal).toHaveBeenCalledWith(at);
     } finally {
       editor?.destroy();
       vi.unstubAllGlobals();

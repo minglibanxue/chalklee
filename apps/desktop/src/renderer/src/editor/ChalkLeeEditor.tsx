@@ -27,7 +27,7 @@ import { keepReplacedQuestionPlace, snapshotPaperQuestion, prepareBasketInsertio
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
-import { deferPaperNodeScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
+import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { paginateViewport, suspendPaperPagination } from "./paperPagination";
 import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
@@ -795,7 +795,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         spellcheck: isSample ? "false" : "true",
         "aria-label": isSample ? "模板样式预览区" : "ChalkLee 结构化文档编辑区"
       },
-      handleScrollToSelection: deferPaperNodeScroll,
+      handleScrollToSelection: deferPaperSelectionScroll,
       handleTextInput: () => isSample,
       handleKeyDown: (_view, event) => {
         if (!isSample) return false;

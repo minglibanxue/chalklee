@@ -70,14 +70,15 @@ export type PaperViewport = {
 const windows = new WeakMap<Editor | EditorView, PaperViewport>();
 export function paperViewport(editor: Editor) { return windows.get(editor); }
 
-// ProseMirror normally scrolls a node selection by looking up its DOM. After
-// scrolling away from a replace target, both replacement and undo can select
-// a node behind a boundary. Let locateSelection reveal it after pagination.
-export function deferPaperNodeScroll(view: EditorView) {
+// Undo can restore a caret or a selected question behind a virtual boundary.
+// Let locateSelection mount that page before ProseMirror needs its DOM.
+export function deferPaperSelectionScroll(view: EditorView) {
   const viewport = windows.get(view);
+  if (!viewport) return false;
   const selection = view.state.selection;
-  return Boolean(viewport && selection instanceof NodeSelection
-    && (selection.from < viewport.start || selection.to > viewport.end));
+  return selection instanceof NodeSelection
+    ? selection.from < viewport.start || selection.to > viewport.end
+    : selection.head < viewport.start || selection.head > viewport.end;
 }
 
 /** A hundred image questions or several thousand formulas can cost more
@@ -226,14 +227,13 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
   windows.set(view, viewport);
   const locateSelection = () => {
     const selection = view.state.selection;
-    const position = selection instanceof NodeSelection ? selection.from : selection.head;
-    if ((position < start || position > end || deferPaperNodeScroll(view)) && windows.has(editor)) viewport.reveal?.(position);
+    if (deferPaperSelectionScroll(view)) viewport.reveal?.(selection instanceof NodeSelection ? selection.from : selection.head);
   };
   const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
     if (view.isDestroyed) return;
     if (rootOf(view) !== root) viewport.expand();
     // Replacing a node at the same offset need not emit selectionUpdate.
-    else if (transaction.scrolledIntoView && deferPaperNodeScroll(view)) locateSelection();
+    else if (transaction.scrolledIntoView) locateSelection();
   };
   editor.on("beforeTransaction", beforeTransaction);
   editor.on("transaction", onTransaction);
