@@ -344,6 +344,8 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
     { value: ADD_CHOICE, label: "添加 AI 大模型…", group: "", action: true }
   ];
   const providerOf = (value: string) => services.services.find(item => item.id === value.split("\u0000")[0])?.provider;
+  // Doubao takes many times as long as a model service on each request of a conversion.
+  const slow = purpose === "conversion" && chosen && providerOf(chosen.serviceId) === "doubao-cli" ? "豆包 CLI 转换较慢，适合几页的短文档" : undefined;
   const choose = (value: string) => {
     if (value === ADD_CHOICE) { onAdd(); return; }
     setError("");
@@ -351,7 +353,7 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
     (purpose === "chat" ? window.chalkLee.selectAiModel(serviceId, model) : window.chalkLee.selectConversionModel(serviceId, model))
       .then(onServices, cause => setError(settingsErrorMessage(cause)));
   };
-  return <SettingsRow id={id} label={name} error={error || undefined}>
+  return <SettingsRow id={id} label={name} description={slow} error={error || undefined}>
     <AppSelect className="settings-select compact" label={name} placeholder="请选择模型" value={chosen ? modelValue(chosen.serviceId, chosen.model) : ""}
       options={options} menuWidth="fit" menuAlign="end" onChange={choose}
       renderOptionIcon={option => { if (option.value === ADD_CHOICE) return <Plus size={14} />; const provider = providerOf(option.value); return provider ? <AiProviderLogo provider={provider} /> : null; }} />
