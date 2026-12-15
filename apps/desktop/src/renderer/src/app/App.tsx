@@ -681,6 +681,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const pickedKeys = useMemo(() => new Set(questionPicks.map(pickItemKey)), [questionPicks]);
   const pickedKnowledgeHashes = useMemo(() => new Set(questionPicks.flatMap(item => item.kind === "knowledge" && "wordsHash" in item && item.wordsHash ? [item.wordsHash] : [])), [questionPicks]);
   const pickedKnowledgeCount = useMemo(() => questionPicks.filter(item => item.kind === "knowledge").length, [questionPicks]);
+  const pickedQuestionCount = questionPicks.length - pickedKnowledgeCount;
   const pickedDocumentCount = useMemo(() => new Set(questionPicks.map(item => item.path)).size, [questionPicks]);
   // Esc with nothing in particular focused (after the bar's own button went away, say) clears the ticks too; the
   // paper, the cards and the bar handle Esc where they hold the focus.
@@ -4015,7 +4016,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   /** 题类 for every ticked question at once: each copy is written on its own, so a paper's 例题 stays 例题. */
   async function setPickedCategory(category: ChalkLeeQuestionCategory | null) {
-    const picks = questionPicks;
+    const picks = questionPicks.filter((item): item is PickedQuestion => item.kind !== "knowledge");
     if (!picks.length || pickBusy) return;
     setPickBusy(true);
     const failed: string[] = [];
@@ -5082,6 +5083,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {libraryPlace && (inspectorOpen || resizingSidebar === "right") ? <QuestionLibraryInspector hidden={!inspectorShown} width={rightWidth}
           question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
+          picked={pickedQuestionCount ? { count: pickedQuestionCount, busy: pickBusy || insertingQuestions, onCategory: setPickedCategory } : null}
           knowledge={library.kind === "knowledge" ? { item: library.selectedKnowledge, onOpen: openKnowledge } : undefined}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
