@@ -7,7 +7,6 @@ import { AssistantMemory } from "../assistant/memory";
 import { AssistantService } from "../assistant/service";
 import { LocalAgentServer } from "../localServer";
 import { doubaoSessionsForgotten } from "./doubao";
-import { cliRequestStream } from "./request";
 import { testCliConnection } from "./run";
 import { setCliRunHost } from "./runHost";
 
@@ -89,8 +88,7 @@ const send = value => console.log(JSON.stringify({jsonrpc:"2.0", ...value}));
 const sessionId = "test";
 const update = update => send({method:"session/update",params:{sessionId,update}});
 const scenario = process.env.FAKE_CLI_SCENARIO;
-const conversion = scenario === "pages" || scenario === "skipped";
-const images = conversion || scenario === "picture";
+const images = scenario === "picture" || scenario === "skipped";
 const args = images ? {} : {path:"旧试卷.chalklee"};
 let server, relay, replies, folder;
 const permission = (id, title) => send({id,method:"session/request_permission",params:{sessionId,
@@ -102,7 +100,7 @@ const call = async (id,method,params) => {
 createInterface({ input: process.stdin }).on("line", async line => {
   const {id,method,params,result} = JSON.parse(line);
   if (method === "initialize") {
-    assert.deepEqual(process.argv.slice(2), ["acp","serve","--permission-mode","default",...(conversion ? ["--model","4","--effort","low"] : [])]);
+    assert.deepEqual(process.argv.slice(2), ["acp","serve","--permission-mode","default"]);
     if (process.env.FAKE_CLI_SCENARIO === "login") return send({id,error:{code:-32000,message:"login_required: 当前未登录"}});
     send({id,result:{protocolVersion:1}});
   } else if (method === "session/new") {
@@ -114,14 +112,11 @@ createInterface({ input: process.stdin }).on("line", async line => {
     assert.equal((await call("discover","server/discover",{})).error.code,-32601);
     const listed = (await call(1,"tools/list",{})).result.tools.map(tool=>tool.name);
     assert.equal(listed.includes("view_attachments"), images);
-    if (conversion) assert.deepEqual(listed, ["view_attachments"]);
-    else assert.ok(listed.includes("file_trash") && !listed.includes("conversion_open"));
+    assert.ok(listed.includes("file_trash") && !listed.includes("conversion_open"));
     send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});
   } else if (method === "session/prompt") {
     require("node:fs").appendFileSync(sessions, "asked " + folder + "\n");
     if (images) {
-      const prompt = params.prompt[0].text;
-      if (conversion) assert.ok(prompt.includes("上页\n[图片 1]\n下页\n[图片 2]") && !prompt.includes("UEFHRQ=="));
       if (scenario === "skipped") {
         relay.stdin.end();
         update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"猜测的结果"}});
@@ -142,7 +137,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
     const response = await call(2,"tools/call",{name:"view_attachments",arguments:{}});
     relay.stdin.end();
     const content = response.result.content;
-    assert.deepEqual(content.filter(part=>part.type==="image").map(part=>part.data),conversion?["UEFHRQ==","Q1JPUA=="]:["UEFHRQ=="]);
+    assert.deepEqual(content.filter(part=>part.type==="image").map(part=>part.data),["UEFHRQ=="]);
     update({sessionUpdate:"tool_call_update",toolCallId:"step4",status:"completed",rawOutput:response.result});
     update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"已看图"}});
     send({id:3,result:{stopReason:"end_turn"}});
@@ -290,31 +285,17 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     expect(conversation.messages[1]).toMatchObject({ role: "assistant", content: [{ type: "text", text: "已看图" }] });
   });
 
-  it.each(["pages", "skipped"])("only accepts a Doubao conversion after it receives the ordered pictures (%s)", async scenario => {
-    const command = path.join(bin, "doubao");
+  it("does not take Doubao's answer about a picture it did not fetch, and deletes its session", async () => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
     await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
-    process.env.FAKE_CLI_SCENARIO = scenario;
-    setCliRunHost(create => server.registerRun(create));
-    try {
-      const ask = cliRequestStream({ provider: "doubao-cli", command, model: "4", levels: ["low", "medium", "high"], searchPath: path.dirname(process.execPath) });
-      const reply = await ask({ id: "4", api: "openai-completions", provider: "chalklee" }, { messages: [{
-        role: "user", timestamp: 1, content: [
-          { type: "text", text: "上页" }, { type: "image", data: "UEFHRQ==", mimeType: "image/png" },
-          { type: "text", text: "下页" }, { type: "image", data: "Q1JPUA==", mimeType: "image/png" }
-        ]
-      }] }).result();
-      if (scenario === "skipped") {
-        expect(reply.stopReason).toBe("error");
-        expect(reply.errorMessage).toContain("未能获取本次图片");
-        expect(reply.content).toEqual([]);
-      } else {
-        expect(reply.stopReason).toBe("stop");
-        expect(reply.content).toEqual([{ type: "text", text: "已看图" }]);
-      }
-      // The session Doubao kept for this run is deleted from the teacher's account, and no other.
-      await vi.waitFor(async () => expect(await readFile(`${log}.doubao`, "utf8")).toContain("delete 900 --yes"));
-      expect(await readFile(`${log}.doubao`, "utf8")).not.toContain("delete 123");
-    } finally { setCliRunHost(undefined); }
+    process.env.FAKE_CLI_SCENARIO = "skipped";
+    const { conversationId } = await service.send({ text: "看这张图", context: context(), images: [{ data: "UEFHRQ==", mimeType: "image/png" }] });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toContain("未能获取本次图片");
+    // The session Doubao kept for this run is deleted from the teacher's account, and no other.
+    await vi.waitFor(async () => expect(await readFile(`${log}.doubao`, "utf8")).toContain("delete 900 --yes"));
+    expect(await readFile(`${log}.doubao`, "utf8")).not.toContain("delete 123");
   });
 
   it.each([["login", "doubao login"], ["read", "已停止本次回答"]])("handles Doubao %s without authorizing other operations", async (scenario, reason) => {

@@ -25,7 +25,7 @@ let sweeping: Promise<void> | undefined;
 
 const samePlace = (folder: string) => folder.replace(/^\/private(?=\/)/, "");
 
-function forgetSession(program: string, env: NodeJS.ProcessEnv, cwd: string) {
+export function forgetDoubaoSession(program: string, env: NodeJS.ProcessEnv, cwd: string) {
   leftovers.set(samePlace(cwd), { program, env, looks: 0 });
   sweeping ??= sweep().catch(error => {
     leftovers.clear();
@@ -79,8 +79,43 @@ export async function doubaoSignedIn(program: string, env: NodeJS.ProcessEnv, si
   return !exit.aborted && exit.code === 0 && lines.some(line => /用户\s*ID/i.test(line));
 }
 
-const rpc = (value: object) => JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n";
-const request = (id: number, method: string, params: object) => rpc({ id, method, params });
+export const doubaoRpc = (value: object) => JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n";
+export const doubaoRequest = (id: number, method: string, params: object) => doubaoRpc({ id, method, params });
+const rpc = doubaoRpc, request = doubaoRequest;
+
+/** ACP over stdio, asking before every tool, with the model and level of thought chosen. */
+export const doubaoServeArgs = (model?: string, reasoning?: string) => ["acp", "serve", "--permission-mode", "default",
+  ...(model && model !== AI_CLI_DEFAULT_MODEL ? ["--model", model] : []),
+  ...(reasoning ? ["--effort", reasoning === "off" ? "none" : reasoning] : [])];
+
+export const DOUBAO_INITIALIZE = { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "ChalkLee", version: "1" } };
+
+/**
+ * Some native operations, especially reads, can start without an ACP permission request: a step that is one is stopped
+ * on sight. The CLI may already have accessed the file by the time the notification arrives.
+ */
+export function doubaoStepIsNative(update: { sessionUpdate?: unknown; status?: unknown; kind?: unknown; title?: unknown } | undefined, tools: readonly string[]) {
+  if (update?.sessionUpdate !== "tool_call" || update.status !== "in_progress" || !["read", "edit", "delete", "move", "execute", "fetch"].includes(String(update.kind))) return false;
+  const tool = /mcp__acp_[a-z0-9]+__([a-z0-9_]+)/i.exec(String(update.title))?.[1];
+  return !(tool && tools.includes(tool));
+}
+export const DOUBAO_NATIVE_STOPPED = "豆包尝试直接操作本机文件或访问网络，已停止本次回答。";
+
+/** Why a new session will not do: only "always ask" keeps every tool to the ones approved here. */
+export function doubaoSessionProblem(result: { sessionId?: unknown; modes?: { currentModeId?: unknown }; configOptions?: unknown } | undefined) {
+  if (typeof result?.sessionId !== "string" || !result.sessionId) return "未能创建豆包对话。";
+  const permissions = Array.isArray(result.configOptions) && result.configOptions.find((item: { id?: string }) => item?.id === "_permissions");
+  if (result.modes?.currentModeId !== "default" || (permissions && permissions.currentValue !== "ask_always")) return "无法启用豆包的“始终询问”权限模式。";
+  return undefined;
+}
+
+/** What a failed ACP request says, for the teacher. */
+export function doubaoFailure(error: { code?: unknown; message?: unknown; data?: { reason?: unknown } }) {
+  const reason = error.data?.reason;
+  if (reason === "mcp_server_start_failed") return "未能连接 ChalkLee AI 工具。";
+  if (reason === "login_required" || error.code === -32000 && /auth/i.test(String(error.message))) return "当前未登录。";
+  return String(error.message || "豆包请求失败。");
+}
 
 /** A fresh ACP session per turn. Keep both the credentials and the relay outside Doubao's working folder. */
 export async function runDoubao(
@@ -116,10 +151,8 @@ export async function runDoubao(
   let session = "", pending = 1, answered = false, asked = false;
   const exit = await runCliProcess({
     ...processOptions, cwd, signal: AbortSignal.any([processOptions.signal, stop.signal]),
-    args: ["acp", "serve", "--permission-mode", "default",
-      ...(input.model && input.model !== AI_CLI_DEFAULT_MODEL ? ["--model", input.model] : []),
-      ...(input.reasoning ? ["--effort", input.reasoning === "off" ? "none" : input.reasoning] : [])],
-    stdin: request(1, "initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "ChalkLee", version: "1" } }),
+    args: doubaoServeArgs(input.model, input.reasoning),
+    stdin: request(1, "initialize", DOUBAO_INITIALIZE),
     keepStdinOpen: true,
     onLine(line, stdin) {
       if (!pending || processOptions.signal.aborted) return;
@@ -155,15 +188,12 @@ export async function runDoubao(
         if (msg.method !== "session/update" || pending !== 3 || msg.params?.sessionId !== session) return;
         const update = msg.params.update;
         const type = update?.sessionUpdate;
-        // Some native operations, especially reads, can start without an ACP permission request.
-        // Stop on sight. The CLI may already have accessed the file by the time the notification arrives.
-        if (type === "tool_call" && update.status === "in_progress" && ["read", "edit", "delete", "move", "execute", "fetch"].includes(update.kind)) {
-          const tool = /mcp__acp_[a-z0-9]+__([a-z0-9_]+)/i.exec(String(update.title))?.[1];
-          if (tool && tools.includes(tool)) return;
-          finish("豆包尝试直接操作本机文件或访问网络，已停止本次回答。");
+        if (doubaoStepIsNative(update, tools)) {
+          finish(DOUBAO_NATIVE_STOPPED);
           stop.abort();
           return;
         }
+        if (type === "tool_call" && update.status === "in_progress" && ["read", "edit", "delete", "move", "execute", "fetch"].includes(update.kind)) return;
         if ((type === "agent_message_chunk" || type === "agent_thought_chunk") && update.content?.type === "text" && typeof update.content.text === "string") {
           if (!received && type === "agent_message_chunk") return;
           if (type === "agent_message_chunk" && update.content.text.trim()) answered = true;
@@ -184,12 +214,7 @@ export async function runDoubao(
         return;
       }
       if (msg.id !== pending) return;
-      if (msg.error) {
-        const reason = msg.error.data?.reason;
-        if (reason === "mcp_server_start_failed") return finish("未能连接 ChalkLee AI 工具。");
-        if (reason === "login_required" || msg.error.code === -32000 && /auth/i.test(msg.error.message)) return finish("当前未登录。");
-        return finish(String(msg.error.message || "豆包请求失败。"));
-      }
+      if (msg.error) return finish(doubaoFailure(msg.error));
       const result = msg.result;
       if (pending === 1) {
         if (result?.protocolVersion !== 1) return finish("请更新豆包 CLI 后再试。");
@@ -198,11 +223,8 @@ export async function runDoubao(
         }] : [];
         stdin.write(request(++pending, "session/new", { cwd, mcpServers }));
       } else if (pending === 2) {
-        if (typeof result?.sessionId !== "string" || !result.sessionId) return finish("未能创建豆包对话。");
-        const permissions = Array.isArray(result.configOptions) && result.configOptions.find((item: { id?: string }) => item?.id === "_permissions");
-        if (result.modes?.currentModeId !== "default" || (permissions && permissions.currentValue !== "ask_always")) {
-          return finish("无法启用豆包的“始终询问”权限模式。");
-        }
+        const problem = doubaoSessionProblem(result);
+        if (problem) return finish(problem);
         session = result.sessionId;
         asked = true;
         stdin.write(request(++pending, "session/prompt", { sessionId: session, prompt: [{ type: "text", text: prompt }] }));
@@ -213,7 +235,7 @@ export async function runDoubao(
       }
     }
   });
-  if (asked) forgetSession(processOptions.program, processOptions.env, cwd);
+  if (asked) forgetDoubaoSession(processOptions.program, processOptions.env, cwd);
   if (pending && !exit.aborted && exit.code === 0) emit({ type: "error", fatal: true, message: "豆包连接意外中断。" });
   return { ...exit, aborted: processOptions.signal.aborted };
 }

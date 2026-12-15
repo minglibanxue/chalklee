@@ -9,17 +9,18 @@ import { AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId, type AiThink
 import { effectiveThinking } from "../modelThinking";
 import { serviceTurns } from "../../conversion/serviceTurns";
 import { appLog } from "../../diagnostics/log";
-import { cliErrorMessage, cliLaunch, numberedPrompt, readCodexServers, type CliBlock, type CliImage } from "./agents";
-import { runDoubao } from "./doubao";
+import { cliErrorMessage, cliLaunch, readCodexServers, type CliBlock, type CliImage } from "./agents";
+import { askDoubaoTask } from "./doubaoTasks";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
-import { cliAttachments, createCliMcp, openCliRun, type CliAttachments } from "./runHost";
+import { createCliMcp, openCliRun } from "./runHost";
 
 /**
  * A command-line tool answering a model request of a conversion, as a model service would: one run of the tool for
  * each request, with none of its own tools. The request's system prompt, words and pictures go to it whole; a request
  * that offers tools gets them over the run's MCP address, and the run is stopped as soon as the tool asks for one, so
- * the conversion runs the tool itself and asks again with the result, as with any model.
+ * the conversion runs the tool itself and asks again with the result, as with any model. Doubao, which allows an
+ * account only so many questions, answers each request as a task of a standing session instead (doubaoTasks).
  */
 export interface CliRequestSetup {
   provider: AiCliProviderId;
@@ -112,10 +113,10 @@ export function cliRequest(messages: readonly Message[]): Request {
 }
 
 /** The request's tools over MCP; a call is only taken down, never run here: the conversion runs it once this run ends. */
-function relayMcp(tools: readonly Tool[], attachments: CliAttachments, take: (name: string, args: Record<string, unknown>) => void) {
+function relayMcp(tools: readonly Tool[], take: (name: string, args: Record<string, unknown>) => void) {
   return createCliMcp(tools.map(tool => ({
     name: tool.name, description: tool.description, inputSchema: JSON.parse(JSON.stringify(tool.parameters))
-  })), attachments, (name, args, signal) => {
+  })), undefined, (name, args, signal) => {
     take(name, args);
     // The run is stopped before this is answered.
     return new Promise<CallToolResult>(resolve => {
@@ -205,13 +206,13 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
       const program = await resolveCliProgram(aiProviderPreset(setup.provider).cli?.programs ?? [], setup.command, searchPath);
       if (!program) throw new Error(cliErrorMessage(setup.provider, "", true));
       outer.throwIfAborted();
-      directory = await mkdtemp(path.join(os.tmpdir(), "chalklee-convert-"));
+      const tasked = setup.provider === "doubao-cli";
+      if (!tasked) directory = await mkdtemp(path.join(os.tmpdir(), "chalklee-convert-"));
 
       const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
       const stopper = new AbortController();
       let settle: ReturnType<typeof setTimeout> | undefined;
-      const attachments = cliAttachments(setup.provider, request.blocks.filter(block => block.type === "image"));
-      run = openCliRun(() => relayMcp(request.tools, attachments, (name, args) => {
+      if (!tasked) run = openCliRun(() => relayMcp(request.tools, (name, args) => {
         calls.push({ name, args });
         clearTimeout(settle);
         settle = setTimeout(() => stopper.abort(), CALLS_SETTLE_MS);
@@ -220,7 +221,7 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
       const input = {
         model: setup.model, reasoning: cliReasoning(setup.reasoning ?? options?.reasoning, setup.levels),
         systemPrompt: setup.json ? `${request.systemPrompt}\n\n${JSON_ONLY}` : request.systemPrompt,
-        mcp: { url: run.url, token: run.token }, tools: request.tools.map(tool => tool.name), directory
+        mcp: { url: run?.url ?? "", token: run?.token ?? "" }, tools: request.tools.map(tool => tool.name), directory: directory ?? ""
       };
       let fatal: string | undefined, usage: AssistantMessage["usage"] | undefined;
       let silent: ReturnType<typeof setTimeout> | undefined;
@@ -236,10 +237,18 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
         const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath };
         const signal = AbortSignal.any([outer, stopper.signal, quiet.signal, ...late ? [late] : []]);
         if (setup.provider === "doubao-cli") {
-          return runDoubao({ program, env, signal }, { ...input, attachments, prompt: numberedPrompt(request.blocks) }, event => {
+          try {
+            const reply = await askDoubaoTask({ program, env, model: setup.model, reasoning: input.reasoning }, {
+              systemPrompt: request.systemPrompt, blocks: request.blocks, tools: request.tools, json: !!setup.json
+            }, signal);
             heard();
-            handle(event);
-          });
+            if (reply.text) handle({ type: "text", text: reply.text });
+            calls.push(...reply.calls);
+          } catch (error) {
+            if (signal.aborted) return { code: null, stderr: "", aborted: true };
+            fatal ??= error instanceof Error ? error.message : String(error);
+          }
+          return { code: 0, stderr: "", aborted: false };
         }
         const blocks: CliBlock[] = [];
         for (const block of request.blocks) {
