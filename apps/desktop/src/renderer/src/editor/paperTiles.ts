@@ -22,10 +22,10 @@ function cost(block: Node) {
 }
 
 export function hasDenseContent(doc: Node, from: number, to: number) {
-  // Keep at most four measurement batches' worth of work mounted around
+  // Keep at most two measurement batches' worth of work mounted around
   // the viewport before switching to the visible pages and formula prefetch.
   let weight = 0;
-  for (let i = from; i < to; i++) if ((weight += cost(doc.child(i))) > 4 * TILE_BUDGET) return true;
+  for (let i = from; i < to; i++) if ((weight += cost(doc.child(i))) > 2 * TILE_BUDGET) return true;
   return false;
 }
 

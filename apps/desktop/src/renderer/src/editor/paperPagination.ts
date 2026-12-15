@@ -57,7 +57,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
   scroll.style.overflowAnchor = "none";
   content.style.position = "relative";
   let geometry: Geometry | undefined, activeDoc: Node | undefined;
-  let requested: number | undefined, suspended = false, idle: number | undefined;
+  let requested: { pos: number; top: number } | undefined, suspended = false, idle: number | undefined;
   let first = -1, last = -1, revision = 0, paint = 0;
   let editingUntil = 0;
   const input = () => { editingUntil = performance.now() + 100; requested = undefined; };
@@ -187,7 +187,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
   }
   function reveal(pos: number, queue = true) {
     if (suspended || !geometry || editor.state.doc !== geometry.doc || pos >= geometry.offsets[geometry.through] && geometry.through < geometry.doc.childCount || editor.view.composing) {
-      if (queue) requested = pos;
+      if (queue) requested = { pos, top: scroll.scrollTop };
       return false;
     }
     requested = undefined;
@@ -246,7 +246,10 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
         publish(breaks.length + 1, complete);
         if (complete || refresh || first < 0) draw(true);
         if (requested !== undefined) void frame().then(() => {
-          if (current() && requested !== undefined) reveal(requested);
+          if (!current() || !requested) return;
+          // A teacher may already be scrolling on to the next question.
+          if (requested.top === scroll.scrollTop) reveal(requested.pos);
+          else requested = undefined;
         });
         return breaks;
       }, !geometry || geometry.through < geometry.doc.childCount);

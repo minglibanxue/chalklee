@@ -27,7 +27,7 @@ import { keepReplacedQuestionPlace, prepareBasketInsertion, prepareQuestionInser
 import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
-import { virtualizePaper, paperViewport } from "./paperViewport";
+import { deferPaperNodeScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { paginateViewport, suspendPaperPagination } from "./paperPagination";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
@@ -641,7 +641,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       installNodeViewPortals(nextEditor);
       const layout = editorContent.attrs?.runtimeLayout;
       if (!isSample && !initialSolutionVisibility && !designSource && !layout?.cover && !layout?.tableOfContents
-        && (editorContent.content?.length ?? 0) >= MIN_ISOLATED_PAPER_BLOCKS && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1)
+        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent))
         virtualizePaper(nextEditor, editorContent);
     },
     onDestroy: () => {
@@ -794,6 +794,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         spellcheck: isSample ? "false" : "true",
         "aria-label": isSample ? "模板样式预览区" : "ChalkLee 结构化文档编辑区"
       },
+      handleScrollToSelection: deferPaperNodeScroll,
       handleTextInput: () => isSample,
       handleKeyDown: (_view, event) => {
         if (!isSample) return false;
@@ -3112,7 +3113,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // Whether this pagination measured all of the layout and placed its page gaps.
     let measured = false;
     if (columns) {
-      const sameDesign = designRef.current?.css === designSource;
+      const sameDesign = (designRef.current?.css ?? "") === designSource;
       const customLayout = designStyles?.affectsLayout === true || !sameDesign;
       const previous = onlyEdits && !formulasChanged && sameDesign && designStyles?.measurementCss !== null && document.fonts?.status === "loaded"
         ? paginatedDocRef.current : undefined;
@@ -3419,11 +3420,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // The first inserted question is selected; show its properties as an outline jump would.
     const firstId = prepared.questionIds[0];
     editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REVEAL_QUESTION_EVENT, { detail: { id: firstId } }));
-    // Pagination settles after the transaction; then bring it into view.
+    // A visible replacement stays in place. Do not pull the paper back if
+    // the teacher has already started scrolling to the next question.
+    const scroll = scrollerRef.current;
+    const top = scroll?.scrollTop;
     window.setTimeout(() => {
-      Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
-        .find(element => element.dataset.nodeId === firstId)
-        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (!scroll || scroll !== scrollerRef.current || editor.isDestroyed || !firstId) return;
+      if (replacing && (scroll.scrollTop !== top || editor.state.selection.from !== position)) return;
+      const target = editor.view.dom.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(firstId)}"]`);
+      if (!target) return;
+      if (replacing) {
+        const view = scroll.getBoundingClientRect(), rect = target.getBoundingClientRect();
+        if (rect.top >= view.top && rect.top < view.bottom) return;
+      }
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 120);
     return { inserted: content.length, appended, questionIds: prepared.questionIds, ...(replacing ? { replaced: replacing.label } : {}) };
   }, [editor]);

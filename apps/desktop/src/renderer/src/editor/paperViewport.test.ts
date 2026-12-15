@@ -1,5 +1,5 @@
 import { Editor, getSchema, Node } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { paperSnapshot } from "./paperSession";
 import { paperBlockOffset } from "./paperRange";
 import { paginateChalkLeeFlow } from "./pagination";
 import { PaperTiles, resumePaperFlow } from "./paperTiles";
-import { paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
+import { deferPaperNodeScroll, needsPaperViewport, paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
 
 const schema = getSchema([StarterKit]);
 const paragraph = (id: number) => schema.nodes.paragraph.create(null, schema.text("第" + id + "段"));
@@ -20,6 +20,61 @@ describe("paged editor", () => {
       expect(node.content.size).toBe(original.content.size);
       expect(node.slice(start, end).eq(original.slice(start, end))).toBe(true);
       expect(node.childCount).toBe(to - from + Number(start > 0) + Number(end < original.content.size));
+    }
+  });
+
+  it("windows image and formula heavy papers even when their questions contain most of the blocks", () => {
+    const paper = (type: string, count: number) => ({
+      type: "doc", content: Array.from({ length: 180 }, () => ({
+        type: "question", content: [{ type: "questionStem", content: [
+          { type: "paragraph", content: Array.from({ length: count }, () => ({ type })) }
+        ] }]
+      }))
+    });
+    expect(needsPaperViewport(paper("imageInline", 2))).toBe(true);
+    expect(needsPaperViewport(paper("mathInline", 20))).toBe(true);
+    expect(needsPaperViewport(paper("text", 1))).toBe(false);
+  });
+
+  it("defers scrolling to an unmounted question through replacement and undo", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    let editor: Editor | undefined;
+    try {
+      const content = original.toJSON();
+      editor = new Editor({
+        element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit], content,
+        editorProps: { handleScrollToSelection: deferPaperNodeScroll },
+        onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+      });
+      const view = editor.view, doc = view.state.doc, viewport = paperViewport(editor)!;
+      const at = paperBlockOffset(doc, 5);
+      editor.commands.setNodeSelection(at);
+      expect(deferPaperNodeScroll(view)).toBe(false);
+      viewport.show(80, 90);
+      const reveal = vi.fn(() => false);
+      viewport.reveal = reveal;
+      const tr = view.state.tr.replaceWith(at, at + doc.child(5).nodeSize,
+        view.state.schema.nodes.paragraph.create(null, view.state.schema.text("第999段")));
+      view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView());
+      expect(deferPaperNodeScroll(view)).toBe(true);
+      expect(reveal).toHaveBeenCalledWith(at);
+      expect(view.state.doc.child(5).textContent).toBe("第999段");
+      expect(editor.commands.undo()).toBe(true);
+      expect(view.state.doc.eq(doc)).toBe(true);
+      expect(deferPaperNodeScroll(view)).toBe(true);
+      viewport.show(5, 9);
+      expect(deferPaperNodeScroll(view)).toBe(false);
+      viewport.show(0, 5);
+      expect(deferPaperNodeScroll(view)).toBe(true);
+      viewport.expand();
+      expect(deferPaperNodeScroll(view)).toBe(false);
+    } finally {
+      editor?.destroy();
+      vi.unstubAllGlobals();
     }
   });
 

@@ -205,7 +205,10 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const scrollPositions = useRef(new Map<string, QuestionListPosition>());
   const shownSearchRef = useRef(searchId);
   // The saved offset may be inside a tall rich card, so give it its full height before restoring.
-  const restoringCard = shownSearchRef.current === searchId ? undefined : scrollPositions.current.get(searchId)?.key;
+  // The scroll and resize listeners already track this position. Reading
+  // scrollTop during render would also flush layout of the paper beside it.
+  const listPosition = scrollPositions.current.get(searchId);
+  const restoringCard = shownSearchRef.current === searchId ? undefined : listPosition?.key;
   const selectedKey = selected ? questionKey(selected) : undefined;
   // One card is edited at a time; what its last edit did stays on it, with the undo.
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -739,7 +742,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                       snapshots={snapshots}
                       papers={papers}
                       cardRoom={cardRoom}
-                      initiallyNear={key === restoringCard || (index === 0 && !restoringCard && !listRef.current?.scrollTop)}
+                      initiallyNear={key === restoringCard || (index === 0 && !restoringCard && !listPosition?.scrollTop)}
                       observe={observe}
                       observeNear={observeNear}
                       editCaret={editCaret}

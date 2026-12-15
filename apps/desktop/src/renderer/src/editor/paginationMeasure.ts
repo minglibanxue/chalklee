@@ -181,7 +181,11 @@ export function reflowChalkLeeColumns(
     ? chalkLeeEditedTopLevelStem(previous, editor.state.doc) : null;
   const contentHeight = pageContentHeightPx(document);
   const pendingPaper = content.closest(".chalklee-paper[data-column-layout-pending]");
-  if (editedStem == null || !updateEditedChalkLeeColumnQuestion(editor, content, editedStem, contentHeight, scale, measurementCss)) {
+  const updated = editedStem != null
+    ? updateEditedChalkLeeColumnQuestion(editor, content, editedStem, contentHeight, scale, measurementCss)
+    : previous && !spacers && !pendingPaper && !customLayout && !measurementCss
+      && updateReplacedColumnQuestion(editor, content, previous, contentHeight, scale);
+  if (!updated) {
     measureChalkLeeColumnHints(content, contentHeight, scale, customLayout, !pendingPaper);
   }
   // On first open, the editor mounts at the measuring width. Start fragmentation
@@ -210,6 +214,31 @@ export function reflowChalkLeeColumns(
     pageCount: chalkLeeColumnPageCount(size.height, pageSizePx(document).height,
       (margins.top + margins.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX)
   };
+}
+
+// Native columns already reflow the rest of the paper. A replacement
+// contained in one column can be measured directly at the live column width.
+function updateReplacedColumnQuestion(
+  editor: Editor, content: HTMLElement, previous: ProseMirrorNode, contentHeight: number, scale: number
+) {
+  const doc = editor.state.doc;
+  if (previous.childCount !== doc.childCount || !previous.sameMarkup(doc)) return false;
+  const start = previous.content.findDiffStart(doc.content);
+  if (start === null) return false;
+  const at = doc.resolve(start), node = at.nodeAfter;
+  if (at.depth !== 0 || node?.type.name !== "question") return false;
+  const old = previous.child(at.index());
+  const end = previous.content.findDiffEnd(doc.content);
+  if (old.type !== node.type || old.attrs.id === node.attrs.id || !end
+    || end.a !== start + old.nodeSize || end.b !== start + node.nodeSize) return false;
+  const host = editor.view.nodeDOM(start);
+  if (!(host instanceof HTMLElement) || host.parentElement !== content || content.querySelector("[data-image-layout^='wrap-']")) return false;
+  const question = host.querySelector<HTMLElement>(":scope > [data-chalklee-question]");
+  if (!question || question.getClientRects().length !== 1 || question.dataset.linkedPlaceholder === "true"
+    || question.querySelector("[data-chalklee-page-break], .chalklee-column-page-skip, .chalklee-page-repeat-header")) return false;
+  measureChalkLeeColumnHints(host, contentHeight, scale, false, false);
+  // Wrapping long options can push the tail into the next column.
+  return question.getClientRects().length === 1;
 }
 
 function updateEditedChalkLeeColumnQuestion(

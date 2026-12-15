@@ -1,6 +1,7 @@
-import type { Content, Editor, EditorEvents } from "@tiptap/core";
+import { MIN_ISOLATED_PAPER_BLOCKS } from "./questionStripes";
+import type { Content, Editor, EditorEvents, JSONContent } from "@tiptap/core";
 import { Fragment, Schema, type Node } from "@tiptap/pm/model";
-import { EditorState } from "@tiptap/pm/state";
+import { EditorState, NodeSelection } from "@tiptap/pm/state";
 import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
 import { removedPaperQuestions } from "./questionNumberStep";
 import { paperBlockOffset } from "./paperRange";
@@ -66,8 +67,34 @@ export type PaperViewport = {
   layout?: () => void;
 };
 
-const windows = new WeakMap<Editor, PaperViewport>();
+const windows = new WeakMap<Editor | EditorView, PaperViewport>();
 export function paperViewport(editor: Editor) { return windows.get(editor); }
+
+// ProseMirror normally scrolls a node selection by looking up its DOM. After
+// scrolling away from a replace target, both replacement and undo can select
+// a node behind a boundary. Let locateSelection reveal it after pagination.
+export function deferPaperNodeScroll(view: EditorView) {
+  const viewport = windows.get(view);
+  const selection = view.state.selection;
+  return Boolean(viewport && selection instanceof NodeSelection
+    && (selection.from < viewport.start || selection.to > viewport.end));
+}
+
+/** A hundred image questions or several thousand formulas can cost more
+ * to mount than a book of short paragraphs. Count the actual paper nodes,
+ * including inline pictures, without decoding any assets. */
+export function needsPaperViewport(doc: JSONContent) {
+  const blocks = doc.content ?? [];
+  if (blocks.length >= MIN_ISOLATED_PAPER_BLOCKS) return true;
+  if (blocks.length < 96) return false;
+  let images = 0, formulas = 0;
+  const dense = (node: JSONContent): boolean => {
+    if (node.type === "imageInline" || node.type === "image") return ++images >= 96;
+    if (node.type === "mathInline" || node.type === "blockMath") return ++formulas >= 2048;
+    return node.content?.some(dense) ?? false;
+  };
+  return blocks.some(dense);
+}
 
 /** Install before mounting. Never put an abbreviated revision into a save,
  * a command, a plugin's history, or a collaboration transaction. */
@@ -181,6 +208,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     },
     expand() {
       if (!windows.delete(editor)) return;
+      windows.delete(view);
       editor.off("beforeTransaction", beforeTransaction);
       changed = true;
       delete view.dom.dataset.paperFrom;
@@ -195,12 +223,17 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     }
   };
   windows.set(editor, viewport);
+  windows.set(view, viewport);
   const locateSelection = () => {
-    const { head } = view.state.selection;
-    if ((head < start || head > end) && windows.has(editor)) viewport.reveal?.(head);
+    const selection = view.state.selection;
+    const position = selection instanceof NodeSelection ? selection.from : selection.head;
+    if ((position < start || position > end || deferPaperNodeScroll(view)) && windows.has(editor)) viewport.reveal?.(position);
   };
-  const onTransaction = () => {
-    if (!view.isDestroyed && rootOf(view) !== root) viewport.expand();
+  const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
+    if (view.isDestroyed) return;
+    if (rootOf(view) !== root) viewport.expand();
+    // Replacing a node at the same offset need not emit selectionUpdate.
+    else if (transaction.scrolledIntoView && deferPaperNodeScroll(view)) locateSelection();
   };
   editor.on("beforeTransaction", beforeTransaction);
   editor.on("transaction", onTransaction);
@@ -211,6 +244,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
   }
   editor.once("destroy", () => {
     windows.delete(editor);
+    windows.delete(view);
     controller.abort();
     editor.off("selectionUpdate", locateSelection);
     editor.off("beforeTransaction", beforeTransaction);
