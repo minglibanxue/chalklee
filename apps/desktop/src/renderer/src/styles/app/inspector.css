@@ -579,8 +579,7 @@
   .chalklee-print-sheet .chalklee-review-marker { color: inherit; background: none !important; box-shadow: none !important; }
 }
 /* The knowledge page: where its knowledge points come from while it has none of its own. */
-
-=======
+.chalklee-knowledge-tags-note { margin: -4px 0 0; padding: 0 0 8px 24px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 
 /* 段落样式: the paragraph types listed once, the chosen one marked as elsewhere in the pane. */
 .chalklee-property-card > .chalklee-style-row[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
