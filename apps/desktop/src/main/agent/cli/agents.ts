@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AiCliProviderId, AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import { AI_CLI_DEFAULT_MODEL, aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliDialect } from "./events";
+import { isDoubaoPause } from "./doubaoQuestions";
 
 /** The MCP server name the tools see; tool names arrive with it as a prefix (`mcp__chalklee__…`, `chalklee_…`). */
 export const CLI_MCP_SERVER = "chalklee";
@@ -206,6 +207,7 @@ export function cliErrorMessage(provider: AiCliProviderId, raw: string, missing 
   const preset = aiProviderPreset(provider);
   const label = preset.label;
   if (missing) return `没有找到 ${label}。请先安装 ${label}，或在 ChalkLee AI 设置中填写它的程序位置。`;
+  if (isDoubaoPause(raw.trim())) return raw.trim();
   const detail = raw.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 400);
   // A plan's allowance used up, which another model's may not be: said in the words a conversion knows a spent balance by.
   // Doubao says "Too many requests" once an account has asked a couple of hundred times, and goes on saying it for about

@@ -9,6 +9,7 @@ import type { CliRunInput } from "./agents";
 import { cliResultText, type CliEvent } from "./events";
 import { runCliProcess, type CliProcessOptions } from "./process";
 import type { CliAttachments } from "./runHost";
+import { askDoubao } from "./doubaoQuestions";
 import bridge from "./doubaoMcp.cjs?raw";
 
 /**
@@ -87,6 +88,11 @@ export async function runDoubao(
   input: Pick<CliRunInput, "model" | "reasoning" | "directory" | "systemPrompt" | "prompt" | "tools" | "mcp"> & { attachments: CliAttachments },
   emit: (event: CliEvent) => void
 ) {
+  const paused = askDoubao();
+  if (paused) {
+    emit({ type: "error", fatal: true, message: paused });
+    return { code: 0, stderr: "", aborted: processOptions.signal.aborted };
+  }
   const cwd = path.join(input.directory, "work");
   await mkdir(cwd);
   const server = "chalklee_" + randomBytes(6).toString("hex");
