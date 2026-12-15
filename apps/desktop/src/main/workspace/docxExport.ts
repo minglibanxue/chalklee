@@ -21,13 +21,17 @@ export function setDocxDefaultFonts(value: unknown) {
  */
 export async function renderChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<Uint8Array> {
   let host: BrowserWindow | undefined;
+  let blank: Promise<void> | undefined;
   // The parts the document did not choose itself take this computer's defaults; already applied, they stay as they are.
   const withDefaults = { ...archive, document: chalkLeeWordDefaultsDocument(archive.document, defaultFonts.latin, defaultFonts.chinese) };
   try {
     return await createChalkLeeDocx(withDefaults, options, async (data, mediaType) => {
       if (mediaType === "image/svg+xml") {
+        // One blank page draws every picture. Pictures side by side are drawn together, and loading the page again for
+        // each would abort the load before it.
         host ??= new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-        await host.loadURL('data:text/html,<meta http-equiv="Content-Security-Policy" content="default-src %27none%27; img-src data:">');
+        blank ??= host.loadURL('data:text/html,<meta http-equiv="Content-Security-Policy" content="default-src %27none%27; img-src data:">');
+        await blank;
         const url = `data:image/svg+xml;base64,${Buffer.from(data).toString("base64")}`;
         const result = await host.webContents.executeJavaScript(`(async () => {
           const image = new Image(); image.src = ${JSON.stringify(url)}; await image.decode();
