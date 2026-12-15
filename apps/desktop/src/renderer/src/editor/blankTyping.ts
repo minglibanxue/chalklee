@@ -233,8 +233,8 @@ export function chalkLeeSelectionToBlankTransaction(state: EditorState, widthPt?
 }
 
 /**
- * The toolbar's 设为填空线: the selected words become one fill-in line, measured on the paper, as one undoable step.
- * True when there was a selection to replace; nothing changes otherwise.
+ * The question's 变填空 button and ⌘/Ctrl+Shift+U: the selected words become one fill-in line, measured on the paper,
+ * as one undoable step. True when there was a selection to replace; nothing changes otherwise.
  */
 export function fillChalkLeeSelectionBlank(view: EditorView): boolean {
   const { from, to } = view.state.selection;
