@@ -57,6 +57,30 @@ it("keeps a slow search scrollable and draws the new results when the query sett
   }
 });
 
+it("draws only the nearest waiting card while releasing a distant paper in the same frame", () => {
+  const { list, content, second } = listWithFirstCardHeight(80);
+  Object.defineProperty(list, "clientHeight", { value: 60 });
+  list.getBoundingClientRect = () => ({ top: 100, bottom: 160 } as DOMRect);
+  const frames: Array<() => void> = [];
+  vi.stubGlobal("window", {
+    requestAnimationFrame: (draw: () => void) => frames.push(draw),
+    cancelAnimationFrame: vi.fn(), clearTimeout
+  });
+  const queue = createQuestionPaperQueue(() => list);
+  const drawn: number[] = [];
+  queue.request(second, () => drawn.push(2));
+  queue.request(content.children[0], () => drawn.push(1));
+  frames.shift()!();
+  expect(drawn).toEqual([1]);
+  const release = vi.fn();
+  queue.remove(content.children[2], release);
+  frames.shift()!();
+  expect(release).toHaveBeenCalledOnce();
+  expect(drawn).toEqual([1, 2]);
+  expect(frames).toHaveLength(0);
+  queue.dispose();
+});
+
 it("restores a search tab to the same cut in the same card when preceding formatting changes its height", () => {
   const before = listWithFirstCardHeight(80);
   before.list.scrollTop = 112;

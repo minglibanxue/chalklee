@@ -118,8 +118,11 @@ export function QuestionCardPaper(props: QuestionCardPaperProps) {
   return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
 }
 
-function CardEditor({ options }: { options: UseEditorOptions }) {
-  useEditor(options);
+function CardEditor({ options, onMount }: { options: UseEditorOptions; onMount(editor: Editor): void }) {
+  const editor = useEditor(options);
+  useLayoutEffect(() => {
+    if (editor) onMount(editor);
+  }, [editor, onMount]);
   return null;
 }
 
@@ -184,6 +187,11 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     };
   }, [preview, content, highlight]);
 
+  // The surface attaches the editor in its layout effect. Reveal the card
+  // with its picture and formula portals in the following commit.
+  useLayoutEffect(() => {
+    if (editor) setReady(true);
+  }, [editor]);
   const options: UseEditorOptions = {
     injectCSS: false,
     immediatelyRender: false,
@@ -192,10 +200,6 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     extensions,
     content,
     onDestroy: () => { if (!redrawsBehindRef.current) displayUrls.clear(); },
-    onCreate: ({ editor }) => {
-      setEditor(editor);
-      window.requestAnimationFrame(() => setReady(true));
-    },
     onUpdate: ({ editor: current }) => {
       if (closedRef.current) return;
       latestRef.current = questionIn(current.getJSON());
@@ -510,7 +514,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
                 {/* The note is written on the card while reading; editing the question hides it. */}
                 <ChalkLeeQuestionNoteKeeperContext.Provider value={editing ? null : noteKeeper}>
                   <ChalkLeeFigureRedrawsContext.Provider value={redraws}>
-                    {(!preview || editing) && <CardEditor options={options} />}
+                    {(!preview || editing) && <CardEditor options={options} onMount={setEditor} />}
                     {preview ? <div className="chalklee-editor-surface" ref={host} /> : <ChalkLeeEditorSurface editor={editor} />}
                   </ChalkLeeFigureRedrawsContext.Provider>
                 </ChalkLeeQuestionNoteKeeperContext.Provider>

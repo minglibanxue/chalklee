@@ -1047,14 +1047,19 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   }, [shellLive, item.renderHash, solutionsOpen, foldLong]);
   useLayoutEffect(() => retained ? snapshots.retain(item) : undefined, [retained, snapshots, item.path, item.questionId, item.renderHash]);
   const hasSnapshot = Boolean(snapshot);
+  // Read the leading card while the list is being laid out. It already owns a
+  // snapshot pin, so the read can overlap painting the remaining placeholders.
+  useLayoutEffect(() => {
+    if (active && initiallyNear && wanted && !hasSnapshot) snapshots.request(item);
+  }, [active, initiallyNear, wanted, hasSnapshot, snapshots, item]);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
     if (editing && !hasSnapshot) { snapshots.request(item); return; }
     if (!active) { papers.cancel(element); return; }
-    if (wanted && !hasSnapshot) papers.request(element, () => snapshots.request(item));
+    if (wanted && !hasSnapshot && !initiallyNear) papers.request(element, () => snapshots.request(item));
     else if (wanted && !near) papers.request(element, () => setNear(true));
-    else if (!wanted && near) papers.request(element, () => {
+    else if (!wanted && near) papers.remove(element, () => {
       // A hidden list measures nothing; the card keeps the height it last had.
       const height = bodyRef.current?.getBoundingClientRect().height;
       if (height) held.current = { renderHash: item.renderHash, foldLong, solutions: solutionsOpen, height };
@@ -1062,7 +1067,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     });
     else papers.cancel(element);
     return () => papers.cancel(element);
-  }, [active, editing, wanted, near, hasSnapshot, item, foldLong, solutionsOpen, papers, snapshots]);
+  }, [active, editing, wanted, near, initiallyNear, hasSnapshot, item, foldLong, solutionsOpen, papers, snapshots]);
   // While a saved edit is read back the paper stays as it is.
   const lastSnapshot = useRef<QuestionCardPaperProps["snapshot"] | null>(null);
   if (!retained) lastSnapshot.current = null;

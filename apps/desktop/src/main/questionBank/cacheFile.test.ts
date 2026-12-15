@@ -14,6 +14,12 @@ it("keeps the previous cache if a paper fails to serialize and rejects a truncat
     expect(JSON.parse(saved)).toEqual({ version: 1, documents: papers });
     function* interrupted() { yield papers[0]; throw new Error("interrupted"); }
     await expect(writeQuestionCache(file, { version: 1 }, interrupted())).rejects.toThrow("interrupted");
+    async function* delayed() {
+      yield papers[0];
+      expect(await readFile(file, "utf8")).toBe(saved);
+      throw new Error("interrupted after waiting");
+    }
+    await expect(writeQuestionCache(file, { version: 2 }, delayed())).rejects.toThrow("interrupted after waiting");
     expect(await readFile(file, "utf8")).toBe(saved);
     expect(await readdir(directory)).toEqual(["index.json"]);
     await writeFile(file, saved.slice(0, -2));

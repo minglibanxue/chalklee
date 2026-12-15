@@ -51,10 +51,11 @@ const SCROLL_SETTLE_MS = 180;
 
 /**
  * Each frame draws the card nearest the view and takes down the one farthest from it;
- * neither happens while the list is flying past.
+ * never spend the removal slot building a second rich card while the first
+ * is still being drawn. Neither happens while the list is flying past.
  */
 export function createQuestionPaperQueue(list: () => HTMLElement | null) {
-  const jobs = new Map<Element, () => void>();
+  const jobs = new Map<Element, { run: () => void; remove: boolean }>();
   let queryUntil = 0;
   let frame = 0, timer = 0, sampleTop = 0, sampleAt = -Infinity, busyUntil = 0;
   const schedule = () => {
@@ -70,16 +71,18 @@ export function createQuestionPaperQueue(list: () => HTMLElement | null) {
     if (performance.now() < Math.max(busyUntil, queryUntil)) { schedule(); return; }
     const view = root.getBoundingClientRect();
     let nearest: Element | null = null, farthest: Element | null = null, least = Infinity, most = -1;
-    for (const card of jobs.keys()) {
+    for (const [card, job] of jobs) {
       const rect = card.getBoundingClientRect();
       const distance = rect.bottom < view.top ? view.top - rect.bottom : rect.top > view.bottom ? rect.top - view.bottom : 0;
-      if (distance < least) { least = distance; nearest = card; }
-      if (distance > most) { most = distance; farthest = card; }
+      if (job.remove) {
+        if (distance > most) { most = distance; farthest = card; }
+      } else if (distance < least) { least = distance; nearest = card; }
     }
-    for (const card of new Set([nearest!, farthest!])) {
+    for (const card of [nearest, farthest]) {
+      if (!card) continue;
       const job = jobs.get(card)!;
       jobs.delete(card);
-      job();
+      job.run();
     }
     schedule();
   };
@@ -100,7 +103,8 @@ export function createQuestionPaperQueue(list: () => HTMLElement | null) {
       sampleTop = top;
       sampleAt = now;
     },
-    request(card: Element, job: () => void) { jobs.set(card, job); schedule(); },
+    request(card: Element, run: () => void) { jobs.set(card, { run, remove: false }); schedule(); },
+    remove(card: Element, run: () => void) { jobs.set(card, { run, remove: true }); schedule(); },
     cancel(card: Element) { jobs.delete(card); },
     wake: schedule,
     dispose() {

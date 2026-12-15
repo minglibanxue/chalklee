@@ -887,7 +887,19 @@ export class QuestionBankIndex {
         // A new or changed archive must still pass every asset check before
         // previewing. Discard inflated bytes as we go instead of keeping an
         // entire paper's pictures in the preview cache.
-        for (const asset of reader.manifest.assets) await reader.readAsset(asset.id);
+        const assets = reader.manifest.assets;
+        for (let i = 0; i < assets.length;) {
+          // Share the wait for small pictures. A scan larger than the
+          // batch budget is still unpacked and verified on its own.
+          const batch = [];
+          let size = 0;
+          do {
+            const asset = assets[i++];
+            size += asset.byteLength;
+            batch.push(reader.readAsset(asset.id));
+          } while (i < assets.length && batch.length < 8 && size + assets[i].byteLength <= 512 * 1024);
+          await Promise.all(batch);
+        }
       }
       return reader;
     });
@@ -1264,8 +1276,17 @@ export class QuestionBankIndex {
     };
   }
 
-  private *cachedDocuments(documents: Iterable<IndexedDocument>) {
-    for (const document of documents) yield this.cachedDocument(document);
+  private async *cachedDocuments(documents: Iterable<IndexedDocument>) {
+    for (const document of documents) {
+      // Compressing each paper between two chunks of a preview's archive
+      // can delay the preview until the entire index has been written.
+      // Wait only for reads already in progress, then write at least one
+      // paper even if the teacher has moved on to another set of cards.
+      const reads = [];
+      for (const entry of this.archives.values()) if (entry.pending) reads.push(entry.archive);
+      if (reads.length) await Promise.allSettled(reads);
+      yield this.cachedDocument(document);
+    }
   }
 
   private async writeCache(root: string) {

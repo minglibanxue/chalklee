@@ -5,12 +5,12 @@ import { createInterface } from "node:readline";
 
 /** Keep the existing JSON format, with one complete paper per line so a workspace
  * never needs to fit into one V8 string. Publish only complete snapshots. */
-export async function writeQuestionCache<T>(file: string, metadata: object, documents: Iterable<T>) {
+export async function writeQuestionCache<T>(file: string, metadata: object, documents: Iterable<T> | AsyncIterable<T>) {
   const temporary = `${file}.${randomUUID()}.next`;
-  function* chunks() {
+  async function* chunks() {
     yield JSON.stringify(metadata).slice(0, -1) + ',"documents":[\n';
     let comma = "";
-    for (const document of documents) {
+    for await (const document of documents) {
       yield comma + JSON.stringify(document) + "\n";
       comma = ",";
     }
