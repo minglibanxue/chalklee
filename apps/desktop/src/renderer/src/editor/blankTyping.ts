@@ -267,6 +267,19 @@ export function chalkLeeSelectionToBlankTransaction(state: EditorState, widthPt?
   return transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize));
 }
 
+/**
+ * The question's 变填空 button: the selected words become one fill-in line, measured on the paper, as one undoable
+ * step. True when there was a selection to replace; nothing changes otherwise.
+ */
+export function fillChalkLeeSelectionBlank(view: EditorView): boolean {
+  const { from, to } = view.state.selection;
+  const transaction = chalkLeeSelectionToBlankTransaction(view.state, chalkLeeSelectionWidthPt(view, from, to));
+  if (!transaction) return false;
+  view.dispatch(closeHistory(transaction));
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
+}
+
 /** The drawn blank's width and the edges of its number's characters, in its own unzoomed pixels. */
 function blankGeometry(dom: HTMLElement) {
   const box = dom.getBoundingClientRect(), scale = dom.offsetWidth ? box.width / dom.offsetWidth : 1;
