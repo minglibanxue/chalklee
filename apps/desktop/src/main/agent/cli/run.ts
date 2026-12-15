@@ -9,7 +9,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import type { ChalkLeeTool } from "../tools/toolKit";
 import { cliErrorMessage, cliLaunch, cliToolName, readCodexServers, type CliImage } from "./agents";
-import { runDoubao } from "./doubao";
+import { doubaoSignedIn, runDoubao } from "./doubao";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
 import { cliConversationPrompt } from "./prompt";
@@ -223,11 +223,17 @@ const CONNECTED = "连接成功";
 
 /**
  * Settings' connection test: one short message through the tool, with no ChalkLee tools offered. The reply it asks
- * for is proof enough, so the test passes as soon as the tool has said it and the tool is stopped behind it: Doubao
- * takes about two more seconds to end its turn and over a second more to quit. Anything else it says, such as a
- * sign-in message printed as a reply, waits for the run's own end.
+ * for is proof enough, so the test passes as soon as the tool has said it and the tool is stopped behind it. Anything
+ * else it says, such as a sign-in message printed as a reply, waits for the run's own end. Doubao is first asked only
+ * whether it is signed in: a question takes it five seconds and stays in the teacher's account.
  */
 export async function testCliConnection(options: Pick<CliTurnOptions, "provider" | "model" | "command" | "openRun" | "signal" | "searchPath">): Promise<string> {
+  if (options.provider === "doubao-cli") {
+    const searchPath = options.searchPath ?? await cliSearchPath();
+    const program = await resolveCliProgram(aiProviderPreset(options.provider).cli?.programs ?? [], options.command, searchPath);
+    if (program && await doubaoSignedIn(program, { ...process.env, PATH: searchPath }, options.signal).catch(() => false)) return CONNECTED;
+    options.signal.throwIfAborted();
+  }
   let reply = "", failure: string | undefined;
   const answered = new AbortController();
   const said = new Promise<void>(resolve => answered.signal.addEventListener("abort", () => resolve(), { once: true }));

@@ -68,6 +68,13 @@ if (process.argv[2] === "delete") {
   require("node:fs").appendFileSync(sessions, "delete " + process.argv.slice(3).join(" ") + "\n");
   process.exit(0);
 }
+// Its sign-in status, as 2.40.2 prints it.
+if (process.argv[2] === "auth") {
+  assert.deepEqual(process.argv.slice(3), ["status", "--verify"]);
+  if (process.env.FAKE_CLI_SCENARIO === "login") { console.log("login_required: 当前未登录"); process.exit(1); }
+  console.log("登录成功，账号已通过验证\n用户 ID：1\n设备 ID：2");
+  process.exit(0);
+}
 if (process.argv[2] === "--list") {
   const asked = require("node:fs").readFileSync(sessions, "utf8").split("\n").filter(line => line.startsWith("asked ")).map(line => line.slice(6));
   console.log("[cli-chat] {}");
@@ -350,6 +357,18 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     const pid = Number(await readFile(`${log}.pid`, "utf8"));
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
     await expect(test("signed-out-reply")).rejects.toThrow("Claude Code CLI 尚未登录");
+  });
+
+  it("passes Doubao's connection test on its sign-in status without asking it anything", async () => {
+    const command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    const test = () => testCliConnection({ provider: "doubao-cli", command, model: "default", openRun: createMcp => server.registerRun(createMcp), signal: AbortSignal.timeout(10_000), searchPath: path.dirname(process.execPath) });
+    await expect(test()).resolves.toBe("连接成功");
+    // Not signed in, it is asked, which says so.
+    process.env.FAKE_CLI_SCENARIO = "login";
+    await expect(test()).rejects.toThrow("doubao login");
+    // Neither run asked a question that would stay in the teacher's account.
+    await expect(readFile(`${log}.doubao`, "utf8")).rejects.toThrow();
   });
 
   it("says when the tool is not installed where the configuration says", async () => {
