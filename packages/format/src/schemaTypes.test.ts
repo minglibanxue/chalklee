@@ -64,9 +64,9 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("appearance", "tableOfContents", "style", "leader"), every<Defined<Format.ChalkLeeTableOfContentsStyle["leader"]>>()(["dots", "line", "none"])],
     [allowed("appearance", "tableOfContents", "style", "titleAlign"), every<Defined<Format.ChalkLeeTableOfContentsStyle["titleAlign"]>>()(["center", "left"])],
     [allowed("provenance", "method"), every<Format.ChalkLeeProvenance["method"]>()(["manual", "import", "ai"])],
-    [allowed("source", "type"), every<Format.ChalkLeeSource["type"]>()(["doc", "docx", "pdf", "markdown", "latex", "chalklee", "other"])],
+    [allowed("source", "type"), every<Format.ChalkLeeSource["type"]>()(["doc", "docx", "pdf", "markdown", "latex", "wsd", "chalklee", "other"])],
     [allowed("source", "coverage"), every<Defined<Format.ChalkLeeSource["coverage"]>>()(["whole", "partial"])],
-    [allowed("sourceAnchor", "locator", "kind"), every<Format.ChalkLeeSourceAnchor["locator"]["kind"]>()(["doc", "docx", "pdf", "markdown", "latex", "chalklee", "manual"])]
+    [allowed("sourceAnchor", "locator", "kind"), every<Format.ChalkLeeSourceAnchor["locator"]["kind"]>()(["doc", "docx", "pdf", "markdown", "latex", "wsd", "chalklee", "manual"])]
   ];
   for (const [schemaValues, typeValues] of pairs) expect(schemaValues).toEqual(typeValues);
 });

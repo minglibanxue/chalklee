@@ -6,6 +6,8 @@ import { borderCss, borderSides, setBorders } from "./borders";
 import { measureTableRows, measureWordTables, repeatedTableHeader, tablePageFragment, tableRowPageCut } from "./tableLayout";
 import { createTableCellPageCut, measureTableFragments } from "./tableFragments";
 import { createLayoutCheckpoint } from "./layoutScheduler";
+import { composeMath, printPiece } from "./wsd/composition";
+import { clearQuestionFigures, fitSectionStart, paperBackground, printBlocks, stylePrintNode } from "./wsd/print";
 import { resolveFieldHtml } from "./pageFields";
 
 /**
@@ -64,7 +66,7 @@ function printedText(node: Node): string {
   for (const child of Array.from(el.childNodes)) text += printedText(child);
   return text;
 }
-function* wordBlockNodes(blocks: WordBlock[], urls: string[], maxImageHeight: number, signal?: AbortSignal): Generator<HTMLElement> {
+function* wordBlockNodes(blocks: WordBlock[], urls: string[], maxImageHeight: number, signal?: AbortSignal, printMath = false): Generator<HTMLElement> {
   for (const [index, block] of blocks.entries()) {
     signal?.throwIfAborted();
     if (block.kind === "paragraph") {
@@ -120,13 +122,17 @@ function* wordBlockNodes(blocks: WordBlock[], urls: string[], maxImageHeight: nu
         marker.textContent = block.marker + (block.markerFollow === "tab" || block.markerFollow === "nothing" ? "" : "\u00a0"); el.append(marker);
         if (block.markerFollow === "tab") { const tab = document.createElement("span"); tab.className = "chalk-word-tab"; tab.dataset.wordTab = "true"; el.append(tab); }
       }
-      for (const inline of block.inlines) {
+      const pieces = printMath && block.print?.mathRuns ? composeMath(block.inlines, block.print.mathRuns) : undefined;
+      for (const [inlineIndex, inline] of block.inlines.entries()) {
         if (inline.kind === "text") {
           const span = document.createElement("span"); setTextStyle(span, { ...block.textStyle, ...inline.style });
           if (s.lineRule === "atLeast") span.style.lineHeight = "normal";
-          for (const part of inline.text.split(/(\t)/)) {
-            if (part === "\t") { const tab = document.createElement("span"); tab.dataset.wordTab = "true"; tab.className = "chalk-word-tab"; span.append(tab); hasTabs = true; }
-            else if (part) span.append(document.createTextNode(part));
+          for (const part of pieces?.get(inlineIndex) ?? inline.text.split(/(\t)/)) {
+            const value = typeof part === "string" ? part : part.text;
+            if (value === "\t") {
+              const tab = document.createElement("span");
+              tab.dataset.wordTab = "true"; tab.className = "chalk-word-tab"; span.append(tab); hasTabs = true;
+            } else if (value) span.append(typeof part === "string" ? document.createTextNode(part) : printPiece(part));
           }
           el.append(span);
         } else if (inline.kind === "image" || inline.kind === "image-placeholder") {
@@ -143,6 +149,7 @@ function* wordBlockNodes(blocks: WordBlock[], urls: string[], maxImageHeight: nu
           el.append(field);
         }
       }
+      if (block.optionStarts && el.children.length === block.inlines.length) wrapOptions(el, block.optionStarts);
       if (!el.childNodes.length) el.append(document.createElement("br"));
       if (hasTabs) {
         el.dataset.wordTabs = JSON.stringify(s.tabs ?? []); el.dataset.wordDefaultTab = String(s.defaultTab ?? 48);
@@ -315,6 +322,33 @@ function placeDrawings(drawings: MeasuredDrawing[], page: WordPageSettings, y: n
   return { drawings: front.innerHTML, background: back.innerHTML };
 }
 
+/** Keep native choice fields together. Measure their intrinsic widths before
+ * pagination so an option and its formula cannot wrap into separate columns. */
+function wrapOptions(el: HTMLElement, starts: number[]) {
+  const runs = Array.from(el.children);
+  el.dataset.wordOptions = "true";
+  for (const [i, from] of starts.entries()) {
+    const option = document.createElement("span");
+    option.style.cssText = "display:inline-block;vertical-align:middle;width:max-content;box-sizing:border-box;padding-right:0.7em";
+    const parts = runs.slice(from, starts[i + 1]);
+    const label = parts[0]?.firstChild;
+    if (label?.nodeType === Node.TEXT_NODE && label.textContent?.startsWith("　")) label.textContent = label.textContent.slice(1);
+    option.append(...parts);
+    el.append(option);
+  }
+}
+
+function sizeOptions(flow: HTMLElement) {
+  const widths = Array.from(flow.querySelectorAll<HTMLElement>("p[data-word-options]"), row => {
+    const options = Array.from(row.children) as HTMLElement[];
+    const available = row.getBoundingClientRect().width;
+    const widest = Math.max(...options.map(option => option.getBoundingClientRect().width));
+    const columns = [4, 2].find(n => options.length % n === 0 && widest * n <= available) ?? 1;
+    return { options, width: 100 / columns + "%" };
+  });
+  for (const { options, width } of widths) for (const option of options) option.style.width = width;
+}
+
 /** Position the following segment's leading edge, midpoint or trailing edge on its tab stop. */
 export function tabSpacing(position: number, stop: WordTabStop, followingWidth: number): number {
   const adjustment = stop.align === "right" ? followingWidth : stop.align === "center" ? followingWidth / 2 : 0;
@@ -392,6 +426,7 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
     await document.fonts.ready;
     signal.throwIfAborted();
     resolvePendingSpacing();
+    if (model.format === "wsd") sizeOptions(flow);
     alignTabs(flow);
   }
   async function measurePart(blocks: WordBlock[], width: number, height: number): Promise<MeasuredPart> {
@@ -442,7 +477,9 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
     const emptySectionEnd = last?.kind === "paragraph" && last.sectionBreakAfter && !last.marker
       && !last.drawings?.length && !last.pageBreakBefore && !last.pageBreakAfter
       && last.inlines.every(i => i.kind === "text" && !i.text.length);
-    const bodyBlocks = emptySectionEnd ? section.blocks.slice(0, -1) : section.blocks;
+    const original = emptySectionEnd ? section.blocks.slice(0, -1) : section.blocks;
+    const paperTheme = section.paperArt?.theme ?? section.paragraphTheme;
+    const bodyBlocks = paperTheme ? printBlocks(original, width, page.height - page.top - page.bottom, !section.paperArt) : original;
     const tail = bodyBlocks.at(-1), nextSection = model.sections[sectionIndex + 1];
     // The plain paragraph that terminates a table before a next-page section
     // can hang at the page bottom; splitting its invisible strut would create a
@@ -456,17 +493,29 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
       && (tail.markStyle?.size ?? tail.textStyle.size ?? 16) <= (tail.textStyle.size ?? 16)
       && !tail.markStyle?.background && !tail.textStyle.background && !Object.values(tail.style.borders ?? {}).some(b => b?.style !== "none") ? tail : undefined;
     let rendered = 0;
-    for (const node of wordBlockNodes(bodyBlocks, urls, Math.min(...[...variants.values()].map(v => v.height)), signal)) {
+    for (const node of wordBlockNodes(bodyBlocks, urls, Math.min(...[...variants.values()].map(v => v.height)), signal, !!section.paperArt)) {
+      const block = bodyBlocks[rendered];
+      if (paperTheme && (section.paperArt || (block.kind === "paragraph" &&
+          (block.print?.decoration || block.print?.box?.color || block.print?.box?.fill)))) {
+        stylePrintNode(node, block, paperTheme, urls);
+      }
       flow.append(node);
       if (++rendered % 32 === 0) await checkpoint();
     }
     await mountFlow(flow, page.grid);
     for (const field of flow.querySelectorAll<HTMLElement>("[data-word-section-page-count]")) field.dataset.wordSectionIndex = String(sectionIndex);
     if (section.pageNumberFormat) for (const field of flow.querySelectorAll<HTMLElement>("[data-word-page-number]:not([data-word-number-format])")) field.dataset.wordNumberFormat = section.pageNumberFormat;
+    if (section.paperArt) {
+      if (original[0]?.kind === "paragraph" && original[0].pageBreakBefore) {
+        const variant = section.titlePage ? "first" : section.evenAndOddHeaders && nextNumber % 2 === 0 ? "even" : "default";
+        fitSectionStart(flow, bodyBlocks, variants.get(variant)!.height);
+      }
+      clearQuestionFigures(flow, bodyBlocks);
+    }
     const drawings = takeDrawings(flow);
     const top = flow.getBoundingClientRect().top;
     const boxes = Array.from(flow.children).map(el => { const rect = el.getBoundingClientRect(); return { el: el as HTMLElement, top: rect.top - top, bottom: rect.bottom - top }; });
-    const end = Math.max(flow.getBoundingClientRect().height, ...boxes.map(b => b.bottom), 1);
+    let end = Math.max(flow.getBoundingClientRect().height, ...boxes.map(b => b.bottom), 1);
     const hangingTailTop = hangingTail ? boxes.find(b => b.el.dataset.wordBlock === hangingTail.id)?.top : undefined;
     const bands: { top: number; bottom: number }[] = [];
     const paragraphBands = new Map<HTMLElement, LineBand[]>();
@@ -492,6 +541,15 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
     for (const el of flow.querySelectorAll<HTMLElement>("img, math, .chalk-word-image-placeholder")) {
       const band = visibleBand(el, el.getBoundingClientRect()); if (band) bands.push(band);
     }
+    // A floating EE illustration can extend well below its question.
+    // Keep the anchor and its picture on the same page when they fit.
+    if (section.paperArt) for (const { top, anchor } of drawings) {
+      if (anchor.y.relative === "paragraph" && anchor.y.offset >= 0) {
+        const bottom = top + anchor.y.offset + anchor.height;
+        end = Math.max(end, bottom);
+        bands.push({ top, bottom });
+      }
+    }
     const tableRows = measureTableRows(flow, top, bands);
     const tables = measureWordTables(flow, top, bands, message => warnings.add(message));
     const tableFragments = measureTableFragments(flow, top, paragraphBands);
@@ -502,7 +560,7 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
     const breaks = boxes.flatMap(b => [
       ...(b.el.dataset.breakBefore ? [b.top] : []), ...(b.el.dataset.breakAfter ? [b.bottom] : [])
     ]).sort((a, b) => a - b);
-    const blockMap = new Map(section.blocks.map(b => [b.id, b]));
+    const blockMap = new Map(bodyBlocks.map(b => [b.id, b]));
     const paragraphBoxes: ParagraphBox[] = boxes.map(b => {
       const block = blockMap.get(b.el.dataset.wordBlock!);
       return { top: b.top, bottom: b.bottom, lines: paragraphLines(paragraphBands.get(b.el) ?? []),
@@ -565,7 +623,10 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
         const block = blockMap.get(box.el.dataset.wordBlock!);
         if (block?.kind === "paragraph" && block.heading && box.top >= y - 0.5) outline.push({ id: block.id, label: paragraphText(block), level: block.heading, target: { page: continuation ? pages.length : pages.length + 1 } });
       }
-      const floating = placeDrawings(drawings.filter(d => d.top >= y - 0.5 && d.top < cut - 0.25), page, y, (continuation?.bodyTop ?? bodyTop) + prefix + repeatHeight);
+      const even = nextNumber % 2 === 0;
+      const paper = section.paperArt;
+      const bounds = even && paper?.mirror ? { ...page, left: page.right, right: page.left } : page;
+      const floating = placeDrawings(drawings.filter(d => d.top >= y - 0.5 && d.top < cut - 0.25), bounds, y, (continuation?.bodyTop ?? bodyTop) + prefix + repeatHeight);
       if (continuation) {
         continuation.html += content.innerHTML;
         continuation.blocks = [...continuation.blocks ?? [], ...placed];
@@ -576,13 +637,24 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
         continuation.sectionIndices = [...new Set([...(continuation.sectionIndices ?? [continuation.sectionIndex!]), sectionIndex])];
         continuation.endsWithBreak = forced !== undefined;
         continuation = undefined;
-      } else pages.push({ page, bodyTop, bodyHeight: height, html: content.innerHTML, blocks: placed, header: header.html, footer: footer.html, sectionIndex, number: nextNumber++, numberFormat: section.pageNumberFormat,
+      } else {
+        const backdrop = paper ? paperBackground(paper, urls, even, nextNumber, sectionPage === 0) : "";
+        pages.push({ page: bounds, bodyTop, bodyHeight: height, html: content.innerHTML, blocks: placed, header: header.html, footer: footer.html, sectionIndex, number: nextNumber++, numberFormat: section.pageNumberFormat,
           drawings: headerPlaced.drawings + footerPlaced.drawings + floating.drawings,
-          background: headerPlaced.background + footerPlaced.background + floating.background, contentHeight: repeatHeight + cut - y, endsWithBreak: forced !== undefined,
+          background: backdrop + headerPlaced.background + footerPlaced.background + floating.background, contentHeight: repeatHeight + cut - y, endsWithBreak: forced !== undefined,
           trailingSpace: cut >= end - .5 ? Math.max(0, end - (boxes.at(-1)?.bottom ?? end)) : 0 });
+      }
       sectionPage++;
       if (cut <= y) throw new Error("原稿分页未能完成。");
       y = cut;
+      if (section.paperArt && forced === undefined) {
+        // An EE answer area fills the rest of the current page. Any
+        // unused height there does not precede the next question.
+        const next = boxes[lastBox];
+        const block = next && blockMap.get(next.el.dataset.wordBlock!);
+        if (next && block?.kind === "paragraph" && block.print?.answerHeight && !block.pageBreakBefore &&
+            next.top > y && next.top - y <= block.print.answerHeight) y = next.top;
+      }
       // The trailing page can still receive a continuous section. Older pages
       // are stable and can be read while the remaining document is laid out.
       await publish(pages.length - 1);

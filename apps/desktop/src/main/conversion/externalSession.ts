@@ -455,7 +455,7 @@ export class ExternalImportService {
     return this.run(async () => {
       this.client.getStore()?.signal?.throwIfAborted();
       const entry = await this.entry(candidate);
-      if (entry.kind !== "file" || !/\.(pdf|docx?|tex|md|markdown)$/i.test(entry.path)) throw new Error("请选择工作区中的 PDF、DOC、DOCX、LaTeX 或 Markdown，外部文件先用 document_import 导入。");
+      if (entry.kind !== "file" || !/\.(pdf|docx?|wsd|tex|md|markdown)$/i.test(entry.path)) throw new Error("请选择工作区中的 PDF、DOC、DOCX、EE、LaTeX 或 Markdown，外部文件先用 document_import 导入。");
       const source = await snapshotConversionSource(entry.root, { sourcePath: entry.path });
       const id = randomUUID();
       // Shown as converting before source preparation; external agents build the whole document on their own between calls.
@@ -470,7 +470,7 @@ export class ExternalImportService {
           const prepared = await this.options.worker.prepare({ ...source, id, attempt: 1 }, signal, () => {}, rules);
           const into = await existingConversion(entry.path, source.sourceHash);
           const input = into ? { ...prepared, into } : prepared;
-          const title = source.source.name.replace(/\.(pdf|docx?|tex|md|markdown)$/i, "");
+          const title = source.source.name.replace(/\.(pdf|docx?|wsd|tex|md|markdown)$/i, "");
           const session: ExternalSession = { version: 1, id, root: entry.root, sourceName: source.source.name, sourceCopy: source.snapshot.path, input,
             template: makeDocument(title, input, path.relative(entry.root, source.snapshot.path).split(path.sep).join("/")), agent };
           await this.store(session); this.remember(session);
@@ -971,7 +971,7 @@ export class ExternalImportService {
   }
   /** Saves a delivery as the session's conversion. Once one was delivered whole, the next is its proofread and goes into that document in place. */
   private async deliver(session: ExternalSession, agentName: string, delivery: Delivery, revision: string, draft: boolean, tags?: ExternalConversionTags) {
-    const id = session.id, title = session.sourceName.replace(/\.(pdf|docx?|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
+    const id = session.id, title = session.sourceName.replace(/\.(pdf|docx?|wsd|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
     const ocrPages = [...this.ocrRead.get(session.input.sourceHash) ?? []].map(([service, pages]) => ({ service, pages: [...pages].sort((a, b) => a - b) }));
     const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0,
       ...(ocrPages.length ? { ocrPages } : {}) });

@@ -1,7 +1,7 @@
 import { automaticTags, filterBlockTags, TagOptions } from "./automaticTags";
 import { parseOutputPageSelection } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
-import { isConvertibleKind, isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
+import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
@@ -29,7 +29,7 @@ import {
 } from "./toolKit";
 
 /** What an AI is told of an EE document, the one kind in the workspace no one in the app can read. */
-const UNREADABLE = "这是 EE 文档（.wsd），ChalkLee 读不了它的内容。需要用到时，请老师在 EE 中导出为 PDF，再转换为 ChalkLee。";
+
 
 const Revision = Type.String({ pattern: "^sha256:[a-f0-9]{64}$" });
 /** Enough source for any page an agent writes, without flooding a turn with an oversized one. */
@@ -163,7 +163,7 @@ function listing(root: string, node: WorkspaceDirectoryNode, depth: number, limi
 export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "workspace_list", label: "查看目录", surfaces: BOTH, kind: "read",
-    description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/LaTeX 原稿和 Markdown 已转换出的 ChalkLee（convertedTo），要改内容就改这份 ChalkLee，不改原稿（Markdown 转换后也算原稿，在目录中随 ChalkLee 隐藏）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
+    description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、EE、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/EE/LaTeX 原稿和 Markdown 已转换出的 ChalkLee（convertedTo），要改内容就改这份 ChalkLee，不改原稿（Markdown 转换后也算原稿，在目录中随 ChalkLee 隐藏）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
     notes: {
       mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。inView 是老师此刻在 ChalkLee 窗口中看的：当前文档、选中的题目、光标所在或选中的段落和盒子、勾选的题、题库条件；老师说“这份”“这道题”“这里”“选中的题”“这些题”时按它确定，每次重新调用取最新的（只看这个时传 depth:1），没有 inView 时问老师指的是哪份、哪道。"
     },
@@ -188,7 +188,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     notes: { assistant: "查找题目内容用 question_search。", mcp: "不会建立转换会话。" },
     parameters: Type.Object({
       query: Type.String({ minLength: 1, maxLength: 300 }), directory: Type.Optional(Type.String()),
-      kind: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx"), Type.Literal("doc"), Type.Literal("tex"), Type.Literal("md"), Type.Literal("markdown"), Type.Literal("html"), Type.Literal("chalklee")])),
+      kind: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx"), Type.Literal("doc"), Type.Literal("wsd"), Type.Literal("tex"), Type.Literal("md"), Type.Literal("markdown"), Type.Literal("html"), Type.Literal("chalklee")])),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 60 }))
     }, strict),
     execute: async ({ query, directory, kind, limit }, host) => {
@@ -232,14 +232,13 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "document_outline", label: "阅读文档结构", surfaces: BOTH, kind: "read",
     description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、分值、难度、标签、已写的答案解析与开头文字）；标出了知识的文档带 knowledgeMarked，知识开头那块带 knowledge（lastBlockId 是最后一块）。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
-    notes: { assistant: "PDF/DOC/DOCX/LaTeX 原稿用 document_preview 查看内容，需要编辑时用 conversion_start 转换。Markdown 用 document_preview 读取全文和 revision，再用 html_update 修改。", mcp: "PDF/DOC/DOCX/LaTeX 原稿用 document_preview 查看内容；Markdown 用它读取全文和 revision，再用 html_update 修改。" },
+    notes: { assistant: "PDF/DOC/DOCX/EE/LaTeX 原稿用 document_preview 查看内容，需要编辑时用 conversion_start 转换。Markdown 用 document_preview 读取全文和 revision，再用 html_update 修改。", mcp: "PDF/DOC/DOCX/EE/LaTeX 原稿用 document_preview 查看内容；Markdown 用它读取全文和 revision，再用 html_update 修改。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
       const info = await host.documents.info(candidate);
       if (info.kind !== "chalklee") return output({ path: relative(host.root, info.path), kind: info.kind, note: isHtmlKind(info.kind)
         ? "这是 HTML 网页，没有 ChalkLee 结构。用 document_preview 查看截图，加 html:true 读取源码，用 html_update 修改。"
-        : isUnsupportedKind(info.kind) ? UNREADABLE
-          : "这是只读原稿，不能直接编辑。用 document_preview 查看原稿内容；需要编辑时先转换为 ChalkLee。" }, { documents: [documentRef(info.path)] });
+        : "这是只读原稿，不能直接编辑。用 document_preview 查看原稿内容；需要编辑时先转换为 ChalkLee。" }, { documents: [documentRef(info.path)] });
       const outline = await host.documents.readOutline(info.path);
       return output({ ...outline, path: relative(host.root, outline.path), ...(outline.original ? { original: relative(host.root, outline.original) } : {}) }, { documents: [documentRef(info.path)] });
     }
@@ -520,7 +519,6 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }, strict),
     execute: async ({ path: candidate, pages, expectedRevision, html, sourceOffset, steps }, host, signal) => {
       const info = await host.documents.info(candidate);
-      if (isUnsupportedKind(info.kind)) throw new Error(UNREADABLE);
       if (isHtmlKind(info.kind)) {
         if (sourceOffset && steps) throw new Error("sourceOffset 只读源码，不能和 steps 同时使用。");
         // Later parts of the source need no new screenshots.
@@ -644,7 +642,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_import", label: "导入文档", surfaces: MCP, kind: "write", openWorld: true,
-    description: "将本地 PDF、DOC、DOCX、LaTeX、Markdown、HTML 或 ChalkLee 复制导入当前工作区，保留源文件，重名创建导入副本。导入不会自动转换。",
+    description: "将本地 PDF、DOC、DOCX、EE、LaTeX、Markdown、HTML 或 ChalkLee 复制导入当前工作区，保留源文件，重名创建导入副本。导入不会自动转换。",
     parameters: Type.Object({ sourcePath: Type.String({ minLength: 1 }), directory: Type.Optional(Type.String({ default: "." })), name: Type.Optional(Type.String()) }, strict),
     execute: async ({ sourcePath, directory, name }, host) => output(await host.documents.importDocument(sourcePath, directory ?? ".", name))
   })

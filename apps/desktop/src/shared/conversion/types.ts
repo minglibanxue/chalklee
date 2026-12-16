@@ -69,6 +69,8 @@ export interface ImportUnit {
       runsOver?: boolean; opensFlush?: boolean; frames?: ImportPageFrame[] } };
   /** Source content is fixed and must be referenced; includes recognized PDF content. */
   nativeReferences?: boolean;
+  /** Paragraphs explicitly identified as prose by the original. */
+  proseRefs?: string[];
   sourceRoles?: Record<string, "body" | "heading" | "answer" | "analysis">;
   /** A visually confirmed compact answer key can omit its printed answer title. */
   answerStartRef?: string;

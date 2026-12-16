@@ -1,6 +1,6 @@
 # ChalkLee 桌面应用
 
-基于 Electron、React 和 Tiptap 的桌面应用，包含资料目录、PDF 与 Word 预览、ChalkLee 文档和 Markdown 编辑、题库与选题篮、版本记录、ChalkLee AI、插件中心以及外部 AI 应用连接。
+基于 Electron、React 和 Tiptap 的桌面应用，包含资料目录、PDF、Word 与 EE 预览、ChalkLee 文档和 Markdown 编辑、题库与选题篮、版本记录、ChalkLee AI、插件中心以及外部 AI 应用连接。
 
 ## 开发
 
@@ -52,6 +52,8 @@ AI 会话和模型传输库在第一次打开对话或执行模型任务时才�
 ## 原稿预览、LaTeX 与 Markdown
 
 DOC 和 DOCX 使用 ChalkWord 只读预览，不修改原稿。转换复用同一套解析器，提取正文、编号、表格、图片及受支持的可编辑公式，再由 ChalkLee AI 按原稿引用整理成题目。支持范围见 [Word 模块说明](../../packages/word/README.md)。
+
+EE（`.wsd`）原稿用 ChalkWord 分页预览。点“转换为 ChalkLee”即可在本机按规则整理，保留原稿，在同目录另存可编辑文档。支持范围见 [Word 模块说明](../../packages/word/README.md)。
 
 LaTeX（`.tex`）也是原稿，只转换，不编辑、不编译，打开时显示只读源码。转换前主进程读取它用 `\input`、`\include`、`\subfile` 引用的子文件和 `\includegraphics` 的图片（只读工作区内的普通文件），连同原稿交给转换窗口；`src/shared/latex/` 依次解码（UTF-8、GB18030、UTF-16）、去注释、展开文件中的自定义命令，再把正文解析成与 Word 相同的只读模型，交给同一套原稿引用流程。exam-zh 和 exam 文档类的题目、选项、`\paren`／`\fillin` 中的答案和解析按编译后的样子写出题号和【答案】【解析】。PDF 格式的插图在转换窗口按约 300 DPI 渲染；TikZ 等代码绘图不编译，保留待补图标记和原代码。被另一份 `.tex` 引用的子文件不在目录中单独显示。
 

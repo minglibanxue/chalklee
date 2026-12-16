@@ -41,7 +41,7 @@ export function reviewSemanticContent(value: any): any {
 export function autonomousReviewSnapshots(input: PreparedImport, draft: AutonomousDraft, compiled: Compiled): SourceReviewSnapshot[] {
   const origins = new Map<string, Set<string>>();
   for (const anchor of compiled.document.provenance?.anchors ?? []) {
-    const unit = input.units.find(unit => anchor.locator.kind === "pdf" ? unit.page === anchor.locator.page : (anchor.locator.kind === "doc" || anchor.locator.kind === "docx" || anchor.locator.kind === "markdown") && unit.id === anchor.locator.note);
+    const unit = input.units.find(unit => anchor.locator.kind === "pdf" ? unit.page === anchor.locator.page : (anchor.locator.kind === "doc" || anchor.locator.kind === "docx" || anchor.locator.kind === "wsd" || anchor.locator.kind === "markdown") && unit.id === anchor.locator.note);
     if (unit) { const units = origins.get(anchor.nodeId) ?? new Set<string>(); units.add(unit.id); origins.set(anchor.nodeId, units); }
   }
   const occurrences = new Map<string, number>();

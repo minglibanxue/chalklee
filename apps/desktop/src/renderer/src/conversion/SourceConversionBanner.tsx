@@ -144,6 +144,7 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
     : kept ? "原文件已更改或移出工作区，这是转换时保存的副本，仅供对照"
     : notNeeded ? "不需要转换，只用来阅读"
     : partsFirst && pageCount ? `共 ${pageCount} 页，可以先转几页看看效果`
+    : file.extension === "wsd" ? "按内容重新排版，转换后请核对公式和插图"
     : note ? "转换为 ChalkLee 后可排版、打印，这份 Markdown 保留"
     : "转换为 ChalkLee 后可编辑题目、公式和排版，原稿保留"));
   const run = async (action: () => Promise<void>) => {
@@ -170,16 +171,21 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
   // An outside app can't continue a document begun in parts. If that result is gone, it can start over with the whole PDF.
   const externalPossible = !tooLong && (!task?.part || unavailableResult);
   const rulesPossible = !!onConvertByRules && !tooLong && !(isPdf && scanned);
-  const offered: ConversionMethodChoice = method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
+  const direct = file.extension === "wsd" && rulesPossible;
+  const offered: ConversionMethodChoice | "direct" = direct ? "direct" : method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
   // Converting anew: an earlier conversion by rules, or a result that is gone, gives way to this one.
-  const startWithAi = () => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(task || unavailableResult ? { force: true } : {}) }));
-  /** A way chosen under the arrow is the one used, now and next time. */
-  const choose = (value: ConversionMethodChoice) => {
+  const start = (local: boolean) => void run(() => onStart({
+    sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true,
+    ...(local ? { method: "rules" as const } : {}), ...(task || unavailableResult ? { force: true } : {})
+  }));
+  // The local shortcut is specific to EE and leaves the general preference alone.
+  const choose = (value: ConversionMethodChoice | "direct") => {
+    if (value === "direct") return start(true);
     setConversionMethod(value);
     if (value === "rules") onConvertByRules?.();
     else if (value === "external") void handOff();
     else if (partsFirst || tooLong) setPartsAsked(true);
-    else startWithAi();
+    else start(false);
   };
   const builtIn = conversionModel ? `ChalkLee AI 用“${conversionModel}”识别题目、公式和排版，可在“设置 → ChalkLee AI”中更换` : "需要先接上 AI 大模型，点击后打开设置";
   const done = !active && !submitting && !error && !unfinished && !stopped && !(inParts && task?.paused) && (hasResult || !!existing || inParts);
@@ -241,19 +247,21 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
             onClick={() => mark(false)}>不需要转换</button> : null}
           {/* Nothing converted yet, or the rules could not: any of the three ways may be chosen. */}
           {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split">
-            {offered === "rules" ? <button type="button" className="primary" disabled={disabled || submitting} title="按原稿上的题号和标记整理，不用 AI；可以先看看整理结果" onClick={onConvertByRules}>{CONVERSION_METHOD_LABELS.rules}</button>
+            {direct ? <button type="button" className="primary" disabled={disabled || submitting} title="在本机转换，不用 AI" onClick={() => start(true)}>转换为 ChalkLee</button>
+              : offered === "rules" ? <button type="button" className="primary" disabled={disabled || submitting} title="按原稿上的题号和标记整理，不用 AI；可以先看看整理结果" onClick={onConvertByRules}>{CONVERSION_METHOD_LABELS.rules}</button>
               : offered === "external" ? <ExternalHandOffButton handOff={external} primary disabled={disabled || submitting} label={CONVERSION_METHOD_LABELS.external}
                 title={`复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`} />
               : partsFirst || tooLong ? <ConvertPartButton label={askPart || pageCount > LONG_ORIGINAL_PAGES ? "先转一部分" : CONVERSION_METHOD_LABELS.ai} primary pageCount={pageCount} disabled={disabled || submitting || !pageCount} title={builtIn}
                 startOpen={(askPart || partsAsked) && pageCount > 0} suggestOcr={suggestOcr} onSetUpOcr={onSetUpOcr} onStart={startPart} onClose={() => { setPartsAsked(false); onPartAsked?.(); }} />
-              : <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={startWithAi}>{submitting ? "正在开始" : unavailableResult ? "重新转换" : CONVERSION_METHOD_LABELS.ai}</button>}
+              : <button type="button" className="primary" disabled={disabled || submitting} title={builtIn} onClick={() => start(false)}>{submitting ? "正在开始" : unavailableResult ? "重新转换" : CONVERSION_METHOD_LABELS.ai}</button>}
             {/* Each way starts when chosen, the one shown included. */}
             <AppSelect className="source-conversion-method" label="转换方式" title="选择转换方式" value={offered} menuWidth="fit" menuAlign="end" disabled={disabled || submitting}
               triggerIcon={<ChevronDown size={14} />} options={[
+                ...(direct ? [{ value: "direct", label: "转换为 ChalkLee（不用 AI）", action: true }] : []),
                 { value: "ai", label: CONVERSION_METHOD_LABELS.ai, action: true },
                 { value: "external", label: CONVERSION_METHOD_LABELS.external, action: true, disabled: !externalPossible },
                 ...(onConvertByRules ? [{ value: "rules", label: `${CONVERSION_METHOD_LABELS.rules}（不用 AI）`, action: true, disabled: !rulesPossible, ...(isPdf && scanned ? { title: "扫描件的文字不能直接读取，请用 ChalkLee AI 转换" } : {}) }] : [])
-              ]} onChange={value => choose(value as ConversionMethodChoice)} />
+              ]} onChange={value => choose(value as ConversionMethodChoice | "direct")} />
           </span> : <>
             {!externalPossible ? null : <ExternalHandOffButton handOff={external} disabled={disabled || submitting}
               title={resumeAgent ? "将已保存的进度交给任意已连接的外部 AI 应用接着转换" : `复制一句转换指令，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送；它用自己的模型转换，结果保存在这个工作区`} />}

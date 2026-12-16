@@ -122,12 +122,13 @@ describe("finding a ChalkLee's originals from the directory menu", () => {
 });
 
 describe("an EE document in the tree", () => {
-  it("opens like any file, where its tab says it cannot be read, and offers nothing to convert", () => {
+  it("offers single and folder conversion for EE originals", () => {
     const onOpen = vi.fn();
     const wsd: WorkspaceFileNode = { ...file("/w/讲义.wsd"), name: "讲义.wsd", extension: "wsd" };
     const items = workspaceContextMenuItems({ root: folder("/w", [wsd]), node: wsd, onOpen, conversion: { count: node => conversionTargets(node, []).start.length, onConvert: vi.fn(), onSetNeeded: vi.fn() } });
     expect(items.map(item => item.value)).toEqual(expect.arrayContaining(["open", "open-new-tab"]));
-    expect(items.some(item => item.value.startsWith("convert") || item.value === "conversion-needed")).toBe(false);
+    expect(items.some(item => item.value.startsWith("convert"))).toBe(true);
+    expect(conversionTargets(folder("/w", [wsd]), []).start).toEqual([wsd]);
   });
 });
 

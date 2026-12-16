@@ -2,7 +2,7 @@ import { Check, ChevronLeft, ChevronRight, Fullscreen, ScanEye, SlidersHorizonta
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
-import { isHtmlKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
+import { isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
 import { APP_MENU_OPEN_EVENT } from "../ui/appSelectBehavior";
@@ -319,7 +319,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     pendingPageTimerRef.current = window.setTimeout(clearPendingPage, 2500);
   }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
 
-  if (file && (isMarkdownKind(file.extension) && !original || isUnsupportedKind(file.extension))) return null;
+  if (file && isMarkdownKind(file.extension) && !original) return null;
   const controls = (
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">

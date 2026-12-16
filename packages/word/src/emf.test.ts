@@ -43,6 +43,13 @@ const svgOf = (bytes: Uint8Array) => readXml(new TextDecoder().decode(emfSvg(byt
 const paths = (svg: XmlNode) => descendants(svg, "path").filter(path => !descendants(svg, "clipPath").some(clip => descendants(clip, "path").includes(path)));
 
 describe("EMF pictures", () => {
+  it("keeps the device scale when a legacy description overlaps the optional dimensions", () => {
+    const bytes = emf([polyline(20, 100, 400, 300)]);
+    ints(10, 88).copy(bytes, 60);
+    bytes.write("Illustrate", 88, "utf16le");
+    expect(new TextDecoder().decode(emfSvg(bytes))).toContain('viewBox="0 0 1000 500"');
+  });
+
   it("plays back a Visio figure: scaled geometric lines, filled Bézier arrowheads and clipped labels placed by the world transform", () => {
     const source = emf([
       record(33), transform(2, 0.0625, 0, 0, 0.0625, 0, 0), pen(1, 0x12200, 32, 0x00332211), select(1), polyline(160, 1600, 4800, 1600),

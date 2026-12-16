@@ -1,6 +1,6 @@
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import type { ChalkLeeArchive, ChalkLeeDocument } from "@chalklee/format";
-import { isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
+import { isHtmlKind, isLatexKind, isMarkdownKind, usesPagedTextViewer } from "../../../shared/document/kinds";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DocumentKind, WorkspaceFileNode, WriteDocumentResult } from "../../../shared/contracts";
 import type { ChalkWordViewAnchor } from "../viewers/ChalkWordViewer";
@@ -11,7 +11,7 @@ import type { OutlineItem, PreviewController, PreviewState } from "../viewers/ty
 import { type OpenTab, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE } from "./tabs";
 import { createPaperAgentConnection, type DormantPaperView } from "../editor/dormantPaper";
 import type { FigureActivity } from "../editor/figureRedraws";
-import { LoadingState, ErrorState, UnsupportedFileState } from "./viewStates";
+import { LoadingState, ErrorState } from "./viewStates";
 import { afterNextPaint } from "./afterNextPaint";
 
 const loadChalkLeeEditor = () => import("../editor/ChalkLeeEditor");
@@ -46,7 +46,7 @@ export function prepareDocumentViewer(kind: DocumentKind, original = false) {
     return loadChalkLeeEditor();
   }
   if (isMarkdownKind(kind)) return original ? loadWordViewer() : loadMarkdownEditor();
-  if (kind === "docx" || kind === "doc") return loadWordViewer();
+  if (usesPagedTextViewer(kind)) return loadWordViewer();
   if (kind === "pdf") return loadPdfViewer();
   if (isLatexKind(kind)) return loadLatexViewer();
 }
@@ -86,7 +86,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [viewerError, setViewerError] = useState<string | null>(null);
   const [docxMounted, setDocxMounted] = useState(
-    () => active && (tab.file.extension === "docx" || tab.file.extension === "doc")
+    () => active && usesPagedTextViewer(tab.file.extension)
   );
   const docxViewAnchorRef = useRef<ChalkWordViewAnchor | null>(null);
 
@@ -135,7 +135,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   }, [active, controller, onActiveRuntime, outline, state, tab.file.fileId]);
 
   useEffect(() => {
-    if (active && (tab.file.extension === "docx" || tab.file.extension === "doc")) setDocxMounted(true);
+    if (active && usesPagedTextViewer(tab.file.extension)) setDocxMounted(true);
   }, [active, tab.file.extension]);
 
   const error = tab.error ?? viewerError;
@@ -187,7 +187,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
       {tab.loading ? <LoadingState label="正在打开文档…" /> : null}
       {!tab.loading && error ? (
         <ErrorState
-          message={error}
+          message={error} eePath={tab.file.extension === "wsd" ? tab.file.path : undefined}
           onRetry={() => {
             setViewerError(null);
             onRetry(tab.file);
@@ -222,14 +222,12 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
           <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}
             onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError}
             onDirtyChange={handleDirtyChange} onSaved={handleSaved} />
-        ) : tab.file.extension === "docx" || tab.file.extension === "doc" || isMarkdownKind(tab.file.extension) ? (
+        ) : usesPagedTextViewer(tab.file.extension) || isMarkdownKind(tab.file.extension) ? (
           active || docxMounted ? (
             <ChalkWordViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} initialView={state} initialAnchor={docxViewAnchorRef.current} onViewAnchor={handleDocxViewAnchor} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
           ) : null
         ) : isLatexKind(tab.file.extension) ? (
           <LatexSourceViewer data={content.bytes} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
-        ) : isUnsupportedKind(tab.file.extension) ? (
-          <UnsupportedFileState file={tab.file} />
         ) : isHtmlKind(tab.file.extension) ? (
           <HtmlViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         ) : (

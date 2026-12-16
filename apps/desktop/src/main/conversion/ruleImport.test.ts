@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readChalkLeeArchive } from "@chalklee/format";
+import { defaultPage, paragraph } from "@chalklee/word";
 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: vi.fn() } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(async () => { throw new Error("converting by rules asks no model"); }) }));
@@ -17,6 +18,140 @@ const { importDocumentByRules, previewRuleConversion } = await import("./ruleImp
 
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
+
+describe("EE native paragraph roles", () => {
+  it("keeps numbered notes outside exercises and attaches the analysis to its example", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
+    const sourcePath = path.join(root, "讲义.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const signal = new AbortController().signal;
+    const line = (id: string, text: string, styleId?: string, marker?: string) => ({
+      ...paragraph(id), styleId, marker, inlines: [{ kind: "text" as const, text, style: {} }]
+    });
+    const blocks = [line("a", "1．等式的性质", "ee-prose"), line("b", "计算和。", undefined, "例1"), line("c", "先相加。", undefined, "【解析】")];
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [], warnings: [] }, signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    expect(document.provenance?.sources[0].type).toBe("wsd");
+    const content = document.content.content;
+    expect(content.map(node => node.type)).toEqual(["paragraph", "question"]);
+    expect(importText(content[0])).toContain("1．等式的性质");
+    expect(content[1]).toMatchObject({ content: expect.arrayContaining([expect.objectContaining({ type: "questionAnalysis" })]) });
+    expect(importText(content[1])).toContain("先相加");
+  });
+
+  it("keeps answers local to each paper when the printed numbering restarts, and saves column proportions", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
+    const sourcePath = path.join(root, "试卷合集.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const signal = new AbortController().signal;
+    const line = (id: string, text: string, styleId?: string, marker?: string) => ({
+      ...paragraph(id), styleId, marker, inlines: [{ kind: "text" as const, text, style: {} }]
+    });
+    const cell = (id: string) => ({ span: 1, blocks: [line(id, id)] });
+    const blocks = [
+      { ...line("one", "第一次考试"), heading: 2 }, line("q1", "甲题", "ee-question", "1．"),
+      line("a1", "甲解", "ee-answer", "【答案】"),
+      { ...line("two", "第二次考试"), heading: 2 }, line("q2", "乙题", "ee-question", "1．"),
+      line("a2", "乙解", "ee-answer", "【答案】"), line("end", "附表", "ee-prose"),
+      { kind: "table" as const, id: "grid", width: 288, widths: [96, 192], rows: [[cell("小"), cell("大")]],
+        headerRows: 0, rowProperties: [{ height: 48 }] }
+    ];
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),
+      page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [], warnings: [] }, signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(await readFile(result.file.path));
+    const content = document.content.content, questions = content.filter(block => block.type === "question");
+    expect(questions.map(block => block.attrs.number)).toMatchObject([{ label: "1" }, { label: "1" }]);
+    expect(questions.map(block => importText(block).replace(/\s/g, ""))).toEqual(["甲题甲解", "乙题乙解"]);
+    expect(content.at(-1)).toMatchObject({ type: "table", attrs: { widthPt: 216, columnWidthsPt: [72, 144] },
+      content: [{ attrs: { heightPt: 36 } }] });
+  });
+
+  it("retains master page breaks and saves beside an existing file without overwriting it", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-pages-")));
+    const bytes = new TextEncoder().encode("WSTUDIO7");
+    const sourcePath = path.join(root, "练习.WSD"), existing = path.join(root, "练习.chalklee");
+    await writeFile(sourcePath, bytes);
+    await writeFile(existing, "keep");
+    const blocks = [0, 1].map(index => ({
+      ...paragraph("page-" + index), styleId: "ee-page", pageBreakBefore: index > 0,
+      inlines: [{ kind: "image" as const, asset: index, width: 180, height: 90, alt: "EE 图形页" }]
+    }));
+    const signal = new AbortController().signal;
+    const asset = { mime: "image/png", bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") };
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),
+      page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [asset, asset], warnings: [] },
+      signal, async image => ({ dataUrl: "data:image/png;base64," + Buffer.from(image.bytes).toString("base64"), widthPt: 135, heightPt: 67.5 }));
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(await readFile(result.file.path));
+    expect(document.content.content.map(node => node.type)).toEqual(["paragraph", "pageBreak", "paragraph"]);
+    expect(await readFile(existing, "utf8")).toBe("keep");
+    expect(await readFile(sourcePath, "utf8")).toBe("WSTUDIO7");
+  });
+
+  it("keeps both sets of choices in a multi-part exercise and its separate answer table intact", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-table-")));
+    const sourcePath = path.join(root, "练习.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const signal = new AbortController().signal;
+    const line = (id: string, text: string, styleId?: string, marker?: string) => ({
+      ...paragraph(id), styleId, marker, inlines: [{ kind: "text" as const, text, style: {} }]
+    });
+    const rows = [["题号", "1", "2", "3"], ["答案", "A", "B", "C"]].map((row, r) =>
+      row.map((text, c) => ({ span: 1, blocks: [line("c-" + r + "-" + c, text)] })));
+    const blocks = [
+      line("a", "分别选择。", "ee-question", "1．"),
+      line("b", "A．甲　B．乙", "ee-continuation"),
+      line("c", "再次选择。", "ee-continuation"),
+      line("d", "A．丙　B．丁", "ee-continuation"),
+      line("e", "答案", "ee-prose"),
+      { kind: "table" as const, id: "key", rows, widths: [], headerRows: 0, preserveAsTable: true }
+    ];
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),
+      page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [], warnings: [] },
+      signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(await readFile(result.file.path));
+    const content = document.content.content;
+    expect(content.map(node => node.type)).toEqual(["question", "paragraph", "table"]);
+    expect(importText(content[0])).toMatch(/甲.*乙.*再次选择.*丙.*丁/s);
+    expect(importText(content[2])).toMatch(/1.*2.*3.*A.*B.*C/s);
+  });
+
+  it("keeps the two values of a fill-in together and a later section label outside its analysis", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-answers-")));
+    const sourcePath = path.join(root, "原稿.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const signal = new AbortController().signal;
+    const line = (id: string, styleId: string, text: string, marker?: string) => ({
+      ...paragraph(id), styleId, marker, inlines: [{ kind: "text" as const, text, style: {} }]
+    });
+    const blocks = [
+      line("a", "ee-question", "两处应填______和______。", "9．"),
+      line("b", "ee-answer", "     2     [1,3]", "【答案】"),
+      line("c", "ee-analysis", "分别代入计算。", "【解析】"),
+      line("d", "ee-prose", "课后练习")
+    ];
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),
+      page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [], warnings: [] },
+      signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(await readFile(result.file.path));
+    const content = document.content.content;
+    expect(content.map(node => node.type)).toEqual(["question", "paragraph"]);
+    expect(content[0]).toMatchObject({ content: [
+      { type: "questionStem" }, { type: "questionAnswer" }, { type: "questionAnalysis" }
+    ] });
+    expect(importText(content[0])).toMatch(/2.*1,3/);
+    expect(importText(content[1])).toBe("课后练习");
+  });
+});
 
 describe("a line the teacher calls a heading", () => {
   it("opens a section instead of staying text, without becoming a question", async () => {

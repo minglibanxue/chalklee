@@ -81,7 +81,7 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
   const sourcePath = await realpath(request.sourcePath);
   const extension = documentKind(sourcePath);
   if (request.part !== undefined && extension !== "pdf") throw new Error("只有 PDF 可以按页分批转换。");
-  if (!extension || !isConvertibleKind(extension)) throw new Error("请选择 DOC、DOCX、PDF、LaTeX 或 Markdown 原稿。");
+  if (!extension || !isConvertibleKind(extension)) throw new Error("请选择 DOC、DOCX、PDF、EE、LaTeX 或 Markdown 原稿。");
   const bytes = await readWorkspaceDocument(workspaceRoot, sourcePath);
   if (bytes.size > 100 * 1024 * 1024) throw new Error("单篇转换支持最大 100 MB 的原稿。");
   if (request.expectedModifiedAt !== undefined && bytes.modifiedAt !== request.expectedModifiedAt) throw new Error("原稿已更新，请重新加载后转换。");

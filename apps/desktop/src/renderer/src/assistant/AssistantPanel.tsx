@@ -1603,7 +1603,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
           <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
         {documentChip ? <><span className="assistant-context-chip" title={context.activeDocument!.template ? (context.activeDocument!.template.isNew ? "正在新建模板" : `正在编辑模板“${context.activeDocument!.template.name}”`) : context.activeDocument!.path}>
-          {context.activeDocument!.template ? <PencilRuler size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}<span>{context.activeDocument!.name.replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "")}</span>
+          {context.activeDocument!.template ? <PencilRuler size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}<span>{context.activeDocument!.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
           <button type="button" aria-label={context.activeDocument!.template ? "不附带当前模板" : "不附带当前文档"} title={context.activeDocument!.template ? "不附带当前模板" : "不附带当前文档"} onClick={excludeDocument}><X size={11} /></button>
         </span>
         {context.selectedQuestion && include.question && !selectedIsPicked ? <span className="assistant-context-chip">
@@ -1615,7 +1615,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
         </span> : null}</> : null}
         {pickedChip}
         {attachments.files.map(file => <span key={file.path} className="assistant-context-chip" title={file.path}>
-          <FileText size={12} aria-hidden="true" /><span>{file.name.replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "")}</span>
+          <FileText size={12} aria-hidden="true" /><span>{file.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
           <button type="button" aria-label={`不附带${file.name}`} title="不附带这个文件" onClick={() => onDraftChange(current => ({ ...current, attachments: { ...current.attachments, files: current.attachments.files.filter(item => item.path !== file.path) } }))}><X size={11} /></button>
         </span>)}
       </div> : null}

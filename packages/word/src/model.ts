@@ -79,6 +79,12 @@ export interface ParagraphStyle {
   defaultTab?: number;
 }
 
+export interface WordPrintMathRun {
+  inline: number; start: number; end: number;
+  face?: "FS Math Type" | "fzletter" | "PM Extra";
+  blank?: { color?: string };
+}
+
 export interface WordParagraph {
   kind: "paragraph";
   id: string;
@@ -91,10 +97,26 @@ export interface WordParagraph {
   heading?: number;
   marker?: string;
   markerStyle?: TextStyle;
+  /** First inline of each choice in a paragraph of native options. */
+  optionStarts?: number[];
   markerFollow?: "tab" | "space" | "nothing";
   pageBreakBefore?: boolean;
   pageBreakAfter?: boolean;
   sectionBreakAfter?: boolean;
+  /** Print hints for text masters. Keep the editable sequence intact. */
+  print?: {
+    blankLines: number; blankHeight?: number; answerHeight?: number; role: number; illustrated?: boolean;
+    /** UTF-16 intervals within editable text inlines that use the math face. */
+    mathRuns?: WordPrintMathRun[];
+    leading?: number; anchorClearance?: number; metrics?: ParagraphStyle; font?: TextStyle; frame?: number; joinAbove?: boolean; joinBelow?: boolean;
+    box?: { fill?: string; color?: string; width: number; dash: number; rounded: boolean; withIndent: boolean };
+    edge?: number; label?: string;
+    decoration?: {
+      asset: number; width: number; height: number; full: boolean; labelX: number; labelY: number;
+      baseline: number; start: number; end: number; align: number; marker: TextStyle; body: TextStyle;
+    };
+    anchor?: { x: number; y: number; horizontal: number };
+  };
 }
 
 export interface WordCell {
@@ -117,6 +139,8 @@ export interface WordRowProperties {
 export interface WordTable {
   kind: "table";
   id: string;
+  /** A table on a separate answer sheet belongs on that sheet. */
+  preserveAsTable?: boolean;
   rows: WordCell[][];
   widths: number[];
   headerRows: number;
@@ -143,7 +167,14 @@ export interface WordPageSettings {
   fixedBottom?: boolean;
   grid?: { type: "lines" | "linesAndChars" | "snapToChars"; linePitch: number };
 }
+export interface WordPaperLayer {
+  asset: number;
+  fields: { x: number; y: number; color: string; size: number }[];
+}
 export interface WordSection {
+  /** A document palette for local ornaments when the paper master is unresolved. */
+  paragraphTheme?: string;
+  paperArt?: { first?: WordPaperLayer; odd?: WordPaperLayer; even?: WordPaperLayer; mirror: boolean; theme: string };
   blocks: WordBlock[];
   page: WordPageSettings;
   header: WordBlock[];
@@ -161,7 +192,7 @@ export interface WordSection {
 /** A picture's bytes, or — for a picture written as a web address — where to download them. */
 export interface WordAsset { bytes: Uint8Array; mime: string; remote?: string }
 export interface WordDocument {
-  format: "doc" | "docx" | "markdown" | "latex";
+  format: "doc" | "docx" | "markdown" | "latex" | "wsd";
   sections: WordSection[];
   assets: WordAsset[];
   warnings: string[];

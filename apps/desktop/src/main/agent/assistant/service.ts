@@ -176,9 +176,9 @@ export function assistantChatMessage(id: string, message: AgentMessage): Assista
     const pickedMatch = context?.match(/^已选(题目|知识|内容)：共 (\d+) [道条项]/m);
     const picked = Number(pickedMatch?.[2] ?? 0);
     const pickedKind = pickedMatch?.[1] === "知识" ? "knowledge" as const : pickedMatch?.[1] === "内容" ? "mixed" as const : undefined;
-    const files = [...context?.matchAll(/^附带文件：(.+)$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, ""));
+    const files = [...context?.matchAll(/^附带文件：(.+)$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, ""));
     const images = typeof message.content === "string" ? 0 : message.content.filter(part => part.type === "image").length;
-    const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
+    const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
       ...(files.length ? { files } : {}), ...(images ? { images } : {}) };
     return { role: "user", id, text, timestamp: message.timestamp, ...(Object.keys(shown).length ? { context: shown } : {}) };
   }

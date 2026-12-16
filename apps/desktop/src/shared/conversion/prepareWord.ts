@@ -44,12 +44,12 @@ export function joinWordDocument(document: WordDocument, more: WordDocument): vo
   document.warnings.push(...more.warnings.filter(warning => !document.warnings.includes(warning)));
 }
 
-/** Share native content references between Word, Markdown and LaTeX. */
+/** Share native content references between Word, EE, Markdown and LaTeX. */
 export async function prepareStructuredImport(result: PreparedImport, document: WordDocument, signal: AbortSignal, readImage: ImportWordImage): Promise<PreparedImport> {
   signal.throwIfAborted();
   const markdown = document.format === "markdown", latex = document.format === "latex";
   // Text sources carry no Word layout residue to tidy: their paragraphs and spaces are already meant.
-  const textSource = markdown || latex;
+  const textSource = markdown || latex || document.format === "wsd";
   let sequence = 0, nativeMathType = 0, formulaPreviews = 0;
   const id = () => "source_" + ++sequence;
   const images: ImportImage[] = [];
@@ -138,8 +138,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         if (piece) output.push({ type: "text", text: piece, ...(marks.length ? { marks } : {}) });
       });
     }
-    return markdown ? output : latex ? normalizeNumberedBlanks(output, id, true) : tidyWordInlines(normalizeNumberedBlanks(output, id, true), true);
+    return markdown ? output : textSource ? normalizeNumberedBlanks(output, id, true) : tidyWordInlines(normalizeNumberedBlanks(output, id, true), true);
   }
+  const prose = new Set<string>();
+  const eeStyles = new Map<string, string>();
   const paragraphAttrs = (paragraph: WordParagraph): ChalkLeeParagraphAttrs => ({
     id: id(),
     ...(paragraph.style.align ? { textAlign: paragraph.style.align }
@@ -175,7 +177,13 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         cells.push({ type: "tableCell", attrs: { id: id(), ...(cell.span > 1 ? { colspan: cell.span } : {}), ...(rowspan > 1 ? { rowspan } : {}) },
           content: content.length ? content : [{ type: "paragraph", attrs: { id: id() }, content: [] }] });
       }
-      rows.push({ type: "tableRow", attrs: { id: id() }, content: cells });
+      const height = document.format === "wsd" && model.rowProperties?.[rowIndex]?.height;
+      rows.push({ type: "tableRow", attrs: { id: id(), ...(height ? { heightPt: height * .75 } : {}) }, content: cells });
+    }
+    if (document.format === "wsd" && model.width && model.widths.length) {
+      const widthPt = Math.min(contentWidthPt, model.width * .75);
+      const columnWidthsPt = model.widths.map(width => width * widthPt / model.width!);
+      return { type: "table", attrs: { id: id(), widthPt, columnWidthsPt }, content: rows };
     }
     return { type: "table", attrs: { id: id() }, content: rows };
   }
@@ -202,8 +210,17 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       if (block.kind === "table") {
         if (!textSource && block.rows.length && block.rows.length <= 40 && block.rows.every(row => row.every(emptyCell)))
           output.push({ type: "answerLines", attrs: { id: id() }, content: block.rows.map(() => ({ type: "answerLine", attrs: { id: id() } })) });
-        else output.push(await table(block));
+        else {
+          const result = await table(block);
+          if (block.preserveAsTable) prose.add(result.attrs.id);
+          output.push(result);
+        }
         continue;
+      }
+      if (document.format === "wsd" && block.styleId === "ee-page" && block.pageBreakBefore && output.length) {
+        const ref = id();
+        output.push({ type: "pageBreak", attrs: { id: ref } });
+        prose.add(ref);
       }
       const lineRuns = block.inlines.map(i => i.kind === "text"
         ? { text: i.text, underline: i.style.underline, sizeHalfPoints: i.style.size ? i.style.size * 1.5 : undefined }
@@ -233,6 +250,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       const content = await inlines(block.inlines);
       if (block.marker) content.unshift({ type: "text", text: block.marker + (block.markerFollow === "nothing" ? "" : " ") });
       const attrs = paragraphAttrs(block);
+      if (document.format === "wsd") {
+        if (block.styleId === "ee-prose") prose.add(attrs.id);
+        if (block.styleId) eeStyles.set(attrs.id, block.styleId);
+      }
       if (content.length === 1 && content[0]?.type === "mathInline" && !block.marker && !block.heading)
         output.push({ type: "blockMath", attrs: { id: attrs.id, latex: content[0].attrs.latex } });
       else if (content.length || !block.inlines.some(inline => inline.kind === "image"))
@@ -251,7 +272,9 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   }
   const content = await blocks(document.sections.flatMap(section => section.blocks));
   if (!content.length) throw new Error("没有提取到可转换的正文，请检查原文件。");
-  if (document.sections.some(section => section.header.length || section.footer.length || section.firstHeader?.length || section.firstFooter?.length))
+  if (document.sections.some(section => section.paperArt?.odd || section.paperArt?.even || section.paperArt?.first))
+    warnings.add("母版底图、页眉和页脚保留在 EE 原稿预览中，转换后可编辑正文和题图。");
+  else if (document.sections.some(section => section.header.length || section.footer.length || section.firstHeader?.length || section.firstFooter?.length))
     warnings.add("页眉、页脚保留在原稿中，转换后的正文请按需添加。");
   // Keep legacy DOC warnings as they also report content the reader could not recover.
   for (const warning of document.warnings) if (textSource || document.format === "doc" || /缺失|外链|公式|外部文档|脚注|尾注|图片格式|矢量图形|列表编号|中文编号|编号样式/.test(warning)) warnings.add(warning);
@@ -260,16 +283,57 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const originalEntries = wordSourceEntries(originalBlocks, undefined, undefined, new Set(), rules);
   const sourceRoles = Object.fromEntries(originalEntries.map(entry => [entry.ref, entry.role]));
   const sourceNumbers = Object.fromEntries(originalEntries.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
+  // Some teaching notes reuse one numbered style for several alternating
+  // prompts and worked lines. Keep their order instead of collecting all the
+  // worked lines at the end as a single question's answer.
+  if (eeStyles.size) {
+    let start = -1, solved = false, resumed = false;
+    originalEntries.forEach(({ ref }, index) => {
+      const style = eeStyles.get(ref);
+      if (style === "ee-question" || style === "ee-prose") {
+        start = style === "ee-question" ? index : -1;
+        solved = resumed = false;
+      } else if (start >= 0) {
+        if (style === "ee-continuation" && solved) resumed = true;
+        if (style === "ee-answer") solved = true;
+        if (resumed) {
+          for (; start <= index; start++) prose.add(originalEntries[start].ref);
+        }
+      }
+    });
+  }
+  // A native answer may start with a number and spaces for a second blank.
+  // It belongs to the current question even if it looks like a separate key.
+  const attached = new Set<string>();
+  let owner: string | undefined;
+  for (const entry of document.format === "wsd" ? originalEntries : []) {
+    const { ref } = entry;
+    const style = eeStyles.get(ref);
+    if (prose.has(ref)) {
+      sourceRoles[ref] = "body";
+      delete sourceNumbers[ref];
+      attached.add(ref);
+      owner = undefined;
+      continue;
+    }
+    if (style === "ee-question") owner = entry.questionNumber;
+    else if (entry.role === "heading") owner = undefined;
+    if (!owner || (style !== "ee-answer" && style !== "ee-analysis")) continue;
+    attached.add(ref);
+    sourceNumbers[ref] = owner;
+    if (style === "ee-analysis" || entry.role === "body") sourceRoles[ref] = style === "ee-analysis" ? "analysis" : "answer";
+  }
   const sourceBlocks = expandWordAnswerSources(originalBlocks, (ref, number, kind) => {
     sourceRoles[ref] = number ? "answer" : kind === "unsure" ? "body" : "heading";
     if (number) sourceNumbers[ref] = number; else delete sourceNumbers[ref];
-  });
+  }, new Set(), attached);
   const entries = wordSourceEntries(sourceBlocks, sourceRoles, sourceNumbers, new Set(), rules);
   const roles = new Map(entries.map(entry => [entry.ref, entry.role]));
   const numbers = new Map(entries.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   for (const pending of chunkWordSourceBlocks(sourceBlocks)) {
     const serialized = JSON.stringify(pending), number = result.units.length + 1;
     result.units.push({ id: "part_" + number, label: "第 " + number + " 部分", blocks: pending, nativeReferences: true,
+      ...(prose.size ? { proseRefs: pending.map(block => block.attrs.id).filter(ref => prose.has(ref)) } : {}),
       sourceRoles: Object.fromEntries(pending.map(block => [block.attrs.id, roles.get(block.attrs.id)!])),
       sourceQuestionNumbers: Object.fromEntries(pending.filter(block => numbers.has(block.attrs.id)).map(block => [block.attrs.id, numbers.get(block.attrs.id)!])),
       images: images.filter(image => serialized.includes('"' + image.id + '"')) });

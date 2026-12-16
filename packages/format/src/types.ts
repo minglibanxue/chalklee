@@ -780,7 +780,7 @@ export type ChalkLeeProvenance = {
 export type ChalkLeeSource = {
   id: ChalkLeeId;
   /** `chalklee`: a workspace ChalkLee whose questions were copied into this document. */
-  type: "doc" | "docx" | "pdf" | "markdown" | "latex" | "chalklee" | "other";
+  type: "doc" | "docx" | "pdf" | "markdown" | "latex" | "wsd" | "chalklee" | "other";
   fileName: string;
   relativePath?: string;
   sha256?: string;
@@ -810,7 +810,7 @@ export type ChalkLeeSourceAnchor = {
   sourceId: ChalkLeeId;
   confidence?: number;
   locator: {
-    kind: "doc" | "docx" | "pdf" | "markdown" | "latex" | "chalklee" | "manual";
+    kind: "doc" | "docx" | "pdf" | "markdown" | "latex" | "wsd" | "chalklee" | "manual";
     paragraphStart?: number;
     paragraphEnd?: number;
     page?: number;

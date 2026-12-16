@@ -36,7 +36,7 @@ export interface AssistantTurn {
   endedAt: number | null;
 }
 
-const fileName = (value: unknown) => typeof value === "string" ? value.split(/[\\/]/).filter(Boolean).pop()?.replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "") ?? value : "";
+const fileName = (value: unknown) => typeof value === "string" ? value.split(/[\\/]/).filter(Boolean).pop()?.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "") ?? value : "";
 const quoted = (value: unknown) => `《${fileName(value)}》`;
 const count = (value: unknown) => Array.isArray(value) ? value.length : 0;
 /** A skill the step reads or writes, by its workspace-relative path; the model gets skills by these paths. */
@@ -77,7 +77,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
     case "document_preview": {
       const skill = skillName(args.path, skillFolders);
       if (skill) return `按技能《${skill}》`;
-      return `${/\.(pdf|docx?)$/i.test(String(args.path ?? "")) ? "查看原稿" : /\.(md|markdown)$/i.test(String(args.path ?? "")) ? "查看" : /\.html?$/i.test(String(args.path ?? "")) ? "查看网页" : "预览"}${quoted(args.path)}${count(args.pages) ? `第 ${(args.pages as number[]).join("、")} 页` : ""}`;
+      return `${/\.(pdf|docx?|wsd)$/i.test(String(args.path ?? "")) ? "查看原稿" : /\.(md|markdown)$/i.test(String(args.path ?? "")) ? "查看" : /\.html?$/i.test(String(args.path ?? "")) ? "查看网页" : "预览"}${quoted(args.path)}${count(args.pages) ? `第 ${(args.pages as number[]).join("、")} 页` : ""}`;
     }
     case "document_export": return `导出${quoted(args.path)}的${args.answers === false && args.analysis === false ? "学生版 " : ""}${args.format === "docx" ? "Word" : "PDF"}`;
     case "file_move": {
@@ -127,7 +127,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
       const paths = Array.isArray(args.paths) ? args.paths as string[] : [];
       const single = args.path ?? (paths.length === 1 ? paths[0] : undefined);
       const target = paths.length > 1 ? `${paths.length} 份原稿`
-        : single && !/\.(pdf|docx?|tex|md|markdown)$/i.test(String(single)) ? `“${single === "." ? "工作区" : fileName(single)}”中的原稿` : quoted(single);
+        : single && !/\.(pdf|docx?|wsd|tex|md|markdown)$/i.test(String(single)) ? `“${single === "." ? "工作区" : fileName(single)}”中的原稿` : quoted(single);
       return `${args.reconvert ? "重新" : ""}将${target}转换为 ChalkLee`;
     }
     // Earlier conversations recorded the read-only conversion_status.

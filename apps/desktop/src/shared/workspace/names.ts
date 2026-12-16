@@ -4,7 +4,7 @@ export function workspaceRenameName(requestedName: string, originalName: string,
   const name = workspaceEntryName(requestedName, "directory");
   if (kind === "directory") return name;
   const extension = originalName.slice(originalName.lastIndexOf("."));
-  if (/\.(chalklee|docx|doc|pdf|md|markdown|html?)$/i.test(name) && !name.toLowerCase().endsWith(extension.toLowerCase())) {
+  if (/\.(chalklee|docx|doc|wsd|pdf|md|markdown|html?)$/i.test(name) && !name.toLowerCase().endsWith(extension.toLowerCase())) {
     throw new Error(`请保留 ${extension} 扩展名，重命名不能转换文件格式。`);
   }
   return name.toLowerCase().endsWith(extension.toLowerCase()) ? name : `${name}${extension}`;

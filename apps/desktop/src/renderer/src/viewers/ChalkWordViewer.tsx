@@ -46,7 +46,7 @@ export interface ChalkWordViewerProps extends ViewerCallbacks {
 export function ChalkWordViewer(props: ChalkWordViewerProps) {
   const { data, filePath, fileName, onController, onState, onOutline, onError, onViewAnchor } = props;
   const markdown = /\.(md|markdown)$/i.test(fileName);
-  const format = markdown ? "Markdown" : "Word";
+  const format = markdown ? "Markdown" : /\.wsd$/i.test(fileName) ? "EE" : "Word";
   const host = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null), shell = useRef<HTMLDivElement>(null), pagesRoot = useRef<HTMLDivElement>(null);
   const thumbX = useRef<HTMLDivElement>(null), thumbY = useRef<HTMLDivElement>(null);
   const initial = useRef({ view: props.initialView, anchor: props.initialAnchor });
@@ -68,7 +68,7 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
     void (async () => {
       // A Markdown original shows its pictures from its folder, as the document converted from it does.
       const localImages = markdown ? await readMarkdownLocalImages(data, src => window.chalkLee.readMarkdownImage(filePath, src)) : undefined; controller.signal.throwIfAborted();
-      const model = markdown ? parseMarkdownDocument(data, controller.signal, { localImages }) : await loadWord(data, controller.signal); controller.signal.throwIfAborted();
+      const model = markdown ? parseMarkdownDocument(data, controller.signal, { localImages }) : await loadWord(data, controller.signal, format === "EE" ? "wsd" : "word"); controller.signal.throwIfAborted();
       for (const asset of model.assets) urls.push(URL.createObjectURL(new Blob([Uint8Array.from(asset.bytes)], { type: asset.mime })));
       setPhase("正在排版…");
       setPaginating(true);

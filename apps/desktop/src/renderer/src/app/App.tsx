@@ -79,7 +79,7 @@ import { conversionItemFor, conversionItems, type ConversionItem } from "../../.
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
 import { DocumentVersionsControls } from "../workspace/DocumentVersions";
-import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, isUnsupportedKind } from "../../../shared/document/kinds";
+import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, usesPagedTextViewer } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
@@ -769,9 +769,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       ? { ...tab, file, loading: true, error: null, missing: false }
       : tab));
     try {
-      // Its tab only says it cannot be read, so its bytes are not loaded.
-      const [{ data, size, modifiedAt, identity, fingerprint }] = await Promise.all([isUnsupportedKind(file.extension) ? { data: new ArrayBuffer(0), fingerprint: undefined, size: file.size, modifiedAt: file.modifiedAt, identity: file.identity }
-        : window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
+      const [{ data, size, modifiedAt, identity, fingerprint }] = await Promise.all([window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
       // Keep the editable archive, so the original file buffer can be released.
       const archive = file.extension === "chalklee" ? await openChalkLeeArchiveForEditing(data, { transfer: true }) : undefined;
       const content: TabContent = { value: archive ? {
@@ -882,7 +880,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (documentOnly) {
       // Source snapshots are intentionally absent from the visible workspace tree.
       const retainedSource = requestedPath?.replaceAll("\\", "/").startsWith(`${snapshot.root.path.replaceAll("\\", "/")}/.chalklee/sources/`);
-      const sourceExtension = requestedPath?.match(/\.(pdf|docx?|tex|md|markdown)$/i)?.[1].toLowerCase() as "pdf" | "doc" | "docx" | "tex" | "md" | "markdown" | undefined;
+      const sourceExtension = requestedPath?.match(/\.(pdf|docx?|wsd|tex|md|markdown)$/i)?.[1].toLowerCase() as "pdf" | "doc" | "docx" | "wsd" | "tex" | "md" | "markdown" | undefined;
       const file = requestedFile ?? (retainedSource && sourceExtension && requestedPath ? {
         kind: "file" as const, id: requestedPath, fileId: requestedPath, path: requestedPath,
         name: requestedPath.split(/[\\/]/).pop()!, extension: sourceExtension,
@@ -2016,7 +2014,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
   }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab, sourceScrollLinked]);
   // A Word or Markdown original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
-  const besideWord = besideShown && (sourceBeside.tab.file.extension === "docx" || sourceBeside.tab.file.extension === "doc" || isMarkdownKind(sourceBeside.tab.file.extension)) && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+  const besideWord = besideShown && (usesPagedTextViewer(sourceBeside.tab.file.extension) || isMarkdownKind(sourceBeside.tab.file.extension)) && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
   /** What of the document a box drawn on the Word original beside it covers, by where its blocks of words are found printed. */
   const wordFrameAreaRef = useRef<((rect: SourceCaptureRect) => WordFrameBox | null) | null>(null);
   const wordFrameArea = useCallback((rect: SourceCaptureRect) => wordFrameAreaRef.current?.(rect) ?? null, []);
@@ -3713,7 +3711,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function convertTargets(targets: ConversionTargets) {
     if (targets.start.length === 1) {
       const [file] = targets.start;
-      void startSavedConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
+      void startSavedConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(file.extension === "wsd" ? { method: "rules" } : {}) }).catch(error => notify(errorMessage(error)));
     } else if (targets.start.length > 1) void openBatchConversion(targets);
   }
 

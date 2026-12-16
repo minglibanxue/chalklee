@@ -1,14 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { DOCUMENT_KINDS, isConvertibleKind, isOriginalKind, isUnsupportedKind } from "./kinds";
+import { expect, it } from "vitest";
+import { isConvertibleKind, isOriginalKind, sourceFormat } from "./kinds";
 
-describe("document kinds", () => {
-  it("lists an EE document without making it an original or convertible", () => {
-    expect(DOCUMENT_KINDS).toContain("wsd");
-    expect(isOriginalKind("wsd")).toBe(false);
-    expect(isConvertibleKind("wsd")).toBe(false);
-  });
-
-  it("marks only the EE document as one ChalkLee cannot read", () => {
-    expect(DOCUMENT_KINDS.filter(isUnsupportedKind)).toEqual(["wsd"]);
-  });
+it("recognizes EE originals and records their format independently of Word", () => {
+  expect(isOriginalKind("wsd")).toBe(true);
+  expect(isConvertibleKind("wsd")).toBe(true);
+  expect(sourceFormat("讲义.WSD")).toBe("wsd");
 });

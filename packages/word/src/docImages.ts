@@ -46,7 +46,7 @@ function transformPicture(picture: Picture, children: RecordData[]): Picture | u
   return { asset: { bytes: new TextEncoder().encode(svg), mime: "image/svg+xml" }, width: rw, height: rh };
 }
 
-function bitmap(bytes: Uint8Array): WordAsset | undefined {
+export function bitmap(bytes: Uint8Array): WordAsset | undefined {
   const b = new Binary(bytes), size = b.u32(0);
   if (![12, 40, 52, 56, 108, 124].includes(size)) return;
   b.slice(0, size);

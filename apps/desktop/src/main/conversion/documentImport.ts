@@ -681,7 +681,7 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   const root = await realpath(rootPath);
   signal.throwIfAborted();
   const extension = path.extname(input.sourcePath).toLowerCase();
-  if (![".doc", ".docx", ".pdf", ".tex", ".md", ".markdown"].includes(extension)) throw new Error("请选择 DOC、DOCX、PDF、LaTeX 或 Markdown 原稿。");
+  if (![".doc", ".docx", ".pdf", ".wsd", ".tex", ".md", ".markdown"].includes(extension)) throw new Error("请选择 DOC、DOCX、PDF、EE、LaTeX 或 Markdown 原稿。");
   // The original itself, wherever it now is; earlier conversions kept a copy, which still reads here.
   const { path: sourceFile, bytes: source } = await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash);
   // An answer file converted with it must still be the one that was read, wherever it now is.

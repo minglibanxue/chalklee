@@ -120,7 +120,7 @@ export const toolDescription = (tool: ChalkLeeTool, surface: ToolSurface) => too
 export const output = (value: unknown, details?: AssistantToolDetails, images?: ImageContent[]): ToolOutput => ({ value, ...(details ? { details } : {}), ...(images?.length ? { images } : {}) });
 
 export const relative = (root: string, file: string) => path.relative(root, file).split(path.sep).join("/") || ".";
-export const displayName = (file: string) => path.basename(file).replace(/\.(chalklee|pdf|docx?|tex|md|markdown|html?)$/i, "");
+export const displayName = (file: string) => path.basename(file).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "");
 export const documentRef = (file: string, questionId?: string) => ({ path: file, name: displayName(file), ...(questionId ? { questionId } : {}) });
 
 export function requireApp(host: ToolHost): AppToolHost {

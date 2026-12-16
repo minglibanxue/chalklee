@@ -67,7 +67,7 @@ describe("workspace scanning", () => {
     await expect(readWorkspaceDocument(root, path.join(root, "七年级", "说明.txt"))).rejects.toThrow("仅支持");
   });
 
-  it("shows a WSD file in the tree without treating it as convertible", async () => {
+  it("lists an EE original with its own extension", async () => {
     const root = await createTemporaryRoot();
     await writeFile(path.join(root, "讲义.wsd"), "wsd");
 

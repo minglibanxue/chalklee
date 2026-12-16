@@ -19,6 +19,7 @@ import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibilit
 import { imagePointsPerPixel } from "../../../shared/conversion/imageResolution";
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
+import { parseWsd } from "@chalklee/word";
 import { parseLatexDocument } from "../../../shared/latex/document";
 import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "../../../shared/conversion/prepareWord";
 
@@ -261,6 +262,10 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       return { dataUrl: canvas.toDataURL("image/png"), widthPt: width !== undefined ? width * .75 : image.naturalWidth * own, heightPt: height !== undefined ? height * .75 : image.naturalHeight * own, ...(role ? { role } : {}) };
     } finally { URL.revokeObjectURL(url); }
   };
+  if (/\.wsd$/i.test(sourcePath)) {
+    progress("正在提取 EE 的文字、公式和插图");
+    return prepareStructuredImport(result, parseWsd(new Uint8Array(data)), signal, readImage);
+  }
   if (/\.tex$/i.test(sourcePath)) {
     progress("正在提取 LaTeX 的文字、公式、图片和表格");
     const contentWidthPx = (595.28 - result.page.marginsPt.left - result.page.marginsPt.right) / .75;

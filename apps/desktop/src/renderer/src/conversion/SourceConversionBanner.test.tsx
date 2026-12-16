@@ -57,6 +57,16 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 describe("source conversion banner", () => {
+  it("starts local EE conversion without asking for a model or another dialog", async () => {
+    const ee = { ...file, extension: "wsd" as const, path: "/w/练习.WSD", name: "练习.WSD" };
+    const actions = { ...handlers(), onConvertByRules: vi.fn() };
+    render(undefined, actions, ee);
+    expect(container.querySelector("strong")!.textContent).toBe("EE 原稿");
+    await press("转换为 ChalkLee");
+    expect(actions.onStart).toHaveBeenCalledWith({ sourcePath: ee.path, expectedModifiedAt: 1, priority: true, method: "rules" });
+    expect(actions.onConvertByRules).not.toHaveBeenCalled();
+  });
+
   it("offers both conversion methods for a DOC original and starts the selected file", async () => {
     const doc = { ...file, extension: "doc" as const, path: "/w/旧试卷.DOC", name: "旧试卷.DOC" };
     const callbacks = render(undefined, handlers(), doc);

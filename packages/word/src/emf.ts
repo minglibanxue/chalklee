@@ -40,7 +40,10 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
     const headerSize = u32(4), end = u32(48);
     if (u32(0) !== 1 || u32(40) !== 0x464d4520 || end > bytes.length || headerSize < 88 || headerSize % 4 || headerSize > end) return;
     let millimetersX = i32(80), millimetersY = i32(84);
-    if (headerSize >= 108 && i32(100) > 0 && i32(104) > 0) { millimetersX = i32(100) / 1000; millimetersY = i32(104) / 1000; }
+    // A legacy 88-byte header can be longer than 108 bytes solely because
+    // the creator's UTF-16 description follows the device dimensions.
+    const fieldsEnd = u32(60) && u32(64) ? Math.min(headerSize, u32(64)) : headerSize;
+    if (fieldsEnd >= 108 && i32(100) > 0 && i32(104) > 0) { millimetersX = i32(100) / 1000; millimetersY = i32(104) / 1000; }
     const pxPerMmX = i32(72) / millimetersX, pxPerMmY = i32(76) / millimetersY;
     if (!(pxPerMmX > 0 && pxPerMmY > 0 && Number.isFinite(pxPerMmX) && Number.isFinite(pxPerMmY))) return;
     // rclFrame (0.01 mm) is the picture area that Word scales into the document.

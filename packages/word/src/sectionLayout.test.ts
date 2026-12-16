@@ -20,6 +20,7 @@ beforeEach(() => {
   const create = document.createElement.bind(document);
   vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
     const el = create(tag);
+    if (tag === "img") Object.assign(el, { decode: async () => {} });
     el.getBoundingClientRect = () => {
       const height = heights[el.dataset.wordBlock!] ?? Array.from(el.children).reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
       let top = 0;
@@ -34,6 +35,42 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("where Word blocks are printed", () => {
+  it("places facing stationery at the outer margins without repeating the section break", async () => {
+    const first = p("one"), second = p("two");
+    first.pageBreakBefore = true;
+    first.print = { role: 0, blankLines: 2 };
+    const fields = [{ x: 30, y: 180, size: 12, color: "#ffffff" }];
+    const paper = { ...page, right: 30 };
+    const sheet: WordSection = { blocks: [first, second], header: [], footer: [], page: paper, pageNumberStart: 3,
+      paperArt: { odd: { asset: 0, fields }, even: { asset: 1, fields }, mirror: true, theme: "#010203" } };
+    const before = JSON.stringify(sheet);
+    const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
+      ["blob:odd", "blob:even"], new AbortController().signal);
+    expect(result.pages.map(p => [p.page.left, p.page.right, text(p.background!)])).toEqual([[10, 30, "3"], [30, 10, "4"]]);
+    expect(result.pages[0].background).toContain("blob:odd");
+    expect(result.pages[1].background).toContain("blob:even");
+    expect(JSON.stringify(sheet)).toBe(before);
+  });
+  it("moves a question to the next page if its right-hand illustration would be cropped", async () => {
+    const question = { ...p("three"), print: { blankLines: 0, role: 8 }, styleId: "ee-question" };
+    const image: WordParagraph = { ...paragraph("drawing"), inlines: [{ kind: "image", width: 40, height: 40, asset: 0, alt: "题图" }],
+      print: { role: 0, blankLines: 0, anchor: { horizontal: 10, x: -7300, y: 1000 } } };
+    const analysis = { ...p("formula"), print: { blankLines: 0, role: 10 }, styleId: "ee-analysis" };
+    const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), question, image, analysis],
+      paperArt: { mirror: false, theme: "#010203" } };
+    const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
+      ["blob:diagram"], new AbortController().signal);
+    expect(result.pages.map(p => p.blocks?.map(b => b.id))).toEqual([["one"], ["three", "formula"]]);
+    expect(result.pages[1].drawings).toContain("blob:diagram");
+  });
+  it("uses each section's first-page canvas once, even when numbering starts on an even page", async () => {
+    const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), p("two")], pageNumberStart: 2,
+      paperArt: { first: { asset: 0, fields: [] }, odd: { asset: 1, fields: [] },
+        even: { asset: 2, fields: [] }, mirror: false, theme: "#010203" } };
+    const result = await layoutWord({ format: "wsd", sections: [sheet, sheet], assets: [], warnings: [] }, host,
+      ["blob:cover", "blob:odd", "blob:even"], new AbortController().signal);
+    expect(result.pages.map(p => p.background)).toEqual(["cover", "odd", "cover", "odd"].map(id => expect.stringContaining("blob:" + id)));
+  });
   it("keeps a formula's place among a block's words without running the words either side together", async () => {
     const block = paragraph("formula");
     block.inlines = [{ kind: "text", text: "设 ", style: {} }, { kind: "math", mathml: "<math><mi>x</mi></math>" }, { kind: "text", text: "为正数", style: {} }];

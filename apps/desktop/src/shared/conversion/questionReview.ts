@@ -62,7 +62,7 @@ export function associateQuestionNotices(notices: ImportNotice[], document: Chal
           const origin = anchors.find(anchor => anchor.nodeId === notice.nodeId)?.locator;
           const scoped = candidates.filter(question => anchors.some(anchor => question.nodes.has(anchor.nodeId)
             && (notice.page ? anchor.locator.kind === "pdf" && anchor.locator.page === notice.page && anchor.sourceId === (notice.sourceId ?? firstSource ?? anchor.sourceId)
-              : (origin?.kind === "doc" || origin?.kind === "docx" || origin?.kind === "markdown") && anchor.locator.kind === origin.kind && anchor.locator.note === origin.note)));
+              : (origin?.kind === "doc" || origin?.kind === "docx" || origin?.kind === "wsd" || origin?.kind === "markdown") && anchor.locator.kind === origin.kind && anchor.locator.note === origin.note)));
           if (scoped.length) candidates = scoped;
         }
         if (candidates.length === 1) ids.add(candidates[0].id);

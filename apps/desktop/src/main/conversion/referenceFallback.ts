@@ -579,6 +579,16 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
     const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked) continue;
+    // An EE experiment can have several sets of choices inside the same numbered exercise.
+    // Preserve their labels, drawings and intervening instructions in reading order.
+    if (candidate.unclear && /\.wsd$/i.test(input.sourcePath) && candidate.number && candidate.stem[0]?.ref === candidate.entries[0].ref
+      && candidate.entries.every(entry => entry.role === "body" && (!entry.questionNumber || entry.questionNumber === candidate.number))
+      && candidate.entries.filter(entry => /^\s*A[.．、]/.test(entry.text)).length > 1) {
+      candidate.stem = [candidate.stem[0], ...candidate.entries.slice(1).map(entry => ({ ref: entry.ref }))];
+      candidate.options = [];
+      candidate.unclear = false;
+      candidate.inlineOptions = true;
+    }
     // One whose options cannot be told apart is still a question by its number: the numbering goes on after it, as the
     // questions after it, with no options or solution of their own, are known by.
     if (candidate.unclear || candidate.options.length === 1) { known.add(candidate.number); continue; }

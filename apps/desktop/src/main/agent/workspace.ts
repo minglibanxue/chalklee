@@ -4,7 +4,7 @@ import { readMarkdownSource, decodeMarkdownFile, encodeMarkdownFile, markdownRev
 import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
-import { parseWord, type WordBlock } from "@chalklee/word";
+import { parseWord, parseWsd, type WordBlock } from "@chalklee/word";
 import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
@@ -348,7 +348,7 @@ export class AgentWorkspaceService {
   async readDocument(candidate: string) {
     const info = await this.info(candidate);
     if (isMarkdownKind(info.kind)) throw new Error("Markdown 用 document_preview 读取完整原文和 revision，再用 html_update 修改。");
-    if (info.kind !== "chalklee") throw new Error(isHtmlKind(info.kind) ? "HTML 网页用 document_preview 查看截图，加 html:true 读取源码。" : "document_outline 读取 ChalkLee 内容；PDF/DOC/DOCX/LaTeX/Markdown 原稿可直接从工作区路径读取，也可用 document_preview 查看页面或用 document_show 在浏览器预览。");
+    if (info.kind !== "chalklee") throw new Error(isHtmlKind(info.kind) ? "HTML 网页用 document_preview 查看截图，加 html:true 读取源码。" : "document_outline 读取 ChalkLee 内容；PDF/DOC/DOCX/EE/LaTeX/Markdown 原稿可直接从工作区路径读取，也可用 document_preview 查看页面或用 document_show 在浏览器预览。");
     const archive = await readChalkLeeArchive(await readFile(info.path));
     return { ...info, revision: await agentDocumentRevision(archive.document), document: archive.document, assets: archive.manifest.assets };
   }
@@ -373,7 +373,7 @@ export class AgentWorkspaceService {
       return { info, archive: { document, manifest, assets }, document, assets: live[0].assets, source: "editor" as const, revision };
     }
     const info = await this.info(candidate);
-    if (info.kind !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/LaTeX 请先转换，Markdown 用 html_update 修改。");
+    if (info.kind !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/EE/LaTeX 请先转换，Markdown 用 html_update 修改。");
     const source = await readWorkspaceDocument(await this.options.workspace(), info.path);
     const archive = await readChalkLeeArchive(source.data);
     const live = snapshots ?? await this.options.editors?.read(info.path, includeResources) ?? [];
@@ -1062,14 +1062,15 @@ export class AgentWorkspaceService {
         const text = decodeLatexSource(new Uint8Array(data)).text;
         return { path: info.path, kind: info.kind, paragraphs: text.split(/\n\s*\n/).filter(part => part.trim()).length, text: text.slice(0, DOCX_TEXT_LIMIT), truncated: text.length > DOCX_TEXT_LIMIT };
       }
-      if (info.kind === "doc") {
-        const document = await parseWord(new Uint8Array(data), { includeEquations: true });
+      if (info.kind === "doc" || info.kind === "wsd") {
+        const document = info.kind === "wsd" ? parseWsd(new Uint8Array(data)) : await parseWord(new Uint8Array(data), { includeEquations: true });
         const paragraphs: string[] = [];
         const visit = (blocks: WordBlock[]) => {
           for (const block of blocks) {
             if (block.kind === "table") block.rows.forEach(row => row.forEach(cell => visit(cell.blocks)));
             else {
-              const text = (block.marker ? block.marker + " " : "") + block.inlines.map(inline => inline.kind === "text" ? inline.text : inline.kind === "math" ? inline.latex ?? "[公式待核对]" : "").join("");
+              const text = (block.marker ? block.marker + " " : "") + block.inlines.map(inline => inline.kind === "text" ? inline.text : inline.kind === "math" ? inline.latex ?? "[公式待核对]"
+                : info.kind === "wsd" && inline.kind === "image" ? `[${inline.alt || "EE 插图"}]` : "").join("");
               if (text.trim()) paragraphs.push(text.trim());
             }
           }
@@ -1079,7 +1080,7 @@ export class AgentWorkspaceService {
         return { path: info.path, kind: info.kind, paragraphs: paragraphs.length, text: text.slice(0, DOCX_TEXT_LIMIT), truncated: text.length > DOCX_TEXT_LIMIT, warnings: document.warnings };
       }
       if (info.kind === "docx") return { path: info.path, kind: info.kind, ...await docxText(new Uint8Array(data)) };
-      if (info.kind !== "pdf") throw new Error("只能查看 PDF、DOC、DOCX、LaTeX 或 Markdown 原稿。");
+      if (info.kind !== "pdf") throw new Error("只能查看 PDF、DOC、DOCX、EE、LaTeX 或 Markdown 原稿。");
       if (pages && (pages.length < 1 || pages.length > 3 || pages.some(p => !Number.isInteger(p) || p < 1))) throw new Error("每次查看 1–3 页，页码从 1 开始。");
       if (!this.options.renderSource) throw new Error("当前应用未启用原稿预览。");
       const rendered = await this.options.renderSource(new Uint8Array(data), pages ?? [1, 2, 3], signal);
@@ -1093,7 +1094,7 @@ export class AgentWorkspaceService {
     if (!recognize) throw new Error("当前应用未启用文字识别。");
     const { info, root, data } = await this.run(async () => {
       const info = await this.info(candidate);
-      if (info.kind !== "pdf") throw new Error("文字识别只用于 PDF 原稿；DOC、DOCX、LaTeX 和 Markdown 原稿的文字用 document_preview 读取。");
+      if (info.kind !== "pdf") throw new Error("文字识别只用于 PDF 原稿；DOC、DOCX、EE、LaTeX 和 Markdown 原稿的文字用 document_preview 读取。");
       const root = await this.options.workspace();
       return { info, root, data: new Uint8Array((await readWorkspaceDocument(root, info.path)).data) };
     });
@@ -1169,7 +1170,7 @@ export class AgentWorkspaceService {
         } finally { await prepared?.release(); }
       }
       const entry = await this.entry(candidate);
-      if (documentKind(entry.path) !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/LaTeX 请先转换，Markdown 用 html_update 修改。");
+      if (documentKind(entry.path) !== "chalklee") throw new Error("文档编辑仅支持 ChalkLee；PDF/DOC/DOCX/EE/LaTeX 请先转换，Markdown 用 html_update 修改。");
       const prepared = await this.options.editors?.prepare(entry.path);
       try {
         const current = await this.currentDocument(entry.path, prepared?.snapshots ?? []);
@@ -1238,7 +1239,7 @@ export class AgentWorkspaceService {
         const zip = await JSZip.loadAsync(bytes);
         if (!zip.file("[Content_Types].xml") || !zip.file("word/document.xml")) throw new Error("文件不是有效 DOCX。");
       }
-      const base = workspaceEntryName((name ?? path.basename(source)).replace(/\.(pdf|docx?|tex|md|markdown|html?|chalklee)$/i, ""), "directory");
+      const base = workspaceEntryName((name ?? path.basename(source)).replace(/\.(pdf|docx?|wsd|tex|md|markdown|html?|chalklee)$/i, ""), "directory");
       for (let index = 0; index < 1000; index++) {
         const destination = path.join(target.path, `${base}${index ? `（导入 ${index + 1}）` : ""}.${kind}`);
         if (destination === source) return this.info(source);

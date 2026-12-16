@@ -407,7 +407,7 @@ export interface ChalkLeeDesktopApi {
   restoreWorkspace(): Promise<WorkspaceListing | null>;
   refreshWorkspace(): Promise<WorkspaceListing>;
   revealWorkspaceEntry(path: string): Promise<void>;
-  /** Opens a file ChalkLee cannot read, such as an EE document, with the program the system opens it with. */
+  /** Opens an EE document with its registered system application. */
   openInDefaultApp(path: string): Promise<void>;
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
   setAnswerLinks(paper: string, answers: string[]): Promise<WorkspaceSnapshot>;

@@ -293,6 +293,7 @@ export function wordPrefixLength(text: string, prefix: string): number {
 
 export function wordSourceText(node: any): string {
   if (node.type === "text") return node.text;
+  if (node.type === "pageBreak") return "[分页]";
   if (node.type === "mathInline" || node.type === "blockMath") return `$${node.attrs.latex}$`;
   if (node.type === "image" || node.type === "imageInline") return `[图片 ${node.attrs.assetId}]`;
   if (node.type === "blank") return node.attrs.shape ? node.attrs.shape === "box" ? "[□]" : "[○]" : `____${node.attrs.label ?? ""}____`;

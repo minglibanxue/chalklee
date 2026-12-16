@@ -164,8 +164,14 @@ function organizeByRules(input: PreparedImport, sourcePath: string, title: strin
   }
   input = { ...input, units: splitOptionRuns(input.units) };
   const template = makeDocument(title, input, sourcePath);
-  // A ChalkLee AI conversion points such a question out itself, where its rules step leaves it.
-  const filled = organizeRemainingReferences(input, template, newAutonomousDraft(), { inlineOptions: true });
+  // EE distinguishes a numbered list of notes from exercises. Keep these paragraphs
+  // in source order, outside questions, even when their numbers look identical.
+  const draft = newAutonomousDraft();
+  const prose = new Set(input.units.flatMap(unit => unit.proseRefs ?? []));
+  if (prose.size) referenceSourceEntries(input).forEach(({ ref, unitId }, order) => {
+    if (prose.has(ref)) draft.fragments.push({ key: `prose_${order}`, order, unitIds: [unitId], blocks: [{ ref }], continuesPrevious: false, warnings: [] });
+  });
+  const filled = organizeRemainingReferences(input, template, draft, { inlineOptions: true });
   if (input.joined?.length && !kept.length && !filled.left.length) {
     // The entire paper was read. A title or instruction left as prose does not mean pages are missing.
     // Keep a number on its own line with its solution so it never becomes an empty, competing answer.

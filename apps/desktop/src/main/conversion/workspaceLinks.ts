@@ -52,7 +52,7 @@ export async function readWorkspaceDocumentIdentity(filePath: string): Promise<{
 
 /** The originals a ChalkLee fully stands in for; a document that only quotes part of a file does not replace it. */
 export function wholeSources(sources: ChalkLeeSource[]): Array<ChalkLeeSource & { sha256: string }> {
-  return sources.filter((source): source is ChalkLeeSource & { sha256: string } => !!source && ["pdf", "doc", "docx", "markdown", "latex"].includes(source.type)
+  return sources.filter((source): source is ChalkLeeSource & { sha256: string } => !!source && ["pdf", "doc", "docx", "markdown", "latex", "wsd"].includes(source.type)
     && (source.coverage === undefined || source.coverage === "whole") && /^[\da-f]{64}$/i.test(source.sha256 ?? ""));
 }
 

@@ -30,6 +30,8 @@
 .chalk-word-marker { white-space: pre; }
 .chalk-word-tab { display: inline-block; position: relative; width: 0; }
 .chalk-word-tab[data-word-leader]::after { content: ""; position: absolute; left: 0; right: 0; bottom: .12em; height: 2px; background: radial-gradient(circle, currentColor .65px, transparent .85px) left center / .25em 2px repeat-x; }
+[data-ee-leaders] .chalk-word-tab[data-word-leader="dot"]::after { bottom: -.014em; height: .11em; background: radial-gradient(circle, currentColor .05em, transparent .06em) left center / .25em 100% repeat-x; }
+[data-ee-leaders="bold"] .chalk-word-tab[data-word-leader="dot"]::after { height: .14em; background: radial-gradient(circle, currentColor .06em, transparent .07em) left center / .27em 100% repeat-x; }
 .chalk-word-tab[data-word-leader="middleDot"]::after { bottom: .35em; }
 .chalk-word-tab[data-word-leader="hyphen"]::after { background: none; height: 0; border-bottom: 1px dashed currentColor; }
 .chalk-word-tab[data-word-leader="underscore"]::after { background: none; height: 0; border-bottom: 1px solid currentColor; bottom: 0; }

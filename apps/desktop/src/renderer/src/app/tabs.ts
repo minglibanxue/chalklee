@@ -64,7 +64,7 @@ export function isSavedTab(tab: OpenTab): boolean {
 }
 
 export function withoutDocumentExtension(fileName: string): string {
-  return fileName.replace(/\.(docx|doc|pdf|md|markdown|html|htm|chalklee)$/i, "");
+  return fileName.replace(/\.(docx|doc|wsd|pdf|md|markdown|html|htm|chalklee)$/i, "");
 }
 
 export function updateWorkspaceFile(snapshot: WorkspaceSnapshot, fileId: string, result: WriteDocumentResult): WorkspaceSnapshot {

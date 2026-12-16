@@ -269,7 +269,7 @@ function flattenedGridEnd(blocks: ChalkLeeBlockNode[], start: number): number | 
   return header + count;
 }
 
-function expandAnswerGrids(blocks: ChalkLeeBlockNode[], expanded?: (ref: string, number?: string) => void): ChalkLeeBlockNode[] {
+function expandAnswerGrids(blocks: ChalkLeeBlockNode[], expanded?: (ref: string, number?: string) => void, attached?: ReadonlySet<string>): ChalkLeeBlockNode[] {
   const output: ChalkLeeBlockNode[] = [];
   const line = (id: string, number: string, content: ChalkLeeInlineNode[]): ChalkLeeBlockNode => {
     const ref = `${id}_answer_${number}`;
@@ -278,6 +278,7 @@ function expandAnswerGrids(blocks: ChalkLeeBlockNode[], expanded?: (ref: string,
   };
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index];
+    if (attached?.has(block.attrs.id)) { output.push(block); continue; }
     const grid = answerGridLines(block);
     if (grid) { output.push(...grid.map(entry => line(block.attrs.id, entry.number, entry.content))); continue; }
     const end = flattenedGridEnd(blocks, index);
@@ -307,17 +308,18 @@ function brokenLine(before: ChalkLeeInlineNode[], after: ChalkLeeInlineNode[]): 
 /** Preserve each Word answer's rich-text span after an explicit answer heading.
  * Inline formulas/images remain whole while explicit answer-number boundaries
  * split the paragraph; table cells remain unchanged native references. */
-export function expandWordAnswerSources(blocks: ChalkLeeBlockNode[], expanded?: (ref: string, number?: string, kind?: "answer" | "unsure") => void, answerStarts = new Set<string>()): ChalkLeeBlockNode[] {
+export function expandWordAnswerSources(blocks: ChalkLeeBlockNode[], expanded?: (ref: string, number?: string, kind?: "answer" | "unsure") => void, answerStarts = new Set<string>(), attached?: ReadonlySet<string>): ChalkLeeBlockNode[] {
   let answerSection = false, answerRows = false;
   let scoringSection = false;
   // Lines under an answer label, until a heading, an analysis or the next numbered question: a key may go on there.
   let keyNearby = false;
-  const rows = expandAnswerGrids(blocks, expanded), questionAnswers = wordQuestionAnswerLabels(rows);
+  const rows = expandAnswerGrids(blocks, expanded, attached), questionAnswers = wordQuestionAnswerLabels(rows);
   const runs = answerRuns(rows, answerStarts);
   // Lines that go on with the answer before them, and the answers they may go on with.
   const goingOn = new Set<string>(), pieceOf = new Set<string>();
   const expandedRows = rows.flatMap<ChalkLeeBlockNode>(block => {
     if (answerStarts.has(block.attrs.id)) { answerSection = true; scoringSection = false; }
+    if (attached?.has(block.attrs.id)) { answerRows = keyNearby = false; return [block]; }
     if (questionAnswers.has(block.attrs.id)) { answerRows = false; keyNearby = true; return [block]; }
     // Which question an unsure piece answers is left open: it stays where it is, as words, for the teacher to see.
     const tell = (ref: string, number?: string) => expanded?.(ref, number, number ? "answer" : "unsure");

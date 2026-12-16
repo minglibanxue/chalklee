@@ -61,7 +61,7 @@ export async function planConversions(host: ToolHost, request: ConversionRequest
       continue;
     }
     named.add(info.path);
-    if (!isConvertibleKind(info.kind)) throw new Error(`“${relative(host.root, info.path)}”不是 PDF、DOC、DOCX、LaTeX 或 Markdown 原稿，只能转换 PDF、DOC、DOCX、LaTeX 或 Markdown。`);
+    if (!isConvertibleKind(info.kind)) throw new Error(`“${relative(host.root, info.path)}”不是 PDF、DOC、DOCX、EE、LaTeX 或 Markdown 原稿，只能转换 PDF、DOC、DOCX、EE、LaTeX 或 Markdown。`);
     const file = all.find(item => item.path === info.path);
     if (file) chosen.set(file.path, file);
   }

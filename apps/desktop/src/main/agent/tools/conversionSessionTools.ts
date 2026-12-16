@@ -19,7 +19,7 @@ const withGuide = (value: object) => ({ ...value, guideTool: "conversion_guide",
 export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   defineTool({
     name: "conversion_guide", label: "转换指南", surfaces: MCP, kind: "read",
-    description: "用户要求将 PDF、DOC、DOCX、LaTeX 或 Markdown 转为 ChalkLee 时，先调用此工具读取转换流程、推荐做法与核对要求，仅用于转换；日常文档管理直接使用对应工具。part:\"document\" 读取文档格式说明（document.json 的写法），part:\"schema\" 读取 document.json 的 JSON Schema，part:\"plan\" 读取 plan.json 的写法（底稿返回 start.plan 时，只写结构交付）。",
+    description: "用户要求将 PDF、DOC、DOCX、EE、LaTeX 或 Markdown 转为 ChalkLee 时，先调用此工具读取转换流程、推荐做法与核对要求，仅用于转换；日常文档管理直接使用对应工具。part:\"document\" 读取文档格式说明（document.json 的写法），part:\"schema\" 读取 document.json 的 JSON Schema，part:\"plan\" 读取 plan.json 的写法（底稿返回 start.plan 时，只写结构交付）。",
     parameters: Type.Object({ part: Type.Optional(Type.Union([Type.Literal("document"), Type.Literal("schema"), Type.Literal("plan")])) }, strict),
     execute: async ({ part }) => output(part === "document" ? { part, format: documentFormat }
       : part === "schema" ? { part, schema: documentSchema }
