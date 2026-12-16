@@ -6,6 +6,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { decodeBrowserWire, encodeBrowserWire } from "../../shared/browserWire";
+import { FailureThrottle, plainAddress, remoteDeviceName, remoteHostAllowed, remoteSourceAllowed, type PairingCode, type RemoteDeviceStore } from "./remoteAccess";
 
 export interface LocalAgentServerOptions {
   port?: number; token?: string; rendererDirectory: string;
@@ -15,6 +16,10 @@ export interface LocalAgentServerOptions {
   invoke(channel: string, args: unknown[]): Promise<unknown>;
   /** Workspace HTML pages for the browser document view: `/pages/<host>/<path>` maps to the app's page address. */
   pages?: { resolve(url: string): Promise<string>; reportMiss?(url: string): void };
+  /** Development runs have no built page: the editor shell comes from the renderer's development server instead. */
+  devRendererUrl?: string;
+  /** Other devices on the LAN or Tailscale, each paired once; see startRemote. */
+  remote?: { devices: RemoteDeviceStore; pairing: PairingCode; paired?(): void };
 }
 
 const browserChannels = new Set([
@@ -28,8 +33,20 @@ const browserChannels = new Set([
   "question-bank:search", "question-bank:search-knowledge", "question-bank:knowledge-snapshot", "question-bank:dismiss-knowledge", "question-bank:edit-knowledge", "question-bank:undo-knowledge", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-basket:read", "question-basket:write",
   "question-tags:read", "question-tags:write", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
-  "box-styles:list", "box-styles:save", "box-styles:rename", "box-styles:delete", "layouts:list", "layouts:save", "layouts:rename", "layouts:delete"
+  "box-styles:list", "box-styles:save", "box-styles:rename", "box-styles:delete", "layouts:list", "layouts:save", "layouts:rename", "layouts:delete",
+  "chalklee:download"
 ]);
+/**
+ * Another device may not act on this computer's screen, dialogs or clipboard: it picks pictures and receives
+ * exports itself (chalklee:download) and cannot open things in this computer's apps.
+ */
+const remoteBrowserChannels = new Set([...browserChannels].filter(channel => ![
+  "document:open-in-app", "workspace:reveal-entry", "workspace:copy-path", "conversion:copy-instruction",
+  "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md"
+].includes(channel)));
+/** Read by the page to tell a paired device from the local browser editor. */
+const REMOTE_PAGE_MARK = '<meta name="chalklee-access" content="remote">';
+const markRemotePage = (html: string) => html.replace(/<head(\s[^>]*)?>/i, head => `${head}${REMOTE_PAGE_MARK}`);
 const contentTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf" };
 /** Types a workspace page's own files are served with; a page's declared charset still applies to its HTML. */
 const pageContentTypes: Record<string, string> = { ...contentTypes, ".html": "text/html", ".htm": "text/html", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
@@ -63,6 +80,8 @@ export interface LocalAgentRun {
 export class LocalAgentServer {
   readonly token: string;
   private server = createServer((request, response) => { void this.handle(request, response); });
+  private remoteServer?: ReturnType<typeof createServer>;
+  private remoteThrottle = new FailureThrottle();
   private mcpConnections = new Set<McpServer>();
   private externalRequests = new Map<string, AbortController>();
   private runs = new Map<string, { token: string; createMcp(): McpServer | Promise<McpServer>; connections: Set<McpServer>; dispose(): void }>();
@@ -85,6 +104,31 @@ export class LocalAgentServer {
     return { origin: this.origin, mcpUrl: `${this.origin}/mcp`, token: this.token };
   }
   get listening() { return this.server.listening; }
+  get remoteListening() { return Boolean(this.remoteServer?.listening); }
+  get remotePort() { const address = this.remoteServer?.address(); return address && typeof address === "object" ? address.port : undefined; }
+  /**
+   * Opens the browser editor to paired devices on the LAN and Tailscale, on all of this computer's addresses.
+   * Agent MCP never listens here.
+   */
+  async startRemote(port: number) {
+    if (!this.options.remote) throw new Error("远程访问不可用。");
+    if (this.remoteServer?.listening) return;
+    const server = createServer((request, response) => { void this.handleRemote(request, response); });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, () => { server.off("error", reject); resolve(); });
+    });
+    this.remoteServer = server;
+  }
+  async stopRemote() {
+    const server = this.remoteServer;
+    this.remoteServer = undefined;
+    if (!server) return;
+    server.closeAllConnections();
+    if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+  /** Ends what a removed device has open; its next request is refused anyway. */
+  disconnectRemote() { this.remoteServer?.closeAllConnections(); }
   get mcpAvailable() { return this.mcpEnabled; }
   /** The browser editor keeps working; only agent MCP access is switched. */
   async setMcpEnabled(enabled: boolean) {
@@ -154,6 +198,7 @@ export class LocalAgentServer {
   }
   async close() {
     this.closed = true; this.events = [];
+    await this.stopRemote();
     for (const run of this.runs.values()) run.dispose();
     const closing = [...this.mcpConnections].map(server => server.close());
     this.mcpConnections.clear();
@@ -168,8 +213,7 @@ export class LocalAgentServer {
     response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }); response.end(json);
   }
   private authorized(request: IncomingMessage, expected = Buffer.from(this.token)) {
-    const bearer = request.headers.authorization;
-    const actual = Buffer.from(typeof bearer === "string" && bearer.startsWith("Bearer ") ? bearer.slice(7) : "");
+    const actual = Buffer.from(bearerToken(request));
     return actual.length === expected.length && timingSafeEqual(actual, expected);
   }
   /** One stateless MCP exchange; `available` is checked again once the SDK and tools have loaded. */
@@ -214,9 +258,7 @@ export class LocalAgentServer {
     await server.connect(transport); await transport.handleRequest(request, response, body);
   }
   private async handle(request: IncomingMessage, response: ServerResponse) {
-    response.setHeader("Cache-Control", "no-store");
-    response.setHeader("Referrer-Policy", "no-referrer");
-    response.setHeader("X-Content-Type-Options", "nosniff");
+    securityHeaders(response);
     try {
       if (request.headers.host !== new URL(this.origin).host || request.headers.origin && request.headers.origin !== this.origin) {
         this.json(response, 403, { error: "仅允许本机 ChalkLee 来源。" }); return;
@@ -252,47 +294,116 @@ export class LocalAgentServer {
         const id = request.headers[CONNECTION_ID_HEADER];
         await this.serveMcp(request, response, (body, requestSignal) => this.options.createMcp({ clientName, ...(connectionId(id) ? { connectionId: id } : {}), requestSignal, connecting: initializing(body) }), this.mcpConnections, () => this.mcpEnabled, "ChalkLee MCP 已关闭。", connectionId(id) ? id : undefined); return;
       }
-      if (url.pathname === "/api/invoke" && request.method === "POST") {
-        const body = await readLocalJson(request);
-        if (!browserChannels.has(body.channel) || !Array.isArray(body.args)) { this.json(response, 400, { error: "不支持的浏览器操作。" }); return; }
-        const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args));
-        this.json(response, 200, { value: encodeBrowserWire(value) }); return;
-      }
-      if (url.pathname === "/api/events" && request.method === "GET") {
-        const since = Number(url.searchParams.get("since") ?? 0);
-        const pending = this.events.filter(event => event.sequence > since);
-        const batch: typeof pending = []; let bytes = 0;
-        for (const event of pending) {
-          // An individual document edit remains whole. Subsequent large edits
-          // wait for the next poll rather than forming an unbounded response.
-          if (batch.length && bytes + event.bytes > 4 * 1024 * 1024) break;
-          batch.push(event); bytes += event.bytes;
-        }
-        const more = batch.length < pending.length;
-        const sequence = more ? batch.at(-1)!.sequence : this.sequence;
-        response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        response.end(`{"sequence":${sequence},"more":${more},"events":[${batch.map(event => event.json).join(",")}]}`); return;
-      }
-      if (request.method !== "GET" && request.method !== "HEAD") { this.json(response, 404, { error: "接口不存在。" }); return; }
-      if (url.pathname.startsWith("/pages/") && this.options.pages) {
-        const address = `${HTML_PAGE_SCHEME}://${url.pathname.slice("/pages/".length)}`;
-        const file = await this.options.pages.resolve(address).catch(() => null);
-        if (!file) { this.options.pages.reportMiss?.(address); this.json(response, 404, { error: "资源不存在。" }); return; }
-        const bytes = await readFile(file);
-        response.writeHead(200, { "Content-Type": pageContentTypes[path.extname(file).toLowerCase()] ?? "application/octet-stream", "Content-Security-Policy": `sandbox ${HTML_PAGE_SANDBOX_FLAGS}` });
-        response.end(request.method === "HEAD" ? undefined : bytes); return;
-      }
-      const base = await realpath(this.options.rendererDirectory);
-      const candidate = await realpath(path.join(base, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
-      const relative = path.relative(base, candidate);
-      if (!relative || relative.startsWith("..") || path.isAbsolute(relative) || !(await stat(candidate)).isFile()) { this.json(response, 404, { error: "资源不存在。" }); return; }
-      const bytes = await readFile(candidate);
-      response.writeHead(200, { "Content-Type": contentTypes[path.extname(candidate)] ?? "application/octet-stream" }); response.end(request.method === "HEAD" ? undefined : bytes);
+      await this.serveBrowser(request, response, url, browserChannels, false);
     } catch (error) {
       if (!response.headersSent) this.json(response, 400, { error: error instanceof Error ? error.message : "操作失败。" });
       else if (!response.writableEnded) response.end();
     }
   }
+  /** The browser editor's own requests, the same for this computer's browser and a paired device. */
+  private async serveBrowser(request: IncomingMessage, response: ServerResponse, url: URL, channels: ReadonlySet<string>, remote: boolean) {
+    if (url.pathname === "/api/invoke" && request.method === "POST") {
+      const body = await readLocalJson(request);
+      if (!channels.has(body.channel) || !Array.isArray(body.args)) { this.json(response, 400, { error: remote && browserChannels.has(body.channel) ? "请在这台电脑的 ChalkLee 中操作。" : "不支持的浏览器操作。" }); return; }
+      const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args));
+      this.json(response, 200, { value: encodeBrowserWire(value) }); return;
+    }
+    if (url.pathname === "/api/events" && request.method === "GET") {
+      const since = Number(url.searchParams.get("since") ?? 0);
+      const pending = this.events.filter(event => event.sequence > since);
+      const batch: typeof pending = []; let bytes = 0;
+      for (const event of pending) {
+        // An individual document edit remains whole. Subsequent large edits
+        // wait for the next poll rather than forming an unbounded response.
+        if (batch.length && bytes + event.bytes > 4 * 1024 * 1024) break;
+        batch.push(event); bytes += event.bytes;
+      }
+      const more = batch.length < pending.length;
+      const sequence = more ? batch.at(-1)!.sequence : this.sequence;
+      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      response.end(`{"sequence":${sequence},"more":${more},"events":[${batch.map(event => event.json).join(",")}]}`); return;
+    }
+    if (url.pathname.startsWith("/api/") || request.method !== "GET" && request.method !== "HEAD") { this.json(response, 404, { error: "接口不存在。" }); return; }
+    if (url.pathname.startsWith("/pages/") && this.options.pages) {
+      const address = `${HTML_PAGE_SCHEME}://${url.pathname.slice("/pages/".length)}`;
+      const file = await this.options.pages.resolve(address).catch(() => null);
+      if (!file) { this.options.pages.reportMiss?.(address); this.json(response, 404, { error: "资源不存在。" }); return; }
+      const bytes = await readFile(file);
+      response.writeHead(200, { "Content-Type": pageContentTypes[path.extname(file).toLowerCase()] ?? "application/octet-stream", "Content-Security-Policy": `sandbox ${HTML_PAGE_SANDBOX_FLAGS}` });
+      response.end(request.method === "HEAD" ? undefined : bytes); return;
+    }
+    if (this.options.devRendererUrl) { await this.proxyRenderer(request, response, url, remote); return; }
+    const base = await realpath(this.options.rendererDirectory);
+    const candidate = await realpath(path.join(base, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
+    const relative = path.relative(base, candidate);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative) || !(await stat(candidate)).isFile()) { this.json(response, 404, { error: "资源不存在。" }); return; }
+    const bytes = await readFile(candidate);
+    const body = remote && relative === "index.html" ? Buffer.from(markRemotePage(bytes.toString("utf8"))) : bytes;
+    response.writeHead(200, { "Content-Type": contentTypes[path.extname(candidate)] ?? "application/octet-stream" }); response.end(request.method === "HEAD" ? undefined : body);
+  }
+  /** Development only: the page and its modules come from the renderer's development server. */
+  private async proxyRenderer(request: IncomingMessage, response: ServerResponse, url: URL, remote: boolean) {
+    const upstream = await fetch(new URL(url.pathname + url.search, this.options.devRendererUrl), { headers: { Accept: request.headers.accept ?? "*/*" } });
+    const type = upstream.headers.get("content-type") ?? "application/octet-stream";
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    const body = remote && type.includes("text/html") ? Buffer.from(markRemotePage(bytes.toString("utf8"))) : bytes;
+    response.writeHead(upstream.status, { "Content-Type": type }); response.end(request.method === "HEAD" ? undefined : body);
+  }
+  /**
+   * A paired device's requests. Only this computer's networks reach it, only under an address or Tailscale name,
+   * and every request but pairing carries the device's own credential.
+   */
+  private async handleRemote(request: IncomingMessage, response: ServerResponse) {
+    securityHeaders(response);
+    const remote = this.options.remote!;
+    try {
+      const source = plainAddress(request.socket.remoteAddress);
+      // A Tailscale Funnel request comes from the public internet through the local proxy.
+      if (!remoteSourceAllowed(source) || request.headers["tailscale-funnel-request"] !== undefined) {
+        this.json(response, 403, { error: "远程访问只对同一局域网或 Tailscale 网络中的设备开放。" }); return;
+      }
+      const host = request.headers.host;
+      if (!remoteHostAllowed(host) || request.headers.origin && !sameOrigin(request.headers.origin, host!)) {
+        this.json(response, 403, { error: "请使用 ChalkLee 设置中显示的地址打开。" }); return;
+      }
+      const url = new URL(request.url ?? "/", `http://${host}`);
+      if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) { this.json(response, 404, { error: "接口不存在。" }); return; }
+      if (url.pathname.startsWith("/api/") && this.remoteThrottle.blocked(source)) { this.json(response, 429, { error: "尝试次数过多，请 10 分钟后再试。" }); return; }
+      if (url.pathname === "/api/pair") {
+        if (request.method !== "POST") { response.writeHead(405, { Allow: "POST" }); response.end(); return; }
+        const body = await readLocalJson(request, 4096);
+        if (typeof body?.code !== "string" || !remote.pairing.attempt(body.code.replace(/\s/g, ""))) {
+          this.remoteThrottle.fail(source);
+          this.json(response, 400, { error: "配对码不正确或已过期，请查看 ChalkLee 设置中“远程访问”的最新配对码。" }); return;
+        }
+        const { device, token } = await remote.devices.add(remoteDeviceName(body.name));
+        remote.paired?.();
+        this.json(response, 200, { token, name: device.name }); return;
+      }
+      if (url.pathname.startsWith("/api/")) {
+        const device = remote.devices.authenticate(bearerToken(request));
+        if (!device) { this.remoteThrottle.fail(source); this.json(response, 401, { error: "这台设备尚未配对或已被移除。", unpaired: true }); return; }
+        if (url.pathname === "/api/device" && request.method === "GET") { this.json(response, 200, { name: device.name }); return; }
+      }
+      await this.serveBrowser(request, response, url, remoteBrowserChannels, true);
+    } catch (error) {
+      if (!response.headersSent) this.json(response, 400, { error: error instanceof Error ? error.message : "操作失败。" });
+      else if (!response.writableEnded) response.end();
+    }
+  }
+}
+
+function securityHeaders(response: ServerResponse) {
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("Referrer-Policy", "no-referrer");
+  response.setHeader("X-Content-Type-Options", "nosniff");
+}
+function bearerToken(request: IncomingMessage) {
+  const bearer = request.headers.authorization;
+  return typeof bearer === "string" && bearer.startsWith("Bearer ") ? bearer.slice(7) : "";
+}
+function sameOrigin(origin: string, host: string) {
+  try { return new URL(origin).host === host; } catch { return false; }
 }
 
 /** Whether a JSON-RPC message (or batch) opens a connection. */

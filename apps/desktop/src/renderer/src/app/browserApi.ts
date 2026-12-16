@@ -1,21 +1,53 @@
-import type { ChalkLeeDesktopApi } from "../../../shared/contracts";
+import type { BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeDesktopApi, ChooseChalkLeeImageResult } from "../../../shared/contracts";
 import { decodeBrowserWire, encodeBrowserWire } from "../../../shared/browserWire";
+import { sha256Subtle } from "./sha256";
 
-export function installBrowserApi() {
+/** How this page reaches ChalkLee: this computer's own browser, a paired device, or a device still to pair. */
+export type BrowserAccess = "local" | "remote" | "remote-unpaired";
+/** A paired device keeps its credential until it is removed in ChalkLee's settings. */
+export const REMOTE_DEVICE_KEY = "chalklee-remote-device";
+/** Set when ChalkLee no longer knows this device, so the pairing page can say why it is shown. */
+export const REMOTE_REMOVED_KEY = "chalklee-remote-removed";
+
+/** Served by remote access, which marks its page; this computer's own browser editor has no mark. */
+export const isRemotePage = () => globalThis.document?.querySelector('meta[name="chalklee-access"]')?.getAttribute("content") === "remote";
+
+export function installBrowserApi(): BrowserAccess | undefined {
   if (window.chalkLee || !/^https?:$/.test(location.protocol)) return;
+  installInsecureContextFallbacks();
+  const remote = isRemotePage();
   const fragment = new URLSearchParams(location.hash.slice(1));
-  const token = fragment.get("token") ?? sessionStorage.getItem("chalklee-local-token");
-  if (token) sessionStorage.setItem("chalklee-local-token", token);
+  let token: string | null;
+  if (remote) {
+    token = localStorage.getItem(REMOTE_DEVICE_KEY);
+    if (!token) return "remote-unpaired";
+  } else {
+    token = fragment.get("token") ?? sessionStorage.getItem("chalklee-local-token");
+    if (token) sessionStorage.setItem("chalklee-local-token", token);
+    if (fragment.has("token")) history.replaceState(null, "", location.pathname + location.search);
+  }
   const editorClientId = sessionStorage.getItem("chalklee-editor-client") ?? crypto.randomUUID();
   sessionStorage.setItem("chalklee-editor-client", editorClientId);
-  if (fragment.has("token")) history.replaceState(null, "", location.pathname + location.search);
   const listeners = new Map<string, Set<(value: any) => void>>();
+  // Removed in settings: back to the pairing page, once.
+  const forgotten = () => {
+    if (!remote || !localStorage.getItem(REMOTE_DEVICE_KEY)) return;
+    localStorage.removeItem(REMOTE_DEVICE_KEY);
+    sessionStorage.setItem(REMOTE_REMOVED_KEY, "1");
+    location.reload();
+  };
   const invoke = async (channel: string, ...args: unknown[]) => {
     if (!token) throw new Error("请使用 ChalkLee MCP 返回的编辑器链接打开文档。");
     const response = await fetch("/api/invoke", { method: "POST", keepalive: channel === "agent-editor:unregister", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ channel, args: encodeBrowserWire(args) }) });
     const reply = await response.json();
+    if (response.status === 401 && reply.unpaired) forgotten();
     if (!response.ok || reply.error) throw new Error(reply.error ?? "ChalkLee 连接失败。");
     return decodeBrowserWire(reply.value);
+  };
+  const download = async (request: BrowserDownloadRequest) => {
+    const files = await invoke("chalklee:download", request) as BrowserDownloadFile[];
+    files.forEach(saveDownload);
+    return files;
   };
   const desktopOnly = () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开设置。"));
   const on = (channel: string, listener: (value: any) => void) => {
@@ -28,6 +60,7 @@ export function installBrowserApi() {
     let nextDelay = 750;
     try {
       const response = await fetch(`/api/events?since=${sequence}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (response.status === 401 && remote) { stopped = true; forgotten(); }
       if (response.ok) {
         const reply = await response.json(); sequence = reply.sequence;
         if (reply.more) nextDelay = 0;
@@ -39,6 +72,7 @@ export function installBrowserApi() {
   window.addEventListener("pagehide", () => { stopped = true; }, { once: true });
   window.chalkLee = {
     platform: navigator.platform.toLowerCase().includes("mac") ? "darwin" : "browser",
+    browser: { remote },
     registerAgentEditor: (id, path) => invoke("agent-editor:register", id, path, editorClientId),
     unregisterAgentEditor: id => invoke("agent-editor:unregister", id, editorClientId),
     reportAgentEditorReply: reply => invoke("agent-editor:reply", reply, editorClientId),
@@ -66,11 +100,12 @@ export function installBrowserApi() {
     getSearchSettings: desktopOnly, chooseSearch: desktopOnly, saveSearchConfig: desktopOnly, deleteSearchConfig: desktopOnly, revealSearchKey: desktopOnly, testSearchConnection: desktopOnly,
     getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, setExternalOcrFallback: desktopOnly, onOcrSwitched: () => () => undefined, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
+    getRemoteAccess: desktopOnly, setRemoteAccessEnabled: desktopOnly, removeRemoteDevice: desktopOnly, onRemoteAccessChanged: () => () => {},
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
     // Word is exported by the desktop app only.
     reportDocumentFonts: () => Promise.resolve(),
     getAboutInfo: desktopOnly, getAppUpdateState: desktopOnly, checkAppUpdate: desktopOnly, dismissAppUpdate: desktopOnly, openAppUpdateDownload: desktopOnly, onAppUpdateState: () => () => {},
-    revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, openProjectHome: desktopOnly, copyText: text => navigator.clipboard.writeText(text), readText: () => navigator.clipboard.readText(),
+    revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, openProjectHome: desktopOnly, copyText: copyBrowserText, readText: readBrowserText,
     listBoxStyles: () => invoke("box-styles:list"), saveBoxStyle: style => invoke("box-styles:save", style),
     renameBoxStyle: (id, name) => invoke("box-styles:rename", id, name), deleteBoxStyle: id => invoke("box-styles:delete", id),
     listLayouts: () => invoke("layouts:list"), saveLayout: layout => invoke("layouts:save", layout),
@@ -97,9 +132,20 @@ export function installBrowserApi() {
     activateDocumentWorkspace: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开文件。")),
     onDocumentOpenRequest: () => () => {}, reportDocumentOpened: () => {},
     writeDocument: (file, data, expected) => invoke("document:write", file, data, expected), createChalkLee: (directory, name, data) => invoke("document:create-chalklee", directory, name, data),
-    createDirectory: (directory, name) => invoke("workspace:create-directory", directory, name), chooseChalkLeeImage: () => invoke("chalklee:choose-image"),
-    exportChalkLeePdf: request => invoke("chalklee:export-pdf", request), exportChalkLeeDocx: request => invoke("chalklee:export-docx", request),
-    exportChalkLeeMd: request => invoke("chalklee:export-md", request),
+    createDirectory: (directory, name) => invoke("workspace:create-directory", directory, name), chooseChalkLeeImage: chooseBrowserImage,
+    // Exports download on the device showing the page, as a browser does, not into this computer's folders.
+    exportChalkLeePdf: async request => {
+      const [teacher, student] = await download({ format: "pdf", request });
+      return { canceled: false, filePath: teacher.name, byteLength: teacher.data.byteLength, ...(student ? { studentPath: student.name } : {}) };
+    },
+    exportChalkLeeDocx: async request => {
+      const [teacher, student] = await download({ format: "docx", request });
+      return { canceled: false, filePath: teacher.name, byteLength: teacher.data.byteLength, ...(student ? { studentPath: student.name } : {}) };
+    },
+    exportChalkLeeMd: async request => {
+      const [file] = await download({ format: "md", request });
+      return { canceled: false, filePath: file.name, byteLength: file.data.byteLength, imageCount: 0 };
+    },
     readWhiteboard: (filePath, documentId, questionId) => invoke("whiteboard:read", filePath, documentId, questionId),
     writeWhiteboard: (filePath, data) => invoke("whiteboard:write", filePath, data),
     exportWhiteboardPng: request => invoke("whiteboard:export-png", request),
@@ -126,4 +172,85 @@ export function installBrowserApi() {
     onQuestionBankChange: listener => on("question-bank:changed", listener)
   } satisfies ChalkLeeDesktopApi;
   if (token) void poll();
+  return remote ? "remote" : "local";
+}
+
+/**
+ * A browser opening an address other than this computer's own (another device on the LAN) is not a secure
+ * context: it has no crypto.randomUUID, which the editor uses for every new node, nor crypto.subtle, with which it
+ * hashes documents and revisions.
+ */
+function installInsecureContextFallbacks() {
+  if (!crypto.subtle) Object.defineProperty(crypto, "subtle", { configurable: true, value: sha256Subtle });
+  if (typeof crypto.randomUUID === "function") return;
+  Object.defineProperty(crypto, "randomUUID", {
+    configurable: true,
+    value: () => {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = bytes[6] & 0x0f | 0x40; bytes[8] = bytes[8] & 0x3f | 0x80;
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+  });
+}
+
+/** The clipboard API needs a secure context; elsewhere the older copy command still works from a click. */
+async function copyBrowserText(text: string) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return; } catch { /* fall back to the copy command */ }
+  }
+  const previous = document.activeElement as HTMLElement | null;
+  const area = document.createElement("textarea");
+  area.value = text; area.readOnly = true;
+  area.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+  document.body.append(area); area.select();
+  const copied = document.execCommand("copy");
+  area.remove(); previous?.focus({ preventScroll: true });
+  if (!copied) throw new Error("浏览器不允许复制，请选中文字后手动复制。");
+}
+
+async function readBrowserText() {
+  if (!navigator.clipboard?.readText) throw new Error(`浏览器不允许读取剪贴板，请按 ${/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘V" : "Ctrl+V"} 粘贴。`);
+  return navigator.clipboard.readText();
+}
+
+const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
+
+/** Pictures come from the device showing the page, picked in its own browser. */
+function chooseBrowserImage() {
+  return new Promise<ChooseChalkLeeImageResult>((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = [...new Set(Object.values(IMAGE_TYPES))].join(",");
+    input.style.display = "none";
+    let settled = false, left = false, focusTimer = 0;
+    const finish = (result: ChooseChalkLeeImageResult | Error) => {
+      if (settled) return;
+      settled = true; input.remove(); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus); window.clearTimeout(focusTimer);
+      if (result instanceof Error) reject(result); else resolve(result);
+    };
+    // Browsers without the cancel event: the picker took focus, it came back, and no file arrived.
+    const onBlur = () => { left = true; };
+    const onFocus = () => { if (left) focusTimer = window.setTimeout(() => { if (!input.files?.length) finish({ canceled: true }); }, 1000); };
+    input.addEventListener("cancel", () => finish({ canceled: true }));
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) { finish({ canceled: true }); return; }
+      const mediaType = IMAGE_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? (Object.values(IMAGE_TYPES).includes(file.type) ? file.type : "");
+      if (!mediaType) { finish(new Error("仅支持 PNG、JPEG、WebP、GIF 和 SVG 图片。")); return; }
+      if (file.size > 25 * 1024 * 1024) { finish(new Error("图片不能超过 25 MB。")); return; }
+      file.arrayBuffer().then(data => finish({ canceled: false, fileName: file.name, mediaType, data }), () => finish(new Error("无法读取这张图片。")));
+    });
+    document.body.append(input);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    input.click();
+  });
+}
+
+function saveDownload(file: BrowserDownloadFile) {
+  const url = URL.createObjectURL(new Blob([file.data], { type: file.mediaType }));
+  const link = document.createElement("a");
+  link.href = url; link.download = file.name; link.style.display = "none";
+  document.body.append(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

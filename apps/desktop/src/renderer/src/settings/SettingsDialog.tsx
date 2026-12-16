@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Info, Plug, Search, Settings, Sparkles, X } from "lucide-react";
+import { ArrowRight, Info, MonitorSmartphone, Plug, Search, Settings, Sparkles, X } from "lucide-react";
 import { aiProviderGroup, aiServiceDisplayName, type AiProviderId, type AiServicesView } from "../../../shared/settings/aiProviders";
-import { hasUnseenAppUpdate, type AboutInfo, type AppUpdateState, type McpSettingsView } from "../../../shared/settings/app";
+import { hasUnseenAppUpdate, type AboutInfo, type AppUpdateState, type McpSettingsView, type RemoteAccessView } from "../../../shared/settings/app";
 import { highlightText } from "../ui/highlightText";
 import { useTextInputContextMenu } from "../ui/TextInputContextMenu";
 import { AiModelSettings, type AiRoute, type LeaveGuard } from "./AiModelSettings";
 import { McpSettings } from "./McpSettings";
+import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { AboutSettings } from "./AboutSettings";
 import { GeneralSettings, closeToTrayOffered, type AppearanceControls } from "./GeneralSettings";
 import { SettingsPageHeader, settingsErrorMessage } from "./settingsControls";
@@ -18,10 +19,11 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
   general: <Settings size={17} aria-hidden="true" />,
   ai: <Sparkles size={17} aria-hidden="true" />,
   mcp: <Plug size={17} aria-hidden="true" />,
+  remote: <MonitorSmartphone size={17} aria-hidden="true" />,
   about: <Info size={17} aria-hidden="true" />
 };
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
-const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
+const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", remote: "remote-enabled", about: "about-version" };
 
 export function SettingsDialog({ workspaceRoot = null, initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, conversionHandOff, tips, onClose }: {
   workspaceRoot?: string | null;
@@ -46,6 +48,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   const lastMcpClient = useRef<McpClientTab>("workbuddy");
   const [services, setServices] = useState<AiServicesView | null>(null);
   const [mcp, setMcp] = useState<McpSettingsView | null>(null);
+  const [remote, setRemote] = useState<RemoteAccessView | null>(null);
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [localUpdate, setLocalUpdate] = useState<AppUpdateState | null>(updateState ?? null);
   const [errors, setErrors] = useState<Partial<Record<SettingsPage, string>>>({});
@@ -86,6 +89,15 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     window.chalkLee.getMcpSettings().then(value => { if (current) setMcp(value); })
       .catch(error => { if (current) setErrors(value => ({ ...value, mcp: settingsErrorMessage(error) })); });
     return () => { current = false; };
+  }, [page]);
+  // A device pairing elsewhere, or a new pairing code, shows while the page is open.
+  useEffect(() => {
+    if (page !== "remote") return;
+    let current = true;
+    window.chalkLee.getRemoteAccess().then(value => { if (current) setRemote(value); })
+      .catch(error => { if (current) setErrors(value => ({ ...value, remote: settingsErrorMessage(error) })); });
+    const unsubscribe = window.chalkLee.onRemoteAccessChanged(value => { if (current) setRemote(value); });
+    return () => { current = false; unsubscribe(); };
   }, [page]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -206,6 +218,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} client={mcpClient} onClient={openMcpClient} onSettings={setMcp}
     workspaceRoot={workspaceRoot} requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
+  else if (page === "remote") content = <RemoteAccessSettings view={remote} loadError={errors.remote} onView={setRemote} />;
   else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} tips={tips} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>

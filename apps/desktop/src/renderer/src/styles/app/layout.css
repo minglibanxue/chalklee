@@ -232,6 +232,10 @@
   cursor: pointer;
 }
 
+.app-shell .sidebar-pane-workspace.fixed {
+  cursor: default;
+}
+
 .app-shell .sidebar-pane-workspace-select > .app-select-trigger > svg:last-child {
   margin-left: -2px;
 }

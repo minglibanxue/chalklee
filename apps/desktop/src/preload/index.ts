@@ -6,7 +6,7 @@ import type { AgentEditorRequest } from "../shared/agent/editing";
 import type { QuestionBankChange } from "../shared/questionBank/search";
 import type { QuestionTagTree } from "../shared/questionBank/tagTree";
 import type { AssistantEvent, AssistantUiRequest, OrganizeRecord } from "../shared/agent/assistant";
-import type { AppUpdateState } from "../shared/settings/app";
+import type { AppUpdateState, RemoteAccessView } from "../shared/settings/app";
 import type { OcrSwitched } from "../shared/settings/ocr";
 
 const windowControls: WindowControlsApi = {
@@ -114,6 +114,14 @@ const api: ChalkLeeDesktopApi = {
   listAiModels: draft => ipcRenderer.invoke("ai:list-models", draft),
   getMcpSettings: () => ipcRenderer.invoke("settings:mcp"),
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
+  getRemoteAccess: () => ipcRenderer.invoke("settings:remote"),
+  setRemoteAccessEnabled: enabled => ipcRenderer.invoke("settings:set-remote-enabled", enabled),
+  removeRemoteDevice: id => ipcRenderer.invoke("settings:remove-remote-device", id),
+  onRemoteAccessChanged: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, view: RemoteAccessView) => listener(view);
+    ipcRenderer.on("settings:remote-changed", handler);
+    return () => ipcRenderer.removeListener("settings:remote-changed", handler);
+  },
   getCloseToTray: () => ipcRenderer.invoke("settings:close-to-tray"),
   setCloseToTray: enabled => ipcRenderer.invoke("settings:set-close-to-tray", enabled),
   reportDocumentFonts: fonts => ipcRenderer.invoke("settings:document-fonts", fonts),

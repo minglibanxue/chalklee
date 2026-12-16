@@ -26,8 +26,10 @@ function parentName(folder: string) {
 }
 
 /** The pane header's title: the current workspace, opening a menu of recent ones. */
-export function WorkspaceSwitcher({ current, recent, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder }: {
+export function WorkspaceSwitcher({ current, recent, fixed = false, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder }: {
   current: RecentWorkspace | null;
+  /** In a browser the workspace is the one ChalkLee has open on its computer: shown, not switched. */
+  fixed?: boolean;
   recent: readonly RecentWorkspace[];
   openRequest?: number | null;
   onOpenRequestHandled?(): void;
@@ -37,6 +39,12 @@ export function WorkspaceSwitcher({ current, recent, openRequest, onOpenRequestH
   onChooseFolder(): void;
   onForgetFolder(path: string): void;
 }) {
+  if (fixed) {
+    return <div className="sidebar-pane-workspace fixed" title={current?.name}>
+      <FolderRoot size={15} aria-hidden="true" />
+      <strong>{current?.name ?? ""}</strong>
+    </div>;
+  }
   // With nothing to list, the folder dialog opens directly.
   if (!current && !recent.length) {
     return <button type="button" className="sidebar-pane-workspace" title="打开本地文件夹" onClick={onChooseFolder}>

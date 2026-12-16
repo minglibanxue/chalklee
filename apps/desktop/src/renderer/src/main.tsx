@@ -16,7 +16,7 @@ import "./styles/hover.css";
 const browserDocumentOnly = !window.chalkLee && /^https?:$/.test(location.protocol)
   && new URLSearchParams(location.search).has("file")
   && new URLSearchParams(location.search).get("view") !== "workspace";
-installBrowserApi();
+const browserAccess = installBrowserApi();
 installQuestionKindUpgrade();
 
 window.addEventListener("error", (event) => {
@@ -67,6 +67,9 @@ class RendererErrorBoundary extends React.Component<React.PropsWithChildren, { e
 const rendererMode = new URLSearchParams(window.location.search);
 if (rendererMode.has("import-preview")) void import("./conversion/importPreview").then(module => module.startImportPreview());
 else if (rendererMode.has("conversion-worker")) void import("./conversion/worker").then(module => module.startConversionWorker());
+else if (browserAccess === "remote-unpaired") void import("./app/RemotePairing").then(({ RemotePairing }) => ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode><RemotePairing /></React.StrictMode>
+));
 else ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <RendererErrorBoundary><App documentOnly={browserDocumentOnly} /></RendererErrorBoundary>

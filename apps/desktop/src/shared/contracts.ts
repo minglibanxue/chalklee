@@ -3,7 +3,7 @@ import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedI
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView, OcrSwitched } from "./settings/ocr";
-import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
+import type { AboutInfo, AppUpdateState, McpSettingsView, RemoteAccessView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
@@ -205,6 +205,18 @@ export type ExportChalkLeePdfResult =
   | { canceled: true }
   | { canceled: false; filePath: string; byteLength: number; studentPath?: string };
 
+/** The browser editor receives exports as downloads on its own device instead of saving through this computer's dialog. */
+export type BrowserDownloadRequest =
+  | { format: "pdf"; request: ExportChalkLeePdfRequest }
+  | { format: "docx"; request: ExportChalkLeeDocxRequest }
+  | { format: "md"; request: ExportChalkLeeMdRequest };
+
+export interface BrowserDownloadFile {
+  name: string;
+  mediaType: string;
+  data: ArrayBuffer;
+}
+
 export interface ExportChalkLeeDocxRequest extends DocumentOutputOptions {
   sourcePath: string;
   suggestedName: string;
@@ -262,6 +274,8 @@ export interface WindowControlsApi {
 
 export interface ChalkLeeDesktopApi {
   platform: string;
+  /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
+  browser?: { remote: boolean };
   /** Present only on Windows. */
   windowControls?: WindowControlsApi;
   registerAgentEditor(editorId: string, path: string): Promise<void>;
@@ -353,6 +367,11 @@ export interface ChalkLeeDesktopApi {
   listAiModels(draft: AiServiceDraft): Promise<string[]>;
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
+  getRemoteAccess(): Promise<RemoteAccessView>;
+  setRemoteAccessEnabled(enabled: boolean): Promise<RemoteAccessView>;
+  removeRemoteDevice(id: string): Promise<RemoteAccessView>;
+  /** A device paired, or the pairing code changed. */
+  onRemoteAccessChanged(listener: (view: RemoteAccessView) => void): () => void;
   /** Whether closing the window hides it in the notification area rather than quitting. */
   getCloseToTray(): Promise<boolean>;
   setCloseToTray(enabled: boolean): Promise<boolean>;

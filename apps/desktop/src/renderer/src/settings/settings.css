@@ -967,3 +967,22 @@
   .settings-dialog, .settings-leave-layer, .settings-leave-dialog, .settings-flash { animation: none; }
   .settings-dialog *, .settings-dialog *::before, .settings-dialog *::after { transition-duration: .01ms !important; }
 }
+
+/* Remote access: a QR code beside the two steps another device takes. */
+.settings-remote-pairing { display: flex; align-items: flex-start; gap: 18px; padding: 16px; }
+.settings-remote-qr { width: 132px; height: 132px; flex: none; border: .5px solid var(--settings-line); border-radius: 9px; }
+/* Scanners need dark on light whatever the appearance: Radix gray 1 and 12 of the light scale. */
+.settings-remote-qr-light { fill: #fcfcfc; }
+.settings-remote-qr-dark { fill: #202020; }
+.settings-remote-steps { min-width: 0; flex: 1; display: grid; gap: 14px; margin: 0; padding: 0 0 0 18px; color: var(--cm-ui-text); font-size: var(--cm-font-size-body); line-height: 1.6; }
+.settings-remote-steps > li { min-width: 0; display: grid; gap: 6px; }
+.settings-remote-steps > li::marker { color: var(--cm-ui-muted); }
+.settings-remote-address { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.settings-remote-address > code { min-width: 0; overflow: hidden; color: var(--cm-ui-heading); font-family: inherit; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.settings-remote-address-select { min-width: 0; }
+.settings-dialog .settings-remote-address .settings-copy-button { position: static; flex: none; }
+.settings-remote-code { display: flex; align-items: baseline; gap: 10px; }
+.settings-remote-code > strong { color: var(--cm-ui-heading); font-size: var(--cm-font-size-title); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: .12em; user-select: text; }
+.settings-remote-code > small { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.settings-remote-empty { margin: 0; padding: 14px 16px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-body); }
+.settings-remote-device-error { margin: 0; padding: 10px 16px 0; }

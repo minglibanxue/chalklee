@@ -1296,7 +1296,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** The file tree and the tag tree share the header title; only the file tree's opens from its context menu. */
   function renderWorkspaceSwitcher(fileTree: boolean) {
-    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces}
+    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces} fixed={Boolean(window.chalkLee.browser)}
       openRequest={fileTree ? workspaceMenuRequest : null} onOpenRequestHandled={() => setWorkspaceMenuRequest(null)}
       onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }}
       onForgetFolder={folder => { window.chalkLee.forgetRecentWorkspace(folder).then(setRecentWorkspaces).catch(() => undefined); }} />;
@@ -3645,9 +3645,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onCreate: startTreeCreation,
     onRefresh: () => { void refreshWorkspace({ announce: true }); },
-    onSwitchWorkspace: openWorkspaceMenu,
-    onReveal: path => { void window.chalkLee.revealWorkspaceEntry(path).catch(error => notify(errorMessage(error))); },
-    onCopyPath: (path, relative) => { void window.chalkLee.copyWorkspacePath(path, relative).then(() => notify(relative ? "相对路径已复制" : "路径已复制")).catch(error => notify(errorMessage(error))); },
+    // A browser cannot switch ChalkLee's workspace; another device cannot open this computer's folders or use its paths.
+    ...(window.chalkLee.browser ? {} : { onSwitchWorkspace: openWorkspaceMenu }),
+    ...(window.chalkLee.browser?.remote ? {} : {
+      onReveal: (path: string) => { void window.chalkLee.revealWorkspaceEntry(path).catch(error => notify(errorMessage(error))); },
+      onCopyPath: (path: string, relative: boolean) => { void window.chalkLee.copyWorkspacePath(path, relative).then(() => notify(relative ? "相对路径已复制" : "路径已复制")).catch(error => notify(errorMessage(error))); }
+    }),
     conversion: {
       count: node => conversionTargets(node, conversionTasks).start.length,
       onConvert: node => convertTargets(conversionTargets(node, conversionTasks)),

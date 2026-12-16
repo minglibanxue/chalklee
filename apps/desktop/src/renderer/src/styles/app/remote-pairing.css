@@ -1,0 +1,112 @@
+/* Another device opening ChalkLee before it is paired: one column with the code, centred like the start page. */
+.remote-pairing {
+  min-height: 100%;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 32px 24px 72px;
+  color: var(--cm-ui-text);
+  background-color: var(--cm-theme-canvas-tint);
+}
+
+.remote-pairing-panel {
+  width: min(320px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-block: auto;
+  text-align: center;
+}
+
+.remote-pairing-logo {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+}
+
+.remote-pairing-panel h1 {
+  margin: 0;
+  color: var(--cm-ui-heading);
+  font-size: var(--cm-font-size-title);
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.remote-pairing-panel > p {
+  margin: 0;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-body);
+  line-height: 20px;
+}
+
+.remote-pairing-code {
+  width: 100%;
+  height: 48px;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: .5px solid var(--cm-ui-border-strong);
+  border-radius: 10px;
+  color: var(--cm-ui-heading);
+  background: var(--cm-ui-surface-raised);
+  font: inherit;
+  font-size: var(--cm-font-size-title);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: .4em;
+  text-align: center;
+  text-indent: .4em;
+}
+
+.remote-pairing-code::placeholder {
+  color: var(--cm-ui-subtle);
+  font-weight: 400;
+}
+
+.remote-pairing-code:focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48);
+  outline-offset: 1px;
+}
+
+.remote-pairing-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--cm-ui-danger);
+  font-size: var(--cm-font-size-small);
+  line-height: 18px;
+  text-align: left;
+}
+
+.remote-pairing-error > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.remote-pairing-submit {
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--cm-theme-on-accent);
+  background: var(--cm-theme-accent-strong);
+  font: inherit;
+  font-size: var(--cm-font-size-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.remote-pairing-submit:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.remote-pairing-submit:focus-visible {
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48);
+  outline-offset: 2px;
+}

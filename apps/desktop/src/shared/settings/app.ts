@@ -19,6 +19,19 @@ export interface McpSettingsView {
   platform: string;
 }
 
+/** Other devices opening this computer's workspace in a browser, over the LAN or Tailscale. */
+export interface RemoteAccessView {
+  enabled: boolean;
+  /** Listening for other devices. */
+  running: boolean;
+  error?: string;
+  /** Addresses other devices can open, LAN first. */
+  addresses: { kind: "lan" | "tailscale"; url: string }[];
+  /** The code a new device types, shown only while running. */
+  pairing?: { code: string; expiresAt: number };
+  devices: { id: string; name: string; pairedAt: number; lastSeenAt?: number }[];
+}
+
 export interface AboutInfo {
   name: string;
   version: string;

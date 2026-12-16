@@ -11,7 +11,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import type { ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
+import type { BrowserDownloadFile, BrowserDownloadRequest, ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
@@ -29,7 +29,9 @@ import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from ".
 import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
-import type { AboutInfo, McpLaunchConfig, McpSettingsView } from "../shared/settings/app";
+import type { AboutInfo, McpLaunchConfig, McpSettingsView, RemoteAccessView } from "../shared/settings/app";
+import { PairingCode, REMOTE_ACCESS_PORT, RemoteDeviceStore, remoteAddresses } from "./agent/remoteAccess";
+import JSZip from "jszip";
 import { commandLineSafeLaunch, windowsAliasDirectory, windowsDirectoryLink, windowsShortPath } from "./agent/mcpLaunchPath";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
@@ -236,6 +238,10 @@ const trayClose = createTrayCloseGuard({
 });
 let localAgentServer: LocalAgentServer | undefined;
 let localAgentServerError: string | undefined;
+let remoteDevices: RemoteDeviceStore | undefined;
+let remoteAccessError: string | undefined;
+const remotePairing = new PairingCode(() => sendRemoteAccessChanged());
+const remoteAccessPort = () => !app.isPackaged && process.env.CHALKLEE_REMOTE_PORT ? Number(process.env.CHALKLEE_REMOTE_PORT) : REMOTE_ACCESS_PORT;
 let externalImports: ExternalImportService | undefined;
 const desktopDocumentLinks = new DesktopDocumentLinks();
 const systemDocuments = new SystemDocumentQueue((file, error) => {
@@ -777,6 +783,106 @@ async function mcpSettingsView(): Promise<McpSettingsView> {
   };
 }
 
+function remoteAccessView(): RemoteAccessView {
+  const running = Boolean(localAgentServer?.remoteListening);
+  return {
+    enabled: remoteDevices?.enabled ?? false,
+    running,
+    ...(remoteAccessError ? { error: remoteAccessError } : {}),
+    addresses: running ? remoteAddresses(remoteAccessPort()) : [],
+    ...(running ? { pairing: remotePairing.current() } : {}),
+    devices: (remoteDevices?.devices ?? []).map(({ id, name, pairedAt, lastSeenAt }) => ({ id, name, pairedAt, ...(lastSeenAt ? { lastSeenAt } : {}) }))
+  };
+}
+
+function sendRemoteAccessChanged() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("settings:remote-changed", remoteAccessView());
+}
+
+/** Listens for other devices while the teacher has remote access on, after the local server is up. */
+async function applyRemoteAccess() {
+  const server = localAgentServer;
+  if (!server?.listening || !remoteDevices) return;
+  remoteAccessError = undefined;
+  if (!remoteDevices.enabled) {
+    await server.stopRemote();
+    remotePairing.clear();
+    return;
+  }
+  const port = remoteAccessPort();
+  try {
+    await server.startRemote(port);
+    console.info(`[chalklee-remote] 远程访问已开启，端口 ${port}`);
+  } catch (error) {
+    remoteAccessError = (error as NodeJS.ErrnoException).code === "EADDRINUSE" ? `端口 ${port} 已被其他程序占用，请关闭它后重新打开远程访问。`
+      : error instanceof Error ? error.message : "远程访问启动失败。";
+    console.warn(`[chalklee-remote] ${remoteAccessError}`);
+  }
+}
+
+/**
+ * An export for the browser editor, returned to download on its own device: no dialog on this computer and
+ * nothing written into the workspace.
+ */
+async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDownloadFile[]> {
+  const root = workspaceRoot;
+  if (!root) throw new Error("尚未打开工作区。");
+  const { format, request } = input ?? {} as BrowserDownloadRequest;
+  if (format !== "pdf" && format !== "docx" && format !== "md") throw new Error("不支持的导出格式。");
+  const markdown = typeof request?.sourcePath === "string" && isMarkdownKind(path.extname(request.sourcePath).slice(1).toLocaleLowerCase());
+  if (markdown) throw new Error("浏览器中请点“打印”，在打印窗口中选择“存储为 PDF”。");
+  const sourcePath = assertWorkspaceChalkLeePath(root, request.sourcePath);
+  if ((await resolveWorkspaceEntry(root, sourcePath)).kind !== "file") throw new Error("只能从当前文档导出。");
+  if (!(request.data instanceof ArrayBuffer)) throw new Error("未收到当前文档内容，请重新打开文档后再导出。");
+  const checked = (bytes: Uint8Array) => {
+    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  };
+  if (format === "pdf") {
+    const pdfRequest = request as ExportChalkLeePdfRequest;
+    if (pdfExportInProgress) throw new Error("已有 PDF 正在生成，请稍候再试。");
+    pdfExportInProgress = true;
+    try {
+      const archive = new Uint8Array(pdfRequest.data!);
+      const studentCopy = Boolean(pdfRequest.view?.studentCopy);
+      const name = safeExportName(pdfRequest.suggestedName, "pdf", exportSuffix(pdfRequest.view));
+      const teacher = await renderChalkLeePdf(archive, studentCopy ? { ...pdfRequest.view, pages: undefined } : (pdfRequest.view ?? {}), assistantPreviews.signal);
+      if (teacher.byteLength < 5 || teacher.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("PDF 生成结果无效，请重试。");
+      const files: BrowserDownloadFile[] = [{ name, mediaType: "application/pdf", data: checked(teacher) }];
+      if (studentCopy) {
+        const student = await renderChalkLeePdf(archive, { ...pdfRequest.view, version: "student", answers: false, analysis: false, answerSpace: pdfRequest.view?.studentAnswerSpace !== false, notes: false, studentCopy: false, pages: undefined }, assistantPreviews.signal);
+        files.push({ name: studentExportName(name), mediaType: "application/pdf", data: checked(student) });
+      }
+      return files;
+    } finally {
+      pdfExportInProgress = false;
+    }
+  }
+  const archive = await readChalkLeeArchive(request.data);
+  if (format === "docx") {
+    const docx = request as ExportChalkLeeDocxRequest;
+    const name = safeExportName(docx.suggestedName, "docx", exportSuffix({ version: docx.version, studentCopy: docx.studentCopy }));
+    const mediaType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const files: BrowserDownloadFile[] = [{ name, mediaType, data: checked(await renderChalkLeeDocx(archive, docx)) }];
+    if (docx.studentCopy && (docx.answers || docx.analysis || docx.notes)) {
+      const student = await renderChalkLeeDocx(archive, { ...docx, version: "student", answers: false, analysis: false, answerSpace: docx.studentAnswerSpace !== false, notes: false, studentCopy: false });
+      files.push({ name: studentExportName(name), mediaType, data: checked(student) });
+    }
+    return files;
+  }
+  const md = request as ExportChalkLeeMdRequest;
+  const name = safeExportName(md.suggestedName, "md", exportSuffix({ version: md.version }));
+  const base = name.replace(/\.md$/i, "");
+  // Pictures travel with it in a folder named after the file, packed together into one download.
+  const exported = createChalkLeeMarkdown(archive, { ...md, assetFolder: `${base} 图片` });
+  const text = new TextEncoder().encode(exported.markdown);
+  if (!exported.assets.length) return [{ name, mediaType: "text/markdown", data: checked(text) }];
+  const zip = new JSZip();
+  zip.file(name, text);
+  for (const asset of exported.assets) zip.file(asset.path, asset.data);
+  return [{ name: `${base}.zip`, mediaType: "application/zip", data: checked(await zip.generateAsync({ type: "uint8array" })) }];
+}
+
 function aboutInfo(): AboutInfo {
   const system = process.platform === "darwin" ? `macOS ${process.getSystemVersion()}` : process.platform === "win32" ? `Windows ${os.release()}` : `${os.type()} ${os.release()}`;
   return {
@@ -881,6 +987,19 @@ function registerSettingsIpc(): void {
     await localAgentServer?.setMcpEnabled(preferences.mcpEnabled);
     console.info(`[chalklee-mcp] 外部连接${preferences.mcpEnabled ? "已开启" : "已关闭"}`);
     return mcpSettingsView();
+  });
+  ipcMain.handle("settings:remote", event => { fromWindow(event); return remoteAccessView(); });
+  ipcMain.handle("settings:set-remote-enabled", async (event, enabled: unknown) => {
+    fromWindow(event);
+    if (!remoteDevices) throw new Error("ChalkLee 本地服务尚未就绪，请稍后再试。");
+    await remoteDevices.setEnabled(enabled === true);
+    await applyRemoteAccess();
+    return remoteAccessView();
+  });
+  ipcMain.handle("settings:remove-remote-device", async (event, id: unknown) => {
+    fromWindow(event);
+    if (remoteDevices && typeof id === "string" && await remoteDevices.remove(id)) localAgentServer?.disconnectRemote();
+    return remoteAccessView();
   });
   ipcMain.handle("settings:close-to-tray", async event => { fromWindow(event); return (await readAppPreferences()).closeToTray; });
   ipcMain.handle("settings:document-fonts", (event, fonts: unknown) => { fromWindow(event); setDocxDefaultFonts(fonts); });
@@ -2120,9 +2239,13 @@ async function startLocalAgentServer() {
       mainWindow?.webContents.send("workspace:changed", change);
     }
   });
+  remoteDevices = new RemoteDeviceStore(path.join(app.getPath("userData"), "remote-access.json"));
+  await remoteDevices.load();
   localAgentServer = new LocalAgentServer({
     port: process.env.CHALKLEE_MCP_PORT ? Number(process.env.CHALKLEE_MCP_PORT) : undefined,
     rendererDirectory: path.join(__dirname, "../renderer"),
+    ...(!app.isPackaged && process.env.ELECTRON_RENDERER_URL ? { devRendererUrl: process.env.ELECTRON_RENDERER_URL } : {}),
+    remote: { devices: remoteDevices, pairing: remotePairing, paired: () => sendRemoteAccessChanged() },
     pages: { resolve: url => htmlPages.resolve(url), reportMiss: url => htmlPages.reportMiss(url) },
     connectionChanged: (id, connected) => conversionQueue.updateExternalConnection(id, connected),
     createMcp: async ({ connecting, ...context }) => { const mcp = await import("./agent/mcp"); return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { notes: await mcp.connectionNotes(externalImports!) } : {}), app: () => {
@@ -2145,6 +2268,7 @@ async function startLocalAgentServer() {
         const reply = args[0] as AgentEditorReply; agentEditors.reply(`browser:${args[1]}`, reply); return;
       }
       if (channel === "document:open-in-app") return openDocumentInApp(args[0]);
+      if (channel === "chalklee:download") return browserDownload(args[0] as BrowserDownloadRequest);
       if (channel === "chalklee:export-pdf") {
         const request = args[0] as ExportChalkLeePdfRequest;
         if (typeof request?.sourcePath !== "string" || path.extname(request.sourcePath).toLowerCase() !== ".chalklee") {
@@ -2171,6 +2295,7 @@ async function startLocalAgentServer() {
   await writeFile(nextConnectionFile, JSON.stringify({ ...connection, pid: process.pid }, null, 2), { mode: 0o600 });
   await rename(nextConnectionFile, connectionFile);
   console.info(`[chalklee-mcp] ${connection.mcpUrl}（外部连接${localAgentServer.mcpAvailable ? "已开启" : "已关闭"}）`);
+  await applyRemoteAccess();
 }
 
 app.whenReady().then(async () => {
@@ -2277,7 +2402,7 @@ app.on("before-quit", event => {
   agentEditors.close();
   activeImport?.controller.abort();
   workspaceTree.close();
-  void Promise.allSettled([assistantClosing, externalImports?.close(), localAgentServer?.close(), conversionQueue?.shutdown(), watcher?.close(), libraryEditing]).then(async () => {
+  void Promise.allSettled([assistantClosing, externalImports?.close(), localAgentServer?.close(), remoteDevices?.flush(), conversionQueue?.shutdown(), watcher?.close(), libraryEditing]).then(async () => {
     // A conversion finishing its save may still write tag groups. Stop those
     // producers first, then drain the question bank's durable writes.
     await questionBank.dispose().catch(error => console.error("[question-bank] 退出时无法完成写入", error));

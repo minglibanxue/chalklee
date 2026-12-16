@@ -1,13 +1,14 @@
 import { AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, aiModelLabel, aiProviderPreset, isAiCliProvider, type AiProviderId, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { THEME_COLOR_OPTIONS } from "../theme/palette";
 
-export type SettingsPage = "general" | "ai" | "mcp" | "about";
+export type SettingsPage = "general" | "ai" | "mcp" | "remote" | "about";
 export type McpClientTab = "workbuddy" | "doubao-work" | "qwen-work" | "codex" | "antigravity" | "json";
 
 export const SETTINGS_PAGES: readonly { id: SettingsPage; label: string }[] = [
   { id: "general", label: "通用" },
   { id: "ai", label: "ChalkLee AI" },
   { id: "mcp", label: "外部 AI 连接" },
+  { id: "remote", label: "远程访问" },
   { id: "about", label: "关于" }
 ];
 
@@ -38,6 +39,8 @@ const mcp = (anchor: string, title: string, description: string, keywords: strin
   ({ id: anchor, title, description, keywords, target: { page: "mcp", anchor, ...(mcpTab ? { mcpTab } : {}) } });
 const general = (anchor: string, title: string, description: string, keywords: string[]): SettingsSearchItem =>
   ({ id: anchor, title, description, keywords, target: { page: "general", anchor } });
+const remote = (anchor: string, title: string, description: string, keywords: string[]): SettingsSearchItem =>
+  ({ id: anchor, title, description, keywords, target: { page: "remote", anchor } });
 const about = (anchor: string, title: string, description: string, keywords: string[]): SettingsSearchItem =>
   ({ id: anchor, title, description, keywords, target: { page: "about", anchor } });
 
@@ -75,6 +78,9 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-command", "程序位置", "Claude Code、Codex 等命令行工具的安装位置，留空时自动查找", ["cli", "命令行", "路径", "安装位置", "可执行文件", "claude", "codex", "豆包 CLI", "doubao"], "current"),
   ai("ai-proxy", "网络代理", "不使用代理、跟随系统代理或自定义代理", ["proxy", "代理", "socks", "http", "vpn", "网络"], "current"),
   ai("ai-test", "测试连接", "向所选模型发送一条简短消息，检查 Key、地址和模型是否可用", ["测试", "连接", "检查", "test"], "current"),
+  remote("remote-enabled", "允许其他设备访问", "同一局域网或 Tailscale 网络中的设备用浏览器打开这台电脑的工作区", ["远程", "远程访问", "局域网", "tailscale", "浏览器", "网页", "手机", "平板", "ipad", "其他设备", "另一台电脑", "开关"]),
+  remote("remote-pairing", "添加设备", "地址、二维码和配对码", ["配对", "配对码", "二维码", "扫码", "地址", "端口", "5275", "添加设备", "连接"]),
+  remote("remote-devices", "已配对的设备", "查看或移除可以访问的设备", ["设备", "已配对", "移除", "删除", "撤销", "访问记录"]),
   mcp("mcp-enabled", "允许外部 AI 应用连接", "WorkBuddy、豆包工作、千问办公、Codex、Antigravity 等连接并使用 ChalkLee", ["mcp", "开关", "开启", "关闭", "打开", "agent", "外部", "连接"]),
   mcp("mcp-status", "连接状态", "本机连接服务的地址和运行状态", ["状态", "端口", "地址", "127.0.0.1", "status", "port"]),
   mcp("mcp-ocr", "外部 AI 的文字识别（OCR）", "外部 AI 转换扫描件和图片页时识别更快、裁图更准", ["ocr", "文字识别", "扫描", "扫描件", "图片版", "识别", "调用", "外部", "workbuddy", "codex", "antigravity", "转换"]),
