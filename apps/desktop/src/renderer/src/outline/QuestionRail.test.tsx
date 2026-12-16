@@ -79,6 +79,33 @@ describe("outline rail on the paper's edge", () => {
     expect(onOutline).toHaveBeenCalledWith(headings[0]);
   });
 
+  it("offers a heading-depth picker in the pinned bookmark panel and reports changes", () => {
+    const headings: OutlineItem[] = [
+      { id: "h1", label: "第一章", level: 1, kind: "heading", target: "h1" },
+      { id: "h2", label: "第一节", level: 2, kind: "heading", target: "h2" }
+    ];
+    const onChange = vi.fn();
+    const { card } = mount({ outline: headings, side: "left", pinned: true, label: "书签", headingDepth: { value: 1, onChange } });
+    const select = card().querySelector<HTMLSelectElement>("select[aria-label='显示标题层级']")!;
+    expect(select.value).toBe("1");
+    expect(Array.from(select.options).map(option => option.textContent)).toEqual(["仅标题一", "标题一至二", "标题一至三", "标题一至四", "标题一至五", "标题一至六"]);
+    select.options[1].selected = true;
+    act(() => select.dispatchEvent(new window.Event("change", { bubbles: true })));
+    expect(onChange).toHaveBeenCalledWith(2);
+  });
+
+  it("keeps the picker reachable when the chosen depth has no headings", () => {
+    const onChange = vi.fn();
+    const { card } = mount({ outline: [], side: "left", pinned: true, label: "书签", headingDepth: { value: 1, onChange } });
+    expect(card().querySelector(".question-rail-empty")?.textContent).toBe("当前层级没有标题");
+    expect(card().querySelector("select[aria-label='显示标题层级']")).not.toBeNull();
+  });
+
+  it("keeps the right-hand question rail free of the heading-depth picker", () => {
+    const { card } = mount();
+    expect(card().querySelector("select")).toBeNull();
+  });
+
   it("opens the whole outline from the rail, jumps to a question while staying open, and closes with Escape", () => {
     const { rail, track, card, entry, onOutline } = mount({ currentQuestionId: "a", basketQuestionIds: new Set(["q1"]) });
     expect(rail()!.classList.contains("is-open")).toBe(false);

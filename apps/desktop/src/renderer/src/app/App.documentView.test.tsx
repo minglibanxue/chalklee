@@ -798,6 +798,55 @@ describe("independent browser document view", () => {
     expect(document.querySelector(".question-rail.is-left")).toBeNull();
   });
 
+  it("filters bookmark headings by the chosen level and remembers the choice", async () => {
+    storage.set("chalklee.bookmarks-heading-depth", "2");
+    emittedOutline = [
+      { id: "h1", label: "第一章 函数", level: 1, kind: "heading", target: "h1" },
+      { id: "h2", label: "第一节 概念", level: 2, kind: "heading", target: "h2" },
+      { id: "h3", label: "一、定义", level: 3, kind: "heading", target: "h3" },
+      { id: "q1", label: "第 1 题", level: 4, kind: "question", target: "q1" }
+    ];
+    const shell = document.createElement("div");
+    shell.className = "chalklee-editor-scroll-shell";
+    scrollElement = document.createElement("div");
+    scrollElement.className = "chalklee-editor-scroll";
+    shell.append(scrollElement);
+    document.body.append(shell);
+    await mount(false);
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>(".workspace-view-controls button[aria-label='书签']")!.dispatchEvent(new window.Event("click", { bubbles: true }));
+    });
+    const rail = () => document.querySelector<HTMLElement>(".question-rail.is-left.is-open")!;
+    const listed = () => Array.from(rail().querySelectorAll("[data-outline-id]")).map(entry => entry.getAttribute("data-outline-id"));
+    const depth = () => rail().querySelector<HTMLSelectElement>("select[aria-label='显示标题层级']")!;
+    expect(depth().value).toBe("2");
+    expect(listed()).toEqual(["h1", "h2"]);
+    depth().options[0].selected = true;
+    await act(async () => { depth().dispatchEvent(new window.Event("change", { bubbles: true })); });
+    expect(storage.get("chalklee.bookmarks-heading-depth")).toBe("1");
+    expect(listed()).toEqual(["h1"]);
+    expect(goToOutline).not.toHaveBeenCalled();
+  });
+
+  it("keeps the bookmark panel open when no heading matches the saved level", async () => {
+    storage.set("chalklee.bookmarks-heading-depth", "1");
+    emittedOutline = [{ id: "h2", label: "第一节", level: 2, kind: "heading", target: "h2" }];
+    const shell = document.createElement("div");
+    shell.className = "chalklee-editor-scroll-shell";
+    scrollElement = document.createElement("div");
+    scrollElement.className = "chalklee-editor-scroll";
+    shell.append(scrollElement);
+    document.body.append(shell);
+    await mount(false);
+    const toggle = document.querySelector<HTMLButtonElement>(".workspace-view-controls button[aria-label='书签']")!;
+    expect(toggle.disabled).toBe(false);
+    await act(async () => { toggle.dispatchEvent(new window.Event("click", { bubbles: true })); });
+    const rail = document.querySelector<HTMLElement>(".question-rail.is-left.is-open")!;
+    expect(rail).not.toBeNull();
+    expect(rail.querySelector("select[aria-label='显示标题层级']")).not.toBeNull();
+    expect(rail.querySelector(".question-rail-empty")?.textContent).toBe("当前层级没有标题");
+  });
+
   it("waits for a newly opened document to finish pagination before navigating to the requested page", async () => {
     deferChalkLeePagination = true;
     await mount(false);

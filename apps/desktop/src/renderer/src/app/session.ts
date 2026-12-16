@@ -14,11 +14,23 @@ export const RECENT_DOCUMENTS_KEY = "chalklee.recent-documents";
 export const SIDEBAR_WIDTHS_KEY = "chalklee.sidebar-widths";
 /** Whether the paper's left bookmark panel is open, on this computer and in every workspace. */
 export const BOOKMARKS_OPEN_KEY = "chalklee.bookmarks-open";
+/** Deepest heading level the bookmark panel lists; 1 lists only 标题一, 6 lists every heading. */
+export const BOOKMARKS_HEADING_DEPTH_KEY = "chalklee.bookmarks-heading-depth";
+export const DEFAULT_BOOKMARK_HEADING_DEPTH = 6;
 export const MAX_RECENT_DOCUMENTS = 8;
 
 export function loadBookmarksOpen(): boolean {
   try { return localStorage.getItem(BOOKMARKS_OPEN_KEY) === "true"; }
   catch { return false; }
+}
+
+export function loadBookmarkHeadingDepth(): number {
+  try {
+    const value = Number(localStorage.getItem(BOOKMARKS_HEADING_DEPTH_KEY));
+    return Number.isInteger(value) && value >= 1 && value <= DEFAULT_BOOKMARK_HEADING_DEPTH ? value : DEFAULT_BOOKMARK_HEADING_DEPTH;
+  } catch {
+    return DEFAULT_BOOKMARK_HEADING_DEPTH;
+  }
 }
 
 /**
