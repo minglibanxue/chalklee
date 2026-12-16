@@ -268,8 +268,8 @@ export function chalkLeeSelectionToBlankTransaction(state: EditorState, widthPt?
 }
 
 /**
- * The question's 变填空 button and ⌘/Ctrl+Shift+U: the selected words become one fill-in line, measured on the paper,
- * as one undoable step. True when there was a selection to replace; nothing changes otherwise.
+ * The question's 变填空 button: the selected words become one fill-in line, measured on the paper, as one
+ * undoable step. True when there was a selection to replace; nothing changes otherwise.
  */
 export function fillChalkLeeSelectionBlank(view: EditorView): boolean {
   const { from, to } = view.state.selection;
@@ -339,14 +339,8 @@ export function chalkLeeBlankNodeView(initial: ProseMirrorNode, decorations: rea
 
 export const ChalkLeeBlankTypingExtension = Extension.create({
   name: "chalkLeeBlankTyping",
-  // Ahead of the question authoring handlers, which leave these keys alone beside a blank.
+  // Ahead of the question authoring handlers beside a blank.
   priority: 1_300,
-  addKeyboardShortcuts() {
-    return {
-      // ⌘/Ctrl+Shift+U: beside ⌘/Ctrl+U for 下划线, the fill-in line the selected words make.
-      "Mod-Shift-u": () => fillChalkLeeSelectionBlank(this.editor.view)
-    };
-  },
   addProseMirrorPlugins: () => [new Plugin<ChalkLeeBlankCaret | null>({
     key: caretKey,
     state: {

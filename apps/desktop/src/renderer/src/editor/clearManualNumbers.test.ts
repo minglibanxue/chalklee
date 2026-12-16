@@ -130,7 +130,7 @@ describe("取消选中题目的手动编号", () => {
 });
 
 describe("取消手动编号的快捷键", () => {
-  it("Ctrl+F12 clears the selected questions in one undoable step", () => {
+  it("Ctrl+9 clears the selected questions in one undoable step", () => {
     const paper = doc(
       question("q1", { mode: "fixed", label: "例1" }),
       question("q2", { mode: "fixed", label: "例2" })
@@ -150,7 +150,7 @@ describe("取消手动编号的快捷键", () => {
       config: { addKeyboardShortcuts(this: unknown): Record<string, () => boolean> };
     };
     const shortcuts = config.config.addKeyboardShortcuts.call({ editor });
-    expect(shortcuts["Mod-F12"]()).toBe(true);
+    expect(shortcuts["Mod-9"]()).toBe(true);
     expect(numberById(state.doc, "q1")).toEqual({ mode: "auto" });
     expect(numberById(state.doc, "q2")).toEqual({ mode: "auto" });
     expect(undo(state, transaction => { state = state.apply(transaction); })).toBe(true);

@@ -1,6 +1,6 @@
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState, NodeSelection, TextSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, TextSelection, type Plugin } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
@@ -193,25 +193,5 @@ describe("typing a fill-in line into a question", () => {
 
   it("makes a 解答题 a 填空题 by its shape, like pasting the same text", () => {
     expect(chalkLeeQuestionShape(typeUnderscores(stemDoc([text("最小值是")])))).toMatchObject({ blanks: true });
-  });
-});
-
-describe("设为填空线的快捷键", () => {
-  it("Ctrl+Shift+U turns the selected words into a fill-in line, one step as the toolbar button does", () => {
-    const doc = line(text("光速约为 30 万千米每秒"));
-    let state = EditorState.create({ schema, doc, selection: TextSelection.create(doc, 1, 5) });
-    const view = {
-      get state() { return state; },
-      dispatch(transaction: Transaction) { state = state.apply(transaction); }
-    };
-    const config = ChalkLeeBlankTypingExtension as unknown as {
-      config: { addKeyboardShortcuts(this: unknown): Record<string, () => boolean> };
-    };
-    const shortcuts = config.config.addKeyboardShortcuts.call({ editor: { view } });
-    expect(shortcuts["Mod-Shift-u"]()).toBe(true);
-    expect(shape(state.doc)).toBe("[:48] 30 万千米每秒");
-    // Without a selection there is nothing to replace.
-    expect(shortcuts["Mod-Shift-u"]()).toBe(false);
-    expect(shape(state.doc)).toBe("[:48] 30 万千米每秒");
   });
 });

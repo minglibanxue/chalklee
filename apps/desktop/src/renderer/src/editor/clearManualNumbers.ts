@@ -81,13 +81,13 @@ export function clearChalkLeeManualNumbers(view: EditorView, positions?: readonl
   return result.count;
 }
 
-/** ⌘/Ctrl+F12 clears the manual numbers of the selected questions, so 题类 or order names them from then on. */
+/** ⌘/Ctrl+9 clears the manual numbers of the selected questions, so 题类 or order names them from then on. */
 export const ChalkLeeClearManualNumbersKeysExtension = Extension.create({
   name: "chalkLeeClearManualNumbersKeys",
   priority: 1_000,
   addKeyboardShortcuts() {
     return {
-      "Mod-F12": () => {
+      "Mod-9": () => {
         clearChalkLeeManualNumbers(this.editor.view);
         return true;
       }
