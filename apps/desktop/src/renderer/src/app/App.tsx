@@ -65,7 +65,6 @@ import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
 import { RuleConversionPanel, type RulePanelPoint } from "../conversion/RuleConversionPanel";
-import { setConversionMethod } from "../conversion/conversionMethod";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
@@ -528,7 +527,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, []);
   /** The original or note whose markers the teacher is checking before converting by rules. */
   // Converting by rules is tried in the right pane beside its original; the pane gives back what it showed before.
-  const [rulesFor, setRulesFor] = useState<{ path: string; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
+  const [rulesFor, setRulesFor] = useState<{ path: string; useAi(): void; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
   const [rulesPoint, setRulesPoint] = useState<RulePanelPoint>();
   const rulesPointSeq = useRef(0);
   // A template's sample paper is no file: it has no conversion record or versions to read.
@@ -2888,8 +2887,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setInspectorOpen(false);
     setInspectorExplicitOpen(false);
   }
-  function openRulesPanel(path: string) {
-    setRulesFor(current => current?.path === path ? current : { path, restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } });
+  function openRulesPanel(path: string, useAi: () => void) {
+    setRulesFor(current => ({ path, useAi, restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } }));
     setRightPanel("rules");
     showRightPane();
   }
@@ -4670,7 +4669,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startSavedConversion} onConvertByRules={() => openRulesPanel(activeTab.file.path)}
+                  onStart={startSavedConversion} onPreviewRules={useAi => openRulesPanel(activeTab.file.path, useAi)}
                   onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
@@ -5046,7 +5045,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onLocate={locateInOriginal} onClose={closeRulesPanel} onConvert={async () => {
                 await startSavedConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules" });
                 closeRulesPanel();
-              }} onUseAi={() => { setConversionMethod("ai"); closeRulesPanel(); }} />
+              }} onUseAi={() => { rulesFor.useAi(); closeRulesPanel(); }} />
           </aside>
         ) : null}
         {tasksShown ? (

@@ -32,7 +32,7 @@ export function RuleConversionPanel({ sourcePath, joined, modifiedAt, point, onL
   /** Show this line in the original: where it is printed in a PDF, or its words, counted from the start, otherwise. */
   onLocate(place: { page?: number; box?: [number, number, number, number]; text?: string; occurrence?: number }): void;
   onConvert(): Promise<void>;
-  /** The rules read nothing worth converting: ChalkLee AI is offered instead, as the way to convert from now on. */
+  /** The rules read nothing worth converting: offer ChalkLee AI for this original. */
   onUseAi(): void;
   onClose(): void;
 }) {
