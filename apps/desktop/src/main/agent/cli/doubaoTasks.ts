@@ -1,17 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ImageContent, Tool } from "@earendil-works/pi-ai";
 import type { CallToolResult, Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 import { appLog } from "../../diagnostics/log";
 import {
-  DOUBAO_INITIALIZE, DOUBAO_NATIVE_STOPPED, doubaoFailure, doubaoRequest, doubaoRpc, doubaoServeArgs, doubaoSessionProblem, doubaoStepIsNative, forgetDoubaoSession
+  DOUBAO_INITIALIZE, DOUBAO_NATIVE_STOPPED, doubaoFailure, doubaoRequest, doubaoRpc, doubaoServeArgs, doubaoStepIsNative, forgetDoubaoSession, prepareDoubaoRelay
 } from "./doubao";
 import { askDoubao, isDoubaoPause } from "./doubaoQuestions";
 import { runCliProcess } from "./process";
 import { createCliMcp, openCliRun } from "./runHost";
-import bridge from "./doubaoMcp.cjs?raw";
 
 /**
  * A conversion's model requests, answered by Doubao without asking it once for each. Doubao turns an account away after
@@ -263,10 +262,8 @@ class Session {
       directory = await mkdtemp(path.join(os.tmpdir(), "chalklee-doubao-"));
       const cwd = path.join(directory, "work");
       await mkdir(cwd);
-      const relay = path.join(directory, "bridge.cjs");
       run = openCliRun(() => createCliMcp(TOOLS.map(tool => ({ ...tool })), undefined, (name, args, signal) => this.call(name, args, signal)));
-      await writeFile(relay, bridge, { mode: 0o600 });
-      await writeFile(path.join(directory, "connection.json"), JSON.stringify({ url: run.url, token: run.token }), { mode: 0o600 });
+      const relay = await prepareDoubaoRelay(this.pool.setup, directory, this.server, run);
       const failure = await this.converse(cwd, relay);
       if (failure) error = new Error(failure);
     } catch (caught) {
@@ -323,7 +320,7 @@ class Session {
     return text(NO_MORE);
   }
 
-  private async converse(cwd: string, relay: string): Promise<string | undefined> {
+  private async converse(cwd: string, relay: Awaited<ReturnType<typeof prepareDoubaoRelay>>): Promise<string | undefined> {
     const { program, env, model, reasoning } = this.pool.setup;
     const approved = new Set<string>();
     let session = "", pending = 1, asked = false, failure: string | undefined, said = "";
@@ -344,7 +341,7 @@ class Session {
           const { sessionId, toolCall, options } = msg.params ?? {};
           // Only this session's two tools, each call once.
           const id = toolCall?.toolCallId;
-          const allowed = pending === 3 && sessionId === session && toolCall?.kind === "other" && TOOL_NAMES.some(tool => toolCall?.title === `${this.server} / ${tool}`)
+          const allowed = asked && sessionId === session && toolCall?.kind === "other" && TOOL_NAMES.some(tool => toolCall?.title === `${this.server} / ${tool}`)
             && typeof id === "string" && id && !approved.has(id);
           if (allowed) approved.add(id);
           const option = Array.isArray(options) && options.find(item => item?.kind === (allowed ? "allow_once" : "reject_once") && typeof item.optionId === "string");
@@ -353,7 +350,7 @@ class Session {
         }
         if (msg.method) {
           if (msg.id != null) stdin.write(doubaoRpc({ id: msg.id, error: { code: -32601, message: "Method not found" } }));
-          else if (msg.method === "session/update" && pending === 3 && msg.params?.sessionId === session) {
+          else if (msg.method === "session/update" && asked && msg.params?.sessionId === session) {
             const update = msg.params.update;
             if (doubaoStepIsNative(update, TOOL_NAMES)) {
               finish(DOUBAO_NATIVE_STOPPED);
@@ -363,14 +360,16 @@ class Session {
           return;
         }
         if (msg.id !== pending) return;
-        if (msg.error) return finish(doubaoFailure(msg.error));
+        const openSession = () => stdin.write(doubaoRequest(++pending, "session/new", { cwd, mcpServers: relay.servers() }));
+        if (msg.error) {
+          if (pending > 1 && !asked && relay.retry(msg.error)) return openSession();
+          return finish(doubaoFailure(msg.error));
+        }
         if (pending === 1) {
           if (msg.result?.protocolVersion !== 1) return finish("请更新豆包 CLI 后再试。");
-          stdin.write(doubaoRequest(++pending, "session/new", {
-            cwd, mcpServers: [{ name: this.server, command: process.execPath, args: [relay], env: [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }] }]
-          }));
-        } else if (pending === 2) {
-          const problem = doubaoSessionProblem(msg.result);
+          openSession();
+        } else if (!asked) {
+          const problem = relay.problem(msg.result);
           if (problem) return finish(problem);
           session = msg.result.sessionId;
           asked = true;

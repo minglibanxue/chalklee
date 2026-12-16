@@ -81,6 +81,9 @@ createInterface({ input: process.stdin }).on("line", async line => {
     assert.deepEqual(process.argv.slice(2), ["acp","serve","--permission-mode","default","--model","4","--effort","low"]);
     send({id,result:{protocolVersion:1}});
   } else if (method === "session/new") {
+    if (process.env.FAKE_CLI_SCENARIO === "no-list") {
+      return send({id,result:{sessionId,modes:{currentModeId:"default"}}});
+    }
     [server] = params.mcpServers;
     relay = spawn(server.command,server.args,{env:Object.fromEntries(server.env.map(({name,value})=>[name,value]))});
     replies = createInterface({input:relay.stdout})[Symbol.asyncIterator]();
@@ -88,6 +91,10 @@ createInterface({ input: process.stdin }).on("line", async line => {
     fs.appendFileSync(log, "asked " + params.cwd + "\n");
     send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});
   } else if (method === "session/prompt") {
+    if (process.env.FAKE_CLI_SCENARIO === "no-list") {
+      fs.appendFileSync(log, "unexpected prompt");
+      return send({id,result:{stopReason:"end_turn"}});
+    }
     if (process.env.FAKE_CLI_SCENARIO === "spent") {
       update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"近 7 天免费额度已用完，预计12月22日 15:54 恢复。开通订阅畅享更多额度。[开通豆包订阅](https://www.doubao.com/member/subscription)"}});
       relay.stdin.end();
@@ -151,6 +158,15 @@ describe.skipIf(process.platform === "win32")("Doubao answering a conversion's r
     expect(lines.filter(line => line.startsWith("asked "))).toHaveLength(1);
     expect(lines.filter(line => line.startsWith("task "))).toHaveLength(3);
     expect(lines.some(line => line.startsWith("failed "))).toBe(false);
+  });
+
+  it("stops before sending a conversion prompt if the session did not read its tools", async () => {
+    process.env.FAKE_CLI_SCENARIO = "no-list";
+    const ask = cliRequestStream({ provider: "doubao-cli", command, model: "4", levels: ["low", "medium", "high"], searchPath: path.dirname(process.execPath) });
+    const reply = await ask(selected, { messages: [{ role: "user", timestamp: 1, content: "整理试卷" }] }).result();
+    expect(reply.stopReason).toBe("error");
+    expect(reply.errorMessage).toContain("未能连接 ChalkLee AI 工具");
+    expect(await readFile(log, "utf8")).not.toContain("unexpected prompt");
   });
 
   it("takes Doubao's answer that the account's allowance is spent for a spent allowance, so the conversion pauses", async () => {

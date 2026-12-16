@@ -2,10 +2,11 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { AiCliProviderId } from "../../../shared/settings/aiProviders";
+import type { LocalAgentRun } from "../localServer";
 import { version as desktopVersion } from "../../../../package.json";
 
 /** Opens an MCP address for one run of a command-line tool, until disposed. */
-export type OpenCliRun = (createMcp: () => McpServer) => { url: string; token: string; dispose(): void };
+export type OpenCliRun = (createMcp: () => McpServer) => LocalAgentRun;
 
 let host: OpenCliRun | undefined;
 

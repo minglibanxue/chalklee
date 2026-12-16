@@ -5,7 +5,6 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ImageContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import type { ChalkLeeTool } from "../tools/toolKit";
 import { cliErrorMessage, cliLaunch, cliToolName, readCodexServers, type CliImage } from "./agents";
@@ -13,7 +12,7 @@ import { doubaoSignedIn, runDoubao } from "./doubao";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
 import { cliConversationPrompt } from "./prompt";
-import { cliAttachments } from "./runHost";
+import { cliAttachments, type OpenCliRun } from "./runHost";
 import { cliToolText, createCliRunMcp, type CliToolAnswer } from "./runMcp";
 import { appLog } from "../../diagnostics/log";
 
@@ -30,7 +29,7 @@ export interface CliTurnOptions {
   images: readonly ImageContent[];
   tools: readonly ChalkLeeTool[];
   /** Opens the run's MCP address; disposed when the run ends. */
-  openRun(createMcp: () => McpServer): { url: string; token: string; dispose(): void };
+  openRun: OpenCliRun;
   /** Runs one tool call for the conversation; `toolCallId` is the step it belongs to, when the tool already reported it. */
   callTool(name: string, args: unknown, toolCallId: string | undefined, signal: AbortSignal): Promise<CliToolAnswer>;
   /** A reply as it grows (`done: false`), and every finished reply or tool result, in transcript order. */
@@ -151,7 +150,7 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
   const execute = async () => {
     const input = {
       model: options.model, reasoning: options.reasoning, systemPrompt: options.systemPrompt, prompt: cliConversationPrompt(options.branch),
-      mcp: { url: run.url, token: run.token }, tools: options.tools.map(tool => tool.name), directory
+      mcp: run, tools: options.tools.map(tool => tool.name), directory
     };
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath };
     if (provider === "doubao-cli") return runDoubao({ program, env, signal }, { ...input, attachments }, handle);

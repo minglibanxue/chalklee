@@ -89,13 +89,19 @@ const sessionId = "test";
 const update = update => send({method:"session/update",params:{sessionId,update}});
 const scenario = process.env.FAKE_CLI_SCENARIO;
 const images = scenario === "picture" || scenario === "skipped";
+const modern = scenario !== "picture";
+const metadata = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "doubao", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
 const args = images ? {} : {path:"旧试卷.chalklee"};
 let server, relay, replies, folder;
 const permission = (id, title) => send({id,method:"session/request_permission",params:{sessionId,
   toolCall:{kind:"other",toolCallId:"step" + id,title,rawInput:args}, options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
 const call = async (id,method,params) => {
+  if (modern) params._meta = metadata;
   relay.stdin.write(JSON.stringify({jsonrpc:"2.0",id,method,params}) + "\n");
-  return JSON.parse((await replies.next()).value);
+  const reply = JSON.parse((await replies.next()).value);
+  assert.equal(reply.id,id);
+  if (modern && reply.result) assert.equal(reply.result.resultType,"complete");
+  return reply;
 };
 createInterface({ input: process.stdin }).on("line", async line => {
   const {id,method,params,result} = JSON.parse(line);
@@ -109,8 +115,23 @@ createInterface({ input: process.stdin }).on("line", async line => {
     [server] = params.mcpServers;
     relay = spawn(server.command,server.args,{env:Object.fromEntries(server.env.map(({name,value})=>[name,value]))});
     replies = createInterface({input:relay.stdout})[Symbol.asyncIterator]();
-    assert.equal((await call("discover","server/discover",{})).error.code,-32601);
-    const listed = (await call(1,"tools/list",{})).result.tools.map(tool=>tool.name);
+    const file = require("node:path").resolve(folder,server.args[0]) + ".json";
+    if (modern) {
+      const discovery = (await call("discover","server/discover",{})).result;
+      assert.ok(discovery.supportedVersions.includes("2026-07-28") && discovery.capabilities.tools);
+      assert.equal(discovery.cacheScope,"private");
+      assert.equal(discovery.ttlMs,0);
+      assert.equal((await call(0,"subscriptions/listen",{})).error.code,-32601);
+    } else {
+      const init = (await call("init","initialize",{protocolVersion:"2025-11-25"})).result;
+      assert.ok(init.capabilities.tools && init.serverInfo.name === "chalklee");
+      assert.equal(init.protocolVersion,"2025-11-25");
+    }
+    assert.ok(require("node:fs").existsSync(file));
+    const catalog = (await call(1,"tools/list",{})).result;
+    assert.ok(!require("node:fs").existsSync(file));
+    if (modern) assert.equal(catalog.cacheScope,"private");
+    const listed = catalog.tools.map(tool=>tool.name);
     assert.equal(listed.includes("view_attachments"), images);
     assert.ok(listed.includes("file_trash") && !listed.includes("conversion_open"));
     send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});

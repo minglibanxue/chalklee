@@ -52,14 +52,20 @@ function decodeClientName(value: string | string[] | undefined) {
 }
 
 /** One ChalkLee AI run's own MCP address, for a command-line tool to call the assistant's tools. */
-export interface LocalAgentRun { url: string; token: string; dispose(): void }
+export interface LocalAgentRun {
+  url: string;
+  token: string;
+  /** A relay whose process cannot reach loopback can use this run's own local IPC endpoint. */
+  listenOnPipe?(socketPath: string): Promise<void>;
+  dispose(): void;
+}
 
 export class LocalAgentServer {
   readonly token: string;
   private server = createServer((request, response) => { void this.handle(request, response); });
   private mcpConnections = new Set<McpServer>();
   private externalRequests = new Map<string, AbortController>();
-  private runs = new Map<string, { token: string; createMcp(): McpServer | Promise<McpServer>; connections: Set<McpServer> }>();
+  private runs = new Map<string, { token: string; createMcp(): McpServer | Promise<McpServer>; connections: Set<McpServer>; dispose(): void }>();
   private sequence = 0;
   private events: { sequence: number; channel: string; json: string; bytes: number }[] = [];
   private mcpEnabled = true;
@@ -104,15 +110,34 @@ export class LocalAgentServer {
   registerRun(createMcp: () => McpServer | Promise<McpServer>): LocalAgentRun {
     if (!this.origin) throw new Error("本地服务尚未启动，请稍后再试。");
     const id = randomBytes(16).toString("hex"), token = randomBytes(32).toString("hex");
-    const run = { token, createMcp, connections: new Set<McpServer>() };
+    const route = `/mcp/runs/${id}`;
+    let pipe: ReturnType<typeof createServer> | undefined;
+    const dispose = () => {
+      if (this.runs.get(id) !== run) return;
+      this.runs.delete(id);
+      pipe?.close();
+      pipe?.closeAllConnections();
+      for (const server of run.connections) void server.close();
+      run.connections.clear();
+    };
+    const run = { token, createMcp, connections: new Set<McpServer>(), dispose };
     this.runs.set(id, run);
     return {
-      url: `${this.origin}/mcp/runs/${id}`, token,
-      dispose: () => {
-        if (this.runs.get(id) !== run) return;
-        this.runs.delete(id);
-        for (const server of run.connections) void server.close();
-        run.connections.clear();
+      url: this.origin + route, token, dispose,
+      listenOnPipe: async socketPath => {
+        if (pipe || this.runs.get(id) !== run) throw new Error("无法打开本次对话的工具连接。");
+        // Keep the existing host, token and lifetime checks. Never serve other runs or the browser editor here.
+        const listener = pipe = createServer((request, response) => {
+          if (request.url !== route) return this.json(response, 404, { error: "接口不存在。" });
+          void this.handle(request, response);
+        });
+        await new Promise<void>((resolve, reject) => {
+          listener.once("error", reject);
+          listener.listen(socketPath, () => {
+            listener.off("error", reject);
+            resolve();
+          });
+        });
       }
     };
   }
@@ -129,8 +154,7 @@ export class LocalAgentServer {
   }
   async close() {
     this.closed = true; this.events = [];
-    for (const run of this.runs.values()) for (const server of run.connections) void server.close();
-    this.runs.clear();
+    for (const run of this.runs.values()) run.dispose();
     const closing = [...this.mcpConnections].map(server => server.close());
     this.mcpConnections.clear();
     this.server.closeAllConnections();

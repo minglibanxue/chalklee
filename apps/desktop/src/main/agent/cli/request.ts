@@ -221,7 +221,7 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
       const input = {
         model: setup.model, reasoning: cliReasoning(setup.reasoning ?? options?.reasoning, setup.levels),
         systemPrompt: setup.json ? `${request.systemPrompt}\n\n${JSON_ONLY}` : request.systemPrompt,
-        mcp: { url: run?.url ?? "", token: run?.token ?? "" }, tools: request.tools.map(tool => tool.name), directory: directory ?? ""
+        mcp: run ?? { url: "", token: "" }, tools: request.tools.map(tool => tool.name), directory: directory ?? ""
       };
       let fatal: string | undefined, usage: AssistantMessage["usage"] | undefined;
       let silent: ReturnType<typeof setTimeout> | undefined;
