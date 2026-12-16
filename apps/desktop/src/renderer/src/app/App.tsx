@@ -2106,26 +2106,27 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // 分屏搜索 on the toolbar of a ChalkLee being edited; not on a template's sample page.
   const libraryBesideOffered = Boolean(activeTab && !documentOnly && activeTab.file.extension === "chalklee" && !activeTab.layoutSample);
   const activeLibraryBeside = useMemo(() => libraryBesideOffered ? { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() } : undefined, [libraryBesideOffered, bankShown]);
-  const activeSourceCompare = useMemo(() => {
-    if (!activeSourceOriginal || !activeTab) return undefined;
-    return {
-      shown: besideShown,
-      onToggle: () => {
-        if (besideShown) {
-          closeSourceBeside();
-          return;
-        }
-        const cursorPlace = viewerController?.sourcePlace?.();
-        const bannerPlace = followUpPlaceRef.current;
-        const onBannerQuestion = Boolean(bannerPlace?.question && inspectorTarget?.questionLabel === chalkLeeQuestionNumberName(String(bannerPlace.question)));
-        if (bannerPlace && (!cursorPlace || onBannerQuestion)) {
-          openSourceBeside(activeTab, originalOf(bannerPlace.sourceId)!, bannerPlace, bannerPlace);
-        } else {
-          openSourceBeside(activeTab, originalOf(cursorPlace?.sourceId)!, cursorPlace ?? {});
-        }
-      }
-    };
-  }, [activeSourceOriginal, activeSourceOriginals, activeTab, besideShown, inspectorTarget?.questionLabel, viewerController]);
+  /** 对比原稿 on the toolbar, read when pressed: the library may have opened beside the paper since it was drawn. */
+  function toggleSourceCompare() {
+    if (!activeTab) return;
+    if (besideShown) {
+      closeSourceBeside();
+      return;
+    }
+    const cursorPlace = viewerController?.sourcePlace?.();
+    const bannerPlace = followUpPlaceRef.current;
+    const onBannerQuestion = Boolean(bannerPlace?.question && inspectorTarget?.questionLabel === chalkLeeQuestionNumberName(String(bannerPlace.question)));
+    if (bannerPlace && (!cursorPlace || onBannerQuestion)) {
+      openSourceBeside(activeTab, originalOf(bannerPlace.sourceId)!, bannerPlace, bannerPlace);
+    } else {
+      openSourceBeside(activeTab, originalOf(cursorPlace?.sourceId)!, cursorPlace ?? {});
+    }
+  }
+  const toggleSourceCompareRef = useRef(toggleSourceCompare);
+  toggleSourceCompareRef.current = toggleSourceCompare;
+  const activeSourceCompare = useMemo(() => activeSourceOriginal && activeTab
+    ? { shown: besideShown, onToggle: () => toggleSourceCompareRef.current() } : undefined,
+  [activeSourceOriginal, activeTab, besideShown]);
 
   function closeSourceBeside(restoreSidebars = true) {
     if (restoreSidebars) {
