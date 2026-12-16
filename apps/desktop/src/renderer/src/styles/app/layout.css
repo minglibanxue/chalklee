@@ -429,6 +429,7 @@
 .app-shell:not(.document-only-shell) .workspace-view-controls .app-global-zoom-controls { flex: 0 1 auto; min-width: 0; }
 .app-shell:not(.document-only-shell) .workspace-view-controls .app-global-zoom-controls input[type="range"] { flex: 0 1 72px; width: 72px; min-width: 40px; }
 .workspace-view-controls .app-global-status-page-label { min-width: 38px; text-align: center; }
+.workspace-view-controls > button[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); border-radius: 6px; }
 
 @media print {
   .app-titlebar, .workspace-left-column, .workspace-view-controls { display: none !important; }

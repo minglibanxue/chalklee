@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, Fullscreen, ScanEye, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
+import { Bookmark, Check, ChevronLeft, ChevronRight, Fullscreen, ScanEye, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
@@ -272,13 +272,15 @@ export function GlobalStatusBar({ logoSource, onOpenInApp, file, fileMissing, st
 }
 
 /** Page, solutions, room to write and zoom for the open paper; floats over the bottom of the middle in the workspace. */
-export function DocumentViewControls({ file, state, controller, pages = true, original = false }: {
+export function DocumentViewControls({ file, state, controller, pages = true, original = false, bookmarks }: {
   file: WorkspaceFileNode | null;
   state: PreviewState;
   controller: PreviewController | null;
   pages?: boolean;
   /** Beside the document converted from it, where a Markdown is laid out in pages too. */
   original?: boolean;
+  /** The left bookmark panel's toggle; absent in windows without a document sidebar. */
+  bookmarks?: { open: boolean; available: boolean; onToggle(): void };
 }) {
   const [pendingPage, setPendingPage] = useState<number | null>(null);
   const pendingPageRef = useRef<number | null>(null);
@@ -322,6 +324,8 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
   if (file && (isMarkdownKind(file.extension) && !original || isUnsupportedKind(file.extension))) return null;
   const controls = (
     <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
+      {bookmarks && pages ? <button type="button" title="书签" aria-label="书签" aria-pressed={bookmarks.open}
+        disabled={!controller || !bookmarks.available} onClick={bookmarks.onToggle}><Bookmark size={14} /></button> : null}
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">
         <button type="button" title="上一页" aria-label="上一页" disabled={!controller || displayedPage <= 1} onClick={() => stepPage(-1)}><ChevronLeft size={12} /></button>
         <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={state.partialPages ? `正在分页，已排好 ${state.pageCount} 页` : `第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.partialPages ? "正在分页…" : state.pageCount || "—"}</span>

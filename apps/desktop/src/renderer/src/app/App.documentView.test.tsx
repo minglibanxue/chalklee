@@ -4,6 +4,7 @@ import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopDocumentOpenRequest, WorkspaceChange, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceSnapshot } from "../../../shared/contracts";
 import type { EditableChalkLeeArchive } from "@chalklee/format";
+import type { OutlineItem } from "../viewers/types";
 import { App } from "./App";
 import * as preview from "./DocumentPreviewPane";
 import { createTab, type TabContent } from "./tabs";
@@ -17,10 +18,13 @@ vi.mock("@chalklee/format", async importOriginal => ({
 }));
 
 let reportSaved: Parameters<typeof import("../editor/ChalkLeeEditor").LoadedChalkLeeEditor>[0]["onSaved"];
-vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
+let emittedOutline: OutlineItem[] = [];
+let scrollElement: HTMLElement | null = null;
+vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, showToolbar = true, onDirtyChange, onSaved, onState, onController, onOutline }: any) => {
   const inspector = useChalkLeeInspector();
   useEffect(() => { if (active) { reportSaved = onSaved; reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
-  useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
+  useEffect(() => { if (active && emittedOutline.length) onOutline(emittedOutline); }, [active, onOutline]);
+  useEffect(() => { if (active) { onController({ goToPage, goToOutline, scrollElement: () => scrollElement }); return () => onController(null); } }, [active, onController]);
   return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button></div>;
 } }));
 vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
@@ -46,6 +50,7 @@ let desktopOpenListener: ((request: DesktopDocumentOpenRequest) => void) | undef
 let deferChalkLeePagination = false;
 let reportMockPagination: (state: { pageCount: number }) => void;
 const goToPage = vi.fn();
+const goToOutline = vi.fn();
 const openDocumentInApp = vi.fn(async () => {});
 const reportDocumentOpened = vi.fn();
 const activateDocumentWorkspace = vi.fn<() => Promise<WorkspaceSnapshot>>();
@@ -65,6 +70,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   desktopOpenListener = undefined;
   deferChalkLeePagination = false;
+  emittedOutline = [];
+  scrollElement = null;
   const { window, document } = parseHTML("<html><head></head><body><div id='root'></div></body></html>");
   storage = new Map([[sessionKey, originalSession], ["chalklee.sidebar-widths", JSON.stringify({ left: 300, right: 310 })]]);
   vi.stubGlobal("window", window);
@@ -763,6 +770,32 @@ describe("independent browser document view", () => {
       expect(saved).toEqual([]);
       expect(openWorkspaceFolder).not.toHaveBeenCalled();
     } finally { remove(); }
+  });
+
+  it("opens bookmarks from the document controls and jumps to a heading without listing questions", async () => {
+    emittedOutline = [
+      { id: "h1", label: "第一章 函数", level: 1, kind: "heading", target: "h1" },
+      { id: "q1", label: "第 1 题", level: 2, kind: "question", target: "q1" }
+    ];
+    const shell = document.createElement("div");
+    shell.className = "chalklee-editor-scroll-shell";
+    scrollElement = document.createElement("div");
+    scrollElement.className = "chalklee-editor-scroll";
+    shell.append(scrollElement);
+    document.body.append(shell);
+    await mount(false);
+    const toggle = () => document.querySelector<HTMLButtonElement>(".workspace-view-controls button[aria-label='书签']")!;
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { toggle().dispatchEvent(new window.Event("click", { bubbles: true })); });
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(storage.get("chalklee.bookmarks-open")).toBe("true");
+    const rail = document.querySelector<HTMLElement>(".question-rail.is-left.is-open")!;
+    expect(rail.querySelector("[role='dialog']")!.getAttribute("aria-label")).toBe("书签");
+    expect(Array.from(rail.querySelectorAll("[data-outline-id]")).map(entry => entry.getAttribute("data-outline-id"))).toEqual(["h1"]);
+    await act(async () => { rail.querySelector<HTMLButtonElement>("[data-outline-id='h1']")!.dispatchEvent(new window.Event("click", { bubbles: true })); });
+    expect(goToOutline).toHaveBeenCalledWith("h1");
+    await act(async () => { toggle().dispatchEvent(new window.Event("click", { bubbles: true })); });
+    expect(document.querySelector(".question-rail.is-left")).toBeNull();
   });
 
   it("waits for a newly opened document to finish pagination before navigating to the requested page", async () => {
