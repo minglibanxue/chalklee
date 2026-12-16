@@ -11,6 +11,7 @@ import { createHtmlPageServer } from "../workspace/htmlPages";
 import { LocalAgentServer } from "./localServer";
 import { connectionNotes, createChalkLeeMcp, externalAgentName } from "./mcp";
 import { informativeClientName, launchingApp } from "./mcpBridgeClient";
+import { encodeConnectionPath } from "./mcpConnectionFile";
 import type { ExternalImportService } from "../conversion/externalSession";
 import { encodeBrowserWire, decodeBrowserWire } from "../../shared/browserWire";
 import { version as desktopVersion } from "../../../package.json";
@@ -62,11 +63,13 @@ function bridgeLog() {
   return readFile(path.join(root, ...(process.platform === "darwin" ? ["Library", "Logs", "ChalkLee"] : ["logs"]), "mcp-bridge.log"), "utf8");
 }
 describe("local external-agent MCP and browser editor", () => {
-  it("authenticates bridge heartbeats and reports EOF from the actual stdio connection", async () => {
-    const connectionPath = path.join(root, "connection.json");
+  it("authenticates bridge heartbeats from an encoded profile path and reports EOF from the actual stdio connection", async () => {
+    const profile = path.join(root, "Teacher's PC (1) 课程");
+    await mkdir(profile);
+    const connectionPath = path.join(profile, "agent-connection.json");
     await writeFile(connectionPath, JSON.stringify({ mcpUrl: `${origin}/mcp`, token: "test-local-token" }));
     const agent = new Client({ name: "rmcp", version: "1" }); clients.push(agent);
-    await agent.connect(bridgeTransport(connectionPath));
+    await agent.connect(bridgeTransport(encodeConnectionPath(connectionPath)));
     await vi.waitFor(() => expect(connectionChanged).toHaveBeenCalledWith(expect.any(String), true));
     const id = connectionChanged.mock.calls[0][0];
     await agent.callTool({ name: "conversion_open", arguments: { path: "word.docx" } });

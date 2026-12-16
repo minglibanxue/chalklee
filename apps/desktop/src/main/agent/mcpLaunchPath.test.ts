@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readlink, realpath, rm, symlink, writeFile } from "node
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { decodeConnectionPath } from "./mcpConnectionFile";
 import { commandLineSafeLaunch, windowsAliasDirectory, windowsDirectoryLink, type WindowsPathAliases } from "./mcpLaunchPath";
 
 const env = { ELECTRON_RUN_AS_NODE: "1" };
@@ -32,6 +33,31 @@ describe("commandLineSafeLaunch", () => {
     const result = await commandLineSafeLaunch(installed("C:\\Program Files\\ChalkLee", "--connection", "D:\\data\\agent-connection.json"), aliases);
     expect(result).toEqual({ launch: installed("C:\\PROGRA~1\\ChalkLee", "--connection", "D:\\data\\agent-connection.json"), safe: true });
     expect(linked).toEqual([]);
+  });
+
+  it.each(["D:\\ChalkLee", "C:\\Program Files\\ChalkLee"])("passes a custom profile as one argument from %s", async directory => {
+    const { aliases, linked } = computer({ "C:\\Program Files\\ChalkLee": "C:\\PROGRA~1\\ChalkLee" });
+    const file = "C:\\Users\\Teacher's PC\\课程 (1) & 练习!\\agent-connection.json";
+    const { launch, safe } = await commandLineSafeLaunch(installed(directory, "--connection", file), aliases);
+    expect(safe).toBe(true);
+    expect(launch.args[1]).toBe("--connection");
+    expect(launch.args[2]).toMatch(/^base64url:[\w-]+$/);
+    expect(decodeConnectionPath(launch.args[2])).toBe(file);
+    expect(linked).toEqual([]);
+  });
+
+  it("rejects malformed encoded paths and keeps plain paths from earlier configurations", () => {
+    const plain = "D:\\My Files\\agent-connection.json";
+    expect(decodeConnectionPath(plain)).toBe(plain);
+    expect(decodeConnectionPath("base64url:")).toBeUndefined();
+    expect(decodeConnectionPath("base64url:Qzpc!")).toBeUndefined();
+  });
+
+  it("reports any remaining unsafe argument without linking an already usable app folder", async () => {
+    const { aliases } = computer();
+    const launch = installed("D:\\ChalkLee", "--other", "two words");
+    expect(await commandLineSafeLaunch(launch, aliases)).toEqual({ launch, safe: false });
+    expect(aliases.link).not.toHaveBeenCalled();
   });
 
   it("reaches a folder on a volume without short names through a junction", async () => {

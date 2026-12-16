@@ -8,7 +8,7 @@ import type { Client as McpClient } from "@modelcontextprotocol/sdk/client/index
 import type { CallToolResult, Prompt, Resource, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { version as desktopVersion } from "../../package.json";
 import { bridgeHostApp, informativeClientName } from "./agent/mcpBridgeClient";
-import { defaultBridgeDataDirectory } from "./agent/mcpConnectionFile";
+import { decodeConnectionPath, defaultBridgeDataDirectory } from "./agent/mcpConnectionFile";
 import {
   BridgeLink, ChalkLeeNotRunning, bridgeLaunchTarget, errorCode, readBridgeCatalog, writeBridgeCatalog,
   type BridgeCatalog, type BridgeConnection
@@ -19,7 +19,7 @@ import { EXTERNAL_CONNECTION_HEARTBEAT_MS } from "../shared/conversion/tasks";
 
 const argument = process.argv.indexOf("--connection");
 const defaultDirectory = defaultBridgeDataDirectory();
-const explicitConnection = argument >= 0 ? process.argv[argument + 1] : undefined;
+const explicitConnection = argument >= 0 ? decodeConnectionPath(process.argv[argument + 1]) : undefined;
 const connectionPath = explicitConnection || path.join(defaultDirectory, "agent-connection.json");
 const catalogPath = path.join(path.dirname(connectionPath), "mcp-catalog.json");
 

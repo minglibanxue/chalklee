@@ -1,7 +1,31 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { cliLaunch, codexConfigServers } from "./agents";
 
 const run = { url: "http://127.0.0.1:5274/mcp/runs/r1", token: "t" };
+
+describe("temporary folders with shell characters", () => {
+  const directory = path.resolve("Teacher's PC (1)", "临时文件", "run");
+  const input = { model: "default", systemPrompt: "", prompt: "", mcp: run, tools: [], directory, images: [] };
+
+  it("locates Codex pictures in order from the current folder for chat and conversion", () => {
+    const images = ["picture-1.png", "picture-2.png"].map(name => ({ path: path.join(directory, name), mimeType: "image/png", data: "" }));
+    const blocks = images.map(image => ({ type: "image" as const, image }));
+    for (const request of [{ images }, { blocks }]) {
+      const { args } = cliLaunch({ ...input, provider: "codex", ...request });
+      const files = args.filter((_, index) => args[index - 1] === "--image");
+      expect(files.every(file => !path.isAbsolute(file))).toBe(true);
+      expect(files.map(file => path.resolve(directory, file))).toEqual(images.map(image => image.path));
+    }
+  });
+
+  it("opens the run's own Cursor workspace without passing the temporary path", () => {
+    const { args } = cliLaunch({ ...input, provider: "cursor" });
+    const workspace = args[args.indexOf("--workspace") + 1];
+    expect(path.isAbsolute(workspace)).toBe(false);
+    expect(path.resolve(directory, workspace)).toBe(directory);
+  });
+});
 
 describe("Codex with ChalkLee AI's tools", () => {
   it("finds the MCP servers a Codex config sets up, not their sub-tables", () => {

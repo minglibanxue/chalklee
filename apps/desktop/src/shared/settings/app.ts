@@ -12,7 +12,7 @@ export interface McpSettingsView {
   url: string;
   error?: string;
   launch: McpLaunchConfig;
-  /** Windows only: the command or bridge path still has spaces or symbols, which some agent apps cannot pass on. */
+  /** Windows only: the command or an argument still has spaces or symbols that some agent apps cannot pass on. */
   launchUnsafe?: boolean;
   /** Agent conversions that would lose their connection if MCP is turned off. */
   activeAgentConversions: number;

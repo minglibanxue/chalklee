@@ -144,7 +144,8 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
             `mcp_servers.${CODEX_SERVER}.tool_timeout_sec=${TOOL_TIMEOUT_SECONDS}`, `mcp_servers.${CODEX_SERVER}.default_tools_approval_mode="approve"`,
             ...(input.reasoning && input.reasoning !== "off" ? [`model_reasoning_effort=${toml(input.reasoning)}`] : [])
           ].flatMap(value => ["-c", value]),
-          ...(model ? ["--model", model] : []), ...images.flatMap(image => ["--image", image.path]), "-"
+          // The CLI starts in the run folder. Keep the user's temporary directory out of shell arguments.
+          ...(model ? ["--model", model] : []), ...images.flatMap(image => ["--image", path.basename(image.path)]), "-"
         ],
         env: { [CLI_TOKEN_ENV]: input.mcp.token }, stdin: prompt, dialect: "codex", files: {}
       };
@@ -185,7 +186,7 @@ export function cliLaunch(input: CliRunInput): CliLaunch {
       stdin: withInstructions(input), dialect: "opencode", files: {}
     };
     case "cursor": return {
-      args: ["-p", "--output-format", "stream-json", "--stream-partial-output", "--approve-mcps", "--trust", "--workspace", input.directory, ...(model ? ["--model", model] : [])],
+      args: ["-p", "--output-format", "stream-json", "--stream-partial-output", "--approve-mcps", "--trust", "--workspace", ".", ...(model ? ["--model", model] : [])],
       env: {}, stdin: withInstructions(input), dialect: "cursor",
       files: {
         ".cursor/mcp.json": mcpServers(input),

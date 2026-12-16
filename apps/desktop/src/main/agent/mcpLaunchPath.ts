@@ -3,6 +3,7 @@ import { lstat, mkdir, realpath, symlink, unlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { McpLaunchConfig } from "../../shared/settings/app";
+import { encodeConnectionPath } from "./mcpConnectionFile";
 
 /**
  * Characters a Windows agent app can lose when it joins the command and its arguments into one line without quotes,
@@ -24,25 +25,28 @@ export interface WindowsPathAliases {
  * Some Windows agent apps (豆包工作) start the bridge from one unquoted command line, so an app installed under
  * “C:\Program Files”, “E:\新建文件夹 (4)” or a user folder with a space in its name never starts. Reaches the same app
  * folder by a path without such characters: the folder's 8.3 name, or a directory junction in the user's local app data,
- * itself by its 8.3 name when the user folder needs one. `safe` is false when the command or the bridge still has them.
+ * itself by its 8.3 name when the user folder needs one. Check every argument, including a custom connection path.
  */
 export async function commandLineSafeLaunch(launch: McpLaunchConfig, aliases: WindowsPathAliases): Promise<{ launch: McpLaunchConfig; safe: boolean }> {
   const paths = path.win32;
-  const [script, ...rest] = launch.args;
-  const safe = (config: McpLaunchConfig) => [config.command, ...config.args.slice(0, 1)].every(commandLineSafe);
-  if (safe(launch)) return { launch, safe: true };
+  const args = launch.args.map((value, index) =>
+    launch.args[index - 1] === "--connection" && !commandLineSafe(value) ? encodeConnectionPath(value) : value);
+  const [script, ...rest] = args;
+  const checked = (config: McpLaunchConfig) => ({ launch: config, safe: [config.command, ...config.args].every(commandLineSafe) });
+  const original = checked({ ...launch, args });
+  if (commandLineSafe(launch.command) && (!script || commandLineSafe(script))) return original;
   const appDirectory = paths.dirname(launch.command);
   const inside = (file: string) => { const relative = paths.relative(appDirectory, file); return Boolean(relative) && !relative.startsWith("..") && !paths.isAbsolute(relative); };
   // Development builds run Electron's own executable with a bridge elsewhere; only the installed layout moves as one folder.
-  if (script === undefined || !inside(script)) return { launch, safe: false };
+  if (script === undefined || !inside(script)) return original;
   const directory = await reachableDirectory(appDirectory, aliases);
-  if (!directory) return { launch, safe: false };
+  if (!directory) return original;
   const moved: McpLaunchConfig = {
     ...launch,
     command: paths.join(directory, paths.relative(appDirectory, launch.command)),
     args: [paths.join(directory, paths.relative(appDirectory, script)), ...rest]
   };
-  return { launch: moved, safe: safe(moved) };
+  return checked(moved);
 }
 
 async function reachableDirectory(directory: string, { shortPath, link, aliasDirectory }: WindowsPathAliases): Promise<string | null> {
@@ -73,7 +77,7 @@ export async function windowsShortPath(target: string): Promise<string | null> {
   if (/["%]/.test(target)) return null;
   const output = await new Promise<Buffer | null>(resolve => {
     // /u writes the echo as UTF-16, so short names in the system's code page come back intact; /s takes the outer quotes off.
-    execFile(process.env.ComSpec || "cmd.exe", ["/d", "/u", "/s", "/c", `"for %I in ("${target}") do @echo %~sI"`],
+    execFile(process.env.ComSpec || "cmd.exe", ["/d", "/v:off", "/u", "/s", "/c", `"for %I in ("${target}") do @echo %~sI"`],
       { windowsVerbatimArguments: true, windowsHide: true, encoding: "buffer", timeout: 5000 },
       (error, stdout) => resolve(error ? null : stdout));
   });
