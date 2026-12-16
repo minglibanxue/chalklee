@@ -54,6 +54,13 @@ export interface AiCliPreset {
   pictures?: true;
 }
 
+/** A command-line tool found on this computer, to offer it when adding a configuration. */
+export interface AiCliInstallation {
+  provider: AiCliProviderId;
+  /** The executable found, with the folder it sits in. */
+  program: string;
+}
+
 export const AI_API_STYLES: readonly { value: AiApiStyle; label: string; hint: string }[] = [
   { value: "openai-completions", label: "Chat Completions", hint: "/chat/completions，大多数兼容服务使用" },
   { value: "openai-responses", label: "Responses", hint: "/responses" },
@@ -209,7 +216,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
-    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli", "qoder"], login: "qodercli" } }
+    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder / Qoder CN CLI 登录的账号", cli: { programs: ["qodercli", "qoderclicn", "qodercn", "qoder"], login: "qodercli、qoderclicn 或 qodercn" } }
   ])
 ];
 
