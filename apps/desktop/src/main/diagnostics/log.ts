@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { appendFile, readdir, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { formatWithOptions } from "node:util";
 
@@ -55,6 +55,8 @@ export class LogFile {
   private writing: Promise<void> | null = null;
   private size: number | undefined;
   private last: string | undefined;
+  /** Keep the underlying failure together with the higher-level errors that report it. */
+  private recentProblems: { at: number; line: string }[] = [];
   private repeats = 0;
   private dropped = 0;
 
@@ -75,7 +77,13 @@ export class LogFile {
     // A disk that cannot keep up must not make the app hold an endless backlog.
     if (this.pending.length >= MAX_PENDING_ENTRIES) { this.dropped += 1; return; }
     const shown = entry.length > MAX_ENTRY_CHARS ? `${entry.slice(0, MAX_ENTRY_CHARS)}…（已截断，原有 ${entry.length} 字）` : entry;
-    this.pending.push(`${timestamp(this.now())} ${shown}\n`);
+    const at = this.now();
+    const line = `${timestamp(at)} ${shown}\n`;
+    if (level !== "info") {
+      this.recentProblems.push({ at, line });
+      if (this.recentProblems.length > 4) this.recentProblems.shift();
+    }
+    this.pending.push(line);
     this.drain();
   }
 
@@ -84,6 +92,23 @@ export class LogFile {
     this.writeRepeats();
     this.drain();
     while (this.writing) await this.writing;
+  }
+
+  /** Open the writer's actual folder. If its file disappeared, recover recent redacted problems if possible. */
+  async directoryForSharing(): Promise<string> {
+    await this.flush();
+    const directory = path.dirname(this.path);
+    const file = await stat(this.path).catch(() => undefined);
+    if (file && !file.isFile()) throw new Error("Invalid log file");
+    if (!file?.size) {
+      await mkdir(directory, { recursive: true });
+      const now = this.now();
+      const recent = this.recentProblems.filter(item => now - item.at <= this.keepMs).map(item => item.line).join("");
+      const note = `${timestamp(now)} warn [app] 打开问题记录时未找到原有日志。\n`;
+      await appendFile(this.path, recent + note);
+      this.size = undefined;
+    }
+    return directory;
   }
 
   /** For the last moments of the process, when there is no later turn to write in. */
@@ -109,13 +134,22 @@ export class LogFile {
     this.writing = (async () => {
       // Lines that arrive while one write is under way go out together in the next.
       while (this.pending.length) {
+        let chunk: string | undefined;
         try {
-          const chunk = this.nextChunk();
+          chunk = this.nextChunk();
           await appendFile(this.path, chunk);
           this.size! += Buffer.byteLength(chunk);
-        } catch { this.size = undefined; }
+        } catch {
+          this.size = undefined;
+          // Opening or rotating failed before nextChunk removed anything. Do not spin on the same batch.
+          if (chunk === undefined) this.pending.length = 0;
+        }
       }
-    })().finally(() => { this.writing = null; });
+    })().finally(() => {
+      this.writing = null;
+      // A new line can arrive between a failed open and this promise settling.
+      if (this.pending.length) this.drain();
+    });
   }
 
   /** The waiting lines that still fit in the current file; when the first does not, the file is rolled over first. */
@@ -173,6 +207,7 @@ export async function removeOldCrashDumps(directory: string, options: { keep?: n
 }
 
 let installed: LogFile | null = null;
+let output: Pick<Console, "info" | "warn"> | undefined;
 
 /**
  * Sends the main process's warnings and errors, and failures nothing caught, to the log file as well as the console.
@@ -189,6 +224,8 @@ export function installLogging(options: LogFileOptions): LogFile {
       original(...args);
     };
   }
+  // Keep explicit diagnostics connected to this file even if the console is later replaced.
+  output = { info: console.info, warn: console.warn };
   // The monitor leaves Electron's own handling (its error dialog) as it was.
   process.on("uncaughtExceptionMonitor", (error, origin) => {
     log.write("error", `[main:${origin}] ${format([error])}`);
@@ -202,13 +239,14 @@ export function installLogging(options: LogFileOptions): LogFile {
 
 /** Milestones and handled failures worth having when tracing a report; silent unless the app installed logging (tests stay quiet). */
 export const appLog = {
-  info(...args: unknown[]): void { if (installed) console.info(...args); },
-  warn(...args: unknown[]): void { if (installed) console.warn(...args); }
+  info(...args: unknown[]): void { output?.info(...args); },
+  warn(...args: unknown[]): void { output?.warn(...args); }
 };
 
-/** So the folder a teacher opens already holds the latest lines. */
-export async function flushLogs(): Promise<void> {
-  await installed?.flush();
+export async function logDirectoryForSharing(): Promise<string> {
+  if (!installed) throw new Error("问题记录尚未启用。");
+  try { return await installed.directoryForSharing(); }
+  catch { throw new Error("无法写入问题记录，请检查数据目录的写入权限和磁盘空间。"); }
 }
 
 function timestamp(time: number): string {

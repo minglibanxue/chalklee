@@ -84,6 +84,26 @@ describe("LogFile", () => {
     await log.flush();
     expect(await readFile(path.join(directory, LOG_FILE), "utf8")).toContain("third");
   });
+
+  it("recovers the underlying error and its sanitized context when the folder becomes writable again", async () => {
+    const home = path.join(await folder(), "Teacher's PC");
+    const directory = path.join(home, "logs");
+    await mkdir(home);
+    await writeFile(directory, "keep");
+    const log = new LogFile({ directory, home });
+    log.write("warn", `[doubao-cli] HELPER_UNAVAILABLE ${home}/Temp Bearer secret-value`);
+    log.write("warn", "[assistant:cli] 未能连接 ChalkLee AI 工具。");
+    log.write("warn", "[assistant] 模型请求失败");
+    await expect(log.directoryForSharing()).rejects.toThrow();
+    expect(await readFile(directory, "utf8")).toBe("keep");
+    await rm(directory);
+    expect(await log.directoryForSharing()).toBe(directory);
+    expect(await log.directoryForSharing()).toBe(directory);
+    const text = await readFile(log.path, "utf8");
+    expect(text.match(/HELPER_UNAVAILABLE/g)).toHaveLength(1);
+    expect(text).toContain("[assistant] 模型请求失败");
+    expect(text).not.toMatch(/Teacher|secret-value/);
+  });
 });
 
 describe("removeOldCrashDumps", () => {

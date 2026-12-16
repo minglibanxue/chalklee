@@ -120,7 +120,7 @@ import { publicWebUrl, WebSearchService } from "./agent/webSearch";
 import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/webSearch";
 import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllowed, getOcrSettings, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
-import { flushLogs, installLogging, removeOldCrashDumps } from "./diagnostics/log";
+import { installLogging, logDirectoryForSharing, removeOldCrashDumps } from "./diagnostics/log";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
 
 installQuestionKindUpgrade();
@@ -909,9 +909,7 @@ function registerSettingsIpc(): void {
   });
   ipcMain.handle("settings:reveal-logs", async event => {
     fromWindow(event);
-    const directory = app.getPath("logs");
-    await mkdir(directory, { recursive: true });
-    await flushLogs();
+    const directory = await logDirectoryForSharing();
     const error = await shell.openPath(directory);
     if (error) throw new Error(`无法打开问题记录：${error}`);
   });
