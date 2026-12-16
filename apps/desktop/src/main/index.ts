@@ -27,6 +27,7 @@ import { setAnswerLinks } from "./workspace/answerLinks";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
 import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
+import { detectCliInstallations } from "./agent/cli/detect";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
 import type { AboutInfo, McpLaunchConfig, McpSettingsView, RemoteAccessView } from "../shared/settings/app";
@@ -1100,6 +1101,7 @@ function registerSettingsIpc(): void {
   ipcMain.handle("ai:set-reasoning", (event, level: unknown) => { fromWindow(event); return setAiReasoning(String(level) as AiReasoning); });
   shared("ai:test-service", async (value: unknown) => testAiCredentials(await draftAiCredentials(draft(value), true)));
   shared("ai:list-models", (value: unknown) => listAiModels(draft(value)));
+  shared("ai:detect-clis", () => detectCliInstallations());
   ipcMain.handle("settings:mcp", event => { fromWindow(event); return mcpSettingsView(); });
   ipcMain.handle("settings:set-mcp-enabled", async (event, enabled: unknown) => {
     fromWindow(event);

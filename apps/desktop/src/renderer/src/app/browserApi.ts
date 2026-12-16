@@ -176,7 +176,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     getOcrSettings: serverSetting("ocr:settings"), chooseOcr: serverSetting("ocr:choose"), chooseExternalOcr: serverSetting("ocr:choose-external"),
     setExternalOcrFallback: serverSetting("ocr:external-fallback"), onOcrSwitched: () => () => undefined, saveOcrConfig: serverSetting("ocr:save"),
     deleteOcrConfig: serverSetting("ocr:delete"), revealOcrKey: desktopOnly, testOcrConnection: serverSetting("ocr:test"),
-    testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
+    testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), detectAiClis: serverSetting("ai:detect-clis"), getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
     // Without a window the server always listens; its devices are listed and removed here.
     getRemoteAccess: serverSetting("settings:remote"), setRemoteAccessEnabled: desktopOnly, removeRemoteDevice: serverSetting("settings:remove-remote-device"),
     onRemoteAccessChanged: listener => server ? on("settings:remote-changed", listener) : () => {},
