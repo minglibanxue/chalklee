@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -248,6 +248,14 @@ describe("AI service settings", () => {
     expect(named.services[0].command).toBeUndefined();
   });
 
+  it("reads copied program paths in earlier settings and still rejects an environment assignment in quotes", async () => {
+    const command = "C:\\Users\\Teacher's PC\\AppData\\Roaming\\npm\\doubao.cmd";
+    const service = { id: "local", provider: "doubao-cli", models: ["default"], command: '"' + command + '"' };
+    const parsed = parseAiSettings({ version: 2, services: [service] });
+    expect(parsed.services[0].command).toBe(command);
+    await expect(saveAiService(draft({ provider: "codex", command: '"HTTPS_PROXY=x codex"' }))).rejects.toThrow("不要加环境变量");
+  });
+
   it("converts with no command-line tool that takes no pictures", async () => {
     const open = await saveAiService({ provider: "opencode", command: path.join(electron.userData, "missing"), name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct" });
     expect(open.conversion).toBeNull();
@@ -404,13 +412,23 @@ console.log(JSON.stringify({type:"result",is_error:false,result:{type:"model_lis
     expect(conversion.cli?.reasoning).toBeUndefined();
   });
 
-  it.skipIf(process.platform === "win32")("reads CodeBuddy models and keeps chat effort separate from conversion steps", async () => {
-    const command = path.join(electron.userData, "local codebuddy");
-    await writeFile(command, `#!/usr/bin/env node
+  it("reads CodeBuddy models and keeps chat effort separate from conversion steps", async () => {
+    const windows = process.platform === "win32";
+    const bin = path.join(electron.userData, "Teacher's PC (1)");
+    await mkdir(bin);
+    const program = path.join(bin, "local codebuddy.cjs");
+    const command = windows ? path.join(bin, "local codebuddy.cmd") : program;
+    if (windows) await writeFile(command, `@"${process.execPath}" "%~dp0local codebuddy.cjs" %*\r\n`);
+    await writeFile(program, `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.writeFileSync(__filename + ".pid", String(process.pid));
+// A long-lived ACP server, even when its launcher is gone.
+setTimeout(() => process.exit(1), 15000);
 const lines = require("node:readline").createInterface({ input: process.stdin });
-lines.on("line", line => {
+lines.on("line", async line => {
   const { id, method, params } = JSON.parse(line);
   if (method === "initialize") {
+    while (fs.existsSync(__filename + ".pause")) await new Promise(resolve => setTimeout(resolve, 20));
     console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { protocolVersion: 1 } }));
   } else if (method === "session/new" && !params.mcpServers.length) {
     const availableModels = [{ modelId: "fast-free", name: "Fast" }, { modelId: "fast", name: "Fast",
@@ -420,10 +438,25 @@ lines.on("line", line => {
     console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { models: { currentModelId: "fast-free", availableModels }, configOptions } }));
   } else process.exit(1);
 });`, { mode: 0o700 });
-    const config = draft({ provider: "codebuddy", name: "", models: [], command });
-    expect(await listAiModels(config)).toEqual(["fast-free", "fast"]);
+    const config = draft({ provider: "codebuddy", name: "", models: [], command: '"' + command + '"' });
+    const saved = await saveAiService(config);
+    expect((await stored()).services[0].command).toBe(command);
+    expect((await listAiServices()).current).toEqual({ serviceId: saved.savedId, model: "default" });
+    await expect(readFile(program + ".pid")).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await listAiServices("assistant")).reasoningLevels).toEqual(["default", "off", "high"]);
+    // Reopening settings must also work during a refresh that has not returned any models yet.
+    await writeFile(program + ".pause", "");
+    const refresh = listAiModels(config);
+    try {
+      expect((await listAiServices()).current).toEqual(saved.current);
+    } finally {
+      await rm(program + ".pause");
+    }
+    expect(await refresh).toEqual(["fast-free", "fast"]);
+    const pid = Number(await readFile(program + ".pid", "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
     await rm(command);
-    const follow = await saveAiService(config);
+    const follow = await saveAiService({ ...config, id: saved.savedId });
     expect(follow.reasoningLevels).toEqual(["default", "off", "high"]);
     const fast = await saveAiService({ ...config, models: ["fast"] });
     expect((await selectAiModel(fast.savedId, "fast")).reasoningLevels).toEqual(["default", "off", "low", "high", "max"]);

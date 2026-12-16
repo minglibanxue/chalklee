@@ -815,7 +815,7 @@ function registerSettingsIpc(): void {
     if (!value || typeof value !== "object") throw new Error("设置内容无效。");
     return value as AiServiceDraft;
   };
-  ipcMain.handle("ai:services", event => { fromWindow(event); return listAiServices(); });
+  ipcMain.handle("ai:services", (event, purpose: unknown) => { fromWindow(event); return listAiServices(purpose === "assistant" ? "assistant" : "settings"); });
   /** Text fields of a configuration draft, checked before they reach the settings files. */
   const fields = (value: unknown, invalid: string, names: readonly string[]) => {
     if (!value || typeof value !== "object") throw new Error(invalid);

@@ -51,10 +51,15 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
     refreshList();
   }, [workspaceRoot, refreshList]);
 
+  // A slow CLI may answer after the teacher has already switched models in settings.
+  const modelRevision = useRef(0);
   const refreshStatus = useCallback(() => {
     if (!api) return;
+    const revision = ++modelRevision.current;
     void api.status().then(setStatus).catch(() => setStatus({ configured: false, model: null }));
-    void Promise.resolve().then(() => window.chalkLee.listAiServices()).then(setModels).catch(() => setModels(null));
+    void Promise.resolve().then(() => window.chalkLee.listAiServices("assistant")).catch(() => null).then(view => {
+      if (revision === modelRevision.current) setModels(view);
+    });
   }, [api]);
   useEffect(() => { if (active) refreshStatus(); }, [active, settingsRevision, refreshStatus]);
 
@@ -69,7 +74,11 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
 
   /** The next message thinks as much as chosen. */
   const selectReasoning = useCallback(async (level: AiReasoning) => {
-    try { setModels(await window.chalkLee.setAiReasoning(level)); }
+    try {
+      const view = await window.chalkLee.setAiReasoning(level);
+      ++modelRevision.current;
+      setModels(view);
+    }
     catch (error) { setNotice(errorMessage(error)); }
   }, []);
 

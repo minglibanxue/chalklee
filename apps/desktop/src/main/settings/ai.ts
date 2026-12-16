@@ -13,6 +13,7 @@ import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
 import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
 import { listCliModels } from "../agent/cli/models";
+import { cliProgramPath } from "../agent/cli/process";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
 import { addCompanionOcr, selectOcrForConversionModel } from "./ocr";
 import { addCompanionSearch } from "./search";
@@ -102,6 +103,7 @@ export function parseAiSettings(value: unknown): StoredSettings {
   const services = record.services.filter(service => service && typeof service.id === "string").map(service => {
     return {
       ...service, provider: aiProviderPreset(service.provider).id, api: allowedApi(service.provider, service.api),
+      ...(isAiCliProvider(service.provider) && typeof service.command === "string" ? { command: cliProgramPath(service.command) } : {}),
       models: Array.isArray(service.models) ? service.models.filter((item): item is string => typeof item === "string" && Boolean(item)) : [],
       proxy: AI_PROXY_MODES.some(mode => mode.value === service.proxy) ? service.proxy : "direct"
     } satisfies StoredService;
@@ -151,9 +153,9 @@ function decryptKey(encrypted: string): string {
 }
 
 /** The AI panel's thinking: what its current model accepts, and the level it will use. */
-async function panelThinking(settings: StoredSettings) {
+async function panelThinking(settings: StoredSettings, cliCatalog: "load" | "cached" = "load") {
   const { service, model } = chosenFor(settings, "assistant");
-  const thinking = service && model ? await modelThinking(service, model) : null;
+  const thinking = service && model ? await modelThinking(service, model, cliCatalog) : null;
   return { thinking, reasoning: effectiveThinking(settings.reasoning ?? "default", thinking?.levels ?? []) };
 }
 
@@ -164,8 +166,8 @@ const chosen = (settings: StoredSettings): Pick<AiServicesView, "services" | "cu
   services: settings.services.map(({ encryptedApiKey, ...service }) => ({ ...service, hasApiKey: Boolean(encryptedApiKey) }))
 });
 
-async function view(settings: StoredSettings): Promise<AiServicesView> {
-  const { thinking, reasoning } = await panelThinking(settings);
+async function view(settings: StoredSettings, purpose: "settings" | "assistant" = "settings"): Promise<AiServicesView> {
+  const { thinking, reasoning } = await panelThinking(settings, purpose === "assistant" ? "load" : "cached");
   return {
     ...chosen(settings),
     conversionFallback: settings.conversionFallback === true,
@@ -180,8 +182,8 @@ export async function withLegacyTagPreference(preferences: TaggingPreferences): 
   return (await readSettings()).conversionTags === false ? { ...preferences, supplementKnowledge: false } : preferences;
 }
 
-export async function listAiServices(): Promise<AiServicesView> {
-  return view(await readSettings());
+export async function listAiServices(purpose: "settings" | "assistant" = "settings"): Promise<AiServicesView> {
+  return view(await readSettings(), purpose);
 }
 
 export type AiPurpose = "assistant" | "conversion";
@@ -210,7 +212,7 @@ interface ValidatedDraft { config: Omit<AiServiceConfig, "id">; apiKey?: string 
 
 /** A program path as typed; environment settings and arguments do not belong in it. */
 export function normalizeCliCommand(input: unknown): string | undefined {
-  const value = typeof input === "string" ? input.trim() : "";
+  const value = typeof input === "string" ? cliProgramPath(input) : "";
   if (!value) return undefined;
   if (value.length > 500 || /[\r\n]/.test(value)) throw new Error("程序位置过长或包含换行。");
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(value)) throw new Error("程序位置只填写程序的路径，不要加环境变量。");
@@ -388,7 +390,7 @@ export function setAiReasoning(level: AiReasoning): Promise<AiServicesView> {
     const chosen = thinkingLevel(level);
     const next: StoredSettings = chosen ? { ...settings, reasoning: chosen } : settings;
     await writeSettings(next);
-    return view(next);
+    return view(next, "assistant");
   });
 }
 

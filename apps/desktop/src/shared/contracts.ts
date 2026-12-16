@@ -314,8 +314,8 @@ export interface ChalkLeeDesktopApi {
   conversionPreparationReady(): void;
   getAiSettings(): Promise<AiSettings>;
   testAiConnection(): Promise<string>;
-  /** Settings window (desktop only). */
-  listAiServices(): Promise<AiServicesView>;
+  /** Only the assistant's thinking selector needs to start a CLI to discover uncached levels. */
+  listAiServices(purpose?: "settings" | "assistant"): Promise<AiServicesView>;
   getSearchSettings(): Promise<SearchSettingsView>;
   /** Off, DeepSeek or an added service's id. */
   chooseSearch(choice: string): Promise<SearchSettingsView>;

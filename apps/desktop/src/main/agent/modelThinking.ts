@@ -65,8 +65,8 @@ export interface ModelThinking extends CliModelThinking {
 const UNKNOWN: ModelThinking = { levels: ["off", "low", "medium", "high"] };
 
 /** The levels a configured model accepts, from pi-ai's catalog where it describes the model. */
-export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle; command?: string }, model: string): Promise<ModelThinking> {
-  if (isAiCliProvider(service.provider)) return cliModelThinking(service.provider, model, service.command);
+export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle; command?: string }, model: string, cliCatalog: "load" | "cached" = "load"): Promise<ModelThinking> {
+  if (isAiCliProvider(service.provider)) return cliModelThinking(service.provider, model, service.command, cliCatalog);
   // Qwen4-Max shipped after the bundled catalog; its final release changed the effort levels.
   // https://platform.qianwenai.com/docs/developer-guides/getting-started/latest-model
   if ((service.provider === "qianwen" || service.provider === "qianwen-token-plan") && model === "qwen4-max") {

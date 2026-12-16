@@ -143,19 +143,22 @@ async function readCatalog(provider: AiCliProviderId, command?: string): Promise
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => undefined);
   }
-  if (timeout.aborted) throw new Error(`读取 ${preset.label} 模型列表超时。`);
+  // A completed handshake can still be waiting for the process tree to stop at the deadline.
+  if (timeout.aborted && !stop.signal.aborted) throw new Error(`读取 ${preset.label} 模型列表超时。`);
   if (!catalog.models.size) throw new Error(`未能读取 ${preset.label} 的模型列表。`);
   return catalog;
 }
 
 // Share a lookup between the model picker, chat and conversion. Reopening the settings list refreshes it.
 const catalogs = new Map<string, { value: Promise<CliCatalog>; expires: number }>();
-function catalogFor(provider: AiCliProviderId, command = "", refresh = false): Promise<CliCatalog> {
+function catalogFor(provider: AiCliProviderId, command = "", mode: "load" | "refresh" | "cached" = "load"): Promise<CliCatalog> {
   const now = Date.now();
   for (const [key, entry] of catalogs) if (entry.expires <= now) catalogs.delete(key);
   const key = provider + "\n" + command;
   const cached = catalogs.get(key);
-  if (cached && (!refresh || cached.expires === Infinity)) return cached.value;
+  // Settings can be read and edited while a tool is starting or waiting for a reply.
+  if (mode === "cached" && (!cached || cached.expires === Infinity)) return Promise.resolve({ models: new Map() });
+  if (cached && (mode !== "refresh" || cached.expires === Infinity)) return cached.value;
   const entry = { value: readCatalog(provider, command), expires: Infinity };
   catalogs.set(key, entry);
   entry.value.then(() => { entry.expires = Date.now() + 300_000; }, () => { entry.expires = Date.now() + 15_000; });
@@ -163,13 +166,13 @@ function catalogFor(provider: AiCliProviderId, command = "", refresh = false): P
 }
 
 export async function listCliModels(provider: AiCliProviderId, command?: string): Promise<string[]> {
-  const catalog = await catalogFor(provider, command, true);
+  const catalog = await catalogFor(provider, command, "refresh");
   return [...catalog.models.keys()].filter(id => id !== AI_CLI_DEFAULT_MODEL);
 }
 
-export async function cliModelThinking(provider: AiCliProviderId, model: string, command?: string): Promise<CliModelThinking> {
+export async function cliModelThinking(provider: AiCliProviderId, model: string, command?: string, mode: "load" | "cached" = "load"): Promise<CliModelThinking> {
   // Missing tools and custom models still work with their own defaults.
-  const catalog = await catalogFor(provider, command).catch(() => undefined);
+  const catalog = await catalogFor(provider, command, mode).catch(() => undefined);
   const id = model === AI_CLI_DEFAULT_MODEL ? catalog?.current ?? model : model;
   return catalog?.models.get(id) ?? { levels: [] };
 }
