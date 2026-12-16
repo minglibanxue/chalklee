@@ -38,9 +38,9 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
   const onAccent = light ? "#ffffff" : neutral[0];
   const folder = light ? amber : amberDark;
   const pdf = light ? red : redDark;
-  const html = light ? orange : orangeDark;
+  const html = light ? plum : plumDark;
   const tex = light ? grass : grassDark;
-  const wsd = light ? plum : plumDark;
+  const wsd = light ? orange : orangeDark;
   const danger = light ? red : redDark;
   const docx = light ? teal : tealDark;
   const success = light ? green : greenDark;
@@ -156,11 +156,11 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-docx-icon-strong": light ? docx.teal11 : docx.teal9,
     "--cm-markdown-icon-accent": light ? neutral[8] : neutral[10],
     "--cm-markdown-icon-strong": light ? neutral[10] : neutral[8],
-    "--cm-html-icon-accent": light ? html.orange9 : html.orange11,
-    "--cm-html-icon-strong": light ? html.orange11 : html.orange9,
+    "--cm-html-icon-accent": light ? html.plum9 : html.plum11,
+    "--cm-html-icon-strong": light ? html.plum11 : html.plum9,
     "--cm-tex-icon-accent": light ? tex.grass9 : tex.grass11,
     "--cm-tex-icon-strong": light ? tex.grass11 : tex.grass9,
-    "--cm-wsd-icon-accent": light ? wsd.plum9 : wsd.plum11,
-    "--cm-wsd-icon-strong": light ? wsd.plum11 : wsd.plum9
+    "--cm-wsd-icon-accent": light ? wsd.orange9 : wsd.orange11,
+    "--cm-wsd-icon-strong": light ? wsd.orange11 : wsd.orange9
   };
 }
