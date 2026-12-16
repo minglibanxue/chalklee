@@ -6,13 +6,19 @@ import type { OutlineItem } from "../viewers/types";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 
 interface QuestionRailProps {
-  /** The paper's scroll area; the rail floats over its right edge. */
+  /** The paper's scroll area; the rail floats over its edge. */
   scroller: HTMLElement | null;
   outline: OutlineItem[];
   /** Questions of the open file that sit in the basket; the outline marks their numbers. */
   basketQuestionIds?: ReadonlySet<string>;
   currentQuestionId: string | null;
   onOutline(item: OutlineItem): void | Promise<void>;
+  /** Which paper edge the outline sits on; the right edge is the original question rail. */
+  side?: "left" | "right";
+  /** Keep the whole outline open instead of opening it on hover, for the toolbar's bookmark panel. */
+  pinned?: boolean;
+  /** What the panel is called in the interface. */
+  label?: string;
 }
 
 const OPEN_DELAY_MS = 90;
@@ -34,14 +40,15 @@ interface RailMeasurement {
 }
 
 /**
- * The outline as a column of short lines on the paper's right edge: headings long, questions short, the part in view
+ * The outline as a column of short lines on a paper edge: headings long, questions short, the part in view
  * darker and the selected question in the accent colour. Pointing at it opens the whole outline beside it, so moving
- * around the paper never takes the properties out of the right pane. Where a question's own margin controls come
- * over it, the rail fades out of their way until they go.
+ * around the paper never takes the properties out of the right pane. `pinned` keeps it open as a bookmark panel,
+ * typically on the left edge. Where a question's own margin controls come over it, the rail fades out of their way.
  */
-export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline }: QuestionRailProps) {
+export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline, side = "right", pinned = false, label = "章节目录" }: QuestionRailProps) {
   const host = scroller?.parentElement ?? null;
-  const [open, setOpen] = useState(false);
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const open = pinned || hoverOpen;
   const [openedPapers] = useState(() => new WeakSet<HTMLElement>());
   // Changing tabs moves the portal. Build the outline list the first time it opens on that paper.
   const windowed = outline.length > 300;
@@ -102,14 +109,14 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const enter = (delay: number) => {
     hovered.current = true;
     clearTimers();
-    if (delay) openTimer.current = window.setTimeout(() => setOpen(true), delay);
-    else setOpen(true);
+    if (delay) openTimer.current = window.setTimeout(() => setHoverOpen(true), delay);
+    else setHoverOpen(true);
   };
   const leave = () => {
     hovered.current = false;
     clearTimers();
     closeTimer.current = window.setTimeout(() => {
-      if (!cardRef.current?.contains(document.activeElement)) setOpen(false);
+      if (!cardRef.current?.contains(document.activeElement)) setHoverOpen(false);
     }, CLOSE_DELAY_MS);
   };
 
@@ -224,23 +231,23 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     if (event.key !== "Escape") return;
     event.stopPropagation();
     restoreTrackFocus.current = true;
-    setOpen(false);
+    setHoverOpen(false);
   };
 
   return createPortal(
-    <div className={`question-rail${open ? " is-open" : ""}`} style={{ "--question-rail-step": `${step}px` } as CSSProperties}>
-      <button ref={trackRef} type="button" className="question-rail-track" aria-label="章节目录" aria-haspopup="dialog" aria-expanded={open} aria-controls={cardId}
+    <div className={`question-rail${side === "left" ? " is-left" : ""}${open ? " is-open" : ""}`} style={{ "--question-rail-step": `${step}px` } as CSSProperties}>
+      <button ref={trackRef} type="button" className="question-rail-track" aria-label={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={cardId}
         onMouseEnter={() => enter(OPEN_DELAY_MS)} onMouseLeave={leave}
         onClick={() => { enter(0); window.requestAnimationFrame(focusEntry); }}>
         {marks.map(mark => {
           return <i key={mark.key} className={`question-rail-mark${!mark.heading ? " is-question" : ` is-heading level-${Math.min(3, Math.max(1, mark.level || 1))}`}${mark.items.some(isCurrent) ? " is-current" : ""}`} />;
         })}
       </button>
-      <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label="章节目录"
+      <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label={label}
         onMouseEnter={() => enter(0)} onMouseLeave={leave} onKeyDown={onCardKeyDown}
-        onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
-        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span>{status && <span role="status">{status}</span>}</h2>
-        {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel="当前文档目录">
+        onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setHoverOpen(false); }}>
+        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>{label}</span>{status && <span role="status">{status}</span>}</h2>
+        {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel={label}>
           {windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry)}
         </SidebarOverlayScrollArea> : null}
       </div>

@@ -288,13 +288,17 @@
   .app-shell.inspector-explicit-open .workspace-left-column { display: none; }
 }
 
-/* The outline rail: short lines on the paper's right edge, the whole outline beside them on pointing. */
+/* The outline rail: short lines on a paper edge, the whole outline beside them on pointing. */
 .question-rail {
   position: absolute;
   z-index: 6;
   inset: 0 10px 0 0;
   pointer-events: none;
 }
+.question-rail.is-left { inset: 0 0 0 10px; }
+.question-rail.is-left .question-rail-track { right: auto; left: 0; align-items: flex-start; }
+.question-rail.is-left .question-rail-card { right: auto; left: -2px; transform: translate(-6px, -50%); }
+.question-rail.is-left.is-open .question-rail-card { transform: translate(0, -50%); }
 /* Only the open outline takes precedence over the page and zoom controls (25). */
 .question-rail.is-open { z-index: 26; }
 .question-rail-track {

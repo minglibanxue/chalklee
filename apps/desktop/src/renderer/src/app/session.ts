@@ -12,7 +12,14 @@ export const FAVORITES_HEIGHT_KEY = "chalklee.favorites-drawer-height";
 export const FAVORITES_EXPANDED_KEY = "chalklee.favorites-expanded";
 export const RECENT_DOCUMENTS_KEY = "chalklee.recent-documents";
 export const SIDEBAR_WIDTHS_KEY = "chalklee.sidebar-widths";
+/** Whether the paper's left bookmark panel is open, on this computer and in every workspace. */
+export const BOOKMARKS_OPEN_KEY = "chalklee.bookmarks-open";
 export const MAX_RECENT_DOCUMENTS = 8;
+
+export function loadBookmarksOpen(): boolean {
+  try { return localStorage.getItem(BOOKMARKS_OPEN_KEY) === "true"; }
+  catch { return false; }
+}
 
 /**
  * The tabs a workspace had open. The last session is also kept on its own, for warming up the viewer before the

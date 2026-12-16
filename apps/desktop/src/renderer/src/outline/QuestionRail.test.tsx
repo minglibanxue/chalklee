@@ -68,6 +68,17 @@ describe("outline rail on the paper's edge", () => {
     expect(track().getAttribute("aria-label")).toBe("章节目录");
   });
 
+  it("keeps a pinned left bookmark panel open and jumps from its headings", () => {
+    const headings = outline.filter(item => item.kind !== "question");
+    const { rail, card, entry, onOutline } = mount({ outline: headings, side: "left", pinned: true, label: "书签" });
+    expect(rail()!.classList.contains("is-left")).toBe(true);
+    expect(rail()!.classList.contains("is-open")).toBe(true);
+    expect(card().getAttribute("aria-label")).toBe("书签");
+    expect(card().querySelectorAll(".question-entry")).toHaveLength(0);
+    act(() => entry("h1").click());
+    expect(onOutline).toHaveBeenCalledWith(headings[0]);
+  });
+
   it("opens the whole outline from the rail, jumps to a question while staying open, and closes with Escape", () => {
     const { rail, track, card, entry, onOutline } = mount({ currentQuestionId: "a", basketQuestionIds: new Set(["q1"]) });
     expect(rail()!.classList.contains("is-open")).toBe(false);
