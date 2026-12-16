@@ -19,8 +19,12 @@ interface QuestionRailProps {
   pinned?: boolean;
   /** What the panel is called in the interface. */
   label?: string;
+  /** Bookmark panel only: choose the deepest heading level to list, 1–6. */
+  headingDepth?: { value: number; onChange(depth: number): void };
 }
 
+const HEADING_DEPTHS = [1, 2, 3, 4, 5, 6] as const;
+const HEADING_DEPTH_LABELS = ["仅标题一", "标题一至二", "标题一至三", "标题一至四", "标题一至五", "标题一至六"] as const;
 const OPEN_DELAY_MS = 90;
 const CLOSE_DELAY_MS = 220;
 const RAIL_INSET_PX = 24;
@@ -45,7 +49,7 @@ interface RailMeasurement {
  * around the paper never takes the properties out of the right pane. `pinned` keeps it open as a bookmark panel,
  * typically on the left edge. Where a question's own margin controls come over it, the rail fades out of their way.
  */
-export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline, side = "right", pinned = false, label = "章节目录" }: QuestionRailProps) {
+export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline, side = "right", pinned = false, label = "章节目录", headingDepth }: QuestionRailProps) {
   const host = scroller?.parentElement ?? null;
   const [hoverOpen, setHoverOpen] = useState(false);
   const open = pinned || hoverOpen;
@@ -191,7 +195,9 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     };
   }, [hasOutline, scroller]);
 
-  if (!host || !outline.length) return null;
+  // A pinned panel with a depth picker must stay mounted when the chosen level has no headings,
+  // otherwise the reader cannot change the level back.
+  if (!host || (!outline.length && !headingDepth)) return null;
 
   const isCurrent = (item: OutlineItem) => Boolean(item.kind === "question" && currentQuestionId
     && (item.id === currentQuestionId || item.groupId === currentQuestionId || item.childQuestionIds?.includes(currentQuestionId)));
@@ -246,9 +252,21 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
       <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label={label}
         onMouseEnter={() => enter(0)} onMouseLeave={leave} onKeyDown={onCardKeyDown}
         onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setHoverOpen(false); }}>
-        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>{label}</span>{status && <span role="status">{status}</span>}</h2>
+        <h2 className={`question-rail-heading${headingDepth ? " has-heading-depth" : ""}`}>
+          <List size={15} aria-hidden="true" />
+          <span>{label}</span>
+          {status ? <span role="status">{status}</span> : null}
+          {headingDepth ? <label className="question-rail-depth">
+            <span>显示</span>
+            <select aria-label="显示标题层级" value={HEADING_DEPTHS.find(depth => depth === headingDepth.value) ?? 6}
+              onChange={event => headingDepth.onChange(Number(event.target.value))}>
+              {HEADING_DEPTHS.map((depth, index) => <option key={depth} value={depth}>{HEADING_DEPTH_LABELS[index]}</option>)}
+            </select>
+          </label> : null}
+        </h2>
         {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel={label}>
-          {windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry)}
+          {outline.length ? (windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry))
+            : <p className="question-rail-empty">当前层级没有标题</p>}
         </SidebarOverlayScrollArea> : null}
       </div>
     </div>,
