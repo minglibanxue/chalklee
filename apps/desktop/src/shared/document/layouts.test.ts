@@ -127,12 +127,38 @@ describe("ChalkLee layouts", () => {
   });
 
   it("returns to the plain exam look and the page-count footer", () => {
-    const result = applyChalkLeeLayout(applyChalkLeeLayout(handout(), handoutLayout), CHALKLEE_BUILTIN_LAYOUTS[0]);
+    const result = applyChalkLeeLayout(applyChalkLeeLayout(handout(), handoutLayout), CHALKLEE_BUILTIN_LAYOUTS[0], handoutLayout);
     expect(result.appearance.boxStyles).toBeUndefined();
     expect(result.appearance.headerFooter).toBeUndefined();
     expect(result.appearance.headingNumbering).toBeUndefined();
     expect(result.content.content.filter(node => node.type === "box").map(node => (node as ChalkLeeBoxNode).attrs.label)).toEqual(["注意", "小结", "四种基本解法"]);
     expect(valid(result)).toEqual([]);
+  });
+
+  it("keeps the teacher's own types the template has no look for (数学家小故事), and lets the previous template's go", () => {
+    const document = handout();
+    const trap = { border: { style: "solid" as const, widthPt: 1.5, color: "#ce2c31" }, frame: { label: "数学家小故事" } };
+    document.appearance.boxStyles!["mine.trap"] = trap;
+    document.content.content.push(box("trap", { styleRef: "mine.trap" }, "高斯小时候算 1 到 100 的和"));
+    document.appearance.styles = { version: 1, paragraphs: { "role.note": { id: "role.note", name: "说明", look: { color: "#1d4f91" } } } };
+    const after = applyChalkLeeLayout(document, handoutLayout);
+    const trapBox = after.content.content.find(node => node.attrs.id === "trap") as ChalkLeeBoxNode;
+    expect(after.appearance.boxStyles?.[trapBox.attrs.styleRef!]).toEqual(trap);
+    expect(after.appearance.styles?.paragraphs["role.note"]?.look).toEqual({ color: "#1d4f91" });
+    // Back to no template: the handout template's looks go, the teacher's stay.
+    const plain = applyChalkLeeLayout(after, CHALKLEE_BUILTIN_LAYOUTS[0], handoutLayout);
+    expect(Object.values(plain.appearance.boxStyles ?? {})).toEqual([trap]);
+    expect(plain.appearance.styles?.paragraphs["role.note"]?.look).toEqual({ color: "#1d4f91" });
+  });
+
+  it("gives a special paragraph the template's look where the template has one", () => {
+    const document = handout();
+    document.appearance.styles = { version: 1, paragraphs: { "role.note": { id: "role.note", name: "说明", look: { color: "#1d4f91" } } } };
+    const layout: ChalkLeeLayout = { ...handoutLayout, name: "带说明", styles: { version: 1, paragraphs: { "role.note": { id: "role.note", name: "说明", look: { fontSizePt: 9 } } } } };
+    expect(applyChalkLeeLayout(document, layout).appearance.styles?.paragraphs["role.note"]?.look).toEqual({ fontSizePt: 9 });
+    // A name the teacher gave stays over the template's look.
+    document.appearance.styles.paragraphs["role.note"].name = "提示";
+    expect(applyChalkLeeLayout(document, layout).appearance.styles?.paragraphs["role.note"]).toEqual({ id: "role.note", name: "提示", look: { fontSizePt: 9 } });
   });
 
   it("every built-in layout is a valid document appearance", () => {
@@ -212,5 +238,38 @@ describe("ChalkLee layouts", () => {
 
   it("ships layouts that pass the document checks", () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) expect([layout.name, valid(applyChalkLeeLayout(handout(), layout))]).toEqual([layout.name, []]);
+  });
+
+  it("matches classes by which they are when a template is taken, keeps the document's own, and joins one printing alike", () => {
+    const question = (id: string, category: number) => ({ type: "question", attrs: { id, number: { mode: "auto" }, category },
+      content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [text(`${id}_p`, "计算。")] }] });
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance = { ...document.appearance, styles: { version: 1, paragraphs: {
+      "q.3.stem": { id: "q.3.stem", name: "三类题的题干", look: { color: "#aa0000" } }, "q.4": { id: "q.4", name: "四类题", look: { fontWeight: "bold" } }
+    }, categories: { 3: { label: "练" }, 4: { label: "跟踪训练" }, 5: { label: "巩" } } } };
+    document.content.content = [question("a", 2), question("b", 3), question("c", 4), question("d", 5)] as never;
+    const template: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "同事的模板", styles: { version: 1, paragraphs: {}, categories: { 2: { label: "例题" }, 3: { label: "巩" } } } };
+    const taken = applyChalkLeeLayout(document, template);
+    const kinds = (taken.content.content as ChalkLeeQuestionNode[]).map(node => node.attrs.category);
+    // 二类 and 三类 take what the template sets of them, so 练 prints 巩 now; 四类, which the template does not have,
+    // stays the document's 跟踪训练; the document's own 巩 joins the template's. A template that sets only classes
+    // leaves the paragraphs' looks as they were.
+    expect(kinds).toEqual([2, 3, 4, 3]);
+    expect(taken.appearance.styles?.categories).toEqual({ 2: { label: "例题" }, 3: { label: "巩" }, 4: { label: "跟踪训练" } });
+    expect(Object.keys(taken.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.4"]);
+    expect(valid(taken)).toEqual([]);
+    // One with looks of its own replaces the document's: 三类 looks as the template's now.
+    const full = applyChalkLeeLayout(document, { ...template, styles: { ...template.styles!, paragraphs: { body: { id: "body", name: "正文", look: { fontSizePt: 11 } } } } });
+    expect(Object.keys(full.appearance.styles?.paragraphs ?? {})).toEqual(["body", "q.4"]);
+    // A built-in template draws 二类、三类 in its frames and keeps their numbers; a frame its look does not have goes.
+    const framed = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(item => item.boxStyles?.["box.practice"])!);
+    expect(framed.appearance.styles?.categories?.[2]).toEqual({ boxStyleRef: "box.example" });
+    expect(framed.appearance.styles?.categories?.[3]).toEqual({ label: "练", boxStyleRef: "box.practice" });
+    expect(Object.keys(framed.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.4"]);
+    expect(applyChalkLeeLayout(framed, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.styles?.categories?.[3]).toEqual({ label: "练" });
+    // A template without styles of its own leaves the document its classes.
+    const plain = applyChalkLeeLayout(document, { ...template, styles: undefined });
+    expect(plain.appearance.styles?.categories).toEqual(document.appearance.styles?.categories);
+    expect(Object.keys(plain.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.4"]);
   });
 });

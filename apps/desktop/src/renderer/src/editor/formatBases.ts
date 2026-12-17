@@ -1,6 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { CHALKLEE_QUESTION_CATEGORIES, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { isChalkLeeCategory, isChalkLeeCategoryName } from "@chalklee/format";
 import { markerExample, markerFromLine, markerMatch, markerNumberMatch, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
 
 /** 一条依据落在哪道题上：原稿是怎么写的，整理后是哪一类题、纸上的编号怎么来。 */
@@ -9,7 +8,8 @@ export type ChalkLeeBasisMatch = {
   id: string;
   /** Where the question starts in the document. */
   position: number;
-  category: ChalkLeeQuestionCategory;
+  /** The 题类 the marker stands for, by name: conversion marks are kept by the names teachers give them. */
+  category: string;
   /** The marker as printed, such as 例题1．. */
   marker: string;
   /** Where the marker is written in the text, so it can be deleted; null when only the typed number names it. */
@@ -22,7 +22,7 @@ export type ChalkLeeBasisMatch = {
 
 /** 依据只按题目匹配：标了题类的规则才算得上一条依据。 */
 function usableRules(rules: readonly MarkerRule[]) {
-  return rules.filter(rule => rule.kind === "question" && CHALKLEE_QUESTION_CATEGORIES.some(category => category.id === rule.category));
+  return rules.filter(rule => rule.kind === "question" && isChalkLeeCategoryName(rule.category));
 }
 
 /**
@@ -100,23 +100,6 @@ export function chalkLeeBasisMatches(doc: ProseMirrorNode, rules: readonly Marke
   return matches;
 }
 
-/** 整理前的样子：各类多少道，删掉多少字。 */
-export type ChalkLeeBasisSummary = {
-  total: number;
-  byCategory: Record<ChalkLeeQuestionCategory, number>;
-  removed: number;
-};
-
-export function chalkLeeBasisSummary(matches: readonly ChalkLeeBasisMatch[]): ChalkLeeBasisSummary {
-  const byCategory = { example: 0, practice: 0, homework: 0 } as Record<ChalkLeeQuestionCategory, number>;
-  let removed = 0;
-  for (const match of matches) {
-    byCategory[match.category] += 1;
-    if (match.remove) removed += match.remove.to - match.remove.from;
-  }
-  return { total: matches.length, byCategory, removed };
-}
-
 /** 原稿上一再出现的开头写法，老师写依据时不用照着抄一遍。 */
 export type ChalkLeeBasisCandidate = { marker: string; count: number };
 
@@ -128,7 +111,12 @@ export function chalkLeeBasisCandidates(doc: ProseMirrorNode, known: readonly st
   const seen = new Set(known.map(marker => marker.trim()).filter(Boolean));
   const counts = new Map<string, number>();
   const take = (question: ProseMirrorNode) => {
-    const marker = markerFromLine(firstParagraphOf(question)?.node.textContent ?? "");
+    // A question that already says its kind has nothing left to tidy.
+    if (isChalkLeeCategory(question.attrs.category)) return;
+    // A number typed as it prints (例1, 练1), as conversion writes a printed label, names the question just as well.
+    const number = question.attrs.number as { mode?: string; label?: string } | null;
+    const label = number?.mode === "fixed" ? String(number.label ?? "").trim() : "";
+    const marker = markerFromLine(firstParagraphOf(question)?.node.textContent ?? "") || (/^[^\d\s]+\d+$/.test(label) ? label : "");
     const rule = marker && markerRuleFromExample("question", marker);
     if (!rule) return;
     const example = markerExample(rule);
@@ -142,30 +130,4 @@ export function chalkLeeBasisCandidates(doc: ProseMirrorNode, known: readonly st
   visit(doc);
   return [...counts].map(([marker, count]) => ({ marker, count }))
     .sort((left, right) => right.count - left.count || left.marker.localeCompare(right.marker, "zh-CN"));
-}
-
-/**
- * The document marked as the basis table says, in one step: each question takes its 题类, the printed marker leaves
- * the words, and a printed number gives way to the paper's own (例1, 练习1). Edits run from the end of the document
- * back, so every position the scan found still points where it did.
- */
-export function chalkLeeFormatBasesTransaction(state: EditorState, rules: readonly MarkerRule[]): Transaction | null {
-  const matches = chalkLeeBasisMatches(state.doc, rules);
-  if (!matches.length) return null;
-  const transaction = state.tr;
-  for (const match of [...matches].sort((left, right) => right.position - left.position)) {
-    if (match.remove) transaction.delete(match.remove.from, match.remove.to);
-    const question = transaction.doc.nodeAt(match.position);
-    if (!question) continue;
-    transaction.setNodeMarkup(match.position, undefined, {
-      ...question.attrs,
-      category: match.category,
-      // 纸上的编号交给题类自己数；原本不显示题号的仍然不显示。
-      number: match.autoNumber && question.attrs.number?.mode !== "none" ? { mode: "auto" } : question.attrs.number
-    });
-  }
-  if (state.selection.from <= transaction.doc.content.size) {
-    transaction.setSelection(state.selection.map(transaction.doc, transaction.mapping));
-  }
-  return transaction.docChanged ? transaction.scrollIntoView() : null;
 }

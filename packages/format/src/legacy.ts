@@ -1,4 +1,6 @@
 import { chalkLeeAppearanceChanges, chalkLeeResolvedAppearance, sameChalkLeeValue, type ChalkLeeStoredAppearance } from "./appearance";
+import { chalkLeeNumberingFrame } from "./questionNumbering";
+import { chalkLeeCategoryEnsured, chalkLeeCategoryFromText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeFreeCategory, chalkLeeStyleTableIsEmpty, isChalkLeeCategory, isChalkLeeNumberedCategory, type ChalkLeeStyleTable } from "./styleTable";
 import type { ChalkLeeAppearance, ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeQuestionStyle } from "./types";
 
 /**
@@ -180,3 +182,244 @@ export function chalkLeeQuestionFramesAsBoxes(document: ChalkLeeDocument): Chalk
   };
 }
 
+/**
+ * 题类 kept by name, as development builds before 2026-12-16 wrote them (`category: "例题"`, `categories: { 例题: {} }`,
+ * `q.例题.stem`), read as the kinds they are now: each name the kind its common name has, or a free one named so.
+ * Returns the same document when every 题类 is kept by kind.
+ */
+export function chalkLeeCategoriesByKind(document: ChalkLeeDocument): ChalkLeeDocument {
+  const named = (value: unknown): value is string => typeof value === "string" && chalkLeeCategoryFromText(value) === null && value.trim() !== "";
+  type Walked = { type?: string; attrs?: Record<string, unknown>; content?: Walked[] };
+  const blocks = (document.content.content ?? []) as Walked[];
+  const used = new Set<number>();
+  let old = false;
+  const scan = (nodes: Walked[]) => nodes.forEach(node => {
+    const category = node.attrs?.category;
+    if (isChalkLeeCategory(category)) used.add(category);
+    else if (named(category)) old = true;
+    scan(node.content ?? []);
+  });
+  scan(blocks);
+  const styles = document.appearance.styles;
+  const oldKeys = Object.keys(styles?.categories ?? {}).filter(named);
+  if (!old && !oldKeys.length) return document;
+
+  // The kinds kept by number stay; each name takes its kind, carrying how it numbered its questions.
+  let table: ChalkLeeStyleTable | undefined = styles
+    ? { ...styles, categories: Object.fromEntries(Object.entries(styles.categories ?? {}).filter(([key]) => !named(key))) }
+    : undefined;
+  const kinds = new Map<string, number>();
+  const kindOf = (name: string) => {
+    if (!kinds.has(name)) {
+      const ensured = chalkLeeCategoryEnsured(table, name, [...used, ...kinds.values()]);
+      if (!ensured) return null;
+      table = ensured.table;
+      kinds.set(name, ensured.category);
+    }
+    return kinds.get(name)!;
+  };
+  for (const name of oldKeys) {
+    const kind = kindOf(name);
+    if (kind === null || !table) continue;
+    const { name: _name, ...numbering } = styles!.categories![name] as Record<string, unknown>;
+    table = { ...table, categories: { ...table.categories, [String(kind)]: { ...table.categories?.[String(kind)], ...numbering } } };
+  }
+  if (table && styles) {
+    const paragraphs: ChalkLeeStyleTable["paragraphs"] = {};
+    for (const [key, style] of Object.entries(styles.paragraphs ?? {})) {
+      const found = /^q\.([^.]+)(\.[a-z]+)?$/u.exec(key);
+      const kind = found && named(found[1]) && !["stem", "option", "answer", "analysis"].includes(found[1]) ? kindOf(found[1]) : null;
+      const next = kind === null ? key : `q.${kind}${found![2] ?? ""}`;
+      paragraphs[next] = kind === null ? style : { ...style, id: next };
+    }
+    table = { ...table, paragraphs };
+  }
+  const visit = (nodes: Walked[]): Walked[] => nodes.map(node => {
+    const category = node.attrs?.category;
+    const attrs = named(category) ? { ...node.attrs, category: kindOf(category.trim()) } : node.attrs;
+    return { ...node, ...(attrs ? { attrs } : {}), ...(node.content ? { content: visit(node.content) } : {}) };
+  });
+  const appearance = { ...document.appearance };
+  if (table) appearance.styles = table;
+  return { ...document, appearance, content: { ...document.content, content: visit(blocks) as never } };
+}
+
+/**
+ * 题类 kept by kind with a name for each, as development builds of 2026-12-16 and 2026-12-17 wrote them
+ * (`categories: { "1": { name: "例题" } }`, the first kind 例题, the second 练习, the third 作业), read as the classes
+ * they are now: each kind the class that prints what it printed (例 is 二类's), else a free class printing it.
+ * Returns the same document when no class has a name.
+ */
+export function chalkLeeCategoriesByClass(document: ChalkLeeDocument): ChalkLeeDocument {
+  type Walked = { type?: string; attrs?: Record<string, unknown>; content?: Walked[] };
+  const styles = document.appearance.styles;
+  const old = Object.entries(styles?.categories ?? {}) as Array<[string, Record<string, unknown> | undefined]>;
+  if (!old.some(([, entry]) => entry && typeof entry === "object" && "name" in entry)) return document;
+
+  const blocks = (document.content.content ?? []) as Walked[];
+  const kinds = new Set<number>();
+  for (const [key] of old) { const kind = chalkLeeCategoryFromText(key); if (kind !== null) kinds.add(kind); }
+  const scan = (nodes: Walked[]) => nodes.forEach(node => {
+    if (isChalkLeeCategory(node.attrs?.category)) kinds.add(node.attrs.category);
+    scan(node.content ?? []);
+  });
+  scan(blocks);
+  // What each kind printed before its numbers: its own prefix, else its name, 例题 printing 例.
+  const OLD_DEFAULT_NAMES = ["例题", "练习", "作业"];
+  const printed = (kind: number) => {
+    const entry = styles?.categories?.[String(kind)] as Record<string, unknown> | undefined;
+    if (typeof entry?.label === "string") return entry.label.trim();
+    const name = typeof entry?.name === "string" && entry.name.trim() ? entry.name.trim() : OLD_DEFAULT_NAMES[kind - 1] ?? "";
+    return name === "例题" ? "例" : name;
+  };
+  let table: ChalkLeeStyleTable | undefined = styles
+    ? {
+      ...styles,
+      categories: {},
+      paragraphs: Object.fromEntries(Object.entries(styles.paragraphs ?? {}).filter(([key]) => !/^q\.[0-9]+(\.[a-z]+)?$/u.test(key)))
+    }
+    : undefined;
+  const classes = new Map<number, number>();
+  for (const kind of [...kinds].sort((a, b) => a - b)) {
+    const word = printed(kind);
+    const taken = [...classes.values()];
+    const ensured = word ? chalkLeeCategoryEnsured(table, word, taken) : (() => {
+      const free = chalkLeeFreeCategory(table, taken);
+      return free === null ? null : { table: chalkLeeCategoryNumberingWith(table, free, { label: "" }), category: free };
+    })();
+    if (!ensured || taken.includes(ensured.category)) continue;
+    const entry = (styles?.categories?.[String(kind)] ?? {}) as Record<string, unknown>;
+    const { name: _name, label: _label, ...numbering } = entry;
+    table = chalkLeeCategoryNumberingWith(ensured.table, ensured.category, numbering as never);
+    classes.set(kind, ensured.category);
+  }
+  if (table && styles) {
+    const paragraphs = { ...table.paragraphs };
+    for (const [key, style] of Object.entries(styles.paragraphs ?? {})) {
+      const found = /^q\.([0-9]+)(\.[a-z]+)?$/u.exec(key);
+      const kind = found ? classes.get(Number(found[1])) : undefined;
+      if (kind === undefined) continue;
+      const next = `q.${kind}${found![2] ?? ""}`;
+      paragraphs[next] = { ...style, id: next };
+    }
+    table = { ...table, paragraphs };
+  }
+  const visit = (nodes: Walked[]): Walked[] => nodes.map(node => {
+    const category = node.attrs?.category;
+    const attrs = isChalkLeeCategory(category) ? { ...node.attrs, category: classes.get(category) ?? null } : node.attrs;
+    return { ...node, ...(attrs ? { attrs } : {}), ...(node.content ? { content: visit(node.content) } : {}) };
+  });
+  const appearance = { ...document.appearance };
+  if (table && !chalkLeeStyleTableIsEmpty(table)) appearance.styles = table;
+  else delete appearance.styles;
+  return { ...document, appearance, content: { ...document.content, content: visit(blocks) as never } };
+}
+
+/**
+ * A box numbered by its title around a single question (例1, 变式1-1) counted that question, as documents before
+ * 2026-12-17 did. Questions are numbered and framed by their class now: the question takes the class its box's title
+ * prints (例 is 二类's), the box goes, and the class frames its questions as the box did, printing their numbers where
+ * the box printed its title, so the paper reads as before. A class not yet saying how it writes its numbers writes them
+ * as the box did (例一, 变式1-1, 【例1】). Boxes whose class numbers other questions already, or that another title
+ * prints, keep counting on their own, as the paper counted them apart. Returns the same document when no box is
+ * converted.
+ */
+export function chalkLeeBoxedQuestionsByClass(document: ChalkLeeDocument): ChalkLeeDocument {
+  type Walked = { type?: string; attrs?: Record<string, unknown>; content?: Walked[] };
+  const isQuestion = (node: Walked) => node.type === "question" || node.type === "questionGroup";
+  const blocks = (document.content.content ?? []) as Walked[];
+  const boxStyles = { ...(document.appearance.boxStyles ?? {}) };
+  const defaultRef = document.appearance.defaults.boxStyleRef;
+  const source = { boxStyles, defaults: document.appearance.defaults };
+  const styleOf = (box: Walked) => {
+    const own = typeof box.attrs?.styleRef === "string" && boxStyles[box.attrs.styleRef] ? box.attrs.styleRef : null;
+    return own ?? (defaultRef && boxStyles[defaultRef] ? defaultRef : null);
+  };
+  const named = (box: Walked) => {
+    if (box.type !== "box") return null;
+    const frame = chalkLeeNumberingFrame({ type: "box", attrs: box.attrs }, source);
+    const questions = (box.content ?? []).filter(isQuestion);
+    if (!frame || questions.length !== 1 || (box.content ?? []).length !== 1) return null;
+    // A box around a question of a class already printed that class's number (例1): the class takes the box's frame.
+    const kind = isChalkLeeNumberedCategory(questions[0].attrs?.category) ? questions[0].attrs!.category as number : null;
+    const own = typeof box.attrs?.label === "string" ? box.attrs.label.trim() : "";
+    const word = (own || frame.label).trim().replace(/^【(.*)】$/u, "$1").trim().replace(/^(.*?[^\d\s-])\s*\d{1,3}(?:\s*-\s*\d{1,3})?$/u, "$1").trim();
+    const style = styleOf(box);
+    return (word || kind !== null) && style ? { frame, question: questions[0], word, style, kind, key: kind !== null ? `#${kind}` : word } : null;
+  };
+  if (!blocks.some(named)) return document;
+
+  const used = new Set<number>();
+  const scan = (nodes: Walked[]) => nodes.forEach(node => {
+    if (isChalkLeeNumberedCategory(node.attrs?.category)) used.add(node.attrs.category);
+    scan(node.content ?? []);
+  });
+  scan(blocks);
+  let table: ChalkLeeStyleTable | undefined = document.appearance.styles;
+  const classes = new Map<string, { kind: number; style: string } | null>();
+  const classOf = (found: NonNullable<ReturnType<typeof named>>) => {
+    if (classes.has(found.key)) return classes.get(found.key)!;
+    if (found.kind !== null) {
+      // Its class keeps its numbers; it takes the frame unless it has one of its own.
+      const item = table?.categories?.[String(found.kind)]?.boxStyleRef ? null : { kind: found.kind, style: found.style };
+      classes.set(found.key, item);
+      return item;
+    }
+    const taken = [...classes.values()].filter(Boolean).map(item => item!.kind);
+    const ensured = chalkLeeCategoryEnsured(table, found.word, [...used, ...taken]);
+    // A class that numbers other questions already, or another title's (例 and 例题), counted apart from these boxes:
+    // they keep their own count.
+    if (!ensured || !isChalkLeeNumberedCategory(ensured.category) || used.has(ensured.category) || taken.includes(ensured.category)
+      || table?.categories?.[String(ensured.category)]?.boxStyleRef) {
+      classes.set(found.key, null);
+      return null;
+    }
+    table = ensured.table;
+    const kind = ensured.category, own = table?.categories?.[String(kind)];
+    table = chalkLeeCategoryNumberingWith(table, kind, {
+      // The box printed its title as written: 例题1 stays 例题1 where 二类 would print 例.
+      ...own?.label === undefined && chalkLeeCategoryNumbering(table, kind)?.label !== found.word ? { label: found.word } : {},
+      ...own?.numberStyle === undefined && (found.frame.numberStyle === "chinese" || found.frame.numberStyle === "sub") ? { numberStyle: found.frame.numberStyle } : {},
+      ...own?.brackets === undefined && found.frame.numberBrackets ? { brackets: true } : {}
+    });
+    const item = { kind, style: found.style };
+    classes.set(found.key, item);
+    return item;
+  };
+  const converted = new Set<Walked>();
+  for (const block of blocks) {
+    const found = named(block);
+    const item = found ? classOf(found) : null;
+    // Boxes of one title in another style than its first stay boxes: a class has one frame.
+    if (found && item && item.style === found.style) converted.add(block);
+  }
+  if (!converted.size) return document;
+  // A box style other boxes still use, or the boxes' default, is copied for the class, so each can change apart.
+  const stillUsed = new Set<string>();
+  const scanStyles = (nodes: Walked[]) => nodes.forEach(node => {
+    if (node.type === "box" && !converted.has(node)) { const style = styleOf(node); if (style) stillUsed.add(style); }
+    scanStyles(node.content ?? []);
+  });
+  scanStyles(blocks);
+  for (const item of new Set([...classes.values()].filter(Boolean) as Array<{ kind: number; style: string }>)) {
+    let ref = item.style;
+    if (stillUsed.has(ref) || ref === defaultRef) {
+      let target = `class.${item.kind}`;
+      for (let suffix = 2; boxStyles[target]; suffix++) target = `class.${item.kind}.${suffix}`;
+      boxStyles[target] = structuredClone(boxStyles[ref]!);
+      ref = target;
+    }
+    table = chalkLeeCategoryNumberingWith(table, item.kind, { boxStyleRef: ref });
+  }
+  const content = blocks.flatMap(block => {
+    if (!converted.has(block)) return [block];
+    const found = named(block)!;
+    const kind = classes.get(found.key)!.kind;
+    return [{ ...found.question, attrs: { ...found.question.attrs, category: kind, ...found.kind === null ? { number: { mode: "auto" } } : {} } }];
+  });
+  return {
+    ...document,
+    appearance: { ...document.appearance, boxStyles, ...(table ? { styles: table } : {}) },
+    content: { ...document.content, content: content as never }
+  };
+}

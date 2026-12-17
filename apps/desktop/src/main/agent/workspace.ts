@@ -33,7 +33,7 @@ import type { PreviewView, SourcePages } from "../conversion/previewHost";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
-import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
+import { questionAttributeValues, questionAttributesOf, questionCategoryByName, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
 import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
 import { knowledgeContentKey, knowledgeEditTarget, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone, type KnowledgeContentChange, type KnowledgeForEdit } from "../../shared/questionBank/knowledgeEdit";
 import { editCardAnchors, restoreCardAnchors } from "../../shared/questionBank/cardSources";
@@ -551,7 +551,7 @@ export class AgentWorkspaceService {
         const entry = outline.find(block => block.id === id);
         const text = String(entry?.text ?? "").trim();
         const label = entry?.type === "question" || entry?.type === "questionGroup" ? (entry.number ? chalkLeeQuestionNumberName(String(entry.number)) : "一道题")
-          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”盒子` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
+          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”框` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
           : pictures.has(id) ? "一张图片" : "空行";
         return { id, type: String(entry?.type ?? "paragraph"), label };
       });
@@ -666,7 +666,10 @@ export class AgentWorkspaceService {
       // Another copy gone since the index read it has nothing left to bring in line.
       if (!node) { if ("set" in edit) throw new Error("题目已不存在，请重新搜索。"); return document; }
       const current = questionAttributeValues(node.attrs);
-      const patch = questionCopyPatch(edit, current);
+      // A 题类 named is this document's kind of that name, or a kind of its own named so, written into its styles.
+      const named = "set" in edit ? questionCategoryByName(document, edit.set) : null;
+      if (named) document = named.document;
+      const patch = questionCopyPatch(named ? { ...edit, set: named.set } : edit, current);
       if (!Object.keys(patch).length) return document;
       const patched = patchAgentQuestions(document, [{ questionId: edit.questionId, patch: { attrs: patch } }]);
       const after = agentQuestionInventory(patched).find(question => question.id === edit.questionId)!.node;

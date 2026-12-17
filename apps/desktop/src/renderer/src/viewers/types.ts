@@ -362,6 +362,10 @@ export interface PreviewController {
   revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   /** ChalkLee editors only: the whole questions and groups a teacher can tick, in paper order, named as read (第 3 题). */
   pickableQuestions?(): Array<{ id: string; label: string }>;
+  /** ChalkLee editors only: the document's 题类 and their names, for setting ticked questions to one; 例题 and 练习 when it has none. */
+  questionCategories?(): Array<{ category: number; name: string }>;
+  /** ChalkLee editors only: set these questions to a 题类 (第几种), or to 题目 with `null`, as one undoable step; how many changed. */
+  setQuestionCategory?(ids: readonly string[], category: number | null): number;
   /** Read a question from this editor's current revision, including unsaved pictures. */
   readPaperQuestion?(source: QuestionBankLocation): Promise<QuestionSnapshot>;
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */

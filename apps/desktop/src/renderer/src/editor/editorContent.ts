@@ -7,7 +7,7 @@ import { sanitizeChalkLeeEditorJson } from "./editing";
 import { setAsideUnknownAttrs } from "./unknownAttrs";
 import { chalkLeeQuestionAppearance } from "./questionAppearance";
 import { chalkLeePaperSettings } from "./paperSettings";
-import { chalkLeeBoxAppearance, chalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeBoxAppearance, chalkLeeClassFrame, chalkLeeEditorLayout } from "./layoutAppearance";
 
 export function prepareEditorContent(document: ChalkLeeDocument): JSONContent {
   // Treat every renderer-only attribute in an archive as untrusted input.
@@ -85,6 +85,10 @@ function prepareEditorRuntimeContent(
     node.content?.forEach((child) => visit(child, childOptionStyleRef));
   };
   visit(content);
+  // A question of a class with a frame draws it on the paper, not in a box.
+  for (const node of content.content ?? []) {
+    if ((node.type === "question" || node.type === "questionGroup") && node.attrs) node.attrs.runtimeClassFrame = chalkLeeClassFrame(layout, node.attrs.category);
+  }
 }
 
 function needsTrailingEditorParagraph(type: string | undefined) {

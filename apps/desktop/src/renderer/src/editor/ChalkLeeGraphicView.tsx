@@ -69,12 +69,12 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
     <ChalkLeeCaption as="figcaption" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
     {editable && preview === null ? <span className="chalklee-image-tools" role="toolbar" aria-label="图形设置" contentEditable={false}>
       {alignments.map(([value, label, Icon]) => <button key={value} type="button" className={align === value ? "icon active" : "icon"} aria-pressed={align === value}
-        title={`图形${label}`} aria-label={`图形${label}`} onClick={() => change({ textAlign: value })}><Icon size={14} strokeWidth={1.9} /></button>)}
+        title={`图形${label}`} aria-label={`图形${label}`} onClick={() => change({ textAlign: value })}><Icon size={15} strokeWidth={1.9} /></button>)}
       <i className="chalklee-image-tools-divider" aria-hidden="true" />
       <button type="button" className="icon danger" title="删除图形（可撤销）" aria-label="删除图形"
         onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
         onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
-        onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
+        onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={15} strokeWidth={1.9} /></button>
     </span> : null}
   </NodeViewWrapper>;
 }

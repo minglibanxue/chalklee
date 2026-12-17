@@ -63,13 +63,13 @@ function sourcePart(source: string, offset: number, limit: number) {
 const Color = Type.String({ pattern: "^#[0-9A-Fa-f]{6}$" });
 const Spacing = Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict);
 const Frame = Type.Object({
-  label: Type.String({ maxLength: 120, description: "默认标题，如“注意”；套用模板时按它对应盒子" }),
+  label: Type.String({ maxLength: 120, description: "默认标题，如“注意”；套用模板时按它对应框" }),
   design: Type.Optional(Type.Union(["line", "ribbon", "fold", "dashed", "rail", "double", "band"].map(value => Type.Literal(value)), { description: "造型：line 素线、ribbon 书签、fold 折角、dashed 信笺、band 题头、double 双线" })),
   labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
   labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
   accentColor: Type.Optional(Color),
-  numbered: Type.Optional(Type.Boolean({ description: "true：这种盒子按标题单独编号（例1、例2），标题写“例”即可；只装一道题的盒子就是这道题的名称，这道题不占正文题号；false：老师关掉了单独编号" })),
-  numberStyle: Type.Optional(Type.Union(["arabic", "chinese", "sub"].map(value => Type.Literal(value)), { description: "单独编号的写法：arabic 例1（默认）；chinese 题型一；sub 变式1-1，接着前一个单独编号的盒子编（例1 后的变式1-1、变式1-2）" })),
+  numbered: Type.Optional(Type.Boolean({ description: "true：这种框按标题单独编号（方法1、方法2），标题写“方法”即可；false：老师关掉了单独编号。题目的题号由它是几类题定，不用框编" })),
+  numberStyle: Type.Optional(Type.Union(["arabic", "chinese", "sub"].map(value => Type.Literal(value)), { description: "单独编号的写法：arabic 方法1（默认）；chinese 题型一；sub 变式1-1，接着前一个单独编号的框编" })),
   numberBrackets: Type.Optional(Type.Boolean({ description: "true：单独编号的标题和编号印在【】里，如【例1】" }))
 }, strict);
 const BoxStyle = Type.Object({
@@ -78,10 +78,10 @@ const BoxStyle = Type.Object({
   borderRadiusPt: Type.Optional(Type.Number({ minimum: 0, maximum: 24 })),
   paddingPt: Type.Optional(Spacing),
   spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
-  breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")], { description: "avoid：盒子尽量不跨页（如例题）" })),
+  breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")], { description: "avoid：框尽量不跨页（如例题）" })),
   frame: Type.Optional(Frame),
   name: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "老师看到的样式名，如“方格纸”“课堂小提示”" })),
-  css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的盒子的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个盒子的装饰层，可用 ::before、::after）或盒子里的内容；这种盒子里题目的答案解析要与全文不同时，在 [data-chalklee-box] 上设 --design-solution-* 变量；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
+  css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的框的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个框的装饰层，可用 ::before、::after）或框里的内容；这种框里题目的答案解析要与全文不同时，在 [data-chalklee-box] 上设 --design-solution-* 变量；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
 }, strict);
 const RunningLineStyle = Type.Object({
   fontSizePt: Type.Optional(Type.Number({ minimum: 6, maximum: 24 })), color: Type.Optional(Color),
@@ -165,7 +165,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     name: "workspace_list", label: "查看目录", surfaces: BOTH, kind: "read",
     description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、EE、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/EE/LaTeX 原稿和 Markdown 已转换出的 ChalkLee（convertedTo），要改内容就改这份 ChalkLee，不改原稿（Markdown 转换后也算原稿，在目录中随 ChalkLee 隐藏）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
     notes: {
-      mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。inView 是老师此刻在 ChalkLee 窗口中看的：当前文档、选中的题目、光标所在或选中的段落和盒子、勾选的题、题库条件；老师说“这份”“这道题”“这里”“选中的题”“这些题”时按它确定，每次重新调用取最新的（只看这个时传 depth:1），没有 inView 时问老师指的是哪份、哪道。"
+      mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。inView 是老师此刻在 ChalkLee 窗口中看的：当前文档、选中的题目、光标所在或选中的段落和框、勾选的题、题库条件；老师说“这份”“这道题”“这里”“选中的题”“这些题”时按它确定，每次重新调用取最新的（只看这个时传 depth:1），没有 inView 时问老师指的是哪份、哪道。"
     },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ description: "子目录，省略为工作区根目录" })),
@@ -231,7 +231,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_outline", label: "阅读文档结构", surfaces: BOTH, kind: "read",
-    description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、分值、难度、标签、已写的答案解析与开头文字）；标出了知识的文档带 knowledgeMarked，知识开头那块带 knowledge（lastBlockId 是最后一块）。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
+    description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、几类题 category（二类起才写）、分值、难度、标签、已写的答案解析与开头文字）；标出了知识的文档带 knowledgeMarked，知识开头那块带 knowledge（lastBlockId 是最后一块）。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
     notes: { assistant: "PDF/DOC/DOCX/EE/LaTeX 原稿用 document_preview 查看内容，需要编辑时用 conversion_start 转换。Markdown 用 document_preview 读取全文和 revision，再用 html_update 修改。", mcp: "PDF/DOC/DOCX/EE/LaTeX 原稿用 document_preview 查看内容；Markdown 用它读取全文和 revision，再用 html_update 修改。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
@@ -282,8 +282,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             Type.Object({ mode: Type.Literal("fixed"), label: Type.String({ minLength: 1, maxLength: 80 }) }, strict),
             Type.Object({ mode: Type.Literal("continue") }, strict)
           ])),
-          styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。给题加框（如例题框）用 content_update 的 wrap 放进盒子" })),
+          styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。题目的框和题号前缀由 category（几类题）定，不要把一道题单独放进框" })),
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
+          category: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 20 }), Type.Null()], { description: "几类题：null 或 1 是一类（普通题，按全卷编号），2 二类、3 三类……各类单独编号，题号前缀（默认二类“例”、三类“练习”）和题目的框由文档的那一类定，换模板时按第几类对应；讲义里的例题、变式、练习按老师的说法分到二类、三类，同一种题用同一类；小题跟着所在的大题，不单独设" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
@@ -319,21 +320,21 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_update", label: "修改内容", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。盒子：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个盒子（讲义中的学习目标、定义、注意等），{id:盒子id, label?, style?} 改盒子标题或样式（null 恢复默认），{id:盒子id, unwrap:true} 取消盒子、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。知识：{knowledge:[{start, end?, title?, points?}]} 标出这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}），老师在题库的“知识”中搜到后插进别的讲义再配题；整份替换原有的知识标记，[] 表示没有知识。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、盒子、表格、图片），不含题目，start 是标题、段落或不含题目的盒子，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
+    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。框：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个框（讲义中的学习目标、定义、注意等），{id:框id, label?, style?} 改框标题或样式（null 恢复默认），{id:框id, unwrap:true} 取消框、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。知识：{knowledge:[{start, end?, title?, points?}]} 标出这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}），老师在题库的“知识”中搜到后插进别的讲义再配题；整份替换原有的知识标记，[] 表示没有知识。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam, ...TagOptions,
       edits: Type.Array(Type.Union([
         Type.Object({ id: Type.String({ minLength: 1 }), block: Type.Record(Type.String(), Type.Unknown()) }, strict),
         Type.Object({ id: Type.Optional(Type.String({ minLength: 1 })), find: Type.String({ minLength: 1, maxLength: 2000 }), replace: Type.String({ maxLength: 2000 }) }, strict),
-        Type.Object({ wrap: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100, description: "正文中前后相连的段落、公式、表格、图片、图形或题目的 id，放进同一个盒子（如“随堂练习”框住几道题），原有内容和格式不变，题号照常连续" }),
-          label: Type.Optional(Type.String({ maxLength: 120 })), style: Type.Optional(Type.String({ description: "盒子样式名" })) }, strict),
+        Type.Object({ wrap: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100, description: "正文中前后相连的段落、公式、表格、图片、图形或题目的 id，放进同一个框（如“随堂练习”框住几道题），原有内容和格式不变，题号照常连续" }),
+          label: Type.Optional(Type.String({ maxLength: 120 })), style: Type.Optional(Type.String({ description: "框样式名" })) }, strict),
         Type.Object({ merge: Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 100, description: "正文中前后相连的材料和题目的 id（材料在前，以题目结尾），合成一道题；只有一段材料加一道题组时，材料并入该题组的材料" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
-        Type.Object({ id: Type.String({ minLength: 1, description: "盒子的 id" }), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
-          style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "取消盒子，内容留在原位" })),
+        Type.Object({ id: Type.String({ minLength: 1, description: "框的 id" }), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+          style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "取消框，内容留在原位" })),
           role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })) }, strict),
         Type.Object({ knowledge: Type.Array(Type.Object({
-          start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的盒子" }),
+          start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的框" }),
           end: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 start 这一块" })),
           title: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "这条知识讲什么；标题已点明具体内容时省略" })),
           points: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 20 }), { maxItems: 3, description: "标签，先用题目和标签树里已有的" }))
@@ -352,7 +353,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_delete", label: "删除内容", surfaces: BOTH, kind: "destructive",
-    description: "按 id 从 ChalkLee 删除题目、题组、小题、标题、段落、盒子或图片并保存（figure_redraw 给的图片 id 也可以：只有图片的一行整行删除，文字中或题目里的图片只删这张图）。只删除老师要求删除或明显多余的内容（重复的标题、转换残留的空段落等），拿不准的不删，改为保留或放进盒子；只想改文字时用 content_update。删除和其他修改一样可在已打开的文档中撤销，修改前的文档也会保存为版本。完成后告诉老师删了什么。",
+    description: "按 id 从 ChalkLee 删除题目、题组、小题、标题、段落、框或图片并保存（figure_redraw 给的图片 id 也可以：只有图片的一行整行删除，文字中或题目里的图片只删这张图）。只删除老师要求删除或明显多余的内容（重复的标题、转换残留的空段落等），拿不准的不删，改为保留或放进框；只想改文字时用 content_update。删除和其他修改一样可在已打开的文档中撤销，修改前的文档也会保存为版本。完成后告诉老师删了什么。",
     notes: { mcp: "删除前请先征得用户同意。" },
     parameters: Type.Object({ path: PathParam, ids: Type.Array(Type.String(), { minItems: 1, maxItems: 200 }), expectedRevision: RevisionParam }, strict),
     execute: async ({ path: candidate, ids, expectedRevision }, host) => {
@@ -373,7 +374,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_read", label: "读取排版样式", surfaces: BOTH, kind: "read",
-    description: "调整 ChalkLee 的排版或文档属性前先读取：返回当前完整 CSS、纸张参数（pt）、盒子样式与默认盒子样式、页眉页脚、标题编号、可套用的模板名称、文档属性中的年份和年级（null 表示未设置，按试卷标题等自动识别）、ownStyleItems（这份文档自己改过的纸张、正文和题目样式项，其余跟随应用标准样式）、revision、稳定的卷面选择器和设计约定。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
+    description: "调整 ChalkLee 的排版或文档属性前先读取：返回当前完整 CSS、纸张参数（pt）、框样式与默认框样式、页眉页脚、标题编号、可套用的模板名称、文档属性中的年份和年级（null 表示未设置，按试卷标题等自动识别）、ownStyleItems（这份文档自己改过的纸张、正文和题目样式项，其余跟随应用标准样式）、revision、稳定的卷面选择器和设计约定。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
     notes: { mcp: "无需转换会话。返回的 howTo 是排版、课件和纸张元素的做法，动手前先读。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
@@ -384,7 +385,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、盒子样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；其他样式小改动（题间距、颜色、装饰等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；其他样式小改动（题间距、颜色、装饰等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam,
       design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
@@ -421,15 +422,15 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
       showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
       boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
-        Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设盒子样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
-        Type.Null()]), { description: "按名称新增或替换盒子样式，null 删除未使用的样式；再用 content_update 的 {id:盒子id, style} 给盒子换上。例题、变式训练等给一道题加框也用盒子" })),
+        Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设框样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
+        Type.Null()]), { description: "按名称新增或替换框样式，null 删除未使用的样式；再用 content_update 的 {id:框id, style} 给框换上。例题、变式训练等给一道题加框也用框" })),
       questionStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([Type.Object({
         gapPt: Type.Optional(Type.Number({ minimum: 0 })),
         spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
         breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")])),
         breakBefore: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("page")], { description: "page：用这个样式的每道题另起一页（课件一页一题）" })) }, strict), Type.Null()]),
         { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
-      boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的盒子使用的样式名" })),
+      boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的框使用的样式名" })),
       headerFooter: Type.Optional(Type.Union([Type.Object({
         header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),
         differentFirstPage: Type.Optional(Type.Boolean({ description: "首页（如封面）不显示页眉页脚" })),
@@ -483,7 +484,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       layout: Type.Optional(Type.Union([
         Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),
         Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
-      ], { description: "整体套用模板（CSS、盒子样式、页眉页脚、标题编号、题号样式和纸张），盒子按标题对应同名样式；先于本次其他修改执行" }))
+      ], { description: "整体套用模板（CSS、框样式、页眉页脚、标题编号、题号样式和纸张），框按标题对应同名样式；先于本次其他修改执行" }))
     }, strict),
     execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, showDifficulty, boxStyles, questionStyles, boxStyleRef, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);
@@ -503,7 +504,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_preview", label: "查看页面", surfaces: BOTH, kind: "read",
-    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和盒子，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
+    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
     notes: { mcp: "无需本地命令、浏览器调试或转换会话。" },
     parameters: Type.Object({
       path: PathParam, expectedRevision: Type.Optional(Revision), pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),

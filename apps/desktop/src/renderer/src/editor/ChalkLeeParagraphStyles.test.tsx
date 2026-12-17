@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,11 +8,16 @@ import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeStyleTable } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { ChalkLeeParagraphStyles } from "./ChalkLeeParagraphStyles";
+import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
+import { chalkLeeHeadingLevelsIn } from "./paragraphStyleEdits";
+import { ChalkLeeInspectorContext } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+
+vi.mock("../ui/SidebarOverlayScrollArea", () => ({ SidebarOverlayScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 
 let root: Root;
 let container: HTMLElement;
+let page: HTMLElement;
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -39,94 +44,113 @@ function fakeEditor(layout: ChalkLeeEditorLayout) {
 }
 
 beforeEach(() => {
-  const { window, document } = parseHTML("<html><body><div id='root'></div></body></html>");
+  const { window, document } = parseHTML("<html><body><div id='root'></div><div id='page'></div></body></html>");
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.getElementById("root")!;
+  page = document.getElementById("page")!;
   root = createRoot(container);
 });
 
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 const layoutOf = (editor: ReturnType<typeof fakeEditor>) => (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).styles;
-const rows = () => [...container.querySelectorAll<HTMLButtonElement>(".chalklee-style-row")];
+const rows = () => [...container.querySelectorAll<HTMLButtonElement>(".chalklee-property-link")];
 const row = (label: string) => rows().find(item => item.textContent?.startsWith(label))!;
 const press = (element: Element) => act(() => { (element as HTMLElement).click(); });
+const toggle = (label: string) => press([...page.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === label)!);
+const groups = () => [...page.querySelectorAll(".chalklee-inspector-section > header > strong")].map(item => item.textContent);
 
-describe("段落样式 panel", () => {
-  it("lists every paragraph type, and a card for each kind of question", () => {
-    const editor = fakeEditor({ boxStyles: {}, styles });
-    act(() => root.render(<ChalkLeeParagraphStyles editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} hasQuestions />));
-    const headers = [...container.querySelectorAll(".chalklee-inspector-section > header > strong")].map(item => item.textContent);
-    expect(headers).toEqual(["段落类型", "例题", "练习", "作业", "标题 2", "段落", "边框与底色", "分页"]);
-    expect(rows().map(item => item.textContent)).toEqual([
-      "标题 1跟随模板", "标题 2已设", "标题 3跟随模板", "标题 4跟随模板", "标题 5跟随模板", "标题 6跟随模板", "正文跟随模板",
-      // 例题, 练习 and 作业 each say what 题目, 题干, 选项, 答案 and 解析 look like.
-      ...["题目", "题干", "选项", "答案", "解析"].map(name => `${name}跟随模板`),
-      ...["题目", "题干", "选项", "答案", "解析"].map(name => `${name}跟随模板`),
-      ...["题目", "题干", "选项", "答案", "解析"].map(name => `${name}跟随模板`)
-    ]);
-    expect(row("标题 2").getAttribute("aria-pressed")).toBe("true");
+function show(editor: ReturnType<typeof fakeEditor>, title: string, keys: Array<[string, string]>) {
+  const hosts = { selection: null, document: page as HTMLDivElement, library: null } as never;
+  act(() => root.render(<ChalkLeeInspectorContext.Provider value={{ host: null, setHost: () => undefined, subpageHosts: hosts } as never}>
+    <ChalkLeeStyleRows editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} title={title} items={keys.map(([key, name]) => ({ key, name }))} />
+  </ChalkLeeInspectorContext.Provider>));
+}
+
+describe("paragraph types under a look", () => {
+  it("lists the types, saying which the document has changed", () => {
+    show(fakeEditor({ boxStyles: {}, styles }), "各级标题", [["h1", "标题 1"], ["h2", "标题 2"]]);
+    expect(rows().map(item => item.textContent)).toEqual(["标题 1", "标题 2已改"]);
   });
 
-  it("writes a question's part in its own card, beside the same part of the others", () => {
+  it("opens a type on a page of its own, and writes a field where the style keeps it", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
-    act(() => root.render(<ChalkLeeParagraphStyles editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} hasQuestions />));
-    const cards = [...container.querySelectorAll<HTMLElement>(".chalklee-inspector-section")];
-    const practice = cards.find(card => card.querySelector("header strong")?.textContent === "练习")!;
-    const stem = [...practice.querySelectorAll<HTMLButtonElement>(".chalklee-style-row")].find(item => item.textContent?.startsWith("题干"))!;
-    press(stem);
-    expect(stem.getAttribute("aria-pressed")).toBe("true");
-    // The choices below are the 练习 stem's own.
-    expect(container.textContent).toContain("练习·题干");
-    press([...container.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === "加粗")!);
-    expect(layoutOf(editor)?.paragraphs["q.practice.stem"]).toEqual({ id: "q.practice.stem", name: "练习·题干", look: { fontWeight: "bold" } });
-    // The example's own stem is untouched.
-    expect(layoutOf(editor)?.paragraphs["q.example.stem"]).toBeUndefined();
-  });
-
-  it("shows the chosen type's choices, and writes a field where the style keeps it", () => {
-    const editor = fakeEditor({ boxStyles: {}, styles });
-    act(() => root.render(<ChalkLeeParagraphStyles editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} hasQuestions={false} />));
-    expect(container.textContent).toContain("标题 2");
-    const bold = () => [...container.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === "加粗")!;
-    press(bold());
+    show(editor, "各级标题", [["h2", "标题 2"]]);
+    press(row("标题 2"));
+    expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
+    toggle("加粗");
     expect(layoutOf(editor)?.paragraphs.h2.look).toEqual({ fontSizePt: 14, fontWeight: "bold" });
-    expect(container.querySelector("[role='switch'][aria-label='加粗']")?.getAttribute("aria-checked")).toBe("true");
+    expect(page.querySelector("[role='switch'][aria-label='加粗']")?.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("takes a type back to the application's own look, saying so", () => {
+  it("takes a type back to the application's own look", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
-    act(() => root.render(<ChalkLeeParagraphStyles editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} hasQuestions={false} />));
-    const reset = [...container.querySelectorAll("button")].find(item => item.textContent === "用默认样式")!;
-    press(reset);
+    show(editor, "各级标题", [["h2", "标题 2"]]);
+    press(row("标题 2"));
+    press([...page.querySelectorAll("button")].find(item => item.textContent === "恢复默认")!);
     expect(layoutOf(editor)?.paragraphs.h2).toBeUndefined();
-    expect(row("标题 2").textContent).toBe("标题 2跟随模板");
+    expect(row("标题 2").textContent).toBe("标题 2");
   });
 
-  it("writes a style for 正文 when none of the headings is set", () => {
-    const editor = fakeEditor({ boxStyles: {} });
-    act(() => root.render(<ChalkLeeParagraphStyles editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} hasQuestions={false} />));
-    expect(row("正文").getAttribute("aria-pressed")).toBe("true");
-    press([...container.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === "斜体")!);
-    expect(layoutOf(editor)?.paragraphs.body).toEqual({ id: "body", name: "正文", look: { italic: true } });
-  });
-
-  it("numbers a category's questions in that category's own card", () => {
+  it("numbers a class on its own and sets its look part by part", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
-    act(() => root.render(<ChalkLeeParagraphStyles editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} hasQuestions />));
-    const practice = [...container.querySelectorAll<HTMLElement>(".chalklee-inspector-section")]
-      .find(card => card.querySelector("header strong")?.textContent === "练习")!;
-    press([...practice.querySelectorAll<HTMLButtonElement>(".chalklee-style-row")].find(item => item.textContent?.startsWith("题目"))!);
-    expect([...container.querySelectorAll(".chalklee-inspector-section > header > strong")].map(item => item.textContent))
-      .toEqual(["段落类型", "例题", "练习", "作业", "编号", "练习·题目", "段落", "边框与底色", "分页"]);
+    show(editor, "题目", [["class.3", "三类题"]]);
+    // The row says how the class numbers.
+    expect(row("三类题").textContent).toBe("三类题练习1");
+    press(row("三类题"));
+    expect(groups()).toEqual(["编号", "外观", "各部分", "文字", "段落", "分页"]);
+    expect((page.querySelector("input[aria-label='题号前缀']") as HTMLInputElement).value).toBe("练习");
+    // Its frame: none at first; one picked is copied into the document and drawn around every question of the class.
+    const frameRow = () => [...page.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(item => item.textContent?.startsWith("框"))!;
+    expect(frameRow().textContent).toBe("框无框");
+    press(frameRow());
+    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[aria-label='预设样式'] .chalklee-box-style-thumb")][0];
+    press(firstPreset);
+    const ref = layoutOf(editor)?.categories?.[3]?.boxStyleRef;
+    expect(ref).toMatch(/^box\.preset-/);
+    expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[ref!]).toBeDefined();
+    expect(frameRow().textContent).toBe(`框${firstPreset.title}`);
+    press([...page.querySelectorAll<HTMLButtonElement>(".chalklee-box-style-thumb")].find(item => item.textContent === "无框")!);
+    expect(layoutOf(editor)?.categories?.[3]).toBeUndefined();
+    expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({});
+    press(frameRow());
     // 这一类题自己从头数：练习1、练习2。
-    expect(container.textContent).toContain("练习1、练习2");
-    press([...container.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === "用【】括起")!);
-    expect(layoutOf(editor)?.categories?.practice).toEqual({ brackets: true });
-    // 加不加括注，纸上跟着变，卡片里的说明也照新的写法写。
-    expect(container.textContent).toContain("【练习1】、【练习2】");
-    expect(container.querySelector<HTMLInputElement>("input[aria-label='练习·题目前缀']")?.value).toBe("练习");
+    expect(page.textContent).toContain("练习1、练习2");
+    toggle("用【】括起");
+    expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
+    expect(page.textContent).toContain("【练习1】、【练习2】");
+    // The whole question first; its look is the class's own.
+    toggle("加粗");
+    expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "三类题", look: { fontWeight: "bold" } });
+    // 二类、三类 are in every document: there is nothing to take off.
+    expect([...page.querySelectorAll("button")].some(item => item.textContent?.startsWith("删除"))).toBe(false);
+    // Each part is a page of its own, one step down, saying whether it takes 一类题's look; back goes to the class.
+    const part = (name: string) => [...page.querySelectorAll<HTMLButtonElement>("[aria-label='各部分'] button")].find(item => item.textContent?.startsWith(name))!;
+    expect(part("答案").textContent).toBe("答案跟一类题");
+    press(part("答案"));
+    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("三类题的答案");
+    expect(groups()).toEqual(["标签", "文字", "段落", "边框与底色", "分页"]);
+    toggle("加粗");
+    expect(layoutOf(editor)?.paragraphs["q.3.answer"]?.look).toEqual({ fontWeight: "bold" });
+    press(page.querySelector<HTMLButtonElement>(".inspector-subpage-back")!);
+    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("三类题");
+    expect(part("答案").textContent).toBe("答案已改");
+  });
+
+  it("takes off a class added after 三类, its numbering and looks with it", () => {
+    const editor = fakeEditor({ boxStyles: {}, styles: { ...styles, categories: { 4: { label: "变式" } } } });
+    show(editor, "题目", [["class.4", "四类题"]]);
+    expect(row("四类题").textContent).toBe("四类题变式1");
+    press(row("四类题"));
+    press([...page.querySelectorAll("button")].find(item => item.textContent === "删除四类题")!);
+    expect(layoutOf(editor)?.categories).toBeUndefined();
+  });
+
+  it("offers the heading levels a document uses, or the first three", () => {
+    expect(chalkLeeHeadingLevelsIn(fakeEditor({ boxStyles: {} }).state.doc)).toEqual([2]);
+    const empty = schema.nodes.doc.create(null, [paragraph("p", "正文")]);
+    expect(chalkLeeHeadingLevelsIn(empty)).toEqual([1, 2, 3]);
   });
 });

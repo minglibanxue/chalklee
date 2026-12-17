@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { chalkLeeClassFramesAsBoxes } from "./classFrames";
 import { isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
@@ -90,7 +91,8 @@ type Place = {
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
 export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader): Promise<Uint8Array> {
   // A student version leaves its worked questions room to write in, even where the document holds none.
-  const zip = new JSZip(), document = studentAnswerSpace(archive.document, options).document, body = document.appearance.body;
+  // A question of a framed class is written in its frame, as a box numbered by its title (例1).
+  const zip = new JSZip(), document = chalkLeeClassFramesAsBoxes(studentAnswerSpace(archive.document, options).document), body = document.appearance.body;
   const fontPt = body.fontSizePt;
   const relationships: string[] = [], contentTypes = new Map<string, string>();
   let drawingId = 0;
@@ -290,7 +292,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
 
   const headingNumber = chalkLeeHeadingNumberer(document.appearance.headingNumbering);
   // Questions are numbered through the whole document, boxes included, as on the paper.
-  const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, frames, boxes, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The questions whose box's title opens their stem, with the title written as it prints.
   const titledQuestions = new Map<string, string>();
 
@@ -541,6 +543,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (node.attrs.number.mode === "none" || chalkLeeGroupContinuesNumbers(node)) return "";
     const style = !inGroup || continued ? numbering.style : numbering.subStyle;
     if (node.attrs.number.mode === "fixed") return chalkLeeQuestionLabelText(style, node.attrs.number.label);
+    // A question of a 题类 prints its 题类's number, 例1, as the paper does.
+    const named = !frames.has(node.attrs.id) ? names.get(node.attrs.id) : undefined;
+    if (named) return named;
     // A question a numbered box names takes no place of its own.
     const place = places.get(node.attrs.id);
     return place === undefined ? "" : chalkLeeQuestionNumberText(style, place);

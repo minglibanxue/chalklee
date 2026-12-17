@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_QUESTION_CATEGORIES, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeCategoryEnsured, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
@@ -395,8 +395,13 @@ export interface QuestionAttributePatch {
   score?: number | null;
   /** The teacher's note on the copy shown; null removes it. */
   note?: string | null;
-  /** 例题 / 练习 / 作业 on the copy shown, which is what 组卷 sets in bulk; null clears it. */
+  /** The 题类 (第几种) of the copy shown; null clears it. */
   category?: ChalkLeeQuestionCategory | null;
+  /**
+   * The 题类 by name (例题, 练习, 变式…), which is what 组卷 sets in bulk across documents: each document's kind of that
+   * name, or a kind of its own named so. Null clears it. Worked out into `category` against the document it goes to.
+   */
+  categoryName?: string | null;
 }
 
 /** IPC input is untrusted: only these attributes, tags trimmed and unique, an empty list clearing them. */
@@ -422,9 +427,13 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
     patch.note = questionNote(value.note);
   }
   if ("category" in value) {
-    const category = typeof value.category === "string" ? value.category.trim() : value.category;
-    if (category !== null && !CHALKLEE_QUESTION_CATEGORIES.some(item => item.id === category)) throw new Error("题类无效。");
-    patch.category = category as ChalkLeeQuestionCategory | null;
+    if (value.category !== null && !isChalkLeeCategory(value.category)) throw new Error("题类无效。");
+    patch.category = value.category as ChalkLeeQuestionCategory | null;
+  }
+  if ("categoryName" in value) {
+    const name = typeof value.categoryName === "string" ? value.categoryName.trim() : value.categoryName;
+    if (name !== null && !isChalkLeeCategoryName(name)) throw new Error("题类名须为 1 至 8 个字，不含空格、引号和尖括号。");
+    patch.categoryName = name as string | null;
   }
   if (!Object.keys(patch).length) throw new Error("没有要修改的属性。");
   return patch;
@@ -1186,7 +1195,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   const course = questionPaperTypeCourse(document, file.relativePath);
   let ordinal = 0;
   // Numbers as the paper prints them (shared/document/numbering.ts).
-  const { places, frames } = chalkLeeQuestionNumbers(nodes, document.appearance);
+  const { places, names } = chalkLeeQuestionNumbers(nodes, document.appearance);
   const placeOf = (node: JsonNode) => places.get(String(node.attrs?.id ?? "")) ?? 0;
   const visit = (nodes: JsonNode[]) => {
     for (const node of nodes) {
@@ -1210,7 +1219,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const subNumbers = subQuestions.map(sub => sub.number).filter(Boolean);
       const number = group && chalkLeeGroupContinuesNumbers(node)
         ? subNumbers.length ? `${subNumbers[0]}${subNumbers.length > 1 ? `–${subNumbers[subNumbers.length - 1]}` : ""}` : ""
-        : frames.get(String(node.attrs?.id ?? ""))?.name ?? questionNumber(node.attrs, placeOf(node));
+        : names.get(String(node.attrs?.id ?? "")) ?? questionNumber(node.attrs, placeOf(node));
       const solutions = (type: string) => tidy([nodeText(region(node, type)), ...subs.map((sub, index) => {
         const text = tidy(nodeText(region(sub, type)));
         const number = subQuestions[index].number || String(index + 1);
@@ -1843,6 +1852,29 @@ export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, 
   return edits;
 }
 
+/**
+ * A patch that names its 题类 (`categoryName`) as this document has it: the kind called so, or a free kind (a common
+ * name its own, 变式 the fourth) named so and written into the document's styles. Null when the patch names none.
+ */
+export function questionCategoryByName(document: ChalkLeeDocument, patch: QuestionAttributePatch): { document: ChalkLeeDocument; set: QuestionAttributePatch } | null {
+  if (patch.categoryName === undefined) return null;
+  const { categoryName, ...set } = patch;
+  if (categoryName === null) return { document, set: { ...set, category: null } };
+  const used = new Set<number>();
+  const visit = (nodes: ReadonlyArray<{ type?: string; attrs?: Record<string, unknown>; content?: unknown }>) => {
+    for (const node of nodes) {
+      if (isChalkLeeCategory(node.attrs?.category)) used.add(node.attrs.category);
+      if (Array.isArray(node.content)) visit(node.content);
+    }
+  };
+  visit(document.content.content as never);
+  const ensured = chalkLeeCategoryEnsured(document.appearance.styles, categoryName, used);
+  if (!ensured) throw new Error("这份文档的题类已满，先删去不用的。");
+  const styles = ensured.table;
+  const next = styles === document.appearance.styles ? document : { ...document, appearance: { ...document.appearance, ...(styles ? { styles } : {}) } };
+  return { document: next, set: { ...set, category: ensured.category } };
+}
+
 /** The library attributes a question holds; an absent one is null. */
 export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; category: ChalkLeeQuestionCategory | null }
 
@@ -1854,7 +1886,7 @@ export function questionAttributeValues(attrs: Record<string, unknown> | undefin
     difficulty: isChalkLeeDifficulty(difficulty) ? difficulty : null,
     score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
     note: questionNote(attrs?.note),
-    category: CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === category)?.id ?? null
+    category: isChalkLeeCategory(category) ? category : null
   };
 }
 
@@ -1869,9 +1901,10 @@ export function questionCopyPatch(edit: QuestionCopyEdit, current: QuestionAttri
   return patch;
 }
 
-/** The values `patch` names, as `values` holds them. */
+/** The values `patch` names, as `values` holds them; a 题类 named is the kind the question holds. */
 export function questionAttributesOf(values: QuestionAttributeValues, patch: QuestionAttributePatch): QuestionAttributePatch {
-  return Object.fromEntries((Object.keys(patch) as Array<keyof QuestionAttributePatch>).map(key => [key, values[key]]));
+  const keys = (Object.keys(patch) as Array<keyof QuestionAttributePatch>).map(key => key === "categoryName" ? "category" : key);
+  return Object.fromEntries([...new Set(keys)].map(key => [key, values[key]]));
 }
 
 /** One copy's attributes before and after a library edit, so the edit can be put back. */

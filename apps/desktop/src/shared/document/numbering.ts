@@ -1,4 +1,4 @@
-import { chalkLeeQuestionCounter, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
+import { chalkLeeBoxedQuestionsByClass, isChalkLeeNumberedCategory, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeCategoryCount, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
 
 type NumberedNode = { type?: string; attrs?: Record<string, unknown>; content?: NumberedNode[] };
 
@@ -28,11 +28,14 @@ export function chalkLeeNumberShowsPosition(value: unknown, index: number) {
  * stays as written. Returns the same document when nothing changes.
  */
 export function chalkLeeSequentialNumbersAsAuto(original: ChalkLeeDocument): ChalkLeeDocument {
-  const document = chalkLeeBoxTitlesAsNumbers(original);
+  // Boxes titled 例1, 例2 are numbered by their title; one around a single question numbers it by its 题类.
+  const document = chalkLeeBoxedQuestionsByClass(chalkLeeBoxTitlesAsNumbers(original));
   const blocks = (document.content.content ?? []) as NumberedNode[];
-  // Questions in a box count with the paper, except the one a numbered box names (例1).
+  // Questions in a box count with the paper, except the one a numbered box names (例1) and those of a class numbered
+  // apart (二类 例1).
   const { frames } = chalkLeeQuestionNumbers(blocks, document.appearance);
-  const isQuestion = (block: NumberedNode) => (block.type === "question" || block.type === "questionGroup") && !frames.has(String(block.attrs?.id ?? ""));
+  const isQuestion = (block: NumberedNode) => (block.type === "question" || block.type === "questionGroup") && !frames.has(String(block.attrs?.id ?? ""))
+    && !isChalkLeeNumberedCategory(block.attrs?.category);
   const questions = blocks.flatMap(block => block.type === "box" ? (block.content ?? []).filter(isQuestion) : isQuestion(block) ? [block] : []);
   if (!chalkLeeFixedNumbersFollowSequence(questions.map(question => question.attrs?.number))) return document;
   const automatic = (block: NumberedNode): NumberedNode => questions.includes(block) ? { ...block, attrs: { ...block.attrs, number: { mode: "auto" } } }
@@ -329,20 +332,26 @@ type PlacedNode = { type?: string; attrs?: { id?: unknown; number?: { mode?: str
  * the automatic number it shows, or the place a fixed or hidden number stands in. A group that leaves its numbers
  * to its subquestions has none, nor does the question a numbered box names: `frames` has those (例1, 例2), and
  * `boxes` the numbered boxes themselves. `categories` gives the place of each question among the questions of its
- * own category, as 例1 and 练习1 are counted.
+ * own 题类, as 例1 and 练习1 are counted, with the count a 变式2-1 follows. `names` is the number a question prints in
+ * words rather than as the paper's count: the title of the box naming it, or its 题类's, as 例1.
  */
 export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: ChalkLeeFrameNumberSource) {
   const counter = chalkLeeQuestionCounter(styles), places = new Map<string, number>(), frames = new Map<string, ChalkLeeFrameNumber>();
-  const boxes = new Map<string, ChalkLeeFrameNumber>(), categories = new Map<string, number>();
+  const boxes = new Map<string, ChalkLeeFrameNumber>(), categories = new Map<string, ChalkLeeCategoryCount>(), names = new Map<string, string>();
+  const table = styles?.styles as ChalkLeeStyleTable | undefined;
   const visit = (nodes: readonly PlacedNode[], next: (node: PlacedNode) => number | null, paper: boolean) => {
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
         const place = next(node);
         if (place !== null) places.set(String(node.attrs?.id ?? ""), place);
-        const category = counter.category(node);
-        if (category !== null) categories.set(String(node.attrs?.id ?? ""), category);
+        const id = String(node.attrs?.id ?? ""), category = counter.category(node);
+        if (category !== null) {
+          categories.set(id, category);
+          const mode = (node.attrs?.number as { mode?: string } | undefined)?.mode, look = chalkLeeCategoryNumbering(table, node.attrs?.category);
+          if (look && mode !== "fixed" && mode !== "none") names.set(id, chalkLeeCategoryNumberText(look, category.count, category.lead));
+        }
         const framed = paper ? counter.frame(node) : null;
-        if (framed) frames.set(String(node.attrs?.id ?? ""), framed);
+        if (framed) { frames.set(id, framed); names.set(id, framed.name); }
       }
       if (node.type === "box") {
         const numbered = counter.box(node, node.content ?? []);
@@ -356,7 +365,7 @@ export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: Ch
     }
   };
   visit(content as PlacedNode[], node => counter.next(node), true);
-  return { places, frames, boxes, categories };
+  return { places, frames, boxes, categories, names };
 }
 
 /** The paper's number of each question and group, by id: see chalkLeeQuestionNumbers. */

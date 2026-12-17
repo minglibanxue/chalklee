@@ -103,18 +103,20 @@ const cardBox = (accent: string, border: string, tint: string, label: string) =>
  * the text starts, so a longer title reaches into the page margin rather than over the words. Answers and analyses
  * start at the badge's column, their text lined up with the question's.
  */
+/** Where a badge's text starts: 3.2em in, or past a badge wider than that. */
+const BADGE_INDENT = "max(3.2em, var(--chalklee-frame-label-width, 0px) + 5pt)";
 const badgeBox = (accent: string, label: string) => framed({
   paddingPt: pad(2, 0, 2, 0), spaceBeforePt: 10, spaceAfterPt: 8, frame: frame(accent, label),
   css: [
-    // The question in the box takes no number, so its number column goes too: the text starts 3.2em in.
-    `${BOX} { padding-left: calc(3.2em - var(--chalklee-number-slot, 18pt)) !important; }`,
+    // The question takes no number column: the text starts 3.2em in, or after a longer badge (【变式1-1】).
+    `${BOX} { padding-left: calc(${BADGE_INDENT} - var(--chalklee-number-slot, 18pt)) !important; }`,
     // As high as the body's first line, which it centres on.
-    `${LABEL} { top: 2pt; left: auto; right: calc(100% - 3.2em + 5pt); max-width: none; display: flex; align-items: center; padding: 0; background: transparent; transform: none; font-size: inherit; line-height: inherit; letter-spacing: 0; }`,
+    `${LABEL} { top: 2pt; left: auto; right: calc(100% - ${BADGE_INDENT} + 5pt); max-width: none; display: flex; align-items: center; padding: 0; background: transparent; transform: none; font-size: inherit; line-height: inherit; letter-spacing: 0; }`,
     `${LABEL} > * { font-size: .9em; line-height: 1.4; }`,
     `${LABEL} > .chalklee-question-frame-label-text { padding: 0 3pt; color: #ffffff; background: ${accent}; border: .75pt solid ${accent}; border-radius: 2.5pt 0 0 2.5pt; }`,
     `${LABEL} > .chalklee-question-frame-label-text:last-child { border-radius: 2.5pt; }`,
     `${LABEL} > [data-chalklee-frame-number] { padding: 0 3.5pt; color: ${accent}; background: #ffffff; border: .75pt solid ${accent}; border-left: 0; border-radius: 0 2.5pt 2.5pt 0; }`,
-    `${BOX} [data-chalklee-region="answer"], ${BOX} [data-chalklee-region="analysis"] { margin-left: calc(var(--chalklee-number-slot, 18pt) - 3.2em) !important; padding-left: 3.2em !important; }`,
+    `${BOX} [data-chalklee-region="answer"], ${BOX} [data-chalklee-region="analysis"] { margin-left: calc(var(--chalklee-number-slot, 18pt) - ${BADGE_INDENT}) !important; padding-left: ${BADGE_INDENT} !important; }`,
     `${BOX} [data-chalklee-region="answer"]::before, ${BOX} [data-chalklee-region="analysis"]::before { left: 0 !important; }`
   ].join(" ")
 });
@@ -133,7 +135,7 @@ const numbers = (color: string, extra: ChalkLeeQuestionNumbering = {}): ChalkLee
  * take the style whose title means the same (注意, 易错提醒 → 注意); see `chalkLeeLabelKind`.
  * Exam-like layouts keep the body's line spacing; handout layouts open it up a little.
  */
-export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
+const LAYOUTS: readonly ChalkLeeLayout[] = [
   { name: CHALKLEE_NO_LAYOUT },
   {
     name: "黑白线框",
@@ -289,3 +291,12 @@ export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = [
     questionNumbering: numbers(violet)
   }
 ];
+
+/**
+ * 二类、三类题 are drawn in the template's 例题 and 练习 frames, their numbers on the frames' titles. The template sets
+ * only the classes' frames: their numbering stays the document's, and the paragraphs keep their own styles.
+ */
+export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = LAYOUTS.map(layout => layout.boxStyles?.["box.example"] ? {
+  ...layout,
+  styles: { version: 1, paragraphs: {}, categories: { 2: { boxStyleRef: "box.example" }, ...(layout.boxStyles["box.practice"] ? { 3: { boxStyleRef: "box.practice" } } : {}) } }
+} : layout);

@@ -1,6 +1,6 @@
 import { Extension, Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { Palette, PanelTopDashed, Trash2 } from "lucide-react";
+import { Palette, Trash2 } from "lucide-react";
 import { usePaperToolScale } from "../viewport";
 import { useEffect, useRef, useState } from "react";
 import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "../inspectorContext";
@@ -9,14 +9,17 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeFrameNumberTitle, type ChalkLeeBoxFrame } from "@chalklee/format";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
-import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "../ChalkLeeFrameLabel";
-import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "../layoutAppearance";
+import { ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle, normalizeChalkLeeFrameLabel } from "../ChalkLeeFrameLabel";
+import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, chalkLeeClassFrame, type ChalkLeeClassFrame, type ChalkLeeEditorLayout } from "../layoutAppearance";
 import { useChalkLeeBoxStylePreview } from "../boxStyles";
 import { commonIdAttribute, knowledgeAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
+import { chalkLeeBoxTitleWord } from "../boxNumbering";
+import { chalkLeeBoxKindMembers, chalkLeeBoxKindOfKey } from "../boxKinds";
 import { chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { chalkLeeLiteralNumberSource } from "../numberedBlocks";
 
 /** Blocks that can go into a box; headings and other boxes stay outside. */
 const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"]);
@@ -38,7 +41,15 @@ export const ChalkLeeBoxNode = Node.create({
   parseHTML: () => [{ tag: "section[data-chalklee-box]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-box": "", "data-node-id": node.attrs.id }, 0],
   // A box without its own space above keeps the 12pt the stylesheet gives it.
-  addNodeView: () => ReactNodeViewRenderer(BoxNodeView, { attrs: ({ node }) => chalkLeeFrameWrapperAttrs(node.attrs, "12pt"), stopEvent: chalkLeeBoxStopEvent })
+  addNodeView: () => ReactNodeViewRenderer(BoxNodeView, {
+    attrs: ({ node }) => chalkLeeFrameWrapperAttrs(node.attrs, "12pt"), stopEvent: chalkLeeBoxStopEvent,
+    // The number a box prints comes with the paper's count, which changes with what is before it, not with the box.
+    update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
+      const before = chalkLeeBoxNumberOf(oldDecorations as never), after = chalkLeeBoxNumberOf(newDecorations as never);
+      if (oldNode !== newNode || before?.title !== after?.title || before?.label !== after?.label) updateProps();
+      return true;
+    }
+  })
 });
 
 const BOX_EDITOR_EVENTS = /^(key|beforeinput$|input$|textInput$|composition|paste$|copy$|cut$)/;
@@ -72,16 +83,21 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   // Numbered by its title, the box prints its count after it (例1); a title that names its number is printed as written.
   // Another look keeps the numbering and the title it counts by, so a preview shows the same title and count.
   const boxNumber = chalkLeeBoxNumberOf(decorations as never);
-  const frame: ChalkLeeBoxFrame = { ...(runtimeFrame ?? { label: "" }), label: previewed && !boxNumber ? preview!.label ?? ownLabel ?? runtimeFrame?.label ?? ""
-    : previewed ? preview!.label ?? chalkLeeBoxLabel(layout, node.attrs) : chalkLeeBoxLabel(layout, node.attrs) };
-  const count = boxNumber?.title ? chalkLeeFrameNumberTitle(frame.label, boxNumber.number, runtimeFrame?.numberStyle).slice(frame.label.trim().length) : "";
+  // Around a single question of a 题类, the title is that question's number, as the 题类 writes it.
+  const frame: ChalkLeeBoxFrame = { ...(runtimeFrame ?? { label: "" }), label: boxNumber?.label !== undefined ? boxNumber.label
+    : previewed && !boxNumber ? preview!.label ?? ownLabel ?? runtimeFrame?.label ?? ""
+      : previewed ? preview!.label ?? chalkLeeBoxLabel(layout, node.attrs) : chalkLeeBoxLabel(layout, node.attrs) };
+  const count = boxNumber?.label !== undefined ? boxNumber.title ? boxNumber.number : ""
+    : boxNumber?.title ? chalkLeeFrameNumberTitle(frame.label, boxNumber.number, runtimeFrame?.numberStyle).slice(frame.label.trim().length) : "";
   // 【例1】: the brackets go around the title as written and its number.
   const brackets = Boolean(boxNumber?.title && boxNumber.brackets);
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
-  const isTemplate = Boolean(useChalkLeeInspector().template);
+  const inspector = useChalkLeeInspector();
+  const isTemplate = Boolean(inspector.template);
   const properties = useChalkLeePropertiesToggle();
   const [deletePreview, setDeletePreview] = useState(false);
+  const [labelWidth, setLabelWidth] = useState<number | null>(null);
   // The bar shows only on the box being worked on: selected, or with the caret in its own text rather than in one of
   // its questions, whose own bar shows instead. Not on hover: bars over everything the pointer passed made the paper busy.
   const [current, setCurrent] = useState(false);
@@ -115,17 +131,17 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     action();
     window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
   };
-  const dispatch = (transaction: Transaction | null) => { if (transaction) editor.view.dispatch(transaction); };
   const removeBox = () => {
     setDeletePreview(false);
     const at = position();
     const transaction = at === null ? null : chalkLeeDeleteBoxTransaction(editor.state, at);
     if (transaction) {
       editor.view.dispatch(transaction.scrollIntoView());
-      dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "盒子");
+      dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "框");
     }
   };
-  const showStyleButton = properties.propertiesAvailable !== false;
+  // On a paper a box's look is laid out in 排版, for all boxes of its kind; a template's sample box keeps its own page.
+  const showStyleButton = isTemplate ? properties.propertiesAvailable !== false : Boolean(inspector.typesetBox);
   return (
     <NodeViewWrapper
       as="section"
@@ -136,7 +152,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
       data-box-style={styleName}
       data-question-frame={frame.labelPosition ?? "top-left"}
       data-frame-design={frame.design}
-      style={(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) ?? undefined}
+      style={{ ...(previewed?.runtimeStyle ?? node.attrs.runtimeStyle), ...chalkLeeFrameLabelWidthStyle(labelWidth) }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         // A click on the frame or padding, outside the text and the title, selects the whole box. The editor
         // leaves clicks on this element to the node view, so the caret would otherwise land in the nearest text.
@@ -150,7 +166,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     >
       {/* A box always has the decoration layer, so a style's own CSS can draw on it. */}
       <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} />
-      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets} readOnly={isTemplate}
+      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets} onWidth={setLabelWidth} readOnly={isTemplate || boxNumber?.label !== undefined}
         labelTransaction={(state, value) => chalkLeeBoxLabelTransaction(state, id, value)}
         bodyTransaction={state => chalkLeeBoxBodyTransaction(state, id)}
         focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />
@@ -166,23 +182,24 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
           window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
         }
       }}>
-        <div ref={barRef} className="chalklee-box-bar" role="toolbar" aria-label="盒子操作">
-          {showStyleButton ? <button type="button" className={properties.shownTab === "box" && selected ? "selected" : undefined}
-            title="盒子样式" aria-label="盒子样式" aria-pressed={properties.shownTab === "box" && selected}
+        <div ref={barRef} className="chalklee-box-bar" role="toolbar" aria-label="框的操作">
+          {showStyleButton ? isTemplate ? <button type="button" className={properties.shownTab === "box" && selected ? "selected" : undefined}
+            title="框的样式" aria-label="框的样式" aria-pressed={properties.shownTab === "box" && selected}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={run(() => { selectBox(); properties.showProperties("box"); })}><Palette size={14} strokeWidth={1.9} /></button> : null}
-          {!isTemplate ? <>
-            <button type="button" title="取消盒子：去掉边框，内容留在原处" aria-label="取消盒子"
+            onClick={run(() => { selectBox(); properties.showProperties("box"); })}><Palette size={15} strokeWidth={1.9} /></button>
+            : <button type="button" title="排版这一种" aria-label="排版这一种"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => { const at = position(); if (at !== null) dispatch(chalkLeeUnwrapBoxTransaction(editor.state, at)?.scrollIntoView() ?? null); })}><PanelTopDashed size={14} strokeWidth={1.9} /></button>
-            <i className="chalklee-question-bar-divider" aria-hidden="true" />
-            <button type="button" className="chalklee-box-bar-delete" title="删除盒子和其中的内容（可撤销）" aria-label="删除盒子"
+              onClick={(event) => { event.preventDefault(); event.stopPropagation(); const at = position(); if (at !== null) inspector.typesetBox?.(at); }}>
+              <Palette size={15} strokeWidth={1.9} /></button> : null}
+          {!isTemplate ? <>
+            {showStyleButton ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
+            <button type="button" className="chalklee-box-bar-delete" title="删除框和其中的内容（可撤销）" aria-label="删除框"
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setDeletePreview(true)}
               onMouseLeave={() => setDeletePreview(false)}
               onFocus={() => setDeletePreview(true)}
               onBlur={() => setDeletePreview(false)}
-              onClick={run(removeBox)}><Trash2 size={14} strokeWidth={1.9} /></button>
+              onClick={run(removeBox)}><Trash2 size={15} strokeWidth={1.9} /></button>
           </> : null}
         </div>
       </div> : null}
@@ -220,11 +237,13 @@ export function chalkLeeBoxBodyTransaction(state: EditorState, id: string) {
  * 插入盒子: selected paragraphs and questions go into one box; an empty line becomes an empty box;
  * elsewhere a box is added after the current block. Returns null where a box cannot go.
  */
-export function chalkLeeInsertBoxTransaction(state: EditorState, label?: string): Transaction | null {
+export function chalkLeeInsertBoxTransaction(state: EditorState, label?: string, styleRef?: string | null): Transaction | null {
   const { schema } = state;
   const { $from, $to, empty } = state.selection;
   if ($from.depth < 1 || !state.doc.childCount) return null;
-  const create = (content: ProseMirrorNode[]) => schema.nodes.box.create({ id: `node_${crypto.randomUUID()}`, ...(label !== undefined ? { label } : {}) }, content);
+  const create = (content: ProseMirrorNode[]) => schema.nodes.box.create({
+    id: `node_${crypto.randomUUID()}`, ...(label !== undefined ? { label } : {}), ...(styleRef ? { styleRef } : {})
+  }, content);
   // Only the top-level blocks the selection covers; a selection ending between blocks stops at the earlier one.
   const topFrom = $from.index(0);
   const topTo = Math.max(topFrom, Math.min(state.doc.childCount - 1, $to.depth === 0 ? $to.index(0) - 1 : $to.index(0)));
@@ -250,12 +269,76 @@ export function chalkLeeInsertBoxTransaction(state: EditorState, label?: string)
   return transaction.setSelection(TextSelection.create(transaction.doc, end + 2));
 }
 
+/** The title a box of a type is given: none where its style prints that title, else the type's own. */
+function typeLabel(state: EditorState, kind: { style: string | null; word: string }) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  return chalkLeeBoxTitleWord(chalkLeeBoxLabel(layout, { styleRef: kind.style }).trim()) === kind.word ? null : kind.word;
+}
+
+/**
+ * The blocks selected, made one framed type (注意, 方法): one frame round them, in the type's look with its title.
+ * A paragraph has one type, so a 标题 or a 副标题 chosen 方法 becomes a 方法 paragraph, its words and lists kept; the
+ * frame goes round the blocks themselves and never adds one beside them. Questions are not framed so: a question's
+ * frame is its class's.
+ */
+export function chalkLeeFrameAsTypeTransaction(state: EditorState, kind: { style: string | null; word: string }): Transaction | null {
+  const { $from, $to } = state.selection;
+  if ($from.depth < 1 || !state.doc.childCount || $from.node(1).type.name === "box") return null;
+  const first = $from.index(0);
+  const last = Math.max(first, Math.min(state.doc.childCount - 1, $to.depth === 0 ? $to.index(0) - 1 : $to.index(0)));
+  let start = 0;
+  for (let index = 0; index < first; index++) start += state.doc.child(index).nodeSize;
+  const blocks: ProseMirrorNode[] = [];
+  for (let index = first; index <= last; index++) {
+    const node = state.doc.child(index);
+    if (node.type.name === "heading" || node.type.name === "paragraph" && node.attrs.role) {
+      // 正文 inside the frame; a number the heading's words begin with stays words, as when it is made 正文.
+      blocks.push(state.schema.nodes.paragraph.create({
+        ...node.attrs, role: null, runtimeAuthoringSource: node.type.name === "heading" ? chalkLeeLiteralNumberSource(node.textContent) : node.attrs.runtimeAuthoringSource
+      }, node.content, node.marks));
+    } else if (BOX_CONTENT.has(node.type.name) && !["question", "questionGroup"].includes(node.type.name)) blocks.push(node.copy(node.content));
+    else return null;
+  }
+  const end = start + blocks.reduce((size, node) => size + node.nodeSize, 0);
+  const label = typeLabel(state, kind);
+  const box = state.schema.nodes.box.create({
+    id: `node_${crypto.randomUUID()}`, ...(label !== null ? { label } : {}), ...(kind.style ? { styleRef: kind.style } : {})
+  }, blocks);
+  const transaction = state.tr.replaceWith(start, end, box);
+  // The caret, or what was selected, stays on the same words, one place in.
+  const inside = (position: number) => Math.max(start + 2, Math.min(end, position + 1));
+  return transaction.setSelection(TextSelection.between(transaction.doc.resolve(inside($from.pos)), transaction.doc.resolve(inside(Math.min($to.pos, end - 1)))));
+}
+
+/** A framed block made another type: its look and title become the type's, what it holds stays. */
+export function chalkLeeSetBoxTypeTransaction(state: EditorState, position: number, kind: { style: string | null; word: string }): Transaction | null {
+  const box = state.doc.nodeAt(position);
+  if (box?.type.name !== "box") return null;
+  const label = typeLabel(state, kind);
+  if (box.attrs.styleRef === kind.style && box.attrs.label === label) return null;
+  return closeHistory(state.tr.setNodeMarkup(position, undefined, { ...box.attrs, styleRef: kind.style, label }));
+}
+
+/** A framed type renamed: every block of it takes the new title, 易错提醒 for 注意; blank, they print none. */
+export function chalkLeeRenameBoxKindTransaction(state: EditorState, key: string, name: string): Transaction | null {
+  const kind = chalkLeeBoxKindOfKey(key);
+  if (!kind) return null;
+  const word = name.trim().replace(/^【(.*)】$/u, "$1").trim();
+  const label = word ? typeLabel(state, { style: kind.style, word }) : "";
+  const transaction = state.tr;
+  for (const member of chalkLeeBoxKindMembers(state.doc, key)) {
+    const box = state.doc.nodeAt(member.position);
+    if (box && box.attrs.label !== label) transaction.setNodeMarkup(member.position, undefined, { ...box.attrs, label });
+  }
+  return transaction.docChanged ? closeHistory(transaction) : null;
+}
+
 const isEmptyBoxLine = (node: ProseMirrorNode | null | undefined) => node?.type.name === "paragraph" && node.content.size === 0;
 
 /**
- * 放进盒子 from the question menu: a question right after a box joins it at the end (before a trailing empty
- * line), one right before a box joins it at the start, and any other question gets a box of its own. An
- * empty box gives up its empty line. Questions in a box or in a group stay where they are.
+ * 盒子 from a question's type: the question gets a box of its own, so a box round one question prints its
+ * 题类 number. A box next to it that holds nothing but an empty line takes it instead. Several questions go
+ * into one box by selecting them; questions in a box or in a group stay where they are.
  */
 export function chalkLeePutQuestionInBoxTransaction(state: EditorState, position: number): Transaction | null {
   const question = state.doc.nodeAt(position);
@@ -266,21 +349,14 @@ export function chalkLeePutQuestionInBoxTransaction(state: EditorState, position
   const before = $question.nodeBefore, after = state.doc.nodeAt(position + question.nodeSize);
   const transaction = state.tr.delete(position, position + question.nodeSize);
   let target: number;
-  if (before?.type.name === "box") {
-    const boxStart = position - before.nodeSize;
-    const boxEnd = boxStart + before.nodeSize - 1;
-    if (before.childCount === 1 && isEmptyLine(before.firstChild)) {
-      transaction.replaceWith(boxStart + 1, boxEnd, question);
-      target = boxStart + 1;
-    } else {
-      target = isEmptyLine(before.lastChild) ? boxEnd - before.lastChild!.nodeSize : boxEnd;
-      transaction.insert(target, question);
-    }
-  } else if (after?.type.name === "box") {
-    const boxStart = position;
-    if (after.childCount === 1 && isEmptyLine(after.firstChild)) transaction.replaceWith(boxStart + 1, boxStart + after.nodeSize - 1, question);
-    else transaction.insert(boxStart + 1, question);
+  const emptyBox = (node: ProseMirrorNode | null | undefined) => node?.type.name === "box" && node.childCount === 1 && isEmptyLine(node.firstChild);
+  if (emptyBox(before)) {
+    const boxStart = position - before!.nodeSize;
+    transaction.replaceWith(boxStart + 1, boxStart + before!.nodeSize - 1, question);
     target = boxStart + 1;
+  } else if (emptyBox(after)) {
+    transaction.replaceWith(position + 1, position + after!.nodeSize - 1, question);
+    target = position + 1;
   } else {
     transaction.insert(position, box.create({ id: `node_${crypto.randomUUID()}` }, question));
     target = position + 1;
@@ -397,7 +473,7 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
       const transaction = chalkLeeDeleteBoxTransaction(this.editor.state, this.editor.state.selection.from);
       if (!transaction) return false;
       this.editor.view.dispatch(transaction);
-      dispatchChalkLeeFreeAuthoringStatus(this.editor.view, "part-deleted", "盒子");
+      dispatchChalkLeeFreeAuthoringStatus(this.editor.view, "part-deleted", "框");
       return true;
     };
     return {
@@ -430,13 +506,33 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
   }
 });
 
-/** Boxes show their style from the document's layout, including after undo or a new 模板. */
+/**
+ * Boxes show their style from the document's layout, including after undo or a new 模板; so do the questions of a
+ * class that has a frame (二类题 in 例题框), on the paper itself and not in a box.
+ */
 export function chalkLeeBoxStyleTransaction(state: EditorState) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const cache = new Map<string, { runtimeStyle: unknown; runtimeFrame: unknown; signature: string }>();
+  const frames = new Map<string, { frame: ChalkLeeClassFrame | null; signature: string }>();
   const transaction = state.tr;
   state.doc.forEach((node, position) => {
+    if (node.type.name === "question" || node.type.name === "questionGroup") {
+      const key = String(node.attrs.category ?? "");
+      let classFrame = frames.get(key);
+      if (!classFrame) {
+        const frame = chalkLeeClassFrame(layout, node.attrs.category);
+        frames.set(key, classFrame = { frame, signature: JSON.stringify(frame) });
+      }
+      if (JSON.stringify(node.attrs.runtimeClassFrame ?? null) !== classFrame.signature) {
+        transaction.setNodeMarkup(position, undefined, { ...node.attrs, runtimeClassFrame: classFrame.frame }, node.marks);
+      }
+      return;
+    }
     if (node.type.name !== "box") return;
+    // A question in a box draws no frame of its own: the box is its frame.
+    node.forEach((child, offset) => {
+      if (child.attrs.runtimeClassFrame) transaction.setNodeMarkup(position + 1 + offset, undefined, { ...child.attrs, runtimeClassFrame: null }, child.marks);
+    });
     const key = String(node.attrs.styleRef ?? "");
     let appearance = cache.get(key);
     if (!appearance) {
@@ -449,9 +545,9 @@ export function chalkLeeBoxStyleTransaction(state: EditorState) {
   });
   if (!transaction.docChanged) return null;
   if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);
-  // Restyling a selected box keeps it selected.
-  const selected = selectedChalkLeeBox(state);
-  if (selected) transaction.setSelection(NodeSelection.create(transaction.doc, selected.position));
+  // Restyling a selected box or question keeps it selected.
+  const { selection } = state;
+  if (selection instanceof NodeSelection && transaction.doc.nodeAt(selection.from)) transaction.setSelection(NodeSelection.create(transaction.doc, selection.from));
   return transaction.setMeta("addToHistory", false);
 }
 

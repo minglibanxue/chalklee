@@ -1,5 +1,6 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
-import { importLetteredLabel, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel } from "../../shared/conversion/questionAnchors";
+import { chalkLeeCategoryEnsured, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, type ChalkLeeDocument } from "@chalklee/format";
+import { importLetteredLabel, importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../shared/conversion/questionAnchors";
+import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
@@ -60,15 +61,17 @@ const sameLabel = (left: string, right: string) => {
 };
 
 /**
- * Questions numbered with a label the original prints (例1, 【变式1-1】, 跟踪训练2, 练1, a handout's 辨1 and 拓2, and
- * homework numbered by level, A1, A2…) take it as their own number, printed as written where a number goes: the
- * teacher reads it in the outline, edits it among the question's properties and steps through it like any number, and
- * the label leaves the words. A letter numbers questions once it numbers a run (its 1 and its 2), so a lone
- * "H2 在空气中燃烧" stays words. A label given as the number and printed again at the start of the words is taken off
- * them. Plain exercise numbers (练习4, 第6题) stay in the words, as the paper's own numbering.
+ * Questions numbered with a label the original prints take it out of their words. A worked example or the practice
+ * after it (例1, 【变式1-1】, 跟踪训练2, 练1, a handout's 辨1 and 拓2) is a question of that 题类, numbered by it apart
+ * from the paper: the document's 题类 are written with the prefix, brackets and 1-1 counting they are printed with, so
+ * the paper prints 例1 again, and a question its 题类 would number otherwise than printed keeps the printed label as its
+ * own number. Homework numbered by level (A1, A2…) takes the label as its own number; a letter numbers questions once
+ * it numbers a run (its 1 and its 2), so a lone "H2 在空气中燃烧" stays words. A label given as the number and printed
+ * again at the start of the words is taken off them. Plain exercise numbers (练习4, 第6题) stay in the words, as the
+ * paper's own numbering, and keep the numbers they printed with.
  */
 export function numberImportPrintedLabels(document: ChalkLeeDocument) {
-  type Found = { node: Node; region: Node; paragraph: Node; length: number; label: string; letter?: { letter: string; number: number } };
+  type Found = { node: Node; region: Node; paragraph: Node; length: number; label: string; letter?: { letter: string; number: number }; example?: ImportPrintedLabel };
   const found: Found[] = [];
   const runs = new Map<string, Set<number>>();
   const count = (letter: string, number: number) => runs.set(letter, (runs.get(letter) ?? new Set()).add(number));
@@ -83,18 +86,20 @@ export function numberImportPrintedLabels(document: ChalkLeeDocument) {
       // a plain one (3 for 【典例1】……), or the label's own numbers (1-1 for 【变式1-1】……). The printed label is its number.
       const printed = opening ? importQuestionLabel(text) : undefined, example = printed && importPrintedExampleLabel(printed.label);
       if (opening && (/^\d+$/.test(fixed) || example && example.sub !== undefined && fixed === `${example.number}-${example.sub}`)) {
-        if (example) found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example) });
+        if (example) found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example), example });
         continue;
       }
       if (!opening || !fixed) continue;
-      const shown = printed?.label ?? text.match(LETTERED_PRINTED)?.[0];
-      if (shown && sameLabel(shown, fixed)) found.push({ node, ...opening, length: text.indexOf(shown.trim()) + shown.trim().length, label: fixed });
+      const shown = printed?.label ?? text.match(LETTERED_PRINTED)?.[0], given = importPrintedExampleLabel(fixed);
+      if (shown && sameLabel(shown, fixed)) found.push({ node, ...opening, length: text.indexOf(shown.trim()) + shown.trim().length, label: fixed, ...(given ? { example: given } : {}) });
+      // A label already given as the number, its words already without it: the question is still of its 题类.
+      else if (given) found.push({ node, ...opening, length: 0, label: fixed, example: given });
       continue;
     }
     if ((number && number.mode !== "none") || !opening) continue;
     const printed = importQuestionLabel(text), example = printed && importPrintedExampleLabel(printed.label);
     if (example) {
-      found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example) });
+      found.push({ node, ...opening, length: text.indexOf(printed!.label) + printed!.label.length, label: importWrittenExampleLabel(example), example });
       continue;
     }
     const lettered = importLetteredLabel(text);
@@ -102,11 +107,65 @@ export function numberImportPrintedLabels(document: ChalkLeeDocument) {
     count(lettered.letter, lettered.number);
     found.push({ node, ...opening, length: text.match(LETTERED_PRINTED)![0].length, label: lettered.label, letter: lettered });
   }
-  for (const { node, region, paragraph, length, label, letter } of found) {
+  // The paper's own numbers as they stand, before any question leaves them for a 题类.
+  const before = chalkLeeQuestionNumbers(document.content.content, document.appearance).places;
+  const printedAs = new Map<number, Map<string, { count: number; brackets: number; sub: boolean }>>();
+  const categorized: Array<{ node: Node; label: string }> = [];
+  // The kinds printed names take, and what each is called.
+  let styles = document.appearance.styles;
+  const kinds = new Map<string, number>(), named = new Map<number, string>();
+  for (const { node, region, paragraph, length, label, letter, example } of found) {
     if (letter && !(runs.get(letter.letter)?.has(1) && runs.get(letter.letter)?.has(2))) continue;
-    dropLeadingText(paragraph, length);
+    if (length) dropLeadingText(paragraph, length);
     // A label printed on a line of its own leaves nothing there.
     if (!(paragraph.content ?? []).length && (region.content ?? []).length > 1) region.content!.shift();
     node.attrs = { ...node.attrs, number: { mode: "fixed", label } };
+    if (!example) continue;
+    const { category: name, label: prefix } = importPrintedCategory(example.name);
+    // The printed name is the document's kind of that name, or takes one of its own (变式 the fourth).
+    const category = kinds.get(name) ?? (() => {
+      const ensured = chalkLeeCategoryEnsured(styles, name, kinds.values());
+      if (!ensured) return null;
+      styles = ensured.table;
+      kinds.set(name, ensured.category);
+      return ensured.category;
+    })();
+    if (category === null) continue;
+    const ways = printedAs.get(category) ?? new Map();
+    const way = ways.get(prefix) ?? { count: 0, brackets: 0, sub: false };
+    ways.set(prefix, { count: way.count + 1, brackets: way.brackets + (example.brackets ? 1 : 0), sub: way.sub || example.sub !== undefined });
+    printedAs.set(category, ways);
+    named.set(category, name);
+    node.attrs = { ...node.attrs, category };
+    categorized.push({ node, label });
   }
+  if (!categorized.length) return;
+  // Each 题类 is written as most of its questions print it: 例 or 例题, in 【】 or not, counted 1-1 when any is.
+  for (const [category, ways] of printedAs) {
+    const [prefix, way] = [...ways].sort((left, right) => right[1].count - left[1].count)[0];
+    styles = chalkLeeCategoryNumberingWith(styles, category, {
+      // What the class would print anyway is not written: 例 stays 二类's own.
+      label: prefix,
+      ...(way.brackets * 2 > way.count ? { brackets: true } : {}),
+      ...([...ways.values()].some(item => item.sub) ? { numberStyle: "sub" as const } : {})
+    });
+  }
+  document.appearance = { ...document.appearance, ...(styles ? { styles } : {}) };
+  // A question its 题类 numbers as printed leaves the number to it; the others keep the label they print.
+  const counts = chalkLeeQuestionNumbers(document.content.content, document.appearance).categories;
+  for (const { node, label } of categorized) {
+    const count = counts.get(String(node.attrs?.id ?? "")), look = chalkLeeCategoryNumbering(styles, node.attrs?.category);
+    if (count && look && chalkLeeCategoryNumberText(look, count.count, count.lead) === label) node.attrs = { ...node.attrs, number: { mode: "auto" } };
+  }
+  // The questions now of a 题类 no longer take the paper's numbers; a plain question keeps the number it printed with.
+  const after = chalkLeeQuestionNumbers(document.content.content, document.appearance).places;
+  const keep = (nodes: readonly Node[]) => {
+    for (const node of nodes) {
+      const id = String(node.attrs?.id ?? ""), was = before.get(id);
+      if ((node.type === "question" || node.type === "questionGroup") && node.attrs?.number?.mode === "auto" && !node.attrs.category
+        && was !== undefined && after.get(id) !== was) node.attrs = { ...node.attrs, number: { mode: "fixed", label: String(was) } };
+      if (node.type === "box") keep(node.content ?? []);
+    }
+  };
+  keep(document.content.content as Node[]);
 }

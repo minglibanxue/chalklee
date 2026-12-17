@@ -6,7 +6,8 @@ import { paperRangeOrigin } from "./paperRange";
 import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { chalkLeeClassFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
 
@@ -60,7 +61,8 @@ export function chalkLeeAutoNumberDecorations(doc: ProseMirrorNode) {
 }
 
 function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void) {
-  const counter = chalkLeeQuestionCounter();
+  // 变式1-1 counts after the question it follows: the 题类 that do are in the document's style sheet.
+  const counter = chalkLeeQuestionCounter({ styles: doc.attrs.runtimeLayout?.styles });
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
   const visit = (parent: ProseMirrorNode, contentStart: number, next: (node: ProseMirrorNode) => number | null, paper: boolean) => {
     parent.forEach((child, offset, index) => {
@@ -70,8 +72,9 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
         const count = next(child);
         // 题类自带编号：例题数例1、例2，练习从练习1重数；题类由文档的样式表决定怎么写。
         const categoryCount = counter.category(handle);
-        // The question a numbered box names (例1) shows no number of the paper's: the box's title says it.
-        const framed = paper ? counter.frame(handle) : null;
+        // The question a numbered box names (例1) shows no number of the paper's: the box's title says it. A question
+        // of a class with a frame prints its number on its frame's title the same way.
+        const framed = paper ? counter.frame(handle) ?? (parent.type.name === "doc" ? classFrameNumber(doc, child, categoryCount) : null) : null;
         if (framed) add(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed });
         const autoNumber = count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto") ? count : undefined;
         const attrs: Record<string, string> = {};
@@ -79,7 +82,10 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
           attrs["data-chalklee-auto-number"] = String(autoNumber);
           if (autoNumber > CHALKLEE_CIRCLED_NUMBER_MAX) attrs["data-number-large"] = "true";
         }
-        if (categoryCount !== null) attrs["data-chalklee-category-count"] = String(categoryCount);
+        if (categoryCount) {
+          attrs["data-chalklee-category-count"] = String(categoryCount.count);
+          if (categoryCount.lead !== null) attrs["data-chalklee-category-lead"] = String(categoryCount.lead);
+        }
         // Page spacers and the gap cursor can come and go between siblings without changing their spacing.
         const following = paper ? parent.maybeChild(index + 1) : null;
         if (following && NUMBERED_NODES.has(following.type.name)) attrs["data-following-block"] = "question";
@@ -115,6 +121,23 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
     });
   };
   visit(doc, 0, child => counter.next(counted(child)), true);
+}
+
+/** The number a question of a framed class prints on its frame's title (例1, 【变式1-1】), as its class writes it. */
+function classFrameNumber(doc: ProseMirrorNode, question: ProseMirrorNode, counted: ChalkLeeCategoryCount | null): ChalkLeeFrameNumber | null {
+  const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!counted || !chalkLeeClassFrameName(layout, question.attrs.category)) return null;
+  const look = chalkLeeCategoryNumbering(layout?.styles, question.attrs.category);
+  if (!look) return null;
+  // A number the question keeps as written (例1 where it came from) is printed so; one it hides is not printed.
+  const kept = question.attrs.number as { mode?: string; label?: unknown } | null;
+  const written = kept?.mode === "fixed" && String(kept.label ?? "").trim() ? String(kept.label).trim() : null;
+  const name = written ?? chalkLeeCategoryNumberText({ ...look, brackets: false }, counted.count, counted.lead);
+  const prefix = name.startsWith(look.label) ? look.label : "";
+  return {
+    count: counted.count, title: kept?.mode === "none" ? "" : look.brackets ? `【${name}】` : name,
+    name, number: name.slice(prefix.length), brackets: look.brackets, label: prefix
+  };
 }
 
 /** For the question a numbered box names, the box's count and name (例1). */

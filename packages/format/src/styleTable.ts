@@ -1,4 +1,4 @@
-import { chalkLeeQuestionNumberText, type ChalkLeeQuestionNumberStyle } from "./questionNumbering";
+import { chalkLeeChineseNumber, chalkLeeQuestionNumberText, type ChalkLeeQuestionNumberStyle } from "./questionNumbering";
 import type { ChalkLeeBorder, ChalkLeeSpacing } from "./types";
 
 /**
@@ -35,7 +35,8 @@ export type ChalkLeeParagraphLook = {
 
 /**
  * One named paragraph style. `id` is the key the style is found by — `h1`…`h6`, `body`, `role.<role>`, `q.stem`,
- * `q.option`, `q.answer`, `q.analysis` — so two styles never carry the same name of what they style.
+ * `q.option`, `q.answer`, `q.analysis`, and for a 题类 `q.<题类>` or `q.<题类>.stem` and the like — so two styles
+ * never carry the same name of what they style.
  */
 export type ChalkLeeParagraphStyle = {
   id: string;
@@ -69,8 +70,12 @@ export type ChalkLeeStyleTable = {
   version: 1;
   paragraphs: Record<string, ChalkLeeParagraphStyle>;
   lists?: Record<string, ChalkLeeListStyle>;
-  /** 例题、练习、作业各自的编号写法：例1、练习1、作业1，各数各的。 */
-  categories?: Partial<Record<ChalkLeeQuestionCategory, ChalkLeeCategoryNumbering>>;
+  /**
+   * 文档的各类题（一类题、二类题……）：每一类的题号前缀、写法和外框，按第几类记（"1"、"2"…）。题目只记自己是第几类，
+   * 所以换了模板、到了别的老师手里，同一类题仍对得上，题号和样子跟着模板走。一类题就是普通的题，用全卷的题号；
+   * 写在这里的类，即使还没有题用到，也列给老师选。
+   */
+  categories?: Record<string, ChalkLeeCategoryNumbering>;
 };
 
 /** The keys a paragraph can resolve to, in the order the style panel lists them. */
@@ -78,78 +83,198 @@ export const CHALKLEE_PARAGRAPH_STYLE_KEYS = [
   "h1", "h2", "h3", "h4", "h5", "h6", "body", "q.stem", "q.option", "q.answer", "q.analysis"
 ] as const;
 
-/** What a question is for in the lesson; a template's question cards are one each. */
-export type ChalkLeeQuestionCategory = "example" | "practice" | "homework";
+/**
+ * A class of question, by its place: 一类 (1) is the ordinary question, numbered with the paper; 二类 (2), 三类 (3) …
+ * each number their own questions (例1, 练习1). A question keeps only this, so it finds its class in any template;
+ * what each class prints before its numbers and how it is framed are the template's.
+ */
+export type ChalkLeeQuestionCategory = number;
 
-export const CHALKLEE_QUESTION_CATEGORIES: ReadonlyArray<{ id: ChalkLeeQuestionCategory; name: string }> = [
-  { id: "example", name: "例题" },
-  { id: "practice", name: "练习" },
-  { id: "homework", name: "作业" }
-];
+/** How many classes of question a document may set apart. */
+export const CHALKLEE_CATEGORY_LIMIT = 20;
+
+/** 一类题, the ordinary question: a question of no class is one. */
+export const CHALKLEE_ORDINARY_CATEGORY: ChalkLeeQuestionCategory = 1;
+
+/** The classes every document has from the start: 一类, 二类 and 三类. */
+export const CHALKLEE_OFFERED_CATEGORIES: readonly ChalkLeeQuestionCategory[] = [1, 2, 3];
+
+/** What 二类 and 三类 print before their numbers until the table says otherwise: 例1, 练习1. Later classes print none. */
+const DEFAULT_LABELS: Readonly<Record<number, string>> = { 2: "例", 3: "练习" };
+
+/**
+ * Words a class was once known by, before classes were counted by place, and the prefix each printed: a 题类 called
+ * 例题 printed 例. Read in older documents, conversion rules and requests.
+ */
+const OLD_NAMES: Readonly<Record<string, string>> = { 例题: "例", 例: "例" };
+
+/** Whether a value is a class of question: a whole number from 1 to the limit. */
+export function isChalkLeeCategory(value: unknown): value is ChalkLeeQuestionCategory {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= CHALKLEE_CATEGORY_LIMIT;
+}
+
+/** A class numbered apart from the paper: 二类 and after. 一类 and a question of no class take the paper's numbers. */
+export function isChalkLeeNumberedCategory(value: unknown): value is ChalkLeeQuestionCategory {
+  return isChalkLeeCategory(value) && value !== CHALKLEE_ORDINARY_CATEGORY;
+}
+
+/** The class a question is: its own, or 一类 for a question of none. */
+export function chalkLeeQuestionCategoryOf(value: unknown): ChalkLeeQuestionCategory {
+  return isChalkLeeCategory(value) ? value : CHALKLEE_ORDINARY_CATEGORY;
+}
+
+/** A class read back from where it is written as text: a style key, a table key, the paper's `data-chalklee-category`. */
+export function chalkLeeCategoryFromText(text: unknown): ChalkLeeQuestionCategory | null {
+  const value = typeof text === "number" ? text : typeof text === "string" && /^[1-9][0-9]?$/.test(text) ? Number(text) : NaN;
+  return isChalkLeeCategory(value) ? value : null;
+}
+
+/** Whether a word can name a class or be printed before its numbers: one to eight characters, no space, quote or angle bracket. */
+export function isChalkLeeCategoryName(name: unknown): name is string {
+  return typeof name === "string" && /^[^\s"'\\<>]{1,8}$/u.test(name);
+}
+
+/** What a class is called: 一类题, 二类题 … 二十类题. */
+export function chalkLeeCategoryName(_table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory): string {
+  return `${chalkLeeChineseNumber(category)}类题`;
+}
+
+/** The class a class name says, as 二类题 or 二类 say 2; null for any other word. */
+function categoryOfName(word: string): ChalkLeeQuestionCategory | null {
+  const found = /^(.+?)类题?$/u.exec(word);
+  if (!found) return null;
+  for (let kind = 1; kind <= CHALKLEE_CATEGORY_LIMIT; kind++) if (chalkLeeChineseNumber(kind) === found[1] || String(kind) === found[1]) return kind;
+  return null;
+}
+
+/**
+ * The class a word names in a table: a class name (二类题), else the class that prints it before its numbers (例 is
+ * 二类's until the table says otherwise), else, for a word a class was once called (例题), the class printing what it
+ * printed. Null where none is; `also` are classes the questions use that the table does not list.
+ */
+export function chalkLeeCategoryNamed(table: ChalkLeeStyleTable | undefined, name: string, also: Iterable<ChalkLeeQuestionCategory> = []): ChalkLeeQuestionCategory | null {
+  const wanted = name.trim().replace(/^【(.*)】$/u, "$1").trim();
+  if (!wanted) return null;
+  const byName = categoryOfName(wanted);
+  if (byName !== null) return byName;
+  const kinds = [...new Set([...chalkLeeStyleTableCategories(table), ...also, ...CHALKLEE_OFFERED_CATEGORIES])]
+    .filter(isChalkLeeNumberedCategory).sort((a, b) => a - b);
+  const printing = (word: string) => kinds.find(kind => chalkLeeCategoryNumbering(table, kind)?.label === word) ?? null;
+  return printing(wanted) ?? (OLD_NAMES[wanted] ? printing(OLD_NAMES[wanted]!) : null);
+}
+
+/**
+ * The class a new one takes: the first after the three every document has that no question and no entry of the table
+ * takes yet, else any free one numbered apart from the paper. Null when all are taken.
+ */
+export function chalkLeeFreeCategory(table: ChalkLeeStyleTable | undefined, taken: Iterable<ChalkLeeQuestionCategory> = []): ChalkLeeQuestionCategory | null {
+  const used = new Set([...chalkLeeStyleTableCategories(table), ...taken]);
+  for (let kind = CHALKLEE_OFFERED_CATEGORIES.length + 1; kind <= CHALKLEE_CATEGORY_LIMIT; kind++) if (!used.has(kind)) return kind;
+  for (let kind = 2; kind <= CHALKLEE_CATEGORY_LIMIT; kind++) if (!used.has(kind)) return kind;
+  return null;
+}
+
+/**
+ * The class a word names in a table, written in where it was not yet: the class `chalkLeeCategoryNamed` finds, else a
+ * free class (as `chalkLeeFreeCategory` picks) printing the word before its numbers, as a paper printing 变式1 asks
+ * for. `taken` are the classes the questions use. Null when the word cannot be printed so or every class is taken.
+ */
+export function chalkLeeCategoryEnsured(table: ChalkLeeStyleTable | undefined, name: string, taken: Iterable<ChalkLeeQuestionCategory> = []): { table: ChalkLeeStyleTable | undefined; category: ChalkLeeQuestionCategory } | null {
+  const used = [...taken];
+  const found = chalkLeeCategoryNamed(table, name, used);
+  if (found !== null) {
+    if (!isChalkLeeNumberedCategory(found)) return { table, category: found };
+    return { table: table?.categories?.[String(found)] ? table : chalkLeeCategoryNumberingWith(table, found, {}), category: found };
+  }
+  const wanted = name.trim().replace(/^【(.*)】$/u, "$1").trim();
+  const label = OLD_NAMES[wanted] ?? wanted;
+  const category = isChalkLeeCategoryName(label) ? chalkLeeFreeCategory(table, used) : null;
+  return category === null ? null : { table: chalkLeeCategoryNumberingWith(table, category, { label }), category };
+}
 
 /** The parts of a question a template sets apart, in the order its card lists them; `""` is the question itself. */
 export const CHALKLEE_QUESTION_REGIONS: ReadonlyArray<{ id: "" | "stem" | "option" | "answer" | "analysis"; name: string }> = [
   { id: "", name: "题目" }, { id: "stem", name: "题干" }, { id: "option", name: "选项" }, { id: "answer", name: "答案" }, { id: "analysis", name: "解析" }
 ];
 
-const QUESTION_CATEGORY_IDS = new Set<string>(CHALKLEE_QUESTION_CATEGORIES.map(category => category.id));
 const QUESTION_REGION_IDS = new Set<string>(CHALKLEE_QUESTION_REGIONS.map(region => region.id).filter(Boolean));
 
-/** The style key a question of a category takes for one part of it, such as `q.practice.stem`. */
+/** A class's style key, `q.2` or `q.2.stem`, read back into the class and the part; null for any other key. 一类 has none: its looks are the questions' own (`q.stem`). */
+export function chalkLeeCategoryStyleKey(key: string): { category: ChalkLeeQuestionCategory; region: "" | "stem" | "option" | "answer" | "analysis" } | null {
+  const found = /^q\.([0-9]+)(?:\.([a-z]+))?$/u.exec(key);
+  const category = found ? chalkLeeCategoryFromText(found[1]) : null;
+  if (!isChalkLeeNumberedCategory(category)) return null;
+  if (!found || category === null || (found[2] !== undefined && !QUESTION_REGION_IDS.has(found[2]))) return null;
+  return { category, region: (found[2] ?? "") as "" | "stem" };
+}
+
+/**
+ * The style key a question of a class takes for one part of it, such as `q.2.stem` for the stems of 二类题; for 一类,
+ * the questions' own key (`q.stem`), which every class starts from.
+ */
 export function chalkLeeQuestionStyleKey(category: ChalkLeeQuestionCategory, region: "" | "stem" | "option" | "answer" | "analysis" = ""): string {
+  if (!isChalkLeeNumberedCategory(category)) return region ? `q.${region}` : "q.stem";
   return ["q", category, ...(region ? [region] : [])].join(".");
 }
 
 /**
- * The keys a question part resolves to, the template's own look for all questions first and the category's after:
- * a 练习 stem follows `q.example.stem`'s look unless `q.practice.stem` says otherwise.
+ * The keys a question part resolves to, 一类's first and the class's after: a 二类 stem follows `q.stem`'s look unless
+ * `q.2.stem` says otherwise.
  */
-export function chalkLeeQuestionStyleKeys(category: string | null | undefined, region: "stem" | "option" | "answer" | "analysis"): string[] {
-  return [`q.${region}`, ...(category && QUESTION_CATEGORY_IDS.has(category) ? [chalkLeeQuestionStyleKey(category as ChalkLeeQuestionCategory, region)] : [])];
+export function chalkLeeQuestionStyleKeys(category: unknown, region: "stem" | "option" | "answer" | "analysis"): string[] {
+  return [`q.${region}`, ...(isChalkLeeNumberedCategory(category) ? [chalkLeeQuestionStyleKey(category, region)] : [])];
 }
 
+/** 题类的数字怎么写：全卷题号的几种写法，再加例一的汉字和变式1-1 这样接着上一道题数的两级编号。 */
+export type ChalkLeeCategoryNumberStyle = ChalkLeeQuestionNumberStyle | "chinese" | "sub";
+
 /**
- * How a question category numbers its own questions: 例题 counted 例1, 例2 …, 练习 counted 练习1, 练习2 … on its own,
- * so a lesson can follow a 例题 with its 练习 without either count jumping.
+ * How a class of question numbers its own questions and is framed: 二类 counted 例1, 例2 …, 三类 counted 练习1,
+ * 练习2 … on its own, so a lesson can follow its 例 with 练习 without either count jumping. 一类 takes the paper's
+ * numbers, so of these only its frame applies.
  */
 export type ChalkLeeCategoryNumbering = {
-  /** 前缀，写在数字前，如“例”；写成空串则只写数字。 */
+  /** 前缀，写在数字前，如“例”；写成空串则只写数字。不写时二类印“例”、三类印“练习”，其余只写数字。 */
   label?: string;
-  /** 数字怎么写：1 / 1. / (1) / ① / 1、. */
-  numberStyle?: ChalkLeeQuestionNumberStyle;
+  /**
+   * 数字怎么写：1 / 1. / (1) / ① / 1、，汉字的一，或 1-1：接着前面最近一道别类题（不是 1-1 写法的）的号数，
+   * 例2 之后的变式写成变式2-1、变式2-2。前面没有这样的题时只写变式1。
+   */
+  numberStyle?: ChalkLeeCategoryNumberStyle;
   /** 数字的颜色；不设则用文档的题号颜色。 */
   color?: string;
   /** 前缀的颜色；不设则与数字同色。 */
   labelColor?: string;
   /** 前缀与数字是否用【】括起，如【例1】. */
   brackets?: boolean;
+  /**
+   * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题各画一个框（或一个徽标），题号写在框的标题处。不写则
+   * 不画框。
+   */
+  boxStyleRef?: string;
 };
 
 /** A category's numbering with every choice made, so the paper, the panel and Word write it the same. */
 export type ChalkLeeCategoryNumberLook = {
   label: string;
-  numberStyle: ChalkLeeQuestionNumberStyle;
+  numberStyle: ChalkLeeCategoryNumberStyle;
   color: string | null;
   labelColor: string | null;
   brackets: boolean;
 };
 
-/** 题类编号一开始的写法：例1、练习1、作业1，各自从头数，不加标点也不加括号。 */
-export const CHALKLEE_CATEGORY_NUMBERING_DEFAULTS: Readonly<Record<ChalkLeeQuestionCategory, { label: string; numberStyle: ChalkLeeQuestionNumberStyle }>> = {
-  example: { label: "例", numberStyle: "plain" },
-  practice: { label: "练习", numberStyle: "plain" },
-  homework: { label: "作业", numberStyle: "plain" }
-};
+/** What a class prints before its numbers when the table does not say: 例 for 二类, 练习 for 三类, nothing after. */
+export function chalkLeeCategoryDefaultLabel(category: ChalkLeeQuestionCategory): string {
+  return DEFAULT_LABELS[category] ?? "";
+}
 
-/** A question's numbering as the style sheet says, or null for a question of no category (it takes the paper's). */
-export function chalkLeeCategoryNumbering(table: ChalkLeeStyleTable | undefined, category: string | null | undefined): ChalkLeeCategoryNumberLook | null {
-  if (!category) return null;
-  const preset = CHALKLEE_CATEGORY_NUMBERING_DEFAULTS[category as ChalkLeeQuestionCategory];
-  if (!preset) return null;
-  const own = table?.categories?.[category as ChalkLeeQuestionCategory];
+/** A question's numbering as the style sheet says, or null for 一类 and a question of no class (it takes the paper's). */
+export function chalkLeeCategoryNumbering(table: ChalkLeeStyleTable | undefined, category: unknown): ChalkLeeCategoryNumberLook | null {
+  if (!isChalkLeeNumberedCategory(category)) return null;
+  const own = table?.categories?.[String(category)];
   return {
-    label: (own?.label ?? preset.label).trim(),
-    numberStyle: own?.numberStyle ?? preset.numberStyle,
+    label: (own?.label ?? chalkLeeCategoryDefaultLabel(category)).trim(),
+    numberStyle: own?.numberStyle ?? "plain",
     color: own?.color ?? null,
     labelColor: own?.labelColor ?? null,
     brackets: own?.brackets ?? false
@@ -161,17 +286,23 @@ export function chalkLeeCategoryNumberWrapper(look: ChalkLeeCategoryNumberLook):
   return look.brackets ? { open: "【", close: "】" } : { open: "", close: "" };
 }
 
-/** 一类题的题号写出来的样子：例1、练习2.、【例3】、作业(4). */
-export function chalkLeeCategoryNumberText(look: ChalkLeeCategoryNumberLook, count: number): string {
+/**
+ * 一类题的题号写出来的样子：例1、练习2.、【例3】、例四、变式2-1。`lead` 是 1-1 写法前面那一级的号数（例2 之后的变式
+ * 是 2），没有时只写自己的数。
+ */
+export function chalkLeeCategoryNumberText(look: ChalkLeeCategoryNumberLook, count: number, lead?: number | null): string {
   const { open, close } = chalkLeeCategoryNumberWrapper(look);
-  return `${open}${look.label}${chalkLeeQuestionNumberText(look.numberStyle, count)}${close}`;
+  const number = look.numberStyle === "chinese" ? chalkLeeChineseNumber(count)
+    : look.numberStyle === "sub" ? lead ? `${lead}-${count}` : String(count)
+      : chalkLeeQuestionNumberText(look.numberStyle, count);
+  return `${open}${look.label}${number}${close}`;
 }
 
 /** Where each key is drawn, for the stylesheet the paper reads. */
 const KEY_SELECTORS: Readonly<Record<string, string>> = {
   // 正文 is the paper's own running text: a stem, option, answer or analysis paragraph is drawn by its question part,
   // which is what the parts set and, under it, what 正文 sets.
-  body: `[data-pstyle="body"]:not(:where([data-chalklee-region] *))`,
+  body: `[data-pstyle="body"]:not(:where([data-chalklee-region] *, [data-chalklee-option] *))`,
   "q.stem": `[data-chalklee-region="stem"] p`,
   "q.option": `[data-chalklee-option] p`,
   "q.answer": `[data-chalklee-region="answer"] p`,
@@ -179,7 +310,7 @@ const KEY_SELECTORS: Readonly<Record<string, string>> = {
 };
 
 /** Where a question part is drawn inside a question of one category; the part stands where it does for all of them. */
-function questionCategorySelector(category: string, region?: string): string | null {
+function questionCategorySelector(category: ChalkLeeQuestionCategory, region?: string): string | null {
   const inside = `[data-chalklee-category="${category}"]`;
   if (!region) return inside;
   const part = KEY_SELECTORS[`q.${region}`];
@@ -190,8 +321,7 @@ function questionCategorySelector(category: string, region?: string): string | n
 export function isChalkLeeStyleKey(key: string): boolean {
   if (/^h[1-6]$/.test(key) || (CHALKLEE_PARAGRAPH_STYLE_KEYS as readonly string[]).includes(key)) return true;
   if (/^role\.[A-Za-z0-9_-]{1,40}$/.test(key)) return true;
-  const question = /^q\.([a-z]+)(?:\.([a-z]+))?$/.exec(key);
-  return Boolean(question && QUESTION_CATEGORY_IDS.has(question[1]) && (!question[2] || QUESTION_REGION_IDS.has(question[2])));
+  return chalkLeeCategoryStyleKey(key) !== null;
 }
 
 /** A node's type name, whether the node is document JSON (`type: "heading"`) or a ProseMirror node (`type.name`). */
@@ -224,9 +354,8 @@ export function chalkLeeStyleSelector(key: string): string | null {
   if (heading) return `[data-pstyle="h${heading[1]}"]`;
   if (KEY_SELECTORS[key]) return KEY_SELECTORS[key];
   if (/^role\.[A-Za-z0-9_-]{1,40}$/.test(key)) return `[data-pstyle="${key}"]`;
-  const question = /^q\.([a-z]+)(?:\.([a-z]+))?$/.exec(key);
-  if (question && QUESTION_CATEGORY_IDS.has(question[1])) return questionCategorySelector(question[1], question[2]);
-  return null;
+  const category = chalkLeeCategoryStyleKey(key);
+  return category ? questionCategorySelector(category.category, category.region || undefined) : null;
 }
 
 /**
@@ -269,16 +398,19 @@ export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): 
   if (look.fontFamilies?.length) out.push(`font-family: ${look.fontFamilies.map(font => /^[\w-]+$/.test(font) ? font : cssString(font)).join(", ")}`);
   if (look.fontSizePt) out.push(`font-size: ${trimNumber(look.fontSizePt)}pt`);
   if (look.fontWeight) out.push(`font-weight: ${look.fontWeight === "bold" ? 700 : 400}`);
-  if (look.italic) out.push("font-style: italic");
-  if (look.underline) out.push("text-decoration: underline");
+  // Off is written too, so a style can take back the italic or underline a template gives its kind.
+  if (look.italic != null) out.push(`font-style: ${look.italic ? "italic" : "normal"}`);
+  if (look.underline != null) out.push(`text-decoration: ${look.underline ? "underline" : "none"}`);
   if (look.color) out.push(`color: ${look.color}`);
   if (look.textAlign) out.push(`text-align: ${look.textAlign}`);
   if (look.lineHeight) out.push(`line-height: ${trimNumber(look.lineHeight)}`);
   if (look.spaceBeforePt != null) out.push(`margin-top: ${trimNumber(look.spaceBeforePt)}pt`);
   if (look.spaceAfterPt != null) out.push(`margin-bottom: ${trimNumber(look.spaceAfterPt)}pt`);
   if (look.firstLineIndentPt != null) out.push(`text-indent: ${trimNumber(look.firstLineIndentPt)}pt`);
-  if (look.indentLeftPt != null) out.push(`padding-left: ${trimNumber(look.indentLeftPt)}pt`);
-  if (look.indentRightPt != null) out.push(`padding-right: ${trimNumber(look.indentRightPt)}pt`);
+  // An indent moves the paragraph itself, its fill and border with it, as in Word; the paper's own room before a
+  // question's number stays inside it.
+  if (look.indentLeftPt != null) out.push(`margin-left: ${trimNumber(look.indentLeftPt)}pt`);
+  if (look.indentRightPt != null) out.push(`margin-right: ${trimNumber(look.indentRightPt)}pt`);
   if (look.background) out.push(`background: ${look.background}`);
   if (look.border && look.border.style !== "none" && look.border.widthPt > 0) {
     out.push(`border: ${trimNumber(look.border.widthPt)}pt ${look.border.style} ${look.border.color}`);
@@ -295,7 +427,7 @@ export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): 
 }
 
 /** 题号在纸上画出的位置：题干首行、题组材料首行，以及题头里的那个数字；收窄到一类题上。 */
-export function chalkLeeNumberBeforeSelectors(category: string): string[] {
+export function chalkLeeNumberBeforeSelectors(category: ChalkLeeQuestionCategory): string[] {
   const question = `.chalklee-question-object[data-chalklee-category="${category}"]`;
   const content = "> .chalklee-question-object-content > [data-node-view-content-react]";
   // 老师自己写的题号（例1 是打上去的）照原样写、一种颜色，不分两段。
@@ -313,13 +445,25 @@ function labelWidthEm(look: ChalkLeeCategoryNumberLook): number {
   return [...`${open}${look.label}`].reduce((sum, char) => sum + (/[\u2E80-\uFFFF]/.test(char) ? 1 : .55), 0);
 }
 
+/** The counter style a 题类's numbers are drawn in on the paper. */
+const CATEGORY_COUNTERS: Partial<Record<ChalkLeeCategoryNumberStyle, string>> = { circle: "chalklee-circled", chinese: "simp-chinese-informal" };
+
+/** What a 题类's number is written with around the count itself: 例1. has "." after it, 例(1) its brackets. */
+function categoryNumberAround(style: ChalkLeeCategoryNumberStyle): { before: string; after: string } {
+  if (style === "chinese" || style === "sub") return { before: "", after: "" };
+  const [before, after] = chalkLeeQuestionNumberText(style, 1).split("1");
+  // ① is drawn by its own counter, not around a 1.
+  return style === "circle" ? { before: "", after: "" } : { before, after };
+}
+
 /** 一类题的编号在纸上怎么画：前缀、写法、前缀占的宽度和两种颜色，都写在这一类的题上。 */
 export function chalkLeeCategoryNumberDeclarations(look: ChalkLeeCategoryNumberLook): string[] {
   const { open, close } = chalkLeeCategoryNumberWrapper(look);
+  const around = categoryNumberAround(look.numberStyle);
   const out = [
-    `--chalklee-number-before: ${cssString(`${open}${look.label}`)}`,
-    `--chalklee-number-after: ${cssString(close)}`,
-    `--chalklee-number-counter: ${look.numberStyle === "circle" ? "chalklee-circled" : "decimal"}`
+    `--chalklee-number-before: ${cssString(`${open}${look.label}${around.before}`)}`,
+    `--chalklee-number-after: ${cssString(`${around.after}${close}`)}`,
+    `--chalklee-number-counter: ${CATEGORY_COUNTERS[look.numberStyle] ?? "decimal"}`
   ];
   if (look.color) out.push(`--chalklee-number-color: ${look.color}`);
   if (look.labelColor) {
@@ -342,12 +486,16 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     const declarations = chalkLeeParagraphLookDeclarations(chalkLeeParagraphLook(table, key));
     if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`);
   }
-  for (const category of Object.keys(table.categories ?? {})) {
-    // A hand-edited file could write anything here; a category the paper does not know draws no rule.
-    if (!QUESTION_CATEGORY_IDS.has(category)) continue;
+  for (const category of chalkLeeStyleTableCategories(table)) {
+    // A hand-edited file could write anything here; a key that is not a kind draws no rule.
     const look = chalkLeeCategoryNumbering(table, category);
     if (!look) continue;
     rules.push(`[data-chalklee-category="${category}"] { ${chalkLeeCategoryNumberDeclarations(look).join("; ")}; }`);
+    // 变式2-1：前面那一级的号数由纸上的 chalklee-category-lead 计数给出，紧跟在前缀后面。
+    if (look.numberStyle === "sub") {
+      const { open } = chalkLeeCategoryNumberWrapper(look);
+      rules.push(`[data-chalklee-category-lead] > [data-chalklee-category="${category}"] { --chalklee-number-before: ${cssString(`${open}${look.label}`)} counter(chalklee-category-lead) "-"; }`);
+    }
     // 前缀另有着色时，题号要分两段上色：底色按前缀的宽度切开，再裁成文字本身。文字的 color 留着，题号框的边
     // 用 currentColor 画，只把字身填成透明。
     if (look.labelColor) {
@@ -403,37 +551,91 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
     if (style?.id !== key) issues.push(`项目符号“${key}”的标识写成了“${style?.id}”`);
     if (!style?.name?.trim()) issues.push(`项目符号“${key}”缺少名字`);
   }
-  for (const [category, numbering] of Object.entries(table.categories ?? {})) {
-    if (!QUESTION_CATEGORY_IDS.has(category)) { issues.push(`题类“${category}”不是例题、练习或作业`); continue; }
-    if (!numbering || typeof numbering !== "object") { issues.push(`题类“${category}”的编号内容为空`); continue; }
-    if (numbering.label != null && (typeof numbering.label !== "string" || numbering.label.length > 8)) issues.push(`题类“${category}”的编号前缀须在 8 个字以内`);
-    if (numbering.numberStyle != null && !["dot", "comma", "paren", "circle", "plain"].includes(numbering.numberStyle)) issues.push(`题类“${category}”的编号写法不认识`);
+  for (const [key, numbering] of Object.entries(table.categories ?? {})) {
+    const category = chalkLeeCategoryFromText(key);
+    if (category === null) { issues.push(`题类“${key}”须按第几类记，写成 1 至 ${CHALKLEE_CATEGORY_LIMIT} 的数`); continue; }
+    const name = chalkLeeCategoryName(table, category);
+    if (!numbering || typeof numbering !== "object") { issues.push(`${name}的内容为空`); continue; }
+    if (numbering.label != null && (typeof numbering.label !== "string" || numbering.label.length > 8)) issues.push(`${name}的题号前缀须在 8 个字以内`);
+    if (numbering.numberStyle != null && !CATEGORY_NUMBER_STYLES.includes(numbering.numberStyle)) issues.push(`${name}的编号写法不认识`);
     for (const field of ["color", "labelColor"] as const) {
       const value = numbering[field];
-      if (value != null && (typeof value !== "string" || !/^#[0-9A-Fa-f]{3,8}$/.test(value))) issues.push(`题类“${category}”的颜色须写成 #RRGGBB`);
+      if (value != null && (typeof value !== "string" || !/^#[0-9A-Fa-f]{3,8}$/.test(value))) issues.push(`${name}的颜色须写成 #RRGGBB`);
     }
+    if (numbering.boxStyleRef != null && (typeof numbering.boxStyleRef !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(numbering.boxStyleRef))) issues.push(`${name}的外框须写成盒子样式名`);
   }
   return issues;
 }
 
-/** What a category's numbering says, over the defaults: the entry a style sheet writes for it. */
+const CATEGORY_NUMBER_STYLES: readonly string[] = ["dot", "comma", "paren", "circle", "plain", "chinese", "sub"];
+
+/** The table without anything left to say, as an absent table: the paper then follows the application's own look. */
+const tableOrNothing = (table: ChalkLeeStyleTable): ChalkLeeStyleTable | undefined => {
+  const { categories, ...rest } = table;
+  const trimmed: ChalkLeeStyleTable = categories && Object.keys(categories).length ? { ...rest, categories } : rest;
+  return chalkLeeStyleTableIsEmpty(trimmed) ? undefined : trimmed;
+};
+
+/**
+ * A class's numbering and frame with these changes, the class written into the table if it was not yet: a class the
+ * table lists is one the document has, even while all it says is the defaults, so its entry stays when a change takes
+ * the last field off again.
+ */
 export function chalkLeeCategoryNumberingWith(
   table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory,
   patch: { [K in keyof ChalkLeeCategoryNumbering]?: ChalkLeeCategoryNumbering[K] | null }
 ): ChalkLeeStyleTable | undefined {
+  if (!isChalkLeeCategory(category)) return table;
   const current = table ?? { version: 1, paragraphs: {} };
-  const own: Record<string, unknown> = { ...(current.categories?.[category] ?? {}) };
+  const key = String(category);
+  const own: Record<string, unknown> = { ...(current.categories?.[key] ?? {}) };
   for (const [field, value] of Object.entries(patch)) {
     if (value === null) delete own[field];
     else if (value !== undefined) own[field] = value;
   }
-  const categories = { ...current.categories };
-  // 写回默认的写法就没有什么要说的了：这一类题照默认编号。
-  const preset = CHALKLEE_CATEGORY_NUMBERING_DEFAULTS[category];
-  const said = Object.entries(own).some(([field, value]) => value !== (preset as Record<string, unknown>)[field]);
-  if (said) categories[category] = own as ChalkLeeCategoryNumbering;
-  else delete categories[category];
-  const { categories: _previous, ...rest } = current;
-  if (Object.keys(categories).length) return { ...rest, categories };
-  return Object.keys(rest.paragraphs).length || Object.keys(rest.lists ?? {}).length ? rest : undefined;
+  // What the class would print anyway is not written. 一类 takes the paper's numbers: only its frame is its own.
+  delete own.name;
+  if (!isChalkLeeNumberedCategory(category)) for (const field of Object.keys(own)) if (field !== "boxStyleRef") delete own[field];
+  if (own.label === chalkLeeCategoryDefaultLabel(category)) delete own.label;
+  if (own.numberStyle === "plain") delete own.numberStyle;
+  if (own.brackets === false) delete own.brackets;
+  // 一类 to 三类 are in every document: one that says nothing of its own is not written. A class added after them is
+  // listed even when it says nothing, as it is there.
+  if (!Object.keys(own).length && (CHALKLEE_OFFERED_CATEGORIES as readonly number[]).includes(category)) {
+    const { [key]: _gone, ...rest } = current.categories ?? {};
+    return tableOrNothing({ ...current, categories: rest });
+  }
+  return tableOrNothing({ ...current, categories: { ...current.categories, [key]: own as ChalkLeeCategoryNumbering } });
+}
+
+/** The classes a table lists, first to last. */
+export function chalkLeeStyleTableCategories(table: ChalkLeeStyleTable | undefined): ChalkLeeQuestionCategory[] {
+  return Object.keys(table?.categories ?? {}).map(chalkLeeCategoryFromText).filter((kind): kind is ChalkLeeQuestionCategory => kind !== null).sort((a, b) => a - b);
+}
+
+/**
+ * A template's table taken by a document that had `own`: the template says how each class it lists numbers its
+ * questions and looks, and a class only the document lists keeps its numbering, frame and looks, so its questions stay
+ * what they were. Without a table of its own the template leaves the document just its classes.
+ */
+export function chalkLeeStyleTableKeepingCategories(taken: ChalkLeeStyleTable | undefined, own: ChalkLeeStyleTable | undefined): ChalkLeeStyleTable | undefined {
+  const kept = chalkLeeStyleTableCategories(own).filter(kind => !taken?.categories?.[String(kind)]);
+  if (!kept.length) return taken;
+  const keys = new Set(kept.map(String));
+  const paragraphs = { ...(taken?.paragraphs ?? {}) };
+  for (const [key, style] of Object.entries(own?.paragraphs ?? {})) {
+    const category = chalkLeeCategoryStyleKey(key)?.category;
+    if (category !== undefined && keys.has(String(category))) paragraphs[key] = style;
+  }
+  const categories = { ...(taken?.categories ?? {}) };
+  for (const kind of kept) categories[String(kind)] = own!.categories![String(kind)]!;
+  return { ...(taken ?? { version: 1 }), paragraphs, categories };
+}
+
+/** The table without a class: its numbering, frame and looks go back to the defaults. */
+export function chalkLeeStyleTableWithoutCategory(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory): ChalkLeeStyleTable | undefined {
+  if (!table) return table;
+  const { [String(category)]: _gone, ...categories } = table.categories ?? {};
+  const paragraphs = Object.fromEntries(Object.entries(table.paragraphs).filter(([key]) => chalkLeeCategoryStyleKey(key)?.category !== category));
+  return tableOrNothing({ ...table, paragraphs, categories });
 }

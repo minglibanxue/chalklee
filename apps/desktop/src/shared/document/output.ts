@@ -149,7 +149,7 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
   type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
   const result: Array<{ question: Question; label: string; section?: { id: string; title: string } }> = [];
   let section: { id: string; title: string } | undefined;
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const hasSolution = (question: Question): boolean => question.content.some(part =>
     part.type === "questionAnswer" ? options.answers !== false && outputSolutionHasContent(part)
       : part.type === "questionAnalysis" ? options.analysis !== false && outputSolutionHasContent(part)
@@ -164,7 +164,7 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
     const number = block.attrs.number;
     // A group whose subquestions take the paper's numbers is named by them, as "第 33–36 题".
     const continued = chalkLeeGroupContinuesNumbers(block) ? block.content.flatMap(part => part.type === "subQuestionList" ? part.content.map(child => places.get(child.attrs.id)) : []).filter(place => place !== undefined) : null;
-    const framed = frames.get(block.attrs.id)?.name;
+    const framed = names.get(block.attrs.id);
     const label = framed ? framed : continued ? continued.length ? `第 ${continued[0]}${continued.length > 1 ? `–${continued[continued.length - 1]}` : ""} 题` : "题组"
       : number.mode === "none" ? block.type === "questionGroup" ? "题组" : "题目"
       // A number written with a word, as 例1 or A1, names the question as printed: not 第 例1 题.

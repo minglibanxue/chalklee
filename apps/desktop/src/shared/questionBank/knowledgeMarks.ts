@@ -11,7 +11,7 @@ type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; con
 
 /** What counts as knowledge, told alike to ChalkLee AI and to an AI app outside ChalkLee. */
 export const KNOWLEDGE_KINDS = "考点讲解、定义定理、公式规律、方法技巧、解题模型、易错提醒，例题之间或之后的“小结”“方法总结”“归纳”，语言学科的词汇表、短语表（只是一张表格也算）、重点句型、语法讲解、写作方法和范文、文化常识等";
-export const KNOWLEDGE_GROUPING = "按文档自己的分节分条，一条讲一个考点或方法：从讲它的标题开始，连同下面的段落、盒子、表格、图，以及“方法提炼”“大招”“注意”“归纳”这类属于它的小标题，到下一个同级或更高级的标题为止；标题下面的几个小标题各讲一个考点时（如“一、动词”下面的“1. 动词时态”“2. 非谓语动词”），按小标题分条；一节里没有再用标题分开的讲解算一条，不按段落拆开；只有没有标题的长段讲解才按考点分开";
+export const KNOWLEDGE_GROUPING = "按文档自己的分节分条，一条讲一个考点或方法：从讲它的标题开始，连同下面的段落、框、表格、图，以及“方法提炼”“大招”“注意”“归纳”这类属于它的小标题，到下一个同级或更高级的标题为止；标题下面的几个小标题各讲一个考点时（如“一、动词”下面的“1. 动词时态”“2. 非谓语动词”），按小标题分条；一节里没有再用标题分开的讲解算一条，不按段落拆开；只有没有标题的长段讲解才按考点分开";
 /** When a piece of knowledge is given a name of its own, told alike to ChalkLee AI and to an AI app. */
 export const KNOWLEDGE_NAMING = "只有标题已点明具体讲什么（如“考点3｜不等式的性质”“现在完成时”）才不用写；标题是“知识要点和基本方法”“要点梳理”“方法提炼”“第一部分”这类放在哪一讲都成立的话、在文档里重复出现，或没有标题时，一定要写";
 export const KNOWLEDGE_EXCLUDED = "文档标题、姓名班级栏、目录、学习目标、单元导航；试卷的大题标题和作答说明（如“一、选择题”“本大题共…”）；练习、例题、答案的标题（如“课后作业”“例题精讲”“参考答案”）；只是引出下面题目的一句话；课文原文、阅读材料、题目的一部分和题目的答案解析";
@@ -152,7 +152,7 @@ export function knowledgeItemsFrom(outline: KnowledgeOutline, reply: unknown, al
     const named = lookup.get(String(value.start ?? ""));
     const from = named === undefined ? undefined : startable(named) ? named : outline.blocks[named].kind === "other" ? leadInto(named) : undefined;
     if (from === undefined) {
-      if (strict) throw new Error(`知识的 start「${String(value.start ?? "")}」须是正文顶层的标题、段落或不含题目的盒子，id 来自 document_outline。`);
+      if (strict) throw new Error(`知识的 start「${String(value.start ?? "")}」须是正文顶层的标题、段落或不含题目的框，id 来自 document_outline。`);
       continue;
     }
     if (strict && value.end !== undefined && !lookup.has(String(value.end))) throw new Error(`知识的 end「${String(value.end)}」不是正文顶层内容的 id。`);

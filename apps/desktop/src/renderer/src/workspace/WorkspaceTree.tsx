@@ -50,7 +50,7 @@ interface WorkspaceTreeProps {
   fileActions?: WorkspaceTreeFileActions;
   /** `kept` is the entry kept under 收藏夹 that the row was picked under, so what follows shows there too. */
   onSelectPath?(path: string, kept?: string): void;
-  onCreate?(kind: WorkspaceCreationKind, targetPath: string): void;
+  onCreate?(kind: WorkspaceCreationKind, targetPath: string, options?: { template: "pick" }): void;
   onRefresh?(): void;
   onReveal?(path: string): void;
   onCopyPath?(path: string, relative: boolean): void;

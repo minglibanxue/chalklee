@@ -5,6 +5,7 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { chalkLeeCategoryFromText } from "@chalklee/format";
 import { QuestionNumberStep, removedPaperQuestions } from "../questionNumberStep";
 import { chalkLeeExistingPictureEdit, chalkLeeQuestionBodyEdit } from "../paragraphEdits";
 import { paperViewport } from "../paperViewport";
@@ -17,6 +18,8 @@ import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
 import { carryPaperRange, hasFollowingPaperBlocks } from "../paperRange";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
+import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 
 /** Text within an existing nonempty stem is drawn by ProseMirror itself. The
@@ -54,6 +57,11 @@ function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
 }
 
 const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
+  // A framed question's title on its top edge keeps room above it, as a box's does.
+  attrs: ({ node }) => {
+    const classFrame = node.attrs.runtimeClassFrame as ChalkLeeClassFrame | null;
+    return chalkLeeFrameWrapperAttrs({ runtimeFrame: classFrame?.frame ?? null, runtimeStyle: classFrame?.style ?? null }, "12pt");
+  },
   stopEvent: chalkLeeQuestionStopEvent,
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
@@ -73,7 +81,8 @@ const Question = Node.create({
   addAttributes: () => ({
     ...commonIdAttribute,
     number: { default: { mode: "auto" } },
-    category: { default: null },
+    // 第几种题，粘贴时从卷面上的 data-chalklee-category 读回来。
+    category: { default: null, parseHTML: element => chalkLeeCategoryFromText(element.getAttribute("data-chalklee-category")) },
     sourceBlankId: { default: null },
     runtimeAuthoringSource: { default: null, rendered: false },
     score: { default: null },
@@ -83,7 +92,9 @@ const Question = Node.create({
     styleRef: { default: null },
     note: { default: null, rendered: false },
     citation: { default: null, rendered: false },
-    answerSpace: { default: null, rendered: false }
+    answerSpace: { default: null, rendered: false },
+    // The frame its class draws (例题框), from the document's layout; never written to the file.
+    runtimeClassFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question]" }],
   renderHTML: ({ node }) => ["section", {
@@ -103,7 +114,8 @@ const QuestionGroup = Node.create({
   addAttributes: () => ({
     ...commonIdAttribute,
     number: { default: { mode: "auto" } },
-    category: { default: null },
+    // 第几种题，粘贴时从卷面上的 data-chalklee-category 读回来。
+    category: { default: null, parseHTML: element => chalkLeeCategoryFromText(element.getAttribute("data-chalklee-category")) },
     sourceBlankId: { default: null },
     score: { default: null },
     difficulty: { default: null },
@@ -111,7 +123,8 @@ const QuestionGroup = Node.create({
     tags: { default: null },
     styleRef: { default: null },
     note: { default: null, rendered: false },
-    citation: { default: null, rendered: false }
+    citation: { default: null, rendered: false },
+    runtimeClassFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question-group]" }],
   renderHTML: ({ node }) => ["section", {

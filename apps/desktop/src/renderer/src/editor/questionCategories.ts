@@ -1,0 +1,190 @@
+import { closeHistory } from "@tiptap/pm/history";
+import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
+import {
+  CHALKLEE_OFFERED_CATEGORIES, CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryStyleKey, chalkLeeQuestionStyleKey, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith,
+  chalkLeeFreeCategory, chalkLeeQuestionCategoryOf, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberText, chalkLeeStyleTableCategories,
+  chalkLeeStyleTableWithoutCategory, isChalkLeeCategory, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
+} from "@chalklee/format";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeSetBlockStyleTransaction } from "./numberedBlocks";
+
+/** The value the paragraph type menu gives a class of question, beside 正文 and the headings. */
+export const CHALKLEE_CATEGORY_VALUE = "category:";
+
+/** The menu value for a class of question. */
+export const chalkLeeCategoryChoice = (category: ChalkLeeQuestionCategory) => `${CHALKLEE_CATEGORY_VALUE}${category}`;
+
+/** The class a menu value chooses, or null for any other choice. */
+export function chalkLeeCategoryOfChoice(choice: string): ChalkLeeQuestionCategory | null {
+  if (!choice.startsWith(CHALKLEE_CATEGORY_VALUE)) return null;
+  const kind = Number(choice.slice(CHALKLEE_CATEGORY_VALUE.length));
+  return isChalkLeeCategory(kind) ? kind : null;
+}
+
+const isQuestion = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
+/** The class a question numbers itself by, or null for 一类 (a question of no class), which takes the paper's numbers. */
+const categoryOf = (node: ProseMirrorNode): ChalkLeeQuestionCategory | null => isChalkLeeNumberedCategory(node.attrs.category) ? node.attrs.category : null;
+const stylesOf = (doc: ProseMirrorNode) => (doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
+
+/** The question a class is set on: the outermost question or group around a position, so a group's subquestions go with it. */
+function outermostQuestion($position: ResolvedPos): { node: ProseMirrorNode; position: number } | null {
+  for (let depth = 1; depth <= $position.depth; depth += 1) {
+    const node = $position.node(depth);
+    if (isQuestion(node)) return { node, position: $position.before(depth) };
+  }
+  return null;
+}
+
+/** Every question and group that stands on its own: on the paper or in a box, not inside another question. */
+function forEachTopQuestion(doc: ProseMirrorNode, visit: (node: ProseMirrorNode, position: number) => void) {
+  doc.descendants((node, position) => {
+    if (isQuestion(node)) { visit(node, position); return false; }
+    return true;
+  });
+}
+
+/**
+ * The document's classes of question, first to last: 一类, 二类 and 三类, which every document has, then those its
+ * style sheet lists and any a question carries that the sheet does not.
+ */
+export function chalkLeeDocumentCategories(doc: ProseMirrorNode): ChalkLeeQuestionCategory[] {
+  let kinds = listedByDoc.get(doc);
+  if (!kinds) {
+    const found = new Set([...CHALKLEE_OFFERED_CATEGORIES, ...chalkLeeStyleTableCategories(stylesOf(doc))]);
+    forEachTopQuestion(doc, node => { const category = categoryOf(node); if (category) found.add(category); });
+    listedByDoc.set(doc, kinds = [...found].sort((a, b) => a - b));
+  }
+  return kinds;
+}
+
+/** What a class is called: 一类题, 二类题 …. */
+export function chalkLeeCategoryNameIn(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory): string {
+  return chalkLeeCategoryName(stylesOf(doc), category);
+}
+
+/** The toolbar asks on every step; a document unchanged lists the same. */
+const listedByDoc = new WeakMap<ProseMirrorNode, ChalkLeeQuestionCategory[]>();
+
+/** How a class numbers its first question, as the menu shows it beside the name: 1. for 一类, 例1, 练习1, 【变式1-1】. */
+export function chalkLeeCategoryFirstNumber(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory): string {
+  if (!isChalkLeeNumberedCategory(category)) {
+    const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+    return chalkLeeQuestionNumberText(chalkLeeQuestionNumberLook(layout?.questionNumbering).style, 1);
+  }
+  const look = chalkLeeCategoryNumbering(stylesOf(doc), category);
+  return look ? chalkLeeCategoryNumberText(look, 1, 1) : "";
+}
+
+/** The class of the question the caret is in, 一类 for a question of none; `undefined` outside every question. */
+export function chalkLeeCategoryAtSelection(state: EditorState): ChalkLeeQuestionCategory | undefined {
+  const found = outermostQuestion(state.selection.$from);
+  return found ? chalkLeeQuestionCategoryOf(found.node.attrs.category) : undefined;
+}
+
+/** Whether the caret can be given a class: it is in a question, or on a line that can become one. */
+export function chalkLeeCanSetCategory(state: EditorState): boolean {
+  return Boolean(outermostQuestion(state.selection.$from) || chalkLeeSetBlockStyleTransaction(state, "question"));
+}
+
+/** The sheet with a class written in, so the document lists it even before its numbering is changed. */
+const withCategory = (styles: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory) =>
+  !isChalkLeeNumberedCategory(category) || styles?.categories?.[String(category)] ? styles : chalkLeeCategoryNumberingWith(styles, category, {});
+
+function setStyles(transaction: Transaction, styles: ChalkLeeStyleTable | undefined) {
+  const current = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!current || JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return transaction;
+  const { styles: _styles, ...rest } = current;
+  return transaction.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+}
+
+/** A question given a class numbered apart is numbered by it: a number the question printed as it was gives way to 例1. */
+function categoryAttrs(node: ProseMirrorNode, category: ChalkLeeQuestionCategory | null) {
+  const number = category && node.attrs.number?.mode === "fixed" ? { mode: "auto" } : node.attrs.number;
+  return { ...node.attrs, category, ...(number ? { number } : {}) };
+}
+
+/**
+ * Sets the class of the question the caret is in: its number and look change with it at once, one undoable step. On a
+ * line that is not a question yet, the line becomes one of that class. 一类 makes it an ordinary question again,
+ * numbered with the paper.
+ */
+export function chalkLeeSetCategoryTransaction(state: EditorState, chosen: ChalkLeeQuestionCategory | null): Transaction | null {
+  if (chosen !== null && !isChalkLeeCategory(chosen)) return null;
+  const category = isChalkLeeNumberedCategory(chosen) ? chosen : null;
+  const around = outermostQuestion(state.selection.$from);
+  const transaction = around ? closeHistory(state.tr) : chalkLeeSetBlockStyleTransaction(state, "question");
+  if (!transaction) return null;
+  const found = around ?? outermostQuestion(transaction.selection.$from);
+  if (!found || categoryOf(found.node) === category) return around ? null : transaction;
+  transaction.setNodeMarkup(found.position, undefined, categoryAttrs(found.node, category));
+  return category ? setStyles(transaction, withCategory(stylesOf(transaction.doc), category)) : transaction;
+}
+
+/** Sets ticked questions to a class at once, one undoable step, and says how many changed; 一类 makes them ordinary. */
+export function chalkLeeSetQuestionsCategoryTransaction(state: EditorState, ids: ReadonlySet<string>, chosen: ChalkLeeQuestionCategory | null): { transaction: Transaction; changed: number } | null {
+  if (chosen !== null && !isChalkLeeCategory(chosen)) return null;
+  const category = isChalkLeeNumberedCategory(chosen) ? chosen : null;
+  const transaction = closeHistory(state.tr);
+  let changed = 0;
+  forEachTopQuestion(state.doc, (node, position) => {
+    if (!ids.has(String(node.attrs.id)) || categoryOf(node) === category) return;
+    transaction.setNodeMarkup(position, undefined, categoryAttrs(node, category));
+    changed += 1;
+  });
+  if (!changed) return null;
+  return { transaction: category ? setStyles(transaction, withCategory(stylesOf(transaction.doc), category)) : transaction, changed };
+}
+
+/**
+ * 新建一类: the document lists the next free class, printing `label` before its numbers (变式1, or 变式1-1 as
+ * `numbering` says), ready to be chosen in the paragraph type menu. Null when every class is taken.
+ */
+export function chalkLeeAddCategoryTransaction(state: EditorState, label: string, numbering: { numberStyle?: "sub" } = {}): { transaction: Transaction; category: ChalkLeeQuestionCategory } | null {
+  const listed = chalkLeeDocumentCategories(state.doc);
+  const category = chalkLeeFreeCategory(stylesOf(state.doc), listed);
+  if (category === null) return null;
+  return { transaction: setStyles(closeHistory(state.tr), chalkLeeCategoryNumberingWith(stylesOf(state.doc), category, { label: label.trim(), ...numbering })), category };
+}
+
+/** Takes a class off the document: its questions are ordinary again, numbered with the paper, and its looks go. */
+export function chalkLeeRemoveCategoryTransaction(state: EditorState, category: ChalkLeeQuestionCategory): Transaction | null {
+  if (!isChalkLeeNumberedCategory(category)) return null;
+  const transaction = closeHistory(state.tr);
+  forEachTopQuestion(state.doc, (node, position) => {
+    if (categoryOf(node) === category) transaction.setNodeMarkup(position, undefined, { ...node.attrs, category: null });
+  });
+  setStyles(transaction, chalkLeeStyleTableWithoutCategory(stylesOf(state.doc), category));
+  return transaction.docChanged ? transaction : null;
+}
+
+/** How many questions of each class the document holds, 一类 counting every question of no class. */
+export function chalkLeeCategoryCounts(doc: ProseMirrorNode): Map<ChalkLeeQuestionCategory, number> {
+  const counts = new Map<ChalkLeeQuestionCategory, number>();
+  forEachTopQuestion(doc, node => { const category = chalkLeeQuestionCategoryOf(node.attrs.category); counts.set(category, (counts.get(category) ?? 0) + 1); });
+  return counts;
+}
+
+/** 排版 and the style panel name a whole class by `class.2`, apart from the style keys of its parts (`q.2.stem`). */
+export const chalkLeeClassKey = (category: ChalkLeeQuestionCategory) => `class.${category}`;
+
+const PARTS = new Set(["stem", "option", "answer", "analysis"]);
+export type ChalkLeeClassPart = "" | "stem" | "option" | "answer" | "analysis";
+
+/**
+ * The class and part a kind picked in 排版 stands for: `class.2` is 二类题 whole, `q.2.stem` its stems, `q.stem` the
+ * stems of 一类题, whose looks are the questions' own. Null for any other kind.
+ */
+export function chalkLeeClassOfKind(kind: string): { category: ChalkLeeQuestionCategory; part: ChalkLeeClassPart } | null {
+  const whole = /^class\.([0-9]+)$/u.exec(kind);
+  if (whole) { const category = chalkLeeCategoryFromText(whole[1]); return category === null ? null : { category, part: "" }; }
+  const ordinary = /^q\.([a-z]+)$/u.exec(kind);
+  if (ordinary && PARTS.has(ordinary[1])) return { category: CHALKLEE_ORDINARY_CATEGORY, part: ordinary[1] as ChalkLeeClassPart };
+  const key = chalkLeeCategoryStyleKey(kind);
+  return key ? { category: key.category, part: key.region } : null;
+}
+
+/** The kind 排版 picks for a class or one part of it: `class.2`, `q.2.stem`, or `q.stem` for 一类题's stems. */
+export function chalkLeeClassKind(category: ChalkLeeQuestionCategory, part: ChalkLeeClassPart = ""): string {
+  return part ? chalkLeeQuestionStyleKey(category, part) : chalkLeeClassKey(category);
+}

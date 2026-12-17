@@ -530,7 +530,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             title="行操作"
             onClick={toggleToolsMenu("row")}
             onKeyDown={openToolsMenuWithKeyboard("row")}
-          ><Rows3 size={14} strokeWidth={1.9} /><span>行</span><ChevronDown size={10} /></button>
+          ><Rows3 size={15} strokeWidth={1.9} /><span>行</span><ChevronDown size={11} /></button>
           {openToolsMenu === "row" ? (
             <div
               ref={tableToolsMenuRef}
@@ -579,7 +579,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             title="列操作"
             onClick={toggleToolsMenu("column")}
             onKeyDown={openToolsMenuWithKeyboard("column")}
-          ><Columns3 size={14} strokeWidth={1.9} /><span>列</span><ChevronDown size={10} /></button>
+          ><Columns3 size={15} strokeWidth={1.9} /><span>列</span><ChevronDown size={11} /></button>
           {openToolsMenu === "column" ? (
             <div
               ref={tableToolsMenuRef}
@@ -608,7 +608,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           title={canMergeSelection ? "合并单元格" : "拖过几个格子或按住 Shift 点选，再合并"}
           aria-label="合并单元格"
           onClick={run(mergeSelection)}
-        ><Merge size={14} strokeWidth={1.9} /><span>合并</span></button>
+        ><Merge size={15} strokeWidth={1.9} /><span>合并</span></button>
         <button
           type="button"
           className="chalklee-table-tool-action"
@@ -616,7 +616,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           title="拆分单元格"
           aria-label="拆分单元格"
           onClick={run(splitSelection)}
-        ><Split size={14} strokeWidth={1.9} /><span>拆分</span></button>
+        ><Split size={15} strokeWidth={1.9} /><span>拆分</span></button>
         <i className="chalklee-table-tools-divider" aria-hidden="true" />
         <button
           type="button"
@@ -633,7 +633,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             deleteNode();
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "表格");
           })}
-        ><Trash2 size={14} strokeWidth={1.9} /></button>
+        ><Trash2 size={15} strokeWidth={1.9} /></button>
         <div className="chalklee-table-tool-group more-menu">
           <button
             type="button"
@@ -645,7 +645,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             aria-controls={`chalklee-table-more-menu-${String(node.attrs.id)}`}
             onClick={toggleToolsMenu("more")}
             onKeyDown={openToolsMenuWithKeyboard("more")}
-          ><MoreHorizontal size={15} strokeWidth={1.9} /></button>
+          ><MoreHorizontal size={16} strokeWidth={1.9} /></button>
           {openToolsMenu === "more" ? (
             <div
               ref={tableToolsMenuRef}

@@ -5,7 +5,10 @@ export interface AppSelectOption {
   label: string;
   title?: string;
   disabled?: boolean;
-  /** Options in a row with the same group form a section; an empty name separates it without a title. */
+  /**
+   * Options in a row with the same group form a section; a blank name separates it without a title, and blank names
+   * of different lengths (" ", "  ") keep untitled sections apart.
+   */
   group?: string;
   /** Secondary text at the option's right edge, e.g. a count; not shown on the trigger. */
   meta?: string;

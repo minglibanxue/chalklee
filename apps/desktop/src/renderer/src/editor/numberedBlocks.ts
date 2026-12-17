@@ -175,13 +175,20 @@ export function chalkLeeActiveBlockStyle(state: EditorState) {
   if (correctableQuestion(state)) return "question";
   // A question of nothing but its stem says 题目: choosing 正文, a list or a heading is how it goes back to being one.
   if (questionAround(state)) return "question";
-  return first.type.name === "heading" ? `heading-${first.attrs.level}` : "paragraph";
+  if (first.type.name === "heading") return `heading-${first.attrs.level}`;
+  // A paragraph written for something (副标题, 导语) says so, where all the paragraphs selected are.
+  const role = typeof first.attrs.role === "string" && first.attrs.role ? first.attrs.role : null;
+  return role && blocks.every(({ node }) => node.type.name === "paragraph" && node.attrs.role === role) ? `${CHALKLEE_ROLE_VALUE}${role}` : "paragraph";
 }
+
+/** A paragraph type written for something, as `role:subtitle` for 副标题. */
+export const CHALKLEE_ROLE_VALUE = "role:";
+const isRoleValue = (value: string) => /^role:[A-Za-z0-9_-]{1,40}$/.test(value);
 
 export function chalkLeeCanSetBlockStyle(state: EditorState, value = "paragraph") {
   const blocks = chalkLeeSelectedTextBlocks(state);
   if (!blocks.length) return false;
-  if (["paragraph", "ordered", "bullet"].includes(value)) return true;
+  if (["paragraph", "ordered", "bullet"].includes(value) || isRoleValue(value)) return true;
   // Inside a stem-only question a heading first takes the question apart, then sets what was asked.
   if (value !== "question" && questionAround(state)) return true;
   if (value === "question" && correctableQuestion(state)) return true;
@@ -211,7 +218,9 @@ function preserveTextSelection(state: EditorState, transaction: Transaction, pre
 }
 
 export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: string): Transaction | null {
-  if (!["paragraph", "question", "ordered", "bullet"].includes(value) && !/^heading-[1-6]$/.test(value)) return null;
+  const role = isRoleValue(value) ? value.slice(CHALKLEE_ROLE_VALUE.length) : null;
+  if (role) value = "paragraph";
+  else if (!["paragraph", "question", "ordered", "bullet"].includes(value) && !/^heading-[1-6]$/.test(value)) return null;
   if (!chalkLeeCanSetBlockStyle(state, value)) return null;
   const transaction = closeHistory(state.tr);
   const correction = correctableQuestion(state);
@@ -220,6 +229,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
     const { question, stem, raw, number, position } = correction;
     const children = stem.content.content.map((paragraph, index) => paragraph.type.create({
       ...paragraph.attrs,
+      role,
       listType: value === "paragraph" ? null : value,
       listStart: value === "ordered" && index === 0 ? number : null,
       runtimeAuthoringSource: value === "paragraph" && index === 0 ? chalkLeeLiteralNumberSource(raw.textContent) : null
@@ -233,6 +243,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
     const listType = ["ordered", "bullet"].includes(value) ? value as "ordered" | "bullet" : null;
     const blocks = unwrap.stem.content.content.map((paragraph, index) => type.create({
       ...paragraph.attrs,
+      role,
       level: Number(value.slice(8)) || 1,
       listType,
       listStart: listType === "ordered" ? paragraph.attrs.listStart ?? index + 1 : null,
@@ -270,7 +281,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
       const type = value.startsWith("heading-") ? state.schema.nodes.heading : state.schema.nodes.paragraph;
       const listType = ["ordered", "bullet"].includes(value) ? value : null;
       transaction.setNodeMarkup(position, type, {
-        ...node.attrs, level: Number(value.slice(8)) || 1, listType,
+        ...node.attrs, role, level: Number(value.slice(8)) || 1, listType,
         listStart: listType === "ordered" ? node.attrs.listStart : null,
         runtimeAuthoringSource: value === "paragraph" ? chalkLeeLiteralNumberSource(node.textContent) : null
       }, node.marks);

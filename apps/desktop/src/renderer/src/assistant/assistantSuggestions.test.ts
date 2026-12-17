@@ -11,7 +11,7 @@ describe("assistant suggestions", () => {
     const question = texts({ activeDocument: paper, selectedQuestion: { id: "q3", label: "3" } });
     expect(question[0]).toBe("给第 3 题出 3 道不同思路的相似题");
     expect(question).toHaveLength(4);
-    expect(texts({ activeDocument: paper, pointedAt: { kind: "box", id: "b1", label: "注意" } })[0]).toBe("精简“注意”盒子里的文字，意思不变");
+    expect(texts({ activeDocument: paper, pointedAt: { kind: "box", id: "b1", label: "注意" } })[0]).toBe("精简“注意”里的文字，意思不变");
     expect(texts({ activeDocument: paper, pointedAt: { kind: "text" } })[0]).toBe("润色选中的内容，意思不变");
   });
 
@@ -53,6 +53,6 @@ describe("assistant suggestions", () => {
     expect(list[0]).toBe("把整套模板的主色调换成墨绿色");
     expect(list).toHaveLength(4);
     const boxed = texts({ activeDocument: templateDoc, pointedAt: { kind: "box", id: "b1", label: "注意" } });
-    expect(boxed[0]).toBe("给“注意”盒子换一种更协调的样式");
+    expect(boxed[0]).toBe("给“注意”换一种更协调的样式");
   });
 });

@@ -122,6 +122,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-ui-tooltip-border": light ? neutral[11] : neutral[5],
     "--cm-ui-surface": surface,
     "--cm-ui-surface-soft": light ? "var(--cm-neutral-step-2)" : "var(--cm-neutral-step-3)",
+    // The cards that group a side panel's rows: two steps off the panel, so each group reads as one block under its label.
+    "--cm-ui-group-surface": light ? "var(--cm-neutral-step-3)" : "var(--cm-neutral-step-4)",
     // Alternate list row shading: Radix step 3 in both appearances so cards separate cleanly on bright surfaces while hover steps up to --cm-ui-fill-hover.
     "--cm-ui-stripe-surface": "var(--cm-neutral-step-3)",
     "--cm-ui-unified-fill": "var(--cm-ui-surface-soft)",

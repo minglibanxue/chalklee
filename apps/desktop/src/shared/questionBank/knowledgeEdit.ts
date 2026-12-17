@@ -101,7 +101,7 @@ export function withEditedKnowledge(document: ChalkLeeDocument, relativePath: st
   blocks = blocks.slice(0, blocks.length - Math.max(0, trailing(blocks) - trailing(target.shown)));
   if (!blocks.some(visible)) throw new Error("知识不能为空；不需要这段时，在卡片上点“不是知识”。");
   if (blocks.some(holdsQuestion)) throw new Error("知识里不能放题目，请把题目放在知识后面。");
-  if (!STARTS.has(String(blocks[0].type))) throw new Error("知识要以标题、段落或盒子开头。");
+  if (!STARTS.has(String(blocks[0].type))) throw new Error("知识要以标题、段落或框开头。");
   const first = target.blocks[0];
   let renamed = false;
   const shownFirst = target.shown[0];

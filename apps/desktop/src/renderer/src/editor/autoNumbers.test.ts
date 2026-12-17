@@ -18,7 +18,7 @@ const schema = getSchema([
 ]);
 
 const text = (id: string, value: string) => schema.nodes.paragraph.create({ id }, schema.text(value));
-const question = (id: string, number: Record<string, unknown> = { mode: "auto" }, category?: string) => schema.nodes.question.create(
+const question = (id: string, number: Record<string, unknown> = { mode: "auto" }, category?: number) => schema.nodes.question.create(
   { id, number, ...(category ? { category } : {}) },
   schema.nodes.questionStem.create({ id: `${id}_stem` }, text(`${id}_body`, id))
 );
@@ -55,22 +55,25 @@ describe("ChalkLee automatic question numbers", () => {
     expect(numbers(doc)).toEqual({ a: "1.", d: "4." });
   });
 
-  it("counts each category on its own, leaving the paper's numbers where they were", () => {
-    const doc = schema.nodes.doc.create(null, [
-      question("a", { mode: "auto" }, "example"),
-      question("b", { mode: "auto" }, "example"),
+  it("counts each class after 一类 on its own, apart from the paper's numbers, and 变式 after the question it follows", () => {
+    const doc = schema.nodes.doc.create({ runtimeLayout: { styles: { version: 1, paragraphs: {}, categories: { 4: { label: "变式", numberStyle: "sub" } } } } }, [
+      question("a", { mode: "auto" }, 2),
+      question("v", { mode: "auto" }, 4),
+      question("b", { mode: "auto" }, 2),
       question("c"),
-      question("d", { mode: "auto" }, "practice")
+      question("d", { mode: "auto" }, 3)
     ]);
     const counts: Record<string, string> = {};
     for (const decoration of chalkLeeAutoNumberDecorations(doc).find()) {
       if (!decoration.spec || decoration.from === undefined) continue;
-      const found = (decoration as unknown as { type: { attrs?: Record<string, string> } }).type?.attrs?.["data-chalklee-category-count"];
-      if (found) counts[String(doc.nodeAt(decoration.from)?.attrs.id)] = found;
+      const attrs = (decoration as unknown as { type: { attrs?: Record<string, string> } }).type?.attrs;
+      const found = attrs?.["data-chalklee-category-count"];
+      if (found) counts[String(doc.nodeAt(decoration.from)?.attrs.id)] = [found, attrs?.["data-chalklee-category-lead"]].filter(Boolean).join("/");
     }
-    expect(counts).toEqual({ a: "1", b: "2", d: "1" });
-    // 全卷编号照旧数着：例题仍占第 1、2 题的位置，练习是第 4 题。
-    expect(numbers(doc)).toEqual({ a: "1.", b: "2.", c: "3.", d: "4." });
+    // 变式1-1 follows 例1: its lead is 1.
+    expect(counts).toEqual({ a: "1", v: "1/1", b: "2", d: "1" });
+    // 二类、三类题 take none of the paper's numbers: the 一类题 after the examples is 第 1 题.
+    expect(numbers(doc)).toEqual({ c: "1." });
   });
 
   it("keeps displayed numbers and question spacing in sync across edits, deletion and undo", () => {

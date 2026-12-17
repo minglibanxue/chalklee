@@ -145,3 +145,13 @@ span.chalklee-find-toggle { flex: none; }
   opacity: 1;
   pointer-events: auto;
 }
+/* 整理's marks: where a place still to tidy is, and the one being looked at. Never printed. */
+.chalklee-tidy-hit.is-space, .chalklee-tidy-hit.is-kind { border-radius: 2px; background: rgb(var(--cm-theme-accent-rgb) / .16); }
+.chalklee-tidy-hit.is-space { box-shadow: inset 0 -1.5px 0 rgb(var(--cm-theme-accent-rgb) / .55); }
+.chalklee-tidy-hit:is(.is-blank, .is-heading), .chalklee-tidy-question { border-radius: 3px; outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 2px; }
+.chalklee-tidy-hit.is-blank { min-height: 1em; }
+.chalklee-tidy-hit.current:is(.is-space, .is-kind) { background: rgb(var(--cm-theme-accent-rgb) / .36); box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .7); }
+.chalklee-tidy-hit.current:is(.is-blank, .is-heading), .chalklee-tidy-question.current { outline-style: solid; outline-color: rgb(var(--cm-theme-accent-rgb) / .8); background-color: rgb(var(--cm-theme-accent-rgb) / .07); }
+.chalklee-paper[data-typesetting="true"] :is(.chalklee-tidy-hit, .chalklee-tidy-question) { cursor: pointer; }
+#chalklee-print-root :is(.chalklee-tidy-hit, .chalklee-tidy-question) { background: none !important; box-shadow: none !important; outline: none !important; }
+@media print { :is(.chalklee-tidy-hit, .chalklee-tidy-question) { background: none !important; box-shadow: none !important; outline: none !important; } }

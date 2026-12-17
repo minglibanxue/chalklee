@@ -129,8 +129,8 @@ describe("organizing what the agent left", () => {
       expect(filled.organized).toEqual(["例1", "例2"]);
       const document = compileUnfinishedReferenceDraft(input, base, filled.draft).document;
       const [first, second] = questions(document);
-      // A worked example's label becomes its own number, printed as written.
-      expect([first.attrs.number, second.attrs.number]).toEqual([{ mode: "fixed", label: "例1" }, { mode: "fixed", label: "例2" }]);
+      // A worked example is of the first 题类, 例题, which numbers it 例1 and 例2 as printed.
+      expect([first.attrs, second.attrs].map(attrs => [attrs.category, attrs.number])).toEqual([[2, { mode: "auto" }], [2, { mode: "auto" }]]);
       expect(importText(first.content.find((region: any) => region.type === "questionStem"))).toBe("计算 3+5。");
       expect(importText(first.content.find((region: any) => region.type === "questionAnalysis"))).toContain("先算个位");
       expect(importText(second.content.find((region: any) => region.type === "questionAnalysis"))).toContain("凑十");

@@ -118,16 +118,18 @@ describe("boxes numbered by their title", () => {
 });
 
 describe("box titles written 例1, 例2, 例3 in order", () => {
-  it("become a style that numbers them, and the practice after them reads 1, 2, 3 automatically", () => {
+  it("become questions of 二类 framed by the boxes' style, and the practice after them reads 1, 2, 3 automatically", () => {
     const original = handout();
     const next = chalkLeeSequentialNumbersAsAuto(original);
-    // Only these boxes use the style: it numbers them itself, and the document still has one 例 style.
-    expect(boxesOf(next).map(attrs => [attrs.label, attrs.styleRef])).toEqual([[undefined, "box.example"], [undefined, "box.example"], [undefined, "box.example"]]);
-    expect(next.appearance.boxStyles).toEqual({ "box.example": { ...example, frame: { ...example.frame, label: "例", numbered: true } } });
-    const practice = (next.content.content as Array<{ attrs: Record<string, any> }>).slice(3);
-    expect(practice.map(item => item.attrs.number.mode)).toEqual(["auto", "auto", "auto"]);
-    const { boxes, places } = chalkLeeQuestionNumbers(next.content.content, next.appearance);
-    expect([...boxes.values()].map(number => number.title)).toEqual(["例1", "例2", "例3"]);
+    // Each box held one question it numbered: the question is of 二类 now, which prints 例 and is framed as the
+    // boxes were, and the boxes go.
+    expect(boxesOf(next)).toEqual([]);
+    const blocks = next.content.content as Array<{ attrs: Record<string, any> }>;
+    expect(blocks.slice(0, 3).map(item => [item.attrs.id, item.attrs.category, item.attrs.number.mode])).toEqual([["e1", 2, "auto"], ["e2", 2, "auto"], ["e3", 2, "auto"]]);
+    expect(next.appearance.styles?.categories).toEqual({ 2: { boxStyleRef: "box.example" } });
+    expect(blocks.slice(3).map(item => item.attrs.number.mode)).toEqual(["auto", "auto", "auto"]);
+    const { names, places } = chalkLeeQuestionNumbers(next.content.content, next.appearance);
+    expect(["e1", "e2", "e3"].map(id => names.get(id))).toEqual(["例1", "例2", "例3"]);
     expect(["p1", "p2", "p3"].map(id => places.get(id))).toEqual([1, 2, 3]);
     expect(valid(next)).toEqual([]);
   });
@@ -164,12 +166,12 @@ describe("box titles written 例1, 例2, 例3 in order", () => {
 });
 
 describe("another layout for a handout whose examples their boxes number", () => {
-  it("keeps the examples numbered in the new layout's example box", () => {
+  it("keeps the examples numbered as 二类 in the new layout", () => {
     const document = chalkLeeSequentialNumbersAsAuto(handout());
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
       const next = applyChalkLeeLayout(document, layout);
-      const { boxes, places } = chalkLeeQuestionNumbers(next.content.content, next.appearance);
-      expect([...boxes.values()].map(number => number.title), layout.name).toEqual(["例1", "例2", "例3"]);
+      const { names, places } = chalkLeeQuestionNumbers(next.content.content, next.appearance);
+      expect(["e1", "e2", "e3"].map(id => names.get(id)), layout.name).toEqual(["例1", "例2", "例3"]);
       expect(["p1", "p2", "p3"].map(id => places.get(id))).toEqual([1, 2, 3]);
       expect(valid(next), layout.name).toEqual([]);
     }

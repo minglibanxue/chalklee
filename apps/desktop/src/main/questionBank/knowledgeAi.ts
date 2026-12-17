@@ -11,8 +11,8 @@ import { firstJsonObject } from "../conversion/jsonReply";
  */
 
 export const KNOWLEDGE_PROMPT = `你是中小学教研员，帮老师从讲义中找出能单独复用的“知识”：${KNOWLEDGE_KINDS}。老师以后会把它插进别的讲义，再配上例题。只输出 JSON：{"knowledge":[{"start":"b3","end":"b7","title":null,"points":["知识点"]}]}。
-- outline 是文档从头到尾的各块，每行“编号 类型 开头文字”：H1–H6 是标题，P 段落，BOX[盒子标题] 盒子，TABLE 表格，IMG 图片，MATH 公式；Q×n 是连续 n 道题，方括号里是它们的知识点。
-- 一条知识是 start 到 end 之间连续的几块，不含题目（Q）。${KNOWLEDGE_GROUPING}。start 只能是标题、段落或盒子；有标题的从标题开始，start 写标题的编号。
+- outline 是文档从头到尾的各块，每行“编号 类型 开头文字”：H1–H6 是标题，P 段落，BOX[框标题] 框，TABLE 表格，IMG 图片，MATH 公式；Q×n 是连续 n 道题，方括号里是它们的知识点。
+- 一条知识是 start 到 end 之间连续的几块，不含题目（Q）。${KNOWLEDGE_GROUPING}。start 只能是标题、段落或框；有标题的从标题开始，start 写标题的编号。
 - 不算知识：${KNOWLEDGE_EXCLUDED}。
 - title：这条知识讲什么，不超过 20 字；${KNOWLEDGE_NAMING}，不用写时写 null。
 - points：它讲的 1 到 3 个知识点，取能概括它的最具体的一级，逐字从 documentTags 中选，其次 otherTags，再次 knowledgePoints（本学科的知识点目录）；都不合适就写 []。

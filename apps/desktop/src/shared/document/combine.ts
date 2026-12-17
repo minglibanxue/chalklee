@@ -1,4 +1,4 @@
-import { CHALKLEE_SCHEMA_VERSION, chalkLeeQuestionCounter, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
+import { CHALKLEE_SCHEMA_VERSION, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
 import { questionCitation } from "./citation";
 import { questionPaperCitationOf } from "../questionBank/search";
@@ -21,7 +21,8 @@ export interface CombinedDocument {
 export interface ChalkLeeSplitPart { name: string; firstId: string; lastId?: string }
 
 type Node = { type?: string; attrs?: Record<string, unknown>; content?: Node[]; [key: string]: unknown };
-type Printed = { place: number | null; frame: ChalkLeeFrameNumber | null };
+/** What a question printed: its place among the paper's numbers, a frame's number, or its class's number (例2). */
+type Printed = { place: number | null; frame: ChalkLeeFrameNumber | null; name?: string };
 
 const STYLE_TABLES: Record<string, "questionStyles" | "optionStyles" | "answerStyles" | "analysisStyles" | "boxStyles"> = {
   question: "questionStyles", questionGroup: "questionStyles", optionGroup: "optionStyles", option: "optionStyles",
@@ -42,11 +43,17 @@ const subQuestions = (group: Node): Node[] => group.content?.find(child => child
 function printedNumbers(blocks: readonly Node[], styles: ChalkLeeFrameNumberSource): Map<Node, Printed> {
   const counter = chalkLeeQuestionCounter(styles);
   const printed = new Map<Node, Printed>();
+  const table = styles.styles as ChalkLeeStyleTable | undefined;
   const count = (question: Node) => {
-    printed.set(question, { place: counter.next(question), frame: counter.frame(question) });
+    const place = counter.next(question), frame = counter.frame(question);
+    // 二类、三类 count their own questions, which print the class's prefix: 例2.
+    const category = counter.category(question), look = category ? chalkLeeCategoryNumbering(table, question.attrs?.category) : null;
+    const mode = (question.attrs?.number as { mode?: string } | undefined)?.mode;
+    const name = category && look && mode !== "fixed" && mode !== "none" ? chalkLeeCategoryNumberText(look, category.count, category.lead) : undefined;
+    printed.set(question, { place, frame, ...(name ? { name } : {}) });
     if (question.type !== "questionGroup") return;
     const next = counter.group(question);
-    for (const sub of subQuestions(question)) printed.set(sub, { place: next(), frame: null });
+    for (const sub of subQuestions(question)) { printed.set(sub, { place: next(), frame: null }); counter.category(sub); }
   };
   for (const block of blocks) {
     if (block.type === "box") {
@@ -69,8 +76,13 @@ function keepPrintedNumbers(blocks: readonly Node[], styles: ChalkLeeFrameNumber
     const number = node.attrs.number as { mode?: string } | undefined;
     const automatic = !number || number.mode === "auto";
     if (automatic && was.place !== null && now.place !== was.place) node.attrs.number = { mode: "fixed", label: String(was.place) };
-    // A box's title that names its number (例3) is printed as written and still counts.
-    if (node.type === "box" && was.frame && now.frame && was.frame.title && was.frame.name !== now.frame.name) node.attrs.label = was.frame.name;
+    else if (automatic && was.name && now.name !== was.name) node.attrs.number = { mode: "fixed", label: was.name };
+    if (node.type !== "box" || !was.frame || !now.frame || !was.frame.title || was.frame.name === now.frame.name) continue;
+    // A box's title that names its number (例3) is printed as written and still counts; around a single question of a
+    // 题类, the number is the question's, which keeps it so.
+    const held = (node.content ?? []).filter(isQuestion);
+    if (was.frame.label === undefined) node.attrs.label = was.frame.name;
+    else if (held.length === 1 && held[0].attrs) held[0].attrs.number = { mode: "fixed", label: was.frame.name };
   }
 }
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction, chalkLeeInsertBoxTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
+import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction, chalkLeeFrameAsTypeTransaction, chalkLeeInsertBoxTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
 import { chalkLeeRunningSlotTransaction } from "./ChalkLeeRunningLines";
 import { chalkLeeCoverFieldTransaction, chalkLeeCoverStyleTransaction, chalkLeePaperElements, chalkLeePaperElementsTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction } from "./paperElements";
 import { chalkLeeEditorFrontPages, chalkLeeEditorTocEntries } from "./tableOfContents";
@@ -55,6 +55,24 @@ describe("boxes in the editor", () => {
     const before = state([question as any, paragraph("tail")], 4);
     const after = before.apply(chalkLeeInsertBoxTransaction(before)!);
     expect(texts(after.doc).map(item => item.split(":")[0])).toEqual(["question", "box", "paragraph"]);
+  });
+
+  it("makes a heading chosen 方法 a 方法 paragraph in place, adding no frame below", () => {
+    const heading = schema.nodes.heading.create({ id: "h", level: 1 }, schema.text("一、解题方法"));
+    const subtitle = schema.nodes.paragraph.create({ id: "s", role: "subtitle" }, schema.text("副标题"));
+    const before = state([heading as any, subtitle, paragraph("tail", "正文")], 3);
+    const after = before.apply(chalkLeeFrameAsTypeTransaction(before, { style: "box.method", word: "方法" })!);
+    expect(texts(after.doc)).toEqual(["box:一、解题方法", "paragraph:副标题", "paragraph:正文"]);
+    const framed = after.doc.firstChild!;
+    expect(framed.attrs).toMatchObject({ styleRef: "box.method", label: "方法" });
+    expect(framed.firstChild!.type.name).toBe("paragraph");
+    expect(framed.firstChild!.attrs.id).toBe("h");
+    expect(after.selection.$from.parent.attrs.id).toBe("h");
+    // A 副标题 has one type too: chosen 方法, it is 方法 and no longer 副标题.
+    const both = state([heading as any, subtitle, paragraph("tail", "正文")], 2, 11);
+    const framedBoth = both.apply(chalkLeeFrameAsTypeTransaction(both, { style: "box.method", word: "方法" })!).doc.firstChild!;
+    expect(texts(framedBoth)).toEqual(["paragraph:一、解题方法", "paragraph:副标题"]);
+    expect(framedBoth.child(1).attrs.role).toBeNull();
   });
 
   it("removes a box and leaves its paragraphs where they were", () => {

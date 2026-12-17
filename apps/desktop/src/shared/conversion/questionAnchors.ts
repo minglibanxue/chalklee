@@ -124,6 +124,16 @@ export function importPrintedExampleLabel(text: string): ImportPrintedLabel | un
   return { name: found[2], number: Number(found[3]), ...(found[4] ? { sub: Number(found[4]) } : {}), brackets: Boolean(found[1]) };
 }
 
+/**
+ * The 题类 a printed name stands for, and the prefix it prints: 例 and 例题 are 例题, 练 is 练习 printed 练, 辨 is 辨析,
+ * 拓 is 拓展, every 变式 is 变式; another name (跟踪训练, 举一反三) is a 题类 of its own name.
+ */
+export function importPrintedCategory(name: string): { category: string; label: string } {
+  const category = /^(?:例题?|典例|典型例题)$/.test(name) ? "例题" : name === "练" ? "练习" : /^辨析?$/.test(name) ? "辨析"
+    : /^拓展?$/.test(name) ? "拓展" : name.startsWith("变式") ? "变式" : name;
+  return { category, label: name };
+}
+
 /** A label as a question's number prints it: 例1, 【例1】, 变式1-1, without the stop after it. */
 export const importWrittenExampleLabel = (label: ImportPrintedLabel) => {
   const name = `${label.name}${label.number}${label.sub !== undefined ? `-${label.sub}` : ""}`;

@@ -87,15 +87,15 @@ describe("marker rules", () => {
 
   it("keeps a kind of question and whether its marker leaves the words, for marking a document by basis", () => {
     const saved = normalizeMarkerRules({ version: 1, rules: [
-      { id: "a", kind: "question", prefix: "例", number: "arabic", suffix: "．", category: "example" },
-      { id: "b", kind: "question", prefix: "练习", number: "arabic", suffix: "．", category: "practice", removeText: true },
-      { id: "c", kind: "question", prefix: "作业", number: "arabic", suffix: "．", category: "homework", removeText: false },
-      // 题类只认三种，且只有题目的标记才有题类。
-      { id: "d", kind: "question", prefix: "变式", number: "arabic", suffix: "．", category: "variant" },
-      { id: "e", kind: "heading", prefix: "一", number: "chinese", suffix: "、", category: "example" }
+      { id: "a", kind: "question", prefix: "例", number: "arabic", suffix: "．", category: "例题" },
+      { id: "b", kind: "question", prefix: "练习", number: "arabic", suffix: "．", category: "练习", removeText: true },
+      { id: "c", kind: "question", prefix: "变式", number: "arabic", suffix: "．", category: "变式", removeText: false },
+      // 题类须能当题类名，且只有题目的标记才有题类。
+      { id: "d", kind: "question", prefix: "拓", number: "arabic", suffix: "．", category: "a b" },
+      { id: "e", kind: "heading", prefix: "一", number: "chinese", suffix: "、", category: "例题" }
     ] });
     expect(saved.rules.map(rule => [rule.id, rule.category, rule.removeText])).toEqual([
-      ["a", "example", undefined], ["b", "practice", undefined], ["c", "homework", false], ["d", undefined, undefined], ["e", undefined, undefined]
+      ["a", "例题", undefined], ["b", "练习", undefined], ["c", "变式", false], ["d", undefined, undefined], ["e", undefined, undefined]
     ]);
   });
 });

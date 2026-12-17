@@ -81,7 +81,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   const blocks: Array<Record<string, unknown>> = [];
   // Numbers as the paper prints them: a box's questions continue the document's, a group's subquestions count from 1
   // unless the group continues the paper's numbers.
-  const { places, frames, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, names, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The type teachers see, as the question bank names it; subquestions take their group's.
   const course = questionPaperTypeCourse(document, "");
   const headings: string[] = [];
@@ -107,12 +107,14 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
         if (numbered) entry.number = numbered.name;
       }
       if (isQuestion) {
-        entry.number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
+        entry.number = names.get(node.attrs.id) ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
         if (chalkLeeGroupContinuesNumbers(node)) entry.subquestionsContinueNumbers = true;
         if (!inGroup) entry.questionType = questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName }, headings.filter(Boolean).reverse(), course);
         else if (typeof node.attrs.typeName === "string" && node.attrs.typeName) entry.questionType = node.attrs.typeName;
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
         if (node.attrs.difficulty) entry.difficulty = node.attrs.difficulty;
+        // 二类、三类…; 一类 is left out.
+        if (!inGroup && typeof node.attrs.category === "number" && node.attrs.category > 1) entry.category = node.attrs.category;
         if (node.attrs.tags?.length) entry.tags = node.attrs.tags;
         if (typeof node.attrs.note === "string" && node.attrs.note) entry.note = node.attrs.note.length > textLimit ? `${node.attrs.note.slice(0, textLimit)}…` : node.attrs.note;
         if (typeof node.attrs.citation === "string" && node.attrs.citation) entry.citation = node.attrs.citation;
@@ -148,7 +150,7 @@ const DOCUMENT_TEXT_LIMIT = 30_000;
  * with the numbers the paper shows, then their options, answers and analyses; formulas as $LaTeX$.
  */
 export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_TEXT_LIMIT): { text: string; truncated?: true } {
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const inline = (nodes: any[] = []): string => nodes.map(node => node.type === "text" ? node.text ?? ""
     : node.type === "mathInline" ? `$${node.attrs?.latex ?? ""}$`
     : node.type === "blank" ? blankText(node)
@@ -157,7 +159,7 @@ export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_T
   const flat = (nodes: any[] = []) => lines(nodes).join(" ");
   const picture = (kind: string, attrs: any) => `[${kind}${attrs?.caption || attrs?.alt ? `：${attrs.caption || attrs.alt}` : ""}]`;
   const question = (node: any): string[] => {
-    const number = frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
+    const number = names.get(node.attrs.id) ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
     return node.content.flatMap((region: any): string[] => {
       if (region.type === "questionStem" || region.type === "questionMaterial") {
         const [first = "", ...rest] = lines(region.content);
@@ -217,7 +219,7 @@ function insertionIndex(document: ChalkLeeDocument, position: AgentContentPositi
 
 function assertPlacement(nodes: readonly ChalkLeeBlockNode[], container: Container) {
   if (container.kind === "group" && nodes.some(node => node.type !== "question")) throw new Error("题组内只能放入小题（question），标题、段落或题组请放在题组之外。");
-  if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("盒子里只能放段落、公式、表格、图片、图形和题目；标题和盒子请放在盒子之外。");
+  if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("框里只能放段落、公式、表格、图片、图形和题目；标题和框请放在框之外。");
 }
 
 export function insertAgentBlocks(document: ChalkLeeDocument, nodes: ChalkLeeBlockNode[], position: AgentContentPosition): ChalkLeeDocument {
@@ -326,8 +328,8 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
       const { container, index } = locate(next, edit.id);
       const current = container.nodes[index];
       if (!REPLACEABLE.includes(current.type)) throw new Error(`${edit.id} 是${current.type === "question" || current.type === "questionGroup" ? "题目，请用 question_update 修改" : "不能整块替换的内容"}；也可以用 find/replace 修改其中的文字。`);
-      if (!["heading", "paragraph", "table", "box"].includes(edit.block.type)) throw new Error("block 只能是标题、段落、表格或盒子。");
-      if (container.kind === "box" && !BOX_CONTENT.includes(edit.block.type)) throw new Error("盒子里只能放段落、公式、表格、图片、图形和题目。");
+      if (!["heading", "paragraph", "table", "box"].includes(edit.block.type)) throw new Error("block 只能是标题、段落、表格或框。");
+      if (container.kind === "box" && !BOX_CONTENT.includes(edit.block.type)) throw new Error("框里只能放段落、公式、表格、图片、图形和题目。");
       if (hasImage(current) && !hasImage(edit.block)) throw new Error(`${edit.id} 中有图片，整块替换会丢失图片；请用 find/replace 只改文字。`);
       const block = structuredClone(edit.block) as any;
       // Keep the id and any alignment or spacing the block already had; a new box keeps its own id.
@@ -396,8 +398,8 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?
   const nodes = document.content.content as any[];
   const indexes = ids.map(id => {
     const index = nodes.findIndex(node => node.attrs?.id === id);
-    if (index < 0) throw new Error(`${id} 不在正文最外层（可能已在盒子或题组里），不能放进盒子；请重新读取文档结构。`);
-    if (!BOX_CONTENT.includes(nodes[index].type)) throw new Error(`${id} 是${nodes[index].type === "heading" ? "标题" : "盒子"}，盒子里只能放段落、公式、表格、图片、图形和题目。`);
+    if (index < 0) throw new Error(`${id} 不在正文最外层（可能已在框或题组里），不能放进框；请重新读取文档结构。`);
+    if (!BOX_CONTENT.includes(nodes[index].type)) throw new Error(`${id} 是${nodes[index].type === "heading" ? "标题" : "框"}，框里只能放段落、公式、表格、图片、图形和题目。`);
     return index;
   }).sort((a, b) => a - b);
   const first = indexes[0], last = indexes[indexes.length - 1];
@@ -405,7 +407,7 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?
   for (let index = first; index <= last; index++) {
     const node = nodes[index];
     if (indexes.includes(index) || node.type === "paragraph" && !(node.content ?? []).length) continue;
-    throw new Error(`要放进盒子的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
+    throw new Error(`要放进框的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
   }
   const box: any = { type: "box", attrs: { id: `node_${crypto.randomUUID()}` }, content: nodes.slice(first, last + 1) };
   if (typeof edit.label === "string") box.attrs.label = edit.label.slice(0, 120);
@@ -417,11 +419,11 @@ const agentId = () => `node_${crypto.randomUUID()}`;
 
 /** How the paper names a question, as 第 7 题, from the numbers it prints. */
 function agentQuestionLabels(document: ChalkLeeDocument) {
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   return (block: ChalkLeeGroupingBlock) => {
     const id = String(block.attrs?.id ?? ""), number = block.attrs?.number as { mode?: string; label?: string } | undefined;
-    const label = frames.get(id)?.name ?? (number?.mode === "fixed" ? number.label?.trim() : number?.mode === "none" ? "" : places.has(id) ? String(places.get(id)) : "");
-    return label ? (frames.has(id) ? label : `第 ${label.replace(/^[（(]\s*(.+?)\s*[)）]$/, "$1").replace(/(.)[.．、]$/, "$1")} 题`) : null;
+    const label = names.get(id) ?? (number?.mode === "fixed" ? number.label?.trim() : number?.mode === "none" ? "" : places.has(id) ? String(places.get(id)) : "");
+    return label ? (names.has(id) ? label : `第 ${label.replace(/^[（(]\s*(.+?)\s*[)）]$/, "$1").replace(/(.)[.．、]$/, "$1")} 题`) : null;
   };
 }
 
@@ -432,7 +434,7 @@ function mergeAgentQuestions(document: ChalkLeeDocument, listed: readonly string
   const places = ids.map(id => locate(document, id));
   const container = places[0].container;
   if (container.kind === "group" || places.some(place => place.container.nodes !== container.nodes)) {
-    throw new Error("要合成的材料和题目须在正文（或同一个盒子）的同一层，不能是题组里的小题；请重新读取文档结构。");
+    throw new Error("要合成的材料和题目须在正文（或同一个框）的同一层，不能是题组里的小题；请重新读取文档结构。");
   }
   const indexes = places.map(place => place.index).sort((a, b) => a - b);
   const first = indexes[0], last = indexes[indexes.length - 1];
@@ -468,9 +470,9 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: st
   const nodes = document.content.content as any[];
   const index = nodes.findIndex(node => node.attrs?.id === edit.id);
   const box = nodes[index];
-  if (box?.type !== "box") throw new Error(`${edit.id} 不是盒子；修改文字用 find/replace，整块替换用 block。`);
+  if (box?.type !== "box") throw new Error(`${edit.id} 不是框；修改文字用 find/replace，整块替换用 block。`);
   if (edit.unwrap) { nodes.splice(index, 1, ...box.content); return; }
-  if (edit.label === undefined && edit.style === undefined) throw new Error("请提供盒子的 label、style 或 unwrap。");
+  if (edit.label === undefined && edit.style === undefined) throw new Error("请提供框的 label、style 或 unwrap。");
   if (edit.label === null) delete box.attrs.label;
   else if (edit.label !== undefined) box.attrs.label = edit.label.slice(0, 120);
   if (edit.style === null) delete box.attrs.styleRef;

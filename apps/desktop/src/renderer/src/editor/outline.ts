@@ -1,5 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberName } from "@chalklee/format";
+import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberName, type ChalkLeeStyleTable } from "@chalklee/format";
 import type { OutlineItem } from "../viewers/types";
 import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "./solutionsAppendix";
 
@@ -18,8 +18,9 @@ export function paragraphSectionLevel(text: string): number | null {
 export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
   const items: OutlineItem[] = [];
   const headings: OutlineItem[] = [];
-  // Numbers as the paper prints them (chalkLeeQuestionCounter).
-  const counter = chalkLeeQuestionCounter();
+  // Numbers as the paper prints them (chalkLeeQuestionCounter); a 题类 counts its own, as 例1.
+  const styles = (doc.attrs.runtimeLayout as { styles?: ChalkLeeStyleTable } | null)?.styles;
+  const counter = chalkLeeQuestionCounter({ styles });
   const visit = (node: ProseMirrorNode, parent: ProseMirrorNode, block: number) => {
     if (node.type.name === "outputAppendix") {
       const label = typeof node.attrs.title === "string" && node.attrs.title.trim() ? node.attrs.title.trim() : "参考答案与解析";
@@ -45,8 +46,10 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
       const isGroup = node.type.name === "questionGroup";
       const counted = { type: node.type.name, attrs: node.attrs };
       const index = counter.next(counted) ?? 0;
-      // The question a numbered box names is known by the box's title, as 例1.
-      const framed = counter.frame(counted);
+      // The question a numbered box names is known by the box's title, as 例1, and one of a 题类 by the 题类's number.
+      const category = counter.category(counted), look = category && !fixedNumber(node) && node.attrs.number?.mode !== "none"
+        ? chalkLeeCategoryNumbering(styles, node.attrs.category) : null;
+      const framed = counter.frame(counted) ?? (look && category ? { name: chalkLeeCategoryNumberText(look, category.count, category.lead) } : null);
       const childQuestionIds: string[] = [];
       if (isGroup) node.descendants(child => {
         if (child.type.name === "question") childQuestionIds.push(String(child.attrs.id));

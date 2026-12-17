@@ -8,8 +8,9 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeCategoryNumberIn, chalkLeeCategoryNumberTransaction, chalkLeeOwnStyleCount, chalkLeeRoleKeys, chalkLeeStyleKeyLabel,
-  chalkLeeStyleLookIn, chalkLeeStylePatchProblem, chalkLeeStyleResetTransaction, chalkLeeStyleTableWith, chalkLeeStyleTransaction
+  chalkLeeCategoryNumberIn, chalkLeeCategoryNumberTransaction, chalkLeeRoleKeys, chalkLeeStyleKeyLabel,
+  chalkLeeStyleIsOwn, chalkLeeStyleLookIn, chalkLeeStylePatchProblem, chalkLeeStyleRenameTransaction, chalkLeeStyleResetTransaction,
+  chalkLeeStyleTableWith, chalkLeeStyleTransaction
 } from "./paragraphStyleEdits";
 
 const schema = getSchema([
@@ -56,7 +57,6 @@ describe("paragraph styles in the editor", () => {
     const before = state([paragraph("p", "题干")], { boxStyles: {}, styles: only });
     const after = before.apply(chalkLeeStyleTransaction(before, "q.stem", { fontWeight: null })!);
     expect(layoutOf(after)?.styles).toBeUndefined();
-    expect(chalkLeeOwnStyleCount(layoutOf(after))).toBe(0);
   });
 
   it("keeps a number outside the ranges the style sheet allows out of the file", () => {
@@ -89,12 +89,27 @@ describe("paragraph styles in the editor", () => {
     expect(chalkLeeStyleResetTransaction(before, "q.stem")).toBeNull();
   });
 
+  it("renames a special paragraph, keeping the name through a reset and giving the use's name back when left blank", () => {
+    const before = state([paragraph("n", "本题图形不按比例", { role: "note" })]);
+    const renamed = before.apply(chalkLeeStyleRenameTransaction(before, "role.note", " 提示 ")!);
+    expect(chalkLeeStyleKeyLabel("role.note", layoutOf(renamed)?.styles)).toBe("提示");
+    // A name of its own is not a look: nothing to take off, and the look written later is taken off without the name.
+    expect(chalkLeeStyleIsOwn(renamed, "role.note")).toBe(false);
+    const red = renamed.apply(chalkLeeStyleTransaction(renamed, "role.note", { color: "#ce2c31" })!);
+    const reset = red.apply(chalkLeeStyleResetTransaction(red, "role.note")!);
+    expect(layoutOf(reset)?.styles?.paragraphs["role.note"]).toEqual({ id: "role.note", name: "提示", look: {} });
+    const back = reset.apply(chalkLeeStyleRenameTransaction(reset, "role.note", "")!);
+    expect(layoutOf(back)?.styles?.paragraphs["role.note"]).toBeUndefined();
+    expect(chalkLeeStyleKeyLabel("role.note", layoutOf(back)?.styles)).toBe("说明");
+    expect(chalkLeeStyleRenameTransaction(before, "h2", "大标题")).toBeNull();
+  });
+
   it("names the paragraph types the panel lists", () => {
-    expect(["h1", "h2", "h3", "h4", "h5", "h6", "body", "q.stem", "q.option", "role.byline"].map(chalkLeeStyleKeyLabel))
-      .toEqual(["标题 1", "标题 2", "标题 3", "标题 4", "标题 5", "标题 6", "正文", "题干", "选项", "byline"]);
-    // A question card names the part after what the question is for.
-    expect(["q.example", "q.practice.stem", "q.homework.answer"].map(chalkLeeStyleKeyLabel))
-      .toEqual(["例题·题目", "练习·题干", "作业·答案"]);
+    expect(["h1", "h2", "h3", "h4", "h5", "h6", "body", "q.stem", "q.option", "role.byline", "role.motto"].map(key => chalkLeeStyleKeyLabel(key)))
+      .toEqual(["标题 1", "标题 2", "标题 3", "标题 4", "标题 5", "标题 6", "正文", "题干", "选项", "作者与日期", "motto"]);
+    // A class's looks, and a class picked whole in 排版, are named after the class.
+    expect(["q.2", "q.2.stem", "q.3.answer", "class.1", "class.4"].map(key => chalkLeeStyleKeyLabel(key)))
+      .toEqual(["二类题", "二类题的题干", "三类题的答案", "一类题", "四类题"]);
   });
 
   it("finds the 特殊段落 the document has named", () => {
@@ -111,18 +126,18 @@ describe("paragraph styles in the editor", () => {
       .toEqual({ id: "body", name: "正文", look: { lineHeight: 2 } });
   });
 
-  it("writes a category's numbering in one undoable step, on its own", () => {
+  it("writes a class's numbering in one undoable step, on its own", () => {
     const before = state([paragraph("p", "正文")]);
-    const after = before.apply(chalkLeeCategoryNumberTransaction(before, "practice", { label: "练", labelColor: "#aa0000" })!);
-    expect(chalkLeeCategoryNumberIn(after, "practice")).toMatchObject({ label: "练", labelColor: "#aa0000", brackets: false });
-    // The other categories keep the default wording, and the paragraph styles are untouched.
-    expect(chalkLeeCategoryNumberIn(after, "example")?.label).toBe("例");
+    const after = before.apply(chalkLeeCategoryNumberTransaction(before, 3, { label: "练", labelColor: "#aa0000" })!);
+    expect(chalkLeeCategoryNumberIn(after, 3)).toMatchObject({ label: "练", labelColor: "#aa0000", brackets: false });
+    // The other classes keep the default wording, and the paragraph styles are untouched.
+    expect(chalkLeeCategoryNumberIn(after, 2)?.label).toBe("例");
     expect(layoutOf(after)?.styles?.paragraphs).toEqual(styles.paragraphs);
     let restored = after;
     undo(after, transaction => { restored = after.apply(transaction); });
     expect(layoutOf(restored)?.styles).toEqual(styles);
-    // 改回默认就不必再写这一项。
-    const back = after.apply(chalkLeeCategoryNumberTransaction(after, "practice", { label: "练习", labelColor: null })!);
+    // 改回默认的写法，三类本来就在，不再写什么。
+    const back = after.apply(chalkLeeCategoryNumberTransaction(after, 3, { label: "练习", labelColor: null })!);
     expect(layoutOf(back)?.styles).toEqual(styles);
   });
 });

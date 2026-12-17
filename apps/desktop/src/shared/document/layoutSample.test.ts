@@ -25,11 +25,16 @@ describe("a layout's sample paper", () => {
     }
   });
 
-  it("puts its example and practice in the layout's 例题 and 变式训练 boxes", () => {
+  it("shows its example and practice as 二类、三类题 in the frames the layout gives those classes, in no box", () => {
     const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.boxStyles?.["box.example"] && item.boxStyles["box.practice"])!;
     const document = chalkLeeLayoutSampleDocument(layout);
-    const boxes = document.content.content.filter(node => node.type === "box" && node.content.some(child => child.type === "question"));
-    expect(boxes.map(node => node.type === "box" ? node.attrs.styleRef : null)).toEqual(["box.example", "box.practice"]);
+    expect(document.content.content.filter(node => node.type === "box" && node.content.some(child => child.type === "question"))).toEqual([]);
+    expect(document.content.content.flatMap(node => node.type === "question" && node.attrs.category ? [node.attrs.category] : [])).toEqual([2, 3]);
+    expect(document.appearance.styles?.categories).toEqual({ 2: { boxStyleRef: "box.example" }, 3: { boxStyleRef: "box.practice" } });
+    // Saved back, the template keeps the frames its classes are drawn in.
+    const back = chalkLeeLayoutFromSampleDocument(document, layout.name);
+    expect(back.styles?.categories).toEqual({ 2: { boxStyleRef: "box.example" }, 3: { boxStyleRef: "box.practice" } });
+    expect(back.boxStyles?.["box.example"]).toEqual(layout.boxStyles!["box.example"]);
   });
 
   it("saves a restyled preset box and restyled default box so applying the template uses the new looks", () => {
@@ -87,12 +92,12 @@ describe("a layout's sample paper", () => {
     expect(Object.values(saved.boxStyles ?? {}).some(style => style.frame?.label === "方法总结")).toBe(false);
   });
 
-  it("describes box matching rules clearly for default, semantic and custom boxes", () => {
-    expect(chalkLeeBoxMatchDescription(DEFAULT_SAMPLE_BOX_LABEL, true)).toContain("默认使用此样式");
+  it("describes the matching rules of the default, the common and a template's own framed types", () => {
+    expect(chalkLeeBoxMatchDescription(DEFAULT_SAMPLE_BOX_LABEL, true)).toContain("默认用这个样式");
     expect(chalkLeeBoxMatchDescription("注意")).toContain("易错");
-    expect(chalkLeeBoxMatchDescription("背景资料")).toBe("套用模板时，标题为“背景资料”的盒子自动使用");
-    expect(chalkLeeBoxMatchDescription("实验步骤", false, [])).toBe("套用模板时，标题为“实验步骤”的盒子自动使用");
-    expect(chalkLeeBoxMatchDescription("背景资料", false, ["阅读", "链接"])).toBe("套用模板时，标题为“背景资料”或含阅读、链接的盒子自动使用");
+    expect(chalkLeeBoxMatchDescription("背景资料")).toBe("套用模板时，标题为“背景资料”的框自动使用");
+    expect(chalkLeeBoxMatchDescription("实验步骤", false, [])).toBe("套用模板时，标题为“实验步骤”的框自动使用");
+    expect(chalkLeeBoxMatchDescription("背景资料", false, ["阅读", "链接"])).toBe("套用模板时，标题为“背景资料”或含阅读、链接的框自动使用");
   });
 
   it("saves, reloads and applies custom matching keywords, including clearing built-in keywords", () => {

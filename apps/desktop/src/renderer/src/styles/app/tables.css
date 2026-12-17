@@ -370,7 +370,7 @@
 
 .chalklee-table-tools button {
   display: inline-flex;
-  height: 24px;
+  height: 26px;
   align-items: center;
   justify-content: center;
   gap: 4px;
@@ -412,7 +412,7 @@
 }
 
 .chalklee-table-tool-trigger.icon-only {
-  width: 24px;
+  width: 26px;
   padding: 0;
   color: var(--cm-ui-muted);
 }

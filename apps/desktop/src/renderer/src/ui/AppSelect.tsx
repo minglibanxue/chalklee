@@ -7,7 +7,7 @@ const OPEN_EVENT = APP_MENU_OPEN_EVENT;
 const MAX_FIT_WIDTH = 360;
 const useMenuLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", openRequest, onOpenRequestHandled, onOpen, onChange, onRemoveOption }: {
+export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", menuHeight, openRequest, onOpenRequestHandled, onOpen, onChange, onRemoveOption }: {
   value: string;
   /** Independent option groups can each show their current selection. */
   selectedValues?: readonly string[];
@@ -32,6 +32,8 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   menuWidth?: number | "fit";
   /** Which edge of the trigger a wider menu lines up with. */
   menuAlign?: "start" | "end";
+  /** At most this tall where the window has the room; a long list of types is read at once without scrolling. */
+  menuHeight?: number;
   /** Opens the menu from elsewhere, e.g. a context menu; it is opened once and then handed back. */
   openRequest?: number | null;
   onOpenRequestHandled?(): void;
@@ -111,7 +113,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       const anchor = anchorEl.getBoundingClientRect();
       let minimum = menuWidth === "fit" ? undefined : menuWidth;
       if (menuWidth === "fit") { menu.style.width = "max-content"; minimum = Math.min(Math.ceil(menu.getBoundingClientRect().width), MAX_FIT_WIDTH); }
-      const rect = appSelectMenuPosition(anchor, { width: window.innerWidth, height: window.innerHeight }, menu.scrollHeight, minimum, undefined, menuAlign);
+      const rect = appSelectMenuPosition(anchor, { width: window.innerWidth, height: window.innerHeight }, menu.scrollHeight, minimum, menuHeight, menuAlign);
       Object.assign(menu.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
     };
     position();
@@ -123,7 +125,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [open, editable, triggerUnavailable, optionKey, menuWidth, menuAlign]);
+  }, [open, editable, triggerUnavailable, optionKey, menuWidth, menuAlign, menuHeight]);
 
   // After an option is removed the highlight stays on the row that took its place.
   useEffect(() => {
@@ -258,8 +260,8 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     </button>}
     {open ? <span ref={menuRef} id={`${id}-list`} className="app-select-menu" role="listbox" aria-label={`${label}选项`} aria-multiselectable={selectedValues ? true : undefined}
       onMouseDown={event => event.preventDefault()}>
-      {groups.map(group => group.label !== undefined ? <span key={group.indices[0]} className="app-select-group" role="group" aria-label={group.label || undefined}>
-        {group.label ? <span className="app-select-group-label" aria-hidden="true">{group.label}</span> : null}
+      {groups.map(group => group.label !== undefined ? <span key={group.indices[0]} className="app-select-group" role="group" aria-label={group.label.trim() || undefined}>
+        {group.label.trim() ? <span className="app-select-group-label" aria-hidden="true">{group.label}</span> : null}
         {group.indices.map(renderOption)}
       </span> : group.indices.map(renderOption))}
     </span> : null}

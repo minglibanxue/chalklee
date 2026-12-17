@@ -1,5 +1,4 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
 
 /**
  * 智能清理：把转换留下的、或手打出来的空格与空行去掉。纸上的缩进、段距由模板的样式表管，正文里的空格只是字，
@@ -22,16 +21,6 @@ const KIND_NAMES: Readonly<Record<ChalkLeeCleanupKind, string>> = {
 };
 
 export const chalkLeeCleanupKindName = (kind: ChalkLeeCleanupKind) => KIND_NAMES[kind];
-
-/** 一类要清的东西怎么说：清单上一行话。 */
-const KIND_NOTES: Readonly<Record<ChalkLeeCleanupKind, string>> = {
-  leading: "段落开头的空格；缩进由模板管，这里的手打空格只会挡着它",
-  trailing: "段落末尾的空格，印出来看不见，留着却会跟着复制、导出",
-  inner: "一段里连着的两个以上空格，合成一个或去掉；英文单词之间、数量与单位之间、填空括号里的不动",
-  blank: "连着空了几行，只留一行；题目、盒子、表格里的空行是书写位置，不删"
-};
-
-export const chalkLeeCleanupKindNote = (kind: ChalkLeeCleanupKind) => KIND_NOTES[kind];
 
 /** 一处要清的地方：一串空格，或者一个多余的空行（整段）。 */
 export type ChalkLeeCleanupItem = {
@@ -190,21 +179,4 @@ export function chalkLeeCleanupScan(doc: ProseMirrorNode, kinds: Iterable<ChalkL
   const counts = Object.fromEntries(CHALKLEE_CLEANUP_KINDS.map(kind => [kind, 0])) as Record<ChalkLeeCleanupKind, number>;
   for (const item of items) counts[item.kind] += 1;
   return { items, counts };
-}
-
-export const chalkLeeCleanupTotal = (plan: ChalkLeeCleanupPlan) => plan.items.length;
-
-/**
- * 把勾中的那几类一次清掉，一步撤销：位置从后往前改，前面的一处不会把后面的挪歪。
- */
-export function chalkLeeCleanupTransaction(state: EditorState, kinds: Iterable<ChalkLeeCleanupKind>): Transaction | null {
-  const plan = chalkLeeCleanupScan(state.doc, kinds);
-  if (!plan.items.length) return null;
-  const transaction = state.tr;
-  for (const item of [...plan.items].sort((left, right) => right.from - left.from)) {
-    // 合成的那个空格写成普通的半角空格：全角的那一串看着一样宽，复制出去却是两种字。
-    if (item.keep) transaction.insertText(" ", item.from, item.to);
-    else transaction.delete(item.from, item.to);
-  }
-  return transaction.docChanged ? transaction : null;
 }

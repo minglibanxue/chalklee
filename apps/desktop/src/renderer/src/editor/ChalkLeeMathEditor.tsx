@@ -549,7 +549,7 @@ function InlineMathSession({ editor, sessionKey, initialLatex, editing, replaced
       {symbols.slice(0, symbolsOpen ? symbols.length : 10).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={label}
         onClick={() => insert(latex)}>{glyph}</button>)}
       <button type="button" className="chalklee-inline-math-more" aria-label={symbolsOpen ? "收起更多符号" : "更多数学符号"} title={symbolsOpen ? "收起" : "更多符号"} aria-expanded={symbolsOpen}
-        onClick={() => setSymbolsOpen(!symbolsOpen)}><ChevronDown size={14} /></button>
+        onClick={() => setSymbolsOpen(!symbolsOpen)}><ChevronDown size={15} strokeWidth={1.9} /></button>
       <span className="chalklee-inline-math-bar-divider" aria-hidden="true" />
       <button type="button" className="chalklee-inline-math-source-toggle" aria-pressed={sourceOpen} title="LaTeX 源码"
         onClick={() => {
@@ -557,7 +557,7 @@ function InlineMathSession({ editor, sessionKey, initialLatex, editing, replaced
           setSourceOpen(open);
           if (!open) { lastSurface.current = "visual"; window.requestAnimationFrame(() => field.focus()); }
           else window.requestAnimationFrame(() => sourceRef.current?.focus());
-        }}><Code2 size={14} /></button>
+        }}><Code2 size={15} strokeWidth={1.9} /></button>
     </div>
     {sourceOpen ? <textarea ref={sourceRef} className="chalklee-inline-math-source" aria-label="LaTeX 源码" spellCheck={false} autoCapitalize="off" autoComplete="off" rows={2} value={draft}
       onFocus={() => { lastSurface.current = "source"; }}

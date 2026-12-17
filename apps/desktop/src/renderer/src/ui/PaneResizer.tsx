@@ -3,6 +3,8 @@ import type { SidebarSide } from "../app/sidebarSizing";
 
 interface PaneResizerProps {
   side: SidebarSide;
+  /** Says what the handle resizes when it is not a sidebar. */
+  label?: string;
   collapsed?: boolean;
   width: number;
   min: number;
@@ -22,6 +24,7 @@ const KEYBOARD_STEP = 12;
 
 export function PaneResizer({
   side,
+  label: ownLabel,
   collapsed = false,
   width,
   min,
@@ -57,9 +60,9 @@ export function PaneResizer({
   const [dragging, setDragging] = useState(false);
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const [suppressHover, setSuppressHover] = useState(false);
-  const label = collapsed
+  const label = ownLabel ?? (collapsed
     ? (side === "left" ? "拖动展开左侧栏" : "拖动展开右侧栏")
-    : (side === "left" ? "调整左侧栏宽度" : "调整右侧栏宽度");
+    : (side === "left" ? "调整左侧栏宽度" : "调整右侧栏宽度"));
 
   function finishResize(element: HTMLDivElement, pointerId: number, commitCollapse: boolean) {
     const drag = dragRef.current;

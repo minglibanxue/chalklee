@@ -675,7 +675,8 @@ describe("shared reference conversion", () => {
       expect(result.failure).toBe("");
       expect(actions.map(action => action.tool)).toEqual(["plan"]);
       const compiled = compiledOf(words, result.draft);
-      expect(compiled.map(block => [block.type, block.attrs?.number?.label ?? "", importText(block).slice(0, 8)])).toEqual([["heading", "", "找规律填数"], ["questionGroup", "例1", "按规律在括号内填"], ["question", "2", "解方程 x+1="]]);
+      // The example is of the first 题类, 例题, which numbers it 例1 as printed.
+      expect(compiled.map(block => [block.type, block.attrs?.number?.label ?? block.attrs?.category ?? "", importText(block).slice(0, 8)])).toEqual([["heading", "", "找规律填数"], ["questionGroup", 2, "按规律在括号内填"], ["question", "2", "解方程 x+1="]]);
     });
 
     it("keeps a key the rules cannot give to its questions as printed, and delivers the paper with it pointed out", async () => {
@@ -819,8 +820,9 @@ describe("shared reference conversion", () => {
       expect(shown).toMatch(/\[page_1_source_3 [^\]]*R\d+题干\] 例1 第一讲/);
       expect(shown).toMatch(/\[page_1_source_4 [^\]]*R\d+解析\] 分析与解/);
       expect(run.failure).toBe("");
-      expect(questions(book, run.draft).map(question => [question.attrs.number.label, importText(question).slice(0, 5)])).toEqual(["一", "二", "三"].flatMap(name =>
-        [["例1", `第${name}讲三个`], ["例2", `第${name}讲五个`], ["1", `第${name}讲计算`], ["2", `第${name}讲二加`], ["3", `第${name}讲三加`]]));
+      // The first lecture's examples are numbered by 例题 as printed; the later ones, counted 例1 again, keep their labels.
+      expect(questions(book, run.draft).map(question => [question.attrs.number.label ?? question.attrs.category, importText(question).slice(0, 5)])).toEqual(["一", "二", "三"].flatMap(name =>
+        [[name === "一" ? 2 : "例1", `第${name}讲三个`], [name === "一" ? 2 : "例2", `第${name}讲五个`], ["1", `第${name}讲计算`], ["2", `第${name}讲二加`], ["3", `第${name}讲三加`]]));
       expect(questions(book, run.draft)[0].content.map((region: any) => region.type)).toEqual(["questionStem", "questionAnalysis"]);
     });
 
@@ -853,8 +855,9 @@ describe("shared reference conversion", () => {
       // The outline ends an example at its closing remark, which the rules would read as more of its solution.
       const blocks = compileAutonomousDraft(book, makeDocument("教程", book, "book.pdf"), run.draft).document.content.content as any[];
       expect(blocks.filter(block => block.type === "paragraph").map(block => importText(block))).toEqual(["小结 第一讲学会了列式。", "小结 第二讲学会了列式。", "小结 第三讲学会了列式。"]);
-      expect(questions(book, run.draft).map(question => [question.attrs.number.label, importText(question).slice(0, 5)])).toEqual(["一", "二", "三"].flatMap(name =>
-        [["例1", `第${name}讲三个`], ["例2", `第${name}讲五个`], ["1", `第${name}讲计算`], ["2", `第${name}讲二加`], ["3", `第${name}讲三加`]]));
+      // The first lecture's examples are numbered by 例题 as printed; the later ones, counted 例1 again, keep their labels.
+      expect(questions(book, run.draft).map(question => [question.attrs.number.label ?? question.attrs.category, importText(question).slice(0, 5)])).toEqual(["一", "二", "三"].flatMap(name =>
+        [[name === "一" ? 2 : "例1", `第${name}讲三个`], [name === "一" ? 2 : "例2", `第${name}讲五个`], ["1", `第${name}讲计算`], ["2", `第${name}讲二加`], ["3", `第${name}讲三加`]]));
     });
   });
 

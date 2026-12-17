@@ -11,6 +11,19 @@
   box-sizing: border-box;
 }
 
+/* 一类、二类题的框画在题目自己身上，和盒子同样留边。 */
+/* A class's frame prints the question's number on itself, so the text keeps no room for one: it starts where a box's does. */
+.chalklee-question-object[data-question-frame] {
+  --chalklee-number-slot: 0pt;
+  --chalklee-question-padding-top: 12pt;
+  --chalklee-question-padding-left: 14pt;
+  --chalklee-question-padding-right: 14pt;
+  --chalklee-question-padding-bottom: 10pt;
+  margin: 12pt 0;
+  padding: 12pt 14pt 10pt;
+  box-sizing: border-box;
+}
+
 .chalklee-box-content > [data-node-view-content-react] > :first-child { margin-top: 0; }
 .chalklee-box-content > [data-node-view-content-react] > :last-child { margin-bottom: 0; }
 
@@ -65,8 +78,8 @@
   pointer-events: auto;
 }
 .chalklee-box-bar > button {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -367,13 +380,13 @@
 /* 页眉、页脚的样式缩略图：画成灰线的文字和正文，线条按实际样式画出。 */
 .chalklee-paper-style-thumb-paper > svg { display: block; width: 100%; height: 100%; }
 
-/* Template sample paper: read-only click-to-style preview without authoring handles or carets. */
-.chalklee-paper[data-layout-sample="true"] .chalklee-editor-content {
+/* Template sample paper, and a document in 排版: read-only click-to-style preview without authoring handles or carets. */
+.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-editor-content {
   caret-color: transparent;
   user-select: none;
   cursor: pointer;
 }
-.chalklee-paper[data-layout-sample="true"] :is(
+.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) :is(
   .chalklee-box-head,
   .chalklee-question-actions,
   .chalklee-question-object-actions,
@@ -387,11 +400,18 @@
   .chalklee-table-row-selector-layer,
   .chalklee-table-row-resize-layer,
   .chalklee-table-column-resize-layer,
+  .chalklee-knowledge-layer,
+  .chalklee-question-add,
+  .chalklee-image-tools,
+  .chalklee-image-resize-controls,
+  .chalklee-line-insert,
   .ProseMirror-gapcursor
 ) {
   display: none !important;
 }
-.chalklee-paper[data-layout-sample="true"] .chalklee-question-object:is(.selected, .ProseMirror-selectednode, .focused) {
+/* Laid out, no question is being written: the frame of the one the caret was in goes too. */
+.chalklee-paper[data-typesetting="true"] .chalklee-question-object::before { opacity: 0 !important; }
+.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-question-object:is(.selected, .ProseMirror-selectednode, .focused) {
   outline: none;
   box-shadow: none;
 }

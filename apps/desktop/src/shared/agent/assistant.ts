@@ -315,11 +315,11 @@ const selection = (input: unknown): AssistantSelection | null => {
 };
 
 const BLOCK_NAMES: Record<AssistantBlockKind, string> = { paragraph: "段落", heading: "标题", image: "图片", graphic: "图形", formula: "公式", table: "表格", answerLines: "作答横线" };
-/** e.g. 第 3 页，“注意”盒子（id box_1）中，段落“a ≠ 0 是必要条件”（id p_7） */
+/** e.g. 第 3 页，“注意”框（id box_1）中，段落“a ≠ 0 是必要条件”（id p_7） */
 export function assistantSelectionText(selection: AssistantSelection): string {
   return [
     selection.page ? `第 ${selection.page} 页` : "",
-    selection.box ? `${selection.box.label ? `“${selection.box.label}”` : ""}盒子（id ${selection.box.id}）中` : "",
+    selection.box ? `${selection.box.label ? `“${selection.box.label}”` : ""}框（id ${selection.box.id}）中` : "",
     selection.blocks.map(block => `${BLOCK_NAMES[block.kind]}${block.text ? `“${block.text}”` : ""}（id ${block.id}）`).join("、")
   ].filter(Boolean).join("，");
 }

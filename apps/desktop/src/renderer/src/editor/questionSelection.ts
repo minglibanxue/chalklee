@@ -33,7 +33,7 @@ export function trackChalkLeeQuestionSelection(
     inspectorHost()?.closest(".workspace-inspector")?.contains(element)
     || element.closest(".assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer, .question-bank-beside-frame")
     || (pane?.contains(element) && (
-      !element.closest(".chalklee-editor-scroll-shell") || Boolean(element.closest(".chalklee-line-insert, .chalklee-question-merge, .chalklee-indent-ruler"))
+      !element.closest(".chalklee-editor-scroll-shell") || Boolean(element.closest(".chalklee-line-insert, .chalklee-question-merge, .chalklee-block-type-tag, .chalklee-indent-ruler"))
     ))
   );
   const sync = () => {

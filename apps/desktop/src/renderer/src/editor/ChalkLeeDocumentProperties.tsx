@@ -1,4 +1,4 @@
-import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon, WandSparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -10,13 +10,13 @@ import { ChalkLeePaperProperties, chalkLeePaperSummary } from "./ChalkLeePaperPr
 import { ChalkLeeCitationField } from "./ChalkLeeCitationField";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeePagePatch } from "./pageSettings";
-import type { ChalkLeePaperCourse } from "./inspectorContext";
+import type { ChalkLeePaperCourse, ChalkLeeTypeset } from "./inspectorContext";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, runningLabels, openPaperElement, stylesHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange }: {
+export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, runningLabels, openPaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset }: {
   /**
    * A template's sample paper: only what the template keeps shows, its looks, paper, header and footer. A cover,
    * contents and the questions' citations and difficulty belong to each document, and the questions are sample text.
@@ -36,6 +36,8 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   openPaperElement?(element: "header" | "footer"): void;
   /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
+  /** Where 排版 puts its 整理, first on its pane: what in the document can be tidied in one go. */
+  tidyHost?(host: HTMLDivElement | null): void;
   /** Where the app puts its own rows of the overview: the original and conversion record, and the version history. */
   rowHosts?: { conversion(host: HTMLDivElement | null): void; versions(host: HTMLDivElement | null): void };
   paper?: ChalkLeePaperSettings;
@@ -46,7 +48,21 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   /** The subject and stage the paper names itself, shown until the teacher sets a subject. */
   course?: ChalkLeePaperCourse;
   onPaperChange?(patch: Partial<ChalkLeePaperSettings>): void;
+  /**
+   * 排版, for a document: written, the page is the document's own record — what it holds and what the teacher keeps
+   * about it — with a row into 排版; laid out, it is 排版's pane: tidying, the looks and the page. A template's sample
+   * paper, always laid out, shows the looks alone.
+   */
+  typeset?: ChalkLeeTypeset;
 }) {
+  const laying = Boolean(typeset?.on), writing = Boolean(typeset && !typeset.on);
+  // The page first, the paper and its columns that everything else is laid out in; then the looks, from the template
+  // down. What tidying found, when it found anything, is above both.
+  if (laying) return <div className="chalklee-document-settings" aria-label="排版">
+    {tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null}
+    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange} />
+    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
+  </div>;
   return <div className="chalklee-document-settings" aria-label="文档属性">
     {skill ? <section className="chalklee-property-group" aria-label="技能">
       <header>技能</header>
@@ -74,9 +90,17 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
       </div>
     </section> : null}
-    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
-    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
-      runningLinesOnly={template} runningLabels={runningLabels} openPaperElement={openPaperElement} />
+    {writing ? <section className="chalklee-property-group" aria-label="排版">
+      <div className="chalklee-property-card">
+        <button type="button" className="chalklee-property-row chalklee-property-link" title="模板、样式、纸张和整理" onClick={() => typeset!.set(true)}>
+          <WandSparkles size={16} strokeWidth={1.75} aria-hidden="true" /><span>排版</span>{typeset!.template && typeset!.template !== "无" ? <small>{typeset!.template}</small> : null}<ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </div>
+    </section> : <>
+      <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
+        runningLinesOnly={template} runningLabels={runningLabels} openPaperElement={openPaperElement} />
+      {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
+    </>}
   </div>;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateChalkLeeSemantics } from "@chalklee/format";
+import { chalkLeeCategoryNumbering, validateChalkLeeSemantics } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
@@ -18,9 +18,10 @@ function paper(...blocks: unknown[]) {
   return document;
 }
 const plain = (node: Node): string => node.text ?? (node.content ?? []).map(plain).join("");
-/** Each question's number as printed, or none, and its words. */
+/** Each question's 题类 by what the document calls it, its number as printed or how it is numbered, and its words. */
 const numbered = (document: ReturnType<typeof paper>) => (document.content.content as Node[]).filter(node => node.type === "question")
-  .map(node => [node.attrs!.number.mode === "fixed" ? node.attrs!.number.label : node.attrs!.number.mode, plain(node.content![0])]);
+  .map(node => [node.attrs!.category ? chalkLeeCategoryNumbering(document.appearance.styles, node.attrs!.category)?.label ?? "?" : "",
+    node.attrs!.number.mode === "fixed" ? node.attrs!.number.label : node.attrs!.number.mode, plain(node.content![0])]);
 
 describe("printed labels as question numbers", () => {
   it("reads the labels examples and practice are printed with, not plain exercise numbers", () => {
@@ -33,7 +34,7 @@ describe("printed labels as question numbers", () => {
     for (const label of ["1", "练习4", "习题5", "第6题", "例", "【例1", "例1的方法"]) expect(importPrintedExampleLabel(label)).toBeUndefined();
   });
 
-  it("makes a handout's 例, 练, 辨 and 拓 at the start of the words the questions' own numbers, as printed", () => {
+  it("makes a handout's 例, 练, 辨 and 拓 at the start of the words 题类 that number their questions as printed", () => {
     const formula = { type: "mathInline", attrs: { latex: "x" } };
     const document = paper(
       heading("考点1"), unnumbered(text("辨1 判断：……")),
@@ -43,10 +44,16 @@ describe("printed labels as question numbers", () => {
     );
     numberImportPrintedLabels(document);
     expect(numbered(document)).toEqual([
-      ["辨1", "判断：……"], ["例1", "用不等式表示： 大于 3。"], ["例2", "计算 3+5。"], ["练1", "计算 2+2。"], ["拓1", "比较大小。"], ["【变式1-1】", "计算 4+4。"],
+      ["辨", "auto", "判断：……"], ["例", "auto", "用不等式表示： 大于 3。"], ["例", "auto", "计算 3+5。"], ["练", "auto", "计算 2+2。"],
+      ["拓", "auto", "比较大小。"], ["变式", "auto", "计算 4+4。"],
       // A mention of an example, and the paper's own exercise numbers, stay words.
-      ["none", "例1的方法也行。"], ["none", "练习4 计算 5+5。"]
+      ["", "none", "例1的方法也行。"], ["", "none", "练习4 计算 5+5。"]
     ]);
+    // Each class prints as the original does: 辨1, 练1, 【变式1-1】 after the example it follows. 例 is 二类 and
+    // 练 三类, as every document has them; a word of no class yet takes the next free one, in the order it is met.
+    expect(document.appearance.styles?.categories).toEqual({
+      3: { label: "练" }, 4: { label: "辨" }, 5: { label: "拓" }, 6: { label: "变式", brackets: true, numberStyle: "sub" }
+    });
     // The formula after the label is kept as it was.
     const first = (document.content.content as Node[]).filter(node => node.type === "question")[1];
     expect(first.content![0].content![0].content).toEqual([{ type: "text", text: "用不等式表示：" }, formula, { type: "text", text: " 大于 3。" }]);
@@ -62,9 +69,10 @@ describe("printed labels as question numbers", () => {
     );
     numberImportPrintedLabels(document);
     expect(numbered(document)).toEqual([
-      ["A1", "解不等式 2x>4。"], ["A2", "解不等式 3x<9。"], ["B1", "解不等式 x-1>0。"], ["B2", "题干"],
-      ["none", "H2 在空气中燃烧，生成什么？"], ["none", "C1 只有一道。"]
+      ["", "A1", "解不等式 2x>4。"], ["", "A2", "解不等式 3x<9。"], ["", "B1", "解不等式 x-1>0。"], ["", "B2", "题干"],
+      ["", "none", "H2 在空气中燃烧，生成什么？"], ["", "none", "C1 只有一道。"]
     ]);
+    expect(document.appearance.styles).toBe(undefined);
   });
 
   it("takes a label given as the number off the words where it is printed again, and leaves numbers and groups' questions as they are", () => {
@@ -73,8 +81,10 @@ describe("printed labels as question numbers", () => {
     const document = paper(question({ mode: "fixed", label: "例1" }, text("例 1．计算 1+1。")), question({ mode: "fixed", label: "2" }, text("2. 计算 2+2。")), question({ mode: "auto" }, text("例2 计算。")), group);
     numberImportPrintedLabels(document);
     const blocks = document.content.content as Node[];
-    expect(numbered(document)).toEqual([["例1", "计算 1+1。"], ["2", "2. 计算 2+2。"], ["auto", "例2 计算。"]]);
-    // A group printed with a label is numbered by it; its subquestions keep theirs as words.
+    // The plain question after the example keeps the number it showed (3), now that 例1 is counted apart.
+    expect(numbered(document)).toEqual([["例", "auto", "计算 1+1。"], ["", "2", "2. 计算 2+2。"], ["", "3", "例2 计算。"]]);
+    // A group printed with a label is of its class; printed 例3 where its class would count 例2, it keeps the label it prints.
+    expect(blocks[3].attrs!.category).toBe(2);
     expect(blocks[3].attrs!.number).toEqual({ mode: "fixed", label: "例3" });
     expect(plain(blocks[3])).toBe("阅读材料。例4 小题");
   });
@@ -83,14 +93,16 @@ describe("printed labels as question numbers", () => {
     const opening = { type: "paragraph", attrs: { id: "p_b" }, content: [{ type: "hardBreak" }, { type: "text", text: "【典例4】如图，直线相交。" }] };
     const document = paper(question({ mode: "fixed", label: "4" }, opening as any));
     numberImportPrintedLabels(document);
-    expect(numbered(document)).toEqual([["【典例4】", "如图，直线相交。"]]);
+    // 【典例4】 is the first of its 题类 here, which would count 【典例1】: it keeps its own label.
+    expect(numbered(document)).toEqual([["典例", "【典例4】", "如图，直线相交。"]]);
+    expect(document.appearance.styles?.categories).toEqual({ 2: { label: "典例", brackets: true } });
   });
 
   it("numbers by the printed label a question given a counted number", () => {
     const document = paper(question({ mode: "fixed", label: "1" }, text("【典例1】下列图形中，哪一个是邻补角？")), question({ mode: "fixed", label: "2" }, text("【变式1-1】计算 4+4。")), question({ mode: "fixed", label: "3" }, text("3. 计算 2+2。")),
       question({ mode: "fixed", label: "1-2" }, text("【变式1-2】（期中）如图，求角。")), question({ mode: "fixed", label: "2-1" }, text("【变式1-3】计算 5+5。")));
     numberImportPrintedLabels(document);
-    expect(numbered(document)).toEqual([["【典例1】", "下列图形中，哪一个是邻补角？"], ["【变式1-1】", "计算 4+4。"], ["3", "3. 计算 2+2。"],
-      ["【变式1-2】", "（期中）如图，求角。"], ["2-1", "【变式1-3】计算 5+5。"]]);
+    expect(numbered(document)).toEqual([["典例", "auto", "下列图形中，哪一个是邻补角？"], ["变式", "auto", "计算 4+4。"], ["", "3", "3. 计算 2+2。"],
+      ["变式", "auto", "（期中）如图，求角。"], ["", "2-1", "【变式1-3】计算 5+5。"]]);
   });
 });

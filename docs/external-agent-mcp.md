@@ -143,7 +143,7 @@ ChalkLee 设置了转换模型时，由它读要求并完成整理；没有时�
 
 ### 用户正在看的内容
 
-`workspace_list` 对外部客户端另返回 `root`（资料文件夹的完整路径）和 `inView`：用户此刻在 ChalkLee 窗口中打开的文档、选中的题目、光标所在或选中的段落和盒子、勾选的题和题库条件，写法与 ChalkLee AI 随每条消息收到的相同。用户说“这份”“这道题”“选中的题”时，重新调用一次读取最新内容（传 `depth: 1` 即可）；窗口没有打开这个资料文件夹时不返回 `inView`。
+`workspace_list` 对外部客户端另返回 `root`（资料文件夹的完整路径）和 `inView`：用户此刻在 ChalkLee 窗口中打开的文档、选中的题目、光标所在或选中的段落和框、勾选的题和题库条件，写法与 ChalkLee AI 随每条消息收到的相同。用户说“这份”“这道题”“选中的题”时，重新调用一次读取最新内容（传 `depth: 1` 即可）；窗口没有打开这个资料文件夹时不返回 `inView`。
 
 ### 需要用户确认的操作
 
@@ -167,7 +167,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | --- | --- |
 | `appearance.design` | 文档自己的 CSS，只作用于文档内容，规则见[文档 CSS](chalklee-format.md#文档-css) |
 | `page` | 纸张和页边距；`page.top` 等同 `page.marginsPt.top`。课件用 `{size: "slide", orientation: "landscape"}` 换成 16:9，见[课件](chalklee-format.md#课件) |
-| `boxStyles`、`boxStyleRef` | 盒子样式，可以带 `name` 和装饰用的 `css`，见[盒子](chalklee-format.md#盒子)；值也可以写预设名，如“方格纸” |
+| `boxStyles`、`boxStyleRef` | 框样式，可以带 `name` 和装饰用的 `css`，见[框](chalklee-format.md#框)；值也可以写预设名，如“方格纸” |
 | `headerFooter` | 页眉页脚，页眉、页脚可各带 `style`，也可以写预设名，如“双线” |
 | `cover` | 封面：`{}` 为标准样子，`null` 去掉；`style` 可以写预设名，如“深色” |
 | `tableOfContents` | 目录：`{}` 为标准样子，`null` 去掉；`style` 可以写预设名，如“细线” |
@@ -175,16 +175,17 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | `headingNumbering` | 标题编号 |
 | `questionNumbering` | 全卷题号的写法和样子，也可以写预设名，如“圆圈” |
 | `metadata` | 文档属性中的年份 `year`、年级 `grade` 和备注 `note`；年份和年级写 `null` 恢复自动识别，备注写 `null` 删除。`workspace_search` 也按备注找文档 |
-| `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；盒子按标题对应同名的盒子样式 |
+| `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；框按标题对应同名或同义的框样式，各类题按第几类对应；模板没有给样子的框和特殊段落保留文档自己的样子 |
 
 CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入的 CSS 用到 `.chalklee-` 开头的内部类名时，结果中的 `selectorWarning` 会提醒改写。给题目样式设 `breakBefore: "page"` 可以让每道题另起一页。
 
-### 盒子和图形
+### 框和图形
 
 - **段落用途**：`content_update` 的 `{id, role}` 标明段落或标题的用途，供 CSS 按 `[data-role]` 设计样式。
-- **盒子**：学习目标、定义、注意等盒子是内容的一部分。`content_insert` 插入 `{"type": "box", "label": "定义", "body": […]}`；`content_update` 用 `{wrap: [ids], label?, style?}` 把正文中相连的段落或题目原样放进盒子，用 `{id, label?, style?}` 修改标题或换成新样式，用 `{id, unwrap: true}` 取消盒子并保留内容。插入题目时 `position: {after: 盒子里某一行的 id}` 即插进盒子。盒子里的题照常编号、进入题库和导出，盒子不能嵌套。例题也放进盒子：盒子样式设 `frame.numbered: true` 时，同一标题的盒子编为“例1”“例2”，盒子里只有一道题时这道题不占正文题号。
+- **框**：学习目标、定义、注意等框是内容的一部分。`content_insert` 插入 `{"type": "box", "label": "定义", "body": […]}`；`content_update` 用 `{wrap: [ids], label?, style?}` 把正文中相连的段落或题目原样放进框，用 `{id, label?, style?}` 修改标题或换成新样式，用 `{id, unwrap: true}` 取消框并保留内容。插入题目时 `position: {after: 框里某一行的 id}` 即插进框。框里的题照常编号、进入题库和导出，框不能嵌套。框样式设 `frame.numbered: true` 时，同一标题的框编为“方法1”“方法2”。
+- **例题和练习**：用 `question_update` 的 `attrs.category` 把题设成二类、三类等（`1` 或 `null` 是一类，即普通的题）。二类起各类单独编号，默认二类印“例1”、三类印“练习1”；每一类的题号写法和框由文档的样式表定，不要把一道题单独放进框。`document_outline` 给出二类起的题的 `category`。
 - **一道题的范围**：几道题共用一段材料（如上海卷大题下的情境材料和接着编号的第 7～11 题）却被分成了单独的题时，`content_update` 用 `{merge: [材料和题目的 ids]}` 把正文中相连的材料和后面的题合成一道题：材料成为题组的材料，小题保留原来的题号（题组 `number` 为 `continue`）。用 `{id: 题组id, split: true}` 拆开这样的题组，材料留在原处，小题变回单独的题，题号不变。带 (1)(2) 小问的题和共用选项的题组不能再并进别的题，也不能拆开。
-- **图形**：封面、标题横幅、知识结构图、示意图和分步动画讲解用 `content_insert` 插入 `{"type": "graphic", "svg": "<svg viewBox=…>…</svg>", "printSvg?": "…", "widthPercent?": 60, "caption?": "…"}`，也可以写进 `stem`、`answer`、`analysis`、`material`、盒子的 `body` 等数组，或用 `question_update` 放进题目的解析。SVG 自带的动画在屏幕上播放，打印、PDF 和 Word 使用 `printSvg`，规则见[文档结构](chalklee-format.md#文档结构)。
+- **图形**：封面、标题横幅、知识结构图、示意图和分步动画讲解用 `content_insert` 插入 `{"type": "graphic", "svg": "<svg viewBox=…>…</svg>", "printSvg?": "…", "widthPercent?": 60, "caption?": "…"}`，也可以写进 `stem`、`answer`、`analysis`、`material`、框的 `body` 等数组，或用 `question_update` 放进题目的解析。SVG 自带的动画在屏幕上播放，打印、PDF 和 Word 使用 `printSvg`，规则见[文档结构](chalklee-format.md#文档结构)。
 - **分页**：需要另起一页时，用 `content_insert` 插入 `{"type": "pageBreak"}`。
 
 ### 预览检查
@@ -194,7 +195,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 | 字段 | 内容 |
 | --- | --- |
 | `used` | 每页正文的占用比例（0～1） |
-| `split` | 从一页延续到下一页的题目和盒子，`fitsOnPage` 表示一页放得下 |
+| `split` | 从一页延续到下一页的题目和框，`fitsOnPage` 表示一页放得下 |
 | `strandedHeadings` | 落在页底、与下文分开的标题 |
 | `tooWide` | 超出正文宽度的图片和表格 |
 | `unmatchedCss` | 文档 CSS 中在卷面上一个元素也没选中的选择器 |
@@ -209,7 +210,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 - `answers` 和 `analysis` 控制是否导出答案与解析；`solutionPlacement` 默认为 `after-question`，放在每道题后，传入 `end` 时在卷末另页汇总，保留大题标题、题号和小题号。
 - 导出设置不改变文档和编辑区的显示状态。
 
-Word 保留结构化内容、基础文字格式、图片、表格、常见公式、页面设置、盒子（带边框的单元格）、页眉页脚和标题编号，不转换自定义 CSS、盒子的 `frame.design` 装饰和图片环绕，分页由 Word 自行决定；无法转换的公式保留原 LaTeX。
+Word 保留结构化内容、基础文字格式、图片、表格、常见公式、页面设置、框（带边框的单元格）、页眉页脚和标题编号，不转换自定义 CSS、框的 `frame.design` 装饰和图片环绕，分页由 Word 自行决定；无法转换的公式保留原 LaTeX。
 
 ## 转换原稿
 

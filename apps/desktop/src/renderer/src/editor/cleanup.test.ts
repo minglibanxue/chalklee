@@ -6,7 +6,8 @@ import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeCleanupScan, chalkLeeCleanupTransaction } from "./cleanup";
+import { chalkLeeCleanupScan } from "./cleanup";
+import { chalkLeeTidyFindings, chalkLeeTidyTransaction } from "./tidyFindings";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -24,9 +25,13 @@ const doc = (...content: ProseMirrorNode[]) => schema.nodes.doc.create(null, con
 const state = (content: ProseMirrorNode[]) => EditorState.create({ schema, doc: doc(...content), plugins: [history()] });
 const texts = (node: ProseMirrorNode) => node.content.content.map(child => child.textContent);
 
-function cleaned(content: ProseMirrorNode[], kinds?: Parameters<typeof chalkLeeCleanupScan>[1]) {
+/** 整理 done for the spaces and blank lines alone, the way 全部整理 does with the other kinds switched off. */
+const spacesOnly = (initial: EditorState) => chalkLeeTidyTransaction(initial,
+  chalkLeeTidyFindings(initial.doc).filter(item => item.group === "space" || item.group === "blank"));
+
+function cleaned(content: ProseMirrorNode[]) {
   const initial = state(content);
-  const transaction = chalkLeeCleanupTransaction(initial, kinds ?? ["leading", "trailing", "inner", "blank"]);
+  const transaction = spacesOnly(initial);
   return transaction ? initial.apply(transaction).doc : initial.doc;
 }
 
@@ -93,13 +98,13 @@ describe("智能清理", () => {
     const only = chalkLeeCleanupScan(doc(...content), ["leading"]);
     expect(only.counts).toEqual({ leading: 1, trailing: 0, inner: 0, blank: 0 });
     const initial = state(content);
-    const transaction = chalkLeeCleanupTransaction(initial, ["leading", "trailing", "inner", "blank"])!;
+    const transaction = spacesOnly(initial)!;
     const applied = initial.apply(transaction);
     expect(applied.doc.textContent).toBe("解方程");
     let restored = applied;
     undo(applied, (back: Transaction) => { restored = applied.apply(back); });
     expect(restored.doc.eq(initial.doc)).toBe(true);
     // 没有可清的地方就不给事务，按钮按下去什么都不发生。
-    expect(chalkLeeCleanupTransaction(state([paragraph("a", "干净的一段")]), ["leading", "inner"])).toBeNull();
+    expect(spacesOnly(state([paragraph("a", "干净的一段")]))).toBeNull();
   });
 });

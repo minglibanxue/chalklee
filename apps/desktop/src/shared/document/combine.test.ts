@@ -102,7 +102,7 @@ describe("merging ChalkLee", () => {
     await reopened(merged);
   });
 
-  it("brings along the box styles a later document's boxes use, and the 例 numbers they printed", async () => {
+  it("brings along the box styles a later document's boxes and classes use, and the 例 numbers they printed", async () => {
     const example = { border: { style: "solid" as const, widthPt: .75, color: "#1d4e89" }, frame: { label: "例", numbered: true } };
     const practice = { border: { style: "dashed" as const, widthPt: .75, color: "#1d4e89" }, frame: { label: "变式训练" } };
     const box = (id: string, styleRef: string, content: Block[]): Block => ({ type: "box", attrs: { id, styleRef }, content } as Block);
@@ -112,9 +112,12 @@ describe("merging ChalkLee", () => {
     });
     const merged = mergeChalkLeeDocuments([first, second], "合并");
     expect(merged.document.appearance.boxStyles).toEqual({ "box.example": example, "box.practice": practice });
-    // The second document's 例1 would come out as 例2 after the first's: it is written as it printed, and still counts.
-    const boxes = blocksOf(merged.document).filter(block => block.type === "box");
-    expect(boxes.map(block => block.attrs.label ?? null)).toEqual([null, "例1", null]);
+    // A box that numbered the one question it held is read as a question of 二类, framed by that box's style. The
+    // second document's 例1 would come out as 例2 after the first's: it keeps the number it printed, and still counts.
+    const blocks = blocksOf(merged.document).filter(block => block.type === "box" || block.type === "question");
+    expect(blocks.map(block => block.type === "box" ? `box:${block.attrs.id}` : `${block.attrs.id}:${block.attrs.category ?? "-"}`)).toEqual(["q1:2", "q2:2", "box:b3"]);
+    expect(blocks.slice(0, 2).map(block => block.attrs.number)).toEqual([{ mode: "auto" }, { mode: "fixed", label: "例1" }]);
+    expect(merged.document.appearance.styles?.categories).toEqual({ 2: { boxStyleRef: "box.example" } });
     await reopened(merged);
   });
 

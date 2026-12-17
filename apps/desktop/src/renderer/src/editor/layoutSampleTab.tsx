@@ -1,6 +1,6 @@
 import { PencilRuler, Redo2, Undo2 } from "lucide-react";
 import { createContext } from "react";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeChineseNumber, type ChalkLeeDocument } from "@chalklee/format";
 import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument, DEFAULT_SAMPLE_BOX_LABEL, isDefaultSampleBoxLabel, isLayoutSamplePath, LAYOUT_SAMPLE_PREFIX } from "../../../shared/document/layoutSample";
 
@@ -23,6 +23,8 @@ export interface ChalkLeeLayoutSample {
 export const LayoutSampleContext = createContext<{
   open(layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }): void;
   saved(path: string, sample: ChalkLeeLayoutSample): void;
+  /** Starts a new ChalkLee in this template beside the given file, its name entered in the tree. */
+  newDocument?(layout: ChalkLeeLayout, besidePath: string): void;
 } | null>(null);
 
 const NAME_LIMIT = 40;
@@ -67,7 +69,7 @@ export const layoutSampleTabName = (sample: string | Pick<ChalkLeeLayoutSample, 
 /** What clicking a part of the template sample paper opens in the right pane. */
 export type LayoutSampleTarget =
   | { kind: "box"; id: string; label: string; element: HTMLElement }
-  | { kind: "part"; part: "headings" | "body" | "numbers" | "solutions"; label: string; element: HTMLElement };
+  | { kind: "part"; part: "headings" | "body" | "numbers" | "solutions"; label: string; element: HTMLElement; category?: number; region?: "answer" | "analysis" };
 
 /** Resolves a pointer event inside the sample paper into the template part it represents. */
 export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: HTMLElement | null): LayoutSampleTarget | null {
@@ -75,15 +77,21 @@ export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: 
   const box = target.closest<HTMLElement>(".chalklee-box[data-node-id]");
   if (box && contentRoot.contains(box) && box.dataset.nodeId) {
     const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
-    const label = !title ? "盒子" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : `盒子：${title}`;
+    const label = !title ? "框" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : title;
     return { kind: "box", id: box.dataset.nodeId, label, element: box };
   }
+  // An answer or analysis opens its class's page on it, where its looks and labels are.
   const solution = target.closest<HTMLElement>('[data-chalklee-region="answer"], [data-chalklee-region="analysis"]');
   if (solution && contentRoot.contains(solution)) {
-    return { kind: "part", part: "solutions", label: "答案解析", element: solution };
+    const category = Number(solution.closest<HTMLElement>(".chalklee-question-object[data-chalklee-category]")?.dataset.chalkleeCategory);
+    return { kind: "part", part: "solutions", label: "答案解析", element: solution, category: Number.isInteger(category) && category > 1 ? category : 1,
+      region: solution.dataset.chalkleeRegion === "analysis" ? "analysis" : "answer" };
   }
   const question = target.closest<HTMLElement>(".chalklee-question-object");
   if (question && contentRoot.contains(question)) {
+    // 二类, 三类…: their question opens its class; 一类 is how the paper numbers its questions.
+    const category = Number(question.dataset.chalkleeCategory);
+    if (Number.isInteger(category) && category > 1) return { kind: "part", part: "numbers", label: `${chalkLeeChineseNumber(category)}类题`, element: question, category };
     return { kind: "part", part: "numbers", label: "题号", element: question };
   }
   const heading = target.closest<HTMLElement>("h1, h2, h3, h4, h5, h6");

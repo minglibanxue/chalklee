@@ -2,16 +2,16 @@ import type { Editor } from "@tiptap/core";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
-import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransaction } from "./boxNodes";
+import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, BookOpen, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Pilcrow, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
-import { usePaperToolScale } from "../viewport";
+import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
 import { useChalkLeeQuestionBasket } from "../questionBasket";
 import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../../questionBank/questionPicks";
 import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
@@ -20,13 +20,14 @@ import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../q
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_QUESTION_CATEGORIES, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
+import { ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
+import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
-import { chalkLeeCanUnmarkQuestion, chalkLeeUnmarkQuestionTransaction } from "../questionMarking";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT, chalkLeeAddAnswerSpaceTransaction, chalkLeeQuestionOffersAnswerSpace } from "../answerSpaceInsert";
 import { AppSelect } from "../../ui/AppSelect";
@@ -131,6 +132,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const takenAlone = !wholeQuestion && position !== false && Boolean(basket) && subquestionStandsAloneAt(editor, position, node);
   const basketAvailable = Boolean(basket) && (wholeQuestion || takenAlone);
   const [basketBusy, setBasketBusy] = useState(false);
+  const [labelWidth, setLabelWidth] = useState<number | null>(null);
   // Whole questions and groups can be ticked, like basket entries; once anything is ticked every one shows its box.
   const pickable = Boolean(picks) && wholeQuestion;
   const picked = pickable && picks!.has(String(node.attrs.id));
@@ -150,8 +152,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const hasOutsideGap = root?.betweenIsolatingBlocks && editor.state.doc.type.spec.allowGapCursor === true
     || position !== false && questionOutsideGapPosition(editor, position, node.nodeSize) !== null;
   const isGroup = node.type.name === "questionGroup";
-  // The question a numbered box names has its name in the box's title (例1) and no number before the stem.
+  // The question a numbered box names has its name in the box's title (例1) and no number before the stem; so has
+  // a question of a class with a frame (例题框), on its own frame's title.
   const frameNumber = chalkLeeFrameNumberOf(decorations);
+  const classFrame = node.attrs.runtimeClassFrame as ChalkLeeClassFrame | null;
+  const frame = classFrame ? { ...classFrame.frame, label: frameNumber?.title ? frameNumber.label ?? "" : "" } : null;
   const typeMark = chalkLeeQuestionTypeMarkOf(decorations);
   const numberMode = frameNumber ? "none" : questionNumberMode(node.attrs.number, node.type.name === "questionGroup");
   const questionLabel = frameNumber ? frameNumber.name : formatQuestionLabel(node.attrs.number, isGroup);
@@ -173,9 +178,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";
   const materialHasNumber = isGroup && !!fixedNumber && [".", "．", "、"].some(mark => materialStart.startsWith(`${fixedNumber}${mark}`));
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const inCard = Boolean(editor.view.dom.closest(".question-card-paper"));
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
-  const barShown = editing || selected || actionsOpen || replaceTarget;
+  const barShown = editing || selected || actionsOpen || addOpen || replaceTarget;
   const moveAvailability = !barShown || position === false
     ? null
     : questionMoveAvailability(editor, position);
@@ -183,20 +190,91 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // The icon tools come first, the basket leading: it is the one used most, and it keeps its place whether replace shows or not.
   const leadingTools = replaceable || (basketAvailable && !picks?.picking) || properties.propertiesAvailable !== false;
   // A question on the page itself can go into a box; one in a box can come out. Subquestions stay in their group.
-  const canPutInBox = actionsOpen && position !== false && !!editor.schema.nodes.box && editor.state.doc.resolve(position).depth === 0;
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
-  // Read as a question by mistake, as a handout's "1.一次函数综合" can be: it goes back to words, its number in them.
-  const unmarkable = actionsOpen && editor.isEditable && wholeQuestion && position !== false && chalkLeeCanUnmarkQuestion(editor.state, position);
+
   const [deletePreview, setDeletePreview] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   usePaperToolScale(editor, controlsRef, barShown);
   useEffect(() => {
     const wrapper = controlsRef.current?.parentElement?.parentElement;
     if (wrapper) return observePaperQuestionViewport(editor, wrapper, getPos);
   }, [editor, getPos]);
   useEffect(() => observeActiveQuestion(editor.view.dom, String(node.attrs.id), setEditing), [editor, node.attrs.id]);
+  // Pin the active question's top bar near the top of the scroll area while scrolling a tall question.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const head = controlsRef.current;
+    if (!barShown || inCard || !bar || !head) return;
+    const scroller = head.closest<HTMLElement>(".chalklee-editor-scroll");
+    const paper = head.closest<HTMLElement>(".chalklee-paper");
+    if (!scroller || !paper) return;
+    let applied = 0, shifted = 0;
+    const setSticky = (value: number) => {
+      if (Math.abs(value - applied) < 0.25) return;
+      applied = value;
+      if (value === 0) bar.style.removeProperty("--chalklee-question-bar-sticky");
+      else bar.style.setProperty("--chalklee-question-bar-sticky", `${value}px`);
+    };
+    const setShift = (value: number) => {
+      if (Math.abs(value - shifted) < 0.25) return;
+      shifted = value;
+      if (value === 0) bar.style.removeProperty("--chalklee-question-bar-shift");
+      else bar.style.setProperty("--chalklee-question-bar-shift", `${value}px`);
+    };
+    /**
+     * The bar stays on one line however narrow the column: one that would run past the paper's right edge, or the
+     * window's, moves left over the column beside it instead, as a menu would.
+     */
+    const syncShift = (zoom: number) => {
+      const barRect = bar.getBoundingClientRect();
+      if (!barRect.width) { setShift(0); return; }
+      const naturalLeft = barRect.left + shifted * zoom, naturalRight = barRect.right + shifted * zoom;
+      const scrollerRect = scroller.getBoundingClientRect();
+      const limit = Math.min(paper.getBoundingClientRect().right, scrollerRect.left + scroller.clientWidth) - 4;
+      const room = Math.max(0, naturalLeft - scrollerRect.left - 4);
+      setShift(Math.min(room, Math.max(0, naturalRight - limit)) / zoom);
+    };
+    const sync = () => {
+      const question = head.parentElement;
+      const zoom = chalkLeeElementScale(paper);
+      syncShift(zoom);
+      if (!question || question.getClientRects().length > 1) { setSticky(0); return; }
+      const barRect = bar.getBoundingClientRect();
+      if (!barRect.height) { setSticky(0); return; }
+      const naturalTop = barRect.top - applied * zoom;
+      const scrollerTop = scroller.getBoundingClientRect().top;
+      const headBottom = head.getBoundingClientRect().bottom;
+      const pageGaps = chalkLeeNearbyPageGaps(paper, scrollerTop + STICKY_TOP_GAP);
+      setSticky(chalkLeeStickyBarOffset({
+        naturalTop,
+        barHeight: barRect.height,
+        questionBottom: headBottom,
+        viewportTop: scrollerTop,
+        zoom,
+        pageGaps
+      }));
+    };
+    const onScroll = (event: Event) => {
+      if (event.target === scroller || event.target === document) sync();
+    };
+    sync();
+    // Capture on window before any later-opened ChalkLeeObjectActions popover reads the bar's rect on scroll.
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("resize", sync);
+    paper.addEventListener("chalklee:viewport-change", sync);
+    editor.on("transaction", sync);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", sync);
+      paper.removeEventListener("chalklee:viewport-change", sync);
+      editor.off("transaction", sync);
+      bar.style.removeProperty("--chalklee-question-bar-sticky");
+      bar.style.removeProperty("--chalklee-question-bar-shift");
+    };
+  }, [editor, barShown, inCard]);
   // While the teacher types, the bars step aside: they ride over the lines around the question, and would catch a click
   // meant for them. Moving the pointer brings them back.
   const [typing, setTyping] = useState(false);
@@ -218,14 +296,16 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     };
   }, [editor, editing]);
   useEffect(() => {
-    if (!actionsOpen) return;
+    if (!actionsOpen && !addOpen) return;
     const dismiss = (event: PointerEvent) => {
       if (controlsRef.current?.contains(event.target as globalThis.Node)) return;
       setActionsOpen(false);
+      setAddOpen(false);
+      setAddPreview(null);
     };
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [actionsOpen]);
+  }, [actionsOpen, addOpen]);
   // Options, answer and analysis are added here rather than recognized from typed text; the buttons
   // show only for the question being edited, so pointing around the paper leaves the margin quiet.
   // "选项" stays while more options fit.
@@ -254,7 +334,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     : optionCount ? `${label} ${nextOption}` : `${label} A–D`;
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
-  useEffect(() => { if (!offering) setAddPreview(null); }, [offering]);
+  const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered);
+  const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
+  useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
+  useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
   const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
   const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "answerSpace") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
@@ -298,6 +381,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     event.stopPropagation();
     if (dismiss) {
       setActionsOpen(false);
+      setAddOpen(false);
+      setAddPreview(null);
     }
     action();
     if (focusEditor) window.requestAnimationFrame(returnFocus);
@@ -306,9 +391,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   return (
     <NodeViewWrapper
       as="section"
-      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
+      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen || addOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-node-id={node.attrs.id}
-      data-typing={typing ? "true" : undefined}
+      data-typing={typing && !actionsOpen && !addOpen ? "true" : undefined}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
       data-chalklee-category={node.attrs.category ?? undefined}
@@ -317,6 +402,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-question-type={typeMark?.type ?? undefined}
       data-question-number-mode={numberMode}
       data-frame-named={frameNumber ? "true" : undefined}
+      data-chalklee-box={frame ? "" : undefined}
+      data-box-style={classFrame?.name}
+      data-question-frame={frame ? frame.labelPosition ?? "top-left" : undefined}
+      data-frame-design={frame?.design}
       data-stem-empty={stemEmpty ? "true" : "false"}
       data-source-blank={hasSourceBlank ? "true" : "false"}
       data-inline-number={ownsSourceBlank ? "true" : "false"}
@@ -325,7 +414,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
       data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
       data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || node.attrs.category ? "true" : undefined}
-      style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
+      style={{ ...classFrame?.style, ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
         if (event.target !== event.currentTarget) return;
@@ -343,16 +432,25 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       {/* Keep the editable text before its absolute-positioned controls in DOM order.
           Chromium can lose the first composition range after a leading noneditable header. */}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
+      {frame ? <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} /> : null}
+      {/* The title is its number, as its class writes it: clicking it takes the whole question. */}
+      {frame ? <ChalkLeeFrameLabel editor={editor} frame={frame} onWidth={setLabelWidth} count={frameNumber?.title ? frameNumber.number : ""} brackets={Boolean(frameNumber?.title && frameNumber.brackets)} readOnly
+        labelTransaction={() => null} bodyTransaction={() => null}
+        focusTransaction={state => { const at = currentPosition(); return at === null ? null : state.tr.setSelection(NodeSelection.create(state.doc, at)); }} /> : null}
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
+        const menuOpen = actionsOpen || addOpen;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
           setActionsOpen(false);
+          setAddOpen(false);
+          setAddPreview(null);
           editor.view.focus();
           return;
         }
-        if ((event.key === "Backspace" || event.key === "Delete")
+        if ((selected || actionsOpen)
+          && (event.key === "Backspace" || event.key === "Delete")
           && !event.nativeEvent.isComposing
           && event.keyCode !== 229
           && editor.isEditable
@@ -367,13 +465,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           });
           return;
         }
-        if (actionsOpen && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement) {
+        if (menuOpen && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement) {
           event.preventDefault();
           event.stopPropagation();
           event.target.click();
           return;
         }
-        if (!actionsOpen || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        if (!menuOpen || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
         const buttons = [...(controlsRef.current?.querySelectorAll<HTMLButtonElement>(".chalklee-question-object-actions button:not(:disabled)") ?? [])];
         const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -402,7 +500,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           onClick={(event) => { event.preventDefault(); event.stopPropagation(); picks!.toggle(String(node.attrs.id), event.shiftKey); }}
         >{picked ? <Check size={11} strokeWidth={3.2} /> : null}</button> : null}
         {/* Keep inactive toolbars out of the paper's layout and paint layers. */}
-        {barShown ? <div className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
+        {barShown ? <div ref={barRef} className="chalklee-question-bar" role="toolbar" aria-label={`${questionLabel}操作`}>
           {basketAvailable && !picks?.picking ? <button
             type="button"
             className={`chalklee-question-basket-mark${inBasket ? " selected" : ""}`}
@@ -424,24 +522,57 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               const request = chalkLeeQuestionReplaceRequest(editor.state, String(node.attrs.id));
               if (request) replace!.open(request);
             }, true, false)}
-          ><Replace size={14} strokeWidth={1.9} /></button> : null}
+          ><Replace size={15} strokeWidth={1.9} /></button> : null}
           {properties.propertiesAvailable !== false ? <button
             type="button"
             className={properties.shownTab === "question" ? "selected" : undefined}
             title="题目属性" aria-label="题目属性" aria-pressed={properties.shownTab === "question"}
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => properties.showProperties("question"), true)}
-          ><SlidersHorizontal size={14} strokeWidth={1.9} /></button> : null}
+          ><SlidersHorizontal size={15} strokeWidth={1.9} /></button> : null}
           {editor.isEditable ? <>
             {leadingTools ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
             <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={14} strokeWidth={1.9} aria-hidden="true" />上移</button>
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={15} strokeWidth={1.9} aria-hidden="true" />上移</button>
             <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={14} strokeWidth={1.9} aria-hidden="true" />下移</button>
-            <i className="chalklee-question-bar-divider" aria-hidden="true" />
+              onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={15} strokeWidth={1.9} aria-hidden="true" />下移</button>
           </> : null}
+          {hasBarContentTools ? <>
+            {leadingTools || editor.isEditable ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
+            {hasAddMenuItems ? <button
+              type="button"
+              className="text chalklee-question-bar-add"
+              title="添加选项、答案、解析、作答区或备注"
+              aria-label="添加题目内容"
+              aria-expanded={addOpen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setActionsOpen(false);
+                const nextOpen = !addOpen;
+                setAddOpen(nextOpen);
+                if (!nextOpen) {
+                  setAddPreview(null);
+                  editor.view.focus();
+                }
+              }}
+            ><Plus size={15} strokeWidth={1.9} aria-hidden="true" />添加<ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button> : null}
+            {editor.isEditable && aiToCheck ? <button
+              type="button"
+              className="text chalklee-question-bar-confirm"
+              title="核对无误，去掉答案和解析的 AI 标记"
+              aria-label="核对无误，去掉答案的 AI 标记"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => {
+                const transaction = chalkLeeConfirmAiSolutionsTransaction(editor.state, String(node.attrs.id));
+                if (transaction) editor.view.dispatch(transaction);
+              }, true)}
+            ><Check size={15} strokeWidth={1.9} aria-hidden="true" />核对无误</button> : null}
+          </> : null}
+          {leadingTools || editor.isEditable || hasBarContentTools ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
           {editor.isEditable ? <button
             type="button"
             className="chalklee-question-bar-delete"
@@ -459,7 +590,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                 dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
               });
             }, true)}
-          ><Trash2 size={14} strokeWidth={1.9} /></button> : null}
+          ><Trash2 size={15} strokeWidth={1.9} /></button> : null}
           <button
             type="button"
             className="chalklee-question-bar-more"
@@ -470,36 +601,57 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              setAddOpen(false);
+              setAddPreview(null);
               selectWholeQuestion();
               const nextOpen = !actionsOpen;
               setActionsOpen(nextOpen);
               if (!nextOpen) editor.view.focus();
             }}
-          ><MoreHorizontal size={15} strokeWidth={1.9} /></button>
+          ><MoreHorizontal size={16} strokeWidth={1.9} /></button>
         </div> : null}
-        {hasAddItems ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
+        {inCard && hasAddItems ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (
             <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
-              onClick={run(() => addPart(part))}><Plus size={14} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
+              onClick={run(() => addPart(part))}><Plus size={15} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
           ))}
           {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加作答区"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("answerSpace")} onFocus={() => previewAdd("answerSpace")} onBlur={() => setAddPreview(null)}
-            onClick={run(addSpace)}><Plus size={14} strokeWidth={1.9} /><span>作答区</span></button> : null}
+            onClick={run(addSpace)}><Plus size={15} strokeWidth={1.9} /><span>作答区</span></button> : null}
           {noteOffered ? <button type="button" className="chalklee-question-add-note chalklee-question-add-extra" aria-label="添加备注"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
-            onClick={run(addNote)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
+            onClick={run(addNote)}><Plus size={15} strokeWidth={1.9} /><span>备注</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
               const transaction = chalkLeeConfirmAiSolutionsTransaction(editor.state, String(node.attrs.id));
               if (transaction) editor.view.dispatch(transaction);
-            })}><Check size={14} strokeWidth={1.9} /><span>核对无误</span></button> : null}
+            })}><Check size={15} strokeWidth={1.9} /><span>核对无误</span></button> : null}
         </div> : null}
+        {addOpen && hasAddMenuItems ? <ChalkLeeObjectActions label="添加题目内容" anchorSelector=".chalklee-question-bar-add" onClose={() => { setAddOpen(false); setAddPreview(null); }}>
+          {missingParts.map(([part, label]) => (
+            <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => previewAdd(part)} onMouseLeave={() => setAddPreview(null)}
+              onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
+              onClick={run(() => { setAddOpen(false); addPart(part); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
+          ))}
+          {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加作答区"
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => previewAdd("answerSpace")} onMouseLeave={() => setAddPreview(null)}
+            onFocus={() => previewAdd("answerSpace")} onBlur={() => setAddPreview(null)}
+            onClick={run(() => { setAddOpen(false); addSpace(); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>作答区</span></button> : null}
+          {noteOffered ? <button type="button" className="chalklee-question-add-note chalklee-question-add-extra" aria-label="添加备注"
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => previewAdd("note")} onMouseLeave={() => setAddPreview(null)}
+            onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
+            onClick={run(() => { setAddOpen(false); addNote(); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
+        </ChalkLeeObjectActions> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
           {pickable && !picking ? (
@@ -515,16 +667,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
-          {canPutInBox || inBox || (openWhiteboard && wholeQuestion) || removable || unmarkable
+          {inBox || (openWhiteboard && wholeQuestion) || removable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
-          {canPutInBox ? <button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
-            const transaction = chalkLeePutQuestionInBoxTransaction(editor.state, value);
-            if (transaction) editor.view.dispatch(transaction);
-          }), true)}><PanelTop size={14} /><span>放进盒子</span></button> : null}
-          {inBox ? <button type="button" title="移出盒子" aria-label="移出盒子" onClick={run(() => withPosition(value => {
+          {inBox ? <button type="button" title="移出框" aria-label="移出框" onClick={run(() => withPosition(value => {
             const transaction = chalkLeeMoveQuestionOutOfBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
-          }), true)}><SquareArrowOutUpRight size={14} /><span>移出盒子</span></button> : null}
+          }), true)}><SquareArrowOutUpRight size={14} /><span>移出框</span></button> : null}
           {openWhiteboard && wholeQuestion ? (
             <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
               <Presentation size={14} /><span>讲解白板</span>
@@ -538,18 +686,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                   : numberMode === "fixed" || frameNumber ? questionLabel : isGroup ? "这道题组" : "这道题");
               }, true)}>
               {removedFromLibrary ? <ArchiveRestore size={14} /> : <ArchiveX size={14} />}<span>{removedFromLibrary ? "放回题库" : "移出题库"}</span>
-            </button>
-          ) : null}
-          {unmarkable ? (
-            <button type="button" title="不再算作题目，题号和内容留在原处" aria-label="不是题目"
-              onClick={run(() => withPosition(value => {
-                const transaction = chalkLeeUnmarkQuestionTransaction(editor.state, value);
-                if (!transaction) return;
-                editor.view.dispatch(closeHistory(transaction));
-                editor.view.dispatch(closeHistory(editor.state.tr));
-                dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-unmarked");
-              }), true)}>
-              <Pilcrow size={14} /><span>不是题目</span>
             </button>
           ) : null}
           {askAssistant ? (
@@ -782,12 +918,6 @@ function QuestionSettings({
                 ...questionType.choices.filter(name => questionType.own || name !== questionType.auto).map(name => ({ value: name, label: name }))
               ]} />
           </div> : null}
-          <div className="chalklee-property-row" title="讲义里这一题是随讲随练的例题、当堂练习，还是课后作业；模板可以给三类各设一套样式，也各带一套编号。光标在题里时按空格+1/2/3 也可以直接设">
-            <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" /><span>题类</span>
-            <AppSelect className="chalklee-property-select" label="题类" menuWidth="fit" menuAlign="end" value={node.attrs.category ?? ""}
-              onChange={value => onChange({ category: value || null })}
-              options={[{ value: "", label: "未设置" }, ...CHALKLEE_QUESTION_CATEGORIES.map((item, index) => ({ value: item.id, label: item.name, meta: `空格${index + 1}` }))]} />
-          </div>
           <div className="chalklee-property-row">
             <Gauge size={16} strokeWidth={1.75} aria-hidden="true" /><span>难度</span>
             <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}
@@ -854,7 +984,7 @@ function QuestionSettings({
           <div className="chalklee-property-row">
             <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>题号</span>
             {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
-              title="由所在盒子按标题编号，可在盒子属性中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（盒子编号）` }]} />
+              title="由所在的框按标题编号，可在排版中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（框的编号）` }]} />
             : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
               const mode = value as "auto" | "fixed" | "none" | "continue";
               onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
@@ -930,4 +1060,61 @@ function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup"
   const before = analysis ?? summary;
   if (before) return offset(before.getBoundingClientRect().top) - 4;
   return below(own.at(-1));
+}
+
+const STICKY_TOP_GAP = 8;
+const STICKY_BOTTOM_GAP = 4;
+
+/**
+ * Unscaled vertical offset (in paper px) that pins the active question bar near the top of the
+ * scroll area once a tall question's top border scrolls out of view, stopping before the question
+ * ends and stepping past any clipped inter-page gap.
+ */
+export function chalkLeeStickyBarOffset({
+  naturalTop,
+  barHeight,
+  questionBottom,
+  viewportTop,
+  zoom,
+  pageGaps = []
+}: {
+  naturalTop: number;
+  barHeight: number;
+  questionBottom: number;
+  viewportTop: number;
+  zoom: number;
+  pageGaps?: ReadonlyArray<{ top: number; bottom: number }>;
+}): number {
+  if (zoom <= 0 || barHeight <= 0) return 0;
+  const pinTop = viewportTop + STICKY_TOP_GAP;
+  if (naturalTop >= pinTop) return 0;
+  const maxTop = questionBottom - barHeight - STICKY_BOTTOM_GAP;
+  if (maxTop <= naturalTop) return 0;
+  let targetTop = Math.min(pinTop, maxTop);
+  for (const gap of pageGaps) {
+    if (targetTop < gap.bottom && targetTop + barHeight > gap.top) {
+      targetTop = Math.min(gap.bottom + 6, maxTop);
+      break;
+    }
+  }
+  return targetTop > naturalTop ? Math.round(((targetTop - naturalTop) / zoom) * 10) / 10 : 0;
+}
+
+/** Finds the inter-page gaps adjacent to `y` in O(log N) DOM reads so long books stay cheap on scroll. */
+function chalkLeeNearbyPageGaps(paper: HTMLElement, y: number): Array<{ top: number; bottom: number }> {
+  const sheets = paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheet");
+  if (sheets.length < 2) return [];
+  let low = 0, high = sheets.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (sheets[mid].getBoundingClientRect().bottom < y) low = mid + 1;
+    else high = mid;
+  }
+  const gaps: Array<{ top: number; bottom: number }> = [];
+  for (let i = Math.max(0, low - 1); i <= Math.min(sheets.length - 2, low); i++) {
+    const prevBottom = sheets[i].getBoundingClientRect().bottom;
+    const nextTop = sheets[i + 1].getBoundingClientRect().top;
+    if (nextTop > prevBottom) gaps.push({ top: prevBottom, bottom: nextTop });
+  }
+  return gaps;
 }

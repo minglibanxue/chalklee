@@ -264,19 +264,21 @@ function ChalkLeeColorSwatch({ color, current, label, onPick }: {
   );
 }
 
-export function ChalkLeeTextColorPalette({ current, onPick }: {
+export function ChalkLeeTextColorPalette({ current, onPick, resetLabel = "自动颜色" }: {
   current: string | null;
   onPick(color: string | null): void;
+  /** What taking the color off is called; none for a color that must have one. */
+  resetLabel?: string | null;
 }) {
   return (
     <div className="chalklee-toolbar-color-popover chalklee-text-color-popover" role="dialog" aria-label="选择文字颜色">
-      <button
+      {resetLabel === null ? null : <button
         type="button"
         className={`chalklee-toolbar-color-reset${current ? "" : " active"}`}
         aria-pressed={!current}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onPick(null)}
-      >自动颜色</button>
+      >{resetLabel}</button>}
       <header>主题颜色</header>
       <div className="chalklee-color-grid chalklee-color-grid-theme">
         {CHALKLEE_THEME_COLORS.map((color, index) => (

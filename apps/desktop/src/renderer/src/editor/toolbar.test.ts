@@ -25,7 +25,6 @@ const metrics: ChalkLeeToolbarOverflowMetrics = {
   overflowButtonWidth: 32,
   paddingWidth: 20,
   itemWidths: {
-    blockStyle: 76,
     fontFamily: 128,
     fontSize: 54,
     bold: 30,
@@ -40,7 +39,6 @@ const metrics: ChalkLeeToolbarOverflowMetrics = {
     add: 51
   },
   separatorWidths: {
-    blockStyle: 15,
     fontFamily: 15,
     text: 15,
     color: 15,

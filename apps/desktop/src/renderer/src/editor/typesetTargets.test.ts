@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { getSchema } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetCount } from "./typesetTargets";
+
+const schema = getSchema([
+  StarterKit.configure({ document: false, paragraph: false, heading: false }),
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ...chalkLeeStructuralExtensions
+]);
+const text = (id: string, words: string) => schema.nodes.paragraph.create({ id }, schema.text(words));
+const heading = (id: string, level: number, words: string) => schema.nodes.heading.create({ id, level }, schema.text(words));
+const question = (id: string, words: string, category: number | null = null) => schema.nodes.question.create({ id, number: { mode: "auto" }, category },
+  schema.nodes.questionStem.create({ id: `${id}_stem` }, text(`${id}_body`, words)));
+
+const doc = schema.nodes.doc.create(null, [
+  heading("t", 1, "第三章 函数"), heading("s1", 2, "一、知识梳理"), text("p1", "函数的概念。"),
+  heading("s2", 2, "二、例题精讲"), question("a", "计算"), question("b", "化简"), text("p2", "小结。"),
+  question("c", "求值", 2), question("d", "证明", 2), question("e", "填空", 3)
+]);
+
+describe("排版时点中的一类有几处", () => {
+  it("counts a heading level, body paragraphs outside questions, and the numbers of 一类题", () => {
+    expect(chalkLeeTypesetCount(doc, "h2")).toBe(2);
+    expect(chalkLeeTypesetCount(doc, "h1")).toBe(1);
+    expect(chalkLeeTypesetCount(doc, "body")).toBe(2);
+    // Every question's stems, which each class starts from.
+    expect(chalkLeeTypesetCount(doc, "q.stem")).toBe(5);
+    expect(chalkLeeTypesetCount(doc, CHALKLEE_TYPESET_NUMBERS)).toBe(2);
+  });
+
+  it("counts the questions of a class picked whole, and one part of them", () => {
+    expect(chalkLeeTypesetCount(doc, "class.1")).toBe(2);
+    expect(chalkLeeTypesetCount(doc, "class.2")).toBe(2);
+    expect(chalkLeeTypesetCount(doc, "class.3")).toBe(1);
+    expect(chalkLeeTypesetCount(doc, "class.4")).toBe(0);
+    expect(chalkLeeTypesetCount(doc, "q.2.stem")).toBe(2);
+  });
+});

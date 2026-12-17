@@ -1,11 +1,10 @@
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState, Selection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeBasisCandidates, chalkLeeBasisMatches, chalkLeeBasisSummary, chalkLeeFormatBasesTransaction } from "./formatBases";
+import { chalkLeeBasisCandidates, chalkLeeBasisMatches } from "./formatBases";
 import type { MarkerRule } from "../../../shared/conversion/markerRules";
 
 const schema = getSchema([
@@ -18,20 +17,11 @@ const question = (id: string, words: string, number: Record<string, unknown> = {
   schema.nodes.questionStem.create({ id: `${id}_stem` }, text(`${id}_body`, words))
 );
 const doc = (content: Parameters<typeof schema.nodes.doc.create>[1]) => schema.nodes.doc.create(null, content);
-const stateOf = (document: ReturnType<typeof doc>) => EditorState.create({ doc: document, selection: Selection.atStart(document) });
 
 const rule = (over: Partial<MarkerRule> & { prefix: string }): MarkerRule =>
   ({ id: over.prefix, kind: "question", number: "arabic", suffix: "．", ...over });
 const EXAMPLE = rule({ prefix: "例", category: "example" });
 const PRACTICE = rule({ prefix: "练习", category: "practice" });
-
-const heads = (document: ReturnType<typeof doc>) => {
-  const found: { category: unknown; number: unknown; words: string }[] = [];
-  document.forEach(node => {
-    if (node.type.name === "question") found.push({ category: node.attrs.category, number: node.attrs.number, words: node.textContent });
-  });
-  return found;
-};
 
 describe("整理依据 read from a document", () => {
   it("finds the marker a question opens with, and the words after it", () => {
@@ -78,7 +68,6 @@ describe("整理依据 read from a document", () => {
     ]);
     const matches = chalkLeeBasisMatches(document, [EXAMPLE, PRACTICE]);
     expect(matches.map(match => [match.id, match.category])).toEqual([["a", "example"], ["in", "practice"]]);
-    expect(chalkLeeBasisSummary(matches)).toEqual({ total: 2, byCategory: { example: 1, practice: 1, homework: 0 }, removed: 8 });
   });
 
   it("reads nothing from a document whose questions carry no such marker", () => {
@@ -100,27 +89,12 @@ describe("整理依据 read from a document", () => {
   });
 });
 
-describe("整理依据 applied to a document", () => {
-  it("sets each question's kind and number, and takes the marker out of its words, in one step", () => {
-    const document = doc([question("a", "例1． 计算下列各式的值", { mode: "fixed", label: "1" }), question("b", "练习2．化简")]);
-    const transaction = chalkLeeFormatBasesTransaction(stateOf(document), [EXAMPLE, PRACTICE])!;
-    const after = stateOf(document).apply(transaction).doc;
-    expect(heads(after)).toEqual([
-      { category: "example", number: { mode: "auto" }, words: "计算下列各式的值" },
-      { category: "practice", number: { mode: "auto" }, words: "化简" }
+describe("整理依据 candidates", () => {
+  it("reads a number typed as it prints as the writing it is, but not a plain number", () => {
+    const document = doc([
+      question("a", "计算", { mode: "fixed", label: "例1" }), question("b", "化简", { mode: "fixed", label: "例2" }),
+      question("c", "解方程", { mode: "fixed", label: "3" })
     ]);
-  });
-
-  it("keeps a question unnumbered when the paper does not number it, and leaves the rest of the words alone", () => {
-    const document = doc([question("a", "例1．计算", { mode: "none" }), question("b", "正文一样的一段")]);
-    const after = stateOf(document).apply(chalkLeeFormatBasesTransaction(stateOf(document), [EXAMPLE])!).doc;
-    expect(heads(after)).toEqual([
-      { category: "example", number: { mode: "none" }, words: "计算" },
-      { category: null, number: { mode: "auto" }, words: "正文一样的一段" }
-    ]);
-  });
-
-  it("changes nothing when no question carries a marker of the table", () => {
-    expect(chalkLeeFormatBasesTransaction(stateOf(doc([question("a", "计算")])), [EXAMPLE])).toBeNull();
+    expect(chalkLeeBasisCandidates(document)).toEqual([{ marker: "例1", count: 2 }]);
   });
 });

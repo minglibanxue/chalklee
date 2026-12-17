@@ -33,11 +33,11 @@ export function chalkLeeTemplateBoxKeywordsTransaction(state: EditorState, boxId
 /** Validates a template box title before adding or renaming; returns an error message or null when valid. */
 export function validateTemplateBoxName(raw: string, existingLabels: readonly string[], currentLabel?: string): string | null {
   const label = raw.replace(/\s+/g, " ").trim();
-  if (!label) return "请输入盒子标题";
+  if (!label) return "请输入名称";
   if (Array.from(label).length > TEMPLATE_BOX_NAME_LIMIT) return `标题最多 ${TEMPLATE_BOX_NAME_LIMIT} 字`;
-  if (isDefaultSampleBoxLabel(label)) return `不能使用“${DEFAULT_SAMPLE_BOX_LABEL}”作为专用盒子名称`;
+  if (isDefaultSampleBoxLabel(label)) return `不能使用“${DEFAULT_SAMPLE_BOX_LABEL}”作为名称`;
   const current = currentLabel?.trim();
-  if (existingLabels.some(item => item.trim() === label && item.trim() !== current)) return `已有“${label}”盒子`;
+  if (existingLabels.some(item => item.trim() === label && item.trim() !== current)) return `已有“${label}”`;
   return null;
 }
 
@@ -75,12 +75,12 @@ export function chalkLeeAddTemplateBoxTransaction(
         type: "question",
         attrs: { id: createId(), number: { mode: "auto" } },
         content: [
-          { type: "questionStem", attrs: { id: createId() }, content: [paragraph(`这里是“${label}”盒子里的示例题目。`)] },
+          { type: "questionStem", attrs: { id: createId() }, content: [paragraph(`这里是“${label}”里的示例题目。`)] },
           { type: "questionAnswer", attrs: { id: createId() }, content: [paragraph("示例答案")] },
-          { type: "questionAnalysis", attrs: { id: createId() }, content: [paragraph(`套用模板时，标题为“${label}”的题目盒子会自动使用此样式。`)] }
+          { type: "questionAnalysis", attrs: { id: createId() }, content: [paragraph(`套用模板时，标题为“${label}”的框会自动使用此样式。`)] }
         ]
       }]
-    : [paragraph(`这里是“${label}”盒子的示例内容，套用模板时标题为“${label}”的盒子会自动使用此样式。`)];
+    : [paragraph(`这里是“${label}”的示例内容，套用模板时标题为“${label}”的框会自动使用此样式。`)];
 
   const boxNode = state.schema.nodeFromJSON({
     type: "box",

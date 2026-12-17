@@ -113,4 +113,20 @@ describe("question citations on the paper", () => {
     expect(patchAgentQuestions(cited, [{ questionId: "q1", patch: { attrs: { citation: " " } } }]).content.content[0].attrs).not.toHaveProperty("citation");
     expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { citation: "2016 保送" } } }])).toThrow("小题不能单独写出处");
   });
+
+  it("lets ChalkLee AI set which class a whole question is, 一类 written as none, and not a subquestion's", () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const stem = (id: string) => ({ type: "questionStem", attrs: { id: `${id}-stem` }, content: [{ type: "paragraph", attrs: { id: `${id}-p` }, content: [{ type: "text", text: "计算" }] }] });
+    document.content.content = [
+      { type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [stem("q1")] },
+      { type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
+        { type: "questionMaterial", attrs: { id: "m" }, content: [{ type: "paragraph", attrs: { id: "m-p" }, content: [{ type: "text", text: "材料" }] }] },
+        { type: "subQuestionList", attrs: { id: "list" }, content: [{ type: "question", attrs: { id: "child", number: { mode: "auto" } }, content: [stem("child")] }] }
+      ] }
+    ] as never;
+    const example = patchAgentQuestions(document, [{ questionId: "q1", patch: { attrs: { category: 2 } } }]);
+    expect(example.content.content[0].attrs).toMatchObject({ category: 2 });
+    expect(patchAgentQuestions(example, [{ questionId: "q1", patch: { attrs: { category: 1 } } }]).content.content[0].attrs).not.toHaveProperty("category");
+    expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { category: 3 } } }])).toThrow("小题跟着所在的大题分类");
+  });
 });

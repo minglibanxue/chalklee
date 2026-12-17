@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { workspaceEntryName, workspaceRenameName, type WorkspaceCreationKind } from "../../../shared/workspace/names";
 import type { DocumentKind, WorkspaceNode } from "../../../shared/contracts";
+import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { WorkspaceFolderIcon } from "../ui/WorkspaceFolderIcon";
 
@@ -12,6 +13,8 @@ export interface WorkspaceTreeCreation {
   initialName: string;
   /** The entry kept under 收藏夹 whose rows show the folder, when the name is entered there and not in the tree below. */
   kept?: string;
+  /** A new ChalkLee made from a template: this one, or "pick" to choose one once the name is entered. */
+  template?: ChalkLeeLayout | "pick";
 }
 
 export interface WorkspaceTreeCreationControls {

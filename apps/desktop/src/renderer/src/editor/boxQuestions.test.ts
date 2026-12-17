@@ -108,20 +108,20 @@ describe("questions in a box", () => {
     expect(undo(emptied, tr => { expect(ids(tr.doc)).toEqual(["box[A]", "C", "B"]); })).toBe(true);
   });
 
-  it("go into a box from the question menu: joining a box right before or after, or getting one of their own", () => {
+  it("go into a box of their own from the question's type, or fill an empty box next to them", () => {
     const at = (current: EditorState, id: string) => { let found = -1; current.doc.forEach((node, offset) => { if (node.attrs.id === id) found = offset; }); return found; };
     const put = (current: EditorState, id: string) => current.apply(chalkLeePutQuestionInBoxTransaction(current, at(current, id))!);
     const plain = (doc: any) => ids(doc).map(id => id.replace(/node_[0-9a-f-]+/g, "new"));
 
-    // Joins the box above, before its trailing empty line; then the one below joins too.
+    // A box next to it keeps what it holds: the question gets its own, so 例1 and 例2 stay one to a box.
     const below = state([box("box", [question("A"), p("blank")]), question("B"), question("C")]);
     const once = put(below, "B");
-    expect(ids(once.doc)).toEqual(["box[A,B,blank]", "C"]);
-    expect(ids(put(once, "C").doc)).toEqual(["box[A,B,C,blank]"]);
+    expect(plain(once.doc)).toEqual(["box[A,blank]", "box[B]", "C"]);
+    expect(plain(put(state([question("A"), box("box", [question("B")])]), "A").doc)).toEqual(["box[A]", "box[B]"]);
 
-    // Joins the box below at its start; an empty box gives up its empty line.
-    expect(ids(put(state([question("A"), box("box", [question("B")])]), "A").doc)).toEqual(["box[A,B]"]);
+    // An empty box, before or after, gives up its empty line to the question.
     expect(ids(put(state([question("A"), box("box", [p("blank")])]), "A").doc)).toEqual(["box[A]"]);
+    expect(ids(put(state([box("box", [p("blank")]), question("A")]), "A").doc)).toEqual(["box[A]"]);
 
     // Otherwise a box of its own, keeping the caret in the text and numbers unchanged; one undo restores it.
     const alone = state([p("intro", "说明"), question("A"), p("tail")], 7 + 1);

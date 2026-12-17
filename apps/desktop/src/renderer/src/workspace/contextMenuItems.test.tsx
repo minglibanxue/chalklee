@@ -9,33 +9,28 @@ const document: WorkspaceFileNode = {
 };
 const folder: WorkspaceDirectoryNode = { kind: "directory", id: "f", name: "讲义", path: "/workspace/讲义", children: [] };
 
-/** Only what a menu asks of the tree: the document's look is its editor's, reached through this one call. */
-const actions = (extra: Partial<WorkspaceTreeFileActions>) => ({
+const actions = () => ({
   clipboard: null, busy: false, onCopy: vi.fn(), onPaste: vi.fn(), onMove: vi.fn(), onRename: vi.fn(),
-  onDuplicate: vi.fn(), onTrash: vi.fn(), onCancelCut: vi.fn(), ...extra
-});
-const menu = (node: WorkspaceFileNode | WorkspaceDirectoryNode, fileActions: ReturnType<typeof actions>) =>
-  workspaceContextMenuItems({ root, node, fileActions, onOpen: vi.fn() });
+  onDuplicate: vi.fn(), onTrash: vi.fn(), onCancelCut: vi.fn()
+} satisfies WorkspaceTreeFileActions);
+const menu = (node: WorkspaceFileNode | WorkspaceDirectoryNode, onCreate = vi.fn()) =>
+  workspaceContextMenuItems({ root, node, fileActions: actions(), onOpen: vi.fn(), onCreate });
 const labels = (items: ReturnType<typeof menu>) => items.map(item => item.label);
 
 beforeEach(() => { vi.stubGlobal("window", { chalkLee: { platform: "win32" } }); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe("文件树的另存为模板", () => {
-  it("offers a ChalkLee document the way to keep its look as a template", () => {
-    const onSaveAsTemplate = vi.fn();
-    const items = menu(document, actions({ onSaveAsTemplate }));
-    const item = items.find(candidate => candidate.label === "另存为模板…")!;
+describe("文件树的用模板新建", () => {
+  it("offers a folder a new ChalkLee from a template, chosen once the name is entered", () => {
+    const onCreate = vi.fn();
+    const item = menu(folder, onCreate).find(candidate => candidate.label === "用模板新建…")!;
     expect(item).toBeTruthy();
     item.onSelect();
-    expect(onSaveAsTemplate).toHaveBeenCalledWith(document);
+    expect(onCreate).toHaveBeenCalledWith("chalklee", folder.path, { template: "pick" });
   });
 
-  it("offers it only on ChalkLee documents, and not while another file action runs", () => {
-    expect(labels(menu(folder, actions({ onSaveAsTemplate: vi.fn() })))).not.toContain("另存为模板…");
-    // 没有接过这个动作时，菜单里就没有这一项。
-    expect(labels(menu(document, actions({})))).not.toContain("另存为模板…");
-    const busy = menu(document, actions({ onSaveAsTemplate: vi.fn(), busy: true })).find(item => item.label === "另存为模板…");
-    expect(busy?.disabled).toBe(true);
+  it("leaves a document's own menu as it was", () => {
+    expect(labels(menu(document))).not.toContain("用模板新建…");
+    expect(labels(menu(document))).not.toContain("另存为模板…");
   });
 });

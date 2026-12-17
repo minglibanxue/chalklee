@@ -123,17 +123,27 @@ describe("a run of fixed numbers when questions are added or removed", () => {
   });
 });
 
-describe("a question category's own numbers", () => {
-  const counted = (id: string, category?: string) => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...(category ? { category } : {}) }, content: [] });
-  it("counts each category through the document, 例1 and 例2 before 练习1", () => {
-    const numbers = chalkLeeQuestionNumbers([counted("a", "example"), counted("b", "example"), counted("c", "practice"), counted("d")], undefined);
-    expect([...numbers.categories]).toEqual([["a", 1], ["b", 2], ["c", 1]]);
-    // 全卷编号照旧数着，题类编号只是它在纸上写的那一个。
-    expect([...numbers.places]).toEqual([["a", 1], ["b", 2], ["c", 3], ["d", 4]]);
+describe("a class's own numbers", () => {
+  const counted = (id: string, category?: number, number: Record<string, unknown> = { mode: "auto" }) => ({ type: "question", attrs: { id, number, ...(category ? { category } : {}) }, content: [] });
+  const count = (value: number, lead: number | null = 1) => ({ count: value, lead });
+  it("counts 二类 and 三类 through the document, 例1 and 例2 before 练习1, apart from the paper's numbers", () => {
+    const numbers = chalkLeeQuestionNumbers([counted("a", 2), counted("b", 2), counted("c", 3), counted("d"), counted("e", 1)], undefined);
+    expect([...numbers.categories]).toEqual([["a", count(1, null)], ["b", count(2, null)], ["c", count(1, null)]]);
+    // 二类、三类题 take none of the paper's numbers: the 一类题 after 例1, 例2 and 练习1 are 1 and 2.
+    expect([...numbers.places]).toEqual([["d", 1], ["e", 2]]);
+    // Each prints its class's prefix: 二类 例, 三类 练习.
+    expect([...numbers.names]).toEqual([["a", "例1"], ["b", "例2"], ["c", "练习1"]]);
+  });
+
+  it("counts 变式 after the question it follows, and leaves a number written as it is", () => {
+    const appearance = { styles: { version: 1 as const, paragraphs: {}, categories: { 4: { label: "变式", numberStyle: "sub" as const } } } };
+    const numbers = chalkLeeQuestionNumbers([counted("a", 2), counted("b", 4), counted("c", 4), counted("d", 2), counted("e", 4),
+      counted("f", 2, { mode: "fixed", label: "例9" })], appearance);
+    expect([...numbers.names]).toEqual([["a", "例1"], ["b", "变式1-1"], ["c", "变式1-2"], ["d", "例2"], ["e", "变式2-1"]]);
   });
 
   it("counts what is inside a box with the rest", () => {
-    const boxed = { type: "box", attrs: { id: "box" }, content: [counted("a", "homework"), counted("b", "homework")] };
-    expect([...chalkLeeQuestionNumbers([boxed, counted("c", "homework")], undefined).categories]).toEqual([["a", 1], ["b", 2], ["c", 3]]);
+    const boxed = { type: "box", attrs: { id: "box" }, content: [counted("a", 3), counted("b", 3)] };
+    expect([...chalkLeeQuestionNumbers([boxed, counted("c", 3)], undefined).categories].map(([id, value]) => [id, value.count])).toEqual([["a", 1], ["b", 2], ["c", 3]]);
   });
 });

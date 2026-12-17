@@ -2,7 +2,7 @@ import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileT
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
-import { CHALKLEE_QUESTION_CATEGORIES, chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace, RemoteConnection } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
@@ -104,9 +104,8 @@ import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, 
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
-import { askChalkLeeSaveAsTemplate } from "../editor/templateCommands";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
-import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
+import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, clampTypesetWidth, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded, loadTypesetWidth, saveTypesetWidth } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
 import type { AssistantRunFollow } from "../assistant/assistantRunFollower";
@@ -138,7 +137,7 @@ const INSPECTOR_COLLAPSE_MEDIA = "(max-width: 1060px)";
 const PHONE_MEDIA = "(max-width: 640px)";
 const SIDEBAR_RESIZE_TARGETS = {
   left: ":scope > .app-titlebar > .app-titlebar-left, :scope > .app-body > .workspace-left-column",
-  right: ":scope > .app-titlebar > .app-titlebar-right, :scope > .app-body > :is(.assistant-sidebar, .right-tool-sidebar, .workspace-inspector)"
+  right: ":scope > .app-titlebar > .app-titlebar-right, :scope > .app-body > :is(.assistant-sidebar, .right-tool-sidebar, .workspace-inspector:not(.is-typeset-pane))"
 };
 type RightPanel = "inspector" | "assistant" | "basket" | "tasks" | "rules";
 
@@ -237,6 +236,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [phone, setPhone] = useState(() => window.matchMedia(PHONE_MEDIA).matches);
   const [questionSettingsHost, setQuestionSettingsHost] = useState<HTMLDivElement | null>(null);
   const [documentStylesHost, setDocumentStylesHost] = useState<HTMLDivElement | null>(null);
+  const [documentTidyHost, setDocumentTidyHost] = useState<HTMLDivElement | null>(null);
   const [subpageHosts, setSubpageHostsState] = useState<Record<ChalkLeeInspectorPage, HTMLDivElement | null>>({ document: null, selection: null });
   const setSubpageHosts = useMemo(() => {
     const set = (page: ChalkLeeInspectorPage) => (host: HTMLDivElement | null) => setSubpageHostsState(current => current[page] === host ? current : { ...current, [page]: host });
@@ -456,6 +456,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
   const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
   const [resizingSourceSplit, setResizingSourceSplit] = useState(false);
+  // The 排版 panel beside the paper keeps a width of its own, dragged by its edge like the original and the library.
+  const [typesetWidth, setTypesetWidth] = useState(loadTypesetWidth);
+  const [resizingTypeset, setResizingTypeset] = useState(false);
   const documentFrameRef = useRef<HTMLElement>(null);
   const sourceFrameRef = useRef<HTMLElement>(null);
   const frameDockRefs = useMemo(() => ({ document: documentFrameRef, source: sourceFrameRef }), []);
@@ -649,6 +652,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   });
   const assistantActivity = useAssistantActivity(documentOnly ? null : workspace?.root.path ?? null);
   const inspectorTarget = activeChalkLeeInspectorTarget(publishedInspectorTarget, activeTab?.file.path, activeTab?.file.extension);
+  // 排版 opens its panel beside the paper, as 分屏搜索 and 对比原稿 open theirs; the right pane stays the teacher's.
+  const typesetOn = Boolean(inspectorTarget?.typeset?.on) && place === "documents";
   /**
    * A request in the teacher's words from elsewhere in the window, sent with the current context; a draft waits
    * in the message box for the teacher to finish.
@@ -659,23 +664,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setInspectorExplicitOpen(true);
     setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, text, draft: options?.draft, follow: options?.follow }));
   }, []);
+  // 排版 lends the right pane to its panel and hands it back as it was; the rest is set where the panes are handled.
+  const typesetSideRef = useRef<(on: boolean) => void>(() => undefined);
+  const typesetSide = useCallback((on: boolean) => typesetSideRef.current(on), []);
   const pluginCenter = usePluginCenter({ notify: message => notify(message), onInstalled: id => { pluginCenter.setSelectedId(id); showPlaceRef.current("plugins"); } });
   const questionInspector = useMemo(() => ({
     host: questionSettingsHost,
     setHost: setQuestionSettingsHost,
     stylesHost: documentStylesHost,
     setStylesHost: setDocumentStylesHost,
+    tidyHost: documentTidyHost,
+    setTidyHost: setDocumentTidyHost,
     subpageHosts,
     setSubpageHosts,
     updateTarget: updateInspectorTarget,
     releaseTarget: releaseInspectorTarget,
     workspaceRoot: workspace?.root.path ?? null,
-    propertiesVisible: inspectorShown && !libraryPlace,
+    propertiesVisible: (inspectorShown || typesetOn) && !libraryPlace,
     selectionTab: inspectorPage === "box" || inspectorPage === "knowledge" ? inspectorPage : "question" as const,
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
+    typesetSide,
     askAssistant: documentOnly ? undefined : askAssistant
-  }), [documentOnly, questionSettingsHost, documentStylesHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, askAssistant]);
+  }), [documentOnly, questionSettingsHost, documentStylesHost, documentTidyHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
@@ -1352,7 +1363,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }
 
-  const startTreeCreation = useCallback((kind: WorkspaceCreationKind, targetPath?: string) => {
+  const startTreeCreation = useCallback((kind: WorkspaceCreationKind, targetPath?: string, options?: { template?: ChalkLeeLayout | "pick" }) => {
     if (!workspace || creatingEntryRef.current || fileMutationRef.current || treeRename) return;
     setSidebarOpen(true);
     if (inspectorNarrow) setInspectorOpen(false);
@@ -1367,7 +1378,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const kept = keptPlace(workspace.root, source, directory.path);
     if (kept) showUnderKept(workspace.root, kept, directory.path);
     else setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(workspace.root, directory.path) ?? [])]));
-    setTreeCreation({ id: Date.now(), kind, directoryPath: directory.path, initialName: defaultWorkspaceEntryName(directory, kind), ...(kept ? { kept } : {}) });
+    const template = kind === "chalklee" ? options?.template : undefined;
+    setTreeCreation({ id: Date.now(), kind, directoryPath: directory.path, initialName: defaultWorkspaceEntryName(directory, kind), ...(kept ? { kept } : {}), ...(template ? { template } : {}) });
   }, [workspace, treeSelectedPath, activeTab?.file.path, treeCreation, treeRename, inspectorNarrow, favorites]);
 
   function startTreeRename(node: WorkspaceNode) {
@@ -1609,7 +1621,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     await mutateTreeEntry(clipboard.path, clipboard.operation === "copy", () => window.chalkLee.pasteWorkspaceEntry(directoryPath));
   }
 
-  // 新建 ChalkLee 先挑模板：老师自己有模板才问这一步，挑到的整套样子就是新文档的开场（带内容的连骨架一起）。
+  // 用模板新建：名字起好后挑一套模板，挑到的整套样子就是新文档的开场（带内容的连骨架一起）。普通新建不问这一步。
   const [newDocumentPick, setNewDocumentPick] = useState<{ name: string; layouts: ChalkLeeLayout[] } | null>(null);
   const newDocumentPickRef = useRef<((chosen: ChalkLeeLayout | null | "cancel") => void) | null>(null);
   /** `null` 是不用模板的标准外观，“cancel” 是老师不改主意、也不建这份文件。 */
@@ -1618,7 +1630,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     let saved: ChalkLeeLayout[];
     try { saved = await window.chalkLee.listLayouts(); } catch { saved = []; }
     const layouts = [...CHALKLEE_BUILTIN_LAYOUTS, ...saved];
-    if (!layouts.length) return null;
     return new Promise(resolve => { newDocumentPickRef.current = resolve; setNewDocumentPick({ name, layouts }); });
   }
   function settleNewDocumentPick(chosen: ChalkLeeLayout | null | "cancel") {
@@ -1637,7 +1648,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       let entry: WorkspaceNode;
       if (creation.kind === "chalklee") {
-        const template = await chooseNewDocumentTemplate(name);
+        const template = creation.template === "pick" ? await chooseNewDocumentTemplate(name) : creation.template ?? null;
         if (template === "cancel") return;
         const title = name.replace(/\.chalklee$/i, "");
         const document = template ? createChalkLeeDocumentFromLayout(template, title) : createEmptyChalkLeeDocument(title);
@@ -2512,6 +2523,44 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   const closeBankBesideRef = useRef(closeBankBeside);
   closeBankBesideRef.current = closeBankBeside;
+
+  /**
+   * 排版 takes the paper's side as 分屏搜索 and 对比原稿 do, one of them at a time: both sidebars step aside for its panel
+   * and come back as they were when it ends. Showing the properties ends it, as they belong to writing; another panel on
+   * the right can open beside it. Opening the library or the original instead hands them what to bring back.
+   */
+  const typesetRestoreRef = useRef<BesideSidebars | null>(null);
+  typesetSideRef.current = (on: boolean) => {
+    if (!on) {
+      const restore = typesetRestoreRef.current;
+      typesetRestoreRef.current = null;
+      if (restore?.restoreLeft) setSidebarOpen(true);
+      if (restore?.restoreRight) { setInspectorOpen(true); setInspectorExplicitOpen(restore.restoreRight.explicit); }
+      return;
+    }
+    const beside = besideShown ? sourceBeside : bankShown ? bankBeside : null;
+    typesetRestoreRef.current = beside ? { restoreLeft: beside.restoreLeft, restoreRight: beside.restoreRight }
+      : { restoreLeft: sidebarVisible, restoreRight: inspectorVisible ? { explicit: inspectorExplicitOpen } : null };
+    if (besideShown) closeSourceBeside(false);
+    if (bankShown) closeBankBeside(false);
+    if (sidebarVisible) setSidebarOpen(false);
+    if (inspectorVisible) hideRightPane();
+  };
+  useEffect(() => {
+    if (!typesetOn || !(besideShown || bankShown || inspectorShown)) return;
+    const restore = typesetRestoreRef.current;
+    typesetRestoreRef.current = null;
+    if (restore && (besideShown || bankShown)) {
+      // What the library or original found hidden was hidden for 排版: it brings back what was there before.
+      const handOver = <T extends BesideSidebars>(current: T | null): T | null => current ? {
+        ...current,
+        restoreLeft: current.restoreLeft || restore.restoreLeft,
+        restoreRight: current.restoreRight ?? restore.restoreRight
+      } : current;
+      if (besideShown) setSourceBeside(handOver); else setBankBeside(handOver);
+    } else if (restore?.restoreLeft) setSidebarOpen(true);
+    inspectorTarget?.typeset?.set(false);
+  }, [typesetOn, besideShown, bankShown, inspectorShown]);
   // After replacing, focus returns to the paper so ⌘Z works at once; pressing Esc from the paper also closes the library
   // as long as no dialog, menu, input or text selection claimed it.
   useEffect(() => {
@@ -2728,8 +2777,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // Stable, so the editors that offer it are not told of a new one on every render.
   const openLayoutSampleRef = useRef(openLayoutSampleNow);
   openLayoutSampleRef.current = openLayoutSampleNow;
+  const startTreeCreationRef = useRef(startTreeCreation);
+  startTreeCreationRef.current = startTreeCreation;
   const layoutSamples = useMemo(() => ({
     open: (layout: ChalkLeeLayout, builtIn: boolean, options?: { isNew?: boolean }) => { void openLayoutSampleRef.current(layout, builtIn, options); },
+    newDocument: (layout: ChalkLeeLayout, besidePath: string) => startTreeCreationRef.current("chalklee", besidePath, { template: layout }),
     // A built-in or new layout's sample, once saved, is the sample of the teacher's saved template.
     saved: (path: string, sample: ChalkLeeLayoutSample) => setTabs(current => current.map(tab => tab.file.path === path && tab.layoutSample
       ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample) } } : tab))
@@ -2924,6 +2976,34 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const runtime = deferredPreviewRuntimeRef.current;
     deferredPreviewRuntimeRef.current = null;
     if (runtime) handleActivePreviewRuntime(runtime);
+  }
+
+  // The panel and the paper share the room between them; the paper keeps its narrowest readable width.
+  const typesetRoom = bodyWidth - 40 - MIN_DOCUMENT_WIDTH - (sidebarVisible ? sidebarWidths.left : 0) - (inspectorVisible ? rightWidth : 0);
+  const typesetPaneWidth = Math.max(SIDEBAR_LIMITS.right.min, Math.min(typesetWidth, typesetRoom));
+
+  function typesetPane() {
+    return appShellRef.current?.querySelector<HTMLElement>(":scope > .app-body > .workspace-inspector.is-typeset-pane") ?? null;
+  }
+
+  function fitTypesetWidth(requested: number) {
+    const pane = typesetPane();
+    const shared = (documentFrameRef.current?.getBoundingClientRect().width ?? 0) + (pane?.getBoundingClientRect().width ?? 0);
+    const room = shared > 0 ? shared - MIN_DOCUMENT_WIDTH : SIDEBAR_LIMITS.right.max;
+    return clampTypesetWidth(Math.min(requested, Math.max(SIDEBAR_LIMITS.right.min, room)));
+  }
+
+  function previewTypesetWidth(requested: number) {
+    const width = fitTypesetWidth(requested);
+    const pane = typesetPane();
+    if (pane) { pane.style.width = `${width}px`; pane.style.flexBasis = `${width}px`; }
+    return width;
+  }
+
+  function commitTypesetWidth(requested: number) {
+    const width = previewTypesetWidth(requested);
+    setTypesetWidth(width);
+    saveTypesetWidth(width);
   }
 
   function resetSidebar(side: SidebarSide) {
@@ -3719,9 +3799,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const release = await prepareWorkspaceEditors(path, true);
         release();
         return (await window.chalkLee.readDocument(path)).data;
-      },
-      // The document's look lives in its editor: open it there and ask, rather than reading the file here.
-      onSaveAsTemplate: file => { openFile(file); askChalkLeeSaveAsTemplate(file.path); }
+      }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onCreate: startTreeCreation,
@@ -4080,21 +4158,30 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setQuestionPicks(current => invertPicked(current, candidates));
   }
   /** 题类 for every ticked question at once: each copy is written on its own, so a paper's 例题 stays 例题. */
-  async function setPickedCategory(category: ChalkLeeQuestionCategory | null) {
+  async function setPickedCategory(choice: { category: ChalkLeeQuestionCategory | null; name: string } | null) {
     const picks = questionPicks;
     if (!picks.length || pickBusy) return;
+    const shown = choice?.name ?? "一类题";
+    // Questions of the open document change in it, as one step to undo, numbered and styled by their 题类 at once.
+    if (!libraryPlace && activeTab && viewerController?.setQuestionCategory && picks.every(pick => pick.path === activeTab.file.path)
+      && (choice === null || choice.category !== null)) {
+      const done = viewerController.setQuestionCategory(picks.map(pick => pick.questionId), choice?.category ?? null);
+      notify(done ? `已把 ${done} 题设为${shown}，可撤销` : `这 ${picks.length} 题已经是${shown}`);
+      return;
+    }
     setPickBusy(true);
     const failed: string[] = [];
     try {
       for (const pick of picks) {
-        try { await window.chalkLee.updateQuestionAttributes(pick.path, pick.questionId, { category }); }
+        // Each document sets the same class: 二类题 is the second in every document.
+        try { await window.chalkLee.updateQuestionAttributes(pick.path, pick.questionId, { categoryName: choice?.name ?? null }); }
         catch { failed.push(pick.label || pick.questionId); }
       }
-      const name = category ? CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === category)?.name : null;
+      const name = choice?.name ?? null;
       const done = picks.length - failed.length;
       notify(failed.length
-        ? `已给 ${done} 题设题类，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
-        : name ? `已把 ${done} 题设为${name}` : `已取消 ${done} 题的题类`);
+        ? `已设好 ${done} 题，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
+        : `已把 ${done} 题设为${name ?? "一类题"}`);
     } finally { setPickBusy(false); }
   }
   const pickBar = picksShown ? (
@@ -4110,6 +4197,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       busy={pickBusy || insertingQuestions}
       onInvert={invertPicks}
       onCategory={category => void setPickedCategory(category)}
+      categories={!libraryPlace && viewerController?.questionCategories ? viewerController.questionCategories() : undefined}
       onPickAll={() => {
         if (libraryPlace) {
           if (library.kind === "knowledge") pickLibraryKnowledge(libraryKnowledgeItems ?? []);
@@ -4397,7 +4485,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <ChalkLeePropertiesToggleContext.Provider value={propertiesToggle}>
     <main
       ref={appShellRef}
-      className={`app-shell${phone ? " is-phone" : ""}${documentOnly ? " document-only-shell" : ""}${resizingSidebar || resizingSourceSplit ? " is-resizing-pane" : ""}${!documentOnly && inspectorPreviewOpen && inspectorPreviewExplicitOpen ? " inspector-explicit-open" : ""}`}
+      className={`app-shell${phone ? " is-phone" : ""}${documentOnly ? " document-only-shell" : ""}${resizingSidebar || resizingSourceSplit || resizingTypeset ? " is-resizing-pane" : ""}${!documentOnly && inspectorPreviewOpen && inspectorPreviewExplicitOpen ? " inspector-explicit-open" : ""}`}
       data-appearance={effectiveAppearance}
       data-appearance-mode={themePreference.mode}
       data-theme-color={themePreference.color}
@@ -4900,6 +4988,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               onOutline={item => viewerController?.goToOutline(item.target)} /> : null}
           </section>
         </section>
+        {typesetOn ? <PaneResizer side="right" label="调整排版面板宽度" width={typesetPaneWidth}
+          min={SIDEBAR_LIMITS.right.min} max={SIDEBAR_LIMITS.right.max} collapseThreshold={-Infinity}
+          onResize={commitTypesetWidth} onResizePreview={previewTypesetWidth}
+          onCollapsePreview={() => {}} onCollapse={() => {}} onExpand={() => {}}
+          onReset={() => commitTypesetWidth(SIDEBAR_LIMITS.right.default)}
+          onResizeStart={() => setResizingTypeset(true)} onResizeEnd={() => setResizingTypeset(false)} /> : null}
+        {typesetOn ? <Inspector pane="typeset" width={typesetPaneWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
+          page="document" outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} /> : null}
         {pairShown ? (
           <SplitPaneResizer
             ratio={activeSplitRatio}
@@ -5154,7 +5250,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
           knowledge={library.kind === "knowledge" ? { item: library.selectedKnowledge, onOpen: openKnowledge } : undefined}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
-        {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
+        {/* One properties pane at a time: beside the paper while laying out, else on the right. */}
+        {!documentOnly && !typesetOn && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
           page={inspectorPage} onPageChange={chooseInspectorPage} onDocumentPageUse={keepDocumentPage}
           relativePath={workspace && activeTab ? workspaceRelativePath(workspace.root.path, activeTab.file.path) : null} outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)}
           onSelect={(kind, id, options) => viewerController?.selectForProperties?.(kind, id, options) ?? false} rowHosts={propertyRowHosts}

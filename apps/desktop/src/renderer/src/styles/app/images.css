@@ -170,7 +170,7 @@
 .chalklee-image-tools > svg { flex: none; color: var(--cm-ui-muted); }
 
 .chalklee-image-tools button {
-  height: 24px;
+  height: 26px;
   padding: 0 8px 0 6px;
   color: var(--cm-ui-text);
   border: 0;
@@ -193,7 +193,7 @@
    so the icon sits in the middle of its hover fill. A dropdown's trigger keeps its own layout. */
 .chalklee-image-tools > button, .chalklee-image-tools-group > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .chalklee-image-tools > button > svg, .chalklee-image-tools-group > button > svg { flex: none; margin: 0; color: var(--cm-ui-muted); }
-.chalklee-image-tools > button.icon, .chalklee-image-tools-group > button.icon { width: 24px; padding: 0; color: var(--cm-ui-muted); }
+.chalklee-image-tools > button.icon, .chalklee-image-tools-group > button.icon { width: 26px; padding: 0; color: var(--cm-ui-muted); }
 .chalklee-image-tools > button.icon > svg, .chalklee-image-tools-group > button.icon > svg,
 .chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg,
 .chalklee-image-tools > button.danger:hover > svg { color: currentColor; }

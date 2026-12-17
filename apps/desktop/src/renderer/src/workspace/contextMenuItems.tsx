@@ -30,8 +30,6 @@ export interface WorkspaceTreeFileActions {
   onMerge?(files: WorkspaceFileNode[]): void;
   /** Set by the tree: asks where to split, then splits. */
   onSplit?(file: WorkspaceFileNode): void;
-  /** Opens the document and asks it to keep its look as a template, under a name. */
-  onSaveAsTemplate?(file: WorkspaceFileNode): void;
 }
 
 /** PDFs and ChalkLee can be merged and split: their pages and questions come apart exactly. */
@@ -49,7 +47,7 @@ export interface WorkspaceContextMenuActions {
   fileActions?: WorkspaceTreeFileActions;
   /** `newTab` keeps the current tab and opens the file beside it. */
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
-  onCreate?(kind: WorkspaceCreationKind, targetPath: string): void;
+  onCreate?(kind: WorkspaceCreationKind, targetPath: string, options?: { template: "pick" }): void;
   onRefresh?(): void;
   onReveal?(path: string): void;
   onCopyPath?(path: string, relative: boolean): void;
@@ -105,6 +103,7 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   if (canManage && node.kind === "directory" && onCreate) {
     contextItems.push(
       { value: "new-chalklee", label: "新建 ChalkLee", icon: <FilePlus2 size={14} />, disabled: editing, onSelect: () => onCreate("chalklee", node.path) },
+      { value: "new-chalklee-template", label: "用模板新建…", icon: <LayoutTemplate size={14} />, disabled: editing, onSelect: () => onCreate("chalklee", node.path, { template: "pick" }) },
       { value: "new-folder", label: "新建文件夹", icon: <FolderPlus size={14} />, disabled: editing, onSelect: () => onCreate("directory", node.path) }
     );
   }
@@ -138,11 +137,6 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
       { value: "rename", label: "重命名", icon: <Pencil size={14} />, shortcut: "F2", disabled: editing, onSelect: () => fileActions.onRename(node) }
     );
     if (fileActions.onSplit && combinableFile(node)) contextItems.push({ value: "split", label: "拆分", icon: <SquareSplitVertical size={14} />, disabled: editing, onSelect: () => fileActions.onSplit!(node) });
-    // A document's look is only known to its editor: the tree asks that one to keep it as a template.
-    if (fileActions.onSaveAsTemplate && node.kind === "file" && node.extension === "chalklee") {
-      contextItems.push({ value: "save-as-template", label: "另存为模板…", icon: <LayoutTemplate size={14} />, separatorBefore: true,
-        disabled: editing, onSelect: () => fileActions.onSaveAsTemplate!(node) });
-    }
   }
   // Where this computer offers its file manager, another device saves the files themselves.
   if (onDownload) {

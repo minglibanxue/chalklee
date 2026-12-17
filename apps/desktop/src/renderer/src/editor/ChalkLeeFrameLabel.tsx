@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory, redo, undo } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeBoxFrame } from "@chalklee/format";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export function normalizeChalkLeeFrameLabel(value: string) {
   return Array.from(value.replace(/[\r\n\t\u2028\u2029]+/g, " ")).slice(0, 120).join("");
@@ -28,35 +28,65 @@ function syncLabelText(element: HTMLElement, value: string) {
   }
 }
 
+/** The style a frame takes from how wide its title is printed. */
+export function chalkLeeFrameLabelWidthStyle(width: number | null): Record<string, string> | undefined {
+  return width ? { "--chalklee-frame-label-width": `${width}px` } : undefined;
+}
+
 /** A box's printed title, edited where it is printed; the box keeps it in its own node. */
-export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, readOnly = false, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction }: {
+export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, readOnly = false, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction, onWidth }: {
   editor: Editor;
   frame: ChalkLeeBoxFrame;
   /** The count a numbered box prints after its title, as the 1 of 例1. */
   count?: string;
   /** Whether a numbered box prints its title and count in 【】. */
   brackets?: boolean;
-  /** Sample template preview: the title shows as part of the box without inline renaming. */
+  /** The title is shown, not typed into: on a template's sample paper, or when it is its question's number. */
   readOnly?: boolean;
   labelTransaction(state: EditorState, value: string): Transaction | null;
   bodyTransaction(state: EditorState): Transaction | null;
   /** What the editor's selection becomes while the title is edited; the body by default. */
   focusTransaction?(state: EditorState): Transaction | null;
+  /** Hears how wide the title is printed, in pixels, whenever that changes. */
+  onWidth?(width: number): void;
 }) {
   const textRef = useRef<HTMLSpanElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
   const initialLabel = useRef(frame.label);
   const composing = useRef(false);
   useEffect(() => {
     if (!readOnly && textRef.current && !composing.current) syncLabelText(textRef.current, frame.label);
   }, [frame.label, readOnly]);
+  // The frame is told how wide its title is, so a style that sets the title beside the text (a badge) starts the text
+  // after it, however long the title: 【变式1-1】 as well as 例1.
+  const widthListener = useRef(onWidth);
+  widthListener.current = onWidth;
+  useLayoutEffect(() => {
+    const label = labelRef.current;
+    if (!label) return;
+    const measure = () => widthListener.current?.(label.offsetWidth);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(label);
+    return () => observer?.disconnect();
+  }, [readOnly]);
 
   if (readOnly) {
     return <span
+      ref={labelRef}
       className="chalklee-question-frame-label"
       data-chalklee-frame-label=""
       data-label-style={frame.labelStyle ?? "plain"}
       data-label-empty={!frame.label.trim() ? "true" : undefined}
       contentEditable={false}
+      // A title that is not typed into (its question's number) still takes the box when clicked, as a typed one does.
+      onMouseDown={editor.isEditable ? event => {
+        const transaction = focusTransaction(editor.state);
+        if (!transaction) return;
+        event.preventDefault();
+        editor.view.dispatch(transaction);
+        editor.view.focus();
+      } : undefined}
     >
       {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="open">【</span> : null}
       <span className="chalklee-question-frame-label-text">{frame.label}</span>
@@ -82,6 +112,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
   };
 
   return <span
+    ref={labelRef}
     className="chalklee-question-frame-label"
     data-chalklee-frame-label=""
     data-label-style={frame.labelStyle ?? "plain"}

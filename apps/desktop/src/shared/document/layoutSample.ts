@@ -1,5 +1,5 @@
 import type { ChalkLeeBlockNode, ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeQuestionContentBlock, ChalkLeeQuestionNode } from "@chalklee/format";
-import { applyChalkLeeLayout, chalkLeeDefaultBoxKeywords, chalkLeeDocumentBoxStyle, chalkLeeLabelKind, chalkLeeLayoutFromDocument, normalizeChalkLeeBoxKeywords, type ChalkLeeLayout } from "./layouts";
+import { applyChalkLeeLayout, chalkLeeDefaultBoxKeywords, chalkLeeDocumentBoxStyle, chalkLeeLabelKind, chalkLeeLayoutFromDocument, chalkLeeQuestionFrameStyles, normalizeChalkLeeBoxKeywords, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 
 /** Sample tabs are named by this, so no workspace file can be taken for one. */
@@ -8,16 +8,15 @@ export const isLayoutSamplePath = (path: string) => path.startsWith(LAYOUT_SAMPL
 export const isValidLayoutSamplePath = (path: string) => /^chalklee:layout-sample\/[\da-f-]{36}$/i.test(path);
 
 /** The fallback box on the sample paper: represents the template's default box style (`boxStyleRef`). */
-export const DEFAULT_SAMPLE_BOX_LABEL = "默认盒子";
-export const isDefaultSampleBoxLabel = (label: unknown) => typeof label === "string" && label.trim() === DEFAULT_SAMPLE_BOX_LABEL;
+export const DEFAULT_SAMPLE_BOX_LABEL = "默认框";
+/** The fallback box, by its name now or the one an earlier sample paper gave it. */
+export const isDefaultSampleBoxLabel = (label: unknown) => typeof label === "string" && [DEFAULT_SAMPLE_BOX_LABEL, "默认盒子"].includes(label.trim());
 
-/** Well-known handout box roles offered as one-click choices when adding a box type to a template. */
+/** Well-known framed types offered as one-click choices when adding one to a template; examples and practice are classes. */
 export const CHALKLEE_STANDARD_SAMPLE_BOXES: ReadonlyArray<{ kind: string; label: string; forQuestions: boolean }> = [
   { kind: "goal", label: "学习目标", forQuestions: false },
   { kind: "knowledge", label: "知识要点", forQuestions: false },
   { kind: "note", label: "注意", forQuestions: false },
-  { kind: "example", label: "例题", forQuestions: true },
-  { kind: "practice", label: "变式训练", forQuestions: true },
   { kind: "method", label: "方法总结", forQuestions: false }
 ];
 
@@ -44,6 +43,7 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     type: "question", attrs: { id: createId(), number: { mode: "auto" } },
     content: [{ type: "questionStem", attrs: { id: createId() }, content: stem }, ...rest]
   } as ChalkLeeQuestionNode);
+  const ofClass = (category: number, node: ChalkLeeQuestionNode): ChalkLeeQuestionNode => ({ ...node, attrs: { ...node.attrs, category } } as ChalkLeeQuestionNode);
   const options = (...labels: Array<[string, string]>) => ({
     type: "optionGroup", attrs: { id: createId() },
     content: labels.map(([label, latex]) => ({ type: "option", attrs: { id: createId(), label }, content: [paragraph(math(latex))] }))
@@ -52,7 +52,9 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const row = (cells: ReturnType<typeof cell>[], header = false) => ({ type: "tableRow", attrs: { id: createId(), ...(header ? { repeatAsHeader: true } : {}) }, content: cells });
 
   const defaultRef = layout.boxStyleRef && layout.boxStyles?.[layout.boxStyleRef] ? layout.boxStyleRef : undefined;
-  const namedEntries = Object.entries(layout.boxStyles ?? {}).filter(([ref, style]) => ref !== defaultRef && Boolean(style.frame?.label?.trim()));
+  // Questions' looks are shown on the questions of their classes, not as framed types.
+  const forQuestions = chalkLeeQuestionFrameStyles(layout);
+  const namedEntries = Object.entries(layout.boxStyles ?? {}).filter(([ref, style]) => ref !== defaultRef && !forQuestions.has(ref) && Boolean(style.frame?.label?.trim()));
   const used = new Set<string>();
   const takeRole = (kind: string): [string, ChalkLeeBoxStyle] | undefined => {
     const found = namedEntries.find(([ref, style]) => !used.has(ref) && chalkLeeLabelKind(style.frame?.label) === kind);
@@ -62,8 +64,9 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const goalEntry = takeRole("goal");
   const knowledgeEntry = takeRole("knowledge");
   const noteEntry = takeRole("note");
-  const exampleEntry = takeRole("example");
-  const practiceEntry = takeRole("practice");
+  // 例题 and 练习 are 二类、三类题, drawn in the frames the template gives those classes, not boxes of their own.
+  takeRole("example");
+  takeRole("practice");
   const methodEntry = takeRole("method");
   const extraEntries = namedEntries.filter(([ref]) => !used.has(ref));
 
@@ -75,7 +78,7 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const customQuestion = (label: string) => question(
     [paragraph("化简：", math("\\sqrt{24}-\\sqrt{6}"), "．")],
     region("questionAnswer", math("\\sqrt{6}")),
-    region("questionAnalysis", `套用模板时，标题为“${label}”的题目盒子会自动使用此样式。`)
+    region("questionAnalysis", `套用模板时，标题为“${label}”的框会自动使用此样式。`)
   );
 
   // Track exact styleRef per box node so two custom boxes never get collapsed during layout application.
@@ -96,11 +99,11 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     heading(3, "1．同类二次根式"),
     paragraph("二次根式加减时，先把各个二次根式化成最简二次根式，再把被开方数相同的二次根式合并．例如 ", math("\\sqrt{8}+\\sqrt{2}=2\\sqrt{2}+\\sqrt{2}=3\\sqrt{2}"), "．"),
     ...(noteEntry ? [sampleBox(noteEntry[1].frame!.label.trim(), noteEntry[0], paragraph("被开方数不同的二次根式不能合并，如 ", math("\\sqrt{2}+\\sqrt{3}"), " 不能写成 ", math("\\sqrt{5}"), "．"))] : []),
-    ...(exampleEntry || practiceEntry || methodEntry ? [heading(2, "二、典例精讲")] : []),
-    ...(exampleEntry ? [sampleBox(exampleEntry[1].frame!.label.trim(), exampleEntry[0], example)] : []),
-    ...(practiceEntry ? [sampleBox(practiceEntry[1].frame!.label.trim(), practiceEntry[0], variant)] : []),
+    heading(2, "二、典例精讲"),
+    ofClass(2, example),
+    ofClass(3, variant),
     ...(methodEntry ? [sampleBox(methodEntry[1].frame!.label.trim(), methodEntry[0], paragraph("一化：化成最简二次根式；二找：找出同类二次根式；三合并：合并同类二次根式．"))] : []),
-    heading(2, exampleEntry || practiceEntry || methodEntry ? "三、随堂练习" : "二、随堂练习"),
+    heading(2, "三、随堂练习"),
     question([paragraph("下列二次根式中，与 ", math("\\sqrt{2}"), " 是同类二次根式的是（　　）")],
       options(["A", "\\sqrt{4}"], ["B", "\\sqrt{8}"], ["C", "\\sqrt{12}"], ["D", "\\sqrt{20}"]),
       region("questionAnswer", "B"),
@@ -126,9 +129,9 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
       const questionBox = Boolean(style.frame?.numbered || style.breakInside === "avoid");
       return sampleBox(label, ref, questionBox
         ? customQuestion(label)
-        : paragraph(`这里是“${label}”盒子的示例内容，套用模板时标题为“${label}”的盒子会自动使用此样式。`));
+        : paragraph(`这里是“${label}”的示例内容，套用模板时标题为“${label}”的框会自动使用此样式。`));
     }),
-    sampleBox(DEFAULT_SAMPLE_BOX_LABEL, defaultRef, paragraph("未单独设样式的盒子会默认使用这里的样式，例如下表中哪些二次根式能与 ", math("\\sqrt{3}"), " 合并？")),
+    sampleBox(DEFAULT_SAMPLE_BOX_LABEL, defaultRef, paragraph("没有单独设样式的框默认用这里的样式，例如下表中哪些二次根式能与 ", math("\\sqrt{3}"), " 合并？")),
     {
       type: "table", attrs: { id: createId() },
       content: [
@@ -228,9 +231,23 @@ export function chalkLeeLayoutFromSampleDocument(
     }
   }
 
-  const { boxStyles: _oldStyles, boxStyleRef: _oldDefault, boxKeywords: _oldKeywords, ...rest } = base;
+  // Third: the frames the classes of questions are drawn in (例题框), kept under the names the classes give them.
+  let styles = base.styles;
+  for (const [kind, set] of Object.entries(styles?.categories ?? {})) {
+    const ref = set?.boxStyleRef;
+    if (!ref) continue;
+    const raw = sourceStyles[ref];
+    const named = kind === "2" ? "box.example" : kind === "3" ? "box.practice" : `box.class-${kind}`;
+    const key = raw ? nextStyles[ref] && JSON.stringify(nextStyles[ref]) === JSON.stringify(raw) ? ref : uniqueKey(PRESET_OR_MINE_REF.test(ref) ? named : ref) : null;
+    if (key && raw) nextStyles[key] = structuredClone(raw);
+    const { boxStyleRef: _ref, ...rest } = set;
+    styles = { ...styles!, categories: { ...styles!.categories, [kind]: key ? { ...rest, boxStyleRef: key } : rest } };
+  }
+
+  const { boxStyles: _oldStyles, boxStyleRef: _oldDefault, boxKeywords: _oldKeywords, styles: _oldTable, ...rest } = base;
   return {
     ...rest,
+    ...(styles ? { styles } : {}),
     ...(Object.keys(nextStyles).length ? { boxStyles: nextStyles } : {}),
     ...(nextDefaultRef ? { boxStyleRef: nextDefaultRef } : {}),
     ...(Object.keys(nextKeywords).length ? { boxKeywords: nextKeywords } : {})

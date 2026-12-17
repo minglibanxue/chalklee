@@ -117,10 +117,10 @@ img.ProseMirror-separator {
   counter-reset: chalklee-auto-question;
 }
 
-.chalklee-editor-content[contenteditable="true"]:not([data-layout-sample="true"] *) :where(p, h1, h2, h3, h4, h5, h6, pre, input, textarea, [contenteditable="plaintext-only"]) {
+.chalklee-editor-content[contenteditable="true"]:not(:is([data-layout-sample="true"], [data-typesetting="true"]) *) :where(p, h1, h2, h3, h4, h5, h6, pre, input, textarea, [contenteditable="plaintext-only"]) {
   caret-color: var(--cm-theme-accent-strong);
 }
-.chalklee-editor-content:not([data-layout-sample="true"] *) [contenteditable="true"]:not([data-node-view-content], [data-node-view-content-react]) {
+.chalklee-editor-content:not(:is([data-layout-sample="true"], [data-typesetting="true"]) *) [contenteditable="true"]:not([data-node-view-content], [data-node-view-content-react]) {
   caret-color: var(--cm-theme-accent-strong);
 }
 
@@ -237,6 +237,17 @@ img.ProseMirror-separator {
   orphans: 2;
   widows: 2;
 }
+
+/*
+ * 特殊段落 that no template or 排版 gives a look show what they are all the same: a paragraph set to 说明 or 引文 is
+ * seen to be one. What a template or the document's style sheet sets is drawn over these.
+ */
+.chalklee-editor-content [data-pstyle="role.subtitle"] { text-align: center; color: #60646c; letter-spacing: .08em; }
+.chalklee-editor-content [data-pstyle="role.byline"] { text-align: center; color: #60646c; font-size: .9em; }
+.chalklee-editor-content [data-pstyle="role.lead"] { font-family: var(--chalklee-latin-font, "Times New Roman"), "Kaiti SC", KaiTi, STKaiti, serif; }
+.chalklee-editor-content [data-pstyle="role.key"] { font-weight: 700; }
+.chalklee-editor-content [data-pstyle="role.note"] { color: #60646c; font-size: .9em; }
+.chalklee-editor-content [data-pstyle="role.quote"] { margin-inline: 2em; font-family: var(--chalklee-latin-font, "Times New Roman"), "Kaiti SC", KaiTi, STKaiti, serif; }
 
 .chalklee-editor-content p[data-chalklee-list] {
   display: list-item;

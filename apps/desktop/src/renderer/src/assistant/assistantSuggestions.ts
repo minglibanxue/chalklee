@@ -77,12 +77,12 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
   if (document?.kind === "chalklee" && document.template) {
     const pointed = context.pointedAt;
     if (pointed?.kind === "box") {
-      const name = pointed.label ? `“${pointed.label}”盒子` : "这个盒子";
+      const name = pointed.label ? `“${pointed.label}”` : "这个框";
       add(Palette, `给${name}换一种更协调的样式`);
     }
     add(Palette, "把整套模板的主色调换成墨绿色");
     add(Palette, "改成黑白打印也清楚的简洁风格");
-    add(SquareDashed, "把所有盒子统一成轻盈的圆角卡片");
+    add(SquareDashed, "把所有框统一成轻盈的圆角卡片");
     add(PencilLine, "把标题改成更大气的学术讲义风格");
     return list;
   }
@@ -94,12 +94,12 @@ export function assistantSuggestions(context: AssistantUiContext, hints: Assista
       add(ListChecks, `核对${name}的答案，补上分步解析`);
       add(TrendingUp, `把${name}改编得难一些`);
     } else if (pointed?.kind === "box") {
-      const name = pointed.label ? `“${pointed.label}”盒子` : "这个盒子";
+      const name = pointed.label ? `“${pointed.label}”` : "这个框";
       add(PencilLine, `精简${name}里的文字，意思不变`);
       add(Palette, `把${name}的样式改得更醒目`);
     } else if (pointed?.kind === "text") {
       add(PencilLine, "润色选中的内容，意思不变");
-      add(SquareDashed, "把选中的内容放进一个盒子");
+      add(SquareDashed, "给选中的内容加一个框");
     }
     if (basket) add(ListPlus, `把选题篮里的 ${basket} 道题插到末尾`);
     // A longer paper is most often asked to fit fewer sheets.

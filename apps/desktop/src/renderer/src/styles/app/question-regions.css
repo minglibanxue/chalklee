@@ -1,11 +1,12 @@
 /* Optional document ink. These labels and borders also survive PDF export. */
+.chalklee-question-object[data-question-frame],
 .chalklee-box[data-question-frame] {
   --chalklee-frame-unit: 1pt;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
-.chalklee-box > .chalklee-question-frame-label {
+:is(.chalklee-question-object, .chalklee-box) > .chalklee-question-frame-label {
   position: absolute;
   z-index: 1;
   top: 0;
@@ -45,6 +46,8 @@
 }
 .chalklee-question-frame-label-text:empty::before { content: attr(aria-placeholder); opacity: .65; pointer-events: none; }
 .chalklee-question-frame-label[data-label-empty="true"] { opacity: 0; }
+.chalklee-question-object:hover > .chalklee-question-frame-label[data-label-empty="true"],
+.chalklee-question-object.is-editing > .chalklee-question-frame-label[data-label-empty="true"],
 .chalklee-box:is(:hover, :focus-within) > .chalklee-question-frame-label[data-label-empty="true"],
 .chalklee-question-frame-label[data-label-empty="true"]:focus-within { opacity: 1; }
 
@@ -127,6 +130,11 @@
 
 /* 素线：标题字距略开，保持克制。 */
 [data-frame-design="line"] > .chalklee-question-frame-label { letter-spacing: .05em; }
+
+[data-question-frame] > .chalklee-question-object-head > .chalklee-question-grip,
+[data-question-frame] > .chalklee-question-object-head > .chalklee-question-basket-mark {
+  left: calc(-40px - var(--chalklee-question-padding-left));
+}
 
 /* A stem opening with text carries the number on its first baseline. Target the number slot so
    :has() invalidation does not revisit unrelated spans such as the formulas in the question bank. */
@@ -250,8 +258,8 @@
   color: var(--design-solution-text, currentColor);
 }
 
-/* 盒子本身就是框：盒子里的答案与解析不再画自己的框线，免得框里套框；标签和底色照旧。 */
-.chalklee-box[data-question-frame] {
+/* 带框的题和盒子本身就是框：里面的答案与解析不再画自己的框线，免得框里套框；标签和底色照旧。 */
+:is(.chalklee-box, .chalklee-question-object)[data-question-frame] {
   --chalklee-solution-rule: transparent;
 }
 
@@ -1088,12 +1096,12 @@
 
 /* A title on the top edge of a question frame or box stays whole at a page break: the space it needs is the
    wrapper's padding, which a break never removes, and the frame's own space above shrinks to match. */
-.chalklee-paper .chalklee-editor-content .node-box[data-frame-room="true"] {
+.chalklee-paper .chalklee-editor-content :is(.node-box, .node-question, .node-questionGroup)[data-frame-room="true"] {
   --chalklee-frame-label-room: 10pt;
   padding-top: var(--chalklee-frame-label-room);
   margin-top: max(0pt, calc(var(--chalklee-frame-space-before, 0pt) - var(--chalklee-frame-label-room)));
 }
-.chalklee-paper .chalklee-editor-content [data-frame-room="true"] > .chalklee-box {
+.chalklee-paper .chalklee-editor-content [data-frame-room="true"] > :is(.chalklee-box, .chalklee-question-object[data-question-frame]) {
   margin-top: 0 !important;
   break-before: avoid;
 }

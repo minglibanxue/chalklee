@@ -122,7 +122,7 @@
 [data-chalklee-page-break][data-output]::after,
 [data-chalklee-page-break][data-output] > span { display: none; }
 .chalklee-image-tools .app-select { width: 108px; flex: none; }
-.chalklee-image-tools .app-select > .app-select-trigger { height: 24px; padding: 0 5px 0 6px; border: 0; border-radius: 5px; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
+.chalklee-image-tools .app-select > .app-select-trigger { height: 26px; padding: 0 5px 0 6px; border: 0; border-radius: 5px; color: var(--cm-ui-text); background: transparent; font-size: var(--cm-font-size-small); }
 .chalklee-image-tools .app-select > .app-select-trigger[aria-expanded="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .chalklee-image-tools .chalklee-image-layout { width: max-content; }
 .chalklee-image-tools .chalklee-image-layout > .app-select-trigger { gap: 4px; }
@@ -402,7 +402,7 @@
   gap: 2px;
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-color-popover .chalklee-color-swatch {
+:is(.chalklee-editor-toolbar, .chalklee-style-color-popover) .chalklee-toolbar-color-popover .chalklee-color-swatch {
   width: 20px;
   min-width: 20px;
   height: 20px;
@@ -413,8 +413,8 @@
   box-shadow: none;
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-color-popover .chalklee-color-swatch:hover,
-.chalklee-editor-toolbar .chalklee-toolbar-color-popover .chalklee-color-swatch.active {
+:is(.chalklee-editor-toolbar, .chalklee-style-color-popover) .chalklee-toolbar-color-popover .chalklee-color-swatch:hover,
+:is(.chalklee-editor-toolbar, .chalklee-style-color-popover) .chalklee-toolbar-color-popover .chalklee-color-swatch.active {
   position: relative;
   z-index: 1;
   color: inherit;
@@ -437,7 +437,7 @@
   gap: 4px;
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-color-reset {
+:is(.chalklee-editor-toolbar, .chalklee-style-color-popover) .chalklee-toolbar-color-reset {
   width: 100%;
   height: 32px;
   margin: 0;
@@ -453,12 +453,12 @@
   justify-content: center;
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-color-reset:hover {
+:is(.chalklee-editor-toolbar, .chalklee-style-color-popover) .chalklee-toolbar-color-reset:hover {
   color: var(--cm-ui-heading);
   background: var(--cm-theme-hover-bg);
 }
 
-.chalklee-editor-toolbar .chalklee-toolbar-color-reset.active {
+:is(.chalklee-editor-toolbar, .chalklee-style-color-popover) .chalklee-toolbar-color-reset.active {
   color: var(--cm-ui-heading);
   background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }

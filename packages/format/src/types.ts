@@ -373,11 +373,12 @@ export type ChalkLeeQuestionGroupNode = {
 export type ChalkLeeQuestionAttrs = {
   id: ChalkLeeId;
   /**
-   * What the question is for in the lesson — 例题 taught with, 练习 after it, 作业 to take home. A template's
-   * question cards set each of the three apart, and a new question follows the one before it until a heading says
-   * otherwise. Omitted, the question takes the template's own 题目 look.
+   * The 题类 the question belongs to, by which kind it is: 1 for the first, 2 for the second… What the kind is called
+   * (例题, 练习) and how it numbers its questions (例1, 例2, apart from the paper's numbers) are said by
+   * `appearance.styles.categories` and its looks by the `q.<n>` styles, so a question keeps its kind in any template.
+   * Omitted, the question is a plain 题目 numbered with the paper.
    */
-  category?: "example" | "practice" | "homework";
+  category?: number;
   /** How a question is answered, as converters and documents before ChalkLee 0.4 say it. ChalkLee turns it into `typeName` as it reads a file and never writes it. */
   kind?: string;
   number: ChalkLeeQuestionNumber;

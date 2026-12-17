@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readChalkLeeArchive } from "@chalklee/format";
+import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { defaultPage, paragraph } from "@chalklee/word";
 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: vi.fn() } }));
@@ -244,10 +245,10 @@ describe("converting by rules", () => {
     expect(result.record.conversion).toMatchObject({ strategy: "rules-v1", status: "converted", calls: [] });
     expect((await readdir(root)).sort()).toEqual([".chalklee", "讲义.chalklee", "讲义.md"]);
     const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
-    // The worked examples are numbered 例1, 例2 as printed.
+    // The worked examples are of the 题类 例题, which numbers them 例1, 例2 as printed.
     expect(document.content.content.map(block => block.type)).toEqual(["heading", "question", "question"]);
     const questions = document.content.content.filter((block: any) => block.type === "question") as any[];
-    expect(questions.map(question => question.attrs.number)).toEqual([{ mode: "fixed", label: "例1" }, { mode: "fixed", label: "例2" }]);
+    expect(questions.map(question => [question.attrs.category, question.attrs.number])).toEqual([[2, { mode: "auto" }], [2, { mode: "auto" }]]);
     expect(questions[0].content.find((part: any) => part.type === "optionGroup").content).toHaveLength(2);
     expect(importText(questions[1].content.find((part: any) => part.type === "questionAnalysis"))).toContain("凑十");
   });
@@ -386,7 +387,9 @@ describe("converting by rules", () => {
       const result = await importDocumentByRules(root, input, signal, () => {});
       expect(result.record.conversion?.followUp).toBeUndefined();
       const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
-      const question = (block: any) => [block.attrs.number.label ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map((part: any) => importText(part).trim())];
+      // A question its 题类 numbers is shown as the paper prints it, 例1.
+      const { names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+      const question = (block: any) => [block.attrs.number.label ?? names.get(block.attrs.id) ?? block.attrs.number.mode, ...block.content.filter((part: any) => ["questionStem", "questionAnalysis"].includes(part.type)).map((part: any) => importText(part).trim())];
       return document.content.content.map((block: any) => block.type !== "question" ? block.type : question(block));
     };
     // The practice numbered from 1 again was taken for example 1 explaining question 1 once more. An example is

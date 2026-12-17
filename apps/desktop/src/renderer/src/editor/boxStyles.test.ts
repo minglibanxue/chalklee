@@ -4,13 +4,13 @@ import { history, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../shared/document/boxPresets";
-import { chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleTransaction } from "./boxStyles";
+import { chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleToKindTransaction, chalkLeeApplyBoxStyleTransaction } from "./boxStyles";
 import { ChalkLeeBoxKeyboardExtension, ChalkLeeBoxNode } from "./extensions/boxNodes";
 import type { Plugin } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeBoxLabel, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
 const p = (id: string) => schema.nodes.paragraph.create({ id }, schema.text("内容"));
@@ -90,5 +90,31 @@ describe("choosing a box style", () => {
     const view = { state: current, dispatch: () => { throw new Error("nothing is written"); } } as unknown as EditorView;
     expect(plugin.props.handlePaste!.call(plugin, view, { clipboardData: { getData: () => "明天第三节课" } } as unknown as ClipboardEvent, null as never)).toBe(true);
     expect(plugin.props.handleTextInput!.call(plugin, view, 1, 1, "x", () => current.tr)).toBe(true);
+  });
+});
+
+describe("排版里给一种盒子换样式", () => {
+  const titles = (current: EditorState) => current.doc.content.content.map(node => chalkLeeBoxLabel(current.doc.attrs.runtimeLayout as ChalkLeeEditorLayout, node.attrs));
+
+  it("gives every box of the kind the look, keeps their titles, leaves other kinds, and undoes in one step", () => {
+    const before = state([
+      box("a", { styleRef: "box.example", label: "例1" }), box("b", { styleRef: "box.example", label: "例2" }),
+      box("c", { styleRef: "box.example", label: "变式1" }), box("d", { styleRef: "box.note" }), box("e", { styleRef: "box.note" })
+    ], layout({ "box.example": { frame: { label: "例题" } }, "box.note": { frame: { label: "注意" } } }));
+    const examples = before.apply(chalkLeeApplyBoxStyleToKindTransaction(before, "b", preset("grid"))!);
+    expect(refs(examples)).toEqual(["box.preset-grid", "box.preset-grid", "box.example", "box.note", "box.note"]);
+    const notes = examples.apply(chalkLeeApplyBoxStyleToKindTransaction(examples, "d", preset("sticky"))!);
+    expect(refs(notes)).toEqual(["box.preset-grid", "box.preset-grid", "box.example", "box.preset-sticky", "box.preset-sticky"]);
+    expect(titles(notes)).toEqual(["例1", "例2", "变式1", "注意", "注意"]);
+    expect(undo(notes, tr => { expect(tr.doc.eq(examples.doc)).toBe(true); })).toBe(true);
+  });
+
+  it("gives boxes added later the look of the type a new box is, and other titles keep the old default", () => {
+    const before = state([box("a"), box("b", { label: "方法1" }), box("c", { label: "学习目标" })], layout({ "box.plain": { frame: { label: "" } } }, "box.plain"));
+    const after = before.apply(chalkLeeApplyBoxStyleToKindTransaction(before, "a", preset("grid"))!);
+    // A title of its own makes a type of its own: 方法1 and 学习目标 keep the old look.
+    expect(refs(after)).toEqual(["box.preset-grid", "box.plain", "box.plain"]);
+    expect((after.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.preset-grid");
+    expect(titles(after).slice(1)).toEqual(["方法1", "学习目标"]);
   });
 });

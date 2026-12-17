@@ -37,6 +37,8 @@ export interface AgentQuestionPatch {
     note?: string | null;
     /** Where a whole question comes from, as 2018 蛟川二模, printed after its number; null or blank removes it. */
     citation?: string | null;
+    /** 几类题: 1 or null 一类, 2 二类, 3 三类… */
+    category?: number | null;
   };
 }
 export interface AgentQuestionEdit { questionId: string; patch: AgentQuestionPatch }
@@ -91,7 +93,7 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
     : ["mathInline", "blockMath"].includes(node.type) ? `$${node.attrs?.latex ?? ""}$`
     : (node.content ?? []).map(text).join(node.type === "paragraph" ? "" : " ");
   // Numbers as the paper prints them (shared/document/numbering.ts).
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const { places, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   const visit = (nodes: any[], parentId?: string) => {
     for (const node of nodes) {
       if (node.type === "heading" && !parentId) {
@@ -103,7 +105,7 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
       if (node.type === "question" || node.type === "questionGroup") {
         const own = typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : undefined;
         const questionType = parentId ? own : questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName }, headings.filter(Boolean).reverse(), course);
-        questions.push({ id: node.attrs.id, type: node.type, number: frames.get(node.attrs.id)?.name ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "")),
+        questions.push({ id: node.attrs.id, type: node.type, number: names.get(node.attrs.id) ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "")),
           ...(parentId ? { parentId } : {}), section, ...(questionType ? { questionType } : {}), text: text(node), node });
         for (const region of node.content) if (region.type === "subQuestionList") visit(region.content, node.attrs.id);
       } else if (node.type === "box") visit(node.content, parentId);
@@ -215,6 +217,9 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     // A note speaks for a whole question; a group's speaks for its subquestions.
     if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
     if (matches[0].parentId && patch.attrs?.citation != null && questionCitation(patch.attrs.citation)) throw new Error("小题不能单独写出处，请写在所在题组上。");
+    if (matches[0].parentId && patch.attrs && "category" in patch.attrs) throw new Error("小题跟着所在的大题分类，请设在题组上。");
+    // 一类 is the ordinary question: it is written as none.
+    if (patch.attrs && "category" in patch.attrs && (patch.attrs as any).category === 1) (patch.attrs as any).category = null;
     if (patch.attrs) for (const [key, value] of Object.entries(patch.attrs)) {
       const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value) : value;
       if (kept === null) delete (question.attrs as any)[key];

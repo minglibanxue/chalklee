@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import {
+  questionCategoryByName,
   assignDuplicateGroups,
   createDocumentQuestionIndexer,
   publicQuestionBankEntry,
@@ -503,11 +504,26 @@ describe("question bank search", () => {
     expect(questionCopyEdits(copies, { note: "3 班错得多" })).toEqual([{ path: "/w/甲.chalklee", questionId: "a", set: { note: "3 班错得多" } }]);
     expect(questionAttributeValues({ tags: ["函数", ""], difficulty: "extreme", score: 3, note: "  讲过 " })).toEqual({ tags: ["函数"], difficulty: null, score: 3, note: "讲过", category: null });
     // 题类 is one of the three a paper counts, and anything else reads as not set.
-    expect(questionAttributeValues({ category: "practice" }).category).toBe("practice");
-    expect(questionAttributeValues({ category: "exercise" }).category).toBeNull();
-    expect(normalizeQuestionAttributePatch({ category: "homework" })).toEqual({ category: "homework" });
+    expect(questionAttributeValues({ category: 2 }).category).toBe(2);
+    expect(questionAttributeValues({ category: "练习" }).category).toBeNull();
+    expect(normalizeQuestionAttributePatch({ category: 4 })).toEqual({ category: 4 });
     expect(normalizeQuestionAttributePatch({ category: null })).toEqual({ category: null });
-    expect(() => normalizeQuestionAttributePatch({ category: "exercise" })).toThrow("题类无效。");
+    expect(() => normalizeQuestionAttributePatch({ category: "变式" })).toThrow("题类无效");
+    // 组卷 across documents may set a class by name: 二类题, or what it prints.
+    expect(normalizeQuestionAttributePatch({ categoryName: " 变式 " })).toEqual({ categoryName: "变式" });
+    expect(() => normalizeQuestionAttributePatch({ categoryName: "a b" })).toThrow("题类名须为");
+    const named = createEmptyChalkLeeDocument("讲义");
+    named.appearance = { ...named.appearance, styles: { version: 1, paragraphs: {}, categories: { 3: { label: "巩固" } } } };
+    named.content.content = [{ type: "question", attrs: { id: "q", number: { mode: "auto" }, category: 3 }, content: [] }] as never;
+    // A class's name, or a prefix a class prints, is that class; another prefix takes a class of its own after 三类.
+    expect(questionCategoryByName(named, { categoryName: "二类题" })?.set).toEqual({ category: 2 });
+    expect(questionCategoryByName(named, { categoryName: "巩固" })?.set).toEqual({ category: 3 });
+    const added = questionCategoryByName(named, { categoryName: "变式", tags: ["函数"] })!;
+    expect(added.set).toEqual({ tags: ["函数"], category: 4 });
+    expect(added.document.appearance.styles?.categories).toEqual({ 3: { label: "巩固" }, 4: { label: "变式" } });
+    expect(named.appearance.styles?.categories).toEqual({ 3: { label: "巩固" } });
+    expect(questionCategoryByName(named, { categoryName: null })?.set).toEqual({ category: null });
+    expect(questionCategoryByName(named, { tags: null })).toBeNull();
     // A note from the window is kept as the paper keeps it; a blank one removes the note.
     expect(normalizeQuestionAttributePatch({ note: " 3 班错得多 \n" })).toEqual({ note: "3 班错得多" });
     expect(normalizeQuestionAttributePatch({ note: "  " })).toEqual({ note: null });

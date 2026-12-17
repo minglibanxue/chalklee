@@ -1,5 +1,5 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { CopyPlus, Ellipsis, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
@@ -10,6 +10,7 @@ import { chalkLeeBoxStylesCss } from "./boxStyles";
 import { chalkLeeRunningFontFamilies } from "./ChalkLeeRunningLines";
 import { chalkLeeBoxStyleAppearance } from "./layoutAppearance";
 import { CHALKLEE_LAYOUT_SAVED_EVENT } from "./layoutSampleTab";
+import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
 
 /** What document properties need to offer the document's whole look. */
 export interface ChalkLeeDocumentLooks {
@@ -34,6 +35,10 @@ export interface ChalkLeeDocumentLooks {
   editSample?(layout: ChalkLeeLayout, builtIn: boolean): void;
   /** Opens a blank sample paper to design and save a brand-new template. */
   createSample?(): void;
+  /** The look with the document's words in it, for a template new documents start from. */
+  withContent?(): ChalkLeeLayout;
+  /** Starts a new ChalkLee beside this document in a template, its name entered in the tree. */
+  newDocument?(layout: ChalkLeeLayout): void;
 }
 
 const NAME_LIMIT = 40;
@@ -125,6 +130,8 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const [saved, setSaved] = useState<ChalkLeeLayout[] | null>(null);
   const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // 存为模板先起名字，可以连文档内容一起存：用它新建的文档从这些内容开始。
+  const [saving, setSaving] = useState<{ layout: ChalkLeeLayout; withContent?: ChalkLeeLayout } | null>(null);
   useEffect(() => {
     let current = true;
     const refresh = () => {
@@ -155,14 +162,14 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
     const base = !looks.current ? "我的模板" : taken ? `${looks.current} 副本` : looks.current;
     let name = base.slice(0, NAME_LIMIT);
     for (let index = 2; names.has(name); index++) name = `${base.slice(0, NAME_LIMIT - 4)}（${index}）`;
-    library!.saveLayout({ ...looks.own, name, ...(looks.own.design ? { design: { ...looks.own.design, name } } : {}) })
-      .then(items => {
-        setSaved(items);
-        looks.adopt(name);
-        setRenaming(name);
-        looks.notice(`已存为我的模板“${name}”，可以直接改名`);
-      })
-      .catch(fail("保存"));
+    const withContent = looks.withContent?.();
+    setSaving({ layout: { ...looks.own, name }, ...(withContent ? { withContent: { ...withContent, name } } : {}) });
+  };
+  const savedAs = (name: string) => {
+    setSaving(null);
+    library?.listLayouts?.().then(setSaved).catch(() => undefined);
+    looks.adopt(name);
+    looks.notice(`已存为我的模板“${name}”`);
   };
   const update = (layout: ChalkLeeLayout) => library?.saveLayout({ ...looks.own, name: layout.name, ...(looks.own.design ? { design: { ...looks.own.design, name: layout.name } } : {}) })
     .then(items => { setSaved(items); looks.notice(`已把“${layout.name}”更新为这份文档的样子，用过它的其他文档在模板里再点一下就换上新样子`); })
@@ -187,7 +194,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
     const current = looks.current === layout.name;
     const edited = current && changed;
     // The teacher's own can be edited, renamed and deleted; a built-in one copied to edit, except 无, which has nothing to copy.
-    const hasMenu = own || (Boolean(looks.editSample) && layout.name !== CHALKLEE_NO_LAYOUT);
+    const hasMenu = own || ((Boolean(looks.editSample) || Boolean(looks.newDocument)) && layout.name !== CHALKLEE_NO_LAYOUT);
     return (
       <div key={`${own ? "mine" : "builtin"}-${layout.name}`} className="chalklee-box-style-thumb-cell chalklee-layout-thumb-cell">
         <button type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current}
@@ -238,6 +245,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
         </div>
       </div>
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.layout.name}的操作`} onClose={() => setMenu(null)} items={[
+        ...(looks.newDocument ? [{ value: "new", label: "用它新建文档", icon: <FilePlus2 size={14} />, onSelect: () => looks.newDocument?.(menu.layout) }] : []),
         ...(menu.own && changed && looks.current === menu.layout.name ? [{ value: "update", label: "更新为当前样子", icon: <RefreshCw size={14} />,
           onSelect: () => void update(menu.layout) }] : []),
         // A built-in template stays the app's: editing it makes the teacher's own copy.
@@ -249,6 +257,8 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
         ] : [])
       ]} /> : null}
+      {saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
+        onSaved={savedAs} onClose={() => setSaving(null)} /> : null}
     </div>
   );
 }

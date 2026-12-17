@@ -285,6 +285,7 @@
   }
 
   .app-shell.inspector-explicit-open .workspace-inspector { display: flex; }
+  .app-shell .workspace-inspector.is-typeset-pane { display: flex; }
   .app-shell.inspector-explicit-open .workspace-left-column { display: none; }
 }
 
@@ -398,3 +399,5 @@
 @media print {
   .question-rail { display: none; }
 }
+/* 排版 ends where it is laid out too, not only at the toolbar's mode. */
+.app-shell .inspector-typeset-close { flex: none; margin-left: auto; }

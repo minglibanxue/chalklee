@@ -4,7 +4,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance, ChalkLeeTextAppearance } from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
-import { chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
+import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
 import type { ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -76,13 +76,15 @@ export function chalkLeeHeadingPresetTransaction(state: EditorState, preset: Cha
 }
 
 /** One undoable step that gives every answer and analysis the preset's look; a filled look also prints backgrounds. */
-export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: ChalkLeeSolutionPreset) {
+export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: ChalkLeeSolutionPreset | null, category?: number) {
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
-  const css = chalkLeeDesignWithSolutionPreset(design?.css, preset);
+  // A class of its own (二类题): a preset for its questions' labels, or none to mark them as 一类题's.
+  const css = category === undefined ? preset ? chalkLeeDesignWithSolutionPreset(design?.css, preset) : design?.css ?? ""
+    : chalkLeeDesignWithClassSolutionPreset(design?.css, category, preset);
   if (css === (design?.css ?? "")) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
-  if (preset.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
+  if (preset?.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;
 }
 

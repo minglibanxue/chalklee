@@ -11,7 +11,7 @@ export function normalizedChalkLeeBoxStyleName(value: unknown) {
 
 /** Why a value cannot be a box style, or null: checked as a minimal document's only box style would be. */
 export function chalkLeeBoxStyleProblem(style: unknown): string | null {
-  if (!style || typeof style !== "object" || Array.isArray(style)) return "不是盒子样式。";
+  if (!style || typeof style !== "object" || Array.isArray(style)) return "不是框样式。";
   if (!isChalkLeeBoxStyleShape(style)) return "样式内容不完整或不正确。";
   const { css } = style;
   if (css) {

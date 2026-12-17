@@ -68,26 +68,20 @@ describe("contextual properties presentation", () => {
     expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="版面"]')).not.toBeNull();
   });
 
-  it("offers the question page on a paper with questions and the box page on one with boxes, each stepping through its own", () => {
-    // A paper without either has the document's properties alone.
+  it("offers the question page on a paper with questions, and no page for boxes, whose looks are laid out in 排版", () => {
+    // A paper without questions has the document's properties alone.
     expect(tabs(render(null))).toEqual([]);
     expect(render(null)).toContain("文档属性");
     expect(tabs(render(null, file, page, undefined, undefined, { questions: 3 }))).toEqual([["文档", "true", false], ["题目", "false", false]]);
-    const boxes = [{ id: "b1", label: "知识梳理" }, { id: "b2", label: "例题" }, { id: "b3", label: "第 3 个盒子" }];
-    expect(tabs(render(null, file, page, undefined, undefined, { questions: 3, boxes }))).toEqual([["文档", "true", false], ["题目", "false", false], ["盒子", "false", false]]);
-    expect(tabs(render(null, file, page, undefined, undefined, { boxes }))).toEqual([["文档", "true", false], ["盒子", "false", false]]);
+    const boxes = [{ id: "b1", label: "知识梳理" }, { id: "b2", label: "例题" }];
+    expect(tabs(render(null, file, page, undefined, undefined, { questions: 3, boxes }))).toEqual([["文档", "true", false], ["题目", "false", false]]);
+    expect(tabs(render(null, file, page, undefined, undefined, { boxes }))).toEqual([]);
+    // Asked for a box's page, the properties show the document's.
+    expect(render(null, file, page, undefined, undefined, { boxes, box: boxes[1], page: "box" })).toContain("文档属性");
     // A cover, contents, header or footer opens over the document's page, not on a page of the switch.
     expect(tabs(render(null, file, page, undefined, undefined, { subject: { kind: "paperElement", element: "header" } }))).toEqual([]);
-    // The box page names the box and steps to those around it; the question selected stays for its own page.
-    const boxPage = render("q2", file, page, undefined, undefined, { questions: 3, boxes, box: boxes[1], page: "box" });
-    expect(tabs(boxPage).map(tab => tab[1])).toEqual(["false", "false", "true"]);
-    const { document } = parseHTML(boxPage);
-    const step = (label: string) => document.querySelector<HTMLButtonElement>(`.inspector-section-heading [aria-label="${label}"]`)!;
-    expect([step("上一个盒子").disabled, step("下一个盒子").disabled]).toEqual([false, false]);
-    expect(document.querySelector(".inspector-section-detail")?.textContent).toBe("例题");
-    // Left on a page whose question or box is gone, it says what to do.
+    // Left on a page whose question is gone, it says what to do.
     expect(render(null, file, page, undefined, undefined, { questions: 3, page: "question" })).toContain("在纸上选中题目");
-    expect(render(null, file, page, undefined, undefined, { boxes, page: "box" })).toContain("在纸上选中盒子");
   });
 
   it("keeps paper inside document properties without subject or document tag controls", () => {

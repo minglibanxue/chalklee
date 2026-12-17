@@ -13,15 +13,16 @@ function alreadyThatType(state: EditorState, value: string) {
 }
 
 /**
- * ⌘/Ctrl+1~6 set the paragraphs the caret is in to 标题 1~6, and ⌘/Ctrl+0 back to 正文 — the same step the 段落类型
- * menu takes, so the keys and the menu never disagree. What they change is what the paragraph is, not how it looks:
+ * ⌥⌘1~6 (Ctrl+Alt+1~6 on Windows) set the paragraphs the caret is in to 标题 1~6, and ⌥⌘0 back to 正文, as in Google
+ * Docs — the same step the 段落类型 menu takes, so the keys and the menu never disagree. ⌘0 alone is the window's
+ * 实际大小 and ⌘1~9 commonly switch tabs, so the keys take Option as well. What they change is what the paragraph is, not how it looks:
  * the paper draws it by the template's style sheet, so every heading 1 of the document follows one look.
  *
  * A paragraph inside a question or a box has no heading of its own: the keys leave it alone (and are not swallowed).
  */
 export const ChalkLeeBlockStyleKeysExtension = Extension.create({
   name: "chalkLeeBlockStyleKeys",
-  // Ahead of the editor's own keymap, so Ctrl+0~6 never types a character.
+  // Ahead of the editor's own keymap, so the keys never type a character.
   priority: 1_000,
   addKeyboardShortcuts() {
     const set = (value: string) => () => {
@@ -36,13 +37,13 @@ export const ChalkLeeBlockStyleKeysExtension = Extension.create({
       return true;
     };
     return {
-      "Mod-0": set("paragraph"),
-      "Mod-1": set("heading-1"),
-      "Mod-2": set("heading-2"),
-      "Mod-3": set("heading-3"),
-      "Mod-4": set("heading-4"),
-      "Mod-5": set("heading-5"),
-      "Mod-6": set("heading-6")
+      "Mod-Alt-0": set("paragraph"),
+      "Mod-Alt-1": set("heading-1"),
+      "Mod-Alt-2": set("heading-2"),
+      "Mod-Alt-3": set("heading-3"),
+      "Mod-Alt-4": set("heading-4"),
+      "Mod-Alt-5": set("heading-5"),
+      "Mod-Alt-6": set("heading-6")
     };
   }
 });

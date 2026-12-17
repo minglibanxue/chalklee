@@ -1,6 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { CHALKLEE_QUESTION_CATEGORIES, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { isChalkLeeCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 
 /**
  * What one paragraph of the paper is, written as the 段落类型 menu writes it. A paragraph's type is what the paper
@@ -63,10 +62,10 @@ export type ChalkLeeTypeCoverage = {
 const HEAD_FORMS: ReadonlyArray<{ pattern: RegExp; level: number; why: string }> = [
   { pattern: /^[一二三四五六七八九十]{1,3}[、.．]/, level: 1, why: "「一、」开头的编号" },
   { pattern: /^[（(][一二三四五六七八九十]{1,3}[）)]/, level: 2, why: "「（一）」开头的编号" },
-  { pattern: /^\d{1,2}[、.．](?!\d)/, level: 3, why: "「1.」开头的编号" },
-  { pattern: /^[（(]\d{1,2}[）)]/, level: 4, why: "「（1）」开头的编号" },
-  { pattern: /^[①-⑳]/, level: 5, why: "「①」开头的编号" }
+  { pattern: /^\d{1,2}[、.．](?!\d)/, level: 3, why: "「1.」开头的编号" }
 ];
+/** 目录里的一行：名字后面隔开写着页码，如「第1讲 三角形的性质 1」。 */
+const CONTENTS_LINE = /\S[ \t\u3000]+\d{1,3}$/;
 /** 一段正文不会这么短，也不会没有句末标点；超过这个长度的一律按正文看。 */
 const MAX_HEAD_WORDS = 32;
 /** 有句号、分号或问号的一行是一句话，不是标题。 */
@@ -78,18 +77,26 @@ const UNNUMBERED_LEVEL = 2;
 
 /**
  * Whether a body paragraph reads like a head, and which level it would be: the numbering it carries says the level,
- * and a short unnumbered line takes the level of the section it is in. A line with a full stop is a sentence, and one
- * that opens like a question ("例3 计算…") is a question, so neither is ever taken for a head.
+ * and a short unnumbered line in bold takes the level of the section it is in. A line with a full stop is a sentence,
+ * one that opens like a question ("例3 计算…") is a question, a line with a formula in it is part of the text, and a
+ * contents line ends in its page number, so none of these is ever taken for a head. （1） and ① number the points of a
+ * paragraph far more often than its heads, and are left as they are.
  */
 function headingIn(node: ProseMirrorNode, level: number): { level: number; reason: string } | null {
   const words = node.textContent.replace(/\s+/g, " ").trim();
   if (words.length < 2 || words.length > MAX_HEAD_WORDS) return null;
   if (!/[\u3400-\u9fffA-Za-z]/.test(words) || SENTENCE_MARK.test(words)) return null;
-  if (QUESTION_LIKE.test(words)) return null;
+  if (QUESTION_LIKE.test(words) || CONTENTS_LINE.test(words)) return null;
+  let plain = true, bold = true;
+  node.forEach(child => {
+    if (!child.isText) { if (child.type.name !== "hardBreak") plain = false; return; }
+    if (!child.marks.some(mark => mark.type.name === "bold")) bold = false;
+  });
+  if (!plain) return null;
   const form = HEAD_FORMS.find(item => item.pattern.test(words));
   if (form) return { level: form.level, reason: form.why };
   if (/^[【〔][^】〕]{1,16}[】〕]$/.test(words)) return { level: UNNUMBERED_LEVEL, reason: "【】括起的一行" };
-  return { level, reason: "短行、没有句末标点" };
+  return bold ? { level, reason: "加粗的短行，没有句末标点" } : null;
 }
 
 /**
@@ -99,15 +106,14 @@ function headingIn(node: ProseMirrorNode, level: number): { level: number; reaso
 export function chalkLeeTypeCoverage(doc: ProseMirrorNode): ChalkLeeTypeCoverage {
   const counts = Object.fromEntries(CHALKLEE_BLOCK_TYPES.map(type => [type, 0])) as ChalkLeeTypeCounts;
   const objects = { box: 0, table: 0, image: 0, other: 0 };
-  const byCategory = { example: 0, practice: 0, homework: 0 } as Record<ChalkLeeQuestionCategory, number>;
+  const byCategory: Record<ChalkLeeQuestionCategory, number> = {};
   const suggestions: ChalkLeeTypeSuggestion[] = [];
   let total = 0, unset = 0, level = UNNUMBERED_LEVEL;
 
   const take = (question: ProseMirrorNode) => {
     total += 1;
-    const name = typeof question.attrs.category === "string" ? question.attrs.category.trim() : "";
-    const known = CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === name);
-    if (known) byCategory[known.id] += 1;
+    const name = question.attrs.category;
+    if (isChalkLeeCategory(name)) byCategory[name] = (byCategory[name] ?? 0) + 1;
     else unset += 1;
   };
   // 盒子里的例题也是这一份的题；题组算一道，小题由题组自己编号。
@@ -144,47 +150,3 @@ export function chalkLeeTypeCoverage(doc: ProseMirrorNode): ChalkLeeTypeCoverage
   return { counts, objects, questions: { total, byCategory, unset }, suggestions };
 }
 
-/** 待确认的段落：像标题却还是正文的这些，加上没设题类的题。 */
-export const chalkLeeTypeGaps = (coverage: ChalkLeeTypeCoverage) => coverage.suggestions.length + coverage.questions.unset;
-
-/**
- * 一个文字段落改成另一种类型，是一步可撤销的改动：只换这一段的类型，字一个不动。标题退回正文、正文升成标题、
- * 正文变成列表都在这里，段落类型清单拿它把一整列建议一次写完。
- */
-export function chalkLeeBlockTypesTransaction(
-  state: EditorState, picks: readonly { position: number; value: ChalkLeeBlockType }[]
-): Transaction | null {
-  const transaction = state.tr;
-  for (const pick of [...picks].sort((left, right) => right.position - left.position)) {
-    const node = transaction.doc.nodeAt(pick.position);
-    if (!node || !chalkLeeBlockTypeOf(node)) continue;
-    const level = /^heading-([1-6])$/.exec(pick.value)?.[1];
-    const listType = pick.value === "ordered" || pick.value === "bullet" ? pick.value : null;
-    if (!level && !listType && pick.value !== "paragraph") continue;
-    transaction.setNodeMarkup(pick.position, level ? state.schema.nodes.heading : state.schema.nodes.paragraph, {
-      ...node.attrs, level: level ? Number(level) : node.attrs.level, listType,
-      listStart: listType === "ordered" ? node.attrs.listStart : null
-    }, node.marks);
-  }
-  return transaction.docChanged ? transaction.scrollIntoView() : null;
-}
-
-/**
- * 没写题类的题一次写成同一类：纸上的编号随即变成例1、练习1，题类自己的样式也跟着来。题组和盒子里的题都算，
- * 题组里的小题不算——它由题组编号。
- */
-export function chalkLeeCategoryBulkTransaction(state: EditorState, category: ChalkLeeQuestionCategory): Transaction | null {
-  const positions: number[] = [];
-  const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((child, offset) => {
-    if (child.type.name === "box") visit(child, start + offset + 1);
-    else if ((child.type.name === "question" || child.type.name === "questionGroup") && !child.attrs.category) positions.push(start + offset);
-  });
-  visit(state.doc, 0);
-  if (!positions.length) return null;
-  const transaction = state.tr;
-  for (const position of positions.sort((left, right) => right - left)) {
-    const node = transaction.doc.nodeAt(position);
-    if (node) transaction.setNodeMarkup(position, undefined, { ...node.attrs, category });
-  }
-  return transaction.docChanged ? transaction : null;
-}

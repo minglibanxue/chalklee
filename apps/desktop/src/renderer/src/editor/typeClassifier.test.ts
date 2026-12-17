@@ -12,16 +12,18 @@ const schema = getSchema([
   ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
 ]);
 const text = (id: string, words: string) => schema.nodes.paragraph.create({ id }, schema.text(words));
+/** A short line in bold, as a pasted head is: the rule reads it as a head of its section. */
+const bold = (id: string, words: string) => schema.nodes.paragraph.create({ id }, schema.text(words, [schema.marks.bold.create()]));
 const heading = (id: string, level: number, words: string) => schema.nodes.heading.create({ id, level }, schema.text(words));
 const doc = (content: Parameters<typeof schema.nodes.doc.create>[1]) => schema.nodes.doc.create(null, content);
 
 const paper = () => doc([
   heading("h1", 1, "二次根式的加减"),
   heading("h2", 2, "一、知识梳理"),
-  text("p1", "同类二次根式"),
+  bold("p1", "同类二次根式"),
   text("p2", "几个二次根式化成最简二次根式以后，如果被开方数相同，这几个二次根式就叫做同类二次根式。"),
   heading("h3", 2, "二、典型例题"),
-  text("p3", "计算下列各式的值")
+  bold("p3", "计算下列各式的值")
 ]);
 const suggestions = (document: ReturnType<typeof doc>) => chalkLeeTypeCoverage(document).suggestions;
 
@@ -35,7 +37,7 @@ describe("问 AI 之前", () => {
     // 它在「一、知识梳理」这一节里，后面跟的是正文第一句。
     expect(first.section).toBe("一、知识梳理");
     expect(first.next).toContain("几个二次根式化成最简二次根式");
-    expect(first.guess).toEqual({ type: "heading-2", reason: "短行、没有句末标点" });
+    expect(first.guess).toEqual({ type: "heading-2", reason: "加粗的短行，没有句末标点" });
     expect(asked.rest).toBe(0);
   });
 

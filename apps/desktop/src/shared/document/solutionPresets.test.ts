@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { compileChalkLeeBoxStyleCss, compileChalkLeeDesign } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeDesignWithHeadingPreset } from "./headingPresets";
-import { CHALKLEE_SOLUTION_PRESETS, chalkLeeBoxCssWithSolutionPreset, chalkLeeBoxSolutionPreset, chalkLeeCurrentSolutionPreset, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
+import {
+  CHALKLEE_SOLUTION_PRESETS, chalkLeeBoxCssWithSolutionPreset, chalkLeeBoxSolutionPreset, chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset,
+  chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset
+} from "./solutionPresets";
 
 describe("answer and analysis looks", () => {
   it("are all valid document CSS", () => {
@@ -65,5 +68,31 @@ describe("answer and analysis looks of a box style", () => {
     const custom = "[data-chalklee-box] { --design-solution-color: #ad5700; }";
     expect(chalkLeeBoxSolutionPreset(custom)).toBeNull();
     expect(chalkLeeBoxCssWithSolutionPreset(custom, null)).toBe("");
+  });
+});
+
+describe("answer and analysis looks of a class of question", () => {
+  const preset = (id: string) => CHALKLEE_SOLUTION_PRESETS.find(item => item.id === id)!;
+
+  it("follow 一类题 until the class takes one of its own, and go back to it", () => {
+    const red = chalkLeeDesignWithSolutionPreset("", preset("red"));
+    expect(chalkLeeClassSolutionPreset(red, 2)).toBe("document");
+    const tagged = chalkLeeDesignWithClassSolutionPreset(red, 2, preset("tag"));
+    expect(() => compileChalkLeeDesign(tagged, "scope")).not.toThrow();
+    expect(compileChalkLeeDesign(tagged, "scope")).toContain('[data-chalklee-category="2"]');
+    expect(tagged).toContain('[data-chalklee-category="2"]');
+    expect(chalkLeeClassSolutionPreset(tagged, 2)).toBe(preset("tag"));
+    expect(chalkLeeClassSolutionPreset(tagged, 3)).toBe("document");
+    // The class's block leaves the document's preset as it is, and the document's leaves the class's.
+    expect(chalkLeeCurrentSolutionPreset(tagged)).toBe(preset("red"));
+    const card = chalkLeeDesignWithSolutionPreset(tagged, preset("card"));
+    expect(chalkLeeCurrentSolutionPreset(card)).toBe(preset("card"));
+    expect(chalkLeeClassSolutionPreset(card, 2)).toBe(preset("tag"));
+    expect(chalkLeeDesignWithClassSolutionPreset(card, 2, null)).toBe(chalkLeeDesignWithSolutionPreset("", preset("card")));
+  });
+
+  it("put back the application's look for what the class's preset leaves out", () => {
+    const css = chalkLeeDesignWithClassSolutionPreset(chalkLeeDesignWithSolutionPreset("", preset("red")), 2, preset("standard"));
+    expect(css).toMatch(/\[data-chalklee-category="2"\] \{[^}]*--design-solution-color: initial;/);
   });
 });

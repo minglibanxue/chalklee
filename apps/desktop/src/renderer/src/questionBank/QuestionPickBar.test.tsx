@@ -10,7 +10,7 @@ let container: HTMLElement;
 const props = () => ({
   count: 3, documents: 1, pickAll: null as { count: number; title: string } | null, invertible: 8, pickScope: "library" as const,
   insertInto: null, removal: null, busy: false,
-  onPickAll: vi.fn(), onInvert: vi.fn(), onCategory: vi.fn() as ((category: string | null) => void) | null,
+  onPickAll: vi.fn(), onInvert: vi.fn(), onCategory: vi.fn() as ((choice: { category: number | null; name: string } | null) => void) | null,
   onAsk: vi.fn(), onBasket: vi.fn(), onInsert: vi.fn(), onRemoval: vi.fn(), onCompose: vi.fn(), onClear: vi.fn()
 });
 
@@ -39,7 +39,7 @@ const buttons = () => [...document.body.querySelectorAll<HTMLButtonElement>(".qu
 const button = (label: string) => buttons().find(item => item.textContent === label);
 const press = (element: Element | undefined) => act(() => { (element as HTMLElement).click(); });
 
-function show(overrides: Partial<ReturnType<typeof props>> = {}) {
+function show(overrides: Partial<ReturnType<typeof props> & { categories: ReadonlyArray<{ category: number; name: string; meta?: string }> }> = {}) {
   const merged = { ...props(), ...overrides };
   act(() => root.render(<QuestionPickBar {...merged} />));
   return merged;
@@ -57,18 +57,28 @@ describe("选题条", () => {
     expect(button("反选")).toBeUndefined();
   });
 
-  it("sets 题类 for the ticked questions at once, 未设置 clearing it", () => {
+  it("sets ticked questions to 一类, 二类 or 三类 at once, 一类 making them plain again", () => {
     const bar = show();
     const trigger = document.body.querySelector<HTMLButtonElement>(".question-pick-category .app-select-trigger");
-    expect(trigger?.textContent).toBe("设题类");
+    expect(trigger?.textContent).toBe("设为");
     press(trigger ?? undefined);
     const options = () => [...document.body.querySelectorAll<HTMLButtonElement>(".app-select-menu .app-select-option")];
-    expect(options().map(option => option.textContent)).toEqual(["例题", "练习", "作业", "未设置"]);
-    press(options().find(option => option.textContent === "练习"));
-    expect(bar.onCategory).toHaveBeenLastCalledWith("practice");
+    // With no document to go by, the three every document has: each document sets the same class.
+    expect(options().map(option => option.textContent)).toEqual(["一类题", "二类题", "三类题"]);
+    press(options().find(option => option.textContent === "三类题"));
+    expect(bar.onCategory).toHaveBeenLastCalledWith({ category: 3, name: "三类题" });
     press(document.body.querySelector(".question-pick-category .app-select-trigger") ?? undefined);
-    press(options().find(option => option.textContent === "未设置"));
+    press(options().find(option => option.textContent === "一类题"));
     expect(bar.onCategory).toHaveBeenLastCalledWith(null);
+  });
+
+  it("offers the open document's classes, each with what it prints", () => {
+    const bar = show({ categories: [{ category: 1, name: "一类题", meta: "1." }, { category: 2, name: "二类题", meta: "例1" }, { category: 4, name: "四类题", meta: "变式1-1" }] });
+    press(document.body.querySelector<HTMLButtonElement>(".question-pick-category .app-select-trigger") ?? undefined);
+    const options = [...document.body.querySelectorAll<HTMLButtonElement>(".app-select-menu .app-select-option")];
+    expect(options.map(option => option.textContent)).toEqual(["一类题1.", "二类题例1", "四类题变式1-1"]);
+    press(options.find(option => option.textContent?.startsWith("四类题")));
+    expect(bar.onCategory).toHaveBeenLastCalledWith({ category: 4, name: "四类题" });
   });
 
   it("leaves 题类 out where the questions cannot be written", () => {

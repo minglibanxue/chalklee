@@ -1,6 +1,6 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { NodeSelection, type EditorState } from "@tiptap/pm/state";
-import { chalkLeeNumberingFrame, chalkLeeQuestionCounter, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle } from "@chalklee/format";
+import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { chalkLeeCategoryEnsured, chalkLeeNumberingFrame, chalkLeeQuestionCounter, isChalkLeeCategory, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle } from "@chalklee/format";
 import { chalkLeeStyleCopy } from "../../../shared/document/numbering";
 import { chalkLeeBoxCssWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeBoxLabel, chalkLeeBoxStyle, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -27,17 +27,21 @@ export function chalkLeeBoxNamedQuestionIds(doc: ProseMirrorNode): Set<string> {
   return ids;
 }
 
-/** Whether the box's style numbers it by its title (例1, 例2), and whether that can be offered: it holds questions or is numbered. */
-export function chalkLeeBoxNumbering(state: EditorState, boxId: string): { on: boolean; questions: number } | null {
+/**
+ * Whether the box's style numbers it by its title (例1, 例2), and whether that can be offered: it holds questions or is
+ * numbered. `category` is the 题类 of the single question it holds, which then numbers it.
+ */
+export function chalkLeeBoxNumbering(state: EditorState, boxId: string): { on: boolean; questions: number; category: number | null } | null {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   let found: ProseMirrorNode | null = null;
   state.doc.forEach(node => { if (node.type.name === "box" && node.attrs.id === boxId) found = node; });
   const box = found as ProseMirrorNode | null;
   if (!box) return null;
   const on = Boolean(chalkLeeBoxStyle(layout, box.attrs.styleRef).frame?.numbered);
-  let questions = 0;
-  box.forEach(child => { if (isQuestion(child)) questions++; });
-  return on || questions ? { on, questions } : null;
+  const held: ProseMirrorNode[] = [];
+  box.forEach(child => { if (isQuestion(child)) held.push(child); });
+  const category = held.length === 1 && isChalkLeeCategory(held[0].attrs.category) ? held[0].attrs.category : null;
+  return on || held.length ? { on, questions: held.length, category } : null;
 }
 
 type PlacedBox = { node: ProseMirrorNode; position: number };
@@ -128,6 +132,10 @@ export function chalkLeeBoxSolutionsTransaction(state: EditorState, boxId: strin
  * written with their number (例1, 例2) become the style's title 例; turned off, each box keeps the title it showed and
  * numbers the paper would move stay as printed, so nothing on the paper changes but the order no longer renumbers
  * them. One undoable step; the box stays selected.
+ *
+ * A box around a single question prints that question's number, which its 题类 gives: turned on, a question of none
+ * takes the 题类 of the title (例 is 例题; another title starts one of that name); turned off, the box shows no title
+ * and the question prints its number itself.
  */
 export function chalkLeeBoxNumberingTransaction(state: EditorState, boxId: string, numbered: boolean) {
   // Off is kept as `false`, so the titles it leaves (例1, 例2) are not taken for numbering again when the document opens.
@@ -147,7 +155,9 @@ export function chalkLeeBoxNumberingTransaction(state: EditorState, boxId: strin
     const counter = chalkLeeQuestionCounter();
     for (const { node } of boxes) {
       const shown = counter.box(counted(node), contentOf(node));
-      if (shown?.title && memberSet.has(node)) titles.set(node, shown.title);
+      if (!shown?.title || !memberSet.has(node)) continue;
+      // The number is its question's: the question prints it once the box no longer does.
+      titles.set(node, shown.label !== undefined ? "" : shown.title);
     }
   }
   const transaction = state.tr;
@@ -159,7 +169,31 @@ export function chalkLeeBoxNumberingTransaction(state: EditorState, boxId: strin
       transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "fixed", label } });
     }
   }
-  return restyled(state, change, titles, transaction);
+  restyled(state, change, titles, transaction);
+  return numbered ? withCategories(transaction, members, word) : transaction;
+}
+
+/** The single questions of these boxes that have no 题类 take the one named by the boxes' title, so it numbers them. */
+function withCategories(transaction: Transaction, members: readonly PlacedBox[], word: string) {
+  const loose: number[] = [];
+  for (const { position } of members) {
+    const box = transaction.doc.nodeAt(position);
+    const held: number[] = [];
+    box?.forEach((child, offset) => { if (isQuestion(child)) held.push(position + 1 + offset); });
+    if (held.length === 1 && !isChalkLeeCategory(transaction.doc.nodeAt(held[0])!.attrs.category)) loose.push(held[0]);
+  }
+  if (!loose.length || !word) return transaction;
+  const layout = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const used: number[] = [];
+  transaction.doc.descendants(node => { if (isChalkLeeCategory(node.attrs.category)) used.push(node.attrs.category); return !node.isTextblock; });
+  const ensured = layout ? chalkLeeCategoryEnsured(layout.styles, word, used) : null;
+  if (!ensured || !layout) return transaction;
+  transaction.setDocAttribute("runtimeLayout", { ...layout, styles: ensured.table });
+  for (const at of loose) {
+    const question = transaction.doc.nodeAt(at)!;
+    transaction.setNodeMarkup(at, undefined, { ...question.attrs, category: ensured.category, number: { mode: "auto" } });
+  }
+  return transaction;
 }
 
 /**

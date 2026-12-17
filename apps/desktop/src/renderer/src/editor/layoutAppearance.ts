@@ -1,4 +1,4 @@
-import { chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
@@ -96,6 +96,24 @@ export function chalkLeeBoxStyleAppearance(style: ChalkLeeBoxStyle) {
   // A box always has a frame so its title has a place, even when a style only sets a border.
   const withFrame: ChalkLeeBoxStyle = style.frame ? style : { ...style, frame: { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain" } };
   return chalkLeeFrameAppearance(withFrame);
+}
+
+/** The frame look a class of questions has (二类题 in 例题框), or null: 一类 and classes without one draw none. */
+export function chalkLeeClassFrameName(layout: ChalkLeeEditorLayout | null | undefined, category: unknown): string | null {
+  const kind = chalkLeeQuestionCategoryOf(category);
+  if (!isChalkLeeNumberedCategory(kind)) return null;
+  const ref = layout?.styles?.categories?.[String(kind)]?.boxStyleRef;
+  return ref && layout?.boxStyles?.[ref] ? ref : null;
+}
+
+/** What a question of a framed class draws: its frame's look and the style it is named by; null when it has none. */
+export type ChalkLeeClassFrame = { name: string; style: Record<string, string | number>; frame: NonNullable<ReturnType<typeof chalkLeeBoxStyleAppearance>["runtimeFrame"]> };
+
+export function chalkLeeClassFrame(layout: ChalkLeeEditorLayout | null | undefined, category: unknown): ChalkLeeClassFrame | null {
+  const name = chalkLeeClassFrameName(layout, category);
+  if (!name) return null;
+  const { runtimeStyle, runtimeFrame } = chalkLeeBoxStyleAppearance(layout!.boxStyles[name]);
+  return runtimeFrame ? { name, style: runtimeStyle as Record<string, string | number>, frame: runtimeFrame } : null;
 }
 
 /** The effective title of a box: its own, otherwise its style's. */

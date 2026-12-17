@@ -77,9 +77,9 @@ it("names what a question is for in the lesson, and nothing else", () => {
     appearance: CHALKLEE_STANDARD_APPEARANCE,
     content: { type: "doc", content: [question(attrs)] }
   });
-  for (const category of ["example", "practice", "homework"]) expect(chalkLeeSchemaErrors(paper({ category }))).toEqual([]);
-  expect(chalkLeeSchemaErrors(paper({ category: "exam" }))).not.toEqual([]);
-  expect(chalkLeeSchemaErrors(paper({ category: null }))).not.toEqual([]);
+  // A question keeps which kind it is; what the kind is called lives with the document's styles.
+  for (const category of [1, 2, 20]) expect(chalkLeeSchemaErrors(paper({ category }))).toEqual([]);
+  for (const category of [0, 21, 1.5, "例题", "", null]) expect(chalkLeeSchemaErrors(paper({ category }))).not.toEqual([]);
 });
 
 it("accepts a paragraph style sheet and refuses one written for something no paragraph is", () => {
@@ -93,6 +93,8 @@ it("accepts a paragraph style sheet and refuses one written for something no par
   expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, ...styles("body") }))).toEqual([]);
   expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, ...styles("q.stem") }))).toEqual([]);
   expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, ...styles("role.key") }))).toEqual([]);
+  expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, ...styles("q.2.stem") }))).toEqual([]);
+  expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, ...styles("q.练习.stem") }))).not.toEqual([]);
   expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, ...styles("q.stem.deep") }))).not.toEqual([]);
   expect(chalkLeeSchemaErrors(paper({ ...CHALKLEE_STANDARD_APPEARANCE, styles: { version: 1, paragraphs: { body: { id: "body", name: "正文", look: { fontSizePt: 999 } } } } }))).not.toEqual([]);
   // The sheet's own checks name what the schema cannot: a base that is not there.
@@ -100,10 +102,11 @@ it("accepts a paragraph style sheet and refuses one written for something no par
   expect(chalkLeeSchemaErrors(document)).toEqual([]);
   expect(validateChalkLeeSemantics(document).map(issue => issue.code)).toContain("style-table");
 
-  // 例题、练习、作业各自的编号写法随样式表一起存，别的题类写不进来。
+  // 文档的题类按名字随样式表一起存，各带编号写法；不能当题类名的写不进来。
   const categories = (value: unknown) => paper({ ...CHALKLEE_STANDARD_APPEARANCE, styles: { version: 1, paragraphs: {}, categories: value } });
-  expect(chalkLeeSchemaErrors(categories({ example: { label: "例", labelColor: "#aa0000", brackets: true } }))).toEqual([]);
-  expect(chalkLeeSchemaErrors(categories({ exam: { label: "考" } }))).not.toEqual([]);
-  expect(chalkLeeSchemaErrors(categories({ example: { numberStyle: "roman" } }))).not.toEqual([]);
-  expect(chalkLeeSchemaErrors(categories({ example: { labelColor: "red" } }))).not.toEqual([]);
+  expect(chalkLeeSchemaErrors(categories({ 1: { name: "例题", label: "例", labelColor: "#aa0000", brackets: true }, 3: { name: "变式", numberStyle: "sub" }, 4: {} }))).toEqual([]);
+  expect(chalkLeeSchemaErrors(categories({ 例题: { label: "考" } }))).not.toEqual([]);
+  expect(chalkLeeSchemaErrors(categories({ 1: { name: "a b" } }))).not.toEqual([]);
+  expect(chalkLeeSchemaErrors(categories({ 1: { numberStyle: "roman" } }))).not.toEqual([]);
+  expect(chalkLeeSchemaErrors(categories({ 例题: { labelColor: "red" } }))).not.toEqual([]);
 });

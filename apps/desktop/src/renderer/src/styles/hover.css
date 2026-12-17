@@ -121,7 +121,6 @@
     .chalklee-question-bar > button.selected,
     .chalklee-box-bar > button.selected,
     .chalklee-knowledge-bar > button.selected,
-    .chalklee-knowledge-bar-more[aria-expanded="true"],
     .source-beside-capture-trigger[aria-pressed="true"],
     .source-beside-link-trigger[aria-pressed="true"],
     .chalklee-image-tools button.active,
@@ -159,7 +158,9 @@
     .chalklee-paper-view-details.is-customized > .chalklee-paper-view-details-trigger,
     .chalklee-paper-view-details-trigger[aria-expanded="true"],
     .chalklee-view-settings-chip[aria-pressed="true"],
-    .chalklee-toolbar-split-tray.is-single > .chalklee-toolbar-source-trigger.active
+    .chalklee-toolbar-split-tray.is-single > .chalklee-toolbar-source-trigger.active,
+    .chalklee-question-bar > button[aria-expanded="true"],
+    .app-select.chalklee-type-tag > .app-select-trigger[aria-expanded="true"]
   ):hover {
     color: var(--cm-ui-selected-fg);
     background: var(--cm-ui-selected-bg);
@@ -311,4 +312,5 @@
 
 .answer-links :is(.answer-links-label button, .answer-links-row button, button.answer-links-row):hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
 
+.chalklee-style-swatch:hover, .chalklee-style-swatch[aria-expanded="true"], .chalklee-tidy-words:hover { background: var(--cm-theme-hover-bg); }
 .start-page-secondary:hover { background: var(--cm-theme-hover-bg); }

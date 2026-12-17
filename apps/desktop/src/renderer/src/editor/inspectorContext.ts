@@ -75,6 +75,18 @@ export interface ChalkLeeInspectorTarget {
   /** The questions and which have answers and analyses, counted while the properties show. */
   questionStats?: ChalkLeeQuestionStats;
   revealQuestionWithout?(region: "answer" | "analysis"): void;
+  /**
+   * 排版: the document laid out rather than written. While on, the pane is the layout's own — tidying, the template,
+   * the look of each kind of paragraph, the page — and the properties of what is selected wait until it is off.
+   */
+  typeset?: ChalkLeeTypeset;
+}
+
+export interface ChalkLeeTypeset {
+  on: boolean;
+  set(on: boolean): void;
+  /** The template the document follows, for the row that opens 排版; null for a look of its own. */
+  template: string | null;
 }
 
 export interface ChalkLeePaperCourse { subject: string | null; stage: string | null }
@@ -98,7 +110,8 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.openPaperElement === next.openPaperElement
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
-    && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout ? current : next;
+    && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout
+    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set && current.typeset?.template === next.typeset?.template ? current : next;
 }
 
 export function sameChalkLeeInspectorSubject(a: ChalkLeeInspectorSubject | null | undefined, b: ChalkLeeInspectorSubject | null | undefined) {
@@ -137,6 +150,9 @@ export const ChalkLeeInspectorContext = createContext<{
   /** Where the document's looks go, on the document page: its layout, headings, question numbers and answers. */
   stylesHost?: HTMLDivElement | null;
   setStylesHost?(host: HTMLDivElement | null): void;
+  /** Where 排版 puts its 整理, first on its pane: spaces, paragraph types and question kinds to tidy. */
+  tidyHost?: HTMLDivElement | null;
+  setTidyHost?(host: HTMLDivElement | null): void;
   /** Over each page, where a row opened from it shows its choices, with a way back. */
   subpageHosts?: Record<ChalkLeeInspectorPage, HTMLDivElement | null>;
   setSubpageHosts?: Record<ChalkLeeInspectorPage, (host: HTMLDivElement | null) => void>;
@@ -149,6 +165,10 @@ export const ChalkLeeInspectorContext = createContext<{
   propertiesAvailable?: boolean;
   /** Opens the properties at the requested page, as the paper's commands ask. */
   showProperties(kind: ChalkLeeInspectorTab): void;
+  /** 排版 begun or ended: its panel takes the right pane, and gives it back as it was. */
+  typesetSide?(on: boolean): void;
+  /** A box's look asked for on a paper: 排版 begins with the box's kind picked. */
+  typesetBox?(position: number): void;
   /** A request to ChalkLee AI in the teacher's words; a draft waits in the message box. Absent without the assistant. */
   askAssistant?(text: string, options?: { draft?: boolean }): void;
   /** A template's sample paper: what its styles keep is the template's, not a document's. */

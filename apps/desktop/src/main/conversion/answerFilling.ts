@@ -70,8 +70,8 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
       text, ...(existingAnswer ? { existingAnswer } : {}), needs, images: parts.flatMap(part => imagesOf(part))
     };
   };
-  const { places, frames } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
-  const number = (question: Node, fallback: string) => frames.get(question.attrs?.id)?.name
+  const { places, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  const number = (question: Node, fallback: string) => names.get(question.attrs?.id)
     ?? (question.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label) : String(places.get(question.attrs?.id) ?? fallback));
   // The type teachers see, from the question, its section heading or its shape.
   const course = questionPaperTypeCourse(document, "");

@@ -1,39 +1,49 @@
 import type { EditorState } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_QUESTION_CATEGORIES, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook,
-  chalkLeeQuestionStyleKey, chalkLeeStyleKeyFor, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
-  type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
+  CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook,
+  chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
+  type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { CHALKLEE_ROLE_NAMES } from "../../../shared/document/specialParagraphs";
 
 /** What a style's own entry sets; `null` takes the field off again, so the style follows what it is based on. */
 export type ChalkLeeStylePatch = { [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null };
 
+/** The uses a paragraph can be marked with, by the names a teacher knows them by; another use keeps the name it was given. */
+export { CHALKLEE_ROLE_NAMES };
+
 /** The name the panel shows for a key, and the name a style saved under it carries. */
-export function chalkLeeStyleKeyLabel(key: string): string {
+export function chalkLeeStyleKeyLabel(key: string, styles?: ChalkLeeStyleTable): string {
   const heading = /^h([1-6])$/.exec(key);
   if (heading) return `标题 ${heading[1]}`;
-  const question = /^q\.([a-z]+)(?:\.([a-z]+))?$/.exec(key);
-  if (question) {
-    const category = CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === question[1])?.name;
-    const region = CHALKLEE_QUESTION_REGIONS.find(item => item.id === (question[2] ?? ""))?.name ?? question[2];
-    if (category) return `${category}·${region}`;
+  // A class picked whole in 排版 (class.2) is called by its name: 二类题.
+  const whole = /^class\.([0-9]+)$/.exec(key);
+  if (whole) return chalkLeeCategoryName(styles, Number(whole[1]));
+  // A class's own looks: 二类题, and 二类题的题干.
+  const category = chalkLeeCategoryStyleKey(key);
+  if (category) {
+    const name = chalkLeeCategoryName(styles, category.category);
+    const region = category.region ? CHALKLEE_QUESTION_REGIONS.find(item => item.id === category.region)?.name : null;
+    return region ? `${name}的${region}` : name;
   }
-  return ({ body: "正文", "q.stem": "题干", "q.option": "选项", "q.answer": "答案", "q.analysis": "解析" } as Record<string, string>)[key]
-    ?? (/^role\.(.+)$/.exec(key)?.[1] ?? key);
+  // A special paragraph goes by the name the teacher or the template gave it: 说明 renamed 提示.
+  const role = /^role\.(.+)$/.exec(key)?.[1];
+  if (role) return styles?.paragraphs?.[key]?.name?.trim() || (CHALKLEE_ROLE_NAMES[role] ?? role);
+  return ({ body: "正文", "q.stem": "题干", "q.option": "选项", "q.answer": "答案", "q.analysis": "解析" } as Record<string, string>)[key] ?? key;
 }
 
-/** The keys the panel offers, in the order it lists them; the document's own `role` keys follow. */
-export const CHALKLEE_PANEL_STYLE_KEYS = ["h1", "h2", "h3", "h4", "h5", "h6", "body"] as const;
-
-/** A question card: what a 例题, a 练习 or a 作业 looks like, part by part. */
-export const CHALKLEE_QUESTION_CARDS: ReadonlyArray<{ id: string; name: string; keys: ReadonlyArray<{ key: string; name: string }> }> =
-  CHALKLEE_QUESTION_CATEGORIES.map(category => ({
-    id: category.id,
-    name: category.name,
-    keys: CHALKLEE_QUESTION_REGIONS.map(region => ({ key: chalkLeeQuestionStyleKey(category.id, region.id), name: region.name }))
-  }));
+/** The heading levels the document uses, for 标题's rows; a document without headings yet is offered the first three. */
+export function chalkLeeHeadingLevelsIn(doc: EditorState["doc"]): number[] {
+  const levels = new Set<number>();
+  doc.descendants(node => {
+    if (node.type.name === "heading") levels.add(Number(node.attrs.level) || 1);
+    // Headings sit at the top of the paper or in a box, never inside a question.
+    return node.type.name !== "question" && node.type.name !== "questionGroup";
+  });
+  return levels.size ? [...levels].sort((left, right) => left - right) : [1, 2, 3];
+}
 
 /** The look a key shows now: what its style sets, over whatever it is based on. */
 export function chalkLeeStyleLookIn(state: EditorState, key: string): ChalkLeeParagraphLook {
@@ -43,8 +53,9 @@ export function chalkLeeStyleLookIn(state: EditorState, key: string): ChalkLeePa
 
 /** Whether the document writes a style of its own for the key, rather than showing the template's. */
 export function chalkLeeStyleIsOwn(state: EditorState, key: string): boolean {
-  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  return Boolean(layout?.styles?.paragraphs?.[key]);
+  const own = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles?.paragraphs?.[key];
+  // A name of its own is not a look.
+  return Boolean(own && (Object.keys(own.look ?? {}).length || own.basedOn));
 }
 
 /** The `role` keys the document's paragraphs use, so a style can be written for each without typing a name. */
@@ -55,11 +66,6 @@ export function chalkLeeRoleKeys(doc: { descendants(callback: (node: { type: { n
     if (key?.startsWith("role.")) keys.add(key);
   });
   return [...keys].sort((left, right) => left.localeCompare(right, "zh-CN"));
-}
-
-/** How many paragraph types the document sets for itself, as the “样式” row counts them. */
-export function chalkLeeOwnStyleCount(layout: ChalkLeeEditorLayout | null | undefined): number {
-  return Object.keys(layout?.styles?.paragraphs ?? {}).length;
 }
 
 const inRange = (value: unknown, low: number, high: number) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
@@ -103,10 +109,12 @@ export function chalkLeeStyleTableWith(table: ChalkLeeStyleTable | undefined, ke
     else if (value !== undefined) look[field] = value;
   }
   const paragraphs = { ...current.paragraphs };
-  // A style based on another still says something with no fields of its own: it is that style, under its own name.
-  if (Object.keys(look).length || own?.basedOn) paragraphs[key] = { id: key, name: own?.name ?? chalkLeeStyleKeyLabel(key), ...(own?.basedOn ? { basedOn: own.basedOn } : {}), look };
+  // A style based on another still says something with no fields of its own: it is that style, under its own name; so
+  // does a special paragraph given a name of its own.
+  if (Object.keys(look).length || own?.basedOn || renamedRole(key, own?.name)) paragraphs[key] = { id: key, name: own?.name ?? chalkLeeStyleKeyLabel(key, table), ...(own?.basedOn ? { basedOn: own.basedOn } : {}), look };
   else delete paragraphs[key];
-  return Object.keys(paragraphs).length || Object.keys(current.lists ?? {}).length ? { ...current, paragraphs } : undefined;
+  // The 题类 a sheet lists stay with it when its last look goes.
+  return chalkLeeStyleTableIsEmpty({ ...current, paragraphs }) ? undefined : { ...current, paragraphs };
 }
 
 /**
@@ -122,14 +130,43 @@ export function chalkLeeStyleTransaction(state: EditorState, key: string, patch:
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
 }
 
-/** Takes a style off the document, so its paragraphs show the template's look again. */
+/** Whether a special paragraph's style is named other than the paragraph use is: 说明 renamed 提示. */
+function renamedRole(key: string, name: string | undefined): boolean {
+  const role = /^role\.(.+)$/.exec(key)?.[1];
+  return Boolean(role && name?.trim() && name.trim() !== (CHALKLEE_ROLE_NAMES[role] ?? role));
+}
+
+/**
+ * Names a special paragraph (说明 → 提示) as one document step; a blank name gives it back the name of its use. Its
+ * paragraphs and what any template sets for it stay with it, as they go by the use, not the name.
+ */
+export function chalkLeeStyleRenameTransaction(state: EditorState, key: string, name: string): Transaction | null {
+  const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const role = /^role\.(.+)$/.exec(key)?.[1];
+  if (!current || !role) return null;
+  const table = current.styles ?? { version: 1 as const, paragraphs: {} };
+  const own = table.paragraphs[key];
+  const next = name.trim().slice(0, 20) || (CHALKLEE_ROLE_NAMES[role] ?? role);
+  const paragraphs = { ...table.paragraphs };
+  if (Object.keys(own?.look ?? {}).length || own?.basedOn || renamedRole(key, next)) paragraphs[key] = { ...(own ?? { id: key, look: {} }), id: key, name: next };
+  else delete paragraphs[key];
+  const styles = chalkLeeStyleTableIsEmpty({ ...table, paragraphs }) ? undefined : { ...table, paragraphs };
+  if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
+  const { styles: _styles, ...rest } = current;
+  return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+}
+
+/** Takes a style off the document, so its paragraphs show the template's look again; a name of its own stays. */
 export function chalkLeeStyleResetTransaction(state: EditorState, key: string): Transaction | null {
   const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  if (!current?.styles?.paragraphs?.[key]) return null;
+  const own = current?.styles?.paragraphs?.[key];
+  if (!current?.styles || !own) return null;
   const paragraphs = { ...current.styles.paragraphs };
-  delete paragraphs[key];
-  const styles: ChalkLeeStyleTable | undefined = Object.keys(paragraphs).length || Object.keys(current.styles.lists ?? {}).length
-    ? { ...current.styles, paragraphs } : undefined;
+  if (renamedRole(key, own.name)) {
+    if (!Object.keys(own.look ?? {}).length && !own.basedOn) return null;
+    paragraphs[key] = { id: key, name: own.name, look: {} };
+  } else delete paragraphs[key];
+  const styles: ChalkLeeStyleTable | undefined = chalkLeeStyleTableIsEmpty({ ...current.styles, paragraphs }) ? undefined : { ...current.styles, paragraphs };
   const { styles: _styles, ...rest } = current;
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
 }
@@ -137,8 +174,8 @@ export function chalkLeeStyleResetTransaction(state: EditorState, key: string): 
 /** 一类题的编号要改什么；`null` 取回默认的写法。 */
 export type ChalkLeeCategoryNumberPatch = { [K in keyof ChalkLeeCategoryNumbering]?: ChalkLeeCategoryNumbering[K] | null };
 
-/** 一类题现在怎么编号：样式表说的，没说到的照默认（例1、练习1、作业1）。 */
-export function chalkLeeCategoryNumberIn(state: EditorState, category: string): ChalkLeeCategoryNumberLook | null {
+/** 一类题现在怎么编号：样式表说的，没说到的照默认（例1、练习1，别的题类以名字作前缀）。 */
+export function chalkLeeCategoryNumberIn(state: EditorState, category: number): ChalkLeeCategoryNumberLook | null {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   return chalkLeeCategoryNumbering(layout?.styles, category);
 }
@@ -146,10 +183,10 @@ export function chalkLeeCategoryNumberIn(state: EditorState, category: string): 
 /**
  * 改一类题的编号写法，同样是一步可撤销的改动：前缀、写法、括号与两种颜色都写进样式表，全文档这一类的题一起变。
  */
-export function chalkLeeCategoryNumberTransaction(state: EditorState, category: string, patch: ChalkLeeCategoryNumberPatch): Transaction | null {
+export function chalkLeeCategoryNumberTransaction(state: EditorState, category: number, patch: ChalkLeeCategoryNumberPatch): Transaction | null {
   const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!current) return null;
-  const styles = chalkLeeCategoryNumberingWith(current.styles, category as ChalkLeeQuestionCategory, patch);
+  const styles = chalkLeeCategoryNumberingWith(current.styles, category, patch);
   if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
   const { styles: _styles, ...rest } = current;
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);

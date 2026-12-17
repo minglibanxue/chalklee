@@ -494,7 +494,7 @@ export function chalkLeeGapPlacement(editor: Editor, content: HTMLElement, pos: 
   const insetRightPx = Math.max(0, layoutPx((textRight - rect.right) / scale + cssPx(style.borderRightWidth) + cssPx(style.paddingRight)));
   const boxes: HTMLElement[] = [];
   for (let element: HTMLElement | null = parent; element && element !== content; element = element.parentElement) {
-    if (element.matches(".chalklee-box[data-question-frame]")) boxes.unshift(element);
+    if (element.matches(":is(.chalklee-box, .chalklee-question-object)[data-question-frame]")) boxes.unshift(element);
   }
   const insets = boxes.map(box => {
     const boxStyle = getComputedStyle(box);
@@ -1367,10 +1367,10 @@ function collectChalkLeeFlowItems(
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node ? [{ from, to: from + node.nodeSize }] : [];
   });
-  // Framed boxes that may break print their padding and border on every page.
-  const frames = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-box[data-question-frame]")).flatMap(frame => {
+  // Framed boxes and questions that may break print their padding and border on every page.
+  const frames = Array.from(content.querySelectorAll<HTMLElement>(":is(.chalklee-box, .chalklee-question-object)[data-question-frame]")).flatMap(frame => {
     if (frame.dataset.paginationKeepTogether === "true" || !frame.getClientRects().length) return [];
-    const pos = chalkLeeNodeStartPosition(editor, frame, "box");
+    const pos = chalkLeeNodeStartPosition(editor, frame, frame.matches(".chalklee-box") ? "box" : frame.classList.contains("group") ? "questionGroup" : "question");
     if (pos == null) return [];
     const style = getComputedStyle(frame);
     const outer = (frame.parentElement?.dataset.frameRoom === "true" ? frame.parentElement : frame).getBoundingClientRect(), rect = frame.getBoundingClientRect();

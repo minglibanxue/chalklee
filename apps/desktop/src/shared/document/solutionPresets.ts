@@ -41,6 +41,9 @@ export const CHALKLEE_SOLUTION_PRESETS: readonly ChalkLeeSolutionPreset[] = [
 ];
 
 const OPEN = /\/\* chalklee-solutions: ([a-z-]+) \*\/\n?[\s\S]*?\/\* end chalklee-solutions \*\/\n?/g;
+/** A class's own labels (二类题 marked 标签 where the rest are 红字), a marked block on its questions. */
+const CLASS = /\/\* chalklee-solutions-class-([0-9]+): ([a-z-]+) \*\/\n?[\s\S]*?\/\* end chalklee-solutions-class-\1 \*\/\n?/g;
+const withoutClasses = (css: string) => css.replace(CLASS, "");
 
 /** The CSS a preset writes: its variables on the paper. */
 export function chalkLeeSolutionPresetCss(preset: ChalkLeeSolutionPreset): string {
@@ -50,7 +53,7 @@ export function chalkLeeSolutionPresetCss(preset: ChalkLeeSolutionPreset): strin
 
 /** The answer and analysis look a document has from the presets; null when its CSS designs them otherwise. */
 export function chalkLeeCurrentSolutionPreset(css: string | undefined): ChalkLeeSolutionPreset | null {
-  const text = css ?? "";
+  const text = withoutClasses(css ?? "");
   const id = [...text.matchAll(OPEN)].at(-1)?.[1];
   if (id) return CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === id) ?? null;
   return /--design-solution-|data-chalklee-region="(answer|analysis)"/.test(text) ? null : CHALKLEE_SOLUTION_PRESETS[0];
@@ -61,10 +64,33 @@ export function chalkLeeCurrentSolutionPreset(css: string | undefined): ChalkLee
  * variables ChalkLee AI set outside it, or they would still show through the preset.
  */
 export function chalkLeeDesignWithSolutionPreset(css: string | undefined, preset: ChalkLeeSolutionPreset): string {
-  const rest = chalkLeeDesignWithoutVariables((css ?? "").replace(OPEN, ""), "--design-solution-").trim();
+  const text = css ?? "";
+  // The classes' own labels stay as they are: they are blocks of their own, after the document's.
+  const classes = [...text.matchAll(CLASS)].map(match => match[0].trim());
+  const rest = chalkLeeDesignWithoutVariables(withoutClasses(text).replace(OPEN, ""), "--design-solution-").trim();
   const own = chalkLeeSolutionPresetCss(preset);
-  if (!own) return rest;
-  return `${rest ? `${rest}\n` : ""}/* chalklee-solutions: ${preset.id} */\n${own}\n/* end chalklee-solutions */`;
+  return [rest, own ? `/* chalklee-solutions: ${preset.id} */\n${own}\n/* end chalklee-solutions */` : "", ...classes].filter(Boolean).join("\n");
+}
+
+/**
+ * How a class of question (二类题, by its number) marks its answers and analyses: a preset of its own, or `"document"`
+ * where it marks them as 一类题 do, the document's.
+ */
+export function chalkLeeClassSolutionPreset(css: string | undefined, category: number): ChalkLeeSolutionPreset | "document" {
+  const id = [...(css ?? "").matchAll(CLASS)].filter(match => match[1] === String(category)).at(-1)?.[2];
+  return (id && CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === id)) || "document";
+}
+
+/**
+ * The document CSS with a class's own preset for its answers and analyses, or with none so they are marked as 一类题's.
+ * As a box's, the preset sets its variables on the class's questions and puts back the application's look for those it
+ * leaves out, so nothing of the document's preset shows through.
+ */
+export function chalkLeeDesignWithClassSolutionPreset(css: string | undefined, category: number, preset: ChalkLeeSolutionPreset | null): string {
+  const rest = (css ?? "").replace(CLASS, (block, of: string) => of === String(category) ? "" : block).trim();
+  if (!preset) return rest;
+  const declarations = SOLUTION_VARIABLES.map(name => `  ${name}: ${preset.variables[name] ?? "initial"};`);
+  return `${rest ? `${rest}\n` : ""}/* chalklee-solutions-class-${category}: ${preset.id} */\n[data-chalklee-category="${category}"] {\n${declarations.join("\n")}\n}\n/* end chalklee-solutions-class-${category} */`;
 }
 
 /** Every variable a preset may set, so a box's preset can put back what the document's would show through. */

@@ -7,7 +7,7 @@
 
 import { chineseNumber } from "./answerSource";
 import type { SplitRules } from "./splitRules";
-import type { ChalkLeeQuestionCategory } from "@chalklee/format";
+import { isChalkLeeCategoryName } from "@chalklee/format";
 
 export type MarkerKind = "question" | "answer" | "analysis" | "heading" | "ignore";
 export type MarkerNumber = "none" | "arabic" | "chinese" | "letter";
@@ -22,14 +22,14 @@ export interface MarkerRule {
   suffix: string;
   /** For a heading: the level (1–6) the line becomes; 2 when the marker does not say. */
   level?: number;
-  /** 一道题的标记属于哪一类题：例题、练习或作业。整理文档按它给题目设题类，纸上的编号也随之变成例1、练习1。 */
-  category?: ChalkLeeQuestionCategory;
+  /**
+   * 一道题的标记属于哪个题类，按名字记（例题、练习、变式……）：标记跟着工作区走，到了哪份文档都按那份文档里叫这个名字
+   * 的题类来设，纸上的编号也随之变成例1、练习1。
+   */
+  category?: string;
   /** 整理文档时把标记文字删掉（题号由题类自己画）；写成 false 就留着原文。 */
   removeText?: boolean;
 }
-
-/** 题类名，用于把手工写进文件的类别收成这三种。 */
-const CATEGORY_IDS: readonly string[] = ["example", "practice", "homework"];
 
 export interface MarkerRuleSet {
   version: 1;
@@ -154,8 +154,8 @@ export function normalizeMarkerRules(raw: unknown): MarkerRuleSet {
     const prefix = typeof rule.prefix === "string" ? rule.prefix.slice(0, MAX_TEXT) : "", suffix = typeof rule.suffix === "string" ? rule.suffix.slice(0, MAX_TEXT) : "";
     if (!kind || !number || (number === "none" && !prefix.trim())) continue;
     const level = kind !== "heading" ? undefined : Math.min(6, Math.max(1, Math.round(Number(rule.level) || DEFAULT_HEADING_LEVEL)));
-    // 题类只认这三种；删除标记文字只记 false，没写就是删。
-    const category = typeof rule.category === "string" && CATEGORY_IDS.includes(rule.category) ? rule.category as ChalkLeeQuestionCategory : undefined;
+    // 题类只认能当题类名的；删除标记文字只记 false，没写就是删。
+    const category = isChalkLeeCategoryName(rule.category) ? rule.category : undefined;
     rules.push({
       id: typeof rule.id === "string" && rule.id ? rule.id.slice(0, 40) : `marker_${index + 1}`, kind, prefix, number, suffix,
       ...(level ? { level } : {}),

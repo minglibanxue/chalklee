@@ -236,7 +236,7 @@ export function sourceFramePlaces(spans: readonly (readonly [number, number] | n
 
 const KIND_NAMES: Record<string, string> = {
   paragraph: "段落", heading: "标题", image: "图片", imageInline: "图片", table: "表格", option: "选项", optionGroup: "选项",
-  questionStem: "题干", questionMaterial: "材料", mathBlock: "公式", box: "盒子"
+  questionStem: "题干", questionMaterial: "材料", mathBlock: "公式", box: "框"
 };
 /** A question as the teacher reads it: 第 6 题, or 一道题 for one without a number. */
 const questionLabel = (name: string | undefined) => !name || name === "题目" ? "一道题" : name === "题组" ? "一道题组" : name;

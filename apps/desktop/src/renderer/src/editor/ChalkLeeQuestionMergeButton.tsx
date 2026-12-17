@@ -39,7 +39,7 @@ export function ChalkLeeQuestionMergeButton({ editor, active }: { editor: Editor
       title={place?.reason ?? "把选中的材料和题目合成一道题，题号不变，可撤销"}
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => { event.preventDefault(); merge(); }}>
-      <Group size={14} strokeWidth={1.9} /><span>合成一道题</span>
+      <Group size={15} strokeWidth={1.9} /><span>合成一道题</span>
     </button>
   </div>;
 }

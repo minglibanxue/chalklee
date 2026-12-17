@@ -48,6 +48,8 @@ export function splitBlocks(document: ChalkLeeDocument): SplitBlock[] {
   const numberOf = (question: Node): string => {
     const place = counter.next(question);
     const frame = counter.frame(question);
+    // 题类 count their own questions, which a box around one prints the number of.
+    counter.category(question);
     if (question.type === "questionGroup") { const next = counter.group(question); (question.content?.find(child => child.type === "subQuestionList")?.content ?? []).forEach(() => next()); }
     if (frame) return frame.name;
     const number = question.attrs?.number as { mode?: string; label?: string } | undefined;
@@ -79,7 +81,7 @@ export function splitBlocks(document: ChalkLeeDocument): SplitBlock[] {
       const boxNumber = block.type === "box" ? counter.box(block, block.content ?? []) : null;
       const inner = block.type === "box" ? (block.content ?? []).filter(isQuestion) : [];
       const labels = inner.map(numberOf).filter(Boolean);
-      const text = block.type === "image" ? "图片" : block.type === "table" ? "表格" : block.type === "graphic" ? "图形" : block.type === "box" ? boxNumber?.name || String(block.attrs?.label ?? "") || "盒子" : short(plain(block)) || "公式";
+      const text = block.type === "image" ? "图片" : block.type === "table" ? "表格" : block.type === "graphic" ? "图形" : block.type === "box" ? boxNumber?.name || String(block.attrs?.label ?? "") || "框" : short(plain(block)) || "公式";
       result.push({ id, kind: "content", text, questions: inner.length, ...(labels.length ? { numbers: [labels[0], labels.at(-1)!] as [string, string] } : {}) });
     }
   });

@@ -30,11 +30,11 @@ const submit = () => buttons()[1];
 /** The form submitted as pressing 存为模板 does; the test DOM does not submit a form from a click. */
 const proceed = () => act(() => { panel().dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
 
-describe("另存为模板", () => {
-  it("suggests a name from the template the document follows, and saves the look under it", async () => {
+describe("存为模板", () => {
+  it("saves the look under the name suggested, renaming its design with it", async () => {
     const onSaved = vi.fn();
     const design = { css: ":root{--x:1}" };
-    const layout: ChalkLeeLayout = { name: "二次根式", design };
+    const layout: ChalkLeeLayout = { name: "二次根式 副本", design };
     await act(async () => { root.render(<ChalkLeeSaveTemplateDialog layout={layout} onSaved={onSaved} onClose={vi.fn()} />); });
     expect(input().value).toBe("二次根式 副本");
     await proceed();
@@ -51,10 +51,10 @@ describe("另存为模板", () => {
   it("keeps the document's own words in the template when asked, so new documents open laid out like it", async () => {
     const content = { type: "doc", content: [] } as ChalkLeeRootNode;
     await act(async () => {
-      root.render(<ChalkLeeSaveTemplateDialog layout={{ name: "讲义" }} contentLayout={{ name: "讲义", content }}
+      root.render(<ChalkLeeSaveTemplateDialog layout={{ name: "讲义 副本" }} contentLayout={{ name: "讲义 副本", content }}
         onSaved={vi.fn()} onClose={vi.fn()} />);
     });
-    expect(document.body.querySelector(".chalklee-save-template-content")?.textContent).toContain("连里面的段落一起存");
+    expect(document.body.querySelector(".chalklee-save-template-content")?.textContent).toContain("带上文档内容");
     await proceed();
     // 不勾的时候只存样子。
     expect(saveLayout).toHaveBeenLastCalledWith({ name: "讲义 副本" });
@@ -69,7 +69,7 @@ describe("另存为模板", () => {
     // A document with no template of its own starts from 我的模板, which here is already taken.
     await act(async () => { root.render(<ChalkLeeSaveTemplateDialog layout={{ name: "" }} onSaved={vi.fn()} onClose={vi.fn()} />); });
     expect(hint()).toContain("已有同名模板“我的模板”");
-    expect(submit().textContent).toBe("替换模板");
+    expect(submit().textContent).toBe("替换");
   });
 
   it("closes from 取消 and on Escape, the template untouched", async () => {

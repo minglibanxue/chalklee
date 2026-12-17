@@ -24,6 +24,7 @@ import { ChalkLeeQuestionFieldKeyboardExtension, ChalkLeeQuestionFieldSelectAllE
 import { ChalkLeeFindReplaceExtension } from "./findReplace";
 import { ChalkLeeSearchHighlightExtension } from "./searchHighlight";
 import { ChalkLeeReviewMarkerExtension } from "./reviewMarkers";
+import { ChalkLeeTidyExtension } from "./tidyMode";
 import { ChalkLeeAutoNumberExtension } from "./autoNumbers";
 import { ChalkLeeQuestionStripesExtension } from "./questionStripes";
 import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
@@ -32,7 +33,6 @@ import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
 import { ChalkLeeQuestionCategoryCursor } from "./questionCategoryCursor";
-import { ChalkLeeQuestionCategoryKeysExtension } from "./questionCategoryKeys";
 import { ChalkLeeBlockStyleKeysExtension } from "./blockStyleKeys";
 
 const ChalkLeeTextStyle = TextStyle.extend({
@@ -115,7 +115,6 @@ export const chalkLeeExtensions = [
   ChalkLeeBoldShortcut,
   ChalkLeeBlockStyleKeysExtension,
   ChalkLeeQuestionCategoryCursor,
-  ChalkLeeQuestionCategoryKeysExtension,
   ChalkLeeUnknownAttrsExtension,
   ChalkLeeDocumentNode,
   ChalkLeeParagraphNode,
@@ -157,6 +156,7 @@ export const chalkLeeExtensions = [
   ChalkLeeFrontSpacerExtension,
   ChalkLeeSearchHighlightExtension,
   ChalkLeeReviewMarkerExtension,
+  ChalkLeeTidyExtension,
   ChalkLeeAutoNumberExtension,
   ChalkLeeQuestionStripesExtension,
   ChalkLeeTransientAnswerSpaceExtension,

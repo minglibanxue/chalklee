@@ -98,6 +98,12 @@ export function attachOverlayScrollbars(
       container.removeEventListener("scroll", schedule);
       resizeObserver.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
+      for (const thumb of [scrollbarX, scrollbarY]) {
+        thumb.style.removeProperty("display");
+        thumb.style.removeProperty("width");
+        thumb.style.removeProperty("height");
+        thumb.style.removeProperty("transform");
+      }
     }
   };
 }
@@ -121,9 +127,11 @@ function syncAxis(
   const travel = Math.max(0, trackSize - size);
   const offset = EDGE_PX + scroll / maxScroll * travel;
   const extent = axis === "x" ? "width" : "height";
+  const crossExtent = axis === "x" ? "height" : "width";
   const sizeCss = `${size}px`;
   const transform = `translate${axis === "x" ? "X" : "Y"}(${offset}px)`;
   if (thumb.style.display !== "block") thumb.style.display = "block";
+  if (thumb.style[crossExtent]) thumb.style[crossExtent] = "";
   if (thumb.style[extent] !== sizeCss) thumb.style[extent] = sizeCss;
   if (thumb.style.transform !== transform) thumb.style.transform = transform;
   if (thumb.dataset.maxScroll !== String(maxScroll)) thumb.dataset.maxScroll = String(maxScroll);

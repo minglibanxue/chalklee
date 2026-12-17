@@ -4,9 +4,8 @@
   color: var(--cm-ui-text); background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border); border-radius: 14px;
   box-shadow: 0 24px 80px rgb(0 0 0 / .22); font-size: var(--cm-font-size-body);
 }
-.chalklee-new-document > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.chalklee-new-document > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .chalklee-new-document h2 { margin: 0; color: var(--cm-ui-heading); font-size: var(--cm-font-size-title); font-weight: 600; }
-.chalklee-new-document-lead { margin: 4px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.6; }
 .chalklee-new-document-close {
   flex: none; display: grid; place-items: center; width: 26px; height: 26px;
   color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer;
@@ -26,7 +25,6 @@
 }
 
 .chalklee-new-document > footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.chalklee-new-document-hint { margin: 0 auto 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.5; }
 .chalklee-new-document > footer > button {
   height: 30px; padding: 0 14px; color: var(--cm-ui-text); background: var(--cm-ui-fill);
   border: 0.5px solid var(--cm-ui-border); border-radius: 8px; font: inherit; cursor: pointer;

@@ -1,4 +1,4 @@
-import { DEFAULT_SIDEBAR_WIDTHS, normalizeSidebarWidths } from "./sidebarSizing";
+import { DEFAULT_SIDEBAR_WIDTHS, normalizeSidebarWidths, SIDEBAR_LIMITS } from "./sidebarSizing";
 import type { SidebarWidths } from "./sidebarSizing";
 import type { RecentDocument } from "./tabs";
 
@@ -11,6 +11,8 @@ export const FAVORITES_HEIGHT_KEY = "chalklee.favorites-drawer-height";
 /** Folders opened under 收藏夹, by workspace, apart from those opened in the tree. */
 export const FAVORITES_EXPANDED_KEY = "chalklee.favorites-expanded";
 export const RECENT_DOCUMENTS_KEY = "chalklee.recent-documents";
+/** Width of the 排版 panel beside the paper once dragged, on this computer; it keeps the right pane's limits. */
+export const TYPESET_WIDTH_KEY = "chalklee.typeset-width";
 export const SIDEBAR_WIDTHS_KEY = "chalklee.sidebar-widths";
 export const MAX_RECENT_DOCUMENTS = 8;
 
@@ -57,6 +59,27 @@ export function loadSidebarWidths(): SidebarWidths {
     return normalizeSidebarWidths(JSON.parse(localStorage.getItem(SIDEBAR_WIDTHS_KEY) ?? "{}") as Partial<SidebarWidths>);
   } catch {
     return DEFAULT_SIDEBAR_WIDTHS;
+  }
+}
+
+export function clampTypesetWidth(width: number): number {
+  const { min, max, default: fallback } = SIDEBAR_LIMITS.right;
+  return Number.isFinite(width) && width > 0 ? Math.round(Math.min(max, Math.max(min, width))) : fallback;
+}
+
+export function loadTypesetWidth(): number {
+  try {
+    return clampTypesetWidth(Number(localStorage.getItem(TYPESET_WIDTH_KEY)));
+  } catch {
+    return SIDEBAR_LIMITS.right.default;
+  }
+}
+
+export function saveTypesetWidth(width: number): void {
+  try {
+    localStorage.setItem(TYPESET_WIDTH_KEY, String(clampTypesetWidth(width)));
+  } catch {
+    // The width still holds for this session when storage is unavailable.
   }
 }
 

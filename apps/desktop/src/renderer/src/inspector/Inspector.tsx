@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
-import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronUp, SlidersHorizontal, WandSparkles, X } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { detectedPaperCitation, questionPaperDetected } from "../../../shared/questionBank/search";
 import type { OutlineItem } from "../viewers/types";
@@ -11,12 +11,14 @@ import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties
 import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
-const TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { document: "文档", question: "题目", box: "盒子", knowledge: "知识" };
+const TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { document: "文档", question: "题目", box: "框", knowledge: "知识" };
 /** On a template's sample paper the document's page is the template's. */
 const TEMPLATE_TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { ...TAB_NAMES, document: "模板" };
 
 interface InspectorProps {
   width?: number;
+  /** Beside the paper for 排版 rather than on the right. */
+  pane?: "typeset";
   hidden?: boolean;
   file: WorkspaceFileNode | null;
   inspectorTarget: ChalkLeeInspectorTarget | null;
@@ -57,7 +59,7 @@ interface InspectorProps {
  * A template's sample paper shows only what the template keeps: its looks, paper, header and footer, and its boxes.
  * Its questions are sample text, so they have no page, and it has no file to have a record or versions of.
  */
-export function Inspector({ width, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelect, rowHosts, conversions, onOpenFile }: InspectorProps) {
+export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelect, rowHosts, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
@@ -72,9 +74,11 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
   const heldQuestion = target?.question ?? null, heldBox = target?.box ?? null, heldKnowledge = target?.knowledge ?? null;
   const boxes = target?.boxes ?? NO_BOXES, knowledgePieces = target?.knowledgePieces ?? NO_BOXES;
   // A template's sample paper puts its looks, boxes and page layout in one single-page overview.
-  const tabs: ChalkLeeInspectorTab[] = paged ? template ? ["document"] : ["document",
+  // 排版 is a pane of its own: the properties of what is selected come back once the paper is written again.
+  const laying = Boolean(target?.typeset?.on);
+  const tabs: ChalkLeeInspectorTab[] = paged ? template || laying ? ["document"] : ["document",
     ...(target?.questionStats?.total || heldQuestion ? ["question" as const] : []),
-    ...(boxes.length || heldBox ? ["box" as const] : []),
+    // A box has no properties of its own: its look is laid out in 排版, for all boxes of its kind.
     ...(knowledgePieces.length || heldKnowledge ? ["knowledge" as const] : [])] : ["document"];
   const shownTab: ChalkLeeInspectorTab = tabs.includes(page) ? page : "document";
   const shownPage = chalkLeeInspectorPane(shownTab);
@@ -135,7 +139,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
     else onSelect?.(shownTab === "knowledge" ? "knowledge" : "box", target.id);
   };
   const steps = questionStepsShown ?? listedSteps;
-  const unit = shownTab === "box" ? "个盒子" : shownTab === "knowledge" ? "条知识" : "题";
+  const unit = shownTab === "box" ? "个框" : shownTab === "knowledge" ? "条知识" : "题";
   const selectionHeld = shownTab === "box" ? heldBox : shownTab === "knowledge" ? heldKnowledge : heldQuestion;
   // None selected yet in this document, the page takes the one in view rather than sending the teacher to the paper;
   // quietly, as the teacher did not ask: selecting a whole question or piece would let a keystroke replace it.
@@ -152,11 +156,12 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
   }, [unheld, file?.path]);
 
   return (
-    <aside className="workspace-inspector document-outline-panel" style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
+    <aside className={`workspace-inspector document-outline-panel${pane ? " is-typeset-pane" : ""}`} style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
       <section className="inspector-section">
         <h2 className="inspector-section-heading">
           <span id={`${id}-heading`} className={`inspector-section-toggle${tabs.length > 2 ? " three-pages" : ""}${tabs.length > 3 ? " four-pages" : ""}`}>
-            <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />
+            {laying ? <WandSparkles className="inspector-section-icon" size={15} aria-hidden="true" />
+              : <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />}
             {tabs.length > 1 ? <span className="inspector-section-title inspector-pages-title" aria-hidden="true">属性</span> : null}
             {tabs.length > 1 ? <span className="inspector-pages" role="tablist" aria-label="属性">
               {tabs.map(tab => {
@@ -164,7 +169,10 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
                 return <button key={tab} type="button" role="tab" data-page={tab} id={`${id}-${tab}-tab`} aria-controls={`${id}-${pane}`} aria-selected={shownTab === tab}
                   tabIndex={shownTab === tab ? 0 : -1} onClick={() => openPage(tab)} onKeyDown={onTabKey}>{tabNames[tab]}</button>;
               })}
-            </span> : <span className="inspector-section-title">{template ? "模板属性" : "文档属性"}</span>}
+            </span> : <span className="inspector-section-title">{template ? "模板属性" : laying ? "排版" : "文档属性"}</span>}
+            {laying ? <span className="sidebar-pane-actions inspector-typeset-close">
+              <button type="button" title="结束排版（Esc）" aria-label="结束排版" onClick={() => target?.typeset?.set(false)}><X size={15} aria-hidden="true" /></button>
+            </span> : null}
             {steps && detail ? <span className="inspector-section-detail" aria-live="polite">{detail}</span> : null}
             {steps ? <span className="sidebar-pane-actions inspector-question-steps">
               <button type="button" title={`上一${unit}`} aria-label={`上一${unit}`} disabled={!steps.previous} onClick={() => step(steps.previous)}><ChevronUp size={15} aria-hidden="true" /></button>
@@ -176,7 +184,7 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
           {paged ? <div className="inspector-page" id={`${id}-selection`} role="tabpanel" aria-labelledby={`${id}-${shownTab === "document" ? "question" : shownTab}-tab`} hidden={shownPage !== "selection"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.selection = element; }} className="chalklee-question-settings-scroll">
               <div ref={questionInspector.setHost} className="inspector-selection-host" />
-              {selectionHeld ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title={shownTab === "box" ? "在纸上选中盒子" : shownTab === "knowledge" ? "在纸上选中知识" : "在纸上选中题目"} />}
+              {selectionHeld ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title={shownTab === "box" ? "在纸上选中框" : shownTab === "knowledge" ? "在纸上选中知识" : "在纸上选中题目"} />}
             </SidebarOverlayScrollArea>
             <div ref={questionInspector.setSubpageHosts?.selection} className="inspector-subpage-host" />
           </div> : null}
@@ -186,8 +194,8 @@ export function Inspector({ width, hidden, file, inspectorTarget, page = "docume
                 elements={target.paperElements} onElementsChange={target.changePaperElements}
                 runningLabels={target.runningLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
                 : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} rowHosts={rowHosts}
-                paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} />
+                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
+                paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
               {file && !isChalkLee ? <section className="chalklee-property-group inspector-versions" aria-label="版本">

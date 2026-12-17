@@ -16,7 +16,6 @@ export const CHALKLEE_TOOLBAR_OVERFLOW_ORDER = [
   "bold",
   "fontSize",
   "fontFamily",
-  "blockStyle",
   "add"
 ] as const;
 
@@ -285,7 +284,7 @@ export function normalizeChalkLeeFontSize(value: unknown): number | null {
 
 /** Flat variants occupy their collapsed counterpart's slot in the overflow panel. */
 export const CHALKLEE_TOOLBAR_VISUAL_ORDER: ChalkLeeToolbarItemId[] = [
-  "add", "blockStyle", "fontFamily", "fontSize", "bold",
+  "add", "fontFamily", "fontSize", "bold",
   "italic", "underline", "strike", "superscript", "subscript", "fontSettings",
   "textColor", "highlight", "bulletList", "orderedList",
   "lineHeight", "indentIncrease", "indentDecrease", "indent",
@@ -301,7 +300,6 @@ export interface ChalkLeeToolbarGroupSpec {
 export function chalkLeeToolbarGroupsForLevel(level: ChalkLeeToolbarCollapseLevel): ChalkLeeToolbarGroupSpec[] {
   return [
     { id: "add", items: ["add"], gap: 2 },
-    { id: "blockStyle", items: ["blockStyle"], gap: 4 },
     { id: "fontFamily", items: ["fontFamily"], gap: 4 },
     {
       id: "text",

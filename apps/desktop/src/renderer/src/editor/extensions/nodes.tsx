@@ -376,18 +376,18 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
             <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => restyle("blank")}>空白</button>
           </span>
           <i aria-hidden="true" />
-          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={14} strokeWidth={1.9} /></button>
+          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={15} strokeWidth={1.9} /></button>
           <span>{rowCount} 行</span>
-          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={14} strokeWidth={1.9} /></button>
+          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={15} strokeWidth={1.9} /></button>
           <i aria-hidden="true" />
-          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={14} strokeWidth={1.9} /></button>
+          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={15} strokeWidth={1.9} /></button>
           <span title={`行距 ${spacing} 磅`}>行距 {spacing}</span>
-          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={14} strokeWidth={1.9} /></button>
+          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={15} strokeWidth={1.9} /></button>
           <i aria-hidden="true" />
           <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区（可撤销）" onMouseDown={keep}
             onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
             onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
-            onClick={() => { setDeletePreview(false); removeLines(); }}><Trash2 size={14} strokeWidth={1.9} /></button>
+            onClick={() => { setDeletePreview(false); removeLines(); }}><Trash2 size={15} strokeWidth={1.9} /></button>
         </span>
       ) : null}
     </NodeViewWrapper>

@@ -546,7 +546,7 @@
       "required": ["id", "number"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "category": { "description": "What the question is for in the lesson: 例题 taught with, 练习 after it, 作业 to take home. A template sets each of the three apart.", "enum": ["example", "practice", "homework"] },
+        "category": { "description": "The 题类 the question belongs to, by which kind it is (1 for the first): numbered on its own, apart from the paper's numbers; its name and numbering are in appearance.styles.categories.", "$ref": "#/$defs/category" },
         "kind": { "description": "Written by ChalkLee before 0.4. ChalkLee turns it into typeName when reading a file and never writes it.", "type": ["string", "null"] },
         "number": { "$ref": "#/$defs/questionNumber" },
         "sourceBlankId": { "$ref": "#/$defs/id" },
@@ -762,7 +762,7 @@
         "paragraphs": {
           "type": "object",
           "maxProperties": 200,
-          "propertyNames": { "pattern": "^(h[1-6]|body|q\\.(stem|option|answer|analysis)|q\\.(example|practice|homework)(\\.(stem|option|answer|analysis))?|role\\.[A-Za-z0-9_-]{1,40})$" },
+          "propertyNames": { "pattern": "^(h[1-6]|body|q\\.(stem|option|answer|analysis)|q\\.([1-9]|1[0-9]|20)(\\.(stem|option|answer|analysis))?|role\\.[A-Za-z0-9_-]{1,40})$" },
           "additionalProperties": { "$ref": "#/$defs/paragraphStyle" }
         },
         "lists": {
@@ -772,22 +772,30 @@
           "additionalProperties": { "$ref": "#/$defs/listStyle" }
         },
         "categories": {
-          "description": "例题、练习、作业各自的编号写法：例1、练习1、作业1，各数各的。",
+          "description": "The document's 题类 by which kind each is (\"1\", \"2\"…), each with what it is called and how it numbers its questions (例1, 练1, 变式1-1).",
           "type": "object",
-          "propertyNames": { "enum": ["example", "practice", "homework"] },
+          "maxProperties": 20,
+          "propertyNames": { "pattern": "^([1-9]|1[0-9]|20)$" },
           "additionalProperties": { "$ref": "#/$defs/categoryNumbering" }
         }
       }
+    },
+    "category": { "type": "integer", "minimum": 1, "maximum": 20 },
+    "categoryName": {
+      "type": "string",
+      "pattern": "^[^\\s\"'\\\\<>]{1,8}$"
     },
     "categoryNumbering": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "name": { "$ref": "#/$defs/categoryName" },
         "label": { "type": "string", "maxLength": 8 },
-        "numberStyle": { "enum": ["dot", "comma", "paren", "circle", "plain"] },
+        "numberStyle": { "enum": ["dot", "comma", "paren", "circle", "plain", "chinese", "sub"] },
         "color": { "$ref": "#/$defs/color" },
         "labelColor": { "$ref": "#/$defs/color" },
-        "brackets": { "type": "boolean" }
+        "brackets": { "type": "boolean" },
+        "boxStyleRef": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" }
       }
     },
     "paragraphStyle": {

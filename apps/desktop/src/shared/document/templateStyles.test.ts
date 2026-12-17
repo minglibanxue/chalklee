@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChalkLeeDocument, ChalkLeeParagraphNode, ChalkLeeStyleTable } from "@chalklee/format";
+import { validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeManifest, type ChalkLeeParagraphNode, type ChalkLeeStyleTable } from "@chalklee/format";
 import { applyChalkLeeLayout, chalkLeeLayoutFromDocument } from "./layouts";
 import { createChalkLeeDocumentFromLayout, createEmptyChalkLeeDocument } from "./newDocument";
 import { chalkLeeTakeStyles } from "./styleApply";
@@ -137,6 +137,32 @@ describe("ChalkLee template styles", () => {
     expect(firstText(head)).toBe("知识梳理");
     expect(firstText(body)).toBe("要点一");
     expect(after.metadata.title).toBe("第五讲");
+  });
+
+  it("leaves out of a new document what only the template's own document had, so it saves", () => {
+    const source = createEmptyChalkLeeDocument("方程组讲义", nextId);
+    // The handout set its 例题 in a question style of its own, and showed a picture from its own files.
+    source.appearance.questionStyles = { ...source.appearance.questionStyles, "question.example": { spaceBeforePt: 6 } };
+    const stem = (id: string, ...inline: unknown[]) => ({ type: "questionStem", attrs: { id: `${id}_stem` }, content: [{ type: "paragraph", attrs: { id: `${id}_p` }, content: inline }] });
+    source.content.content = [
+      { type: "heading", attrs: { id: "t", level: 1 }, content: [{ type: "text", text: "方程组讲义" }] },
+      { type: "question", attrs: { id: "q1", number: { mode: "auto" }, styleRef: "question.example" },
+        content: [stem("q1", { type: "text", text: "如图，x = " }, { type: "blank", attrs: { id: "b1" } }, { type: "imageInline", attrs: { id: "i1", assetId: "asset_1" } })] },
+      // A question answering the blank above points at it by its id.
+      { type: "question", attrs: { id: "q2", number: { mode: "auto" }, sourceBlankId: "b1" }, content: [stem("q2", { type: "text", text: "求 x" })] }
+    ] as unknown as ChalkLeeDocument["content"]["content"];
+    const layout = chalkLeeLayoutFromDocument(source, "方程组讲义", { keepContent: true });
+
+    const after = createChalkLeeDocumentFromLayout(layout, "第二讲", nextId);
+    const manifest = { assets: [] } as unknown as ChalkLeeManifest;
+    expect(validateChalkLeeSemantics(after, manifest)).toEqual([]);
+    const [, first, second] = after.content.content as unknown as Array<{ attrs: Record<string, unknown>; content: Array<{ content: Array<{ content: Array<{ type: string; attrs?: Record<string, unknown> }> }> }> }>;
+    expect(first.attrs.styleRef).toBeUndefined();
+    const inline = first.content[0].content[0].content;
+    expect(inline.map(node => node.type)).toEqual(["text", "blank"]);
+    // The blank has an id of its own now, and the question answering it follows.
+    expect(inline[1].attrs?.id).not.toBe("b1");
+    expect(second.attrs.sourceBlankId).toBe(inline[1].attrs?.id);
   });
 
   it("lets the template's title style set the title, taking off the size a new document writes into it", () => {
