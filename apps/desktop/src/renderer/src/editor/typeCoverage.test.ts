@@ -49,15 +49,43 @@ describe("段落类型 coverage", () => {
 
   it("reads the numbering a body paragraph carries as the level it would be", () => {
     const document = doc([
-      text("a", "一、二次根式的加减"), text("b", "（一）最简二次根式"), text("c", "1. 同类二次根式"),
+      text("a", "一、二次根式的加减"), text("b", "（一）最简二次根式"),
+      text("c", "1. 同类二次根式"), text("c1", "被开方数相同的几个最简二次根式。"), text("c2", "2. 合并的依据"), text("c3", "乘法分配律。"),
       // （1） and ① number a paragraph's points, a contents line ends in its page: none of them is a head.
       text("d", "（1）合并的方法"), text("e", "①先化简"), text("f", "第1讲 三角形的性质 1")
     ]);
     expect(chalkLeeTypeCoverage(document).suggestions.map(({ words, value, reason }) => ({ words, value, reason }))).toEqual([
-      { words: "一、二次根式的加减", value: "heading-1", reason: "「一、」开头的编号" },
-      { words: "（一）最简二次根式", value: "heading-2", reason: "「（一）」开头的编号" },
-      { words: "1. 同类二次根式", value: "heading-3", reason: "「1.」开头的编号" }
+      // 标题 1 是全篇的名字，「一、」从标题 2 起，往下一级一级排。
+      { words: "一、二次根式的加减", value: "heading-2", reason: "「一、」开头的编号" },
+      { words: "（一）最简二次根式", value: "heading-3", reason: "「（一）」开头的编号" },
+      { words: "1. 同类二次根式", value: "heading-4", reason: "「1.」开头的编号" },
+      { words: "2. 合并的依据", value: "heading-4", reason: "「1.」开头的编号" }
     ]);
+  });
+
+  it("gives a head the level the document's own heads written alike have", () => {
+    const levels = (content: Parameters<typeof doc>[0]) => chalkLeeTypeCoverage(doc(content)).suggestions.map(({ words, value }) => [words, value]);
+    expect(levels([
+      heading("t", 1, "八年级数学期中试卷"), text("a", "一、选择题"), question("q"), heading("b", 3, "二、填空题"), heading("c", 3, "三、解答题"), text("d", "（一）计算")
+    ])).toEqual([["一、选择题", "heading-3"], ["（一）计算", "heading-4"]]);
+  });
+
+  it("takes the first line of the paper, centred or in bold, for its name, and only when it has none", () => {
+    const centered = schema.nodes.paragraph.create({ id: "t", textAlign: "center" }, schema.text("分式方程及应用"));
+    const named = (content: Parameters<typeof doc>[0]) => chalkLeeTypeCoverage(doc(content)).suggestions.map(({ words, value }) => [words, value]);
+    expect(named([centered, text("a", "一、知识梳理")])).toEqual([["分式方程及应用", "heading-1"], ["一、知识梳理", "heading-2"]]);
+    expect(named([centered, heading("h", 1, "第三讲"), text("p", "正文一段。")])).toEqual([]);
+    expect(named([schema.nodes.paragraph.create({ id: "t", textAlign: "center" }, schema.text("姓名：____ 班级：____"))])).toEqual([]);
+  });
+
+  it("never takes a numbered list, a line leading into what follows or the start of an answer for a head", () => {
+    const document = doc([
+      // 一行接一行的 1. 2. 3. 是列表；只有一个 1. 的也不成组；「1.步骤：」引出下面的话。
+      text("a", "1. 去分母"), text("b", "2. 去括号"), text("c", "3. 移项"),
+      text("d", "下面看一道题。"), text("e", "1.步骤："), text("f", "先去分母。"), text("g", "2.注意："), text("h", "检验。"),
+      bold("i", "解析"), bold("j", "【答案】"), bold("k", "方法如下：")
+    ]);
+    expect(chalkLeeTypeCoverage(document).suggestions).toEqual([]);
   });
 
   it("takes a short unnumbered line in bold for a head of the section it is in, and leaves sentences alone", () => {
@@ -67,8 +95,8 @@ describe("段落类型 coverage", () => {
       text("c", "例题3 计算下列各式的值"), text("d", "（二）课后作业")
     ]);
     expect(chalkLeeTypeCoverage(document).suggestions.map(({ words, value, reason }) => ({ words, value, reason }))).toEqual([
-      // 上一节是标题 1，没有编号的小标题就与它同级。
-      { words: "学习目标", value: "heading-1", reason: "加粗的短行，没有句末标点" },
+      // 上一节是标题 1，没有编号的小标题在它下面。
+      { words: "学习目标", value: "heading-2", reason: "加粗的短行，没有句末标点" },
       // 「例题3」开头的一行是题，不是标题；有句号的一行是句子。
       { words: "（二）课后作业", value: "heading-2", reason: "「（一）」开头的编号" }
     ]);

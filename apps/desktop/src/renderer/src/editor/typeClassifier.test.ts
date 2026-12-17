@@ -37,7 +37,7 @@ describe("问 AI 之前", () => {
     // 它在「一、知识梳理」这一节里，后面跟的是正文第一句。
     expect(first.section).toBe("一、知识梳理");
     expect(first.next).toContain("几个二次根式化成最简二次根式");
-    expect(first.guess).toEqual({ type: "heading-2", reason: "加粗的短行，没有句末标点" });
+    expect(first.guess).toEqual({ type: "heading-3", reason: "加粗的短行，没有句末标点" });
     expect(asked.rest).toBe(0);
   });
 
@@ -68,7 +68,7 @@ describe("AI 说的合回清单", () => {
       unanswered: 0, blocks: [{ id: "p1", type: "paragraph", confidence: 0.95 }]
     }).find(item => item.id === "p1")!;
     expect(line.skip).toBe(true);
-    expect(line.value).toBe("heading-2");
+    expect(line.value).toBe("heading-3");
     expect(line.note).toContain("不必改");
   });
 
@@ -90,7 +90,7 @@ describe("AI 说的合回清单", () => {
     const line = chalkLeeTypeReviewed(suggestions(paper()), {
       unanswered: 1, blocks: [{ id: "p1", type: "blockquote", confidence: 0.9 }]
     }).find(item => item.id === "p1")!;
-    expect(line.value).toBe("heading-2");
+    expect(line.value).toBe("heading-3");
     expect(line.ai).toBeUndefined();
     expect(line.skip).toBe(false);
   });

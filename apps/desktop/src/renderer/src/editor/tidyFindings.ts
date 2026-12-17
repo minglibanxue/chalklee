@@ -1,9 +1,13 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumberingWith, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import {
+  chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryNumberText, isChalkLeeCategory,
+  type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
+} from "@chalklee/format";
 import { markerExample, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
-import { importPrintedCategory, importPrintedExampleLabel } from "../../../shared/conversion/questionAnchors";
+import { importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../../shared/conversion/questionAnchors";
+import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeDocumentCategories } from "./questionCategories";
 import { chalkLeeCleanupScan, type ChalkLeeCleanupKind } from "./cleanup";
@@ -49,6 +53,11 @@ export type ChalkLeeTidyKind = {
   remove: { from: number; to: number } | null;
   autoNumber: boolean;
   words: string;
+  /**
+   * The label the question is printed with (【例1】, 变式1-2), read whole: the class is written to print the same, and a
+   * question it would number otherwise keeps this as its own number, so tidying never changes a number on the paper.
+   */
+  printed?: ImportPrintedLabel;
 };
 export type ChalkLeeTidyItem = ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
 
@@ -107,23 +116,69 @@ export function chalkLeeTidyWritingCategory(writing: string, doc?: ProseMirrorNo
 /** Whether a word a writing is set to is one of the document's classes (二类题), not the prefix of a new one. */
 export const chalkLeeTidyIsClassName = (word: string) => /^.+类题$/u.test(word);
 
+/** A word that names a class by itself, with no number after it: 【例题】, 练习：. 解方程： and 已知： open the words. */
+const CLASS_WORD = /^[【\[〔]?(?:典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|作业|辨析?|拓展?)[】\]〕]?[:：]?$/u;
+
+/** The words a question opens with, up to its first formula or picture, and where they start in the document. */
+function openingOf(question: ProseMirrorNode, position: number): { text: string; from: number } | null {
+  const region = question.firstChild, paragraph = region?.firstChild;
+  if (region?.type.name !== "questionStem" && region?.type.name !== "questionMaterial" || paragraph?.type.name !== "paragraph") return null;
+  let text = "", words = true;
+  paragraph.forEach(child => { if (words && child.isText) text += child.text ?? ""; else words = false; });
+  return { text, from: position + 3 };
+}
+
+/** The label a question is printed with, at the start of its words or as its own number: 例1, 【变式1-1】. */
+function printedLabelOf(question: ProseMirrorNode, position: number): { printed: ImportPrintedLabel; marker: string; remove: { from: number; to: number } | null } | null {
+  const opening = openingOf(question, position);
+  const shown = opening ? importQuestionLabel(opening.text) : undefined, printed = shown && importPrintedExampleLabel(shown.label);
+  if (opening && shown && printed) {
+    const start = opening.text.indexOf(shown.label), end = start + shown.label.length;
+    const spaces = /^[ \t\u3000]*/.exec(opening.text.slice(end))![0].length;
+    return { printed, marker: shown.label, remove: { from: opening.from, to: opening.from + end + spaces } };
+  }
+  const number = question.attrs.number as { mode?: string; label?: string } | null;
+  const label = number?.mode === "fixed" ? String(number.label ?? "").trim() : "", fixed = label ? importPrintedExampleLabel(label) : undefined;
+  return fixed ? { printed: fixed, marker: label, remove: null } : null;
+}
+
 /**
- * The questions each writing marks. A writing that names no kind (A1．) is still found, so the teacher can say what it
- * is; until then it marks questions under a stand-in kind that is never written.
+ * The questions each writing marks: first those printed with a label that names their kind (例1, 【例1】, 变式1-1), then
+ * those opening with another numbered writing or a word that names a kind. A numbered writing that names none (A1．) is
+ * found once it runs on over several questions, so the teacher can say what it is; a word such as 解方程： is the
+ * question's own and no writing at all.
  */
 function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string | null>): ChalkLeeTidyKind[] {
-  const writings = chalkLeeBasisCandidates(doc).map(candidate => {
-    const category = categories?.has(candidate.marker) ? categories.get(candidate.marker) ?? null : chalkLeeTidyWritingCategory(candidate.marker, doc);
-    return { writing: candidate.marker, category };
-  });
   const kinds: ChalkLeeTidyKind[] = [];
-  for (const { writing, category } of writings) {
+  const classOf = (writing: string) => categories?.has(writing) ? categories.get(writing) ?? null : chalkLeeTidyWritingCategory(writing, doc);
+  const found = new Set<number>();
+  const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((node, offset) => {
+    const position = start + offset;
+    if (node.type.name === "box") { visit(node, position + 1); return; }
+    if (node.type.name !== "question" && node.type.name !== "questionGroup" || isChalkLeeCategory(node.attrs.category)) return;
+    const label = printedLabelOf(node, position);
+    if (!label) return;
+    found.add(position);
+    // 【变式1-1】 and 【变式2】 are one writing, as 例1 and 例2 are.
+    const writing = (label.printed.sub === undefined ? chalkLeeTidyWriting(label.marker) : null) ?? importWrittenExampleLabel({ ...label.printed, number: 1, sub: undefined });
+    const opening = openingOf(node, position);
+    kinds.push({
+      group: "kind", from: position, to: position + node.nodeSize, writing, category: classOf(writing), remove: label.remove,
+      autoNumber: true, printed: label.printed,
+      words: (opening && label.remove ? opening.text.slice(label.remove.to - opening.from) : opening?.text ?? "").trim().slice(0, 24)
+    });
+  });
+  visit(doc, 0);
+  for (const { marker: writing, count } of chalkLeeBasisCandidates(doc)) {
+    const category = classOf(writing);
+    const numbered = markerRuleFromExample("question", writing)?.number !== "none";
+    if (!categories?.get(writing) && (numbered ? !category && count < 2 : !category || !CLASS_WORD.test(writing))) continue;
     const rule = chalkLeeTidyRule(writing, category ?? "二类题");
     if (!rule) continue;
     for (const match of chalkLeeBasisMatches(doc, [rule])) {
       const node = doc.nodeAt(match.position);
       // Another writing that fits the same question longer has it already (【例题】 over 【例】).
-      if (!node || chalkLeeTidyWriting(match.marker) !== writing) continue;
+      if (!node || found.has(match.position) || chalkLeeTidyWriting(match.marker) !== writing) continue;
       kinds.push({
         group: "kind", from: match.position, to: match.position + node.nodeSize, writing, category,
         remove: match.remove, autoNumber: match.autoNumber, words: match.words
@@ -131,6 +186,19 @@ function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string |
     }
   }
   return kinds;
+}
+
+/** Whether the teacher said how a class numbers its questions, or numbers some with it already: then it stays so. */
+function numbersItself(doc: ProseMirrorNode, styles: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory): boolean {
+  const own = styles?.categories?.[String(category)];
+  if (own && (own.label !== undefined || own.brackets !== undefined || own.numberStyle !== undefined)) return true;
+  let used = false;
+  doc.descendants(node => {
+    if (used) return false;
+    if ((node.type.name === "question" || node.type.name === "questionGroup") && node.attrs.category === category) used = true;
+    return !used;
+  });
+  return used;
 }
 
 /**
@@ -143,7 +211,9 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
   const { schema } = state;
   const ordered = [...items].sort((left, right) => right.from - left.from || right.to - left.to);
   // Each 题类 a writing is set to, with the prefix and brackets the original prints it with: 练1． makes 练习 print 练1.
-  const printedAs = new Map<ChalkLeeQuestionCategory, { name: string; label: string; brackets: boolean }>();
+  const printedAs = new Map<ChalkLeeQuestionCategory, Map<string, { count: number; brackets: number; sub: boolean }>>();
+  // The questions printed with a label of their own, which stays theirs unless the class prints the same.
+  const labelled: Array<{ id: string; category: ChalkLeeQuestionCategory; label: string }> = [];
   // A name is the document's kind of that name, or takes a kind of its own (变式 the fourth) written into the sheet.
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const before = layout?.styles;
@@ -180,33 +250,64 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
     }
     const category = item.category ? kindOf(item.category) : null;
     if (!item.category || category === null) continue;
-    const rule = markerRuleFromExample("question", item.writing);
-    if (rule && !printedAs.has(category)) printedAs.set(category, { name: item.category, label: rule.prefix.replace(/^[【\[〔]/, "").trim(), brackets: /^[【\[〔]/.test(rule.prefix) });
+    const rule = item.printed ? undefined : markerRuleFromExample("question", item.writing);
+    const prefix = item.printed ? importPrintedCategory(item.printed.name).label : rule?.prefix.replace(/^[【\[〔]/, "").trim();
+    if (prefix !== undefined) {
+      const ways = printedAs.get(category) ?? new Map<string, { count: number; brackets: number; sub: boolean }>();
+      const way = ways.get(prefix) ?? { count: 0, brackets: 0, sub: false };
+      const brackets = item.printed ? item.printed.brackets : /^[【\[〔]/.test(rule!.prefix);
+      ways.set(prefix, { count: way.count + 1, brackets: way.brackets + (brackets ? 1 : 0), sub: way.sub || item.printed?.sub !== undefined });
+      printedAs.set(category, ways);
+    }
     if (item.remove) {
       const from = map.map(item.remove.from, 1), to = map.map(item.remove.to, -1);
       if (to > from) transaction.delete(from, to);
+      // A label printed on a line of its own leaves no empty line behind.
+      const $line = transaction.doc.resolve(transaction.mapping.map(item.remove.from, -1));
+      if ($line.parent.type.name === "paragraph" && !$line.parent.content.size && $line.node(-1).childCount > 1) transaction.delete($line.before(), $line.after());
     }
     const position = transaction.mapping.map(item.from);
     const question = transaction.doc.nodeAt(position);
     if (!question || (question.type.name !== "question" && question.type.name !== "questionGroup")) continue;
+    const label = item.printed && question.attrs.number?.mode !== "none" ? importWrittenExampleLabel(item.printed) : null;
+    if (label) labelled.push({ id: String(question.attrs.id ?? ""), category, label });
     transaction.setNodeMarkup(position, undefined, {
       ...question.attrs,
       category,
       // 纸上的编号交给题类自己数；原本不显示题号的仍然不显示。
-      number: item.autoNumber && question.attrs.number?.mode !== "none" ? { mode: "auto" } : question.attrs.number
+      number: label ? { mode: "fixed", label } : item.autoNumber && question.attrs.number?.mode !== "none" ? { mode: "auto" } : question.attrs.number
     });
   }
-  // A 题类 new to the document is written into its style sheet as printed; one it has keeps what the teacher set.
-  if (layout && printedAs.size) {
-    for (const [category, printed] of printedAs) {
-      if (before?.categories?.[String(category)]) continue;
-      styles = chalkLeeCategoryNumberingWith(styles, category, {
-        ...(printed.label ? { label: printed.label } : {}),
-        ...(printed.brackets ? { brackets: true } : {})
-      });
-    }
-    const current = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-    if (current && styles !== before) transaction.setDocAttribute("runtimeLayout", { ...current, ...(styles ? { styles } : {}) });
+  // A 题类 new to the document is written into its style sheet as most of its questions print it; one the teacher numbers
+  // some way already keeps it.
+  for (const [category, ways] of printedAs) {
+    if (numbersItself(state.doc, before, category)) continue;
+    const [prefix, way] = [...ways].sort((left, right) => right[1].count - left[1].count)[0];
+    styles = chalkLeeCategoryNumberingWith(styles, category, {
+      ...(prefix ? { label: prefix } : {}),
+      ...(way.brackets * 2 > way.count ? { brackets: true } : {}),
+      ...([...ways.values()].some(item => item.sub) ? { numberStyle: "sub" as const } : {})
+    });
+  }
+  const current = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (current && styles !== before) transaction.setDocAttribute("runtimeLayout", { ...current, ...(styles ? { styles } : {}) });
+  // A question its class numbers as printed leaves the number to it, so one added later is counted in.
+  if (labelled.length) {
+    const table = current ? styles : undefined;
+    const counts = chalkLeeQuestionNumbers((transaction.doc.toJSON().content ?? []) as unknown[], { styles: table }).categories;
+    const same = new Set(labelled.filter(({ id, category, label }) => {
+      const count = counts.get(id), look = chalkLeeCategoryNumbering(table, category);
+      return count && look && chalkLeeCategoryNumberText(look, count.count, count.lead) === label;
+    }).map(({ id }) => id));
+    const places: Array<{ position: number; node: ProseMirrorNode }> = [];
+    transaction.doc.descendants((node, position) => {
+      if (node.type.name === "question" || node.type.name === "questionGroup") {
+        if (same.has(String(node.attrs.id ?? ""))) places.push({ position, node });
+        return false;
+      }
+      return node.type.name === "box";
+    });
+    for (const { position, node } of places) transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } });
   }
   if (!transaction.docChanged) return null;
   if (state.selection.from <= transaction.doc.content.size) transaction.setSelection(state.selection.map(transaction.doc, transaction.mapping));

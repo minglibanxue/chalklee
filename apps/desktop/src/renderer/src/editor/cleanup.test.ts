@@ -53,6 +53,31 @@ describe("智能清理", () => {
     expect(texts(cleaned([paragraph("a", "see Fig.　　3")]))).toEqual(["see Fig. 3"]);
   });
 
+  it("keeps one space between the two parts of a title, where a stretched word closes up", () => {
+    const heading = (words: string) => schema.nodes.heading.create({ id: "h", level: 1 }, schema.text(words));
+    expect(texts(cleaned([heading("八年级　　分式方程及应用")]))).toEqual(["八年级 分式方程及应用"]);
+    expect(texts(cleaned([paragraph("a", "八年级　　分式方程及应用")]))).toEqual(["八年级 分式方程及应用"]);
+    expect(texts(cleaned([heading("目　　录")]))).toEqual(["目录"]);
+    expect(texts(cleaned([heading("一、　　选择题")]))).toEqual(["一、选择题"]);
+  });
+
+  it("leaves spaces that set things side by side on a line", () => {
+    for (const line of ["（1）解方程组　　（2）化简求值", "①去分母　　②移项", "图1　　图2", "第1题图　　第2题图", "姓名　　班级：初二", "左边　　　　　右边"]) {
+      expect(chalkLeeCleanupScan(doc(paragraph("a", line)), ["inner"]).items, line).toEqual([]);
+    }
+    const math = (latex: string) => schema.nodes.mathInline.create({ latex });
+    const pair = schema.nodes.paragraph.create({ id: "m" }, [math("a=1"), schema.text("　　"), math("b=2")]);
+    expect(chalkLeeCleanupScan(doc(pair)).items).toEqual([]);
+    // 加了下划线的空格就是要填的那条横线，写在行末也不动。
+    const blank = schema.nodes.paragraph.create({ id: "u" }, [schema.text("得数是"), schema.text("　　　", [schema.marks.underline.create()])]);
+    expect(chalkLeeCleanupScan(doc(blank)).items).toEqual([]);
+  });
+
+  it("says formulas and pictures in the preview in words", () => {
+    const line = schema.nodes.paragraph.create({ id: "m" }, [schema.text("已知　　条件 "), schema.nodes.mathInline.create({ latex: "a=1" })]);
+    expect(chalkLeeCleanupScan(doc(line)).items[0]).toMatchObject({ before: "已知　　条件 〔公式〕", after: "已知条件 〔公式〕" });
+  });
+
   it("leaves a blank made of spaces alone: there the spaces are the line to fill in", () => {
     expect(chalkLeeCleanupScan(doc(paragraph("a", "已知（　　）成立"))).items).toEqual([]);
     expect(chalkLeeCleanupScan(doc(paragraph("a", "填 (   ) 里"))).items).toEqual([]);

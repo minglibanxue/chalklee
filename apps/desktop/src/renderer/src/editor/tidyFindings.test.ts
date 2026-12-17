@@ -7,6 +7,8 @@ import { EditorState } from "@tiptap/pm/state";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeTidyFindings, chalkLeeTidyTransaction } from "./tidyFindings";
+import type { ChalkLeeStyleTable } from "@chalklee/format";
+import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -79,5 +81,57 @@ describe("整理的发现", () => {
     const said = chalkLeeTidyFindings(state.doc, { categories: new Map([["A1．", "练习"]]) });
     state = state.apply(chalkLeeTidyTransaction(state, said)!);
     expect([...Array(state.doc.childCount).keys()].map(index => state.doc.child(index).attrs.category)).toEqual([3, 3]);
+  });
+
+  /** A question numbered with a label, its group the same. */
+  const fixed = (id: string, label: string, words = "解方程组") => question(id, words, { mode: "fixed", label });
+  const printedOf = (state: EditorState) => {
+    const layout = state.doc.attrs.runtimeLayout as { styles?: ChalkLeeStyleTable } | null;
+    const counts = chalkLeeQuestionNumbers(state.doc.toJSON().content, { styles: layout?.styles });
+    return [...Array(state.doc.childCount).keys()].map(index => {
+      const { id, number } = state.doc.child(index).attrs;
+      return number.mode === "fixed" ? number.label : number.mode === "auto" ? counts.names.get(id) ?? String(counts.places.get(id)) : "";
+    });
+  };
+  const withLayout = (content: ProseMirrorNode[]) => EditorState.create({ doc: schema.nodes.doc.create({ runtimeLayout: {} }, content), plugins: [history()] });
+
+  it("reads 【例1】 and 【变式1-1】 as their kinds, and numbers them by it just as they were printed", () => {
+    let state = withLayout([
+      fixed("a", "【例1】"), fixed("b", "【变式1-1】"), fixed("c", "【变式1-2】"), fixed("d", "【例2】"), question("e", "【变式2-1】 计算下列各式的值")
+    ]);
+    const was = ["【例1】", "【变式1-1】", "【变式1-2】", "【例2】", "【变式2-1】"];
+    const found = chalkLeeTidyFindings(state.doc);
+    expect(found.map(item => item.group === "kind" && [item.writing, item.category])).toEqual([
+      ["【例1】", "二类题"], ["【变式1】", "变式"], ["【变式1】", "变式"], ["【例1】", "二类题"], ["【变式1】", "变式"]
+    ]);
+    state = state.apply(chalkLeeTidyTransaction(state, found)!);
+    expect(state.doc.child(4).textContent).toBe("计算下列各式的值");
+    expect(printedOf(state)).toEqual(was);
+    // 自己数出来与印的一致，编号就交给这一类，以后加一道也接着数。
+    expect([...Array(5).keys()].map(index => state.doc.child(index).attrs.number.mode)).toEqual(Array(5).fill("auto"));
+    expect(chalkLeeTidyFindings(state.doc)).toEqual([]);
+  });
+
+  it("keeps the number a question is printed with where its kind would count another", () => {
+    let state = withLayout([fixed("a", "例3"), fixed("b", "例4"), question("c", "5．化简")]);
+    state = state.apply(chalkLeeTidyTransaction(state, chalkLeeTidyFindings(state.doc))!);
+    expect([0, 1].map(index => [state.doc.child(index).attrs.category, state.doc.child(index).attrs.number])).toEqual([
+      [2, { mode: "fixed", label: "例3" }], [2, { mode: "fixed", label: "例4" }]
+    ]);
+  });
+
+  it("keeps the way a kind the teacher already uses numbers its questions", () => {
+    const own = schema.nodes.question.create({ id: "own", number: { mode: "auto" }, category: 2 }, schema.nodes.questionStem.create({ id: "own_stem" }, text("own_body", "原有的一道")));
+    let state = withLayout([own, fixed("a", "【例2】")]);
+    state = state.apply(chalkLeeTidyTransaction(state, chalkLeeTidyFindings(state.doc))!);
+    expect(printedOf(state)).toEqual(["例1", "【例2】"]);
+  });
+
+  it("takes a question's own opening words for no writing", () => {
+    const state = stateOf([
+      question("a", "解方程：x＋1＝3"), question("b", "已知：如图，点D在BC上"), question("c", "有下列方程：其中分式方程有"), question("d", "例如：3＋2"),
+      question("e", "步骤1：先去分母"), question("f", "练习：化简")
+    ]);
+    expect(chalkLeeTidyFindings(state.doc).map(item => item.group === "kind" && [item.writing, item.category])).toEqual([["练习：", "三类题"]]);
   });
 });
