@@ -65,6 +65,14 @@ describe("question notes", () => {
     expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { note: "第 2 小题" } } }])).toThrow("小题不能单独加备注");
   });
 
+  it("lets ChalkLee AI give a whole question a title for its frame, and take it off", () => {
+    const titled = patchAgentQuestions(paperWithQuestion(), [{ questionId: "q1", patch: { attrs: { title: "  整体代入  求值 " } } }]);
+    expect(titled.content.content[0].attrs).toMatchObject({ title: "整体代入 求值" });
+    expect(patchAgentQuestions(titled, [{ questionId: "q1", patch: { attrs: { title: "" } } }]).content.content[0].attrs).not.toHaveProperty("title");
+    const long = patchAgentQuestions(paperWithQuestion(), [{ questionId: "q1", patch: { attrs: { title: "题".repeat(60) } } }]);
+    expect(Array.from((long.content.content[0].attrs as { title?: string }).title ?? "")).toHaveLength(40);
+  });
+
   it("keeps a note on the page with its question's last line", () => {
     const lines = [{ pos: 1, top: 0, bottom: 20 }, { pos: 8, top: 20, bottom: 40 }, { pos: 30, top: 70, bottom: 90 }];
     const kept = keepChalkLeeNotesWithQuestions(lines, [{ from: 0, to: 20, top: 46, bottom: 64 }]);

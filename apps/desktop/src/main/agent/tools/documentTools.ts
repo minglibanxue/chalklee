@@ -5,7 +5,7 @@ import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/d
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
+import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH, CHALKLEE_QUESTION_TITLE_MAX_LENGTH } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import type { AssistantUiContext } from "../../../shared/agent/assistant";
@@ -285,7 +285,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。题目的框和题号前缀由 category（几类题）定，不要把一道题单独放进框" })),
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
           category: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 20 }), Type.Null()], { description: "几类题：null 或 1 是一类（普通题，按全卷编号），2 二类、3 三类……各类单独编号，题号前缀（默认二类“例”、三类“练习”）和题目的框由文档的那一类定，换模板时按第几类对应；讲义里的例题、变式、练习按老师的说法分到二类、三类，同一种题用同一类；小题跟着所在的大题，不单独设" })),
-          citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" }))
+          citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" })),
+          title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这一类题的框上、题号后面（例1　整体代入求值），这一类不画框时不显示；null 或空字符串删除；小题没有" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),

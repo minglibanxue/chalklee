@@ -25,6 +25,8 @@ export const CHALKLEE_NOTE_MAX_LENGTH = 2000;
 
 /** Longest citation a document or question keeps, in characters, such as 2018 蛟川二模. */
 export const CHALKLEE_CITATION_MAX_LENGTH = 40;
+/** Longest heading a question's frame prints after its number, in characters. */
+export const CHALKLEE_QUESTION_TITLE_MAX_LENGTH = 40;
 
 export type ChalkLeeMetadata = {
   title: string;
@@ -400,6 +402,11 @@ export type ChalkLeeQuestionAttrs = {
    * of the paper, not a subquestion; it stays with the copy and is not part of what the question says.
    */
   citation?: string;
+  /**
+   * A heading of the question's own, as 整体代入求值: printed after its number on the frame its class draws (例1
+   * 整体代入求值), and not shown where the class draws none. Plain text; it stays with the question wherever it goes.
+   */
+  title?: string;
   /**
    * `none`: the teacher took away the room a student's paper gives this question to work it out, and it gets none.
    * Omitted, a worked question with no room of its own gets blank rows when a paper is shown or put out without answers.

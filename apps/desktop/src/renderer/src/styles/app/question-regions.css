@@ -1109,6 +1109,22 @@
 /* The count a numbered box prints after its title, as the 1 of 例1; a Latin title keeps its space. */
 .chalklee-question-frame-number,
 .chalklee-question-frame-bracket { white-space: pre; vertical-align: top; user-select: none; }
+/* A question's own title after its number (例1 整体代入求值), typed where it is printed: in a frame's head after the
+   number, or on a line of its own beside a badge. */
+.chalklee-question-frame-label:has(> .chalklee-question-frame-caption) { overflow: visible; }
+.chalklee-question-frame-caption {
+  display: inline-block; margin-left: .6em; vertical-align: top;
+  white-space: nowrap; outline: none; user-select: text; cursor: text;
+}
+/* Empty, it is not there until 添加 › 小标题 asks for it, and gone again when left empty. */
+.chalklee-question-frame-caption[data-empty="true"]:not([data-open="true"]) { display: none; }
+.chalklee-question-frame-caption[data-empty="true"] { min-width: 4em; color: var(--cm-ui-subtle, #8b8d98); font-weight: 400; }
+.chalklee-question-frame-caption[data-empty="true"]:empty::before { content: attr(aria-placeholder); }
+/* Beside a badge that hangs left of the first line, the title is that line, and the words start below it. */
+.chalklee-question-frame-caption[data-hangs="true"] { position: absolute; top: 0; left: 100%; margin-left: .5em; font-weight: 700; }
+.chalklee-question-object[data-frame-title-line="true"] > .chalklee-question-object-content > div > [data-chalklee-region="stem"] { padding-top: 1.5em; }
+.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-question-frame-caption { pointer-events: none; }
+.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-question-frame-caption[data-empty="true"] { display: none; }
 
 /* 答案解析样式的缩略图：一道题的答案和解析，标签与纸面上同样取 --design-solution-* 变量，正文画成灰线。 */
 .chalklee-solution-thumb { display: grid; gap: 3px; width: 100%; padding: 6px 7px; font-size: 7px; }

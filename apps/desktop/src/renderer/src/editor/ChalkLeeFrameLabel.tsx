@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory, redo, undo } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeBoxFrame } from "@chalklee/format";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function normalizeChalkLeeFrameLabel(value: string) {
   return Array.from(value.replace(/[\r\n\t\u2028\u2029]+/g, " ")).slice(0, 120).join("");
@@ -34,9 +34,14 @@ export function chalkLeeFrameLabelWidthStyle(width: number | null): Record<strin
 }
 
 /** A box's printed title, edited where it is printed; the box keeps it in its own node. */
-export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, readOnly = false, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction, onWidth }: {
+export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, readOnly = false, caption, labelTransaction, bodyTransaction, focusTransaction = bodyTransaction, onWidth }: {
   editor: Editor;
   frame: ChalkLeeBoxFrame;
+  /**
+   * A heading of the question's own after its number (例1 整体代入求值), typed where it is printed: the number stays its
+   * class's, the words after it are the question's.
+   */
+  caption?: { value: string; transaction(state: EditorState, value: string): Transaction | null };
   /** The count a numbered box prints after its title, as the 1 of 例1. */
   count?: string;
   /** Whether a numbered box prints its title and count in 【】. */
@@ -92,6 +97,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
       <span className="chalklee-question-frame-label-text">{frame.label}</span>
       {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
       {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
+      {caption ? <FrameCaption editor={editor} caption={caption} focusTransaction={focusTransaction} /> : null}
     </span>;
   }
 
@@ -191,4 +197,121 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
     {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
     {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
   </span>;
+}
+
+/**
+ * The words after a question's number on its frame, typed in place: Enter or leaving them keeps them, Esc too; an empty
+ * one prints nothing and offers 添加标题 only while the question is being written.
+ */
+/** Sent to a question's title on its frame to show it and put the caret in it. */
+export const CHALKLEE_FRAME_CAPTION_OPEN_EVENT = "chalklee-frame-caption-open";
+
+function FrameCaption({ editor, caption, focusTransaction }: {
+  editor: Editor;
+  caption: { value: string; transaction(state: EditorState, value: string): Transaction | null };
+  focusTransaction(state: EditorState): Transaction | null;
+}) {
+  const textRef = useRef<HTMLSpanElement>(null);
+  const initial = useRef(caption.value);
+  const composing = useRef(false);
+  const latest = useRef(caption);
+  latest.current = caption;
+  // Asked for from the question's 添加 menu: an empty title shows only while it is being typed.
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (textRef.current && !composing.current && document.activeElement !== textRef.current) syncLabelText(textRef.current, caption.value);
+  }, [caption.value]);
+  useEffect(() => {
+    const element = textRef.current;
+    if (!element) return;
+    const show = () => { setOpen(true); requestAnimationFrame(() => element.focus()); };
+    element.addEventListener(CHALKLEE_FRAME_CAPTION_OPEN_EVENT, show);
+    return () => element.removeEventListener(CHALKLEE_FRAME_CAPTION_OPEN_EVENT, show);
+  }, []);
+  // A badge hangs left of the first line (例1 beside the words): its title cannot follow it on that line, so the
+  // title takes a line of its own after the badge and the question's words start below it. A frame with a head
+  // carries the title in the head, after the number.
+  const shown = Boolean(caption.value.trim()) || open;
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    const label = element?.parentElement;
+    const question = label?.closest<HTMLElement>(".chalklee-question-object");
+    if (!element || !label || !question) return;
+    const place = () => {
+      const first = question.querySelector(":scope > .chalklee-question-object-content [data-chalklee-region='stem'] p");
+      const hangs = Boolean(first) && label.getBoundingClientRect().right <= first!.getBoundingClientRect().left + 1;
+      element.dataset.hangs = hangs ? "true" : "false";
+      if (hangs && shown) question.dataset.frameTitleLine = "true";
+      else delete question.dataset.frameTitleLine;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(label);
+    return () => { observer.disconnect(); delete question.dataset.frameTitleLine; };
+  });
+  const persist = () => {
+    const element = textRef.current;
+    if (!element || editor.isDestroyed) return;
+    const value = Array.from(normalizeChalkLeeFrameLabel(element.textContent ?? "")).slice(0, 40).join("");
+    if (!composing.current) syncLabelText(element, value);
+    const transaction = latest.current.transaction(editor.state, value);
+    if (transaction) editor.view.dispatch(transaction);
+  };
+  const finish = () => {
+    persist();
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    textRef.current?.blur();
+  };
+  const editable = editor.isEditable;
+  return <span
+    ref={textRef}
+    className="chalklee-question-frame-caption"
+    data-chalklee-frame-caption=""
+    data-empty={caption.value.trim() ? undefined : "true"}
+    data-open={open ? "true" : undefined}
+    contentEditable={editable ? "plaintext-only" : false}
+    suppressContentEditableWarning
+    role="textbox"
+    aria-label="小标题"
+    aria-multiline={false}
+    aria-placeholder="添加标题"
+    tabIndex={editable ? 0 : -1}
+    spellCheck={false}
+    onPointerDown={event => event.stopPropagation()}
+    onMouseDown={event => event.stopPropagation()}
+    onClick={event => event.stopPropagation()}
+    onPaste={event => event.stopPropagation()}
+    onCopy={event => event.stopPropagation()}
+    onCut={event => event.stopPropagation()}
+    onDropCapture={event => { event.preventDefault(); event.stopPropagation(); }}
+    onFocus={() => {
+      const transaction = focusTransaction(editor.state);
+      editor.view.dispatch(closeHistory(transaction ?? editor.state.tr));
+    }}
+    onBlur={() => { composing.current = false; persist(); setOpen(false); if (!editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr)); }}
+    onBeforeInput={event => {
+      event.stopPropagation();
+      if (["insertParagraph", "insertLineBreak"].includes((event.nativeEvent as InputEvent).inputType) && !composing.current) {
+        event.preventDefault();
+        finish();
+      }
+    }}
+    onKeyDown={event => {
+      const key = event.key.toLowerCase();
+      const modifier = event.metaKey || event.ctrlKey;
+      if (modifier && (key === "s" || key === "p")) return;
+      event.stopPropagation();
+      if ((event.key === "Enter" || event.key === "Escape") && !composing.current && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        finish();
+      } else if (modifier && (key === "z" || key === "y")) {
+        event.preventDefault();
+        const command = key === "y" || event.shiftKey ? redo : undo;
+        command(editor.state, transaction => editor.view.dispatch(transaction));
+      }
+    }}
+    onCompositionStart={() => { composing.current = true; }}
+    onCompositionEnd={() => { composing.current = false; persist(); }}
+    onInput={event => { event.stopPropagation(); persist(); }}
+  >{initial.current}</span>;
 }

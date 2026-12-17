@@ -557,6 +557,7 @@
         "styleRef": { "$ref": "#/$defs/id" },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "description": "A heading of the question's own, printed after its number on the frame its class draws, as 整体代入求值 in 例1 整体代入求值.", "type": "string", "minLength": 1, "maxLength": 40 },
         "answerSpace": { "enum": ["none"] }
       }
     },

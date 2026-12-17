@@ -475,6 +475,7 @@
 
   #chalklee-print-root .chalklee-question-frame-label { outline: none !important; cursor: default; }
   #chalklee-print-root .chalklee-question-frame-label[data-label-empty="true"] { display: none !important; }
+  #chalklee-print-root .chalklee-question-frame-caption[data-empty="true"] { display: none !important; }
 
   #chalklee-print-root .chalklee-question-object-head > small {
     color: #6b7280;

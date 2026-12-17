@@ -22,7 +22,7 @@ import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
-import { ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
+import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
@@ -334,7 +334,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     : optionCount ? `${label} ${nextOption}` : `${label} A–D`;
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
-  const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered);
+  // A question in a class drawn with a frame can have a title on it, after its number (例1 整体代入求值).
+  const captionOffered = offering && wholeQuestion && Boolean(frame) && !(typeof node.attrs.title === "string" && node.attrs.title.trim());
+  const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered);
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
   useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
@@ -436,6 +438,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       {/* The title is its number, as its class writes it: clicking it takes the whole question. */}
       {frame ? <ChalkLeeFrameLabel editor={editor} frame={frame} onWidth={setLabelWidth} count={frameNumber?.title ? frameNumber.number : ""} brackets={Boolean(frameNumber?.title && frameNumber.brackets)} readOnly
         labelTransaction={() => null} bodyTransaction={() => null}
+        caption={{ value: typeof node.attrs.title === "string" ? node.attrs.title : "", transaction: (state, value) => {
+          const at = currentPosition();
+          const target = at === null ? null : state.doc.nodeAt(at);
+          const next = value.trim() || null;
+          if (at === null || !target || (target.attrs.title ?? null) === next) return null;
+          return state.tr.setNodeAttribute(at, "title", next);
+        } }}
         focusTransaction={state => { const at = currentPosition(); return at === null ? null : state.tr.setSelection(NodeSelection.create(state.doc, at)); }} /> : null}
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
@@ -544,7 +553,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             {hasAddMenuItems ? <button
               type="button"
               className="text chalklee-question-bar-add"
-              title="添加选项、答案、解析、作答区或备注"
+              title={captionOffered ? "添加选项、答案、解析、作答区、备注或小标题" : "添加选项、答案、解析、作答区或备注"}
               aria-label="添加题目内容"
               aria-expanded={addOpen}
               onMouseDown={(event) => event.preventDefault()}
@@ -651,6 +660,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseEnter={() => previewAdd("note")} onMouseLeave={() => setAddPreview(null)}
             onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
             onClick={run(() => { setAddOpen(false); addNote(); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
+          {captionOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加小标题"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => {
+              setAddOpen(false);
+              barRef.current?.closest(".chalklee-question-object")?.querySelector(":scope > .chalklee-question-frame-label > .chalklee-question-frame-caption")
+                ?.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
+            }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>小标题</span></button> : null}
         </ChalkLeeObjectActions> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>

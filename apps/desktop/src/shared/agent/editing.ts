@@ -1,4 +1,4 @@
-import { chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
+import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
 import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
@@ -37,6 +37,8 @@ export interface AgentQuestionPatch {
     note?: string | null;
     /** Where a whole question comes from, as 2018 蛟川二模, printed after its number; null or blank removes it. */
     citation?: string | null;
+    /** A heading of the question's own on its class's frame, as 整体代入求值; null or blank removes it. */
+    title?: string | null;
     /** 几类题: 1 or null 一类, 2 二类, 3 三类… */
     category?: number | null;
   };
@@ -218,10 +220,12 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
     if (matches[0].parentId && patch.attrs?.citation != null && questionCitation(patch.attrs.citation)) throw new Error("小题不能单独写出处，请写在所在题组上。");
     if (matches[0].parentId && patch.attrs && "category" in patch.attrs) throw new Error("小题跟着所在的大题分类，请设在题组上。");
+    if (matches[0].parentId && typeof patch.attrs?.title === "string" && patch.attrs.title.trim()) throw new Error("小题没有自己的小标题，请写在所在题组上。");
     // 一类 is the ordinary question: it is written as none.
     if (patch.attrs && "category" in patch.attrs && (patch.attrs as any).category === 1) (patch.attrs as any).category = null;
     if (patch.attrs) for (const [key, value] of Object.entries(patch.attrs)) {
-      const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value) : value;
+      const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)
+        : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? Array.from(value.replace(/\s+/g, " ").trim()).slice(0, CHALKLEE_QUESTION_TITLE_MAX_LENGTH).join("") : null) : value;
       if (kept === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(kept);
     }
