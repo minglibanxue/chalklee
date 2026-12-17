@@ -434,6 +434,8 @@
   min-width: 0; height: 24px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
+/* Squeezed to nothing, the arrow stays inside instead of drawing over “另 N 份”. */
+.question-card-source { overflow: hidden; }
 .question-card-source.is-static { cursor: default; }
 .question-card-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .question-card-source > svg { flex: none; }

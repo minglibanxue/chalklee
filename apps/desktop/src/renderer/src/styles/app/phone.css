@@ -43,3 +43,25 @@
 
 /* Safari zooms into a field under 16px when it takes focus. */
 .app-shell.is-phone :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) { font-size: 16px; }
+
+/* The tab menu hangs from the middle of the title bar: it spans the screen instead of running off its left edge. */
+.app-shell.is-phone .unified-tab-menu { position: fixed; top: 46px; left: 8px; right: 8px; width: auto; max-height: calc(100dvh - 62px); }
+
+/* The question bank: the search field takes a row of its own above the kind switch and the buttons. */
+.app-shell.is-phone .question-library-controls { padding: 10px 12px; }
+.app-shell.is-phone .question-library-search-row { flex-wrap: wrap; gap: 8px; }
+.app-shell.is-phone .question-library-search { order: -1; flex-basis: 100%; }
+.app-shell.is-phone .question-library-search-actions { margin-left: auto; }
+/* A card: its marks take the first line; the document's name, the other copies and the buttons share the next, so
+   nothing is pushed past the card's edge. With no hover, the basket always shows and the other buttons appear once
+   the card is tapped (the first line spans all three columns without sizing them). The list never pans sideways
+   under a finger. */
+.app-shell.is-phone .question-card:not(.editing) .question-card-head { grid-template-columns: minmax(0, max-content) max-content auto; }
+.app-shell.is-phone .question-card:not(.editing) .question-card-head-start { grid-area: 1 / 1 / 2 / -1; min-width: 0; flex-wrap: wrap; row-gap: 2px; contain: inline-size; }
+.app-shell.is-phone .question-card:not(.editing) .question-card-head-end { display: contents; }
+.app-shell.is-phone .question-card:not(.editing) .question-card-source { grid-area: 2 / 1; justify-self: start; max-width: calc(100% + 6px); margin-left: -6px; }
+.app-shell.is-phone .question-card:not(.editing) .question-card-copies { grid-area: 2 / 2; }
+.app-shell.is-phone .question-card:not(.editing) .question-card-actions { grid-area: 2 / 3; justify-self: end; }
+.app-shell.is-phone .question-card:not(.selected) :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in) { display: none; }
+.app-shell.is-phone .question-card-basket.is-quiet { opacity: 1; }
+.app-shell.is-phone .question-library-list { overflow-x: hidden !important; }
