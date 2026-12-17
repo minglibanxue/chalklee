@@ -986,3 +986,24 @@
 .settings-remote-code > small { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 .settings-remote-empty { margin: 0; padding: 14px 16px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-body); }
 .settings-remote-device-error { margin: 0; padding: 10px 16px 0; }
+
+/* A phone: the whole screen, with the categories in a row above the page. */
+@media (max-width: 640px) {
+  .settings-backdrop { padding: 0; }
+  .settings-dialog {
+    width: 100vw;
+    height: 100dvh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 0;
+    border-radius: 0;
+  }
+  .settings-sidebar { gap: 10px; padding: 12px 12px 8px; border-right: 0; border-bottom: .5px solid var(--settings-line); }
+  .settings-sidebar-heading { display: none; }
+  .settings-nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .settings-nav button { flex: none; }
+  .settings-dialog :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) { font-size: 16px; }
+  /* Closing sits beside the page's title. */
+  .settings-titlebar { position: static; height: 8px; }
+  .settings-dialog .settings-close { top: 15px; right: 12px; }
+}

@@ -130,6 +130,8 @@ const NO_PICKED_IDS: ReadonlySet<string> = new Set();
 const ASSISTANT_PICKS_SENT = 100;
 
 const INSPECTOR_COLLAPSE_MEDIA = "(max-width: 1060px)";
+/** A phone: the files, the paper and each side panel take the whole screen in turn. */
+const PHONE_MEDIA = "(max-width: 640px)";
 const SIDEBAR_RESIZE_TARGETS = {
   left: ":scope > .app-titlebar > .app-titlebar-left, :scope > .app-body > .workspace-left-column",
   right: ":scope > .app-titlebar > .app-titlebar-right, :scope > .app-body > :is(.assistant-sidebar, .right-tool-sidebar, .workspace-inspector)"
@@ -225,6 +227,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [rightPanel, setRightPanel] = useState<RightPanel>("inspector");
   const [inspectorExplicitOpen, setInspectorExplicitOpen] = useState(false);
   const [inspectorNarrow, setInspectorNarrow] = useState(() => window.matchMedia(INSPECTOR_COLLAPSE_MEDIA).matches);
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE_MEDIA).matches);
   const [questionSettingsHost, setQuestionSettingsHost] = useState<HTMLDivElement | null>(null);
   const [documentStylesHost, setDocumentStylesHost] = useState<HTMLDivElement | null>(null);
   const [subpageHosts, setSubpageHostsState] = useState<Record<ChalkLeeInspectorPage, HTMLDivElement | null>>({ document: null, selection: null });
@@ -277,7 +280,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const media = window.matchMedia(INSPECTOR_COLLAPSE_MEDIA);
     const update = () => setInspectorNarrow(media.matches);
     media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
+    const phoneMedia = window.matchMedia(PHONE_MEDIA);
+    const updatePhone = () => setPhone(phoneMedia.matches);
+    phoneMedia.addEventListener("change", updatePhone);
+    return () => { media.removeEventListener("change", update); phoneMedia.removeEventListener("change", updatePhone); };
   }, []);
   useEffect(() => {
     // Files dropped where nothing takes them must not replace the window with the file; editors keep their own drops.
@@ -2631,6 +2637,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [documentOnly, startTreeCreation]);
 
   function openFile(file: WorkspaceFileNode) {
+    // On a phone the file list covers the paper: opening a file shows it.
+    if (phone) setSidebarOpen(false);
     setTreeSelectedPath(file.path);
     rememberRecentFiles([file]);
     // A file opened from the blank tab takes its place at the end of the strip.
@@ -2901,6 +2909,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /** The left rail: another place switches to it, the current one shows or hides the left pane. */
   function selectPlace(next: WorkspacePlace) {
     if (next === place && sidebarVisible) { setSidebarOpen(false); return; }
+    // On a phone the search results come first; their tag tree opens from the list.
+    if (phone && next === "library") { setSidebarOpen(false); setInspectorOpen(false); showPlace(next); return; }
     setSidebarOpen(true);
     if (inspectorNarrow) setInspectorOpen(false);
     if (next === "library") setQuestionBankFocus(value => value + 1);
@@ -4294,7 +4304,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <ChalkLeePropertiesToggleContext.Provider value={propertiesToggle}>
     <main
       ref={appShellRef}
-      className={`app-shell${documentOnly ? " document-only-shell" : ""}${resizingSidebar || resizingSourceSplit ? " is-resizing-pane" : ""}${!documentOnly && inspectorPreviewOpen && inspectorPreviewExplicitOpen ? " inspector-explicit-open" : ""}`}
+      className={`app-shell${phone ? " is-phone" : ""}${documentOnly ? " document-only-shell" : ""}${resizingSidebar || resizingSourceSplit ? " is-resizing-pane" : ""}${!documentOnly && inspectorPreviewOpen && inspectorPreviewExplicitOpen ? " inspector-explicit-open" : ""}`}
       data-appearance={effectiveAppearance}
       data-appearance-mode={themePreference.mode}
       data-theme-color={themePreference.color}
@@ -4304,10 +4314,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           <nav className="titlebar-places" aria-label="主要区域">
             <button type="button" className={`workspace-pane-toggle${place === "documents" ? " active" : ""}`} title="文档目录" aria-label="文档目录" aria-current={place === "documents" ? "page" : undefined} onClick={() => selectPlace("documents")}><RailSectionIcon section="documents" size={17} /></button>
             <button type="button" className={`workspace-pane-toggle${place === "library" ? " active" : ""}`} title="本地搜索" aria-label="本地搜索" aria-current={place === "library" ? "page" : undefined} onClick={() => selectPlace("library")}><RailSectionIcon section="library" size={17} /></button>
-            <button type="button" className={`workspace-pane-toggle${place === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={place === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
+            <button type="button" className={`workspace-pane-toggle titlebar-plugins${place === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={place === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
           </nav>
           {/* The sidebar footer hides with the sidebar, so settings stays reachable up here. */}
-          {!sidebarVisible ? <button type="button" className="workspace-pane-toggle" title={settingsButtonTitle} aria-label={settingsButtonTitle} aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}>
+          {!sidebarVisible ? <button type="button" className="workspace-pane-toggle titlebar-settings" title={settingsButtonTitle} aria-label={settingsButtonTitle} aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}>
             <Settings size={17} />
             {updateNoticeVersion ? <span className="activity-rail-dot" aria-hidden="true" /> : null}
           </button> : null}
@@ -4334,7 +4344,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               scroller.scrollLeft += dominantDelta * deltaUnit;
             }}
           >
-            <div ref={tabStripRef} className="unified-tabs-scroll" role="tablist" aria-label={libraryPlace ? "打开的搜题" : "打开的文档"}>
+            <div ref={tabStripRef} className="unified-tabs-scroll" role="tablist" aria-label={libraryPlace ? "打开的搜题" : "打开的文档"}
+              // On a phone a tab is how to get back to the paper or the results from the file list or a side panel.
+              onClickCapture={phone ? event => { if ((event.target as Element).closest(".unified-tab-target")) { setSidebarOpen(false); setInspectorOpen(false); } } : undefined}>
               {/* In 本地搜索 the strip holds the searches; the papers wait behind the library with their tabs. */}
               {pluginsPlace ? null : libraryPlace ? library.searches.map(search => {
                 const current = search.id === library.currentSearchId;
@@ -4511,7 +4523,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             <PanelRight size={17} aria-hidden="true">{inspectorVisible ? <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4Z" fill="currentColor" stroke="none" /> : null}</PanelRight>
           </button>
           <nav className="titlebar-panels" aria-label="右侧栏">
-            {pluginsPlace ? null : <button type="button" className={`workspace-pane-toggle${propertiesShown ? " is-on" : ""}`}
+            {pluginsPlace ? null : <button type="button" className={`workspace-pane-toggle titlebar-properties${propertiesShown ? " is-on" : ""}`}
               title={propertiesRailLabel} aria-label={propertiesRailLabel} aria-pressed={propertiesShown}
               onClick={() => selectRightPanel("properties")}><SlidersHorizontal size={17} /></button>}
             <button type="button" className={`workspace-pane-toggle${basketShown ? " is-on" : ""}`}

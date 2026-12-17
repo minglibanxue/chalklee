@@ -3,6 +3,7 @@
    not replace the hover surface in dark mode or in nested panels. */
 .assistant-web-source:hover, .assistant-web-more:hover { background: var(--cm-theme-hover-bg); }
 .app-shell .tree-row-star:hover { color: var(--cm-ui-muted); background: var(--cm-theme-hover-bg); }
+.assistant-attach:not([aria-disabled]):hover { background: var(--cm-theme-hover-bg); }
 :root,
 .chalklee-math-editor math-field,
 .chalklee-inline-math-editing math-field {

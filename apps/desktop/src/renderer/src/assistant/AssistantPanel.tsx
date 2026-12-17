@@ -2,7 +2,7 @@ import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
-  FolderPlus, FolderTree, History, Image as ImageIcon, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, Search,
+  FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquareCheck, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
 import "mathlive/static.css";
@@ -1631,6 +1631,12 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
         onCompositionStart={() => { composingRef.current = true; }} onCompositionEnd={() => { composingRef.current = false; }} />
       <div className="assistant-composer-bar">
         <div className="assistant-model">{modelPicker}</div>
+        {/* A browser on a phone or tablet has no easy drag and paste of photos: pick or take one here. */}
+        {window.chalkLee.browser && !handOff ? <label className="assistant-attach" title="添加图片" aria-disabled={disabled || undefined}>
+          <ImagePlus size={16} aria-hidden="true" />
+          <input type="file" accept="image/*" multiple disabled={disabled} aria-label="添加图片"
+            onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) attach([], files); }} />
+        </label> : null}
         {handOff ? <ExternalHandOffButton handOff={handOff} className="assistant-handoff" disabled={!canHandOff} iconSize={13}
           title={`复制这段话和附带的文档、题目，到 WorkBuddy、Codex 等${EXTERNAL}中粘贴发送，由它用自己的模型来做（Enter）`} />
         : running && !canSend

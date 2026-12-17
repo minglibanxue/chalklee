@@ -27,7 +27,8 @@ window.addEventListener("unhandledrejection", (event) => {
   console.error(`[renderer:unhandledrejection] ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}`);
 });
 
-document.documentElement.dataset.platform = navigator.userAgent.includes("Mac OS X") ? "macos"
+// A browser has no window buttons to make room for, even on a Mac or an iPhone (whose user agent says "like Mac OS X").
+document.documentElement.dataset.platform = window.chalkLee?.browser ? "browser" : navigator.userAgent.includes("Mac OS X") ? "macos"
   : window.chalkLee?.windowControls ? "windows" : "other";
 const initialThemePreference = loadThemePreference();
 applyTheme(

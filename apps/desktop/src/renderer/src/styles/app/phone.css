@@ -1,0 +1,45 @@
+/* A phone (a browser up to 640px wide): the paper fills the screen, and the file list or a side panel covers it
+   while open, one at a time. The title bar keeps the places, the open tab and the side panels' switches. */
+.app-shell.is-phone {
+  height: 100dvh;
+}
+
+.app-shell.app-shell.is-phone .app-body {
+  position: relative;
+  padding: 2px 6px 6px;
+}
+
+.app-shell.is-phone .app-body > :is(.workspace-left-column, .assistant-sidebar, .right-tool-sidebar, .workspace-inspector) {
+  position: absolute;
+  inset: 2px 6px 6px;
+  z-index: 20;
+  width: auto !important;
+  max-width: none;
+  flex-basis: auto !important;
+}
+
+.app-shell.is-phone .app-body > .workspace-pane-resizer { display: none; }
+.app-shell.is-phone .app-body > .unified-document-frame { flex: 1 1 auto; min-width: 0; }
+
+/* Title bar: no window controls to make room for, and no pane widths to follow. */
+.app-shell.is-phone .app-titlebar { padding: 0 4px; }
+.app-shell.is-phone :is(.app-titlebar-left, .app-titlebar-right) { width: auto !important; padding: 0 2px; }
+.app-shell.is-phone .app-titlebar :is(.sidebar-visibility-toggle, .unified-new-tab, .titlebar-properties, .titlebar-plugins, .titlebar-settings) { display: none; }
+.app-shell.is-phone .app-titlebar-tabs { min-width: 0; flex: 1 1 auto; }
+
+/* The paper: narrow margins, so fitting the page width leaves the text as large as it can be; the chapter rail at
+   its edge would sit on the text. */
+.app-shell.is-phone .chalklee-editor-scroll { padding-inline: 6px; }
+.app-shell.is-phone .question-rail { display: none; }
+
+/* The floating view controls keep pages, version and zoom steps; the slider, the typed percentage, the stripes
+   switch and presenting stay with larger screens. */
+.app-shell.is-phone .chalklee-global-visibility-controls > :is(.chalklee-visibility-divider, label) { display: none; }
+.app-shell.is-phone .app-global-zoom-controls > :is(input, .app-global-zoom-divider, [aria-label="放映"]) { display: none; }
+
+/* The start page stacks. */
+.app-shell.is-phone .start-page-header { flex-direction: column; align-items: flex-start; }
+.app-shell.is-phone .start-page kbd { display: none; }
+
+/* Safari zooms into a field under 16px when it takes focus. */
+.app-shell.is-phone :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) { font-size: 16px; }
