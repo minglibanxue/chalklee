@@ -12,6 +12,7 @@ const { importAppearance, importText } = await import("../../shared/conversion/i
 const { compileMarkerRules, defaultMarkerRules } = await import("../../shared/conversion/markerRules");
 const { prepareWordImport } = await import("../../shared/conversion/prepareWord");
 const { createEmptyChalkLeeDocument } = await import("../../shared/document/newDocument");
+const { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } = await import("../../shared/document/layouts");
 const { createChalkLeeDocx } = await import("../../shared/document/docxExport");
 const { importDocumentByRules } = await import("./ruleImport");
 
@@ -57,6 +58,8 @@ describe("a paper exported to Word", () => {
           question([region("questionStem", [paragraph("作者的态度是什么？")]), region("questionAnswer", [paragraph("赞同")], { origin: "ai" })])
         ])
       ] }] as ChalkLeeDocument["content"]["content"]);
+    // A template's white words on a dark tag are a look: they must not come back as words nobody can see.
+    document.appearance = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!).appearance;
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, [{ id: "picture", path: "assets/picture.png", mediaType: "image/png", data: new Uint8Array(Buffer.from(png, "base64")) }]));
     const bytes = await createChalkLeeDocx(archive, {}, async data => ({ data, mediaType: "image/png", width: 120, height: 90 }));
     const sourcePath = path.join(root, "期中练习.docx");
@@ -67,6 +70,8 @@ describe("a paper exported to Word", () => {
       async (_asset, width, height) => ({ dataUrl: `data:image/png;base64,${png}`, widthPt: width ?? 90, heightPt: height ?? 68 }));
     const result = await importDocumentByRules(root, input, signal, () => {});
     const back = (await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)))).document;
+    expect(JSON.stringify(back.content)).not.toMatch(/"color":"(?:#fff(?:fff)?|white)"/i);
+    expect(JSON.stringify(back.content)).toContain("一、选择题");
     const questions = (back.content.content as any[]).filter(block => block.type === "question" || block.type === "questionGroup").map(summary);
     expect(questions).toEqual([
       { stem: "下列说法正确的是（）", choices: ["函数值随自变量的增大而减小", "图象经过第二、四象限", "比例系数是二", "图象不经过原点"], answer: "C", analysis: "代入点的坐标求出比例系数。", ai: 2, note: "三班错得多" },

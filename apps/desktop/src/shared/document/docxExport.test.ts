@@ -6,6 +6,8 @@ import { parseDocx, type WordBlock, type WordDocument } from "@chalklee/word";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { createChalkLeeDocx, type DocxExportOptions } from "./docxExport";
 import { chalkLeeDesignWithHeadingLevelLook } from "./headingPresets";
+import { chalkLeeLayoutSampleDocument } from "./layoutSample";
+import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
@@ -333,6 +335,53 @@ describe("editable Word export", () => {
     expect(XMLValidator.validate(styles)).toBe(true);
   });
 
+  it("makes a template's look and 排版's kinds Word styles of their own, and a class's badge two tags", async () => {
+    let document = createEmptyChalkLeeDocument("讲义");
+    const example = question("q1");
+    (example.attrs as { category?: number }).category = 2;
+    document.content.content = [{ type: "heading", attrs: { id: "h", level: 2 }, content: [{ type: "text", text: "知识梳理" }] }, paragraph("p1", "两条直线相交"),
+      { ...paragraph("p2", "选自课本"), attrs: { id: "p2", role: "note" } }, example, question("q2")];
+    document = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!);
+    const table = document.appearance.styles;
+    document.appearance.styles = { version: 1, ...table, paragraphs: { ...table?.paragraphs, body: { id: "body", name: "正文", look: { firstLineIndentPt: 22 } }, "q.2.stem": { id: "q.2.stem", name: "题干", look: { fontWeight: "bold" } } },
+      categories: { "2": { label: "典例", boxStyleRef: "box.example" } } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const styles = await zip.file("word/styles.xml")!.async("string"), body = await zip.file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(styles)).toBe(true);
+    expect(XMLValidator.validate(body)).toBe(true);
+    const style = (id: string) => new RegExp(`<w:style [^>]*w:styleId="${id}">[\\s\\S]*?</w:style>`).exec(styles)?.[0] ?? "";
+    // White words on a dark tag, over a rule in the template's colour, in the template's own face and size.
+    expect(style("Heading2")).toContain('<w:pBdr><w:bottom w:val="single" w:sz="10" w:space="0" w:color="1F2D5C"/></w:pBdr>');
+    expect(style("Heading2")).toContain('w:eastAsia="微软雅黑"');
+    expect(style("Heading2")).toContain('<w:color w:val="FFFFFF"/><w:sz w:val="24"/><w:szCs w:val="24"/>');
+    expect(style("Heading2")).toContain('w:fill="1F2D5C"');
+    expect(style("ChalkLeeBody")).toContain('w:firstLine="440"');
+    expect(style("ChalkLeeRole-note")).toContain('<w:name w:val="说明"/>');
+    expect(style("ChalkLeeStem2")).toContain('<w:name w:val="二类题题干"/><w:basedOn w:val="ChalkLeeQuestion"/>');
+    expect(body.match(/<w:pStyle w:val="ChalkLeeStem2"\/>/g)).toHaveLength(1);
+    expect(body).toMatch(/w:fill="1F2D5C"\/><\/w:rPr><w:t xml:space="preserve">典例<\/w:t>/);
+    expect(body).toMatch(/w:fill="CC4E00"\/><\/w:rPr><w:t xml:space="preserve">1<\/w:t>/);
+    expect(body).not.toContain("【典例1】");
+    // The badge opens the stem's own first line, as on the paper.
+    expect(body).toMatch(/<w:t xml:space="preserve">1<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>(?:(?!<\/w:p>).)*选择正确的结果/);
+  });
+
+  it("never prints words in the colour behind them, whatever the template", async () => {
+    for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
+      const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(chalkLeeLayoutSampleDocument(layout)), {}, reader));
+      for (const file of ["word/document.xml", "word/styles.xml"]) {
+        const written = await zip.file(file)!.async("string");
+        expect(XMLValidator.validate(written)).toBe(true);
+        for (const [properties] of written.matchAll(/<w:rPr>.*?<\/w:rPr>/gs)) {
+          const ink = /<w:color w:val="(\w+)"/.exec(properties)?.[1], fill = /<w:shd [^>]*w:fill="(\w+)"/.exec(properties)?.[1];
+          if (fill) expect(`${layout.name} ${ink} on ${fill}`).not.toBe(`${layout.name} ${fill} on ${fill}`);
+          // White words need something dark behind them.
+          if (ink === "FFFFFF") expect(`${layout.name} ${fill}`).toMatch(/ [\dA-F]{6}$/);
+        }
+      }
+    }
+  });
+
   it("carries a header's own look into Word: bold text between two lines", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.appearance.headerFooter = { header: { left: "{title}", style: { fontWeight: "bold", color: "#111111", rule: { style: "solid", widthPt: .75, color: "#111111", bothSides: true } } } };
@@ -343,16 +392,17 @@ describe("editable Word export", () => {
     expect(header).toContain("<w:b/>");
   });
 
-  it("writes question numbers as the paper does: the document's style and weight in black, a teacher's own label as written", async () => {
+  it("writes question numbers as the paper does: the document's style, weight and colour, black until it chose one, a teacher's own label as written", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.appearance.questionNumbering = { style: "paren", color: "#0d74ce" };
     const own = question("q2");
     own.attrs.number = { mode: "fixed", label: "例1" };
     document.content.content.push(question("q1"), own);
-    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
-    const body = await zip.file("word/document.xml")!.async("string");
+    const written = async () => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(await written()).toContain('<w:r><w:rPr><w:b/><w:bCs/><w:color w:val="0D74CE"/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r><w:r><w:tab/></w:r>');
+    document.appearance.questionNumbering = { style: "paren" };
+    const body = await written();
     expect(body).toContain('<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r><w:r><w:tab/></w:r>');
-    expect(body).not.toContain("0d74ce");
     expect(body).toContain('<w:t xml:space="preserve">例1</w:t>');
     expect(body).not.toContain("例1.");
   });
