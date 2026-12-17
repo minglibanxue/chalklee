@@ -1,10 +1,12 @@
-import { app, BrowserWindow, dialog, net, session, shell, type Session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, session, shell, type Session, type WebContents } from "electron";
+import path from "node:path";
 import { isRemoteAccessPage, remoteConnectionName } from "./remoteConnections";
 
 /**
  * Another computer's ChalkLee, opened in a window of its own: the page its remote access serves, paired once like any
- * device and kept paired in this session's storage. The page gets nothing of this computer's: no preload, sandboxed,
- * links elsewhere open in the system browser, and downloads are saved where the teacher picks.
+ * device and kept paired in this session's storage. The page gets nothing of this computer's: sandboxed, its only
+ * bridge a paste the teacher asks for, links elsewhere open in the system browser, downloads saved where the teacher
+ * picks.
  */
 const PARTITION = "persist:remote-connections";
 const windows = new Map<string, BrowserWindow>();
@@ -35,7 +37,39 @@ function remoteSession() {
       }
     });
   });
+  ipcMain.handle("remote-window:paste", event => pasteForMenu(event.sender));
   return remote;
+}
+
+/**
+ * The page asks to paste for its own 粘贴 menu item. Done only right after the teacher opened a menu with a right
+ * click (or the menu key) and then clicked or pressed Enter in it, once per menu; any other time the page could read
+ * what was copied on this computer by pasting into a field of its own.
+ */
+const menuGestures = new WeakMap<WebContents, { opened: number; chosen: number }>();
+const MENU_OPEN_MS = 60_000;
+const MENU_CHOICE_MS = 1_500;
+
+function watchMenuGestures(contents: WebContents) {
+  const gesture = { opened: 0, chosen: 0 };
+  menuGestures.set(contents, gesture);
+  contents.on("input-event", (_event, input) => {
+    const button = (input as Electron.MouseInputEvent).button;
+    const key = (input as Electron.KeyboardInputEvent).keyCode;
+    if (input.type === "mouseDown" && button === "right") gesture.opened = Date.now();
+    else if (input.type === "keyDown" && (key === "ContextMenu" || key === "Apps" || key === "F10" && input.modifiers?.includes("shift"))) gesture.opened = Date.now();
+    else if (input.type === "mouseUp" && button === "left" || input.type === "keyDown" && (key === "Enter" || key === "Return" || key === "Space")) gesture.chosen = Date.now();
+  });
+}
+
+function pasteForMenu(contents: WebContents) {
+  const gesture = menuGestures.get(contents);
+  const now = Date.now();
+  if (!gesture || !isRemoteWindow(BrowserWindow.fromWebContents(contents))) return false;
+  if (now - gesture.opened > MENU_OPEN_MS || now - gesture.chosen > MENU_CHOICE_MS || gesture.chosen < gesture.opened) return false;
+  gesture.opened = 0;
+  contents.paste();
+  return true;
 }
 
 /** Throws, in words for the teacher, when the address is not another ChalkLee's remote access that answers now. */
@@ -62,8 +96,12 @@ export function openRemoteWindow(origin: string, options: { backgroundColor: str
     width: 1280, height: 860, minWidth: 720, minHeight: 520, show: false,
     title: `ChalkLee（${remoteConnectionName(origin)}）`, backgroundColor: options.backgroundColor,
     ...(options.icon ? { icon: options.icon } : {}),
-    webPreferences: { session: remoteSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false }
+    webPreferences: {
+      session: remoteSession(), preload: path.join(__dirname, "../preload/remote.cjs"),
+      sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false
+    }
   });
+  watchMenuGestures(window.webContents);
   windows.set(origin, window);
   window.on("closed", () => { if (windows.get(origin) === window) windows.delete(origin); });
   // The title says which computer this is; the page's own title is the same everywhere.

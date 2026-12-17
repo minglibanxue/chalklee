@@ -182,6 +182,13 @@ export function useTextInputContextMenu() {
       {
         value: "paste", label: "粘贴", icon: <ClipboardPaste size={14} />, shortcut: `${modifier}V`, disabled: !state.canPaste,
         onSelect: () => {
+          // The page cannot read this computer's clipboard there; the window pastes into the field as ⌘V would.
+          if (window.chalkLeeRemoteWindow) {
+            control.focus({ preventScroll: true });
+            setSelection(control, start, end);
+            void window.chalkLeeRemoteWindow.paste();
+            return;
+          }
           void readClipboardText().then(text => {
             if (!text || !control.isConnected || control.disabled || control.readOnly) return;
             replaceInputRange(control, start, end, text);

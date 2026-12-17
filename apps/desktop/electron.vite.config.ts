@@ -25,7 +25,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve("src/preload/index.ts"),
-          pdfExport: resolve("src/preload/pdfExport.ts")
+          pdfExport: resolve("src/preload/pdfExport.ts"),
+          remote: resolve("src/preload/remote.ts")
         },
         output: {
           format: "cjs",
