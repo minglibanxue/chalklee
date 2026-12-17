@@ -52,17 +52,7 @@ export async function exportWhiteboardPdfFile(
   sourcePath: string,
   request: WhiteboardExportPdfRequest
 ): Promise<WhiteboardExportResult> {
-  if (!Array.isArray(request.pages) || !request.pages.length) throw new Error("没有可导出的板书页。");
-  const pages = request.pages.map(page => {
-    const bytes = page.png instanceof ArrayBuffer ? new Uint8Array(page.png) : null;
-    if (!bytes || bytes.byteLength < 8) throw new Error("板书页面图像无效，请重试。");
-    return {
-      dataUrl: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
-      width: Math.max(320, Math.min(4000, Number(page.width) || 1280)),
-      height: Math.max(240, Math.min(4000, Number(page.height) || 720))
-    };
-  });
-
+  const pages = whiteboardPdfPages(request);
   const defaultPath = path.join(path.dirname(sourcePath), request.suggestedName.endsWith(".pdf") ? request.suggestedName : `${request.suggestedName}.pdf`);
   const saveResult = await dialog.showSaveDialog(parentWindow, {
     title: "导出本题板书为 PDF",
@@ -76,7 +66,33 @@ export async function exportWhiteboardPdfFile(
   const destination = /\.pdf$/i.test(saveResult.filePath) ? saveResult.filePath : `${saveResult.filePath}.pdf`;
   assertNotInternalFolder(destination);
   await assertNotChalkLeeOriginal(sourcePath, destination);
+  const pdf = await renderWhiteboardPdf(pages);
+  await assertNotChalkLeeOriginal(sourcePath, destination);
+  await writeFileAtomically(destination, pdf);
+  return { canceled: false, filePath: destination, byteLength: pdf.byteLength };
+}
 
+type WhiteboardPdfPage = { dataUrl: string; width: number; height: number };
+
+function whiteboardPdfPages(request: WhiteboardExportPdfRequest): WhiteboardPdfPage[] {
+  if (!Array.isArray(request?.pages) || !request.pages.length) throw new Error("没有可导出的板书页。");
+  return request.pages.map(page => {
+    const bytes = page.png instanceof ArrayBuffer ? new Uint8Array(page.png) : null;
+    if (!bytes || bytes.byteLength < 8) throw new Error("板书页面图像无效，请重试。");
+    return {
+      dataUrl: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+      width: Math.max(320, Math.min(4000, Number(page.width) || 1280)),
+      height: Math.max(240, Math.min(4000, Number(page.height) || 720))
+    };
+  });
+}
+
+/** The pages of a question's whiteboard as one PDF, for a browser on another device to download. */
+export async function whiteboardPdf(request: WhiteboardExportPdfRequest): Promise<Buffer> {
+  return renderWhiteboardPdf(whiteboardPdfPages(request));
+}
+
+async function renderWhiteboardPdf(pages: WhiteboardPdfPage[]): Promise<Buffer> {
   const first = pages[0];
   const widthIn = Math.max(4, Math.min(20, first.width / 96));
   const heightIn = Math.max(3, Math.min(20, first.height / 96));
@@ -106,9 +122,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
     if (pdf.byteLength < 5 || pdf.subarray(0, 5).toString("ascii") !== "%PDF-") {
       throw new Error("PDF 生成结果无效，请重试。");
     }
-    await assertNotChalkLeeOriginal(sourcePath, destination);
-    await writeFileAtomically(destination, pdf);
-    return { canceled: false, filePath: destination, byteLength: pdf.byteLength };
+    return pdf;
   } finally {
     win.destroy();
   }

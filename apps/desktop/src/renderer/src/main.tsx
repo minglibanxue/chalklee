@@ -67,8 +67,8 @@ class RendererErrorBoundary extends React.Component<React.PropsWithChildren, { e
 const rendererMode = new URLSearchParams(window.location.search);
 if (rendererMode.has("import-preview")) void import("./conversion/importPreview").then(module => module.startImportPreview());
 else if (rendererMode.has("conversion-worker")) void import("./conversion/worker").then(module => module.startConversionWorker());
-else if (browserAccess === "remote-unpaired") void import("./app/RemotePairing").then(({ RemotePairing }) => ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><RemotePairing /></React.StrictMode>
+else if (browserAccess === "remote-unpaired" || browserAccess === "local-unlinked") void import("./app/RemotePairing").then(({ LocalLinkMissing, RemotePairing }) => ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>{browserAccess === "remote-unpaired" ? <RemotePairing /> : <LocalLinkMissing />}</React.StrictMode>
 ));
 else ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

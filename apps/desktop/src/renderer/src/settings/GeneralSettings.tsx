@@ -7,8 +7,8 @@ import { chineseFontOptions, latinFontOptions } from "./fontOptions";
 import { THEME_COLOR_OPTIONS, getThemeColorOption, getThemeVariant, type EffectiveAppearance, type ThemeColor, type ThemeMode } from "../theme/themes";
 import { SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage } from "./settingsControls";
 
-/** On macOS the app already stays in the Dock with its window closed, so there is no tray to close into. */
-export const closeToTrayOffered = () => window.chalkLee.platform !== "darwin";
+/** On macOS the app already stays in the Dock with its window closed, so there is no tray to close into; a browser has no window of its own to close. */
+export const closeToTrayOffered = () => window.chalkLee.platform !== "darwin" && !window.chalkLee.browser;
 
 export interface AppearanceControls {
   mode: ThemeMode;

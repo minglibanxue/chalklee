@@ -22,11 +22,15 @@
 
 ## 在浏览器中能做什么
 
-可以浏览工作区、打开原稿、编辑 ChalkLee 和 Markdown、使用题库和选题篮。插入图片时从正在使用的设备上选择；导出的 PDF、Word 和 Markdown 下载到正在使用的设备，带图片的 Markdown 打包成一个 zip 文件。
+可以浏览工作区、打开原稿、编辑 ChalkLee 和 Markdown、使用题库和选题篮、查看和恢复版本、合并和拆分文件、使用讲解白板，也可以和 ChalkLee AI 对话。
 
-切换工作区、设置、ChalkLee AI 对话、导入、合并和拆分文件、版本历史、讲解白板，以及在访达或资源管理器中显示文件，仍需在这台电脑上操作。Markdown 要导出 PDF，可以用浏览器的打印功能存储为 PDF。
+- **ChalkLee AI**：用这台电脑上设置好的模型回答，额度与在这台电脑上对话相同。在哪台设备上发的消息，打开文档、插入题目、请你确认等步骤就在哪台设备的页面上进行。同一段对话正在回答时，其他设备和这台电脑只能查看，等回答完成后再发送。输入框左下角可以在已添加的模型之间切换，切换后这台电脑也随之改用。
+- **文件**：目录顶部的「上传文件」或拖入目录，把设备上的 PDF、Word、Markdown、HTML 和 ChalkLee 文档上传到工作区，单次最多 50 个、合计 100 MB。插入图片时从正在使用的设备上选择。
+- **导出**：PDF、Word、Markdown 和白板的 PNG、PDF 都下载到正在使用的设备，带图片的 Markdown 打包成一个 zip 文件。
 
-这台电脑上的 ChalkLee 需要保持打开，电脑休眠后无法访问。不要在两台设备上同时修改同一份文档：保存时会检查版本，后保存的一方会提示冲突。
+切换工作区和除「通用」外的设置，以及在访达或资源管理器中显示文件，仍需在这台电脑上操作；「通用」中的外观、主题色和字体只改变这个浏览器的显示。Markdown 要导出 PDF，可以用浏览器的打印功能存储为 PDF。在不是 HTTPS 的地址下浏览器不允许页面写入图片到剪贴板，白板复制为图片不可用，可以改用导出。
+
+这台电脑上的 ChalkLee 需要保持打开，电脑休眠后无法访问。与 ChalkLee 断开时页面顶部显示「正在重新连接」，ChalkLee 重新打开后自动恢复并重新读取目录、转换任务和对话。不要在两台设备上同时修改同一份文档：保存时会检查版本，后保存的一方会提示冲突。
 
 ## 安全
 
@@ -41,6 +45,8 @@
 - 远程访问监听所有网络接口的 5275 端口，开发版可用环境变量 `CHALKLEE_REMOTE_PORT` 改用其他端口。
 - 页面与本机的浏览器编辑器相同，远程访问提供的页面带有 `<meta name="chalklee-access" content="remote">`。浏览器在非 HTTPS 的局域网地址下不提供 `crypto.randomUUID` 和 `crypto.subtle`，页面改用自带的实现，SHA-256 结果与浏览器原生实现一致。
 - 接口：`POST /api/pair`（请求 `{ code, name }`，返回 `{ token, name }`）；`POST /api/invoke`、`GET /api/events` 和 `GET /api/device` 需带 `Authorization: Bearer <token>`，凭据无效时返回 401 和 `unpaired: true`。远程设备不能调用作用于这台电脑屏幕、对话框或剪贴板的操作，导出通过 `chalklee:download` 返回文件内容。
+- `GET /api/events?since=<序号>&wait=1&instance=<实例>` 在没有新事件时最多等待 25 秒，有事件后约 30 毫秒内成批返回。回复中的 `instance` 每次启动 ChalkLee 时更换；页面带着旧的 `instance` 来时返回 `reset: true` 和转换任务、题库的当前状态，页面据此重新读取其余内容。转换进度、题库状态和 ChalkLee AI 的同一条消息只保留最新一份。
+- 页面每次加载生成一个页面标识，随请求放在 `X-ChalkLee-Page` 头中。ChalkLee AI 的对话记下发出消息的页面，回答过程中要页面执行的步骤以 `assistant:ui-request` 事件 `{ page, request }` 发出，只由该页面执行并通过 `assistant:ui-reply` 回复；页面关闭或 40 秒内没有请求时，这些步骤直接报错。
 - 开发版没有打包好的页面，本机服务和远程访问都从渲染进程的开发服务器读取页面。
 
 实现见 [`remoteAccess.ts`](../apps/desktop/src/main/agent/remoteAccess.ts) 和 [`localServer.ts`](../apps/desktop/src/main/agent/localServer.ts)。

@@ -65,11 +65,13 @@ interface WorkspaceTreeProps {
   redrawingPaths?: ReadonlySet<string>;
   /** Files dropped from outside the app, copied into the folder under the pointer. */
   onImport?(paths: string[], directoryPath: string): void;
+  /** In a browser: files dropped from the device showing the page, which have no path on this computer. */
+  onUpload?(files: File[], directoryPath: string): void;
   onToggle(path: string): void;
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
 }
 
-export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onToggle, onOpen }: WorkspaceTreeProps) {
+export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onUpload, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
   const shellRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
@@ -242,7 +244,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     else onToggle(node.path);
   };
 
-  const importing = Boolean(onImport && !fileActions?.busy && !creationControls && !renameControls);
+  const importing = Boolean((onImport || onUpload) && !fileActions?.busy && !creationControls && !renameControls);
   /** The folder a drop at this point lands in: a folder row itself, a file's folder, or the workspace. */
   const dropTarget = (target: EventTarget) => {
     const row = (target as HTMLElement).closest<HTMLElement>("[data-workspace-path]");
@@ -379,8 +381,10 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       if (!importing || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       setDropDirectory(null);
-      const paths = Array.from(event.dataTransfer.files, file => window.chalkLee.pathForFile(file)).filter(Boolean);
-      if (paths.length) onImport!(paths, dropTarget(event.target));
+      const files = Array.from(event.dataTransfer.files);
+      const paths = files.map(file => window.chalkLee.pathForFile(file)).filter(Boolean);
+      if (paths.length) onImport?.(paths, dropTarget(event.target));
+      else if (files.length) onUpload?.(files, dropTarget(event.target));
     }} onClick={event => {
       const target = event.target as HTMLElement;
       // The star keeps the row's entry or takes it off, and does not open it.

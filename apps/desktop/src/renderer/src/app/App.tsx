@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, X, Link2 } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, Upload, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
@@ -46,6 +46,7 @@ import { loadWorkspaceSort, WORKSPACE_SORT_KEY } from "../workspace/sorting";
 import type { WorkspaceTreeCreation } from "../workspace/WorkspaceTreeCreateRow";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { addWorkspaceEntry, defaultWorkspaceEntryName, workspaceCreationDirectory } from "../workspace/creation";
+import { BrowserConnectionNotice } from "./BrowserConnectionNotice";
 import { relocateWorkspacePath, workspaceOriginalOf, workspaceOriginalsOf, workspacePathContains } from "../../../shared/workspace/paths";
 import { relocateAcross, relocateWorkspaceFile, workspaceMutationSnapshot } from "../workspace/mutations";
 import { prepareWorkspaceEditors, workspaceEditorDirty } from "../workspace/editorSessions";
@@ -1549,6 +1550,32 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (rootPath) setImportedEntries({ root: rootPath, paths: result.imported });
       return `已导入 ${result.imported.length} 项${result.skipped.length ? `；${result.skipped.slice(0, 3).join("、")}${result.skipped.length > 3 ? ` 等 ${result.skipped.length} 项` : ""}未导入，只导入 PDF、Word、Markdown、HTML 和 ChalkLee 文档` : ""}`;
     });
+  }
+
+  /** In a browser: files from the device showing the page, copied in like files dropped from Finder. */
+  async function uploadTreeFiles(files: File[], directoryPath: string) {
+    const upload = window.chalkLee.browser?.uploadFiles;
+    const rootPath = workspace?.root.path;
+    if (!upload || !files.length) return;
+    notify(`正在上传 ${files.length} 个文件…`);
+    await mutateTreeEntry(directoryPath, false, () => upload(files, directoryPath), result => {
+      if (rootPath) setImportedEntries({ root: rootPath, paths: result.imported });
+      return `已上传 ${result.imported.length} 个文件${result.skipped.length ? `；只能上传 PDF、Word、Markdown、HTML 和 ChalkLee 文档，未上传：${result.skipped.slice(0, 3).join("、")}${result.skipped.length > 3 ? ` 等 ${result.skipped.length} 个` : ""}` : ""}`;
+    });
+  }
+
+  /** The upload button: into the folder a new file would go to. */
+  function chooseUploadFiles() {
+    if (!workspace) return;
+    const directory = workspaceCreationDirectory(workspace.root, treeSelectedPath ?? activeTab?.file.path ?? null);
+    const input = document.createElement("input");
+    // No type filter: a tablet greys out kinds it does not know, such as ChalkLee; what is not a document is reported as skipped.
+    input.type = "file"; input.multiple = true;
+    input.addEventListener("change", () => {
+      const files = Array.from(input.files ?? []);
+      if (files.length) void uploadTreeFiles(files, directory.path).catch(error => notify(errorMessage(error)));
+    }, { once: true });
+    input.click();
   }
 
   async function pasteTreeEntry(directoryPath: string) {
@@ -4524,6 +4551,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 <div className="sidebar-pane-actions">
                   <button type="button" title="新建 ChalkLee（⌘N）" aria-label="新建 ChalkLee" disabled={!workspace || creatingEntry} onMouseDown={event => event.preventDefault()} onClick={() => startTreeCreation("chalklee")}><FilePlus2 size={15} /></button>
                   <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={!workspace || creatingEntry} onMouseDown={event => event.preventDefault()} onClick={() => startTreeCreation("directory")}><FolderPlus size={15} /></button>
+                  {window.chalkLee.browser ? <button type="button" title="上传文件" aria-label="上传文件" disabled={!workspace || creatingEntry} onMouseDown={event => event.preventDefault()} onClick={chooseUploadFiles}><Upload size={15} /></button> : null}
                   <WorkspaceSortMenu sort={treeSort} disabled={!workspace} onChange={setTreeSort} />
                   <button
                     type="button"
@@ -4551,7 +4579,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
                     favorites={{ has: path => favoriteSet.has(path), onSet: setFavoriteEntries }}
                     favoriteList={{ paths: favorites, open: favoritesOpen, onOpenChange: setFavoritesOpen, expanded: favoriteExpanded, onToggle: toggleFavoriteFolder, onDockedChange: setFavoritesDocked }} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
-                    onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }} />
+                    onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }}
+                    onUpload={window.chalkLee.browser ? (files, directoryPath) => { void uploadTreeFiles(files, directoryPath).catch(error => notify(errorMessage(error))); } : undefined} />
                 </>
               ) : (
                 <div className="app-sidebar-empty"><FolderOpen size={28} /><span>打开一个本地文件夹开始</span><button type="button" onClick={() => void chooseWorkspaceFolder()}>打开文件夹</button></div>
@@ -5124,6 +5153,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       ) : null}
       <IconTooltipLayer />
       {toast ? <div className="complete-toast">{toast.alert ? <AlertCircle size={16} /> : <CircleCheck size={16} />}{toast.message}</div> : null}
+      <BrowserConnectionNotice />
     </main>
     </ChalkLeePropertiesToggleContext.Provider>
     </ChalkLeeInspectorContext.Provider>

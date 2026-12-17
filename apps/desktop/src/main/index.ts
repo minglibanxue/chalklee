@@ -3,10 +3,10 @@ import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath,
 import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
-import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
+import { exportWhiteboardPdfFile, exportWhiteboardPngFile, whiteboardPdf } from "./workspace/whiteboardExport";
 import { readWorkspaceDocumentIdentity } from "./conversion/workspaceLinks";
 import type { WhiteboardData, WhiteboardExportPdfRequest, WhiteboardExportPngRequest } from "../shared/whiteboard/types";
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
@@ -293,6 +293,24 @@ const assistantUi = new AssistantUiBridge(request => {
   mainWindow.webContents.send("assistant:ui-request", request);
   return true;
 }, () => Boolean(mainWindow && !mainWindow.isDestroyed()));
+/** Interface requests of conversations whose message came from a browser page: that page answers them. */
+const pageAssistantUi = new Map<string, AssistantUiBridge>();
+/** Where ChalkLee AI's steps show and ask: the desktop window, or the browser page (by id) the message came from. */
+function assistantUiFor(client?: string) {
+  if (!client) return assistantUi;
+  let bridge = pageAssistantUi.get(client);
+  if (!bridge) {
+    for (const [page, other] of pageAssistantUi) if (other.idle && !localAgentServer?.pageOpen(page)) pageAssistantUi.delete(page);
+    bridge = new AssistantUiBridge(request => {
+      if (!localAgentServer?.pageOpen(client)) return false;
+      localAgentServer.publish("assistant:ui-request", { page: client, request });
+      return true;
+    }, () => true, { gone: "发出这条消息的浏览器页面已关闭。", silent: "浏览器页面没有响应，请确认页面仍然打开后重试。" });
+    bridge.ready();
+    pageAssistantUi.set(client, bridge);
+  }
+  return bridge;
+}
 /** Layouts teachers saved, shared by every workspace; built-in ones come with the app. */
 const layoutLibrary = new LayoutLibrary(path.join(app.getPath("userData"), "layouts.json"));
 /** 我的样式: box styles teachers saved, shared by every workspace. */
@@ -309,7 +327,7 @@ configureConversionWriteBack({ editors: agentEditors, changed: publishWorkspaceC
  * Window actions for tools working in `root`, as by hand: the built-in assistant, external agents over MCP, plugins,
  * and undoing an organisation from its card.
  */
-const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
+const windowToolApp = (root: string, client?: string): Omit<AppToolHost, "memory"> => {
   const sameWorkspace = () => { if (workspaceRoot !== root) throw new Error("工作区已切换，请回到原工作区或新建对话。"); };
   return {
     webSearch: (request, signal) => webSearch.run(request, signal),
@@ -317,7 +335,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
     searchKnowledge: request => questionBank.searchKnowledge(request),
     questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
     orphanQuestions: async paths => { sameWorkspace(); const { ready, total, questions } = await questionBank.orphans(paths); return { ready, total, count: questions.length }; },
-    ui: action => assistantUi.request(action),
+    ui: action => assistantUiFor(client).request(action),
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
       const [source, ...apart] = await snapshotConversionSources(root, { sourcePath, ...(options?.into ? { into: options.into } : {}), ...(options?.part ? { part: options.part } : {}),
@@ -353,7 +371,7 @@ const windowToolApp = (root: string): Omit<AppToolHost, "memory"> => {
   };
 };
 /** Documents and window actions for tools working in `root`. */
-const windowToolContext = (root: string, agent = "ChalkLee AI") => ({
+const windowToolContext = (root: string, agent = "ChalkLee AI", client?: string) => ({
   documents: new AgentWorkspaceService({
     workspace: async () => {
       if (workspaceRoot !== root) throw new Error("工作区已切换，请回到原工作区或新建对话。");
@@ -374,7 +392,7 @@ const windowToolContext = (root: string, agent = "ChalkLee AI") => ({
     // A context serves one run: everything the run changes in an open paper undoes in one step.
     editGroup: randomUUID()
   }),
-  app: windowToolApp(root)
+  app: windowToolApp(root, client)
 });
 const pluginCapabilities: PluginCapabilityHost = {
   workspaceRoot: () => workspaceRoot,
@@ -440,8 +458,12 @@ const assistant = new AssistantService({
   fillCredentials: () => getAiCredentials("conversion").catch(() => null),
   memory: assistantMemory,
   stateDirectory: path.join(app.getPath("userData"), "assistant-pi"),
-  emit: event => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistant:event", event); },
-  toolContext: windowToolContext,
+  // Browser pages follow the same conversations: whoever sends, every page sees the reply.
+  emit: event => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistant:event", event);
+    localAgentServer?.publish("assistant:event", event);
+  },
+  toolContext: (root, client) => windowToolContext(root, "ChalkLee AI", client),
   openCliRun: createMcp => {
     if (!localAgentServer?.listening) throw new Error(localAgentServerError ?? "ChalkLee 本地服务尚未就绪，请稍后再试。");
     return localAgentServer.registerRun(createMcp);
@@ -685,26 +707,35 @@ function registerRemoteImageIpc(): void {
   });
 }
 
+const ASSISTANT_CHANNELS = ["assistant:status", "assistant:list", "assistant:open", "assistant:send", "assistant:abort", "assistant:retry", "assistant:undo-run", "assistant:redo-run", "assistant:approve", "assistant:delete", "assistant:ui-reply"];
+/** ChalkLee AI's requests, alike from the desktop window (no client) and from a browser page (its id). */
+async function assistantRequest(channel: string, args: unknown[], client?: string): Promise<unknown> {
+  const id = String(args[0]);
+  switch (channel) {
+    case "assistant:status": {
+      const settings = await getAiSettings();
+      return { configured: settings.ready, model: settings.model || null };
+    }
+    case "assistant:list": return assistant.list();
+    case "assistant:open": return assistant.open(id);
+    case "assistant:send": return assistant.send(normalizeAssistantSendRequest(args[0]), client);
+    case "assistant:abort": assistant.abort(id); return;
+    case "assistant:retry": return assistant.retry(id, client);
+    case "assistant:undo-run": return assistant.undoRun(id);
+    case "assistant:redo-run": return assistant.redoRun(id);
+    case "assistant:approve": assistant.approve(id, String(args[1]), args[2] === true); return;
+    case "assistant:delete": return assistant.remove(id);
+    case "assistant:ui-reply": assistantUiFor(client).reply(args[0] as AssistantUiReply); return;
+  }
+  throw new Error("应用操作不存在。");
+}
+
 function registerAssistantIpc(): void {
-  // Desktop window only: these channels are not offered to browser editors.
+  // The desktop window's own requests; browser pages reach assistantRequest through the local server.
   const fromWindow = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("ChalkLee AI 仅在 ChalkLee 窗口中可用。");
   };
-  ipcMain.handle("assistant:status", async event => {
-    fromWindow(event);
-    const settings = await getAiSettings();
-    return { configured: settings.ready, model: settings.model || null };
-  });
-  ipcMain.handle("assistant:list", event => { fromWindow(event); return assistant.list(); });
-  ipcMain.handle("assistant:open", (event, id: unknown) => { fromWindow(event); return assistant.open(String(id)); });
-  ipcMain.handle("assistant:send", (event, request: unknown) => { fromWindow(event); return assistant.send(normalizeAssistantSendRequest(request)); });
-  ipcMain.handle("assistant:abort", (event, id: unknown) => { fromWindow(event); assistant.abort(String(id)); });
-  ipcMain.handle("assistant:retry", (event, id: unknown) => { fromWindow(event); return assistant.retry(String(id)); });
-  ipcMain.handle("assistant:undo-run", (event, id: unknown) => { fromWindow(event); return assistant.undoRun(String(id)); });
-  ipcMain.handle("assistant:redo-run", (event, id: unknown) => { fromWindow(event); return assistant.redoRun(String(id)); });
-  ipcMain.handle("assistant:approve", (event, id: unknown, approvalId: unknown, allow: unknown) => { fromWindow(event); assistant.approve(String(id), String(approvalId), allow === true); });
-  ipcMain.handle("assistant:delete", (event, id: unknown) => { fromWindow(event); return assistant.remove(String(id)); });
-  ipcMain.handle("assistant:ui-reply", (event, reply: AssistantUiReply) => { fromWindow(event); assistantUi.reply(reply); });
+  for (const channel of ASSISTANT_CHANNELS) ipcMain.handle(channel, (event, ...args: unknown[]) => { fromWindow(event); return assistantRequest(channel, args); });
   ipcMain.on("assistant:ui-ready", event => { if (event.sender === mainWindow?.webContents) assistantUi.ready(); });
   organizeEvents.on("changed", (root, record) => {
     if (root === workspaceRoot && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("organize:changed", record);
@@ -824,10 +855,23 @@ async function applyRemoteAccess() {
  * An export for the browser editor, returned to download on its own device: no dialog on this computer and
  * nothing written into the workspace.
  */
+/** A name a browser sent for a file: its last part only, without characters no folder may hold. */
+function uploadedFileName(value: unknown) {
+  const name = (typeof value === "string" ? value : "").split(/[\\/]/).pop()!.replace(/[\u0000-\u001f:*?"<>|]/g, "").trim().slice(0, 180);
+  return name && name !== "." && name !== ".." ? name : "未命名";
+}
+
 async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDownloadFile[]> {
   const root = workspaceRoot;
   if (!root) throw new Error("尚未打开工作区。");
   const { format, request } = input ?? {} as BrowserDownloadRequest;
+  if (format === "whiteboard-pdf") {
+    assertWorkspaceChalkLeePath(root, request.sourcePath);
+    const pdf = await whiteboardPdf(request);
+    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+    const name = safeExportName(request.suggestedName, "pdf", "");
+    return [{ name, mediaType: "application/pdf", data: pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer }];
+  }
   if (format !== "pdf" && format !== "docx" && format !== "md") throw new Error("不支持的导出格式。");
   const markdown = typeof request?.sourcePath === "string" && isMarkdownKind(path.extname(request.sourcePath).slice(1).toLocaleLowerCase());
   if (markdown) throw new Error("浏览器中请点“打印”，在打印窗口中选择“存储为 PDF”。");
@@ -1148,6 +1192,27 @@ function registerIpc(): void {
     if (typeof directoryPath !== "string") throw new Error("请拖到文件夹中。");
     if (!Array.isArray(paths) || !paths.length || paths.length > 200 || !paths.every(item => typeof item === "string" && path.isAbsolute(item))) throw new Error("没有可导入的文件。");
     return mutateEntry(root => workspaceFileOperations.importEntries(root, paths, directoryPath));
+  });
+  // A browser page's files from its own device, copied in as if dropped from Finder: names in use get a 副本.
+  handleDesktop("workspace:upload-entries", async (_event, directoryPath: unknown, files: unknown) => {
+    if (typeof directoryPath !== "string") throw new Error("请选择要上传到的文件夹。");
+    const list = Array.isArray(files) ? files as Array<{ name?: unknown; data?: unknown }> : [];
+    if (!list.length) throw new Error("没有可上传的文件。");
+    if (list.length > 50) throw new Error("一次最多上传 50 个文件。");
+    const staging = await mkdtemp(path.join(app.getPath("temp"), "chalklee-upload-"));
+    try {
+      const paths: string[] = [];
+      for (const [index, file] of list.entries()) {
+        if (!(file?.data instanceof ArrayBuffer)) throw new Error("文件内容无效，请重新选择。");
+        // Each file in a folder of its own: two of the same name both arrive, the second as a 副本.
+        const folder = path.join(staging, String(index));
+        await mkdir(folder);
+        const target = path.join(folder, uploadedFileName(file.name));
+        await writeFile(target, new Uint8Array(file.data), { flag: "wx" });
+        paths.push(target);
+      }
+      return await mutateEntry(root => workspaceFileOperations.importEntries(root, paths, directoryPath));
+    } finally { await rm(staging, { recursive: true, force: true }); }
   });
   handleDesktop("workspace:merge-entries", (_event, paths: unknown, name: unknown) => {
     if (!Array.isArray(paths) || paths.length < 2 || paths.length > 200 || !paths.every(item => typeof item === "string")) throw new Error("请选择至少两份文件。");
@@ -2252,7 +2317,15 @@ async function startLocalAgentServer() {
       if (!workspaceRoot) throw new Error("尚未打开工作区。");
       return windowToolApp(workspaceRoot);
     } }); },
-    invoke: async (channel, args) => {
+    invoke: async (channel, args, caller) => {
+      if (ASSISTANT_CHANNELS.includes(channel)) {
+        if (!caller.page) throw new Error("请刷新页面后重试。");
+        return assistantRequest(channel, args, caller.page);
+      }
+      // The panel's model and thinking choices; the list names services and models, never keys.
+      if (channel === "ai:services") return listAiServices(args[0] === "assistant" ? "assistant" : "settings");
+      if (channel === "ai:select-model") return selectAiModel(String(args[0]), String(args[1]));
+      if (channel === "ai:set-reasoning") return setAiReasoning(String(args[0]) as AiReasoning);
       if (channel === "agent-editor:register") {
         const [id, candidate, clientId] = args as [string, string, string];
         if (typeof clientId !== "string" || !/^[\da-f-]{36}$/i.test(clientId)) throw new Error("浏览器编辑连接无效。");
@@ -2397,6 +2470,7 @@ app.on("before-quit", event => {
   desktopDocumentLinks.close();
   const assistantClosing = assistant.shutdown();
   assistantUi.close();
+  for (const bridge of pageAssistantUi.values()) bridge.close();
   void pluginHandlers?.close();
   assistantPreviews.abort();
   agentEditors.close();

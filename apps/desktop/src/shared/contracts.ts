@@ -206,10 +206,13 @@ export type ExportChalkLeePdfResult =
   | { canceled: false; filePath: string; byteLength: number; studentPath?: string };
 
 /** The browser editor receives exports as downloads on its own device instead of saving through this computer's dialog. */
+export type BrowserConnection = "connected" | "reconnecting" | "expired";
+
 export type BrowserDownloadRequest =
   | { format: "pdf"; request: ExportChalkLeePdfRequest }
   | { format: "docx"; request: ExportChalkLeeDocxRequest }
-  | { format: "md"; request: ExportChalkLeeMdRequest };
+  | { format: "md"; request: ExportChalkLeeMdRequest }
+  | { format: "whiteboard-pdf"; request: WhiteboardExportPdfRequest };
 
 export interface BrowserDownloadFile {
   name: string;
@@ -275,7 +278,14 @@ export interface WindowControlsApi {
 export interface ChalkLeeDesktopApi {
   platform: string;
   /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
-  browser?: { remote: boolean };
+  browser?: {
+    remote: boolean;
+    /** Whether this computer's ChalkLee can be reached; "expired" when the link's credential no longer works. */
+    connection(): BrowserConnection;
+    onConnectionChange(listener: (state: BrowserConnection) => void): () => void;
+    /** Files from the device showing the page, copied into a workspace folder as files dropped from Finder are. */
+    uploadFiles(files: File[], directoryPath: string): Promise<WorkspaceImportResult>;
+  };
   /** Present only on Windows. */
   windowControls?: WindowControlsApi;
   registerAgentEditor(editorId: string, path: string): Promise<void>;

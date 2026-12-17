@@ -28,8 +28,7 @@ export function RemotePairing() {
   const [removed] = useState(() => sessionStorage.getItem(REMOTE_REMOVED_KEY) === "1");
   const inputRef = useRef<HTMLInputElement>(null);
   const tried = useRef(false);
-  const preference = loadThemePreference();
-  const logo = getThemedLogoSource(getThemeColorOption(preference.color), resolveAppearance(preference.mode, window.matchMedia("(prefers-color-scheme: dark)").matches), "mark");
+  const logo = themedMark();
 
   const pair = async (value: string) => {
     if (value.length !== 6 || busy) return;
@@ -71,5 +70,21 @@ export function RemotePairing() {
         {busy ? <><LoaderCircle size={15} className="settings-spin" aria-hidden="true" />正在连接…</> : "连接"}
       </button>
     </form>
+  </main>;
+}
+
+function themedMark() {
+  const preference = loadThemePreference();
+  return getThemedLogoSource(getThemeColorOption(preference.color), resolveAppearance(preference.mode, window.matchMedia("(prefers-color-scheme: dark)").matches), "mark");
+}
+
+/** This computer's browser editor opened without the link's credential, as by typing the address. */
+export function LocalLinkMissing() {
+  return <main className="remote-pairing">
+    <div className="remote-pairing-panel">
+      <img className="remote-pairing-logo" src={themedMark()} alt="" aria-hidden="true" />
+      <h1>请使用完整链接打开</h1>
+      <p>这个地址缺少访问凭据，请从 ChalkLee 或外部 AI 应用重新打开链接。要长期在浏览器中使用，可以在 ChalkLee 设置的“远程访问”中添加设备。</p>
+    </div>
   </main>;
 }

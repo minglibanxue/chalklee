@@ -25,4 +25,21 @@ describe("AssistantUiBridge", () => {
     const bridge = new AssistantUiBridge(() => false, () => false);
     await expect(bridge.request({ action: "file-trash", path: "a.chalklee" } as never)).rejects.toThrow("请先打开 ChalkLee 窗口");
   });
+
+  it("speaks of the browser page when that is what is gone or silent", async () => {
+    vi.useFakeTimers();
+    try {
+      const messages = { gone: "发出这条消息的浏览器页面已关闭。", silent: "浏览器页面没有响应，请确认页面仍然打开后重试。" };
+      let open = true;
+      const bridge = new AssistantUiBridge(() => open, () => true, messages);
+      bridge.ready();
+      const silent = bridge.request({ action: "context" } as never, 1000);
+      expect(bridge.idle).toBe(false);
+      vi.advanceTimersByTime(1000);
+      await expect(silent).rejects.toThrow(messages.silent);
+      expect(bridge.idle).toBe(true);
+      open = false;
+      await expect(bridge.request({ action: "context" } as never)).rejects.toThrow(messages.gone);
+    } finally { vi.useRealTimers(); }
+  });
 });

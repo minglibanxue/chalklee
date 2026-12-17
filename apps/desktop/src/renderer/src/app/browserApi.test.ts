@@ -3,7 +3,7 @@ import { installBrowserApi, REMOTE_DEVICE_KEY, REMOTE_REMOVED_KEY } from "./brow
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it("drains pending event batches in order before returning to normal polling", async () => {
+it("drains pending event batches in order, then waits on the server for the next one", async () => {
   vi.useFakeTimers();
   const browser = new EventTarget();
   vi.stubGlobal("window", browser);
@@ -12,18 +12,17 @@ it("drains pending event batches in order before returning to normal polling", a
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal("navigator", { platform: "MacIntel" });
   const fetch = vi.fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ sequence: 10, more: true, events: [{ channel: "agent-editor:request", value: { id: "first" } }] }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ sequence: 12, more: false, events: [{ channel: "agent-editor:request", value: { id: "second" } }] }) })
-    .mockResolvedValue({ ok: true, json: async () => ({ sequence: 12, more: false, events: [] }) });
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ instance: "i1", sequence: 10, more: true, events: [{ channel: "agent-editor:request", value: { id: "first" } }] }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ instance: "i1", sequence: 12, more: false, events: [{ channel: "agent-editor:request", value: { id: "second" } }] }) })
+    .mockReturnValueOnce(new Promise(() => {}));
   vi.stubGlobal("fetch", fetch);
   installBrowserApi();
   const receive = vi.fn();
   window.chalkLee.onAgentEditorRequest(receive);
   await vi.advanceTimersByTimeAsync(1);
-  expect(fetch.mock.calls.map(call => call[0])).toEqual(["/api/events?since=0", "/api/events?since=10"]);
   expect(receive.mock.calls.map(call => call[0].id)).toEqual(["first", "second"]);
-  await vi.advanceTimersByTimeAsync(750);
-  expect(fetch.mock.calls.map(call => call[0])).toEqual(["/api/events?since=0", "/api/events?since=10", "/api/events?since=12"]);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetch.mock.calls.map(call => call[0])).toEqual(["/api/events?since=0&wait=1", "/api/events?since=10&wait=1&instance=i1", "/api/events?since=12&wait=1&instance=i1"]);
   browser.dispatchEvent(new Event("pagehide"));
 });
 
@@ -44,11 +43,71 @@ it("sends an unpaired device to pairing, and back there once ChalkLee removes it
   const fetch = vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({ error: "这台设备尚未配对或已被移除。", unpaired: true }) });
   vi.stubGlobal("fetch", fetch);
   expect(installBrowserApi()).toBe("remote");
-  expect(window.chalkLee.browser).toEqual({ remote: true });
+  expect(window.chalkLee.browser?.remote).toBe(true);
   await expect(window.chalkLee.restoreWorkspace()).rejects.toThrow("已被移除");
   expect(fetch.mock.calls.some(([, init]) => init?.headers?.Authorization === `Bearer ${"a".repeat(64)}`)).toBe(true);
   expect(local.has(REMOTE_DEVICE_KEY)).toBe(false);
   expect(session.get(REMOTE_REMOVED_KEY)).toBe("1");
   expect(reload).toHaveBeenCalledOnce();
   window.dispatchEvent(new Event("pagehide"));
+});
+
+it("says when ChalkLee cannot be reached, and reads everything anew once it has started again", async () => {
+  vi.useFakeTimers();
+  const browser = new EventTarget();
+  vi.stubGlobal("window", browser);
+  vi.stubGlobal("location", { protocol: "http:", hash: "#token=test-token", pathname: "/", search: "" });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  const down = () => Promise.reject(new TypeError("Failed to fetch"));
+  const fetch = vi.fn(async (url: string, init?: { body?: string }) => {
+    if (url.startsWith("/api/invoke")) {
+      const { channel } = JSON.parse(init!.body!);
+      return { ok: true, json: async () => ({ value: channel === "assistant:list" ? [{ id: "c1" }] : [] }) };
+    }
+    return { ok: true, json: async () => ({ instance: "i2", reset: true, sequence: 0, more: false, events: [] }) };
+  });
+  fetch.mockImplementationOnce(async () => ({ ok: true, json: async () => ({ instance: "i1", sequence: 5, more: false, events: [] }) }) as never)
+    .mockImplementationOnce(down).mockImplementationOnce(down).mockImplementationOnce(down);
+  vi.stubGlobal("fetch", fetch);
+  installBrowserApi();
+  const states: string[] = [];
+  window.chalkLee.browser!.onConnectionChange(state => states.push(state));
+  const workspace = vi.fn(), conversations = vi.fn();
+  window.chalkLee.onWorkspaceChange(workspace);
+  window.chalkLee.assistant!.onEvent(conversations);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(states).toEqual(["reconnecting", "connected"]);
+  expect(workspace).toHaveBeenCalledWith(expect.objectContaining({ path: "" }));
+  expect(conversations).toHaveBeenCalledWith({ type: "list", conversations: [{ id: "c1" }] });
+  fetch.mockImplementation(() => new Promise(() => {}) as never);
+  browser.dispatchEvent(new Event("pagehide"));
+});
+
+it("passes on only the requests of messages this page sent", async () => {
+  vi.useFakeTimers();
+  const browser = new EventTarget();
+  vi.stubGlobal("window", browser);
+  vi.stubGlobal("location", { protocol: "http:", hash: "#token=test-token", pathname: "/", search: "" });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  let page = "";
+  const fetch = vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
+    page = init?.headers?.["X-ChalkLee-Page"] ?? page;
+    if (fetch.mock.calls.length > 1) return new Promise(() => {});
+    return { ok: true, json: async () => ({ instance: "i1", sequence: 2, more: false, events: [
+      { channel: "assistant:ui-request", value: { page: "someone-else", request: { requestId: "r1", action: "context" } } },
+      { channel: "assistant:ui-request", value: { page, request: { requestId: "r2", action: "context" } } }
+    ] }) };
+  });
+  vi.stubGlobal("fetch", fetch);
+  installBrowserApi();
+  const requests = vi.fn();
+  window.chalkLee.assistant!.onUiRequest(requests);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(page).toMatch(/^[0-9a-f-]{36}$/);
+  expect(requests.mock.calls.map(call => call[0].requestId)).toEqual(["r2"]);
+  browser.dispatchEvent(new Event("pagehide"));
 });

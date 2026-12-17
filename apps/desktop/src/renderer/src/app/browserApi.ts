@@ -1,9 +1,13 @@
-import type { BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeDesktopApi, ChooseChalkLeeImageResult } from "../../../shared/contracts";
+import type { BrowserConnection, BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeAssistantApi, ChalkLeeDesktopApi, ChooseChalkLeeImageResult } from "../../../shared/contracts";
+import type { AssistantEvent, AssistantUiRequest } from "../../../shared/agent/assistant";
 import { decodeBrowserWire, encodeBrowserWire } from "../../../shared/browserWire";
 import { sha256Subtle } from "./sha256";
 
-/** How this page reaches ChalkLee: this computer's own browser, a paired device, or a device still to pair. */
-export type BrowserAccess = "local" | "remote" | "remote-unpaired";
+/**
+ * How this page reaches ChalkLee: this computer's own browser (with the link's credential, or opened without one),
+ * a paired device, or a device still to pair.
+ */
+export type BrowserAccess = "local" | "local-unlinked" | "remote" | "remote-unpaired";
 /** A paired device keeps its credential until it is removed in ChalkLee's settings. */
 export const REMOTE_DEVICE_KEY = "chalklee-remote-device";
 /** Set when ChalkLee no longer knows this device, so the pairing page can say why it is shown. */
@@ -25,9 +29,13 @@ export function installBrowserApi(): BrowserAccess | undefined {
     token = fragment.get("token") ?? sessionStorage.getItem("chalklee-local-token");
     if (token) sessionStorage.setItem("chalklee-local-token", token);
     if (fragment.has("token")) history.replaceState(null, "", location.pathname + location.search);
+    if (!token) return "local-unlinked";
   }
   const editorClientId = sessionStorage.getItem("chalklee-editor-client") ?? crypto.randomUUID();
   sessionStorage.setItem("chalklee-editor-client", editorClientId);
+  // This load of the page, for ChalkLee AI: a step asked of a page before it reloaded must not run again after.
+  const pageId = crypto.randomUUID();
+  const headers = { Authorization: `Bearer ${token}`, "X-ChalkLee-Page": pageId };
   const listeners = new Map<string, Set<(value: any) => void>>();
   // Removed in settings: back to the pairing page, once.
   const forgotten = () => {
@@ -38,8 +46,11 @@ export function installBrowserApi(): BrowserAccess | undefined {
   };
   const invoke = async (channel: string, ...args: unknown[]) => {
     if (!token) throw new Error("请使用 ChalkLee MCP 返回的编辑器链接打开文档。");
-    const response = await fetch("/api/invoke", { method: "POST", keepalive: channel === "agent-editor:unregister", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ channel, args: encodeBrowserWire(args) }) });
-    const reply = await response.json();
+    let response: Response;
+    try { response = await fetch("/api/invoke", { method: "POST", keepalive: channel === "agent-editor:unregister", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ channel, args: encodeBrowserWire(args) }) }); }
+    catch { throw new Error(CONNECTION_LOST); }
+    const reply = await response.json().catch(() => ({ error: response.status === 401 ? CREDENTIAL_EXPIRED : CONNECTION_LOST }));
+    if (response.status === 401 && !remote) setConnection("expired");
     if (response.status === 401 && reply.unpaired) forgotten();
     if (!response.ok || reply.error) throw new Error(reply.error ?? "ChalkLee 连接失败。");
     return decodeBrowserWire(reply.value);
@@ -55,24 +66,62 @@ export function installBrowserApi(): BrowserAccess | undefined {
     entries.add(listener); listeners.set(channel, entries);
     return () => { entries.delete(listener); };
   };
-  let sequence = 0, stopped = false;
+  const emit = (channel: string, value: unknown) => { for (const listener of listeners.get(channel) ?? []) listener(value); };
+  // Whether ChalkLee can be reached, for the notice the page shows while it cannot.
+  let connection: BrowserConnection = "connected";
+  const connectionListeners = new Set<(state: BrowserConnection) => void>();
+  const setConnection = (next: BrowserConnection) => {
+    if (connection === next || connection === "expired") return;
+    connection = next;
+    for (const listener of connectionListeners) listener(next);
+  };
+  let sequence = 0, instance = "", stopped = false, failures = 0;
+  // Each request waits until something happens, so a reply being written shows as it is written.
   const poll = async () => {
-    let nextDelay = 750;
+    let nextDelay = 0;
     try {
-      const response = await fetch(`/api/events?since=${sequence}`, { headers: { Authorization: `Bearer ${token}` } });
-      if (response.status === 401 && remote) { stopped = true; forgotten(); }
-      if (response.ok) {
-        const reply = await response.json(); sequence = reply.sequence;
-        if (reply.more) nextDelay = 0;
-        for (const event of reply.events) for (const listener of listeners.get(event.channel) ?? []) listener(decodeBrowserWire(event.value));
-      }
-    } catch { /* Retry when the local application becomes available again. */ }
+      const response = await fetch(`/api/events?since=${sequence}&wait=1${instance ? `&instance=${instance}` : ""}`, { headers });
+      if (response.status === 401) { stopped = true; if (remote) forgotten(); else setConnection("expired"); return; }
+      if (!response.ok) throw new Error(String(response.status));
+      const reply = await response.json();
+      const restarted = Boolean(reply.reset);
+      instance = reply.instance; sequence = reply.sequence; failures = 0;
+      setConnection("connected");
+      for (const event of reply.events) emit(event.channel, decodeBrowserWire(event.value));
+      // ChalkLee started again while the page stayed open: read the workspace, the tasks and the conversations anew (the question bank's state comes with the reply).
+      if (restarted) void resync();
+    } catch {
+      failures++;
+      if (failures >= 3) setConnection("reconnecting");
+      nextDelay = Math.min(5000, 500 * 2 ** Math.min(failures - 1, 4));
+    }
     if (!stopped) setTimeout(() => void poll(), nextDelay);
   };
+  const resync = async () => {
+    emit("workspace:changed", { kind: "changed", path: "", at: Date.now() });
+    await invoke("conversion:list").then(tasks => emit("conversion:changed", tasks), () => undefined);
+    await invoke("assistant:list").then(conversations => emit("assistant:event", { type: "list", conversations } satisfies AssistantEvent), () => undefined);
+  };
   window.addEventListener("pagehide", () => { stopped = true; }, { once: true });
+  const assistant: ChalkLeeAssistantApi = {
+    status: () => invoke("assistant:status"), list: () => invoke("assistant:list"), open: id => invoke("assistant:open", id),
+    send: request => invoke("assistant:send", request), abort: id => invoke("assistant:abort", id), retry: id => invoke("assistant:retry", id),
+    undoRun: id => invoke("assistant:undo-run", id), redoRun: id => invoke("assistant:redo-run", id),
+    approve: (id, approvalId, allow) => invoke("assistant:approve", id, approvalId, allow), remove: id => invoke("assistant:delete", id),
+    onEvent: listener => on("assistant:event", listener),
+    // Only the steps of messages this page sent: they open documents and ask here.
+    onUiRequest: listener => on("assistant:ui-request", (value: { page: string; request: AssistantUiRequest }) => { if (value.page === pageId) listener(value.request); }),
+    replyUiRequest: reply => invoke("assistant:ui-reply", reply)
+  };
   window.chalkLee = {
     platform: navigator.platform.toLowerCase().includes("mac") ? "darwin" : "browser",
-    browser: { remote },
+    browser: {
+      remote,
+      connection: () => connection,
+      onConnectionChange: listener => { connectionListeners.add(listener); return () => { connectionListeners.delete(listener); }; },
+      uploadFiles: async (files, directoryPath) => invoke("workspace:upload-entries", directoryPath, await uploadPayload(files))
+    },
+    assistant,
     registerAgentEditor: (id, path) => invoke("agent-editor:register", id, path, editorClientId),
     unregisterAgentEditor: id => invoke("agent-editor:unregister", id, editorClientId),
     reportAgentEditorReply: reply => invoke("agent-editor:reply", reply, editorClientId),
@@ -96,7 +145,9 @@ export function installBrowserApi(): BrowserAccess | undefined {
     reportUnsavedChanges: () => {}, onCloseRequest: () => () => {}, answerCloseRequest: () => {},
     getAiSettings: () => invoke("ai:settings"),
     // Settings change keys and agent access; the browser editor cannot reach them.
-    listAiServices: desktopOnly, saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectAiModel: desktopOnly, selectConversionModel: desktopOnly, setConversionFallback: desktopOnly, setConversionRequirements: desktopOnly, setAiReasoning: desktopOnly,
+    // ChalkLee AI's model and thinking can be chosen here: the list names services and models, never keys.
+    listAiServices: purpose => invoke("ai:services", purpose), selectAiModel: (serviceId, model) => invoke("ai:select-model", serviceId, model), setAiReasoning: level => invoke("ai:set-reasoning", level),
+    saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectConversionModel: desktopOnly, setConversionFallback: desktopOnly, setConversionRequirements: desktopOnly,
     getSearchSettings: desktopOnly, chooseSearch: desktopOnly, saveSearchConfig: desktopOnly, deleteSearchConfig: desktopOnly, revealSearchKey: desktopOnly, testSearchConnection: desktopOnly,
     getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, setExternalOcrFallback: desktopOnly, onOcrSwitched: () => () => undefined, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
     testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
@@ -126,8 +177,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     trashWorkspaceEntry: file => invoke("workspace:trash-entry", file), readDocument: file => invoke("document:read", file), readMarkdownImage: (file, src) => invoke("document:read-image", file, src), htmlPageUrl: file => invoke("document:html-page-url", file).then(url => String(url).replace(/^chalklee-page:\/\//, `${location.origin}/pages/`)),
     transferWorkspaceEntry: (file, directory, operation, withOriginals) => invoke("workspace:transfer-entry", file, directory, operation, withOriginals),
     importWorkspaceEntries: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中导入文件。")), pathForFile: () => "",
-    mergeWorkspaceEntries: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中合并文件。")),
-    splitWorkspaceEntry: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中拆分文件。")),
+    mergeWorkspaceEntries: (paths, name) => invoke("workspace:merge-entries", paths, name),
+    splitWorkspaceEntry: (file, parts) => invoke("workspace:split-entry", file, parts),
     openDocumentInApp: request => invoke("document:open-in-app", request),
     activateDocumentWorkspace: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开文件。")),
     onDocumentOpenRequest: () => () => {}, reportDocumentOpened: () => {},
@@ -148,12 +199,20 @@ export function installBrowserApi(): BrowserAccess | undefined {
     },
     readWhiteboard: (filePath, documentId, questionId) => invoke("whiteboard:read", filePath, documentId, questionId),
     writeWhiteboard: (filePath, data) => invoke("whiteboard:write", filePath, data),
-    exportWhiteboardPng: request => invoke("whiteboard:export-png", request),
-    exportWhiteboardPdf: request => invoke("whiteboard:export-pdf", request),
+    // The page already drew the picture; the PDF is put together by ChalkLee and downloaded here.
+    exportWhiteboardPng: async request => {
+      const name = request.suggestedName.endsWith(".png") ? request.suggestedName : `${request.suggestedName}.png`;
+      saveDownload({ name, mediaType: "image/png", data: request.png });
+      return { canceled: false, filePath: name, byteLength: request.png.byteLength };
+    },
+    exportWhiteboardPdf: async request => {
+      const [file] = await download({ format: "whiteboard-pdf", request });
+      return { canceled: false, filePath: file.name, byteLength: file.data.byteLength };
+    },
     saveWhiteboardBlob: (bytes, mimeType) => invoke("whiteboard:save-blob", bytes, mimeType),
     readWhiteboardBlob: blobId => invoke("whiteboard:read-blob", blobId),
-    copyWhiteboardPng: png => invoke("whiteboard:copy-png", png),
-    copyImagePng: png => invoke("clipboard:write-png", png),
+    copyWhiteboardPng: copyBrowserPng,
+    copyImagePng: copyBrowserPng,
     onWorkspaceChange: listener => on("workspace:changed", listener),
     searchQuestionBank: request => invoke("question-bank:search", request), readQuestionBankOverview: () => invoke("question-bank:overview"), readDocumentNotes: () => invoke("question-bank:document-notes"), readQuestionSnapshot: (file, questionId, includeSolutionAssets, part) => invoke("question-bank:snapshot", file, questionId, includeSolutionAssets, part), searchKnowledge: request => invoke("question-bank:search-knowledge", request), readKnowledgeSnapshot: (file, knowledgeId) => invoke("question-bank:knowledge-snapshot", file, knowledgeId), dismissKnowledge: (file, knowledgeId) => invoke("question-bank:dismiss-knowledge", file, knowledgeId), editKnowledge: (file, knowledgeId, patch) => invoke("question-bank:edit-knowledge", file, knowledgeId, patch), undoKnowledgeChange: undoId => invoke("question-bank:undo-knowledge", undoId), readKnowledgeForEdit: (file, knowledgeId) => invoke("question-bank:knowledge-for-edit", file, knowledgeId), saveKnowledgeContent: (file, knowledgeId, key, after, pictures) => invoke("question-bank:update-knowledge-content", file, knowledgeId, key, after, pictures), undoKnowledgeContent: undoId => invoke("question-bank:undo-knowledge-content", undoId), readQuestionThumbnail: (file, questionId) => invoke("question-bank:thumbnail", file, questionId), readQuestionBankEntry: (file, questionId) => invoke("question-bank:entry", file, questionId),
     readQuestionBasket: () => invoke("question-basket:read"), writeQuestionBasket: items => invoke("question-basket:write", items),
@@ -192,6 +251,22 @@ function installInsecureContextFallbacks() {
       return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     }
   });
+}
+
+const CONNECTION_LOST = "连接不到 ChalkLee，请确认这台电脑上的 ChalkLee 仍然打开。";
+const CREDENTIAL_EXPIRED = "链接已失效，请从 ChalkLee 重新打开。";
+
+/** A picture goes to the clipboard only where the browser allows it: on this computer, or over HTTPS. */
+async function copyBrowserPng(png: ArrayBuffer) {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("浏览器不允许在这个地址复制图片，可以改用导出。");
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([png], { type: "image/png" }) })]);
+}
+
+/** At most what one request carries, with room for encoding. */
+const UPLOAD_LIMIT = 100 * 1024 * 1024;
+async function uploadPayload(files: File[]) {
+  if (files.reduce((total, file) => total + file.size, 0) > UPLOAD_LIMIT) throw new Error("一次最多上传 100 MB，请分几次上传，或在这台电脑上导入。");
+  return Promise.all(files.map(async file => ({ name: file.name, data: await file.arrayBuffer() })));
 }
 
 /** The clipboard API needs a secure context; elsewhere the older copy command still works from a click. */

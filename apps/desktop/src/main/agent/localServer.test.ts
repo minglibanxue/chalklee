@@ -326,6 +326,42 @@ describe("local external-agent MCP and browser editor", () => {
     }
     expect(delivered).toEqual([0, 1, 2]); expect(sequence).toBe(3);
   });
+  it("answers a waiting page as soon as something happens and tells a page from before a restart to start over", async () => {
+    const headers = { Authorization: "Bearer test-local-token" };
+    const first = await (await fetch(`${origin}/api/events?since=0`, { headers })).json();
+    const started = Date.now();
+    const waiting = fetch(`${origin}/api/events?since=${first.sequence}&wait=1&instance=${first.instance}`, { headers }).then(reply => reply.json());
+    setTimeout(() => server.publish("workspace:changed", { path: "a.chalklee" }), 80);
+    const reply = await waiting;
+    expect(reply.events.map((event: any) => event.value.path)).toEqual(["a.chalklee"]);
+    expect(Date.now() - started).toBeLessThan(2000);
+    server.publish("question-bank:changed", { revision: 3, status: { state: "indexing" } });
+    server.publish("question-bank:changed", { revision: 4, status: { state: "ready" } });
+    const stale = await (await fetch(`${origin}/api/events?since=40&wait=1&instance=from-before`, { headers })).json();
+    expect(stale).toMatchObject({ reset: true, instance: first.instance, sequence: reply.sequence + 2 });
+    expect(stale.events.map((event: any) => [event.channel, event.value.revision])).toEqual([["question-bank:changed", 4]]);
+  });
+  it("keeps each conversation's latest streamed message and every change of state in order", async () => {
+    server.publish("assistant:event", { type: "message", conversationId: "c1", message: { id: "m1", text: "好" } });
+    server.publish("assistant:event", { type: "status", conversationId: "c1", status: "working" });
+    server.publish("assistant:event", { type: "message", conversationId: "c1", message: { id: "m1", text: "好的" } });
+    server.publish("assistant:event", { type: "message", conversationId: "c2", message: { id: "m1", text: "另一段" } });
+    server.publish("assistant:event", { type: "status", conversationId: "c1", status: "idle" });
+    const reply = await (await fetch(`${origin}/api/events?since=0`, { headers: { Authorization: "Bearer test-local-token" } })).json();
+    expect(reply.events.map((event: any) => [event.value.type, event.value.conversationId, event.value.message?.text ?? event.value.status])).toEqual([
+      ["message", "c1", "好的"], ["message", "c2", "另一段"], ["status", "c1", "idle"]
+    ]);
+  });
+  it("passes the asking page to the app and counts a page as open while it listens", async () => {
+    const page = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const headers = { Authorization: "Bearer test-local-token", "Content-Type": "application/json", "X-ChalkLee-Page": page };
+    await fetch(`${origin}/api/invoke`, { method: "POST", headers, body: JSON.stringify({ channel: "assistant:list", args: [] }) });
+    expect(invoke).toHaveBeenLastCalledWith("assistant:list", [], { page, remote: false });
+    expect(server.pageOpen(page)).toBe(true);
+    expect(server.pageOpen("0e1d2c3b-4a59-4687-9a6b-5c4d3e2f1a0b")).toBe(false);
+    await fetch(`${origin}/api/invoke`, { method: "POST", headers: { ...headers, "X-ChalkLee-Page": "not a page" }, body: JSON.stringify({ channel: "assistant:list", args: [] }) });
+    expect(invoke).toHaveBeenLastCalledWith("assistant:list", [], { page: undefined, remote: false });
+  });
   it("returns a useful failure instead of an empty success when RPC data cannot be serialized", async () => {
     invoke.mockResolvedValueOnce({ value: 1n } as any);
     const reply = await fetch(`${origin}/api/invoke`, { method: "POST", headers: { Authorization: "Bearer test-local-token", "Content-Type": "application/json" }, body: JSON.stringify({ channel: "document:read", args: [] }) });
@@ -336,7 +372,7 @@ describe("local external-agent MCP and browser editor", () => {
     expect((await fetch(`${origin}/api/invoke`, { method: "POST", headers: { "Content-Type": "application/json" }, body })).status).toBe(401);
     expect(invoke).not.toHaveBeenCalled();
     expect((await fetch(`${origin}/api/invoke`, { method: "POST", headers: { Authorization: "Bearer test-local-token", "Content-Type": "application/json" }, body })).status).toBe(200);
-    expect(invoke).toHaveBeenCalledExactlyOnceWith("document:open-in-app", [{ path: "/test/文档.chalklee", page: 3 }]);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("document:open-in-app", [{ path: "/test/文档.chalklee", page: 3 }], { page: undefined, remote: false });
     expect((await fetch(`${origin}/api/invoke`, { method: "POST", headers: { Authorization: "Bearer test-local-token" }, body: JSON.stringify({ channel: "document:opened", args: ["fake-request-id"] }) })).status).toBe(400);
   });
   it("guides a skill-free stdio client through the application bridge", async () => {

@@ -31,8 +31,11 @@ export interface AssistantServiceOptions {
   credentials(): Promise<ImportCredentials>;
   /** Fallback API model credentials (e.g. conversion model) when the conversation uses a CLI tool. */
   fillCredentials?(): Promise<ImportCredentials | null>;
-  /** The workspace's documents and the window actions tools may use. */
-  toolContext(root: string): { documents: AgentWorkspaceService; app: Omit<AppToolHost, "memory"> };
+  /**
+   * The workspace's documents and the window actions tools may use. `client` is where the teacher sent the message:
+   * the desktop window when absent, else the id of a browser page, which then shows and does what the run asks.
+   */
+  toolContext(root: string, client?: string): { documents: AgentWorkspaceService; app: Omit<AppToolHost, "memory"> };
   memory: AssistantMemory;
   /** Release inactive transcript and image caches; ongoing conversations remain live. */
   idleMs?: number;
@@ -96,6 +99,17 @@ interface Conversation {
   spend?: RunSpend;
   /** When the live run asked again without a new message (a retry, or notes the last run left). */
   requestedAt?: number;
+  /** Where the latest message came from: the desktop window when absent, else a browser page's id. */
+  client?: string;
+}
+
+/**
+ * The teacher works on with ChalkLee AI where the message came from: its steps open documents and ask for
+ * confirmations there. While it is answering one place, another can watch but not send.
+ */
+function claimConversation(conversation: Conversation, client: string | undefined) {
+  if (conversation.running && conversation.client !== client) throw new Error(conversation.client ? "ChalkLee AI 正在回答从浏览器发来的消息，请等它完成后再发送。" : "ChalkLee AI 正在回答从 ChalkLee 窗口发来的消息，请等它完成后再发送。");
+  conversation.client = client;
 }
 
 const STREAM_INTERVAL_MS = 40;
@@ -388,7 +402,8 @@ export class AssistantService {
     return this.view(await this.conversation(id));
   }
 
-  async send(request: AssistantSendRequest): Promise<{ conversationId: string }> {
+  /** `client`: the browser page the message came from; absent for the desktop window. */
+  async send(request: AssistantSendRequest, client?: string): Promise<{ conversationId: string }> {
     const images: ImageContent[] = (request.images ?? []).map(item => ({ type: "image", data: item.data, mimeType: item.mimeType }));
     const text = request.text.trim() || (images.length ? "请看图片。" : "");
     if (!text) throw new Error("请输入内容。");
@@ -396,6 +411,7 @@ export class AssistantService {
     const conversation = request.create || !request.conversationId ? await this.create(request.conversationId) : await this.conversation(request.conversationId);
     this.requireRoot();
     if (conversation.root !== this.options.root()) throw new Error("这段对话属于其他工作区，请新建对话。");
+    claimConversation(conversation, client);
     const root = conversation.root;
     const relative = (file: string) => path.relative(root, file).split(path.sep).join("/") || file;
     // Attached files are named relative to the workspace; anything outside it is not the assistant's to read.
@@ -446,11 +462,12 @@ export class AssistantService {
    * Try the last request again. After a failure the run continues from where the transcript stops, without repeating
    * finished steps; a finished reply is replaced by a new one.
    */
-  async retry(id: string) {
+  async retry(id: string, client?: string) {
     const conversation = await this.conversation(id);
     this.requireRoot();
     if (conversation.running) return;
     if (conversation.root !== this.options.root()) throw new Error("这段对话属于其他工作区，请新建对话。");
+    claimConversation(conversation, client);
     const branch = conversation.manager.getBranch();
     let leaf = branch.length - 1;
     while (leaf >= 0 && branch[leaf].type === "message" && (branch[leaf] as { message: AgentMessage }).message.role === "assistant"
@@ -584,7 +601,7 @@ export class AssistantService {
 
   /** The tools' view of this conversation: its workspace, its pictures and the window, refused once the workspace changed. */
   private toolHost(conversation: Conversation, credentials?: ImportCredentials, onProgress?: (activity: string | null) => void): ToolHost {
-    const { documents, app } = this.options.toolContext(conversation.root);
+    const { documents, app } = this.options.toolContext(conversation.root, conversation.client);
     conversation.runDocuments = documents;
     this.lastRuns.set(conversation.id, documents);
     return { surface: "assistant", root: conversation.root, conversationId: conversation.id, documents,

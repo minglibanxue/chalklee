@@ -21,7 +21,8 @@ const userTexts = (request: TranscriptContext) => request.messages.flatMap(messa
 
 describe("AssistantService on the Pi coding-agent session", () => {
   let root: string, state: string, events: AssistantEvent[], faux: ReturnType<typeof createFauxCore>, ui: ReturnType<typeof vi.fn>, memory: AssistantMemory, service: AssistantService;
-  const toolContext = () => ({
+  const clients: Array<string | undefined> = [];
+  const toolContext = (_root: string, client?: string) => (clients.push(client), {
     documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), insertContent: insert,
       previewDocument: async (candidate: string) => ({ path: path.resolve(root, candidate), revision: `sha256:${"a".repeat(64)}`, pageCount: 1, images: [{ page: 1, dataUrl: `data:image/png;base64,${PIXEL}` }] }),
       editedDocuments: () => edited,
@@ -333,6 +334,29 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(userTexts(second!).at(-1)).toContain("只改第 2 题");
     expect(conversation.messages.filter(message => message.role === "user").map(message => message.role === "user" && message.text)).toEqual(["整理一下", "只改第 2 题"]);
     expect(faux.state.callCount).toBe(2);
+  });
+
+  it("asks the page that sent a message for what is on screen, and keeps others from sending until the reply is done", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    ui.mockImplementationOnce(async () => { await gate; return { workspaceRoot: root, activeDocument: null, selectedQuestion: null, openDocuments: [], basketCount: 0 }; });
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("question_basket", { action: "list" }, { id: "call_1" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("好了。")
+    ]);
+    clients.length = 0;
+    const { conversationId } = await service.send({ text: "看看选题篮", context }, "page-1");
+    await vi.waitFor(() => expect(ui).toHaveBeenCalled());
+    expect(clients.at(-1)).toBe("page-1");
+    await expect(service.send({ conversationId, text: "顺便改标题", context })).rejects.toThrow("从浏览器发来的消息");
+    await expect(service.send({ conversationId, text: "只看第 1 题", context }, "page-2")).rejects.toThrow("从浏览器发来的消息");
+    await service.send({ conversationId, text: "只看第 1 题", context }, "page-1");
+    release();
+    await settled(conversationId);
+    faux.setResponses([fauxAssistantMessage("在窗口里接着说。")]);
+    await service.send({ conversationId, text: "接着说", context });
+    await settled(conversationId, events.length);
+    expect(clients.at(-1)).toBeUndefined();
   });
 
   it("surfaces model errors without leaking the key, and a retry continues without the failed attempt", async () => {

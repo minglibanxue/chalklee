@@ -13,13 +13,36 @@ export interface LocalAgentServerOptions {
   /** `connecting`: the client is initializing, the one time it reads the server's instructions. */
   createMcp(context: { clientName?: string; connectionId?: string; requestSignal?: AbortSignal; connecting?: boolean }): McpServer | Promise<McpServer>;
   connectionChanged?(id: string, connected: boolean): Promise<void>;
-  invoke(channel: string, args: unknown[]): Promise<unknown>;
+  /** `caller`: which page asked, so ChalkLee AI can act in the page its message came from. */
+  invoke(channel: string, args: unknown[], caller: BrowserCaller): Promise<unknown>;
   /** Workspace HTML pages for the browser document view: `/pages/<host>/<path>` maps to the app's page address. */
   pages?: { resolve(url: string): Promise<string>; reportMiss?(url: string): void };
   /** Development runs have no built page: the editor shell comes from the renderer's development server instead. */
   devRendererUrl?: string;
   /** Other devices on the LAN or Tailscale, each paired once; see startRemote. */
   remote?: { devices: RemoteDeviceStore; pairing: PairingCode; paired?(): void };
+}
+
+/** The browser page behind a request: each tab has its own id, sent with every request it makes. */
+export interface BrowserCaller { page?: string; remote: boolean }
+export const BROWSER_PAGE_HEADER = "x-chalklee-page";
+const pageId = (value: unknown) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value) ? value : undefined;
+/** How long a request for events waits for one; the page asks again at once. */
+const EVENT_WAIT_MS = 25_000;
+/** A page counts as open while it waits for events, and for a while after its last request. */
+const PAGE_GONE_MS = 40_000;
+/**
+ * Events that are whole snapshots keep only their latest copy, so a page that catches up gets the current state
+ * without every step in between: conversion progress, and ChalkLee AI's conversations, messages and statuses.
+ */
+function snapshotKey(channel: string, value: unknown): string | undefined {
+  if (channel === "conversion:changed" || channel === "question-bank:changed") return channel;
+  if (channel !== "assistant:event") return undefined;
+  const event = value as { type?: string; conversationId?: string; conversation?: { id?: string }; message?: { id?: string } };
+  if (event.type === "list") return "assistant:list";
+  if (event.type === "conversation") return `assistant:conversation:${event.conversation?.id}`;
+  if (event.type === "message") return `assistant:message:${event.conversationId}:${event.message?.id}`;
+  return `assistant:${event.type}:${event.conversationId}`;
 }
 
 const browserChannels = new Set([
@@ -34,7 +57,14 @@ const browserChannels = new Set([
   "question-tags:read", "question-tags:write", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
   "box-styles:list", "box-styles:save", "box-styles:rename", "box-styles:delete", "layouts:list", "layouts:save", "layouts:rename", "layouts:delete",
-  "chalklee:download"
+  "chalklee:download",
+  "assistant:status", "assistant:list", "assistant:open", "assistant:send", "assistant:abort", "assistant:retry", "assistant:undo-run", "assistant:redo-run", "assistant:approve", "assistant:delete", "assistant:ui-reply",
+  "ai:services", "ai:select-model", "ai:set-reasoning",
+  "document-versions:list", "document-versions:copy", "document-versions:restore",
+  "whiteboard:read", "whiteboard:write", "whiteboard:save-blob", "whiteboard:read-blob",
+  "workspace:transfer-entry", "workspace:merge-entries", "workspace:split-entry", "workspace:upload-entries",
+  "question-bank:collect", "question-bank:confirm-ai-solutions", "question-bank:orphans", "question-bank:keep-orphans", "question-bank:locate",
+  "question-bank:knowledge-for-edit", "question-bank:update-knowledge-content", "question-bank:undo-knowledge-content"
 ]);
 /**
  * Another device may not act on this computer's screen, dialogs or clipboard: it picks pictures and receives
@@ -86,7 +116,11 @@ export class LocalAgentServer {
   private externalRequests = new Map<string, AbortController>();
   private runs = new Map<string, { token: string; createMcp(): McpServer | Promise<McpServer>; connections: Set<McpServer>; dispose(): void }>();
   private sequence = 0;
-  private events: { sequence: number; channel: string; json: string; bytes: number }[] = [];
+  private events: { sequence: number; channel: string; json: string; bytes: number; key?: string }[] = [];
+  /** Changes with every start, so a page still open from an earlier run knows to read everything again. */
+  private readonly instance = randomBytes(8).toString("hex");
+  private eventWaiters = new Set<() => void>();
+  private pages = new Map<string, { seen: number; waiting: number }>();
   private mcpEnabled = true;
   private closed = false;
   origin = "";
@@ -188,16 +222,24 @@ export class LocalAgentServer {
   publish(channel: string, value: unknown) {
     const sequence = this.sequence + 1;
     const json = JSON.stringify({ sequence, channel, value: encodeBrowserWire(value) });
-    // Conversion updates are complete snapshots. Replaying every progress tick
+    // Snapshots replace their earlier copy. Replaying every conversion progress tick
     // retains the same large history hundreds of times and can exceed V8's
     // string limit when a browser connects. Commands and file changes keep order.
-    if (channel === "conversion:changed") this.events = this.events.filter(event => event.channel !== channel);
-    this.events.push({ sequence, channel, json, bytes: Buffer.byteLength(json) });
+    const key = snapshotKey(channel, value);
+    if (key) this.events = this.events.filter(event => event.key !== key);
+    this.events.push({ sequence, channel, json, bytes: Buffer.byteLength(json), ...(key ? { key } : {}) });
     this.sequence = sequence;
     if (this.events.length > 500) this.events.shift();
+    for (const wake of [...this.eventWaiters]) wake();
+  }
+  /** Whether a browser page is still open: waiting for events now, or asked for them a moment ago. */
+  pageOpen(page: string) {
+    const state = this.pages.get(page);
+    return Boolean(state && (state.waiting > 0 || Date.now() - state.seen < PAGE_GONE_MS));
   }
   async close() {
     this.closed = true; this.events = [];
+    for (const wake of [...this.eventWaiters]) wake();
     await this.stopRemote();
     for (const run of this.runs.values()) run.dispose();
     const closing = [...this.mcpConnections].map(server => server.close());
@@ -205,6 +247,12 @@ export class LocalAgentServer {
     this.server.closeAllConnections();
     await Promise.allSettled(closing);
     if (this.server.listening) await new Promise<void>(resolve => this.server.close(() => resolve()));
+  }
+  private seePage(page: string, waiting = 0) {
+    const state = this.pages.get(page) ?? { seen: 0, waiting: 0 };
+    state.seen = Date.now(); state.waiting = Math.max(0, state.waiting + waiting);
+    this.pages.set(page, state);
+    if (this.pages.size > 200) for (const [id, other] of this.pages) if (!other.waiting && Date.now() - other.seen > PAGE_GONE_MS) this.pages.delete(id);
   }
   private json(response: ServerResponse, status: number, value: unknown) {
     // Serialize before committing a successful status: a serialization error
@@ -305,11 +353,40 @@ export class LocalAgentServer {
     if (url.pathname === "/api/invoke" && request.method === "POST") {
       const body = await readLocalJson(request);
       if (!channels.has(body.channel) || !Array.isArray(body.args)) { this.json(response, 400, { error: remote && browserChannels.has(body.channel) ? "请在这台电脑的 ChalkLee 中操作。" : "不支持的浏览器操作。" }); return; }
-      const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args));
+      const page = pageId(request.headers[BROWSER_PAGE_HEADER]);
+      if (page) this.seePage(page);
+      const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args), { ...(page ? { page } : {}), remote });
       this.json(response, 200, { value: encodeBrowserWire(value) }); return;
     }
     if (url.pathname === "/api/events" && request.method === "GET") {
-      const since = Number(url.searchParams.get("since") ?? 0);
+      const page = pageId(request.headers[BROWSER_PAGE_HEADER]);
+      const known = url.searchParams.get("instance");
+      // ChalkLee restarted while the page stayed open: its count means nothing here, so it starts again from now.
+      if (known && known !== this.instance) {
+        if (page) this.seePage(page);
+        // What the conversions and the question bank are like now; the page reads the rest anew.
+        const state = this.events.filter(event => event.key === "conversion:changed" || event.key === "question-bank:changed");
+        response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        response.end(`{"instance":"${this.instance}","reset":true,"sequence":${this.sequence},"more":false,"events":[${state.map(event => event.json).join(",")}]}`); return;
+      }
+      let since = Number(url.searchParams.get("since") ?? 0);
+      if (!Number.isFinite(since) || since > this.sequence) since = this.sequence;
+      if (page) this.seePage(page, 1);
+      try {
+        // Waits until something happens, so ChalkLee AI's reply reaches the page as it is written.
+        if (url.searchParams.get("wait") === "1" && !this.events.some(event => event.sequence > since)) {
+          await new Promise<void>(resolve => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const done = () => { clearTimeout(timer); this.eventWaiters.delete(wake); response.off("close", done); resolve(); };
+            // A burst of events (a reply being written) goes out together.
+            const wake = () => { this.eventWaiters.delete(wake); clearTimeout(timer); timer = setTimeout(done, 30); };
+            timer = setTimeout(done, EVENT_WAIT_MS);
+            this.eventWaiters.add(wake);
+            response.once("close", done);
+          });
+          if (response.destroyed || this.closed) return;
+        }
+      } finally { if (page) this.seePage(page, -1); }
       const pending = this.events.filter(event => event.sequence > since);
       const batch: typeof pending = []; let bytes = 0;
       for (const event of pending) {
@@ -321,7 +398,7 @@ export class LocalAgentServer {
       const more = batch.length < pending.length;
       const sequence = more ? batch.at(-1)!.sequence : this.sequence;
       response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      response.end(`{"sequence":${sequence},"more":${more},"events":[${batch.map(event => event.json).join(",")}]}`); return;
+      response.end(`{"instance":"${this.instance}","sequence":${sequence},"more":${more},"events":[${batch.map(event => event.json).join(",")}]}`); return;
     }
     if (url.pathname.startsWith("/api/") || request.method !== "GET" && request.method !== "HEAD") { this.json(response, 404, { error: "接口不存在。" }); return; }
     if (url.pathname.startsWith("/pages/") && this.options.pages) {

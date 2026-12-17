@@ -110,3 +110,9 @@
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48);
   outline-offset: 2px;
 }
+
+/* Above the page, under the title bar, so it does not cover the toast or the document's own bars. */
+.app-shell .complete-toast.browser-connection-notice {
+  top: 48px;
+  bottom: auto;
+}

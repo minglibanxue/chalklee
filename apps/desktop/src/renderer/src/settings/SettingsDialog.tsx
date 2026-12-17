@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Info, MonitorSmartphone, Plug, Search, Settings, Sparkles, X } from "lucide-react";
+import { ArrowRight, Info, Monitor, MonitorSmartphone, Plug, Search, Settings, Sparkles, X } from "lucide-react";
 import { aiProviderGroup, aiServiceDisplayName, type AiProviderId, type AiServicesView } from "../../../shared/settings/aiProviders";
 import { hasUnseenAppUpdate, type AboutInfo, type AppUpdateState, type McpSettingsView, type RemoteAccessView } from "../../../shared/settings/app";
 import { highlightText } from "../ui/highlightText";
@@ -203,6 +203,11 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
         <ArrowRight size={15} className="settings-result-arrow" aria-hidden="true" />
       </button>)}
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
+  </>;
+  // A browser on another device changes only how this page looks; the rest is this computer's to change.
+  else if (window.chalkLee.browser && page !== "general") content = <>
+    <SettingsPageHeader title={settingsPageLabel(page)} />
+    <p className="settings-loading"><Monitor size={15} aria-hidden="true" />请在这台电脑的 ChalkLee 中修改这项设置。</p>
   </>;
   else if (page === "ai") content = <AiModelSettings workspaceRoot={workspaceRoot} services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={() => go("mcp")} conversionHandOff={conversionHandOff} onRoute={route} onServices={setServices}
     onSaved={(view, savedId) => {
