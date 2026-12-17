@@ -4811,7 +4811,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         withAnswerSpace={hasOwnAnswerSpace}
         pageCount={paginationReady ? pageMetrics.pageCount : undefined}
         currentPage={paginationReady ? pageMetrics.currentPage : undefined}
-        note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 只保留内容和基础样式，完整外观请导出 PDF。" : null}
+        note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 保留字体和颜色，斜角、密封线、水印等装饰只在 PDF 中有。" : null}
         onView={view => updatePaperView(() => view)}
         onClose={() => {
           // Cancelled: the paper shows as it did before.

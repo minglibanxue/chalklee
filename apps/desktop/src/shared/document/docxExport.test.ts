@@ -359,8 +359,12 @@ describe("editable Word export", () => {
     expect(style("ChalkLeeRole-note")).toContain('<w:name w:val="说明"/>');
     expect(style("ChalkLeeStem2")).toContain('<w:name w:val="二类题题干"/><w:basedOn w:val="ChalkLeeQuestion"/>');
     expect(body.match(/<w:pStyle w:val="ChalkLeeStem2"\/>/g)).toHaveLength(1);
-    expect(body).toMatch(/w:fill="1F2D5C"\/><\/w:rPr><w:t xml:space="preserve">典例<\/w:t>/);
-    expect(body).toMatch(/w:fill="CC4E00"\/><\/w:rPr><w:t xml:space="preserve">1<\/w:t>/);
+    // Colours are never written on the words themselves: an editor changes one style and every badge follows.
+    const styleOf = (words: string) => style(new RegExp(`<w:rStyle w:val="(\\w+)"/>(?:<w:b/>)?</w:rPr><w:t xml:space="preserve">${words}</w:t>`).exec(body)![1]);
+    expect(styleOf("典例")).toContain('<w:name w:val="框标题（典例）"/>');
+    expect(styleOf("典例")).toContain('w:fill="1F2D5C"');
+    expect(styleOf("1")).toContain('w:fill="CC4E00"');
+    expect(body.replace(/<w:pPr>.*?<\/w:pPr>/gs, "")).not.toMatch(/<w:(color|shd) /);
     expect(body).not.toContain("【典例1】");
     // The badge opens the stem's own first line, as on the paper.
     expect(body).toMatch(/<w:t xml:space="preserve">1<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>(?:(?!<\/w:p>).)*选择正确的结果/);
@@ -399,7 +403,7 @@ describe("editable Word export", () => {
     own.attrs.number = { mode: "fixed", label: "例1" };
     document.content.content.push(question("q1"), own);
     const written = async () => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
-    expect(await written()).toContain('<w:r><w:rPr><w:b/><w:bCs/><w:color w:val="0D74CE"/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r><w:r><w:tab/></w:r>');
+    expect(await written()).toContain('<w:r><w:rPr><w:rStyle w:val="ChalkLeeLabel1"/><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r><w:r><w:tab/></w:r>');
     document.appearance.questionNumbering = { style: "paren" };
     const body = await written();
     expect(body).toContain('<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">(1)</w:t></w:r><w:r><w:tab/></w:r>');

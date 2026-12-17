@@ -273,6 +273,20 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (!ownStyles.has(id)) ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", look));
     return id;
   };
+  // Numbers, titles and labels keep their colours in character styles: an editor who wants them black changes one
+  // style, not every question.
+  const labelStyles = new Map<string, string>();
+  const labelStyle = (name: string, look: DocxWords): string[] => {
+    const properties = wordsProperties(look).join("");
+    if (!properties) return [];
+    const key = `${name}\n${properties}`;
+    if (!labelStyles.has(key)) {
+      const id = `ChalkLeeLabel${labelStyles.size + 1}`, same = [...labelStyles.keys()].filter(other => other.startsWith(`${name}\n`)).length;
+      labelStyles.set(key, id);
+      ownStyles.set(id, `<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${xml(same ? `${name} ${same + 1}` : name)}"/><w:qFormat/><w:rPr>${runProperties(wordsProperties(look)).replace(/^<w:rPr>|<\/w:rPr>$/g, "")}</w:rPr></w:style>`);
+    }
+    return [`<w:rStyle w:val="${labelStyles.get(key)}"/>`];
+  };
   const paragraphStyle = (role: unknown) => {
     const key = typeof role === "string" && role.trim() ? role.trim() : "";
     const look = docxParagraphLook(styleTable, key ? `role.${key}` : "body", fontPt);
@@ -320,7 +334,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // Questions are numbered through the whole document, boxes included, as on the paper.
   const { places, frames, boxes, names } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The questions whose box's title opens their stem, with the title written as it prints.
-  const titledQuestions = new Map<string, { text: string; runs: string }>();
+  const titledQuestions = new Map<string, { text: string; runs: string; tagged: boolean }>();
 
   // Pictures of two neighbouring questions printed side by side, in one row after the second question's choices.
   const pairRows = new Map<string, { images: ChalkLeeImageAttrs[]; labels: string[] }>();
@@ -536,7 +550,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // application gives numbers until then is for reading on screen, and Word prints them black.
   const numberRuns = (text: string, framed: boolean, category: unknown) => {
     const colors = docxNumberColors(document, category), prefix = chalkLeeCategoryNumbering(styleTable, category)?.label ?? "";
-    const part = (words: string, ink: string | undefined) => run(words, [], [numbering.fontWeight === "bold" ? "<w:b/>" : "", numbering.fontWeight === "bold" ? "<w:bCs/>" : "", ink ? `<w:color w:val="${ink}"/>` : "",
+    const part = (words: string, ink: string | undefined) => run(words, [], [numbering.fontWeight === "bold" ? "<w:b/>" : "", numbering.fontWeight === "bold" ? "<w:bCs/>" : "", ...labelStyle("题号", ink ? { color: ink } : {}),
       framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
     const cut = colors.label !== colors.number && prefix && text.includes(prefix) ? text.indexOf(prefix) + prefix.length : 0;
     return part(text.slice(0, cut), colors.label) + part(text.slice(cut), colors.number);
@@ -545,7 +559,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const boxTitle = (text: string, style: ChalkLeeBoxStyle) => {
     const look = docxBoxTitleLook(style), words = look.bare ? unbracketed(text) : text;
     const cut = JSON.stringify(look.label) === JSON.stringify(look.number) ? null : /^(.*?)(\d+(?:-\d+)?|[一二三四五六七八九十]+)$/.exec(words);
-    return cut ? run(cut[1], [{ type: "bold" }], wordsProperties(look.label)) + run(cut[2], [{ type: "bold" }], wordsProperties(look.number)) : run(words, [{ type: "bold" }], wordsProperties(look.label));
+    const name = unbracketed(cut?.[1] ?? words).trim().slice(0, 20);
+    const title = (part: string, kind: string, own: DocxWords) => run(part, [{ type: "bold" }], labelStyle(`${kind}（${name}）`, own));
+    return cut ? title(cut[1], "框标题", look.label) + title(cut[2], "框标题编号", look.number) : title(words, "框标题", look.label);
   };
   /** A box with a frame or a tint keeps them in a one-cell table; one that only numbers its examples adds no table. */
   const box = async (node: ChalkLeeBoxNode, width: number): Promise<string> => {
@@ -564,7 +580,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const look = docxBoxTitleLook(style);
       if (titleRuns && look.beside) {
         const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
-        if (named) { titledQuestions.set(first.attrs.id, { text: look.bare ? unbracketed(label) : label, runs: titleRuns }); return blocks(node.content, { leftPt: 0, width: inner }); }
+        if (named) { titledQuestions.set(first.attrs.id, { text: look.bare ? unbracketed(label) : label, runs: titleRuns, tagged: Boolean(look.label.fill || look.number.fill) }); return blocks(node.content, { leftPt: 0, width: inner }); }
         return blocks(node.content, { leftPt: 0, width: inner, lead: { words: titleRuns + run(" "), slot: 0 } });
       }
       return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner });
@@ -600,7 +616,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (!text) return words ? { words, slot: 0 } : undefined;
     const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), node.attrs.category);
     // A long label, as 【例1】, widens its question's number column, as on the paper.
-    return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled && /<w:shd /.test(titled.runs) ? 1 : .4)) };
+    return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };
   const regionLabel = (type: "questionAnswer" | "questionAnalysis", styleRef: unknown) => {
     const styles = type === "questionAnswer" ? document.appearance.answerStyles : document.appearance.analysisStyles;
@@ -611,7 +627,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // 【答案】 and 【解析】, as Word papers mark them: what other papers' editors, question banks and ChalkLee read back.
   const bracketed = (label: string, ai: boolean, look: DocxWords) => {
     const name = label.trim().replace(/^【(.*)】$/, "$1").replace(/[:：]$/, "");
-    return name ? run(`【${name}${ai ? "（AI）" : ""}】`, [{ type: "bold" }], wordsProperties(look)) : "";
+    return name ? run(`【${name}${ai ? "（AI）" : ""}】`, [{ type: "bold" }], labelStyle(`${name}标签`, look)) : "";
   };
   /** Whether a region's content is one line of text, which a group's list of answers can run on with. */
   const oneLine = (nodes: readonly ChalkLeeBlockNode[]) => nodes.length === 1 && nodes[0].type === "paragraph" && !nodes[0].attrs.listType
