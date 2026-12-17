@@ -54,6 +54,8 @@ interface WorkspaceTreeProps {
   onRefresh?(): void;
   onReveal?(path: string): void;
   onCopyPath?(path: string, relative: boolean): void;
+  /** On another device: saves the entries there, a folder or several as a ZIP. */
+  onDownload?(paths: string[]): void;
   onSwitchWorkspace?(): void;
   conversion?: WorkspaceTreeConversion;
   favorites?: WorkspaceTreeFavorites;
@@ -71,12 +73,15 @@ interface WorkspaceTreeProps {
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
 }
 
-export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onUpload, onToggle, onOpen }: WorkspaceTreeProps) {
+export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onUpload, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
   const shellRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
   const contextOriginRef = useRef<HTMLElement | null>(null);
   const contextIdRef = useRef(0);
+  /** A finger held on a row opens its menu, as a right click does: touch screens give no right click (iOS gives none). */
+  const pressRef = useRef<{ timer: number; x: number; y: number; target: EventTarget } | null>(null);
+  const pressedAtRef = useRef(0);
   /** `nodes` holds several entries when the menu is for a selection; `kept` when it is for a row under 收藏夹. */
   const [contextMenu, setContextMenu] = useState<{ id: number; node: WorkspaceNode; nodes?: WorkspaceNode[]; kept?: boolean; x: number; y: number } | null>(null);
   const [pendingTrash, setPendingTrash] = useState<WorkspaceNode[] | null>(null);
@@ -217,9 +222,15 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   const contextConversion = conversion?.onConvertEntries ? { ...conversion, onConvertEntries: (nodes: WorkspaceNode[]) => { clearSelection(); conversion.onConvertEntries!(outermostEntries(nodes)); },
     onJoinEntries: conversion.onJoinEntries && ((files: WorkspaceFileNode[]) => { clearSelection(); conversion.onJoinEntries!(files); }),
     countEntries: (nodes: WorkspaceNode[]) => conversion.countEntries?.(outermostEntries(nodes)) ?? 0 } : conversion;
+  // Picked together, a folder and something in it are packed once, in the folder.
+  const contextDownload = onDownload ? (paths: string[]) => {
+    clearSelection();
+    onDownload(outermostEntries(paths.map(path => findWorkspaceNode(root, path)).filter((node): node is WorkspaceNode => Boolean(node))).map(node => node.path));
+  } : undefined;
   const contextItems = !contextMenu ? [] : contextMenu.nodes
-    ? workspaceSelectionMenuItems({ nodes: contextMenu.nodes, naming, fileActions: contextFileActions, conversion: contextConversion, favorites: contextFavorites })
-    : workspaceContextMenuItems({ root, node: contextMenu.node, naming, fileActions: contextFileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites });
+    ? workspaceSelectionMenuItems({ nodes: contextMenu.nodes, naming, fileActions: contextFileActions, conversion: contextConversion, favorites: contextFavorites, onDownload: contextDownload })
+    : workspaceContextMenuItems({ root, node: contextMenu.node, naming, fileActions: contextFileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onDownload: contextDownload, onSwitchWorkspace, conversion, favorites });
+  const endPress = () => { if (pressRef.current) window.clearTimeout(pressRef.current.timer); pressRef.current = null; };
 
   /** Plain clicks open as before; Shift picks a run of rows from the last one clicked, ⌘／Ctrl adds or removes one. */
   const clickRow = ({ node, index }: VisibleTreeEntry, event: React.MouseEvent) => {
@@ -335,7 +346,23 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       if (nodes.length === 1) clearSelection();
       writeWorkspaceEntryDrag(event.dataTransfer, nodes.map(item => ({ path: item.path, name: item.name, kind: item.kind === "directory" ? "directory" : item.extension })));
       setDragging(nodes);
-    }} onDragEnd={endDrag} onDragOver={event => {
+    }} onDragEnd={endDrag} onPointerDown={event => {
+      endPress();
+      if (event.pointerType !== "touch" || !(event.target as HTMLElement).closest("[data-workspace-path]")) return;
+      const press = { x: event.clientX, y: event.clientY, target: event.target, timer: 0 };
+      press.timer = window.setTimeout(() => {
+        pressRef.current = null;
+        pressedAtRef.current = Date.now();
+        showContextMenu(press.target, { x: press.x, y: press.y });
+      }, 500);
+      pressRef.current = press;
+    }} onPointerMove={event => {
+      const press = pressRef.current;
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) endPress();
+    }} onPointerUp={endPress} onPointerCancel={endPress} onTouchEnd={event => {
+      // Lifting the finger after the menu opened: no tap follows to open the row or take focus from the menu.
+      if (Date.now() - pressedAtRef.current < 800) event.preventDefault();
+    }} onDragOver={event => {
       if (onFavoritesHeading(event.target)) {
         setDropDirectory(null);
         const adding = event.dataTransfer.types.includes(WORKSPACE_ENTRY_DRAG_TYPE) && favoritesToAdd().length > 0;
@@ -386,6 +413,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       if (paths.length) onImport?.(paths, dropTarget(event.target));
       else if (files.length) onUpload?.(files, dropTarget(event.target));
     }} onClick={event => {
+      if (Date.now() - pressedAtRef.current < 800) { event.preventDefault(); return; }
       const target = event.target as HTMLElement;
       // The star keeps the row's entry or takes it off, and does not open it.
       if (target.closest(".tree-row-star")) {
@@ -420,6 +448,8 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     }} onContextMenu={event => {
       if ((event.target as HTMLElement).closest(".workspace-tree-creation")) return;
       event.preventDefault(); event.stopPropagation();
+      endPress();
+      if (Date.now() - pressedAtRef.current < 800) return;
       if (onFavoritesHeading(event.target)) return;
       showContextMenu(event.target, event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined);
     }} onKeyDown={event => {

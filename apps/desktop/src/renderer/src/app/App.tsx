@@ -3701,7 +3701,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     onRefresh: () => { void refreshWorkspace({ announce: true }); },
     // A browser cannot switch ChalkLee's workspace; another device cannot open this computer's folders or use its paths.
     ...(window.chalkLee.browser ? {} : { onSwitchWorkspace: openWorkspaceMenu }),
-    ...(window.chalkLee.browser?.remote ? {} : {
+    // Another device saves the files instead; what it saves is what is saved here, open editors' changes first.
+    ...(window.chalkLee.browser?.remote ? {
+      onDownload: (paths: string[]) => {
+        void (async () => {
+          for (const path of paths) (await prepareWorkspaceEditors(path, true))();
+          await window.chalkLee.browser!.downloadEntries(paths);
+        })().catch(error => notify(errorMessage(error)));
+      }
+    } : {
       onReveal: (path: string) => { void window.chalkLee.revealWorkspaceEntry(path).catch(error => notify(errorMessage(error))); },
       onCopyPath: (path: string, relative: boolean) => { void window.chalkLee.copyWorkspacePath(path, relative).then(() => notify(relative ? "相对路径已复制" : "路径已复制")).catch(error => notify(errorMessage(error))); }
     }),
@@ -4605,7 +4613,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     fileActions={workspaceContextActions.fileActions}
                     onSelectPath={selectTreePath} onToggle={toggleDirectory} onOpen={workspaceContextActions.onOpen}
                     onCreate={workspaceContextActions.onCreate} onRefresh={workspaceContextActions.onRefresh}
-                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
+                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onDownload={workspaceContextActions.onDownload} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
                     favorites={{ has: path => favoriteSet.has(path), onSet: setFavoriteEntries }}
                     favoriteList={{ paths: favorites, open: favoritesOpen, onOpenChange: setFavoritesOpen, expanded: favoriteExpanded, onToggle: toggleFavoriteFolder, onDockedChange: setFavoritesDocked }} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }}

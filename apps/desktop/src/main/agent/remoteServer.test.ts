@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalAgentServer } from "./localServer";
 import { PAIRING_CODE_ATTEMPTS, PairingCode, RemoteDeviceStore } from "./remoteAccess";
@@ -155,6 +156,33 @@ describe("the editor page in a development run", () => {
       await dev.close();
       vite.close();
     }
+  });
+});
+
+describe("downloads for a paired device", () => {
+  const offer = (text: string, name = "期中 试卷.pdf") => server.offerDownload({ name, open: async () => ({ size: Buffer.byteLength(text), stream: Readable.from([Buffer.from(text)]) }) });
+
+  it("sends the file through its link, named for saving, and asks for the link again only within two minutes", async () => {
+    const link = offer("%PDF-1.7 content");
+    const head = await new Promise<Record<string, unknown>>((resolve, reject) => request(`${base}${link}`, { method: "HEAD" }, response => resolve(response.headers)).on("error", reject).end());
+    expect(head["content-disposition"]).toBe(`attachment; filename="__ __.pdf"; filename*=UTF-8''%E6%9C%9F%E4%B8%AD%20%E8%AF%95%E5%8D%B7.pdf`);
+    expect(head["content-length"]).toBe("16");
+    // A browser may ask again before it saves.
+    expect((await send(link)).text).toBe("%PDF-1.7 content");
+    expect((await send(link)).text).toBe("%PDF-1.7 content");
+    vi.useFakeTimers({ now: Date.now() + 2 * 60_000 + 1, toFake: ["Date"] });
+    try { expect((await send(link)).status).toBe(404); } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses a made-up link and counts it as a wrong try", async () => {
+    for (let index = 0; index < 10; index++) expect((await send(`/api/download/${"0".repeat(48)}`)).status).toBe(404);
+    expect((await send(`/api/download/${"0".repeat(48)}`)).status).toBe(429);
+  });
+
+  it("is reached only on remote access, not on this computer's own address", async () => {
+    const link = offer("local");
+    const local = await fetch(`${server.origin}${link}`);
+    expect(local.status).toBe(401);
   });
 });
 

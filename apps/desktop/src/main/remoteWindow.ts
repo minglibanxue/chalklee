@@ -20,6 +20,21 @@ function remoteSession() {
   remote.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
   // Named in the other computer's list of devices as “Mac 上的 ChalkLee”.
   remote.setUserAgent(`${remote.getUserAgent()} ChalkLee-Desktop/${app.getVersion()}`);
+  // Saved where the teacher picks, Electron's own dialog; the window shows how far it has got.
+  remote.on("will-download", (_event, item, contents) => {
+    const window = BrowserWindow.fromWebContents(contents);
+    item.on("updated", () => {
+      const total = item.getTotalBytes();
+      if (window && !window.isDestroyed() && total) window.setProgressBar(item.getReceivedBytes() / total);
+    });
+    item.once("done", (_done, state) => {
+      if (window && !window.isDestroyed()) window.setProgressBar(-1);
+      if (state === "completed") { if (process.platform === "darwin") app.dock?.downloadFinished(item.getSavePath()); return; }
+      if (state === "interrupted" && window && !window.isDestroyed()) {
+        void dialog.showMessageBox(window, { type: "warning", message: `“${item.getFilename()}”没有下载完。`, detail: "可能是网络断开，或那台电脑上的文件正在改动，请重新下载。" });
+      }
+    });
+  });
   return remote;
 }
 

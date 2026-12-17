@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { decodeBrowserWire, encodeBrowserWire } from "../../shared/browserWire";
 import { FailureThrottle, plainAddress, remoteDeviceName, remoteHostAllowed, remoteSourceAllowed, type PairingCode, type RemoteDeviceStore } from "./remoteAccess";
@@ -27,6 +28,10 @@ export interface LocalAgentServerOptions {
 
 /** The browser page behind a request: each tab has its own id, sent with every request it makes. */
 export interface BrowserCaller { page?: string; remote: boolean }
+/** A file a paired device saves as it arrives; opened when the device asks for it, so its size is current. */
+export interface BrowserDownload { name: string; open(): Promise<{ size: number; stream: Readable }> }
+/** How long a download link works: the page opens it at once, and a browser may ask again before saving. */
+const DOWNLOAD_LINK_MS = 2 * 60_000;
 export const BROWSER_PAGE_HEADER = "x-chalklee-page";
 const pageId = (value: unknown) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value) ? value : undefined;
 /** How long a request for events waits for one; the page asks again at once. */
@@ -64,7 +69,7 @@ const browserChannels = new Set([
   "ai:services", "ai:select-model", "ai:set-reasoning",
   "document-versions:list", "document-versions:copy", "document-versions:restore",
   "whiteboard:read", "whiteboard:write", "whiteboard:save-blob", "whiteboard:read-blob",
-  "workspace:transfer-entry", "workspace:merge-entries", "workspace:split-entry", "workspace:upload-entries",
+  "workspace:transfer-entry", "workspace:merge-entries", "workspace:split-entry", "workspace:upload-entries", "workspace:download",
   "question-bank:collect", "question-bank:confirm-ai-solutions", "question-bank:orphans", "question-bank:keep-orphans", "question-bank:locate",
   "question-bank:knowledge-for-edit", "question-bank:update-knowledge-content", "question-bank:undo-knowledge-content"
 ]);
@@ -125,6 +130,7 @@ export class LocalAgentServer {
   private readonly instance = randomBytes(8).toString("hex");
   private eventWaiters = new Set<() => void>();
   private pages = new Map<string, { seen: number; waiting: number }>();
+  private downloads = new Map<string, { download: BrowserDownload; expires: number }>();
   private mcpEnabled = true;
   private closed = false;
   origin = "";
@@ -145,6 +151,17 @@ export class LocalAgentServer {
     return { origin: this.origin, mcpUrl: `${this.origin}/mcp`, token: this.token };
   }
   get listening() { return this.server.listening; }
+  /**
+   * A link a paired device opens to save a file as it streams, without holding it in the page: the page cannot
+   * send its credential with a download, so the link itself is the credential, long, random and short-lived.
+   */
+  offerDownload(download: BrowserDownload) {
+    const now = Date.now();
+    for (const [id, offered] of this.downloads) if (offered.expires < now) this.downloads.delete(id);
+    const id = randomBytes(24).toString("hex");
+    this.downloads.set(id, { download, expires: now + DOWNLOAD_LINK_MS });
+    return `/api/download/${id}`;
+  }
   get remoteListening() { return Boolean(this.remoteServer?.listening); }
   get remotePort() { const address = this.remoteServer?.address(); return address && typeof address === "object" ? address.port : undefined; }
   /**
@@ -437,6 +454,29 @@ export class LocalAgentServer {
    * A paired device's requests. Only this computer's networks reach it, only under an address or Tailscale name,
    * and every request but pairing carries the device's own credential.
    */
+  private async serveDownload(request: IncomingMessage, response: ServerResponse, ticket: string, source: string) {
+    const offered = this.downloads.get(ticket);
+    if (!offered || offered.expires < Date.now()) {
+      this.downloads.delete(ticket);
+      this.remoteThrottle.fail(source);
+      response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end("下载链接已失效，请重新下载。"); return;
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") { response.writeHead(405, { Allow: "GET, HEAD" }); response.end(); return; }
+    let body: { size: number; stream: Readable };
+    try { body = await offered.download.open(); }
+    catch (error) {
+      response.writeHead(409, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end(error instanceof Error ? error.message : "文件读取失败，请重新下载。"); return;
+    }
+    response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": String(body.size), "Content-Disposition": attachment(offered.download.name) });
+    if (request.method === "HEAD") { body.stream.destroy(); response.end(); return; }
+    // A file changed or gone partway ends the response short, which the browser reports as a failed download.
+    body.stream.on("error", () => response.destroy());
+    response.on("close", () => body.stream.destroy());
+    body.stream.pipe(response);
+  }
+
   private async handleRemote(request: IncomingMessage, response: ServerResponse) {
     securityHeaders(response);
     const remote = this.options.remote!;
@@ -453,6 +493,8 @@ export class LocalAgentServer {
       const url = new URL(request.url ?? "/", `http://${host}`);
       if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) { this.json(response, 404, { error: "接口不存在。" }); return; }
       if (url.pathname.startsWith("/api/") && this.remoteThrottle.blocked(source)) { this.json(response, 429, { error: "尝试次数过多，请 10 分钟后再试。" }); return; }
+      const ticket = /^\/api\/download\/([\da-f]{48})$/.exec(url.pathname)?.[1];
+      if (ticket) { await this.serveDownload(request, response, ticket, source); return; }
       if (url.pathname === "/api/pair") {
         if (request.method !== "POST") { response.writeHead(405, { Allow: "POST" }); response.end(); return; }
         const body = await readLocalJson(request, 4096);
@@ -476,6 +518,12 @@ export class LocalAgentServer {
       else if (!response.writableEnded) response.end();
     }
   }
+}
+
+/** `filename*` carries the real name; the plain one is for browsers that read only ASCII. */
+function attachment(name: string) {
+  const plain = name.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 }
 
 function securityHeaders(response: ServerResponse) {

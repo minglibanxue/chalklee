@@ -293,6 +293,8 @@ export interface ChalkLeeDesktopApi {
     onConnectionChange(listener: (state: BrowserConnection) => void): () => void;
     /** Files from the device showing the page, copied into a workspace folder as files dropped from Finder are. */
     uploadFiles(files: File[], directoryPath: string): Promise<WorkspaceImportResult>;
+    /** On another device: saves workspace files there as they are, one file as itself and folders or several as a ZIP. */
+    downloadEntries(paths: string[]): Promise<void>;
   };
   /** Present only on Windows. */
   windowControls?: WindowControlsApi;

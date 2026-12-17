@@ -265,6 +265,15 @@
   flex-direction: column;
 }
 
+/* A finger held on a row opens ChalkLee's menu, not the system's text callout or selection. */
+@media (pointer: coarse) {
+  .workspace-tree-shell [data-workspace-path] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 .app-shell .workspace-tree {
   --cm-sidebar-font-size: var(--cm-font-size-body);
   --cm-tree-row-height: 26px;

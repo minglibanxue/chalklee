@@ -32,6 +32,10 @@ import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
 import type { AboutInfo, McpLaunchConfig, McpSettingsView, RemoteAccessView } from "../shared/settings/app";
 import { PairingCode, REMOTE_ACCESS_PORT, RemoteDeviceStore, remoteAddresses } from "./agent/remoteAccess";
 import JSZip from "jszip";
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
+import { zipEntries, zipSize, zipStream } from "./workspace/zipDownload";
+import { isIgnoredName } from "./workspace/treeEntries";
 import { commandLineSafeLaunch, windowsAliasDirectory, windowsDirectoryLink, windowsShortPath } from "./agent/mcpLaunchPath";
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
@@ -902,6 +906,41 @@ async function applyRemoteAccess() {
 function uploadedFileName(value: unknown) {
   const name = (typeof value === "string" ? value : "").split(/[\\/]/).pop()!.replace(/[\u0000-\u001f:*?"<>|]/g, "").trim().slice(0, 180);
   return name && name !== "." && name !== ".." ? name : "未命名";
+}
+
+/**
+ * A paired device saves files and folders of the workspace as they are: one file as itself, a folder or several
+ * entries as a ZIP. Nothing inside hidden folders such as `.chalklee/` is offered, and the archive is made when the
+ * device opens the link, so it holds the files as they are then.
+ */
+async function offerWorkspaceDownload(paths: unknown): Promise<{ url: string; name: string }> {
+  const root = workspaceRoot;
+  const server = localAgentServer;
+  if (!root || !server) throw new Error("尚未打开工作区。");
+  if (!Array.isArray(paths) || !paths.length || paths.length > 1000 || !paths.every(item => typeof item === "string")) throw new Error("请选择要下载的文件。");
+  const entries = await Promise.all(paths.map(async item => {
+    const entry = await resolveWorkspaceEntry(root, item);
+    if (entry.relativePath !== "." && entry.relativePath.split(path.sep).some(isIgnoredName)) throw new Error("这个文件不能下载。");
+    return entry;
+  }));
+  if (entries.length === 1 && entries[0].kind === "file") {
+    const file = entries[0].path;
+    const name = path.basename(file);
+    // Sent at the size it had when asked for: a file that grows meanwhile is cut there, one that shrinks fails.
+    return { name, url: server.offerDownload({ name, open: async () => {
+      const size = (await stat(file)).size;
+      return { size, stream: size ? createReadStream(file, { end: size - 1 }) : Readable.from([]) };
+    } }) };
+  }
+  // Checked now, so a folder too large to pack is reported here rather than as a failed download.
+  await zipEntries(entries.map(entry => entry.path));
+  const first = path.basename(entries[0].path);
+  const name = entries.length === 1 ? `${first}.zip` : `${first} 等 ${entries.length} 项.zip`;
+  return { name, url: server.offerDownload({ name, open: async () => {
+    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新下载。");
+    const packed = await zipEntries(entries.map(entry => entry.path));
+    return { size: zipSize(packed), stream: zipStream(packed) };
+  } }) };
 }
 
 async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDownloadFile[]> {
@@ -2418,6 +2457,10 @@ async function startLocalAgentServer() {
       }
       if (channel === "document:open-in-app") return openDocumentInApp(args[0]);
       if (channel === "chalklee:download") return browserDownload(args[0] as BrowserDownloadRequest);
+      if (channel === "workspace:download") {
+        if (!caller.remote) throw new Error("请在这台电脑上直接打开文件夹。");
+        return offerWorkspaceDownload(args[0]);
+      }
       if (channel === "chalklee:export-pdf") {
         const request = args[0] as ExportChalkLeePdfRequest;
         if (typeof request?.sourcePath !== "string" || path.extname(request.sourcePath).toLowerCase() !== ".chalklee") {

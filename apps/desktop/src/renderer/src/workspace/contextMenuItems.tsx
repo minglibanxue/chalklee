@@ -1,5 +1,5 @@
 import { canLinkAnswers } from "../../../shared/conversion/answerFiles";
-import { Paperclip, Copy, Combine, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
+import { Paperclip, Copy, Combine, Download, FileDown, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
@@ -51,6 +51,8 @@ export interface WorkspaceContextMenuActions {
   onRefresh?(): void;
   onReveal?(path: string): void;
   onCopyPath?(path: string, relative: boolean): void;
+  /** On another device: saves the entries there, a folder or several as a ZIP. */
+  onDownload?(paths: string[]): void;
   /** Opens another local folder as the workspace; offered on the workspace itself. */
   onSwitchWorkspace?(): void;
   /** Converting the originals in a folder, or one original, to ChalkLee. */
@@ -79,7 +81,7 @@ export interface WorkspaceTreeConversion {
   onSetNeeded?(node: WorkspaceFileNode, needed: boolean): void;
 }
 
-export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
+export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
   root: WorkspaceDirectoryNode; node: WorkspaceNode; canManage?: boolean;
 }): AppContextMenuItem[] {
   const contextItems: AppContextMenuItem[] = [];
@@ -92,9 +94,9 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
     { value: "open-new-tab", label: "在新标签页中打开", icon: <Plus size={14} />, onSelect: () => onOpen(node, true) }
   );
   // The originals this ChalkLee hides in the tree, opened beside it like "查看原稿" in its properties.
-  if (node.kind === "file" && node.extension === "chalklee") {
-    const files = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file" ? [item] : item.children.flatMap(files);
-    const originals = workspaceOriginalsOf(files(root), node.path);
+  const files = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file" ? [item] : item.children.flatMap(files);
+  const originals = node.kind === "file" && node.extension === "chalklee" ? workspaceOriginalsOf(files(root), node.path) : [];
+  if (originals.length) {
     contextItems.push(...originals.map(original => ({ value: `open-original:${original.path}`, label: originals.length > 1 ? `查看原稿《${original.name}》` : "查看原稿",
       icon: <FileSearch size={14} />, onSelect: () => onOpen(original, true) })));
   }
@@ -135,6 +137,13 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
     );
     if (fileActions.onSplit && combinableFile(node)) contextItems.push({ value: "split", label: "拆分", icon: <SquareSplitVertical size={14} />, disabled: editing, onSelect: () => fileActions.onSplit!(node) });
   }
+  // Where this computer offers its file manager, another device saves the files themselves.
+  if (onDownload) {
+    contextItems.push({ value: "download", label: node.kind === "file" ? "下载" : "打包下载", icon: <Download size={14} />,
+      separatorBefore: contextItems.length > 0, onSelect: () => onDownload([node.path]) });
+    contextItems.push(...originals.map(original => ({ value: `download-original:${original.path}`, label: originals.length > 1 ? `下载原稿《${original.name}》` : "下载原稿",
+      icon: <FileDown size={14} />, onSelect: () => onDownload([original.path]) })));
+  }
   if (onReveal) contextItems.push({ value: "reveal", label: `在 ${manager} 中${node.kind === "file" ? "显示" : "打开"}`, icon: <FolderOpen size={14} />,
     separatorBefore: contextItems.length > 0, onSelect: () => onReveal(node.path) });
   if (onCopyPath) contextItems.push(
@@ -152,8 +161,9 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
 }
 
 /** Several entries selected in the tree: only what can be done to them together. */
-export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conversion, favorites }: {
+export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conversion, favorites, onDownload }: {
   nodes: WorkspaceNode[]; naming?: boolean; fileActions?: WorkspaceTreeFileActions; conversion?: WorkspaceTreeConversion; favorites?: WorkspaceTreeFavorites;
+  onDownload?(paths: string[]): void;
 }): AppContextMenuItem[] {
   const items: AppContextMenuItem[] = [];
   const mac = window.chalkLee.platform === "darwin";
@@ -174,6 +184,7 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
     items.push({ value: "favorite", label: kept ? "取消收藏" : "收藏", icon: kept ? <StarOff size={14} /> : <Star size={14} />,
       onSelect: () => favorites.onSet(kept ? nodes : nodes.filter(node => !favorites.has(node.path)), !kept) });
   }
+  if (onDownload) items.push({ value: "download", label: `打包下载（${nodes.length} 项）`, icon: <Download size={14} />, onSelect: () => onDownload(nodes.map(node => node.path)) });
   if (fileActions) items.push({ value: "trash", label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />,
     shortcut: mac ? "⌘⌫" : "Delete", tone: "danger", separatorBefore: items.length > 0, disabled: editing, onSelect: () => fileActions.onTrash(nodes) });
   return items;

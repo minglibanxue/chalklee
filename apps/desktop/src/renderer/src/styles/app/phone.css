@@ -65,3 +65,8 @@
 .app-shell.is-phone .question-card:not(.selected) :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in) { display: none; }
 .app-shell.is-phone .question-card-basket.is-quiet { opacity: 1; }
 .app-shell.is-phone .question-library-list { overflow-x: hidden !important; }
+
+/* Menus open outside the shell; on a phone's touch screen their keyboard shortcuts mean nothing. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .app-context-menu-shortcut { display: none; }
+}

@@ -125,7 +125,14 @@ export function installBrowserApi(): BrowserAccess | undefined {
       remote, server,
       connection: () => connection,
       onConnectionChange: listener => { connectionListeners.add(listener); return () => { connectionListeners.delete(listener); }; },
-      uploadFiles: async (files, directoryPath) => invoke("workspace:upload-entries", directoryPath, await uploadPayload(files))
+      uploadFiles: async (files, directoryPath) => invoke("workspace:upload-entries", directoryPath, await uploadPayload(files)),
+      // The browser saves it as it arrives, to its downloads or where it asks, without holding it in the page.
+      downloadEntries: async paths => {
+        const { url, name } = await invoke("workspace:download", paths) as { url: string; name: string };
+        const link = document.createElement("a");
+        link.href = url; link.download = name; link.style.display = "none";
+        document.body.append(link); link.click(); link.remove();
+      }
     },
     assistant,
     registerAgentEditor: (id, path) => invoke("agent-editor:register", id, path, editorClientId),
