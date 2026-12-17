@@ -45,6 +45,7 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
   // The code shown is replaced when it runs out; reading the view again gets the next one.
   useEffect(() => {
     if (!expiresAt) return;
+    setNow(Date.now());
     const tick = window.setInterval(() => setNow(Date.now()), 15_000);
     const renew = window.setTimeout(() => { window.chalkLee.getRemoteAccess().then(onView).catch(() => undefined); }, Math.max(0, expiresAt - Date.now()) + 500);
     return () => { window.clearInterval(tick); window.clearTimeout(renew); };
