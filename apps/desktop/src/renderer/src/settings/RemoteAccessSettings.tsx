@@ -81,7 +81,7 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
         <span className={`settings-state ${state.tone}`}><span aria-hidden="true" />{state.text}</span>
       </SettingsRow>
     </SettingsGroup>
-    {view.running ? <SettingsGroup id="remote-pairing" title="添加设备" footnote="两台设备需连接同一局域网，或登录同一个 Tailscale 账号。如果系统询问是否允许 ChalkLee 接受传入的网络连接，请选择“允许”。">
+    {view.running ? <SettingsGroup id="remote-pairing" title="添加设备" footnote={<>两台设备需连接同一局域网，或登录同一个 Tailscale 账号。<br />如果系统询问是否允许 ChalkLee 接受传入的网络连接，<span className="settings-footnote-keep">请选择“允许”。</span></>}>
       {address ? <div className="settings-remote-pairing">
         <QrCode text={`${address.url}/#pair=${code}`} label="用另一台设备的相机扫描，打开并连接" />
         <ol className="settings-remote-steps">

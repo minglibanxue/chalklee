@@ -231,6 +231,8 @@
 .settings-disclosure > summary > svg { flex: none; color: var(--cm-ui-muted); }
 .settings-disclosure[open] > summary > svg { transform: rotate(180deg); }
 .settings-footnote { margin: 9px 3px 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.65; text-wrap: pretty; }
+/* A closing phrase that would read badly split, such as a quoted button name left alone on the last line. */
+.settings-footnote-keep { white-space: nowrap; }
 
 .settings-row {
   min-height: 48px;
