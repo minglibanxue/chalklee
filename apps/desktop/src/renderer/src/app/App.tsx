@@ -105,7 +105,7 @@ import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
 import { askChalkLeeSaveAsTemplate } from "../editor/templateCommands";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
-import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, BOOKMARKS_OPEN_KEY, BOOKMARKS_HEADING_DEPTH_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded, loadBookmarksOpen, loadBookmarkHeadingDepth } from "./session";
+import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
 import type { AssistantRunFollow } from "../assistant/assistantRunFollower";
@@ -293,15 +293,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => { window.removeEventListener("dragover", onDragOver); window.removeEventListener("drop", onDrop); };
   }, []);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
-  const [bookmarksOpen, setBookmarksOpen] = useState(loadBookmarksOpen);
-  useEffect(() => { try { localStorage.setItem(BOOKMARKS_OPEN_KEY, String(bookmarksOpen)); } catch { /* storage may be unavailable */ } }, [bookmarksOpen]);
-  const [bookmarkHeadingDepth, setBookmarkHeadingDepth] = useState(loadBookmarkHeadingDepth);
-  useEffect(() => { try { localStorage.setItem(BOOKMARKS_HEADING_DEPTH_KEY, String(bookmarkHeadingDepth)); } catch { /* storage may be unavailable */ } }, [bookmarkHeadingDepth]);
-  // Questions stay on the right-hand rail. Availability follows all headings so a depth
-  // with no matching titles still leaves the panel — and its picker — reachable.
-  const bookmarkHeadings = useMemo(() => outline.filter(item => item.kind !== "question"), [outline]);
-  const bookmarkOutline = useMemo(() => bookmarkHeadings.filter(item => (item.level || 1) <= bookmarkHeadingDepth), [bookmarkHeadings, bookmarkHeadingDepth]);
-  const bookmarksAvailable = bookmarkHeadings.length > 0;
   const [previewState, setPreviewState] = useState<PreviewState>(DEFAULT_PREVIEW_STATE);
   const [viewerController, setViewerController] = useState<PreviewController | null>(null);
   const conversionPlaceMissing = useConversionPlaceMissing(viewerController);
@@ -4852,13 +4843,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               documentOnly ? (workspaceLoading ? <LoadingState label="正在打开文档…" /> : <ErrorState message={workspaceError ?? "尚未打开工作区，请先在 ChalkLee 中打开文档所在的文件夹。"} onRetry={() => window.location.reload()} />)
                 : startPage
             )}
-            {!documentOnly && activeTab ? <DocumentViewControls file={activeTab.file} state={previewState} controller={viewerController}
-              bookmarks={{ open: bookmarksOpen, available: bookmarksAvailable, onToggle: () => setBookmarksOpen(open => !open) }} /> : null}
+            {!documentOnly && activeTab ? <DocumentViewControls file={activeTab.file} state={previewState} controller={viewerController} /> : null}
             {documentsSection ? pickBar : null}
-            {!documentOnly && bookmarksOpen && bookmarksAvailable ? <QuestionRail scroller={viewerController?.scrollElement?.() ?? null} outline={bookmarkOutline}
-              side="left" pinned label="书签" currentQuestionId={null}
-              headingDepth={{ value: bookmarkHeadingDepth, onChange: setBookmarkHeadingDepth }}
-              onOutline={item => viewerController?.goToOutline(item.target)} /> : null}
             {!documentOnly && (activeTab?.file.extension === "chalklee" || isMarkdownKind(activeTab?.file.extension ?? "")) ? <QuestionRail scroller={viewerController?.scrollElement?.() ?? null} outline={outline}
               basketQuestionIds={basketQuestionIds} currentQuestionId={inspectorTarget?.questionId ?? null}
               onOutline={item => viewerController?.goToOutline(item.target)} /> : null}

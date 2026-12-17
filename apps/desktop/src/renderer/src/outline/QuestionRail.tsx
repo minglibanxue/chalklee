@@ -6,25 +6,15 @@ import type { OutlineItem } from "../viewers/types";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 
 interface QuestionRailProps {
-  /** The paper's scroll area; the rail floats over its edge. */
+  /** The paper's scroll area; the rail floats over its right edge. */
   scroller: HTMLElement | null;
   outline: OutlineItem[];
   /** Questions of the open file that sit in the basket; the outline marks their numbers. */
   basketQuestionIds?: ReadonlySet<string>;
   currentQuestionId: string | null;
   onOutline(item: OutlineItem): void | Promise<void>;
-  /** Which paper edge the outline sits on; the right edge is the original question rail. */
-  side?: "left" | "right";
-  /** Keep the whole outline open instead of opening it on hover, for the toolbar's bookmark panel. */
-  pinned?: boolean;
-  /** What the panel is called in the interface. */
-  label?: string;
-  /** Bookmark panel only: choose the deepest heading level to list, 1–6. */
-  headingDepth?: { value: number; onChange(depth: number): void };
 }
 
-const HEADING_DEPTHS = [1, 2, 3, 4, 5, 6] as const;
-const HEADING_DEPTH_LABELS = ["仅标题一", "标题一至二", "标题一至三", "标题一至四", "标题一至五", "标题一至六"] as const;
 const OPEN_DELAY_MS = 90;
 const CLOSE_DELAY_MS = 220;
 const RAIL_INSET_PX = 24;
@@ -44,15 +34,14 @@ interface RailMeasurement {
 }
 
 /**
- * The outline as a column of short lines on a paper edge: headings long, questions short, the part in view
+ * The outline as a column of short lines on the paper's right edge: headings long, questions short, the part in view
  * darker and the selected question in the accent colour. Pointing at it opens the whole outline beside it, so moving
- * around the paper never takes the properties out of the right pane. `pinned` keeps it open as a bookmark panel,
- * typically on the left edge. Where a question's own margin controls come over it, the rail fades out of their way.
+ * around the paper never takes the properties out of the right pane. Where a question's own margin controls come
+ * over it, the rail fades out of their way until they go.
  */
-export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline, side = "right", pinned = false, label = "章节目录", headingDepth }: QuestionRailProps) {
+export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline }: QuestionRailProps) {
   const host = scroller?.parentElement ?? null;
-  const [hoverOpen, setHoverOpen] = useState(false);
-  const open = pinned || hoverOpen;
+  const [open, setOpen] = useState(false);
   const [openedPapers] = useState(() => new WeakSet<HTMLElement>());
   // Changing tabs moves the portal. Build the outline list the first time it opens on that paper.
   const windowed = outline.length > 300;
@@ -113,14 +102,14 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const enter = (delay: number) => {
     hovered.current = true;
     clearTimers();
-    if (delay) openTimer.current = window.setTimeout(() => setHoverOpen(true), delay);
-    else setHoverOpen(true);
+    if (delay) openTimer.current = window.setTimeout(() => setOpen(true), delay);
+    else setOpen(true);
   };
   const leave = () => {
     hovered.current = false;
     clearTimers();
     closeTimer.current = window.setTimeout(() => {
-      if (!cardRef.current?.contains(document.activeElement)) setHoverOpen(false);
+      if (!cardRef.current?.contains(document.activeElement)) setOpen(false);
     }, CLOSE_DELAY_MS);
   };
 
@@ -195,9 +184,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     };
   }, [hasOutline, scroller]);
 
-  // A pinned panel with a depth picker must stay mounted when the chosen level has no headings,
-  // otherwise the reader cannot change the level back.
-  if (!host || (!outline.length && !headingDepth)) return null;
+  if (!host || !outline.length) return null;
 
   const isCurrent = (item: OutlineItem) => Boolean(item.kind === "question" && currentQuestionId
     && (item.id === currentQuestionId || item.groupId === currentQuestionId || item.childQuestionIds?.includes(currentQuestionId)));
@@ -237,36 +224,24 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     if (event.key !== "Escape") return;
     event.stopPropagation();
     restoreTrackFocus.current = true;
-    setHoverOpen(false);
+    setOpen(false);
   };
 
   return createPortal(
-    <div className={`question-rail${side === "left" ? " is-left" : ""}${open ? " is-open" : ""}`} style={{ "--question-rail-step": `${step}px` } as CSSProperties}>
-      <button ref={trackRef} type="button" className="question-rail-track" aria-label={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={cardId}
+    <div className={`question-rail${open ? " is-open" : ""}`} style={{ "--question-rail-step": `${step}px` } as CSSProperties}>
+      <button ref={trackRef} type="button" className="question-rail-track" aria-label="章节目录" aria-haspopup="dialog" aria-expanded={open} aria-controls={cardId}
         onMouseEnter={() => enter(OPEN_DELAY_MS)} onMouseLeave={leave}
         onClick={() => { enter(0); window.requestAnimationFrame(focusEntry); }}>
         {marks.map(mark => {
           return <i key={mark.key} className={`question-rail-mark${!mark.heading ? " is-question" : ` is-heading level-${Math.min(3, Math.max(1, mark.level || 1))}`}${mark.items.some(isCurrent) ? " is-current" : ""}`} />;
         })}
       </button>
-      <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label={label}
+      <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label="章节目录"
         onMouseEnter={() => enter(0)} onMouseLeave={leave} onKeyDown={onCardKeyDown}
-        onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setHoverOpen(false); }}>
-        <h2 className={`question-rail-heading${headingDepth ? " has-heading-depth" : ""}`}>
-          <List size={15} aria-hidden="true" />
-          <span>{label}</span>
-          {status ? <span role="status">{status}</span> : null}
-          {headingDepth ? <label className="question-rail-depth">
-            <span>显示</span>
-            <select aria-label="显示标题层级" value={HEADING_DEPTHS.find(depth => depth === headingDepth.value) ?? 6}
-              onChange={event => headingDepth.onChange(Number(event.target.value))}>
-              {HEADING_DEPTHS.map((depth, index) => <option key={depth} value={depth}>{HEADING_DEPTH_LABELS[index]}</option>)}
-            </select>
-          </label> : null}
-        </h2>
-        {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel={label}>
-          {outline.length ? (windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry))
-            : <p className="question-rail-empty">当前层级没有标题</p>}
+        onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
+        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span>{status && <span role="status">{status}</span>}</h2>
+        {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel="当前文档目录">
+          {windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry)}
         </SidebarOverlayScrollArea> : null}
       </div>
     </div>,

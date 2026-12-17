@@ -288,17 +288,13 @@
   .app-shell.inspector-explicit-open .workspace-left-column { display: none; }
 }
 
-/* The outline rail: short lines on a paper edge, the whole outline beside them on pointing. */
+/* The outline rail: short lines on the paper's right edge, the whole outline beside them on pointing. */
 .question-rail {
   position: absolute;
   z-index: 6;
   inset: 0 10px 0 0;
   pointer-events: none;
 }
-.question-rail.is-left { inset: 0 0 0 10px; }
-.question-rail.is-left .question-rail-track { right: auto; left: 0; align-items: flex-start; }
-.question-rail.is-left .question-rail-card { right: auto; left: -2px; transform: translate(-6px, -50%); }
-.question-rail.is-left.is-open .question-rail-card { transform: translate(0, -50%); }
 /* Only the open outline takes precedence over the page and zoom controls (25). */
 .question-rail.is-open { z-index: 26; }
 .question-rail-track {
@@ -383,31 +379,6 @@
   font-size: var(--cm-font-size-small);
   font-weight: 400;
 }
-/* The bookmark panel's heading-depth picker sits at the header's right edge. */
-.question-rail-heading.has-heading-depth > [role="status"] { margin-left: 8px; }
-.question-rail-depth {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  color: var(--cm-ui-muted);
-  font-size: var(--cm-font-size-small);
-  font-weight: 400;
-  white-space: nowrap;
-}
-.question-rail-depth select {
-  height: 24px;
-  max-width: 108px;
-  padding: 0 4px;
-  border: .5px solid var(--cm-ui-border);
-  border-radius: 6px;
-  background: var(--cm-ui-surface);
-  color: var(--cm-ui-text);
-  font-size: var(--cm-font-size-small);
-  cursor: pointer;
-}
-.question-rail-depth select:focus-visible { outline: 2px solid var(--cm-theme-accent); outline-offset: 1px; }
-.question-rail-empty { margin: 0; padding: 12px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 .question-rail-card .outline-rows { position: relative; width: 100%; }
 .question-rail-card .outline-row { position: absolute; inset-inline: 0; display: flex; gap: 4px; }
 .app-shell .question-rail-card .outline-row .outline-entry.heading-entry { width: 100%; }
