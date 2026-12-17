@@ -80,6 +80,17 @@ win:
       name: ChalkLee.Document
       description: ChalkLee 文档
       icon: chalklee-document.ico
+# A folder to unpack and run on a Linux server, started with --headless; see docs/server.md.
+linux:
+  target:
+    - target: tar.gz
+      arch:
+        - x64
+        - arm64
+  category: Education
+  icon: resources/icon.png
+  executableName: chalklee
+  artifactName: ChalkLee-${version}-linux-${arch}.${ext}
 nsis:
   oneClick: false
   perMachine: false

@@ -14,6 +14,7 @@
     "package:dir": "electron-builder --dir --publish never",
     "package:mac": "electron-builder --mac --publish never",
     "package:win": "electron-builder --win --x64 --publish never",
+    "package:linux": "electron-builder --linux --publish never",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

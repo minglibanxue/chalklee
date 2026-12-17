@@ -137,6 +137,10 @@ let serverOptions: ServerOptions | null = null;
 try { serverOptions = parseServerOptions(process.argv); }
 catch (error) { console.error(`[chalklee-server] ${error instanceof Error ? error.message : String(error)}`); app.exit(1); }
 const serverMode = Boolean(serverOptions);
+// A Linux server usually has no display: Chromium then draws its hidden pages (conversion, PDF) without one.
+if (serverMode && process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !app.commandLine.hasSwitch("ozone-platform")) {
+  app.commandLine.appendSwitch("ozone-platform", "headless");
+}
 
 // Acquire the lock before starting workers or the local server in a second process.
 if (!app.requestSingleInstanceLock()) {
