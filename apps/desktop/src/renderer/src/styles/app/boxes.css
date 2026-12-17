@@ -276,6 +276,8 @@
 /* 模板, 标题, 题号 and 答案解析 opened in the document's “样式”: the line to ask ChalkLee AI, then the choices. */
 .chalklee-layout-gallery,
 .chalklee-look-choices { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* The line to ChalkLee AI that opens a kind's page, above its groups. */
+.chalklee-style-detail-ask { margin: 0 0 14px; }
 .chalklee-layout-gallery > .chalklee-box-style-gallery { margin-top: 0; }
 
 /* The box style panel: one line to ask ChalkLee AI, then the thumbnails. */

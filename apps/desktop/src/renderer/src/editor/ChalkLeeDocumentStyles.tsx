@@ -118,10 +118,10 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     headings: { name: "标题", title: "标题样式", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     body: { name: "正文", Icon: Pilcrow, current: bodySummary,
-      choices: () => <>
+      choices: () => withAsk("正文", <>
         <ChalkLeeBodyStyles body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
         <ChalkLeeBodyParagraph editor={editor} />
-      </> },
+      </>) },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },

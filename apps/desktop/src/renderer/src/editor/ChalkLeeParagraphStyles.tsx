@@ -22,7 +22,8 @@ import {
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
 import { chalkLeeClassFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
-import { ChalkLeeFrameGallery, TypeNameRow } from "./ChalkLeeBoxProperties";
+import { ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
+import { useChalkLeeInspector } from "./inspectorContext";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
@@ -199,6 +200,7 @@ export function ChalkLeeBodyParagraph({ editor }: { editor: Editor }) {
   </section>;
 }
 
+const CLASS_ASK_PLACEHOLDERS = ["描述这一类题的样子，如蓝色标题条、题号加粗", "描述这一类题的样子", "描述样子"];
 const CLASS_PARTS: ReadonlyArray<{ part: Exclude<ChalkLeeClassPart, "">; name: string }> = [
   { part: "stem", name: "题干" }, { part: "option", name: "选项" }, { part: "answer", name: "答案" }, { part: "analysis", name: "解析" }
 ];
@@ -223,17 +225,22 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
   numbers?: ReactNode;
 }) {
   useChalkLeeStyleRevision(editor);
+  const { askAssistant } = useChalkLeeInspector();
   const numbered = isChalkLeeNumberedCategory(category);
   const name = chalkLeeCategoryNameIn(editor.state.doc, category);
   if (part) {
     const key = numbered ? chalkLeeQuestionStyleKeyOf(category, part) : `q.${part}`;
+    const partName = `${name}的${CLASS_PARTS.find(item => item.part === part)?.name ?? ""}`;
     return <>
+      {askAssistant ? <div className="chalklee-style-detail-ask">
+        <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${partName}设计样式：${wish}`)} />
+      </div> : null}
       {/* 答案 and 解析 are marked by a label (标签, 红字): 一类题's are the document's, the rest may have their own. */}
       {part === "answer" || part === "analysis" ? <section className="chalklee-inspector-section" aria-label="标签">
         <header><strong>标签</strong><span>答案、解析一起</span></header>
         <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} />
       </section> : null}
-      <ChalkLeeStyleDetail key={key} editor={editor} body={body} css={css} styleKey={key} />
+      <ChalkLeeStyleDetail key={key} editor={editor} body={body} css={css} styleKey={key} ask={false} />
     </>;
   }
   const numbering = chalkLeeCategoryNumberIn(editor.state, category);
@@ -243,6 +250,10 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
     .map(item => chalkLeeCategoryNumbering(stylesIn(editor), item)?.label ?? "");
   const whole = numbered ? chalkLeeQuestionStyleKeyOf(category, "") : null;
   return <>
+    {/* The whole class described to ChalkLee AI: its numbers, its frame and its looks, as the rows below set them. */}
+    {askAssistant ? <div className="chalklee-style-detail-ask">
+      <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
+    </div> : null}
     {numbering ? <section className="chalklee-inspector-section" aria-label="编号">
       <header><strong>编号</strong><span>{chalkLeeCategoryNumberText(numbering, 1, 1)}、{chalkLeeCategoryNumberText(numbering, 2, 1)}</span></header>
       <div className="chalklee-property-card">
@@ -279,7 +290,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
       </div>
     </section>
     {/* 二类题 and the rest: the look of the whole question, under what its parts set. */}
-    {whole ? <ChalkLeeStyleDetail key={whole} editor={editor} body={body} css={css} styleKey={whole} /> : null}
+    {whole ? <ChalkLeeStyleDetail key={whole} editor={editor} body={body} css={css} styleKey={whole} ask={false} /> : null}
     {/* 二类、三类 are always there, as 一类 is; a class added after them can go again. */}
     {numbered && category > 3 ? <section className="chalklee-inspector-section" aria-label="删除">
       <div className="chalklee-property-card">
@@ -294,12 +305,15 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
 }
 
 /** The four groups of choices one paragraph type has: 文字、段落、边框与底色、分页. */
-export function ChalkLeeStyleDetail({ editor, body, css, styleKey }: {
+export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true }: {
   editor: Editor;
   body: ChalkLeeTextAppearance;
   css?: string;
   styleKey: string;
+  /** Whether the page opens with the line to ChalkLee AI; a class's page asks for the whole class above. */
+  ask?: boolean;
 }) {
+  const { askAssistant } = useChalkLeeInspector();
   useChalkLeeStyleRevision(editor);
   const onApply = (transaction: Transaction | null) => chalkLeeApplyStyle(editor, transaction);
   const onPatch = (next: ChalkLeeStylePatch) => { if (!chalkLeeStylePatchProblem(next)) onApply(chalkLeeStyleTransaction(editor.state, styleKey, next)); };
@@ -329,6 +343,10 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey }: {
   // A whole class of question: its words take the look, and its frame, spacing and fill are its 外观's and its parts'.
   const whole = /^q\.\d+$/.test(styleKey);
   return <>
+    {/* Every kind can be described to ChalkLee AI, which writes the same style these controls do. */}
+    {ask && askAssistant ? <div className="chalklee-style-detail-ask">
+      <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} />
+    </div> : null}
     {/* A special paragraph goes by a name the teacher may change, as a framed type does. */}
     {role ? <section className="chalklee-inspector-section" aria-label="名称">
       <div className="chalklee-property-card">

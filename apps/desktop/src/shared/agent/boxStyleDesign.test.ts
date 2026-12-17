@@ -66,3 +66,26 @@ describe("body appearance by ChalkLee AI", () => {
     expect(reset.appearance.body.paragraphSpaceAfterPt).toBeUndefined();
   });
 });
+
+describe("paragraph styles and classes by ChalkLee AI", () => {
+  it("write a kind's look as 排版 does, take fields off and reset it", () => {
+    const red = patchAgentDesign(document(), { paragraphStyles: { h2: { color: "#c62828", fontWeight: "bold" }, "q.2.answer": { color: "#1565c0" } } });
+    expect(red.appearance.styles?.paragraphs.h2).toEqual({ id: "h2", name: "标题 2", look: { color: "#c62828", fontWeight: "bold" } });
+    expect(red.appearance.styles?.paragraphs["q.2.answer"]?.look).toEqual({ color: "#1565c0" });
+    const plain = patchAgentDesign(red, { paragraphStyles: { h2: { color: null } } });
+    expect(plain.appearance.styles?.paragraphs.h2?.look).toEqual({ fontWeight: "bold" });
+    const reset = patchAgentDesign(plain, { paragraphStyles: { h2: null, "q.2.answer": null } });
+    expect(reset.appearance.styles).toBeUndefined();
+    expect(() => patchAgentDesign(document(), { paragraphStyles: { title: { color: "#000000" } } })).toThrow("不是能设样式的段落");
+  });
+
+  it("number a class and frame its questions, by a preset or a style of their own", () => {
+    const framed = patchAgentDesign(document(), { classes: { "2": { label: "变式", brackets: true, frame: "方格纸" } } });
+    const numbering = framed.appearance.styles?.categories?.["2"];
+    expect(numbering).toMatchObject({ label: "变式", brackets: true, boxStyleRef: "box.class-2" });
+    expect(framed.appearance.boxStyles?.["box.class-2"]).toEqual(grid.style);
+    const unframed = patchAgentDesign(framed, { classes: { "2": { frame: null } } });
+    expect(unframed.appearance.styles?.categories?.["2"]?.boxStyleRef).toBeUndefined();
+    expect(() => patchAgentDesign(document(), { classes: { "0": { label: "例" } } })).toThrow("第几类");
+  });
+});

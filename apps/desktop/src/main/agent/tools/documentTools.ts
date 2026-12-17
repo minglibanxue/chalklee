@@ -72,6 +72,23 @@ const Frame = Type.Object({
   numberStyle: Type.Optional(Type.Union(["arabic", "chinese", "sub"].map(value => Type.Literal(value)), { description: "单独编号的写法：arabic 方法1（默认）；chinese 题型一；sub 变式1-1，接着前一个单独编号的框编" })),
   numberBrackets: Type.Optional(Type.Boolean({ description: "true：单独编号的标题和编号印在【】里，如【例1】" }))
 }, strict);
+const ParagraphLook = Type.Object(Object.fromEntries(Object.entries({
+  fontFamilies: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 1, maxItems: 8 }),
+  fontSizePt: Type.Number({ minimum: 5, maximum: 72 }),
+  fontWeight: Type.Union([Type.Literal("normal"), Type.Literal("bold")]),
+  italic: Type.Boolean(), underline: Type.Boolean(), color: Color,
+  textAlign: Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right"), Type.Literal("justify")]),
+  lineHeight: Type.Number({ minimum: .8, maximum: 4 }),
+  spaceBeforePt: Type.Number({ minimum: 0, maximum: 144 }), spaceAfterPt: Type.Number({ minimum: 0, maximum: 144 }),
+  firstLineIndentPt: Type.Number({ minimum: -144, maximum: 144 }),
+  indentLeftPt: Type.Number({ minimum: 0, maximum: 144 }), indentRightPt: Type.Number({ minimum: 0, maximum: 144 }),
+  background: Color,
+  border: Type.Object({ style: Type.Union(["solid", "dashed", "dotted", "none"].map(value => Type.Literal(value))), widthPt: Type.Number({ minimum: 0, maximum: 12 }), color: Color }, strict),
+  borderRadiusPt: Type.Number({ minimum: 0, maximum: 144 }),
+  paddingPt: Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict),
+  pageBreakBefore: Type.Boolean(), keepWithNext: Type.Boolean(),
+  css: Type.String({ maxLength: 4000, description: "上面字段说不了的装饰，写 CSS 声明（不带选择器）" })
+}).map(([key, schema]) => [key, Type.Optional(Type.Union([schema, Type.Null()]))])), strict);
 const BoxStyle = Type.Object({
   backgroundColor: Type.Optional(Color),
   border: Type.Optional(Type.Object({ style: Type.Union(["solid", "dashed", "dotted", "none"].map(value => Type.Literal(value))), widthPt: Type.Number({ minimum: 0, maximum: 6 }), color: Color }, strict)),
@@ -432,6 +449,16 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         breakBefore: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("page")], { description: "page：用这个样式的每道题另起一页（课件一页一题）" })) }, strict), Type.Null()]),
         { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
       boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的框使用的样式名" })),
+      paragraphStyles: Type.Optional(Type.Record(Type.String({ pattern: "^(body|h[1-6]|role\\.[A-Za-z0-9_-]{1,40}|q\\.(stem|option|answer|analysis)|q\\.[0-9]{1,2}(\\.(stem|option|answer|analysis))?)$" }),
+        Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1–h6 各级标题、role.note 等特殊段落、q.stem/q.option/q.answer/q.analysis 一类题的题干选项答案解析、q.2 二类题整道题的文字、q.2.answer 二类题的答案……字段给 null 去掉，整项 null 恢复默认" })),
+      classes: Type.Optional(Type.Record(Type.String({ pattern: "^([1-9]|1[0-9]|20)$" }), Type.Union([Type.Object({
+        label: Type.Optional(Type.Union([Type.String({ maxLength: 8 }), Type.Null()], { description: "题号前缀，如“例”“变式”“练习”，\"\" 不印前缀" })),
+        numberStyle: Type.Optional(Type.Union(["plain", "dot", "comma", "paren", "circle", "chinese", "sub"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "数字写法：plain 1、dot 1.、comma 1、、paren (1)、circle ①、chinese 一、sub 1-1（接着前面最近一道别类题的号数，如变式1-1）" })),
+        brackets: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "用【】括起，如【例1】" })),
+        color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
+        labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
+        frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框（或徽标），题号写在框的标题处，题目的小标题（question_update 的 title）跟在题号后；null 不画框" }))
+      }, strict), Type.Null()]), { description: "一类、二类……题，按第几类写（\"2\"）；二类起各自编号。null 去掉这一类自己的设置。哪道题是几类用 question_update 的 category" })),
       headerFooter: Type.Optional(Type.Union([Type.Object({
         header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),
         differentFirstPage: Type.Optional(Type.Boolean({ description: "首页（如封面）不显示页眉页脚" })),
@@ -487,10 +514,10 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
       ], { description: "整体套用模板（CSS、框样式、页眉页脚、标题编号、题号样式和纸张），框按标题对应同名样式；先于本次其他修改执行" }))
     }, strict),
-    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, showDifficulty, boxStyles, questionStyles, boxStyleRef, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, layout, saveLayoutAs }, host) => {
+    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, showDifficulty, boxStyles, questionStyles, boxStyleRef, paragraphStyles, classes, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);
       const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(body ? { body } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}), ...(showDifficulty !== undefined ? { showDifficulty } : {}),
-        ...(boxStyles ? { boxStyles: boxStyles as never } : {}), ...(questionStyles ? { questionStyles: questionStyles as never } : {}), ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(headerFooter !== undefined ? { headerFooter: headerFooter as never } : {}),
+        ...(boxStyles ? { boxStyles: boxStyles as never } : {}), ...(questionStyles ? { questionStyles: questionStyles as never } : {}), ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(paragraphStyles ? { paragraphStyles: paragraphStyles as never } : {}), ...(classes ? { classes: classes as never } : {}), ...(headerFooter !== undefined ? { headerFooter: headerFooter as never } : {}),
         ...(headingNumbering !== undefined ? { headingNumbering: headingNumbering as never } : {}), ...(questionNumbering !== undefined ? { questionNumbering: questionNumbering as never } : {}), ...(cover !== undefined ? { cover: cover as never } : {}), ...(tableOfContents !== undefined ? { tableOfContents: tableOfContents as never } : {}), ...(pageDecorations !== undefined ? { pageDecorations: pageDecorations as never } : {}) };
       const updated = layout || saveLayoutAs
         ? await host.documents.updateStyle(candidate, expectedRevision, patch, layout, saveLayoutAs)

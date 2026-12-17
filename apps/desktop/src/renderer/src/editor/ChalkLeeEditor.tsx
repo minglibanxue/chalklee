@@ -129,6 +129,7 @@ import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetCount, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
+import { ChalkLeeTypesetActions } from "./ChalkLeeTypesetActions";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
@@ -4952,6 +4953,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               styleKey={typesetKind && typesetKind.kind !== CHALKLEE_TYPESET_NUMBERS && !chalkLeeIsBoxKind(typesetKind.kind) ? typesetStripKey(typesetKind.kind) : null}
               label={typesetLabel} count={typesetKindCount}
               selector={typesetKind ? chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc) : null} body={bodyAppearance} />
+          </div>
+        ) : null}
+        {typesetting && editor ? (
+          <div className="chalklee-toolbar-group chalklee-toolbar-typeset-actions">
+            <ChalkLeeTypesetActions looks={looks} picked={typesetKind ? typesetLabel ?? typesetKind.label : null}
+              askAssistant={inspector.askAssistant ? text => inspector.askAssistant?.(text) : undefined}
+              onOpenTemplates={() => { setTypesetKind(null); setOpenDocumentStyles("layout"); }} />
           </div>
         ) : null}
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">

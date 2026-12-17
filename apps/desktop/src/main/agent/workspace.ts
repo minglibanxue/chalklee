@@ -990,6 +990,8 @@ export class AgentWorkspaceService {
       const layouts = await this.options.layouts?.list().catch(() => []) ?? [];
       return { path: current.info.path, revision: current.revision, source: current.source, design: appearance.design ?? null,
         page: appearance.page, body: appearance.body,
+        paragraphStyles: Object.fromEntries(Object.entries(appearance.styles?.paragraphs ?? {}).map(([key, style]) => [key, style.look])),
+        classes: appearance.styles?.categories ?? {},
         boxStyles: appearance.boxStyles ?? {}, boxStyleRef: appearance.defaults.boxStyleRef ?? null,
         questionStyles: appearance.questionStyles, questionStyleRef: appearance.defaults.questionStyleRef,
         headerFooter: appearance.headerFooter ?? null, headingNumbering: appearance.headingNumbering ?? null, questionNumbering: appearance.questionNumbering ?? null,

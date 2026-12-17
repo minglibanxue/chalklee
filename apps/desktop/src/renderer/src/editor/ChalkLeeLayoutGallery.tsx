@@ -125,11 +125,13 @@ type Tile = { layout: ChalkLeeLayout; saved: boolean };
  * one undoable step, the words staying as they are. A document changed since it took its template says so, and its
  * look can be kept as a new template or, for the teacher's own, written back into it.
  */
-export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
+/**
+ * The teacher's templates as the document sees them: which one it took and whether it was changed since, and keeping
+ * its look as a new template or writing it back into its own. The gallery and 排版's toolbar both use it.
+ */
+export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
   const library = window.chalkLee;
   const [saved, setSaved] = useState<ChalkLeeLayout[] | null>(null);
-  const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
   // 存为模板先起名字，可以连文档内容一起存：用它新建的文档从这些内容开始。
   const [saving, setSaving] = useState<{ layout: ChalkLeeLayout; withContent?: ChalkLeeLayout } | null>(null);
   useEffect(() => {
@@ -144,18 +146,13 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
       window.removeEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, refresh);
     };
   }, [library]);
-  // Nothing stays previewed once the gallery is gone.
-  const preview = looks.preview;
-  useEffect(() => () => preview(null), [preview]);
-  const takenRef = useRef<ChalkLeeLayout | undefined>(undefined);
-  const hover = useLookHover(useCallback((layout: ChalkLeeLayout | null) => preview(layout, takenRef.current), [preview]));
   const fail = (action: string) => (error: unknown) => looks.notice(`无法${action}：${error instanceof Error ? error.message : String(error)}`);
   const names = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => layout.name));
   // The template the document took, and whether it has been changed since: a heading or answer style, a box.
   const taken = useMemo(() => looks.current ? (saved ?? []).find(layout => layout.name === looks.current)
     ?? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === looks.current) : undefined, [looks.current, saved]);
   const changed = useMemo(() => Boolean(taken && !looks.looksLike(taken)), [taken, looks]);
-  takenRef.current = taken;
+  const own = Boolean(taken && (saved ?? []).some(layout => layout.name === taken.name));
   // A look not in the gallery as it is can be kept for later papers.
   const canSave = Boolean(library && saved && (!taken || changed));
   const save = () => {
@@ -174,6 +171,21 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const update = (layout: ChalkLeeLayout) => library?.saveLayout({ ...looks.own, name: layout.name, ...(looks.own.design ? { design: { ...looks.own.design, name: layout.name } } : {}) })
     .then(items => { setSaved(items); looks.notice(`已把“${layout.name}”更新为这份文档的样子，用过它的其他文档在模板里再点一下就换上新样子`); })
     .catch(fail("更新"));
+  const dialog = saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
+    onSaved={savedAs} onClose={() => setSaving(null)} /> : null;
+  return { library, saved, setSaved, taken, changed, own, canSave, save, update, fail, dialog };
+}
+
+export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
+  const { library, saved, setSaved, taken, changed, canSave, save, update, fail, dialog } = useChalkLeeTemplateLibrary(looks);
+  const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  // Nothing stays previewed once the gallery is gone.
+  const preview = looks.preview;
+  useEffect(() => () => preview(null), [preview]);
+  const takenRef = useRef<ChalkLeeLayout | undefined>(undefined);
+  const hover = useLookHover(useCallback((layout: ChalkLeeLayout | null) => preview(layout, takenRef.current), [preview]));
+  takenRef.current = taken;
   const rename = (layout: ChalkLeeLayout, next: string | null) => {
     setRenaming(null);
     if (next === null || !next.trim() || next.trim() === layout.name) return;
@@ -257,8 +269,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
         ] : [])
       ]} /> : null}
-      {saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
-        onSaved={savedAs} onClose={() => setSaving(null)} /> : null}
+      {dialog}
     </div>
   );
 }

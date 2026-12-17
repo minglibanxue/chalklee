@@ -646,3 +646,24 @@
   box-shadow: 0 0 0 1px rgb(var(--cm-theme-shadow-rgb) / .22);
 }
 :root[data-appearance="dark"] .chalklee-typeset-color-mark::after { box-shadow: 0 0 0 1px rgba(255, 255, 255, .28); }
+
+/* 排版's own actions at the toolbar's end, before the modes: ChalkLee AI on what is picked, and the template. */
+.chalklee-toolbar-typeset-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; padding-left: 6px; }
+.chalklee-typeset-action {
+  display: inline-flex; align-items: center; gap: 5px; height: var(--chalklee-toolbar-h); padding: 0 8px;
+  border: 0; border-radius: var(--chalklee-toolbar-radius); background: transparent;
+  color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
+}
+.chalklee-typeset-action > svg { flex: none; color: var(--cm-ui-subtle); }
+.chalklee-typeset-action > span { max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.chalklee-typeset-action > small { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-typeset-action.is-icon { width: var(--chalklee-toolbar-h); justify-content: center; padding: 0; }
+.chalklee-typeset-action.is-icon > svg { color: var(--cm-theme-accent-ink); }
+.chalklee-typeset-action:hover { background: var(--cm-theme-hover-bg); }
+.chalklee-typeset-action[aria-expanded="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); color: var(--cm-ui-selected-fg); }
+.chalklee-typeset-ask-popover {
+  position: fixed; inset: auto; margin: 0; width: 320px; padding: 10px; display: grid; gap: 8px;
+  border: .5px solid var(--cm-ui-border); border-radius: 10px; background: var(--cm-ui-surface-raised); box-shadow: var(--cm-ui-float-shadow);
+  color: var(--cm-ui-heading);
+}
+.chalklee-typeset-ask-popover > strong { font-size: var(--cm-font-size-small); font-weight: 600; }

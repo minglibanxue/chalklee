@@ -27,6 +27,13 @@ const lookOf = (value: unknown): string => Array.isArray(value) ? `[${value.map(
   : value && typeof value === "object" ? `{${Object.keys(value).filter(key => key !== "name" && (value as Record<string, unknown>)[key] !== undefined).sort()
     .map(key => `${JSON.stringify(key)}:${lookOf((value as Record<string, unknown>)[key])}`).join(",")}}`
   : JSON.stringify(value);
+/** How a frame looks, apart from how it numbers: a class numbers its questions itself (例 and 例 numbered look alike). */
+const drawnLookOf = (style: ChalkLeeBoxStyle): string => {
+  const { name: _name, frame, ...rest } = style;
+  if (!frame) return lookOf(rest);
+  const { numbered: _numbered, numberStyle: _style, numberBrackets: _brackets, ...drawn } = frame;
+  return lookOf({ ...rest, frame: drawn });
+};
 const sameStyle = (left: ChalkLeeBoxStyle | undefined, right: ChalkLeeBoxStyle | undefined) => Boolean(left && right) && lookOf(left) === lookOf(right);
 /** A saved style as it is copied into a document: under its own reference, carrying its name. */
 const savedChoice = (saved: SavedBoxStyle): ChalkLeeBoxStyleChoice => ({ name: chalkLeeSavedBoxStyleName(saved.id), style: { ...saved.style, name: saved.name } });
@@ -367,11 +374,18 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
   const sections = useMemo(() => {
     let index = 0;
     const thumb = (choice: ChalkLeeBoxStyleChoice, title: string) => ({ key: `frame-${index++}`, title, choice, current: choice.name === current });
-    const own = Object.entries(ownStyles ?? {}).filter(([name]) => !name.startsWith(CHALKLEE_BOX_STYLE_PREVIEW_NAME))
-      .map(([name, style]) => thumb({ name, style }, style.name ?? (style.frame?.label || "本文档")));
+    // The document's own frames, each look once: a template copies a look under several names (例 and 例 numbered).
+    const ownLooks = new Map<string, ReturnType<typeof thumb>>();
+    for (const [name, style] of Object.entries(ownStyles ?? {})) {
+      if (name.startsWith(CHALKLEE_BOX_STYLE_PREVIEW_NAME)) continue;
+      const item = thumb({ name, style }, style.name ?? (style.frame?.label || (name === layout?.boxStyleRef ? "默认" : "未命名")));
+      const look = drawnLookOf(style);
+      if (!ownLooks.has(look) || item.current) ownLooks.set(look, item);
+    }
+    const own = [...ownLooks.values()];
     // A copy of a preset or of 我的样式 in the document is shown where it came from.
-    const copied = new Set(own.map(item => lookOf(item.choice.style)));
-    const fresh = (items: ReturnType<typeof thumb>[]) => items.filter(item => item.current || !copied.has(lookOf(item.choice.style)));
+    const copied = new Set(own.map(item => drawnLookOf(item.choice.style)));
+    const fresh = (items: ReturnType<typeof thumb>[]) => items.filter(item => item.current || !copied.has(drawnLookOf(item.choice.style)));
     const mine = fresh([...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name)));
     return [
       ...(own.length ? [{ title: "本文档", groups: [{ title: "", thumbs: own }] }] : []),
@@ -379,7 +393,7 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
       { title: "预设样式", groups: CHALKLEE_BOX_PRESET_GROUPS.map(group => ({ title: group,
         thumbs: fresh(CHALKLEE_BOX_PRESETS.filter(preset => preset.group === group).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))) })) }
     ];
-  }, [saved, current, ownStyles]);
+  }, [saved, current, ownStyles, layout?.boxStyleRef]);
   const css = useMemo(() => chalkLeeBoxStylesCss(Object.fromEntries(sections.flatMap(section => section.groups.flatMap(group => group.thumbs)).map(item => [item.key, item.choice.style])),
     `.${GALLERY}`, { keepControls: false }), [sections]);
   // The frames open under the row that names the one in use, so the class's other choices stay close by.
