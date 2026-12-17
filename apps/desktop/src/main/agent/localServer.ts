@@ -21,6 +21,8 @@ export interface LocalAgentServerOptions {
   devRendererUrl?: string;
   /** Other devices on the LAN or Tailscale, each paired once; see startRemote. */
   remote?: { devices: RemoteDeviceStore; pairing: PairingCode; paired?(): void };
+  /** ChalkLee runs without a window: its paired devices may also call these settings channels. */
+  server?: { settings: ReadonlySet<string> };
 }
 
 /** The browser page behind a request: each tab has its own id, sent with every request it makes. */
@@ -36,7 +38,7 @@ const PAGE_GONE_MS = 40_000;
  * without every step in between: conversion progress, and ChalkLee AI's conversations, messages and statuses.
  */
 function snapshotKey(channel: string, value: unknown): string | undefined {
-  if (channel === "conversion:changed" || channel === "question-bank:changed") return channel;
+  if (channel === "conversion:changed" || channel === "question-bank:changed" || channel === "settings:remote-changed") return channel;
   if (channel !== "assistant:event") return undefined;
   const event = value as { type?: string; conversationId?: string; conversation?: { id?: string }; message?: { id?: string } };
   if (event.type === "list") return "assistant:list";
@@ -76,7 +78,9 @@ const remoteBrowserChannels = new Set([...browserChannels].filter(channel => ![
 ].includes(channel)));
 /** Read by the page to tell a paired device from the local browser editor. */
 const REMOTE_PAGE_MARK = '<meta name="chalklee-access" content="remote">';
-const markRemotePage = (html: string) => html.replace(/<head(\s[^>]*)?>/i, head => `${head}${REMOTE_PAGE_MARK}`);
+/** Read by the page to offer the settings a server without a window has no other place for. */
+const SERVER_PAGE_MARK = '<meta name="chalklee-server" content="headless">';
+const markRemotePage = (html: string, server = false) => html.replace(/<head(\s[^>]*)?>/i, head => `${head}${REMOTE_PAGE_MARK}${server ? SERVER_PAGE_MARK : ""}`);
 const contentTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf" };
 /** Types a workspace page's own files are served with; a page's declared charset still applies to its HTML. */
 const pageContentTypes: Record<string, string> = { ...contentTypes, ".html": "text/html", ".htm": "text/html", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
@@ -124,8 +128,11 @@ export class LocalAgentServer {
   private mcpEnabled = true;
   private closed = false;
   origin = "";
+  /** What a paired device may ask for: on a server without a window, its settings as well. */
+  private readonly remoteChannels: ReadonlySet<string>;
   constructor(private readonly options: LocalAgentServerOptions) {
     this.token = options.token ?? randomBytes(32).toString("hex");
+    this.remoteChannels = options.server ? new Set([...remoteBrowserChannels, ...options.server.settings]) : remoteBrowserChannels;
   }
   async start() {
     await new Promise<void>((resolve, reject) => {
@@ -415,7 +422,7 @@ export class LocalAgentServer {
     const relative = path.relative(base, candidate);
     if (!relative || relative.startsWith("..") || path.isAbsolute(relative) || !(await stat(candidate)).isFile()) { this.json(response, 404, { error: "资源不存在。" }); return; }
     const bytes = await readFile(candidate);
-    const body = remote && relative === "index.html" ? Buffer.from(markRemotePage(bytes.toString("utf8"))) : bytes;
+    const body = remote && relative === "index.html" ? Buffer.from(markRemotePage(bytes.toString("utf8"), Boolean(this.options.server))) : bytes;
     response.writeHead(200, { "Content-Type": contentTypes[path.extname(candidate)] ?? "application/octet-stream" }); response.end(request.method === "HEAD" ? undefined : body);
   }
   /** Development only: the page and its modules come from the renderer's development server. */
@@ -423,7 +430,7 @@ export class LocalAgentServer {
     const upstream = await fetch(new URL(url.pathname + url.search, this.options.devRendererUrl), { headers: { Accept: request.headers.accept ?? "*/*" } });
     const type = upstream.headers.get("content-type") ?? "application/octet-stream";
     const bytes = Buffer.from(await upstream.arrayBuffer());
-    const body = remote && type.includes("text/html") ? Buffer.from(markRemotePage(bytes.toString("utf8"))) : bytes;
+    const body = remote && type.includes("text/html") ? Buffer.from(markRemotePage(bytes.toString("utf8"), Boolean(this.options.server))) : bytes;
     response.writeHead(upstream.status, { "Content-Type": type }); response.end(request.method === "HEAD" ? undefined : body);
   }
   /**
@@ -451,7 +458,8 @@ export class LocalAgentServer {
         const body = await readLocalJson(request, 4096);
         if (typeof body?.code !== "string" || !remote.pairing.attempt(body.code.replace(/\s/g, ""))) {
           this.remoteThrottle.fail(source);
-          this.json(response, 400, { error: "配对码不正确或已过期，请查看 ChalkLee 设置中“远程访问”的最新配对码。" }); return;
+          this.json(response, 400, { error: this.options.server ? "配对码不正确或已过期，请使用服务器上显示的最新配对码，或在已配对设备的“设置 > 远程访问”中查看。"
+            : "配对码不正确或已过期，请查看 ChalkLee 设置中“远程访问”的最新配对码。" }); return;
         }
         const { device, token } = await remote.devices.add(remoteDeviceName(body.name));
         remote.paired?.();
@@ -462,7 +470,7 @@ export class LocalAgentServer {
         if (!device) { this.remoteThrottle.fail(source); this.json(response, 401, { error: "这台设备尚未配对或已被移除。", unpaired: true }); return; }
         if (url.pathname === "/api/device" && request.method === "GET") { this.json(response, 200, { name: device.name }); return; }
       }
-      await this.serveBrowser(request, response, url, remoteBrowserChannels, true);
+      await this.serveBrowser(request, response, url, this.remoteChannels, true);
     } catch (error) {
       if (!response.headersSent) this.json(response, 400, { error: error instanceof Error ? error.message : "操作失败。" });
       else if (!response.writableEnded) response.end();

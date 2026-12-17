@@ -51,7 +51,10 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
     return () => { window.clearInterval(tick); window.clearTimeout(renew); };
   }, [expiresAt]);
 
-  const header = <SettingsPageHeader title="远程访问" description="在同一局域网或 Tailscale 网络中的其他设备上，用浏览器打开这台电脑的工作区。" />;
+  // Opened from a device paired with a server without a window: the server always listens, and has no firewall prompt to answer here.
+  const server = Boolean(window.chalkLee.browser?.server);
+  const header = <SettingsPageHeader title="远程访问" description={server ? "在同一局域网或 Tailscale 网络中的其他设备上，用浏览器打开服务器上的工作区。"
+    : "在同一局域网或 Tailscale 网络中的其他设备上，用浏览器打开这台电脑的工作区。"} />;
   if (!view) return <>{header}{loadError
     ? <p className="settings-load-error" role="alert"><AlertCircle size={15} aria-hidden="true" />{loadError}</p>
     : <p className="settings-loading"><LoaderCircle size={15} className="settings-spin" aria-hidden="true" />正在读取设置…</p>}</>;
@@ -73,15 +76,16 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
 
   return <>
     {header}
-    <SettingsGroup>
+    {server ? null : <SettingsGroup>
       <SettingsRow id="remote-enabled" label="允许其他设备访问" error={error || undefined}>
         <SettingsSwitch checked={view.enabled} disabled={busy} label="允许其他设备访问" onChange={toggle} />
       </SettingsRow>
       <SettingsRow id="remote-status" label="状态">
         <span className={`settings-state ${state.tone}`}><span aria-hidden="true" />{state.text}</span>
       </SettingsRow>
-    </SettingsGroup>
-    {view.running ? <SettingsGroup id="remote-pairing" title="添加设备" footnote={<>两台设备需连接同一局域网，或登录同一个 Tailscale 账号。<br />如果系统询问是否允许 ChalkLee 接受传入的网络连接，<span className="settings-footnote-keep">请选择“允许”。</span></>}>
+    </SettingsGroup>}
+    {view.running ? <SettingsGroup id="remote-pairing" title="添加设备" footnote={server ? "新设备需与服务器在同一局域网，或登录同一个 Tailscale 账号。"
+      : <>两台设备需连接同一局域网，或登录同一个 Tailscale 账号。<br />如果系统询问是否允许 ChalkLee 接受传入的网络连接，<span className="settings-footnote-keep">请选择“允许”。</span></>}>
       {address ? <div className="settings-remote-pairing">
         <QrCode text={`${address.url}/#pair=${code}`} label="用另一台设备的相机扫描，打开并连接" />
         <ol className="settings-remote-steps">

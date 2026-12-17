@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, LoaderCircle } from "lucide-react";
 import { getThemeColorOption, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
-import { REMOTE_DEVICE_KEY, REMOTE_REMOVED_KEY } from "./browserApi";
+import { isServerPage, REMOTE_DEVICE_KEY, REMOTE_REMOVED_KEY } from "./browserApi";
 
 /** How the device appears in ChalkLee's list; iPadOS presents itself as a Mac but has touch. */
 export function remoteDeviceLabel(userAgent: string, touchPoints = 0) {
@@ -61,7 +61,8 @@ export function RemotePairing() {
     <form className="remote-pairing-panel" onSubmit={submit}>
       <img className="remote-pairing-logo" src={logo} alt="" aria-hidden="true" />
       <h1>连接到 ChalkLee</h1>
-      <p>{removed ? "这台设备已被移除。" : ""}输入 ChalkLee 设置中“远程访问”显示的配对码。</p>
+      {/* A server without a window shows its code where it was started, and in its paired devices' settings. */}
+      <p>{removed ? "这台设备已被移除。" : ""}{isServerPage() ? "输入服务器启动时显示的配对码，或已配对设备“设置 > 远程访问”中的配对码。" : "输入 ChalkLee 设置中“远程访问”显示的配对码。"}</p>
       <input ref={inputRef} className="remote-pairing-code" value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
         aria-label="配对码" placeholder="000000" disabled={busy}
         onChange={event => { const next = event.target.value.replace(/\D/g, "").slice(0, 6); setCode(next); setError(""); if (next.length === 6) void pair(next); }} />

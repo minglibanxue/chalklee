@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { app, safeStorage } from "electron";
+import { app } from "electron";
+import { openSecret, sealSecret } from "./secrets";
 
 /** Storage shared by OCR and web search: each file holds the choice and the configurations added with their own keys. */
 export const settingsFile = (name: string) => path.join(app.getPath("userData"), name);
@@ -24,18 +25,10 @@ export async function writeSettingsFile(name: string, value: unknown) {
   await rename(temporary, settingsFile(name));
 }
 
-export function requireEncryption() {
-  if (!safeStorage.isEncryptionAvailable() || (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")) throw new Error("系统凭据加密服务不可用，请先解锁系统钥匙串或密钥环。");
-}
-export function seal(value: string): string {
-  requireEncryption();
-  return safeStorage.encryptString(value).toString("base64");
-}
+export const seal = sealSecret;
 export function unseal(sealed: string | undefined, label: string): string {
   if (!sealed) throw new Error(`请填写 ${label}。`);
-  requireEncryption();
-  try { return safeStorage.decryptString(Buffer.from(sealed, "base64")); }
-  catch { throw new Error(`无法解密 ${label}，请重新填写。`); }
+  return openSecret(sealed, `无法解密 ${label}，请重新填写。`);
 }
 /** A typed key, trimmed; undefined keeps the saved one. */
 export function draftKey(value: unknown, label: string): string | undefined {

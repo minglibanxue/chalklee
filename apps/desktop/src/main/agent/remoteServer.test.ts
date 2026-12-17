@@ -157,3 +157,28 @@ describe("the editor page in a development run", () => {
     }
   });
 });
+
+describe("a server without a window", () => {
+  it("marks its page and lets paired devices change the settings it has no window for, and those only", async () => {
+    const headless = new LocalAgentServer({ port: 0, token: "server-token", rendererDirectory: root, createMcp: () => { throw new Error("no MCP here"); }, invoke,
+      remote: { devices, pairing }, server: { settings: new Set(["ai:save-service"]) } });
+    try {
+      await headless.start();
+      await headless.startRemote(0);
+      base = `http://127.0.0.1:${headless.remotePort}`;
+      expect((await send("/")).text).toContain('<meta name="chalklee-access" content="remote"><meta name="chalklee-server" content="headless">');
+      const token = await pair();
+      expect((await call(token, "ai:save-service", [{}])).json.value).toEqual({ channel: "ai:save-service" });
+      expect((await call(token, "ai:reveal-key", ["x"])).status).toBe(400);
+      // This computer's own browser editor is not a paired device.
+      const local = await fetch(`${headless.origin}/api/invoke`, { method: "POST", headers: { Authorization: "Bearer server-token", "Content-Type": "application/json" }, body: JSON.stringify({ channel: "ai:save-service", args: [] }) });
+      expect(local.status).toBe(400);
+    } finally { await headless.close(); }
+  });
+
+  it("is not offered by a desktop's remote access", async () => {
+    expect((await send("/")).text).not.toContain("chalklee-server");
+    const token = await pair();
+    expect((await call(token, "ai:save-service", [{}])).status).toBe(400);
+  });
+});

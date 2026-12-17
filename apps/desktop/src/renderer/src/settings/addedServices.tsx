@@ -132,6 +132,8 @@ export function KeyRow({ id, inputId, label, hint, saved, draft, disabled, revea
   const [show, setShow] = useState(false);
   const [revealed, setRevealed] = useState("");
   const masked = !draft.touched && saved && !show;
+  // A saved key is shown only on the computer that keeps it, never sent to a browser.
+  const revealable = !masked || !window.chalkLee.browser;
   const value = draft.touched ? draft.value : saved ? show ? revealed : SAVED_KEY_MASK : "";
   const toggle = async () => {
     if (show) { setShow(false); return; }
@@ -146,9 +148,9 @@ export function KeyRow({ id, inputId, label, hint, saved, draft, disabled, revea
       <input id={inputId} className="settings-input" type={show ? "text" : "password"} autoComplete="off" spellCheck={false} value={value} placeholder={`粘贴 ${label}`} disabled={disabled}
         onFocus={event => { if (masked) event.currentTarget.select(); }}
         onChange={event => onChange(masked ? event.target.value.replaceAll("•", "") : event.target.value)} />
-      <button type="button" className="settings-icon-button settings-key-toggle" disabled={disabled} aria-label={`${show ? "隐藏" : "显示"} ${label}`} aria-pressed={show} title={show ? "隐藏" : "显示"} onClick={() => void toggle()}>
+      {revealable ? <button type="button" className="settings-icon-button settings-key-toggle" disabled={disabled} aria-label={`${show ? "隐藏" : "显示"} ${label}`} aria-pressed={show} title={show ? "隐藏" : "显示"} onClick={() => void toggle()}>
         {show ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-      </button>
+      </button> : null}
     </div>
   </SettingsRow>;
 }

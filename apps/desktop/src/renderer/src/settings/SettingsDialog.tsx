@@ -22,6 +22,15 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
   remote: <MonitorSmartphone size={17} aria-hidden="true" />,
   about: <Info size={17} aria-hidden="true" />
 };
+/**
+ * Pages a browser can change: on another device only how the page looks; on a server without a window (`--headless`)
+ * also its models and devices, which have no other place there.
+ */
+function browserPages(): readonly SettingsPage[] | null {
+  const browser = window.chalkLee.browser;
+  if (!browser) return null;
+  return browser.server ? ["general", "ai", "remote"] : ["general"];
+}
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", remote: "remote-enabled", about: "about-version" };
 
@@ -41,7 +50,11 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   tips?: { label: "开始" | "继续" | "重新开始"; onStart(): void };
   onClose(): void;
 }) {
-  const [page, setPage] = useState<SettingsPage>(initialPage);
+  const offered = useMemo(browserPages, []);
+  // A server has no window to come back to: pages it lacks are left out instead of pointing there.
+  const server = Boolean(window.chalkLee.browser?.server);
+  const pages = server && offered ? SETTINGS_PAGES.filter(item => offered.includes(item.id)) : SETTINGS_PAGES;
+  const [page, setPage] = useState<SettingsPage>(server && offered && !offered.includes(initialPage) ? "general" : initialPage);
   const [query, setQuery] = useState("");
   const [aiRoute, setAiRoute] = useState<AiRoute>({ view: "list" });
   const [mcpClient, setMcpClient] = useState<McpClientTab | null>(null);
@@ -181,6 +194,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
 
   const searchItems = useMemo(() => [
     ...SETTINGS_SEARCH_ITEMS.filter(item => {
+      if (server && offered && !offered.includes(item.target.page)) return false;
       if (item.id === "general-close-to-tray") return closeToTrayOffered();
       if (item.id === "ai-conversion-knowledge") return !!services?.services.length;
       return true;
@@ -205,11 +219,11 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
   </>;
   // A browser on another device changes only how this page looks; the rest is this computer's to change.
-  else if (window.chalkLee.browser && page !== "general") content = <>
+  else if (offered && !offered.includes(page)) content = <>
     <SettingsPageHeader title={settingsPageLabel(page)} />
     <p className="settings-loading"><Monitor size={15} aria-hidden="true" />请在这台电脑的 ChalkLee 中修改这项设置。</p>
   </>;
-  else if (page === "ai") content = <AiModelSettings workspaceRoot={workspaceRoot} services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={() => go("mcp")} conversionHandOff={conversionHandOff} onRoute={route} onServices={setServices}
+  else if (page === "ai") content = <AiModelSettings workspaceRoot={workspaceRoot} services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={server ? undefined : () => go("mcp")} conversionHandOff={conversionHandOff} onRoute={route} onServices={setServices}
     onSaved={(view, savedId) => {
       setServices(view);
       if (onReady && view.conversion) {
@@ -264,7 +278,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
           {query ? <button type="button" className="settings-search-clear" aria-label="清除搜索" onClick={() => { setQuery(""); searchRef.current?.focus(); }}><X size={12} /></button> : null}
         </label>
         <nav className="settings-nav" aria-label="设置分类">
-          {SETTINGS_PAGES.map(item => <button key={item.id} type="button" className={!trimmed && page === item.id ? "active" : ""}
+          {pages.map(item => <button key={item.id} type="button" className={!trimmed && page === item.id ? "active" : ""}
             aria-current={!trimmed && page === item.id ? "page" : undefined} onClick={() => go(item.id)}>
             {PAGE_ICONS[item.id]}<span>{item.label}</span>
             {item.id === "about" && hasUnseenAppUpdate(effectiveUpdate) ? <span className="settings-nav-dot" aria-hidden="true" /> : null}

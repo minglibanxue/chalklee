@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { app, safeStorage, session } from "electron";
+import { app, session } from "electron";
+import { openSecret, sealSecret } from "./secrets";
 import type { AiSettings } from "../../shared/conversion/types";
 import type { ConversionModelUse } from "../../shared/conversion/tasks";
 import {
@@ -140,16 +141,8 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function requireEncryption(): void {
-  if (!safeStorage.isEncryptionAvailable() || (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")) {
-    throw new Error("系统凭据加密服务不可用，请先解锁系统钥匙串或密钥环。");
-  }
-}
-
 function decryptKey(encrypted: string): string {
-  requireEncryption();
-  try { return safeStorage.decryptString(Buffer.from(encrypted, "base64")); }
-  catch { throw new Error("无法解密 API Key，请在设置中重新填写。"); }
+  return openSecret(encrypted, "无法解密 API Key，请在设置中重新填写。");
 }
 
 /** The AI panel's thinking: what its current model accepts, and the level it will use. */
@@ -271,7 +264,7 @@ export function saveAiService(draft: AiServiceDraft): Promise<AiServicesView & {
     const sameName = (name: string) => name.trim().toLocaleLowerCase() === config.name.toLocaleLowerCase();
     if (settings.services.some(item => item.id !== previous?.id && sameName(item.name))) throw new Error(`已有名为“${config.name}”的配置，请换一个名称。`);
     let encryptedApiKey: string | undefined;
-    if (apiKey) { requireEncryption(); encryptedApiKey = safeStorage.encryptString(apiKey).toString("base64"); }
+    if (apiKey) encryptedApiKey = sealSecret(apiKey);
     else if (!isAiCliProvider(config.provider)) encryptedApiKey = storedKeyFor(previous, config.baseUrl);
     if (!encryptedApiKey && aiProviderPreset(config.provider).keyRequired) throw new Error("请输入 API Key。");
     const service: StoredService = {

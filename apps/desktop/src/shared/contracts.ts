@@ -280,6 +280,8 @@ export interface ChalkLeeDesktopApi {
   /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
   browser?: {
     remote: boolean;
+    /** ChalkLee runs without a window there (`--headless`): its models and devices are set up from this page. */
+    server: boolean;
     /** Whether this computer's ChalkLee can be reached; "expired" when the link's credential no longer works. */
     connection(): BrowserConnection;
     onConnectionChange(listener: (state: BrowserConnection) => void): () => void;

@@ -661,8 +661,9 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
           <input id={`${ids}-key`} className="settings-input" type={showKey ? "text" : "password"} value={savedKeyMasked ? SAVED_KEY_MASK : apiKey} autoComplete="off" spellCheck={false}
             placeholder={preset.keyRequired ? "粘贴 API Key" : "可留空"}
             onChange={event => changeKey(event.target.value)} />
-          <button type="button" className="settings-icon-button settings-key-toggle" aria-label={showKey ? "隐藏 API Key" : "显示 API Key"} aria-pressed={showKey} title={showKey ? "隐藏" : "显示"}
-            onClick={() => void toggleKey()}>{showKey ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+          {/* A saved key is shown only on the computer that keeps it, never sent to a browser. */}
+          {savedKeyMasked && window.chalkLee.browser ? null : <button type="button" className="settings-icon-button settings-key-toggle" aria-label={showKey ? "隐藏 API Key" : "显示 API Key"} aria-pressed={showKey} title={showKey ? "隐藏" : "显示"}
+            onClick={() => void toggleKey()}>{showKey ? <EyeOff size={14} /> : <Eye size={14} />}</button>}
         </div>
       </SettingsRow>
       <SettingsRow id="ai-model" label="模型" hint="需支持图片输入"

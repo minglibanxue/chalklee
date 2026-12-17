@@ -15,6 +15,8 @@ export const REMOTE_REMOVED_KEY = "chalklee-remote-removed";
 
 /** Served by remote access, which marks its page; this computer's own browser editor has no mark. */
 export const isRemotePage = () => globalThis.document?.querySelector('meta[name="chalklee-access"]')?.getAttribute("content") === "remote";
+/** Served by ChalkLee running without a window, where its paired devices set it up. */
+export const isServerPage = () => isRemotePage() && globalThis.document?.querySelector('meta[name="chalklee-server"]')?.getAttribute("content") === "headless";
 
 export function installBrowserApi(): BrowserAccess | undefined {
   if (window.chalkLee || !/^https?:$/.test(location.protocol)) return;
@@ -61,6 +63,10 @@ export function installBrowserApi(): BrowserAccess | undefined {
     return files;
   };
   const desktopOnly = () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开设置。"));
+  // A server without a window is set up from its paired devices: services and their keys, which are sent but never
+  // shown back, and the devices themselves.
+  const server = remote && isServerPage();
+  const serverSetting = <T extends unknown[]>(channel: string) => server ? (...args: T) => invoke(channel, ...args) as Promise<any> : desktopOnly;
   const on = (channel: string, listener: (value: any) => void) => {
     const entries = listeners.get(channel) ?? new Set();
     entries.add(listener); listeners.set(channel, entries);
@@ -116,7 +122,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
   window.chalkLee = {
     platform: navigator.platform.toLowerCase().includes("mac") ? "darwin" : "browser",
     browser: {
-      remote,
+      remote, server,
       connection: () => connection,
       onConnectionChange: listener => { connectionListeners.add(listener); return () => { connectionListeners.delete(listener); }; },
       uploadFiles: async (files, directoryPath) => invoke("workspace:upload-entries", directoryPath, await uploadPayload(files))
@@ -147,11 +153,18 @@ export function installBrowserApi(): BrowserAccess | undefined {
     // Settings change keys and agent access; the browser editor cannot reach them.
     // ChalkLee AI's model and thinking can be chosen here: the list names services and models, never keys.
     listAiServices: purpose => invoke("ai:services", purpose), selectAiModel: (serviceId, model) => invoke("ai:select-model", serviceId, model), setAiReasoning: level => invoke("ai:set-reasoning", level),
-    saveAiService: desktopOnly, deleteAiService: desktopOnly, revealAiKey: desktopOnly, selectConversionModel: desktopOnly, setConversionFallback: desktopOnly, setConversionRequirements: desktopOnly,
-    getSearchSettings: desktopOnly, chooseSearch: desktopOnly, saveSearchConfig: desktopOnly, deleteSearchConfig: desktopOnly, revealSearchKey: desktopOnly, testSearchConnection: desktopOnly,
-    getOcrSettings: desktopOnly, chooseOcr: desktopOnly, chooseExternalOcr: desktopOnly, setExternalOcrFallback: desktopOnly, onOcrSwitched: () => () => undefined, saveOcrConfig: desktopOnly, deleteOcrConfig: desktopOnly, revealOcrKey: desktopOnly, testOcrConnection: desktopOnly,
-    testAiService: desktopOnly, listAiModels: desktopOnly, getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
-    getRemoteAccess: desktopOnly, setRemoteAccessEnabled: desktopOnly, removeRemoteDevice: desktopOnly, onRemoteAccessChanged: () => () => {},
+    saveAiService: serverSetting("ai:save-service"), deleteAiService: serverSetting("ai:delete-service"), revealAiKey: desktopOnly,
+    selectConversionModel: serverSetting("ai:select-conversion-model"), setConversionFallback: serverSetting("ai:set-conversion-fallback"),
+    setConversionRequirements: serverSetting("ai:set-conversion-requirements"),
+    getSearchSettings: serverSetting("search:settings"), chooseSearch: serverSetting("search:choose"), saveSearchConfig: serverSetting("search:save"),
+    deleteSearchConfig: serverSetting("search:delete"), revealSearchKey: desktopOnly, testSearchConnection: serverSetting("search:test"),
+    getOcrSettings: serverSetting("ocr:settings"), chooseOcr: serverSetting("ocr:choose"), chooseExternalOcr: serverSetting("ocr:choose-external"),
+    setExternalOcrFallback: serverSetting("ocr:external-fallback"), onOcrSwitched: () => () => undefined, saveOcrConfig: serverSetting("ocr:save"),
+    deleteOcrConfig: serverSetting("ocr:delete"), revealOcrKey: desktopOnly, testOcrConnection: serverSetting("ocr:test"),
+    testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
+    // Without a window the server always listens; its devices are listed and removed here.
+    getRemoteAccess: serverSetting("settings:remote"), setRemoteAccessEnabled: desktopOnly, removeRemoteDevice: serverSetting("settings:remove-remote-device"),
+    onRemoteAccessChanged: listener => server ? on("settings:remote-changed", listener) : () => {},
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
     // Word is exported by the desktop app only.
     reportDocumentFonts: () => Promise.resolve(),

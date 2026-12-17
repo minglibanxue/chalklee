@@ -124,11 +124,22 @@ import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllow
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { installLogging, logDirectoryForSharing, removeOldCrashDumps } from "./diagnostics/log";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
+import { parseServerOptions, serverStatusLines, type ServerOptions } from "./serverMode";
+import { allowFileKeyWithoutKeychain } from "./settings/secrets";
 
 installQuestionKindUpgrade();
 
+/** Started with --headless: a server without a window, reached by paired devices; see serverMode.ts. */
+let serverOptions: ServerOptions | null = null;
+try { serverOptions = parseServerOptions(process.argv); }
+catch (error) { console.error(`[chalklee-server] ${error instanceof Error ? error.message : String(error)}`); app.exit(1); }
+const serverMode = Boolean(serverOptions);
+
 // Acquire the lock before starting workers or the local server in a second process.
-if (!app.requestSingleInstanceLock()) app.exit(0);
+if (!app.requestSingleInstanceLock()) {
+  if (serverMode) console.error("[chalklee-server] 这台电脑上已有 ChalkLee 在运行，请先退出它再启动服务。");
+  app.exit(serverMode ? 1 : 0);
+}
 else startDiagnostics();
 
 /** What a teacher can send when something goes wrong: the log file, and crash reports kept on this computer. */
@@ -241,7 +252,7 @@ let localAgentServerError: string | undefined;
 let remoteDevices: RemoteDeviceStore | undefined;
 let remoteAccessError: string | undefined;
 const remotePairing = new PairingCode(() => sendRemoteAccessChanged());
-const remoteAccessPort = () => !app.isPackaged && process.env.CHALKLEE_REMOTE_PORT ? Number(process.env.CHALKLEE_REMOTE_PORT) : REMOTE_ACCESS_PORT;
+const remoteAccessPort = () => serverOptions?.port ?? (!app.isPackaged && process.env.CHALKLEE_REMOTE_PORT ? Number(process.env.CHALKLEE_REMOTE_PORT) : REMOTE_ACCESS_PORT);
 let externalImports: ExternalImportService | undefined;
 const desktopDocumentLinks = new DesktopDocumentLinks();
 const systemDocuments = new SystemDocumentQueue((file, error) => {
@@ -254,10 +265,12 @@ app.on("open-file", (event, file) => {
 });
 app.on("second-instance", (_event, commandLine, workingDirectory) => {
   logMcpDesktopInvocation(commandLine);
+  // A server has no window to open documents in.
+  if (serverMode) { console.warn("[chalklee-server] 已有一个 ChalkLee 在运行，没有再启动。"); return; }
   systemDocuments.enqueue(systemDocumentPaths(commandLine, workingDirectory, process.defaultApp));
   if (app.isReady()) focusDesktopWindow();
 });
-if (process.platform !== "darwin" || process.defaultApp) systemDocuments.enqueue(systemDocumentPaths(process.argv, process.cwd(), process.defaultApp));
+if (!serverMode && (process.platform !== "darwin" || process.defaultApp)) systemDocuments.enqueue(systemDocumentPaths(process.argv, process.cwd(), process.defaultApp));
 const agentEditors = new AgentEditorBridge();
 const questionBank = new QuestionBankService(() => createQuestionBankWorker({ workerData: { paperWorker } }), change => {
   if (quitting) return;
@@ -667,7 +680,11 @@ async function startWatcher(rootPath: string): Promise<void> {
   });
 }
 
+/** Browser editor requests that open a dialog over the desktop window. */
+const WINDOW_DIALOG_CHANNELS = new Set(["chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md", "chalklee:choose-image"]);
+
 async function openDocumentInApp(input: unknown) {
+  if (serverMode) throw new Error("这台 ChalkLee 没有窗口，请在浏览器中打开文档。");
   if (!workspaceRoot) throw new Error("尚未打开工作区。");
   const root = workspaceRoot;
   const target = await resolveDesktopDocumentTarget(root, input);
@@ -817,7 +834,7 @@ async function mcpSettingsView(): Promise<McpSettingsView> {
 function remoteAccessView(): RemoteAccessView {
   const running = Boolean(localAgentServer?.remoteListening);
   return {
-    enabled: remoteDevices?.enabled ?? false,
+    enabled: serverMode || (remoteDevices?.enabled ?? false),
     running,
     ...(remoteAccessError ? { error: remoteAccessError } : {}),
     addresses: running ? remoteAddresses(remoteAccessPort()) : [],
@@ -828,6 +845,25 @@ function remoteAccessView(): RemoteAccessView {
 
 function sendRemoteAccessChanged() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("settings:remote-changed", remoteAccessView());
+  // Without a window, paired devices manage devices, and the console shows a new code for a first device.
+  if (serverMode) { localAgentServer?.publish("settings:remote-changed", remoteAccessView()); printServerStatus(); }
+}
+
+let serverStatusTimer: NodeJS.Timeout | undefined;
+/**
+ * A server's console: where it can be opened, and the code a first device types, printed again with each new code
+ * until a device is paired; more devices are added from a paired one's settings.
+ */
+function printServerStatus() {
+  clearTimeout(serverStatusTimer);
+  if (!serverMode || !workspaceRoot || !localAgentServer?.remoteListening) return;
+  const devices = remoteDevices?.devices.length ?? 0;
+  const pairing = devices ? undefined : remotePairing.current();
+  process.stdout.write(`\n${serverStatusLines({ workspace: workspaceRoot, addresses: remoteAddresses(remoteAccessPort()), pairing, devices }).join("\n")}\n`);
+  if (pairing) {
+    serverStatusTimer = setTimeout(printServerStatus, Math.max(1_000, pairing.expiresAt - Date.now() + 1_000));
+    serverStatusTimer.unref();
+  }
 }
 
 /** Listens for other devices while the teacher has remote access on, after the local server is up. */
@@ -835,7 +871,7 @@ async function applyRemoteAccess() {
   const server = localAgentServer;
   if (!server?.listening || !remoteDevices) return;
   remoteAccessError = undefined;
-  if (!remoteDevices.enabled) {
+  if (!remoteDevices.enabled && !serverMode) {
     await server.stopRemote();
     remotePairing.clear();
     return;
@@ -956,10 +992,20 @@ function updateService(): AppUpdateService {
   return appUpdates;
 }
 
+/**
+ * Settings a paired device may change when ChalkLee runs without a window, where nothing else can: services and their
+ * keys (sent, never shown back), and the devices themselves.
+ */
+const serverSettingsHandlers = new Map<string, (...args: unknown[]) => unknown>();
+
 function registerSettingsIpc(): void {
   // Settings change keys and agent access; only the desktop window may call them.
   const fromWindow = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("请在 ChalkLee 桌面窗口中修改设置。");
+  };
+  const shared = (channel: string, handler: (...args: unknown[]) => unknown) => {
+    serverSettingsHandlers.set(channel, handler);
+    ipcMain.handle(channel, (event, ...args: unknown[]) => { fromWindow(event); return handler(...args); });
   };
   const draft = (value: unknown) => {
     if (!value || typeof value !== "object") throw new Error("设置内容无效。");
@@ -982,13 +1028,12 @@ function registerSettingsIpc(): void {
     if (draft.provider !== undefined && !isSearchProvider(draft.provider)) throw new Error("暂不支持这个搜索提供商。");
     return draft as SearchConfigDraft;
   };
-  ipcMain.handle("search:settings", event => { fromWindow(event); return getSearchSettings(); });
-  ipcMain.handle("search:choose", (event, choice: unknown) => { fromWindow(event); return chooseSearch(id(choice, "请选择搜索服务。")); });
-  ipcMain.handle("search:save", (event, value: unknown) => { fromWindow(event); return saveSearchConfig(searchDraft(value)); });
-  ipcMain.handle("search:delete", (event, value: unknown) => { fromWindow(event); return deleteSearchConfig(id(value, "请选择要删除的搜索服务。")); });
+  shared("search:settings", () => getSearchSettings());
+  shared("search:choose", (choice: unknown) => chooseSearch(id(choice, "请选择搜索服务。")));
+  shared("search:save", (value: unknown) => saveSearchConfig(searchDraft(value)));
+  shared("search:delete", (value: unknown) => deleteSearchConfig(id(value, "请选择要删除的搜索服务。")));
   ipcMain.handle("search:reveal-key", (event, value: unknown) => { fromWindow(event); return revealSearchKey(id(value, "请选择搜索服务。")); });
-  ipcMain.handle("search:test", async (event, value: unknown) => {
-    fromWindow(event);
+  shared("search:test", async (value: unknown) => {
     const credentials = await searchDraftCredentials(searchDraft(value));
     const started = Date.now();
     const result = await new WebSearchService(async () => credentials).run({ query: "中考数学试卷", count: 1 });
@@ -1002,28 +1047,28 @@ function registerSettingsIpc(): void {
     if (draft.provider !== undefined && !isOcrProvider(draft.provider)) throw new Error("暂不支持这个识别服务。");
     return draft as OcrConfigDraft;
   };
-  ipcMain.handle("ocr:settings", event => { fromWindow(event); return getOcrSettings(); });
-  ipcMain.handle("ocr:choose", (event, choice: unknown) => { fromWindow(event); return chooseOcr(id(choice, "请选择识别方式。")); });
-  ipcMain.handle("ocr:choose-external", (event, choice: unknown) => { fromWindow(event); return chooseExternalOcr(id(choice, "请选择识别方式。")); });
-  ipcMain.handle("ocr:external-fallback", (event, enabled: unknown) => { fromWindow(event); return setExternalOcrFallback(enabled === true); });
-  ipcMain.handle("ocr:save", (event, value: unknown) => { fromWindow(event); return saveOcrConfig(ocrDraft(value)); });
-  ipcMain.handle("ocr:delete", (event, value: unknown) => { fromWindow(event); return deleteOcrConfig(id(value, "请选择要删除的 OCR 模型。")); });
+  shared("ocr:settings", () => getOcrSettings());
+  shared("ocr:choose", (choice: unknown) => chooseOcr(id(choice, "请选择识别方式。")));
+  shared("ocr:choose-external", (choice: unknown) => chooseExternalOcr(id(choice, "请选择识别方式。")));
+  shared("ocr:external-fallback", (enabled: unknown) => setExternalOcrFallback(enabled === true));
+  shared("ocr:save", (value: unknown) => saveOcrConfig(ocrDraft(value)));
+  shared("ocr:delete", (value: unknown) => deleteOcrConfig(id(value, "请选择要删除的 OCR 模型。")));
   ipcMain.handle("ocr:reveal-key", (event, value: unknown, field: unknown) => {
     fromWindow(event);
     if (field !== "apiKey" && field !== "secretKey") throw new Error("请选择要查看的 Key。");
     return revealOcrKey(id(value, "请选择 OCR 模型。"), field);
   });
-  ipcMain.handle("ocr:test", (event, value: unknown) => { fromWindow(event); return testOcrConnection(ocrDraft(value)); });
-  ipcMain.handle("ai:save-service", (event, value: unknown) => { fromWindow(event); return saveAiService(draft(value)); });
-  ipcMain.handle("ai:delete-service", (event, id: unknown) => { fromWindow(event); return deleteAiService(String(id)); });
+  shared("ocr:test", (value: unknown) => testOcrConnection(ocrDraft(value)));
+  shared("ai:save-service", (value: unknown) => saveAiService(draft(value)));
+  shared("ai:delete-service", (id: unknown) => deleteAiService(String(id)));
   ipcMain.handle("ai:reveal-key", (event, id: unknown) => { fromWindow(event); return revealAiKey(String(id)); });
   ipcMain.handle("ai:select-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model)); });
-  ipcMain.handle("ai:select-conversion-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model), "conversion"); });
-  ipcMain.handle("ai:set-conversion-fallback", (event, enabled: unknown) => { fromWindow(event); return setConversionFallback(enabled === true); });
-  ipcMain.handle("ai:set-conversion-requirements", (event, text: unknown) => { fromWindow(event); return setConversionRequirements(typeof text === "string" ? text : ""); });
+  shared("ai:select-conversion-model", (serviceId: unknown, model: unknown) => selectAiModel(String(serviceId), String(model), "conversion"));
+  shared("ai:set-conversion-fallback", (enabled: unknown) => setConversionFallback(enabled === true));
+  shared("ai:set-conversion-requirements", (text: unknown) => setConversionRequirements(typeof text === "string" ? text : ""));
   ipcMain.handle("ai:set-reasoning", (event, level: unknown) => { fromWindow(event); return setAiReasoning(String(level) as AiReasoning); });
-  ipcMain.handle("ai:test-service", async (event, value: unknown) => { fromWindow(event); return testAiCredentials(await draftAiCredentials(draft(value), true)); });
-  ipcMain.handle("ai:list-models", (event, value: unknown) => { fromWindow(event); return listAiModels(draft(value)); });
+  shared("ai:test-service", async (value: unknown) => testAiCredentials(await draftAiCredentials(draft(value), true)));
+  shared("ai:list-models", (value: unknown) => listAiModels(draft(value)));
   ipcMain.handle("settings:mcp", event => { fromWindow(event); return mcpSettingsView(); });
   ipcMain.handle("settings:set-mcp-enabled", async (event, enabled: unknown) => {
     fromWindow(event);
@@ -1032,7 +1077,7 @@ function registerSettingsIpc(): void {
     console.info(`[chalklee-mcp] 外部连接${preferences.mcpEnabled ? "已开启" : "已关闭"}`);
     return mcpSettingsView();
   });
-  ipcMain.handle("settings:remote", event => { fromWindow(event); return remoteAccessView(); });
+  shared("settings:remote", () => remoteAccessView());
   ipcMain.handle("settings:set-remote-enabled", async (event, enabled: unknown) => {
     fromWindow(event);
     if (!remoteDevices) throw new Error("ChalkLee 本地服务尚未就绪，请稍后再试。");
@@ -1040,9 +1085,8 @@ function registerSettingsIpc(): void {
     await applyRemoteAccess();
     return remoteAccessView();
   });
-  ipcMain.handle("settings:remove-remote-device", async (event, id: unknown) => {
-    fromWindow(event);
-    if (remoteDevices && typeof id === "string" && await remoteDevices.remove(id)) localAgentServer?.disconnectRemote();
+  shared("settings:remove-remote-device", async (id: unknown) => {
+    if (remoteDevices && typeof id === "string" && await remoteDevices.remove(id)) { localAgentServer?.disconnectRemote(); sendRemoteAccessChanged(); }
     return remoteAccessView();
   });
   ipcMain.handle("settings:close-to-tray", async event => { fromWindow(event); return (await readAppPreferences()).closeToTray; });
@@ -2311,6 +2355,7 @@ async function startLocalAgentServer() {
     rendererDirectory: path.join(__dirname, "../renderer"),
     ...(!app.isPackaged && process.env.ELECTRON_RENDERER_URL ? { devRendererUrl: process.env.ELECTRON_RENDERER_URL } : {}),
     remote: { devices: remoteDevices, pairing: remotePairing, paired: () => sendRemoteAccessChanged() },
+    ...(serverMode ? { server: { settings: new Set(serverSettingsHandlers.keys()) } } : {}),
     pages: { resolve: url => htmlPages.resolve(url), reportMiss: url => htmlPages.reportMiss(url) },
     connectionChanged: (id, connected) => conversionQueue.updateExternalConnection(id, connected),
     createMcp: async ({ connecting, ...context }) => { const mcp = await import("./agent/mcp"); return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { notes: await mcp.connectionNotes(externalImports!) } : {}), app: () => {
@@ -2348,9 +2393,17 @@ async function startLocalAgentServer() {
           throw new Error("只能从 ChalkLee 导出 PDF。");
         }
       }
-      if (!mainWindow) throw new Error("请打开 ChalkLee 桌面窗口。");
-      const result = await invokeDesktop(channel, { sender: mainWindow.webContents } as Electron.IpcMainInvokeEvent, args);
-      if (channel === "document:write") mainWindow.webContents.send("workspace:changed", { kind: "changed", path: args[0] as string, at: Date.now() } satisfies WorkspaceChange);
+      // Without a window, paired devices change the settings nothing else can reach there.
+      const setting = serverSettingsHandlers.get(channel);
+      if (setting) {
+        if (!serverMode) throw new Error("请在这台电脑的 ChalkLee 中修改设置。");
+        return setting(...args);
+      }
+      // This computer's own browser editor exports and picks pictures through this computer's dialogs, which open over
+      // the window; everything else is done here, whether or not the window is open.
+      if (!mainWindow && WINDOW_DIALOG_CHANNELS.has(channel)) throw new Error("请打开 ChalkLee 桌面窗口。");
+      const result = await invokeDesktop(channel, { sender: mainWindow?.webContents } as Electron.IpcMainInvokeEvent, args);
+      if (channel === "document:write") mainWindow?.webContents.send("workspace:changed", { kind: "changed", path: args[0] as string, at: Date.now() } satisfies WorkspaceChange);
       return result;
     }
   });
@@ -2418,7 +2471,8 @@ app.whenReady().then(async () => {
     onChange: tasks => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("conversion:changed", tasks);
       localAgentServer?.publish("conversion:changed", tasks);
-      conversionAnnouncer.update(tasks);
+      // A server has no screen to notify on; its pages show the tasks.
+      if (!serverMode) conversionAnnouncer.update(tasks);
     },
     stopExternal: async task => {
       if (!externalImports || !task.sessionId) throw new Error("外部转换连接尚未就绪，请稍后再试。");
@@ -2430,6 +2484,7 @@ app.whenReady().then(async () => {
   void conversionQueue.ready.catch(error => console.error("[conversion:restore]", error));
   setInterval(() => { void conversionQueue.expireExternal().catch(error => console.error("[conversion:external-idle]", error)); }, 10_000).unref();
   registerIpc();
+  if (serverOptions) { await startServer(serverOptions); return; }
   // Read before the window exists, so the very first close already follows the teacher's choice; the icon too, since
   // a close at the first moment must find where to hide to.
   if (trayAvailable) keepTrayFor((await readAppPreferences()).closeToTray);
@@ -2449,8 +2504,26 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // A server's only windows are hidden helpers for conversion and previews.
+  if (process.platform !== "darwin" && !serverMode) app.quit();
 });
+
+/** Without a window: open the workspace, then listen for paired devices until stopped. */
+async function startServer(options: ServerOptions) {
+  app.dock?.hide();
+  allowFileKeyWithoutKeychain();
+  // Stopped from the terminal or by the system: saves and closes as quitting the app does.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
+  const root = options.workspace ?? await loadWorkspaceRoot();
+  if (!root) { console.error("[chalklee-server] 请用 --workspace 指定要打开的工作区文件夹。"); app.exit(1); return; }
+  try { await openWorkspace(root); }
+  catch (error) { console.error(`[chalklee-server] 无法打开工作区 ${root}：${error instanceof Error ? error.message : String(error)}`); app.exit(1); return; }
+  try { await startLocalAgentServer(); }
+  catch (error) { console.error(`[chalklee-server] ${localAgentServerError ?? (error instanceof Error ? error.message : String(error))}`); app.exit(1); return; }
+  if (!localAgentServer?.remoteListening) { console.error(`[chalklee-server] ${remoteAccessError ?? "远程访问启动失败。"}`); app.exit(1); return; }
+  console.info(`[chalklee-server] 已启动，工作区 ${workspaceRoot}`);
+  printServerStatus();
+}
 
 // The main window reports its own page; these are conversion workers, previews and plugin pages.
 app.on("render-process-gone", (_event, contents, details) => {
