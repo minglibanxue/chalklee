@@ -1,13 +1,15 @@
 import { ChevronDown, FolderRoot } from "lucide-react";
-import type { RecentWorkspace } from "../../../shared/contracts";
+import type { RecentWorkspace, RemoteConnection } from "../../../shared/contracts";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 
-/** Not a path, so it cannot be taken for a folder. */
+/** Not paths, so they cannot be taken for a folder. */
 const CHOOSE_FOLDER = "\u0000choose-folder";
+const CONNECT = "\u0000connect";
+const REMOTE = "\u0000remote:";
 
 /** Menu entries: the recent folders, the current one first if missing, then a way to open any other folder. */
-export function workspaceSwitcherOptions(current: RecentWorkspace | null, recent: readonly RecentWorkspace[]): AppSelectOption[] {
+export function workspaceSwitcherOptions(current: RecentWorkspace | null, recent: readonly RecentWorkspace[], connections: readonly RemoteConnection[] = []): AppSelectOption[] {
   const folders = current && !recent.some(item => item.path === current.path) ? [current, ...recent] : [...recent];
   const named = new Map<string, number>();
   for (const folder of folders) named.set(folder.name, (named.get(folder.name) ?? 0) + 1);
@@ -16,7 +18,10 @@ export function workspaceSwitcherOptions(current: RecentWorkspace | null, recent
     // Any folder but the one in use can be taken off the list; the folder itself is left alone.
     ...folders.map(folder => ({ value: folder.path, label: folder.name, title: folder.path, meta: named.get(folder.name)! > 1 ? parentName(folder.path) : undefined,
       removeLabel: folder.path === current?.path ? undefined : "从列表中移除" })),
-    { value: CHOOSE_FOLDER, label: "打开文件夹…", group: "", action: true }
+    { value: CHOOSE_FOLDER, label: "打开文件夹…", group: "", action: true },
+    // Other computers open in windows of their own; with none opened before, the way to one sits beside 打开文件夹.
+    ...connections.map(item => ({ value: REMOTE + item.url, label: item.name, title: item.url, group: "其他电脑", action: true, removeLabel: "从列表中移除" })),
+    { value: CONNECT, label: "连接到其他电脑…", group: connections.length ? "其他电脑" : "", action: true }
   ];
 }
 
@@ -26,8 +31,10 @@ function parentName(folder: string) {
 }
 
 /** The pane header's title: the current workspace, opening a menu of recent ones. */
-export function WorkspaceSwitcher({ current, recent, fixed = false, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder }: {
+export function WorkspaceSwitcher({ current, recent, connections = [], fixed = false, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder, onConnect, onForgetConnection }: {
   current: RecentWorkspace | null;
+  /** Other computers' ChalkLee opened before. */
+  connections?: readonly RemoteConnection[];
   /** In a browser the workspace is the one ChalkLee has open on its computer: shown, not switched. */
   fixed?: boolean;
   recent: readonly RecentWorkspace[];
@@ -38,6 +45,9 @@ export function WorkspaceSwitcher({ current, recent, fixed = false, openRequest,
   onOpenFolder(path: string): void;
   onChooseFolder(): void;
   onForgetFolder(path: string): void;
+  /** Opens another computer's ChalkLee: one opened before, or, without a url, asks for the address. */
+  onConnect?(url?: string): void;
+  onForgetConnection?(url: string): void;
 }) {
   if (fixed) {
     return <div className="sidebar-pane-workspace fixed" title={current?.name}>
@@ -45,8 +55,8 @@ export function WorkspaceSwitcher({ current, recent, fixed = false, openRequest,
       <strong>{current?.name ?? ""}</strong>
     </div>;
   }
-  // With nothing to list, the folder dialog opens directly.
-  if (!current && !recent.length) {
+  // With nothing to list, the folder dialog opens directly; the start page offers connecting to another computer.
+  if (!current && !recent.length && !connections.length) {
     return <button type="button" className="sidebar-pane-workspace" title="打开本地文件夹" onClick={onChooseFolder}>
       <FolderRoot size={15} aria-hidden="true" />
       <strong>打开文件夹</strong>
@@ -54,13 +64,13 @@ export function WorkspaceSwitcher({ current, recent, fixed = false, openRequest,
   }
   const label = current ? "切换本地工作区" : "打开本地文件夹";
   return <AppSelect className="sidebar-pane-workspace-select" label={label} title={label} menuWidth={220}
-    value={current?.path ?? ""} options={workspaceSwitcherOptions(current, recent)}
+    value={current?.path ?? ""} options={workspaceSwitcherOptions(current, recent, onConnect ? connections : [])}
     triggerIcon={<>
       <FolderRoot size={15} aria-hidden="true" />
       <strong>{current?.name ?? "打开文件夹"}</strong>
       <ChevronDown size={12} aria-hidden="true" />
     </>}
     openRequest={openRequest} onOpenRequestHandled={onOpenRequestHandled} onOpen={onMenuOpen}
-    onChange={value => value === CHOOSE_FOLDER ? onChooseFolder() : onOpenFolder(value)}
-    onRemoveOption={option => onForgetFolder(option.value)} />;
+    onChange={value => value === CHOOSE_FOLDER ? onChooseFolder() : value === CONNECT ? onConnect?.() : value.startsWith(REMOTE) ? onConnect?.(value.slice(REMOTE.length)) : onOpenFolder(value)}
+    onRemoveOption={option => option.value.startsWith(REMOTE) ? onForgetConnection?.(option.value.slice(REMOTE.length)) : onForgetFolder(option.value)} />;
 }

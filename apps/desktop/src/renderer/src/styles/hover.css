@@ -310,3 +310,5 @@
 .first-run-tip-skip:hover { background: var(--cm-theme-hover-bg); }
 
 .answer-links :is(.answer-links-label button, .answer-links-row button, button.answer-links-row):hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
+
+.start-page-secondary:hover { background: var(--cm-theme-hover-bg); }

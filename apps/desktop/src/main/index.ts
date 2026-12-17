@@ -126,6 +126,9 @@ import { installLogging, logDirectoryForSharing, removeOldCrashDumps } from "./d
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
 import { parseServerOptions, serverStatusLines, type ServerOptions } from "./serverMode";
 import { allowFileKeyWithoutKeychain } from "./settings/secrets";
+import { parseRemoteConnections, rememberRemoteConnection, remoteConnectionName, remoteConnectionOrigin, type StoredRemoteConnection } from "./remoteConnections";
+import { checkRemoteConnection, openRemoteWindow } from "./remoteWindow";
+import { readSettingsFile, writeSettingsFile } from "./settings/addedServices";
 
 installQuestionKindUpgrade();
 
@@ -1452,6 +1455,30 @@ function registerIpc(): void {
   });
 
   handleDesktop("workspace:recent", async () => availableRecentWorkspaces(await recentWorkspaceList()));
+
+  // Other computers' ChalkLee, opened in windows of their own and listed under the workspaces.
+  const REMOTE_CONNECTIONS_FILE = "remote-connections.json";
+  let remoteConnectionsTurn: Promise<unknown> = Promise.resolve();
+  const remoteConnections = <T>(change: (list: StoredRemoteConnection[]) => Promise<StoredRemoteConnection[] | void> | StoredRemoteConnection[] | void) => {
+    const run = async () => {
+      const saved = await readSettingsFile(REMOTE_CONNECTIONS_FILE, "其他电脑的连接记录无法读取。").catch(() => undefined);
+      const list = parseRemoteConnections(saved?.connections);
+      const next = await change(list);
+      if (next) await writeSettingsFile(REMOTE_CONNECTIONS_FILE, { connections: next });
+      return (next ?? list).map(item => ({ url: item.url, name: remoteConnectionName(item.url) }));
+    };
+    const result = remoteConnectionsTurn.then(run, run);
+    remoteConnectionsTurn = result.catch(() => undefined);
+    return result as Promise<T>;
+  };
+  handleDesktop("remote-connections:list", () => remoteConnections(() => undefined));
+  handleDesktop("remote-connections:open", (_event, address: unknown) => remoteConnections(async list => {
+    const origin = remoteConnectionOrigin(typeof address === "string" ? address : "");
+    await checkRemoteConnection(origin);
+    openRemoteWindow(origin, { backgroundColor: "#FCFCFC" });
+    return rememberRemoteConnection(list, origin);
+  }));
+  handleDesktop("remote-connections:forget", (_event, url: unknown) => remoteConnections(list => list.filter(item => item.url !== url)));
 
   handleDesktop("workspace:forget-recent", async (_event, candidate: unknown) => {
     const root = typeof candidate === "string" ? candidate : "";

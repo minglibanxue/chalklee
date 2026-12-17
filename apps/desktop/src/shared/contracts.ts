@@ -143,6 +143,12 @@ export interface RecentWorkspace {
   name: string;
 }
 
+/** Another computer's ChalkLee opened from here, most recent first; `name` is its address without the scheme. */
+export interface RemoteConnection {
+  url: string;
+  name: string;
+}
+
 export interface DocumentBytes {
   /** Present when a large paper was unchanged throughout its read. */
   fingerprint?: string;
@@ -433,6 +439,14 @@ export interface ChalkLeeDesktopApi {
   listRecentWorkspaces(): Promise<RecentWorkspace[]>;
   /** Takes a folder off that list, leaving the folder itself alone, and returns the list as it is now. */
   forgetRecentWorkspace(path: string): Promise<RecentWorkspace[]>;
+  /** Other computers' ChalkLee opened before. */
+  listRemoteConnections(): Promise<RemoteConnection[]>;
+  /**
+   * Opens another computer's ChalkLee, at the address its remote access shows, in a window of its own; throws, in
+   * words for the teacher, when it does not answer there. Returns the list with it first.
+   */
+  connectRemote(address: string): Promise<RemoteConnection[]>;
+  forgetRemoteConnection(url: string): Promise<RemoteConnection[]>;
   /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
   openWorkspaceFolder(path: string): Promise<WorkspaceListing>;
   restoreWorkspace(): Promise<WorkspaceListing | null>;

@@ -7,7 +7,7 @@ import { withoutDocumentExtension, formatRelativeOpenedAt } from "./tabs";
 type RecentFile = { file: WorkspaceFileNode; openedAt: number };
 
 /** The document area with nothing open, shared by the window's first view and a "+" tab: the ways to start, then the documents opened lately. */
-export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = false, error = null, canCreate, onCreate, onOpen, onOpenWorkspace }: {
+export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = false, error = null, canCreate, onCreate, onOpen, onOpenWorkspace, onConnectRemote }: {
   overview: ReactNode;
   recent: RecentFile[];
   rootPath: string;
@@ -18,6 +18,8 @@ export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = 
   onCreate(): void;
   onOpen(file: WorkspaceFileNode): void;
   onOpenWorkspace(): void;
+  /** Without a workspace on this computer: another computer's ChalkLee can be opened instead. */
+  onConnectRemote?(): void;
 }) {
   const modifier = window.chalkLee.platform === "darwin" ? "⌘" : "Ctrl+";
   const shownRecent = hasWorkspace ? recent.slice(0, 6) : [];
@@ -44,6 +46,7 @@ export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = 
               <FolderOpen size={16} aria-hidden="true" /><span>打开文件夹</span>
             </button>
           )}
+          {!hasWorkspace && onConnectRemote ? <button type="button" className="start-page-secondary" onClick={onConnectRemote}>连接到其他电脑</button> : null}
           {error ? <p className="start-page-error" role="alert">{error}</p> : null}
           {shownRecent.length ? (
             <section className="start-page-recent" aria-labelledby="start-page-recent-heading">

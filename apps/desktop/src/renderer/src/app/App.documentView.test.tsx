@@ -82,7 +82,7 @@ beforeEach(() => {
       readQuestionBasket: async () => [], onQuestionBankChange: () => () => {}, onConversionReveal: () => () => {},
       readQuestionTagTree: async () => ({ groups: [], tags: [] }), searchQuestionBank: async () => ({ total: 0, items: [], facets: {}, status: { state: "ready" } }),
       readQuestionBankOverview: async () => ({ documents: 0, questions: 0, tags: 0, recentDocuments: 0, recentQuestions: 0 }),
-      openDocumentInApp, reportDocumentOpened, activateDocumentWorkspace, listRecentWorkspaces, forgetRecentWorkspace, openWorkspaceFolder, chooseWorkspaceFolder, reportUnsavedChanges: () => {}, onCloseRequest: () => () => {},
+      openDocumentInApp, reportDocumentOpened, activateDocumentWorkspace, listRecentWorkspaces, forgetRecentWorkspace, listRemoteConnections: async () => [], openWorkspaceFolder, chooseWorkspaceFolder, reportUnsavedChanges: () => {}, onCloseRequest: () => () => {},
       onDocumentOpenRequest: (listener: (request: DesktopDocumentOpenRequest) => void) => { desktopOpenListener = listener; return () => { desktopOpenListener = undefined; }; }
     }
   });

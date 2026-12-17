@@ -73,6 +73,18 @@
 .plugin-dialog li { display: flex; align-items: center; gap: 8px; line-height: 24px; }
 .plugin-dialog-new { padding: 0 6px; border-radius: 4px; color: var(--cm-ui-muted); background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); line-height: 18px; }
 .plugin-dialog > footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.connect-remote-dialog > p { color: var(--cm-ui-muted); }
+.connect-remote-address {
+  width: 100%; height: 34px; box-sizing: border-box; margin-top: 12px; padding: 0 10px;
+  border: 0.5px solid var(--cm-ui-border); border-radius: 8px; outline: 0;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface); font: inherit;
+}
+.connect-remote-address::placeholder { color: var(--cm-ui-subtle); }
+.connect-remote-address:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .55); box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .1); }
+.plugin-dialog p.connect-remote-error { display: flex; align-items: flex-start; gap: 6px; color: var(--cm-ui-danger); font-size: var(--cm-font-size-small); }
+.connect-remote-error > svg { flex: none; margin-top: 3px; }
+.connect-remote-dialog > footer > button { display: inline-flex; align-items: center; gap: 6px; }
+.connect-remote-dialog > footer > button:disabled { opacity: .55; cursor: default; }
 .plugin-dialog > footer > button { height: 30px; padding: 0 14px; border: 0.5px solid var(--cm-ui-border); border-radius: 8px; color: var(--cm-ui-text); background: var(--cm-ui-fill); font: inherit; cursor: pointer; }
 .plugin-dialog > footer > .is-primary { border-color: transparent; color: var(--cm-theme-on-accent); background: var(--cm-theme-accent); }
 .plugin-dialog > footer > .is-danger { border-color: transparent; color: var(--cm-theme-on-accent); background: var(--cm-ui-danger-solid); }

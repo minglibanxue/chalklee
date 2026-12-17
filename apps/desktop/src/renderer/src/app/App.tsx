@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
 import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
-import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
+import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace, RemoteConnection } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
@@ -42,6 +42,7 @@ import { useWorkspaceOverview, WorkspaceOverview } from "../workspace/WorkspaceO
 import type { WorkspaceContextMenuActions } from "../workspace/contextMenuItems";
 import { WorkspaceSortMenu } from "../workspace/WorkspaceSortMenu";
 import { WorkspaceSwitcher } from "../workspace/WorkspaceSwitcher";
+import { ConnectRemoteDialog } from "../workspace/ConnectRemoteDialog";
 import { loadWorkspaceSort, WORKSPACE_SORT_KEY } from "../workspace/sorting";
 import type { WorkspaceTreeCreation } from "../workspace/WorkspaceTreeCreateRow";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
@@ -178,6 +179,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [recentWorkspaces, setRecentWorkspaces] = useState<RecentWorkspace[]>([]);
+  // Other computers' ChalkLee, opened in windows of their own from the workspace menu or the start page.
+  const [remoteConnections, setRemoteConnections] = useState<RemoteConnection[]>([]);
+  const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   /** The tree's context menu opens the header's workspace menu. */
   const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState<number | null>(null);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
@@ -745,7 +749,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [workspaceIndex, tabs, recentDocuments]);
   const startPage = <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
     loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry}
-    onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspaceFolder()} />;
+    onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspaceFolder()}
+    onConnectRemote={window.chalkLee.browser || documentOnly ? undefined : () => setConnectRemoteOpen(true)} />;
   const treeDirectoryPaths = workspaceIndex.directoryPaths;
   const anyTreeExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
   const effectiveAppearance = resolveAppearance(themePreference.mode, systemPrefersDark);
@@ -1306,7 +1311,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces} fixed={Boolean(window.chalkLee.browser)}
       openRequest={fileTree ? workspaceMenuRequest : null} onOpenRequestHandled={() => setWorkspaceMenuRequest(null)}
       onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }}
-      onForgetFolder={folder => { window.chalkLee.forgetRecentWorkspace(folder).then(setRecentWorkspaces).catch(() => undefined); }} />;
+      onForgetFolder={folder => { window.chalkLee.forgetRecentWorkspace(folder).then(setRecentWorkspaces).catch(() => undefined); }}
+      connections={remoteConnections} onConnect={url => { if (url) void connectRemote(url); else setConnectRemoteOpen(true); }}
+      onForgetConnection={url => { window.chalkLee.forgetRemoteConnection(url).then(setRemoteConnections).catch(() => undefined); }} />;
+  }
+
+  /** Opens another computer's ChalkLee in a window of its own; one that does not answer says why here. */
+  async function connectRemote(address: string, fromDialog = false) {
+    try { setRemoteConnections(await window.chalkLee.connectRemote(address)); }
+    catch (error) {
+      if (fromDialog) throw error;
+      notify(errorMessage(error));
+    }
   }
 
   function openWorkspaceMenu() {
@@ -2512,6 +2528,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const refreshRecentWorkspaces = useCallback(() => {
     if (documentOnly) return;
     window.chalkLee.listRecentWorkspaces().then(setRecentWorkspaces).catch(() => undefined);
+    if (!window.chalkLee.browser) window.chalkLee.listRemoteConnections().then(setRemoteConnections).catch(() => undefined);
   }, [documentOnly]);
   useEffect(() => { refreshRecentWorkspaces(); }, [refreshRecentWorkspaces, workspaceRootPath]);
 
@@ -5131,6 +5148,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         state={previewState}
         controller={viewerController}
       /> : null}
+      {connectRemoteOpen ? <ConnectRemoteDialog onConnect={address => connectRemote(address, true)} onClose={() => setConnectRemoteOpen(false)} /> : null}
       {settingsPage ? <SettingsDialog workspaceRoot={workspace?.root.path ?? null} initialPage={settingsPage} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
         updateState={appUpdate}
         onUpdateState={setAppUpdate}

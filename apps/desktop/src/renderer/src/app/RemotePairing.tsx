@@ -12,7 +12,8 @@ export function remoteDeviceLabel(userAgent: string, touchPoints = 0) {
     : /Macintosh|Mac OS X/.test(userAgent) ? "Mac"
     : /CrOS/.test(userAgent) ? "Chromebook"
     : /Linux/.test(userAgent) ? "Linux 电脑" : "其他设备";
-  const browser = /MicroMessenger/.test(userAgent) ? "微信" : /Edg\//.test(userAgent) ? "Edge" : /Firefox\//.test(userAgent) ? "Firefox"
+  // ChalkLee on another computer opening this one names itself in its window's user agent.
+  const browser = /ChalkLee-Desktop\//.test(userAgent) ? "ChalkLee" : /MicroMessenger/.test(userAgent) ? "微信" : /Edg\//.test(userAgent) ? "Edge" : /Firefox\//.test(userAgent) ? "Firefox"
     : /Chrome\/|CriOS\//.test(userAgent) ? "Chrome" : /Safari\//.test(userAgent) ? "Safari" : "";
   // A space only between Latin and Chinese: “iPad 上的 Safari”, “Windows 电脑上的 Chrome”, “Android 手机上的微信”.
   const han = /\p{Script=Han}/u;
