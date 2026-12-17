@@ -6,6 +6,8 @@ import { questionCitation } from "../document/citation";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
+import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookHasColours, chalkLeePaletteNamed } from "../document/palettes";
+import { chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "../document/paperMarks";
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
@@ -68,6 +70,12 @@ export type AgentDesignPatch = {
   tableOfContents?: (Omit<ChalkLeeTableOfContents, "style"> & { style?: ChalkLeeTableOfContentsStyle | string }) | null;
   /** Every drawing on the page itself, replacing the current ones; null or [] removes them. */
   pageDecorations?: ChalkLeePageDecoration[] | null;
+  /** 密封线 on the first page. */
+  sealLine?: boolean;
+  /** Words drawn faintly across every page; "" for none. */
+  watermark?: string;
+  /** The look in other colours: a palette's name or #RRGGBB; null is the template's own. Applied after `layout`, before the rest. */
+  palette?: string | null;
   /** Another layout as a whole, applied before the other changes. */
   layout?: ChalkLeeLayout;
   /** The template the document is in, when `layout` replaces it: what it set and is still so goes (see `chalkLeeLayoutAppliedBody`). */
@@ -115,7 +123,7 @@ export const AGENT_DESIGN_GUIDE = {
   },
   /** Class names that are not part of the promise above; CSS written with them may stop matching after an update. */
   internalSelector: "只用上面这些选择器：它们是稳定的约定，应用升级后照常有效。以 .chalklee- 开头的类名是内部结构，升级后可能失效。",
-  pageDecorations: "页面装饰画在纸张本身上，不是正文，用 pageDecorations 设置：place 为 left（左页边）、right（右页边）或 content（正文区域，画在文字下方，如水印、正文外框），pages 为 all、first、rest（首页以外）、odd、even（content 只能 all 或 first）。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
+  pageDecorations: "页面装饰画在纸张本身上，不是正文，用 pageDecorations 设置（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）或 content（正文区域，画在文字下方，如水印、正文外框），pages 为 all、first、rest（首页以外）、odd、even（content 只能 all 或 first）。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
   boxStyle: `设计框样式（老师在框属性点“用 ChalkLee AI 设计”，或说“给这个框换个样式”）：消息附带的框就是要换样式的那个。先 document_style_read 看现有 boxStyles，再用 document_style_update 的 boxStyles 新增一个样式（键名用 box. 开头的英文，如 box.leaf；name 写老师看到的中文名，如“树叶便签”），然后用 content_update 的 {id:框id, style:键名} 只给这个框换上；老师说“全部框”时再设 boxStyleRef 并给其他框换上。样式分两部分。字段：border、backgroundColor、borderRadiusPt、paddingPt、spaceBeforePt、spaceAfterPt 和标题 frame（label 写 "" 让框保留自己的标题；design、labelPosition、labelStyle、accentColor）。装饰写在 css，每个选择器以 [data-chalklee-box] 开头：[data-chalklee-box] 是框本身（背景图案、阴影、文字颜色）；[data-chalklee-box] > [data-chalklee-frame-label] 是标题（位置、字体、边框，::before 放小图标）；[data-chalklee-box] > [data-chalklee-frame-decoration] 是覆盖整个框的装饰层，用它的 background 和 ::before、::after 画胶带、角饰、斜纹、对话尾巴等；[data-chalklee-box] p 是框里的段落。字段生成的边框、底色、内边距和圆角写在框元素上，CSS 要改它们时加 !important。标题默认跨在上边线上，放进框内时设 top、left、transform:none、padding:0、background:transparent。图案和图标用 url("data:image/svg+xml,…")（encodeURIComponent 编码，SVG 属性用单引号）。规则同文档 CSS：不能有网址、动画、转义和 :root。黑白打印要清楚：浅底配深色边线，图案要淡；大面积深色只适合投屏，完成后提醒老师。预设样式可以直接用名称作为样式值，如 boxStyles:{"box.preset-grid":"方格纸"}；可用的预设：${CHALKLEE_BOX_PRESETS.map(preset => `${preset.name}（${preset.group}）`).join("、")}。完成后用 document_preview 看效果，告诉老师样式名，并提示可以在框样式中“保存当前”，以后在其他文档里也能用。`,
   paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1–h6 各级标题（老师说“二级标题”就是 h2）、role.subtitle 副标题、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（一类题，也是各类的默认）、q.2 二类题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 二类题的各部分（三类 q.3…）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentPt、indentLeftPt、indentRightPt、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext；字段说不了的装饰写在 css（CSS 声明，不带选择器）。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。消息说“给二类题的答案设计样式：……”时就写 q.2.answer。",
   classes: "一类、二类、三类……题用 classes，按第几类写（\"2\"）：label 题号前缀（默认二类“例”、三类“练习”），numberStyle 数字写法，brackets 用【】括起，color、labelColor 数字和前缀的颜色，frame 是这一类每道题的框（boxStyles 里的样式名、预设框样式名或一个完整的框样式），题号写在框的标题处，题目自己的小标题用 question_update 的 title。消息说“给二类题的框设计样式：……”时写 classes.2.frame。",
@@ -146,10 +154,16 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
 
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
-  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.paragraphStyles !== undefined || patch.classes !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined;
-  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations 或 layout 修改。");
+  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.paragraphStyles !== undefined || patch.classes !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined || patch.palette !== undefined || patch.sealLine !== undefined || patch.watermark !== undefined;
+  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations、sealLine、watermark、palette 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout, patch.previousLayout) : structuredClone(document);
+  if (patch.palette !== undefined) {
+    const palette = patch.palette === null ? null : chalkLeePaletteNamed(patch.palette);
+    if (patch.palette !== null && !palette) throw new Error(`配色“${patch.palette.slice(0, 20)}”无效：请用${CHALKLEE_PALETTES.map(item => item.name).join("、")}，或 #RRGGBB。`);
+    if (!chalkLeeLookHasColours(next.appearance)) throw new Error("这份文档的外观没有颜色可换，请先用 layout 套用一个模板。");
+    next.appearance = chalkLeeDocumentInPalette(next, palette, patch.layout ?? patch.previousLayout).appearance;
+  }
   patchAgentLayout(next, patch);
   if (patch.paragraphStyles || patch.classes) patchAgentStyles(next, patch);
   if (patch.body) {
@@ -220,6 +234,12 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
       || !Number.isInteger(count) || count < 1 || count > 12 || !Number.isFinite(gap) || gap < 0
       || (width - m.left - m.right - (count - 1) * gap) / count < 72) throw new Error("纸张设置无效：请保留足够正文空间，每栏至少 72pt，页边距不超过 360pt。");
     next.appearance.page = page;
+  }
+  if (patch.sealLine !== undefined || patch.watermark !== undefined || patch.page && next.appearance.pageDecorations) {
+    const decorations = chalkLeeWithPaperMarks(chalkLeePaperMarksRedrawn(next.appearance.pageDecorations, next.appearance.page), next.appearance.page,
+      { ...(patch.sealLine !== undefined ? { seal: patch.sealLine } : {}), ...(patch.watermark !== undefined ? { watermark: patch.watermark } : {}) });
+    if (decorations.length) next.appearance.pageDecorations = decorations;
+    else delete next.appearance.pageDecorations;
   }
   if (patch.metadata) {
     const { year, grade } = patch.metadata;

@@ -22,13 +22,20 @@ const HEADING_BLOCK_LOOK = ["textAlign", "indentLeftPt", "indentRightPt", "first
 const BLOCK_LOOK = ["firstLineIndentPt", "lineHeight", "spaceBeforePt", "spaceAfterPt"] as const;
 type BlockField = typeof HEADING_BLOCK_LOOK[number];
 
-/** The question part a paragraph is drawn by; 材料 has no look of its own. */
+/**
+ * Whether a group's material is the stem of a question in parts (18. …… (1) (2)), drawn as 题干: the group has a number
+ * of its own. The passage shared by questions numbered one by one is text to read, drawn as 正文.
+ */
+export const chalkLeeMaterialIsStem = (group: ProseMirrorNode | null | undefined) =>
+  group?.type.name === "questionGroup" && !["continue", "none"].includes(String((group.attrs.number as { mode?: string } | null)?.mode ?? "auto"));
+
+/** The question part a paragraph is drawn by. */
 const REGIONS: Readonly<Record<string, string>> = { questionStem: "stem", option: "option", questionAnswer: "answer", questionAnalysis: "analysis" };
 const QUESTIONS = new Set(["question", "questionGroup"]);
 
 /**
  * The style key the paragraph or heading at `position` is drawn by: its question part's, its class's part where the
- * question is of 二类 or after, else its own (正文, 标题 N, 副标题…). Null for anything else, and for a paragraph of 材料.
+ * question is of 二类 or after, else its own (正文, 标题 N, 副标题…). Null for anything else.
  */
 export function chalkLeeParagraphKindAt(doc: ProseMirrorNode, position: number): string | null {
   const node = doc.nodeAt(position);
@@ -38,8 +45,11 @@ export function chalkLeeParagraphKindAt(doc: ProseMirrorNode, position: number):
   for (let depth = $at.depth; depth >= 1; depth -= 1) {
     const holder = $at.node(depth);
     if (region === null) {
-      if (holder.type.name === "questionMaterial") return null;
-      region = REGIONS[holder.type.name] ?? null;
+      if (holder.type.name === "questionMaterial") {
+        // A passage is 正文 wherever it is, the class of the questions about it being theirs.
+        if (!chalkLeeMaterialIsStem($at.node(depth - 1))) return chalkLeeStyleKeyFor(node);
+        region = "stem";
+      } else region = REGIONS[holder.type.name] ?? null;
     }
     // 一类题 are drawn by every question's own looks (q.stem); a class after it by its own (q.2.stem).
     if (category === null && QUESTIONS.has(holder.type.name) && isChalkLeeNumberedCategory(holder.attrs.category)) category = holder.attrs.category;

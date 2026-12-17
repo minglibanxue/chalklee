@@ -2,8 +2,9 @@ import type { EditorState } from "@tiptap/pm/state";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
-  chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
+  chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
+import { chalkLeePaperMarks, chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -13,6 +14,9 @@ export type ChalkLeePaperElements = {
   citations: boolean | null;
   /** Null where no question has a difficulty. */
   difficulty: boolean | null;
+  /** 密封线 on the first page, and the words of a 水印; empty for none. */
+  seal: boolean;
+  watermark: string;
 };
 export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations" | "difficulty"> & { citations: boolean; difficulty: boolean }>;
 
@@ -27,7 +31,8 @@ export function chalkLeePaperElements(layout: ChalkLeeEditorLayout | null | unde
     header: chalkLeeRunningLineVisible(headerFooter.header),
     footer: chalkLeeRunningLineVisible(headerFooter.footer),
     citations: !layout?.hideCitations,
-    difficulty: Boolean(layout?.showDifficulty)
+    difficulty: Boolean(layout?.showDifficulty),
+    ...chalkLeePaperMarks(layout?.pageDecorations)
   };
 }
 
@@ -71,6 +76,14 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   if (patch.difficulty !== undefined && patch.difficulty !== current.difficulty) {
     if (patch.difficulty) next.showDifficulty = true;
     else delete next.showDifficulty;
+    changed = true;
+  }
+  const marks = { ...(patch.seal !== undefined && patch.seal !== current.seal ? { seal: patch.seal } : {}), ...(patch.watermark !== undefined && patch.watermark.trim() !== current.watermark ? { watermark: patch.watermark } : {}) };
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  if (Object.keys(marks).length && page) {
+    const decorations = chalkLeeWithPaperMarks(layout.pageDecorations, page, marks);
+    if (decorations.length) next.pageDecorations = decorations;
+    else delete next.pageDecorations;
     changed = true;
   }
   if (!changed) return null;

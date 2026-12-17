@@ -186,9 +186,16 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     scan();
   };
 
+  // What 全部整理 would do, kind by kind: the numbers on the kinds add up to the one on it. A writing that does not
+  // say which class it is (A1．) counts once the teacher has said so, in a line of its own.
+  const settled = (found ?? []).filter(item => item.group !== "kind" || item.category);
   const counts: Partial<Record<ChalkLeeTidyGroup, number>> = {};
-  for (const item of found ?? []) counts[item.group] = (counts[item.group] ?? 0) + 1;
-  const ready = (found ?? []).filter(item => !excluded.has(item.group) && (item.group !== "kind" || item.category));
+  for (const item of settled) counts[item.group] = (counts[item.group] ?? 0) + 1;
+  const unsettled = new Map<string, number>();
+  for (const item of found ?? []) if (item.group === "kind" && !item.category) unsettled.set(item.writing, (unsettled.get(item.writing) ?? 0) + 1);
+  const ready = settled.filter(item => !excluded.has(item.group));
+  const classOptions = (chosen?: string | null) => [...new Set([...chalkLeeDocumentCategories(editor.state.doc).map(category => chalkLeeCategoryNameIn(editor.state.doc, category)), ...(chosen ? [chosen] : [])])]
+    .map(name => ({ value: name, label: classLabel(name) }));
   const tidyAll = () => {
     const done = ready.length;
     if (!tidy(ready)) return;
@@ -228,13 +235,18 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
         onClick={() => { shownAt.current = -1; setStepping(now => !now); }}>{stepping ? "收起" : "逐处看"}</button>
     </header>
     <div className="chalklee-property-card chalklee-tidy-body">
-      <div className="chalklee-tidy-groups" role="group" aria-label="整理哪几类">
+      {settled.length ? <div className="chalklee-tidy-groups" role="group" aria-label="整理哪几类">
         {CHALKLEE_TIDY_GROUPS.filter(group => counts[group]).map(group => <button key={group} type="button" aria-pressed={!excluded.has(group)}
           title={excluded.has(group) ? `也整理${chalkLeeTidyGroupName(group)}` : `不整理${chalkLeeTidyGroupName(group)}`}
           onClick={() => setExcluded(now => { const next = new Set(now); if (!next.delete(group)) next.add(group); return next; })}>
           {chalkLeeTidyGroupName(group)}<span>{counts[group]}</span>
         </button>)}
-      </div>
+      </div> : null}
+      {item ? null : [...unsettled].map(([writing, count]) => <div key={writing} className="chalklee-tidy-unsettled">
+        <span title={`${count} 道题前写着“${writing}”`}>“{writing}”{count} 道</span>
+        <AppSelect className="chalklee-tidy-select" label={`“${writing}”是哪一类题`} placeholder="选择哪一类" value="" menuWidth="fit"
+          options={classOptions()} onChange={value => setCategories(now => new Map(now).set(writing, value))} />
+      </div>)}
       {item ? <div className="chalklee-tidy-step">
         <div className="chalklee-tidy-step-head">
           <span>{itemName(item)}</span>
@@ -251,8 +263,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
               onChange={value => tidy([{ ...item, level: Number(value) }])} />
           </> : item.group === "kind" ? <>
             <AppSelect className="chalklee-tidy-select" label={`“${item.writing}”是哪一类题`} placeholder="选择" value={item.category ?? ""} menuWidth="fit"
-              options={[...new Set([...chalkLeeDocumentCategories(editor.state.doc).map(category => chalkLeeCategoryNameIn(editor.state.doc, category)), ...(item.category ? [item.category] : [])])]
-                .map(name => ({ value: name, label: classLabel(name) }))}
+              options={classOptions(item.category)}
               onChange={value => setCategories(now => new Map(now).set(item.writing, value))} />
             <button type="button" className="is-primary" disabled={!item.category} onClick={() => tidy([item])}>
               {item.category ? `设为${classLabel(item.category)}` : "设为…"}
@@ -264,9 +275,9 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
           </button> : null}
         </div>
       </div> : null}
-      <button type="button" className={`chalklee-tidy-all${item ? " is-quiet" : ""}`} disabled={!ready.length} onClick={tidyAll}>
+      {settled.length ? <button type="button" className="chalklee-tidy-all" disabled={!ready.length} onClick={tidyAll}>
         {ready.length ? `全部整理（${ready.length} 处）` : "全部整理"}
-      </button>
+      </button> : null}
     </div>
   </section>;
 }

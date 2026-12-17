@@ -159,9 +159,9 @@ describe("ChalkLee editing templates", () => {
       updatedAt: "2026-08-29T00:00:00.000Z"
     });
     expect(document.content.content.map((node) => node.type)).toEqual(["heading", "paragraph"]);
-    expect(document.content.content[0]).toMatchObject({
-      attrs: { textAlign: "center", lineHeight: 1.95, spaceAfterPt: 0 },
-      content: [{ marks: [{ type: "bold" }, { type: "textStyle", attrs: { fontSizePt: 16 } }] }]
+    // The title takes the paper's look, or a template's: a size or spacing written on it would win over both.
+    expect(document.content.content[0]).toEqual({
+      type: "heading", attrs: { id: expect.any(String), level: 1, textAlign: "center" }, content: [{ type: "text", text: "新讲义", marks: [{ type: "bold" }] }]
     });
     expect(document.appearance.page.marginsPt).toEqual({ top: 45.5, right: 54, bottom: 72, left: 54 });
     expect(document.appearance.body).toEqual({

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeePageDecorationIssues, chalkLeeSchemaErrors, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
-import { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_FORMER_LAYOUT_NAMES, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow, chalkLeeLayoutFramesAsBoxes, type ChalkLeeLayout } from "../../shared/document/layouts";
 
 export const MAX_SAVED_LAYOUTS = 40;
 const NAME_LIMIT = 40;
@@ -33,7 +33,7 @@ export class LayoutLibrary {
   async find(name: string): Promise<ChalkLeeLayout | null> {
     const wanted = name.trim();
     const layouts = await this.list();
-    const found = layouts.find(layout => !layout.builtIn && layout.name === wanted) ?? layouts.find(layout => layout.name === wanted);
+    const found = layouts.find(layout => !layout.builtIn && layout.name === wanted) ?? layouts.find(layout => layout.name === chalkLeeLayoutNameNow(wanted));
     if (!found) return null;
     const { builtIn: _builtIn, ...layout } = found;
     return layout;
@@ -89,7 +89,7 @@ export class LayoutLibrary {
 }
 
 /** Built-in names stay the app's, and so does 标准, what documents that took the plain look before still call it. */
-const reserved = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name) || CHALKLEE_RESERVED_LAYOUT_NAMES.includes(name);
+const reserved = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name) || CHALKLEE_RESERVED_LAYOUT_NAMES.includes(name) || CHALKLEE_FORMER_LAYOUT_NAMES.includes(name);
 
 /** A saved layout is checked as the appearance of a minimal document would be. */
 function isLayout(value: unknown): value is ChalkLeeLayout {

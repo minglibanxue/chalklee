@@ -28,7 +28,7 @@ export function drawPaperFormula(editor: Editor | undefined, host: HTMLElement, 
     if (cache && glyphs) {
       cache.delete(node);
       host.replaceChildren(...glyphs.childNodes);
-    } else host.innerHTML = latex.trim() ? renderChalkLeeMathMarkup(latex) : "空公式";
+    } else host.innerHTML = latex.trim() ? renderChalkLeeMathMarkup(latex) : '<span class="chalklee-math-empty">空公式</span>';
     for (const child of host.children) child.setAttribute("aria-hidden", "true");
   };
   const pending = editor && batches.get(editor);

@@ -1,10 +1,11 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
-import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumbering, chalkLeeStyleTableCategories, isChalkLeeNumberedCategory, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableKeepingCategories, chalkLeeStyleTableWithoutCategory } from "@chalklee/format";
 import { chalkLeeTakeStyles, type ChalkLeeStylesTaken } from "./styleApply";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
-import { CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
+import { CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";
+import { chalkLeeDecorationsKeepingMarks, chalkLeePaperMarksRedrawn } from "./paperMarks";
 import { chalkLeeDocumentChineseFont, documentFontParts } from "./bodyFonts";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
@@ -160,7 +161,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
 
 /** The name a document's look goes by, for document properties. */
 export function chalkLeeLayoutName(document: ChalkLeeDocument): string | null {
-  return document.appearance.design?.name?.trim() || null;
+  const name = document.appearance.design?.name?.trim();
+  return name ? chalkLeeLayoutNameNow(name) : null;
 }
 
 const trimmed = (value: string | undefined) => (value ?? "").trim();
@@ -326,6 +328,38 @@ export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromL
   return texts.length > 0 && texts.filter(text => HAND_NUMBER.test(text)).length * 2 >= texts.length;
 }
 
+/** What the application wrote on every new document's title until 2026-12-18, the same as the paper draws a title anyway. */
+const PLAIN_TITLE = { lineHeight: 1.95, spaceBeforePt: 0, spaceAfterPt: 0 } as const;
+const PLAIN_TITLE_SIZE_PT = 16;
+
+/** The document's title while it still has the spacing the application gave it, which is nobody's choice. */
+export function chalkLeePlainTitle(document: Pick<ChalkLeeDocument, "content">): ChalkLeeDocument["content"]["content"][number] | null {
+  const first = document.content.content[0];
+  if (first?.type !== "heading" || Number(first.attrs?.level) !== 1) return null;
+  const attrs = first.attrs as Record<string, unknown>;
+  return Object.entries(PLAIN_TITLE).every(([key, value]) => attrs[key] === value) ? first : null;
+}
+
+/**
+ * Takes that spacing and size off, so the template's title is the one seen: set on the title itself they would win
+ * over it. A size the teacher chose stays.
+ */
+function withoutPlainTitleLook(document: ChalkLeeDocument): void {
+  const title = chalkLeePlainTitle(document);
+  if (!title) return;
+  const attrs = title.attrs as Record<string, unknown>;
+  for (const key of Object.keys(PLAIN_TITLE)) delete attrs[key];
+  for (const run of ((title as { content?: unknown[] }).content ?? []) as Array<{ marks?: Array<{ type: string; attrs?: Record<string, unknown> }> }>) {
+    if (!run.marks) continue;
+    run.marks = run.marks.flatMap(mark => {
+      if (mark.type !== "textStyle" || mark.attrs?.fontSizePt !== PLAIN_TITLE_SIZE_PT) return [mark];
+      const { fontSizePt: _size, ...rest } = mark.attrs;
+      return Object.values(rest).some(value => value !== null && value !== undefined) ? [{ ...mark, attrs: rest }] : [];
+    });
+    if (!run.marks.length) delete run.marks;
+  }
+}
+
 /**
  * Give a document another layout as one change. Each box keeps its title and takes the layout's box style with the
  * same title (注意 → 注意, 例题 → 例题), else one whose title means the same (易错提醒 → 注意, 典例精讲 → 例题). A
@@ -335,6 +369,7 @@ export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromL
  */
 export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout, onTaken?: (taken: ChalkLeeStylesTaken) => void): ChalkLeeDocument {
   const next = structuredClone(document);
+  withoutPlainTitleLook(next);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
   const defaultRef = layout.boxStyleRef && styles[layout.boxStyleRef] ? layout.boxStyleRef : undefined;
@@ -372,7 +407,9 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   if (layout.headingNumbering && !chalkLeeHeadingsNumberedByHand(next, layout.headingNumbering.fromLevel ?? 2)) appearance.headingNumbering = { ...layout.headingNumbering };
   if (layout.questionNumbering) appearance.questionNumbering = { ...layout.questionNumbering };
   else delete appearance.questionNumbering;
-  if (layout.pageDecorations?.length) appearance.pageDecorations = structuredClone(layout.pageDecorations);
+  // 密封线 and 水印 are the paper's own and stay; every other drawing on the page is the look's.
+  const decorations = chalkLeePaperMarksRedrawn(chalkLeeDecorationsKeepingMarks(before.pageDecorations, layout.pageDecorations), appearance.page);
+  if (decorations.length) appearance.pageDecorations = structuredClone(decorations);
   else delete appearance.pageDecorations;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
@@ -380,8 +417,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   // template's 二类 is how the document's 二类 numbers and looks now, and a class the template does not set apart stays
   // the document's, numbers and looks.
   const own = sameNamedCategories(next, appearance.styles, layout.styles);
-  // A template that only frames classes (例题框) leaves the paragraphs' styles as they are: each class it sets takes
-  // what it sets, the rest of the class staying the document's.
+  // A template that only frames classes (例题框) leaves the paragraphs' styles as they are, but for the headings its
+  // CSS draws: each class it sets takes what it sets, the rest of the class staying the document's.
   const classesOnly = layout.styles && !Object.keys(layout.styles.paragraphs ?? {}).length && !Object.keys(layout.styles.lists ?? {}).length;
   if (layout.styles && !chalkLeeStyleTableIsEmpty(layout.styles) && !classesOnly) {
     const table = withOwnRoles(withFramesOf(chalkLeeStyleTableKeepingCategories(structuredClone(layout.styles), own)!, styles)!, own, layout, previous)!;
@@ -390,7 +427,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
     onTaken?.(styled.taken);
     return styled.document;
   }
-  const kept = classesOnly ? withFramesOf(withClassesOf(own, layout.styles!), styles)
+  const kept = classesOnly ? withFramesOf(withClassesOf(withoutHeadingsDrawnBy(own, layout), layout.styles!), styles)
     : withOwnRoles(withFramesOf(chalkLeeStyleTableKeepingCategories(undefined, own), styles), own, layout, previous);
   if (kept) appearance.styles = kept;
   else delete appearance.styles;
@@ -423,6 +460,16 @@ function withOwnRoles(table: ChalkLeeStyleTable | undefined, own: ChalkLeeStyleT
   }
   if (!kept.length && !named) return table;
   return { ...(table ?? { version: 1 }), paragraphs };
+}
+
+/**
+ * The document's style sheet without the heading levels the template draws: set by hand under the last template, they
+ * would win over this one, and the paper would not be what its thumbnail shows.
+ */
+function withoutHeadingsDrawnBy(own: ChalkLeeStyleTable | undefined, layout: Pick<ChalkLeeLayout, "design">): ChalkLeeStyleTable | undefined {
+  if (!own?.paragraphs) return own;
+  const kept = Object.entries(own.paragraphs).filter(([key]) => !/^h[1-6]$/.test(key) || !chalkLeeCssDeclarations(layout.design?.css, [key]).size);
+  return kept.length === Object.keys(own.paragraphs).length ? own : { ...own, paragraphs: Object.fromEntries(kept) };
 }
 
 /** The document's style sheet with what a template sets of each class over what the class had. */
@@ -504,4 +551,4 @@ function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | un
 }
 
 /** Shipped with the app and named by how they look, so any paper can take any of them. Teachers' own layouts follow. */
-export { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
+export { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_FORMER_LAYOUT_NAMES, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";

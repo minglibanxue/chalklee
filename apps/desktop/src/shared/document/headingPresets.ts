@@ -72,9 +72,31 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     id: "capsule", name: "胶囊", needsBackground: true,
     css: [`h1 { position: relative; display: table; ${SANS} font-size: 17pt; line-height: 1.5; letter-spacing: .08em; color: #ffffff; background: ${PRIMARY}; padding: 3pt 24pt; border-radius: 999pt; margin: 2pt auto 14pt; }`,
       `h1::after { content: ""; position: absolute; top: 50%; left: -22pt; right: -22pt; height: 11pt; margin-top: -5.5pt; background: ${RING} left center / 11pt 11pt no-repeat, ${RING} right center / 11pt 11pt no-repeat; }`,
-      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; padding: 2pt 0 5pt; border-bottom: 1.75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
+      // The section's fill is its tag's: a colour the teacher gives the heading goes there, not along the whole rule.
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; background-clip: text !important; padding: 2pt 0 5pt; border-bottom: 1.75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
       `h2 > .chalklee-heading-text { color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 12pt; border-radius: 3pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -3pt; box-decoration-break: clone; -webkit-box-decoration-break: clone; }`,
       `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 35%, rgba(255, 255, 255, 0)); padding: 1.5pt 10pt 1.5pt 8pt; border-left: 3.5pt solid ${PRIMARY}; margin: 12pt 0 6pt; }`].join("\n")
+  },
+  {
+    // An exam paper's headings: black, in the sans-serif bold, told apart by size alone, close to what follows them.
+    id: "exam", name: "黑体",
+    css: [`h1 { ${SANS} font-size: 18pt; line-height: 1.4; letter-spacing: .04em; text-align: center; color: inherit; margin: 0 0 10pt; }`,
+      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.5; color: inherit; margin: 14pt 0 5pt; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: inherit; margin: 9pt 0 4pt; }`,
+      `h4 { font-family: "Kaiti SC", "KaiTi", "STKaiti", serif; font-size: 11pt; font-weight: 700; line-height: 1.5; color: inherit; margin: 7pt 0 3pt; }`].join("\n")
+  },
+  {
+    // A lesson's headings: the title over a two-coloured rule, sections as a slanted block at the head of a line that
+    // ends in the other colour, their parts marked by two strokes. An automatic number is a slanted tag of its own.
+    id: "slash", name: "斜标", needsBackground: true,
+    css: [`h1 { ${SANS} font-size: 20pt; line-height: 1.4; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 14pt; }`,
+      `h1::after { content: ""; display: block; width: 132pt; height: 4pt; margin: 7pt auto 0; background: linear-gradient(90deg, ${PRIMARY} 0 68%, rgba(255, 255, 255, 0) 68% 71%, ${SECONDARY} 71%); clip-path: polygon(4pt 0, 100% 0, calc(100% - 4pt) 100%, 0 100%); }`,
+      `h2 { ${SANS} font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: 1.25pt solid ${PRIMARY}; background-clip: text !important; position: relative; margin: 18pt 0 9pt; }`,
+      `h2::after { content: ""; position: absolute; right: 0; bottom: 0; width: 34pt; height: 3pt; background: ${SECONDARY}; }`,
+      `h2 > .chalklee-heading-text { display: inline-block; vertical-align: bottom; max-width: 100%; box-sizing: border-box; padding: 2.5pt 20pt 2.5pt 10pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
+      `h2::before { display: inline-block; vertical-align: bottom; margin-right: -6pt !important; padding: 2.5pt 13pt 2.5pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 15pt; background: linear-gradient(112deg, rgba(255, 255, 255, 0) 0 2.2pt, ${SECONDARY} 2.4pt 5pt, rgba(255, 255, 255, 0) 5.2pt 7pt, ${SECONDARY} 7.2pt 9.8pt, rgba(255, 255, 255, 0) 10pt) left center / 14pt 9pt no-repeat; margin: 12pt 0 5pt; }`,
+      `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${SECONDARY}; margin: 8pt 0 3pt; }`].join("\n")
   },
   // Looks for chapters and sections that set the number apart, like the coloured title blocks of printed workbooks.
   // The number is the automatic one in ::before; its content and spacing stay the numbering's.

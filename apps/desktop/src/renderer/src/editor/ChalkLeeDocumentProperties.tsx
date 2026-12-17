@@ -1,4 +1,4 @@
-import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelTop, Plus, RectangleVertical, TableOfContents, type LucideIcon, WandSparkles } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, RectangleVertical, Stamp, TableOfContents, type LucideIcon, WandSparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -12,6 +12,7 @@ import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperCourse, ChalkLeeTypeset } from "./inspectorContext";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
+import { CHALKLEE_WATERMARK_MAX_LENGTH } from "../../../shared/document/paperMarks";
 import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 
 const AUTO = "auto";
@@ -225,9 +226,29 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, ru
     {row("封面", Book, Boolean(elements.cover), on => ({ cover: on ? {} : null }))}
     {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
     {runningLines}
+    {row("密封线", PanelLeftDashed, elements.seal, seal => ({ seal }))}
+    <WatermarkRow value={elements.watermark} onChange={onChange ? watermark => onChange({ watermark }) : undefined} />
     {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
     {elements.difficulty !== null ? row("题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
   </>;
+}
+
+/** 水印: its words, drawn faintly across every page; none without them. Kept on Enter or on leaving the field. */
+function WatermarkRow({ value, onChange }: { value: string; onChange?(value: string): void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const keep = () => { if (draft.trim() !== value) onChange?.(draft); };
+  return <div className="chalklee-property-row chalklee-paper-element-row" data-on={value ? "true" : undefined}>
+    <Stamp size={16} strokeWidth={1.75} aria-hidden="true" />
+    <span>水印</span>
+    <input className="chalklee-watermark-field" aria-label="水印文字" placeholder="如学校名" value={draft} maxLength={CHALKLEE_WATERMARK_MAX_LENGTH} disabled={!onChange}
+      onChange={event => setDraft(event.target.value)} onBlur={keep}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") { event.preventDefault(); keep(); }
+        else if (event.key === "Escape" && draft !== value) { event.preventDefault(); event.stopPropagation(); setDraft(value); }
+      }} />
+  </div>;
 }
 
 /** How long typing pauses before the note is kept, so a window closed right after typing still saves it. */

@@ -298,23 +298,30 @@ export function chalkLeeCategoryNumberText(look: ChalkLeeCategoryNumberLook, cou
   return `${open}${look.label}${number}${close}`;
 }
 
+/**
+ * A question in parts whose number is its own (18. …… (1) (2)): the words before its parts are its stem. The shared
+ * passage of questions numbered one by one is a text to read, drawn as 正文.
+ */
+const NUMBERED_GROUPS = ["auto", "fixed"].map(mode => `.group[data-question-number-mode="${mode}"]`);
+const materialIn = (group: string) => `${group} [data-chalklee-region="material"]`;
+
 /** Where each key is drawn, for the stylesheet the paper reads. */
-const KEY_SELECTORS: Readonly<Record<string, string>> = {
+const KEY_SELECTORS: Readonly<Record<string, readonly string[]>> = {
   // 正文 is the paper's own running text: a stem, option, answer or analysis paragraph is drawn by its question part,
   // which is what the parts set and, under it, what 正文 sets.
-  body: `[data-pstyle="body"]:not(:where([data-chalklee-region] *, [data-chalklee-option] *))`,
-  "q.stem": `[data-chalklee-region="stem"] p`,
-  "q.option": `[data-chalklee-option] p`,
-  "q.answer": `[data-chalklee-region="answer"] p`,
-  "q.analysis": `[data-chalklee-region="analysis"] p`
+  body: [`[data-pstyle="body"]:not(:where([data-chalklee-region]:not([data-chalklee-region="material"]) *, [data-chalklee-option] *, ${NUMBERED_GROUPS.map(group => `${materialIn(group)} *`).join(", ")}))`],
+  "q.stem": [`[data-chalklee-region="stem"] p`, ...NUMBERED_GROUPS.map(group => `${materialIn(group)} p`)],
+  "q.option": [`[data-chalklee-option] p`],
+  "q.answer": [`[data-chalklee-region="answer"] p`],
+  "q.analysis": [`[data-chalklee-region="analysis"] p`]
 };
 
 /** Where a question part is drawn inside a question of one category; the part stands where it does for all of them. */
 function questionCategorySelector(category: ChalkLeeQuestionCategory, region?: string): string | null {
   const inside = `[data-chalklee-category="${category}"]`;
   if (!region) return inside;
-  const part = KEY_SELECTORS[`q.${region}`];
-  return part ? `${inside} ${part}` : null;
+  // A question in parts is itself the question of the class, not something inside it.
+  return KEY_SELECTORS[`q.${region}`]?.map(part => part.startsWith(".group") ? `${inside}${part}` : `${inside} ${part}`).join(", ") ?? null;
 }
 
 /** A key a style may be written for: a heading level, a named key, a question's category, or a paragraph's `role`. */
@@ -352,7 +359,7 @@ export function chalkLeeStyleKeyFor(node: { type?: unknown; attrs?: Record<strin
 export function chalkLeeStyleSelector(key: string): string | null {
   const heading = /^h([1-6])$/.exec(key);
   if (heading) return `[data-pstyle="h${heading[1]}"]`;
-  if (KEY_SELECTORS[key]) return KEY_SELECTORS[key];
+  if (KEY_SELECTORS[key]) return KEY_SELECTORS[key].join(", ");
   if (/^role\.[A-Za-z0-9_-]{1,40}$/.test(key)) return `[data-pstyle="${key}"]`;
   const category = chalkLeeCategoryStyleKey(key);
   return category ? questionCategorySelector(category.category, category.region || undefined) : null;
@@ -483,8 +490,18 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     if (!isChalkLeeStyleKey(key)) continue;
     const selector = chalkLeeStyleSelector(key);
     if (!selector) continue;
-    const declarations = chalkLeeParagraphLookDeclarations(chalkLeeParagraphLook(table, key));
+    const look = chalkLeeParagraphLook(table, key);
+    const declarations = chalkLeeParagraphLookDeclarations(look);
+    const heading = /^h[1-6]$/.test(key);
+    // A heading drawn as a tag is as wide as its words: aligning them moves the tag.
+    if (heading && look.textAlign && look.indentLeftPt == null && look.indentRightPt == null) {
+      declarations.push(`margin-left: ${look.textAlign === "center" || look.textAlign === "right" ? "auto" : "0"}`, `margin-right: ${look.textAlign === "center" ? "auto" : "0"}`);
+    }
     if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`);
+    // A template may draw a heading's words on a tag of their own (胶囊): its fill is the heading's to a teacher, as
+    // its words' colour is, so the tag takes both.
+    const tag = [look.color ? "color: inherit;" : "", look.background ? `background-color: ${look.background};` : ""].filter(Boolean).join(" ");
+    if (heading && tag) rules.push(`${selector} > .chalklee-heading-text { ${tag} }`);
   }
   for (const category of chalkLeeStyleTableCategories(table)) {
     // A hand-edited file could write anything here; a key that is not a kind draws no rule.

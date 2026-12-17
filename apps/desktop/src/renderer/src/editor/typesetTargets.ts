@@ -5,6 +5,7 @@ import {
 } from "@chalklee/format";
 import { chalkLeeBoxKindMembers, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeBoxTitleWord } from "./boxNumbering";
+import { chalkLeeMaterialIsStem } from "./kindLook";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeClassKind, chalkLeeClassOfKind } from "./questionCategories";
 
@@ -50,13 +51,16 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
     const kind = chalkLeeClassKind(category, "option");
     return { kind, label: chalkLeeStyleKeyLabel(kind, styles), element: option };
   }
-  const region = within(root, target.closest<HTMLElement>('[data-chalklee-region="stem"], [data-chalklee-region="answer"], [data-chalklee-region="analysis"]'));
-  if (region) {
-    const kind = chalkLeeClassKind(category, region.dataset.chalkleeRegion as "stem");
+  const region = within(root, target.closest<HTMLElement>("[data-chalklee-region]"));
+  // The words of a question in parts before its parts are its stem; a passage shared by questions is 正文, below.
+  const material = region?.dataset.chalkleeRegion === "material";
+  const part = material ? region!.closest('.group:is([data-question-number-mode="auto"], [data-question-number-mode="fixed"])') ? "stem" : null : region?.dataset.chalkleeRegion;
+  if (region && (part === "stem" || part === "answer" || part === "analysis")) {
+    const kind = chalkLeeClassKind(category, part);
     return { kind, label: chalkLeeStyleKeyLabel(kind, styles), element: region };
   }
   // Elsewhere on a question of a class (its frame, the space between its parts): the class whole.
-  if (classed && category !== CHALKLEE_ORDINARY_CATEGORY && target.closest(".chalklee-question-object") === classed) {
+  if (!material && classed && category !== CHALKLEE_ORDINARY_CATEGORY && target.closest(".chalklee-question-object") === classed) {
     return { kind: chalkLeeClassKind(category), label: chalkLeeCategoryName(styles, category), element: classed };
   }
   const paragraph = within(root, target.closest<HTMLElement>("[data-pstyle]"));
@@ -87,10 +91,28 @@ export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMi
   return chalkLeeStyleSelector(kind);
 }
 
+/**
+ * How the selected kind is marked on the paper. Paragraphs that follow one another are tinted as selected words are:
+ * a frame round each would double every line between them. A heading, a box, a number stands alone and is framed.
+ */
+export function chalkLeeTypesetSelectionCss(kind: ChalkLeeTypesetKind): string {
+  const alone = /^h[1-6]$/.test(kind) || kind === CHALKLEE_TYPESET_NUMBERS || chalkLeeIsBoxKind(kind) || chalkLeeClassOfKind(kind)?.part === "";
+  return alone ? "outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .7); outline-offset: 2px;" : "box-shadow: inset 0 0 0 100vmax rgb(var(--cm-theme-accent-rgb) / .08) !important;";
+}
+
 const REGION_NODES: Readonly<Record<string, string>> = {
   "q.stem": "questionStem", "q.option": "option", "q.answer": "questionAnswer", "q.analysis": "questionAnalysis"
 };
-const REGIONS = new Set(["questionStem", "questionMaterial", "questionAnswer", "questionAnalysis", "option"]);
+const REGIONS = new Set(["questionStem", "questionAnswer", "questionAnalysis", "option"]);
+
+/** Whether a node is the part of a question a kind names, holding something: an empty 答案 shows nothing to restyle. */
+function isPart(node: ProseMirrorNode, parent: ProseMirrorNode | null, part: string): boolean {
+  const named = node.type.name === part || part === "questionStem" && node.type.name === "questionMaterial" && chalkLeeMaterialIsStem(parent);
+  if (!named) return false;
+  let filled = false;
+  node.descendants(inner => { if (inner.isText ? inner.text?.trim() : inner.isAtom && !inner.isText) filled = true; return !filled; });
+  return filled;
+}
 
 /** How many places of the kind the whole paper has, for 全部 标题 2（6 处）: read from the document, not the screen. */
 export function chalkLeeTypesetCount(doc: ProseMirrorNode, kind: ChalkLeeTypesetKind): number {
@@ -105,7 +127,7 @@ export function chalkLeeTypesetCount(doc: ProseMirrorNode, kind: ChalkLeeTypeset
       if (child.type.name === "box") { visit(child); return; }
       if (chalkLeeQuestionCategoryOf(child.attrs.category) !== picked.category) return;
       if (!node) { count += 1; return; }
-      child.descendants(inner => { if (inner.type.name === node) count += 1; return true; });
+      child.descendants((inner, _position, parent) => { if (isPart(inner, parent, node)) count += 1; return true; });
     });
     visit(doc);
     return count;
@@ -118,17 +140,17 @@ export function chalkLeeTypesetCount(doc: ProseMirrorNode, kind: ChalkLeeTypeset
     return count;
   }
   const region = REGION_NODES[kind];
-  doc.descendants(node => {
+  doc.descendants((node, _position, parent) => {
     if (kind === CHALKLEE_TYPESET_NUMBERS) {
       if ((node.type.name === "question" || node.type.name === "questionGroup") && !isChalkLeeNumberedCategory(node.attrs.category)) count += 1;
       return true;
     }
     if (region) {
-      if (node.type.name === region) count += 1;
+      if (isPart(node, parent, region)) count += 1;
       return true;
     }
     // 正文 is the running text: a question part's paragraphs are drawn by their part.
-    if (kind === "body" && REGIONS.has(node.type.name)) return false;
+    if (kind === "body" && (REGIONS.has(node.type.name) || node.type.name === "questionMaterial" && chalkLeeMaterialIsStem(parent))) return false;
     if (chalkLeeStyleKeyFor(node) === kind) count += 1;
     return !node.isTextblock;
   });

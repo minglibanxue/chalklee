@@ -10,10 +10,14 @@ const EDGE = 8;
  * system's color window, so a heading's color is chosen from the same colors as the text's. `auto` names the choice of
  * none (自动, 无); without it the color must have one.
  */
-export function ChalkLeeStyleColor({ label, value, auto, prefix, disabled = false, onChange }: {
+export function ChalkLeeStyleColor({ label, value, shown = null, auto, reset = auto ?? null, prefix, disabled = false, onChange }: {
   label: string;
   value: string | null;
   auto?: string;
+  /** The colour drawn while none is chosen, as the template gives it: the swatch shows it, and the palette marks none. */
+  shown?: string | null;
+  /** What choosing none is called in the palette, where that is not what the button says; null offers no such choice. */
+  reset?: string | null;
   /** Drawn before the colour, as the toolbar's letter is. */
   prefix?: ReactNode;
   disabled?: boolean;
@@ -51,13 +55,13 @@ export function ChalkLeeStyleColor({ label, value, auto, prefix, disabled = fals
   }, [open]);
   return <>
     <button ref={button} type="button" className="chalklee-style-swatch" aria-label={label} aria-expanded={open}
-      data-empty={value ? undefined : ""} style={value ? { "--chalklee-swatch": value } as CSSProperties : undefined} disabled={disabled}
+      data-empty={value ?? shown ? undefined : ""} style={value ?? shown ? { "--chalklee-swatch": value ?? shown } as CSSProperties : undefined} disabled={disabled}
       onMouseDown={event => event.preventDefault()} onClick={() => setOpen(now => !now)}>
-      {prefix}<span aria-hidden="true" />{value ? null : <em>{auto ?? "无"}</em>}<ChevronDown size={12} aria-hidden="true" />
+      {prefix}<span aria-hidden="true" />{value ?? shown ? null : <em>{auto ?? "无"}</em>}<ChevronDown size={12} aria-hidden="true" />
     </button>
     {open ? createPortal(<div ref={popover} className="chalklee-style-color-popover"
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-      <ChalkLeeTextColorPalette current={value} resetLabel={auto ?? null}
+      <ChalkLeeTextColorPalette current={value} resetLabel={reset}
         onPick={color => { onChange(color); setOpen(false); }} />
     </div>, document.body) : null}
   </>;

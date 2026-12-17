@@ -1,10 +1,12 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeDesign, ChalkLeeDocument, ChalkLeePageAppearance, ChalkLeeTextAppearance } from "@chalklee/format";
-import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
+import { chalkLeeDecorationsWithoutMarks } from "../../../shared/document/paperMarks";
 import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
 import type { ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -18,8 +20,25 @@ export interface ChalkLeeLookPreview {
 }
 
 /** How the document would look with the layout, drawn without writing anything; `previous` is the layout it is in. */
-export function chalkLeeLayoutLookPreview(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeLookPreview {
-  const applied = applyChalkLeeLayout(document, layout, previous);
+export const chalkLeeLayoutLookPreview = (document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeLookPreview =>
+  withTitleLook(lookPreviewOf(document, applyChalkLeeLayout(document, layout, previous)), document);
+
+/**
+ * A title still carrying the application's own spacing and size loses them with the template, so the preview draws it
+ * the template's way over them. The paper's own title is 16pt on lines 1.95 high.
+ */
+function withTitleLook(preview: ChalkLeeLookPreview, document: ChalkLeeDocument): ChalkLeeLookPreview {
+  const title = chalkLeePlainTitle(document);
+  if (!title) return preview;
+  const look = chalkLeeCssDeclarations(preview.css, ["h1"]), at = `h1[data-node-id="${String(title.attrs?.id)}"]`;
+  const rule = (property: string, plain: string) => `${property}: ${look.get(property) ?? plain} !important;`;
+  return { ...preview, css: `${preview.css}\n${at} { ${rule("font-size", "16pt")} ${rule("line-height", "1.95")} ${rule("margin-top", "0")} ${rule("margin-bottom", "0")} } ${at} span { font-size: inherit !important; }` };
+}
+
+export const chalkLeePaletteLookPreview = (document: ChalkLeeDocument, palette: ChalkLeePalette | null, template?: ChalkLeeLayout): ChalkLeeLookPreview =>
+  lookPreviewOf(document, chalkLeeDocumentInPalette(document, palette, template));
+
+function lookPreviewOf(document: ChalkLeeDocument, applied: ChalkLeeDocument): ChalkLeeLookPreview {
   const boxes: ChalkLeeBoxStylePreview = {};
   let index = 0;
   for (const node of applied.content.content) {
@@ -37,10 +56,15 @@ function sortedJson(value: unknown): string {
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 }
 
-const lookOf = (document: ChalkLeeDocument) => sortedJson({
-  appearance: document.appearance,
+/** What built-in templates draw a little better since 2026-12-17: a document that took one before is in it all the same. */
+const asBefore = (look: string) => look.replaceAll(" background-clip: text !important;", "").replaceAll(" min-height: 1lh;", "")
+  .replaceAll(" [data-chalklee-box] > [data-chalklee-frame-label] > [data-chalklee-frame-bracket] { display: none; }", "");
+
+const lookOf = (document: ChalkLeeDocument) => asBefore(sortedJson({
+  appearance: { ...document.appearance, pageDecorations: chalkLeeDecorationsWithoutMarks(document.appearance.pageDecorations), ...(document.appearance.design ? { design: { ...document.appearance.design,
+    ...(document.appearance.design.name ? { name: chalkLeeLayoutNameNow(document.appearance.design.name) } : {}) } } : {}) },
   boxes: document.content.content.filter(node => node.type === "box").map(node => node.attrs)
-});
+}));
 
 /**
  * Whether the document still looks the way the template makes it, its boxes included: taking the template again
@@ -51,10 +75,17 @@ export function chalkLeeLooksLike(document: ChalkLeeDocument, layout: ChalkLeeLa
 }
 
 /** The layout given to the open document as one undoable step, with the document it makes. */
-export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: (nodes: JSONContent[], document: ChalkLeeDocument) => JSONContent[], previous?: ChalkLeeLayout) {
-  const next = applyChalkLeeLayout(document, layout, previous);
-  return { document: next, transaction: chalkLeeAgentDocumentTransaction(state, next, nodes => prepare(nodes, next)) };
+export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: PrepareNodes, previous?: ChalkLeeLayout) {
+  return lookTransaction(state, applyChalkLeeLayout(document, layout, previous), prepare);
 }
+
+/** The document's colours changed as one undoable step, with the document it makes. */
+export const chalkLeePaletteTransaction = (state: EditorState, document: ChalkLeeDocument, palette: ChalkLeePalette | null, template: ChalkLeeLayout | undefined, prepare: PrepareNodes) =>
+  lookTransaction(state, chalkLeeDocumentInPalette(document, palette, template), prepare);
+
+type PrepareNodes = (nodes: JSONContent[], document: ChalkLeeDocument) => JSONContent[];
+const lookTransaction = (state: EditorState, next: ChalkLeeDocument, prepare: PrepareNodes) =>
+  ({ document: next, transaction: chalkLeeAgentDocumentTransaction(state, next, nodes => prepare(nodes, next)) });
 
 /** The document's CSS with a heading preset. */
 export function chalkLeeHeadingLookCss(design: ChalkLeeDesign | null | undefined, preset: ChalkLeeHeadingPreset) {
@@ -95,7 +126,7 @@ export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: Ch
 export function chalkLeeCurrentLayoutName(document: Pick<ChalkLeeDocument, "appearance">): string | null {
   const { appearance } = document;
   const named = appearance.design?.name?.trim();
-  if (named && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(named)) return named;
+  if (named && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(named)) return chalkLeeLayoutNameNow(named);
   const plain = !appearance.design?.css?.trim() && !Object.keys(appearance.boxStyles ?? {}).length && !appearance.headerFooter
     && !appearance.questionNumbering && !appearance.pageDecorations?.length;
   return plain ? CHALKLEE_NO_LAYOUT : null;

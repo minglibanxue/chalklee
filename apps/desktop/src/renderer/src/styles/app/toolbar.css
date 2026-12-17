@@ -607,8 +607,9 @@
 }
 
 /* 排版's own middle: what is picked on the paper, then the word controls acting on all of it. */
-/* It gives way before the modes at the right end do: those stay reachable in the narrowest window. */
-.chalklee-toolbar-typeset-group { display: flex; flex: 0 1 auto; align-items: center; gap: 1px; min-width: 0; overflow: hidden; }
+/* It gives way before the modes at the right end do: those stay reachable in the narrowest window. What has no room
+   wraps below the one line shown, so a control is there whole or not at all; the panel beside the paper has them all. */
+.chalklee-toolbar-typeset-group { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 1px; min-width: 0; height: var(--chalklee-toolbar-h); overflow: clip; }
 .chalklee-typeset-scope {
   display: inline-flex; flex: none; align-items: baseline; gap: 6px; height: var(--chalklee-toolbar-h); align-items: center;
   margin-right: 6px; padding: 0 10px; border-radius: var(--chalklee-toolbar-radius);

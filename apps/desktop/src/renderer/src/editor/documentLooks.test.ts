@@ -1,3 +1,4 @@
+import { chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
 import { getSchema } from "@tiptap/core";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
@@ -87,7 +88,7 @@ describe("one heading's formatting for every heading of its level", () => {
 });
 
 describe("whether a document still looks like its template", () => {
-  const template = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "天蓝")!;
+  const template = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "胶囊")!;
   let next = 0;
   const taken = () => {
     const document = createEmptyChalkLeeDocument("三角形", () => `node_${++next}`);
@@ -100,6 +101,14 @@ describe("whether a document still looks like its template", () => {
     expect(chalkLeeLooksLike(document, template)).toBe(true);
     const { design, ...rest } = document.appearance;
     expect(chalkLeeLooksLike({ ...document, appearance: { ...rest, design } as typeof document.appearance }, template)).toBe(true);
+  });
+
+  it("does with 密封线 and 水印 turned on: they are the paper's, not the look's", () => {
+    const document = taken();
+    document.appearance.pageDecorations = chalkLeeWithPaperMarks(undefined, document.appearance.page, { seal: true, watermark: "育才中学" });
+    expect(chalkLeeLooksLike(document, template)).toBe(true);
+    document.appearance.pageDecorations.push({ place: "right", svg: "<svg viewBox=\"0 0 8 8\"><rect width=\"8\" height=\"8\"/></svg>" });
+    expect(chalkLeeLooksLike(document, template)).toBe(false);
   });
 
   it("does not once an answer style or a box was changed", () => {
@@ -119,8 +128,8 @@ describe("a document in no template", () => {
   it("is in 无 when it never took a look, and taking 无 back leaves no template name", () => {
     const plain = createEmptyChalkLeeDocument("试卷");
     expect(chalkLeeCurrentLayoutName(plain)).toBe("无");
-    const styled = applyChalkLeeLayout(plain, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "蓝绿")!);
-    expect(chalkLeeCurrentLayoutName(styled)).toBe("蓝绿");
+    const styled = applyChalkLeeLayout(plain, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "简线")!);
+    expect(chalkLeeCurrentLayoutName(styled)).toBe("简线");
     const back = applyChalkLeeLayout(styled, CHALKLEE_BUILTIN_LAYOUTS[0]);
     expect(CHALKLEE_BUILTIN_LAYOUTS[0].name).toBe("无");
     expect(back.appearance.design).toBeUndefined();

@@ -411,6 +411,7 @@
 ) {
   display: none !important;
 }
+.chalklee-editor-scroll[tabindex="-1"]:focus { outline: none; }
 /* Laid out, no question is being written: the frame of the one the caret was in goes too. */
 .chalklee-paper[data-typesetting="true"] .chalklee-question-object::before { opacity: 0 !important; }
 .chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-question-object:is(.selected, .ProseMirror-selectednode, .focused) {

@@ -27,17 +27,17 @@ export function ChalkLeeTypesetActions({ looks, picked, askAssistant, onOpenTemp
 }
 
 function TemplateMenu({ looks, onOpenTemplates }: { looks: ChalkLeeDocumentLooks; onOpenTemplates(): void }) {
-  const { taken, changed, own, canSave, save, update, dialog } = useChalkLeeTemplateLibrary(looks);
+  const { template, palette, taken, changed, own, canSave, save, update, dialog } = useChalkLeeTemplateLibrary(looks);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const name = looks.current ?? CHALKLEE_NO_LAYOUT;
   const items: AppContextMenuItem[] = [
     { value: "pick", label: "换模板", icon: <LayoutTemplate size={14} />, action: true, onSelect: onOpenTemplates },
     ...(canSave ? [{ value: "save", label: "存为新模板", icon: <FilePlus2 size={14} />, action: true, onSelect: save }] : []),
-    ...(taken && own && changed ? [{ value: "update", label: `更新“${taken.name}”`, icon: <RefreshCw size={14} />, action: true, onSelect: () => void update(taken) }] : []),
+    ...(taken && own && (changed || palette) ? [{ value: "update", label: `更新“${taken.name}”`, icon: <RefreshCw size={14} />, action: true, onSelect: () => void update(taken) }] : []),
     // A built-in template stays the app's: editing it makes the teacher's own copy.
     ...(taken && looks.editSample && taken.name !== CHALKLEE_NO_LAYOUT ? [own
-      ? { value: "edit", label: `编辑“${taken.name}”`, icon: <PencilRuler size={14} />, action: true, separatorBefore: true, onSelect: () => looks.editSample?.(taken, false) }
+      ? { value: "edit", label: `编辑“${taken.name}”`, icon: <PencilRuler size={14} />, action: true, separatorBefore: true, onSelect: () => looks.editSample?.(template!, false) }
       : { value: "edit", label: `复制并编辑“${taken.name}”`, icon: <CopyPlus size={14} />, action: true, separatorBefore: true, onSelect: () => looks.editSample?.(taken, true) }] : [])
   ];
   return <>

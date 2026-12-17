@@ -21,10 +21,32 @@ function handout(): ChalkLeeDocument {
   ];
   return document;
 }
-const handoutLayout = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "蓝绿")!;
+const handoutLayout = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "简线")!;
 const valid = (document: ChalkLeeDocument) => [...chalkLeeSchemaErrors(document), ...validateChalkLeeSemantics(document).map(issue => issue.message)];
 
 describe("ChalkLee layouts", () => {
+  it("draws the headings the template's way over a look set under the last one, and keeps what the template says nothing of", () => {
+    const document = handout();
+    document.appearance.styles = { version: 1, paragraphs: {
+      h2: { id: "h2", name: "标题 2", look: { color: "#FFC000", background: "#00B050" } }, h6: { id: "h6", name: "标题 6", look: { italic: true } }, "q.stem": { id: "q.stem", name: "题干", look: { color: "#1F4E78" } }
+    } };
+    const slanted = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!;
+    expect(Object.keys(applyChalkLeeLayout(document, slanted).appearance.styles?.paragraphs ?? {})).toEqual(["h6", "q.stem"]);
+  });
+
+  it("shows the template's own title where the application had written a size and spacing on it, and keeps the teacher's", () => {
+    const written = (attrs: object, fontSizePt: number) => {
+      const document = handout();
+      document.content.content[0] = { type: "heading", attrs: { id: "title", level: 1, textAlign: "center", lineHeight: 1.95, spaceBeforePt: 0, spaceAfterPt: 0, ...attrs },
+        content: [{ type: "text", text: "一元二次方程", marks: [{ type: "textStyle", attrs: { fontSizePt } }, { type: "bold" }] }] };
+      return applyChalkLeeLayout(document, handoutLayout).content.content[0];
+    };
+    expect(written({}, 16)).toEqual({ type: "heading", attrs: { id: "title", level: 1, textAlign: "center" }, content: [{ type: "text", text: "一元二次方程", marks: [{ type: "bold" }] }] });
+    expect(written({}, 22)).toMatchObject({ attrs: { id: "title", level: 1, textAlign: "center" }, content: [{ marks: [{ type: "textStyle", attrs: { fontSizePt: 22 } }, { type: "bold" }] }] });
+    // Spacing the teacher set is the teacher's, all of it.
+    expect(written({ spaceAfterPt: 18 }, 16)).toMatchObject({ attrs: { lineHeight: 1.95, spaceAfterPt: 18 } });
+  });
+
   it("gives each box the layout's style with its title and keeps every word and title", () => {
     const before = handout();
     const after = applyChalkLeeLayout(before, handoutLayout);
@@ -37,7 +59,7 @@ describe("ChalkLee layouts", () => {
     ]);
     expect(JSON.stringify(boxes.map(node => node.content))).toBe(JSON.stringify(before.content.content.slice(1).map(node => (node as ChalkLeeBoxNode).content)));
     expect(after.appearance.headerFooter?.header?.right).toContain("{page}");
-    expect(after.appearance.design?.name).toBe("蓝绿");
+    expect(after.appearance.design?.name).toBe("简线");
     expect(valid(after)).toEqual([]);
     // The original document is left as it was.
     expect((before.content.content[1] as ChalkLeeBoxNode).attrs.styleRef).toBe("old.note");
@@ -209,7 +231,7 @@ describe("ChalkLee layouts", () => {
     let next = 0;
     const document = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
     document.content.content.push(box("warn", { label: "易错提醒" }, "开方要非负"), box("tips", { label: "解题技巧" }, "先化简"), box("odd", { label: "阅读材料" }, "一段材料"));
-    const result = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "深蓝")!);
+    const result = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "色带")!);
     const refs = Object.fromEntries(result.content.content.filter((node): node is ChalkLeeBoxNode => node.type === "box").map(node => [node.attrs.id, node.attrs.styleRef ?? null]));
     expect(refs).toEqual({ warn: "box.note", tips: "box.method", odd: null });
     expect(valid(result)).toEqual([]);

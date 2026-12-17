@@ -158,9 +158,10 @@ export function chalkLeePristineBodySelectionPosition(doc: ProseMirrorNode): num
     || Number(heading.attrs.level) !== 1
     || !heading.textContent.trim()
     || heading.attrs.textAlign !== "center"
-    || Number(heading.attrs.lineHeight) !== 1.95
-    || Number(heading.attrs.spaceBeforePt) !== 0
-    || Number(heading.attrs.spaceAfterPt) !== 0
+    // A document made before 2026-12-18 has the title's look written on it: 1.95 lines high with nothing around it.
+    || ![null, undefined, 1.95].includes(heading.attrs.lineHeight)
+    || Number(heading.attrs.spaceBeforePt ?? 0) !== 0
+    || Number(heading.attrs.spaceAfterPt ?? 0) !== 0
     || heading.childCount !== 1
     || !heading.firstChild?.isText
     || paragraph.type.name !== "paragraph"
@@ -178,7 +179,7 @@ export function chalkLeePristineBodySelectionPosition(doc: ProseMirrorNode): num
   ];
   if (plainAttributes.some((attribute) => paragraph.attrs[attribute] != null)) return null;
   const titleMarks = new Map(heading.firstChild.marks.map((mark) => [mark.type.name, mark.attrs]));
-  if (!titleMarks.has("bold") || Number(titleMarks.get("textStyle")?.fontSizePt) !== 16) return null;
+  if (!titleMarks.has("bold") || Number(titleMarks.get("textStyle")?.fontSizePt ?? 16) !== 16) return null;
   return heading.nodeSize + 1;
 }
 

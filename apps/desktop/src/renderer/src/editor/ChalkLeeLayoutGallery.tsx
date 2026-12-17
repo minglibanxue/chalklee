@@ -3,6 +3,7 @@ import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -25,6 +26,13 @@ export interface ChalkLeeDocumentLooks {
   /** `previous` is the layout the document is in, whose body text it leaves (see `chalkLeeLayoutAppliedBody`). */
   preview(layout: ChalkLeeLayout | null, previous?: ChalkLeeLayout): void;
   apply(layout: ChalkLeeLayout, previous?: ChalkLeeLayout): void;
+  /** The colours chosen for the document over its template's; null for the template's own. */
+  palette: ChalkLeePalette | null;
+  /** Whether the look has colours to change: 无 has none. */
+  coloured: boolean;
+  /** Shows the document in other colours, its template's own (`null`), or as it is (`undefined`). */
+  previewPalette(palette: ChalkLeePalette | null | undefined, template?: ChalkLeeLayout): void;
+  applyPalette(palette: ChalkLeePalette | null, template?: ChalkLeeLayout): void;
   /** Whether the document still looks the way the template makes it, not changed since it was taken. */
   looksLike(layout: ChalkLeeLayout): boolean;
   /** The document now goes by this template, whose look it is. */
@@ -149,12 +157,17 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
   const fail = (action: string) => (error: unknown) => looks.notice(`无法${action}：${error instanceof Error ? error.message : String(error)}`);
   const names = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => layout.name));
   // The template the document took, and whether it has been changed since: a heading or answer style, a box.
-  const taken = useMemo(() => looks.current ? (saved ?? []).find(layout => layout.name === looks.current)
+  const template = useMemo(() => looks.current ? (saved ?? []).find(layout => layout.name === looks.current)
     ?? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === looks.current) : undefined, [looks.current, saved]);
+  // Colours chosen over the template's are not a change to it: every template shows in them, and taking one keeps them.
+  // A template saved in a palette has that one for its own.
+  const palette = template && looks.palette && chalkLeePaletteOf(template.design?.css)?.id === looks.palette.id ? null : looks.palette;
+  const shown = useCallback((layout: ChalkLeeLayout) => chalkLeeTemplateInPalette(layout, palette), [palette]);
+  const taken = useMemo(() => template && shown(template), [template, shown]);
   const changed = useMemo(() => Boolean(taken && !looks.looksLike(taken)), [taken, looks]);
   const own = Boolean(taken && (saved ?? []).some(layout => layout.name === taken.name));
-  // A look not in the gallery as it is can be kept for later papers.
-  const canSave = Boolean(library && saved && (!taken || changed));
+  // A look not in the gallery as it is, or in other colours, can be kept for later papers.
+  const canSave = Boolean(library && saved && (!taken || changed || palette && looks.coloured));
   const save = () => {
     const base = !looks.current ? "我的模板" : taken ? `${looks.current} 副本` : looks.current;
     let name = base.slice(0, NAME_LIMIT);
@@ -173,11 +186,11 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
     .catch(fail("更新"));
   const dialog = saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
     onSaved={savedAs} onClose={() => setSaving(null)} /> : null;
-  return { library, saved, setSaved, taken, changed, own, canSave, save, update, fail, dialog };
+  return { library, saved, setSaved, template, palette, shown, taken, changed, own, canSave, save, update, fail, dialog };
 }
 
 export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
-  const { library, saved, setSaved, taken, changed, canSave, save, update, fail, dialog } = useChalkLeeTemplateLibrary(looks);
+  const { library, saved, setSaved, template, palette, shown, taken, changed, canSave, save, update, fail, dialog } = useChalkLeeTemplateLibrary(looks);
   const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   // Nothing stays previewed once the gallery is gone.
@@ -202,8 +215,9 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
     }).catch(fail("删除"));
   const openMenu = (layout: ChalkLeeLayout, own: boolean, x: number, y: number) => setMenu({ layout, own, x, y });
 
+  const tiles = useMemo(() => new Map([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => [layout, shown(layout)])), [saved, shown]);
   const tile = ({ layout, saved: own }: Tile) => {
-    const current = looks.current === layout.name;
+    const current = template === layout, look = tiles.get(layout) ?? layout;
     const edited = current && changed;
     // The teacher's own can be edited, renamed and deleted; a built-in one copied to edit, except 无, which has nothing to copy.
     const hasMenu = own || ((Boolean(looks.editSample) || Boolean(looks.newDocument)) && layout.name !== CHALKLEE_NO_LAYOUT);
@@ -211,11 +225,11 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
       <div key={`${own ? "mine" : "builtin"}-${layout.name}`} className="chalklee-box-style-thumb-cell chalklee-layout-thumb-cell">
         <button type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current}
           title={edited ? `${layout.name}（已修改，点击恢复原样）` : layout.name}
-          onMouseEnter={() => hover.enter(layout)} onMouseLeave={hover.leave}
-          onFocus={() => hover.enter(layout)} onBlur={hover.leave}
-          onClick={() => { hover.cancel(); looks.apply(layout, taken); }}
+          onMouseEnter={() => hover.enter(look)} onMouseLeave={hover.leave}
+          onFocus={() => hover.enter(look)} onBlur={hover.leave}
+          onClick={() => { hover.cancel(); looks.apply(look, taken); }}
           onContextMenu={hasMenu ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
-          <ChalkLeeLookSheet layout={layout} body={looks.bodyFor(layout, taken)} />
+          <ChalkLeeLookSheet layout={look} body={looks.bodyFor(look, taken)} />
           {renaming === layout.name ? null : <small>{layout.name}
             {edited ? <span className="chalklee-layout-default-badge">已修改</span> : null}</small>}
         </button>
@@ -257,13 +271,13 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
         </div>
       </div>
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.layout.name}的操作`} onClose={() => setMenu(null)} items={[
-        ...(looks.newDocument ? [{ value: "new", label: "用它新建文档", icon: <FilePlus2 size={14} />, onSelect: () => looks.newDocument?.(menu.layout) }] : []),
-        ...(menu.own && changed && looks.current === menu.layout.name ? [{ value: "update", label: "更新为当前样子", icon: <RefreshCw size={14} />,
+        ...(looks.newDocument ? [{ value: "new", label: "用它新建文档", icon: <FilePlus2 size={14} />, onSelect: () => looks.newDocument?.(shown(menu.layout)) }] : []),
+        ...(menu.own && (changed || palette) && template === menu.layout ? [{ value: "update", label: "更新为当前样子", icon: <RefreshCw size={14} />,
           onSelect: () => void update(menu.layout) }] : []),
         // A built-in template stays the app's: editing it makes the teacher's own copy.
         ...(looks.editSample ? [menu.own
           ? { value: "sample", label: "编辑", icon: <PencilRuler size={14} />, onSelect: () => looks.editSample?.(menu.layout, false) }
-          : { value: "sample", label: "复制并编辑", icon: <CopyPlus size={14} />, onSelect: () => looks.editSample?.(menu.layout, true) }] : []),
+          : { value: "sample", label: "复制并编辑", icon: <CopyPlus size={14} />, onSelect: () => looks.editSample?.(shown(menu.layout), true) }] : []),
         ...(menu.own ? [
           { value: "rename", label: "改名", icon: <PencilLine size={14} />, onSelect: () => setRenaming(menu.layout.name) },
           { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }

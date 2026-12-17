@@ -16,12 +16,9 @@ export function createEmptyChalkLeeDocument(
       content: [
         {
           type: "heading",
-          attrs: { id: createId(), level: 1, textAlign: "center", lineHeight: 1.95, spaceBeforePt: 0, spaceAfterPt: 0 },
-          content: [{
-            type: "text",
-            text: title,
-            marks: [{ type: "bold" }, { type: "textStyle", attrs: { fontSizePt: 16 } }]
-          }]
+          // No size or spacing of its own: the paper's own title look, and a template's or 排版's the moment there is one.
+          attrs: { id: createId(), level: 1, textAlign: "center" },
+          content: [{ type: "text", text: title, marks: [{ type: "bold" }] }]
         },
         { type: "paragraph", attrs: { id: createId() } }
       ]
@@ -48,11 +45,8 @@ export function createChalkLeeDocumentFromLayout(
 ): ChalkLeeDocument {
   const title = requestedTitle.trim() || "未命名讲义";
   const base = createEmptyChalkLeeDocument(title, createId, now);
-  // A template that sets the title's look says how big it is, and a run's own size would win over it: the plain
-  // title a new document opens with carries one, so it comes off for the template to speak.
-  const plain = layout.styles?.paragraphs?.h1 ? withoutTitleSize(base) : base;
   const skeleton = layout.content ? renameIds(layout.content, createId) : null;
-  const withSkeleton = skeleton ? { ...plain, content: withTitle(skeleton, title) } : plain;
+  const withSkeleton = skeleton ? { ...base, content: withTitle(skeleton, title) } : base;
   const document = applyChalkLeeLayout(withSkeleton, layout);
   return skeleton ? withoutForeignReferences(document) : document;
 }
@@ -73,21 +67,6 @@ function withoutForeignReferences(document: ChalkLeeDocument): ChalkLeeDocument 
     return [item];
   });
   document.content.content = keep(document.content.content) as ChalkLeeRootNode["content"];
-  return document;
-}
-
-/** The document's title heading with no size of its own, so the style sheet's `h1` sets it. */
-function withoutTitleSize(document: ChalkLeeDocument): ChalkLeeDocument {
-  const first = document.content.content[0] as { type?: unknown; attrs?: Record<string, unknown>; content?: unknown[] } | undefined;
-  if (first?.type !== "heading" || Number(first.attrs?.level) !== 1) return document;
-  for (const run of (first.content ?? []) as Array<{ type?: unknown; marks?: Array<{ type?: unknown; attrs?: Record<string, unknown> }> }>) {
-    if (run.type !== "text" || !Array.isArray(run.marks)) continue;
-    run.marks = run.marks.flatMap(mark => {
-      if (mark.type !== "textStyle" || !mark.attrs) return [mark];
-      const { fontSizePt: _size, ...rest } = mark.attrs;
-      return Object.keys(rest).length ? [{ ...mark, attrs: rest }] : [];
-    });
-  }
   return document;
 }
 

@@ -14,6 +14,8 @@ import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } 
 import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel } from "./latinFont";
 import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
+import { ChalkLeePalettes } from "./ChalkLeePalettes";
+import type { ChalkLeePalette } from "../../../shared/document/palettes";
 import { ChalkLeeBodyParagraph, ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeHeadingLevelsIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeClassKey, chalkLeeDocumentCategories } from "./questionCategories";
@@ -48,7 +50,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * and the template's boxes list (default box + titled box types, with add/rename/delete and transparent match rules)
  * sit right alongside “样式” so every configurable part is visible in one overview.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, looks, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -61,6 +63,10 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   onBodyChange(patch: ChalkLeeBodyPatch): void;
   /** The whole look, chosen from the layouts. */
   looks?: ChalkLeeDocumentLooks;
+  /** 排版 lists the templates first on its pane, so they take no row here; their page opens over this. */
+  templateListed?: boolean;
+  /** A template being edited: its colours, all changed together. */
+  palettes?: { palette: ChalkLeePalette | null; preview(palette: ChalkLeePalette | null | undefined): void; apply(palette: ChalkLeePalette | null): void };
   /** Question numbers and answers only matter to a document with questions. */
   hasQuestions: boolean;
   /** The row whose choices show, kept by the editor so they still show when the properties come back. */
@@ -209,8 +215,9 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     <section className="chalklee-property-group chalklee-document-styles" aria-label="全文">
       <header>全文</header>
       <div className="chalklee-property-card">
-        {parts.layout ? row("layout") : null}
+        {parts.layout && !templateListed ? row("layout") : null}
         {row("body")}
+        {palettes ? <ChalkLeePalettes palette={palettes.palette} native={null} onPreview={palettes.preview} onPick={palettes.apply} /> : null}
       </div>
       {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
     </section>

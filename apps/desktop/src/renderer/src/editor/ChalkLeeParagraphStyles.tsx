@@ -157,7 +157,7 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
         <span>{item.name}</span>
         {/* A class says how it numbers, 例1; a kind whose look was changed says so. */}
         {classOfRow(item.key) !== null ? <small>{chalkLeeCategoryFirstNumber(editor.state.doc, classOfRow(item.key)!)}</small>
-          : chalkLeeStyleIsOwn(editor.state, item.key) ? <small>已改</small> : null}
+          : <>{chalkLeeStyleIsOwn(editor.state, item.key) ? <small>已改</small> : null}<KindSample editor={editor} styleKey={item.key} /></>}
         <ChevronRight size={14} aria-hidden="true" />
       </button>)}
       {trail}
@@ -178,6 +178,15 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
         : <ChalkLeeStyleDetail key={shown.key} editor={editor} body={body} css={css} styleKey={shown.key} />}
     </InspectorSubpage> : null}
   </section>;
+}
+
+/** A kind as the paper draws it now, in two words on a scrap of paper: its face, weight, colour and fill. None where the paper has none of it. */
+function KindSample({ editor, styleKey }: { editor: Editor; styleKey: string }) {
+  const shown = useChalkLeeShownLook(editor, chalkLeeStyleSelector(styleKey));
+  return shown ? <span className="chalklee-kind-sample" aria-hidden="true" style={{
+    color: shown.color, ...(shown.background ? { background: shown.background } : {}), fontFamily: shown.families.map(quoteCssFontFamily).join(", "),
+    fontWeight: shown.bold ? 700 : 400, ...(shown.italic ? { fontStyle: "italic" } : {}), ...(shown.underline ? { textDecoration: "underline" } : {})
+  }}>文字</span> : null;
 }
 
 /**
@@ -228,6 +237,8 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
   const { askAssistant } = useChalkLeeInspector();
   const numbered = isChalkLeeNumberedCategory(category);
   const name = chalkLeeCategoryNameIn(editor.state.doc, category);
+  const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, frameName = chalkLeeClassFrameName(layout, category);
+  const badged = Boolean(frameName && /frame-bracket\][^}]*display: none/.test(layout?.boxStyles[frameName]?.css ?? ""));
   if (part) {
     const key = numbered ? chalkLeeQuestionStyleKeyOf(category, part) : `q.${part}`;
     const partName = `${name}的${CLASS_PARTS.find(item => item.part === part)?.name ?? ""}`;
@@ -263,7 +274,8 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
           <AppSelect className="chalklee-property-select" label={`${name}编号写法`} menuWidth="fit" menuAlign="end" value={numbering.numberStyle}
             options={NUMBER_STYLES} onChange={value => number({ numberStyle: value as typeof numbering.numberStyle })} />
         </div>
-        <ToggleRow label="用【】括起" checked={numbering.brackets} onChange={on => number({ brackets: on ? true : null })} />
+        {/* A badge (胶囊's 例 1) sets the number apart itself and prints no 【】. */}
+        {badged ? null : <ToggleRow label="用【】括起" checked={numbering.brackets} onChange={on => number({ brackets: on ? true : null })} />}
         <ColorRow label="前缀颜色" value={numbering.labelColor ?? null} auto="随数字" onChange={color => number({ labelColor: color })} />
         <ColorRow label="数字颜色" value={numbering.color ?? null} auto="自动" onChange={color => number({ color })} />
       </div>
@@ -390,7 +402,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true }:
         <ToggleRow label="加粗" checked={look.fontWeight ? look.fontWeight === "bold" : Boolean(shown?.bold)} onChange={on => onPatch({ fontWeight: on ? "bold" : "normal" })} />
         <ToggleRow label="斜体" checked={look.italic ?? Boolean(shown?.italic)} onChange={on => onPatch({ italic: on })} />
         <ToggleRow label="下划线" checked={look.underline ?? Boolean(shown?.underline)} onChange={on => onPatch({ underline: on })} />
-        <ColorRow label="字色" value={look.color ?? null} auto="自动" onChange={color => onPatch({ color })} />
+        <ColorRow label="字色" value={look.color ?? null} shown={shown?.color} auto="自动" onChange={color => onPatch({ color })} />
       </div>
     </section>
     <section className="chalklee-inspector-section" aria-label="段落">
@@ -416,7 +428,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true }:
     {whole ? null : <section className="chalklee-inspector-section" aria-label="边框与底色">
       <header><strong>边框与底色</strong></header>
       <div className="chalklee-property-card">
-        <ColorRow label="底色" value={look.background ?? null} auto="无" onChange={background => onPatch({ background })} />
+        <ColorRow label="底色" value={look.background ?? null} shown={shown?.background} auto="无" reset={css?.trim() ? "随模板" : "无"} onChange={background => onPatch({ background })} />
         <ToggleRow label="边框" checked={Boolean(border)} onChange={on => onPatch({ border: on ? { style: "solid", widthPt: .75, color: "#c9ccd2" } : null })} />
         {border ? <>
           <div className="chalklee-property-row">
@@ -454,10 +466,10 @@ function AlignRow({ name, look, shown = null, onPatch }: { name: string; look: C
 }
 
 /** A color of a style, picked from the same palette as the toolbar's text color; `auto` names taking it off. */
-function ColorRow({ label, value, auto, onChange }: { label: string; value: string | null; auto?: string; onChange(color: string | null): void }) {
+function ColorRow({ label, value, shown, auto, reset, onChange }: { label: string; value: string | null; shown?: string | null; auto?: string; reset?: string; onChange(color: string | null): void }) {
   return <div className="chalklee-property-row">
     <span>{label}</span>
-    <ChalkLeeStyleColor label={label} value={value} auto={auto} onChange={onChange} />
+    <ChalkLeeStyleColor label={label} value={value} shown={shown} auto={auto} {...(reset ? { reset } : {})} onChange={onChange} />
   </div>;
 }
 

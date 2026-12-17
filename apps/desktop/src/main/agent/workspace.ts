@@ -16,6 +16,8 @@ import { documentNote, documentSearchWords, matchDocumentSearch } from "../../sh
 import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName, type QuestionSnapshot } from "../../shared/questionBank/search";
 import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy";
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
+import { CHALKLEE_PALETTES, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "../../shared/document/palettes";
+import { chalkLeePaperMarks } from "../../shared/document/paperMarks";
 import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
@@ -1002,6 +1004,8 @@ export class AgentWorkspaceService {
           return [place, { widthPt: Math.round(area.width * 10) / 10, heightPt: Math.round(area.height * 10) / 10 }];
         })),
         layouts: layouts.map(layout => ({ name: layout.name, builtIn: layout.builtIn })),
+        palette: chalkLeePaletteOf(appearance.design?.css)?.name ?? null, palettes: CHALKLEE_PALETTES.map(palette => palette.name),
+        ...(({ seal, watermark }) => ({ sealLine: seal, watermark }))(chalkLeePaperMarks(appearance.pageDecorations)),
         metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, subject: current.document.metadata.subject ?? null, note: documentNote(current.document.metadata.note), citation: current.document.metadata.citation ?? null },
         hideCitations: appearance.hideCitations === true, showDifficulty: appearance.showDifficulty === true,
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
@@ -1018,16 +1022,18 @@ export class AgentWorkspaceService {
     }
     // The template the document is in, whose body text it leaves as 无 or another template does.
     let previous: ChalkLeeLayout | undefined;
-    if (resolved && this.options.layouts) {
+    if ((resolved || patch.palette !== undefined) && this.options.layouts) {
       const current = await this.run(() => this.currentDocument(candidate));
       const name = chalkLeeLayoutName(current.document);
       previous = name ? await this.options.layouts.find(name) ?? undefined : undefined;
+      // Another template by name takes the colours the document was given, as in the app; one taken from a file comes in that file's.
+      if (resolved && layout && "name" in layout && patch.palette === undefined) resolved = chalkLeeTemplateInPalette(resolved, chalkLeePaletteOf(current.document.appearance.design?.css));
     }
     // A new layout can give boxes other styles, and a changed question style respaces its questions: the edit then
     // covers the content as well as the look.
     const content = Boolean(resolved || patch.questionStyles);
     const changed = Object.keys(patch).length || resolved
-      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved, ...(previous ? { previousLayout: previous } : {}) } : {}) }), [], content ? "document" : "appearance")
+      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}) }), [], content ? "document" : "appearance")
       : null;
     if (!saveLayoutAs) {
       if (!changed) throw new Error("请提供要修改的样式，或用 saveLayoutAs 保存当前样式。");

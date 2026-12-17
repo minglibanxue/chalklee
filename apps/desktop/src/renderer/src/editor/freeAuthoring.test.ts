@@ -109,6 +109,9 @@ describe("ChalkLee free-flow question authoring", () => {
   it("selects only the untouched default body paragraph as the initial editing target", () => {
     const pristine = pristineDocument();
     expect(chalkLeePristineBodySelectionPosition(pristine)).toBe(pristine.firstChild!.nodeSize + 1);
+    // A new document's title says nothing of its size and spacing since 2026-12-18.
+    const title = schema.nodes.heading.create({ id: "title", level: 1, textAlign: "center" }, schema.text("九年级数学测试", [schema.marks.bold.create()]));
+    expect(chalkLeePristineBodySelectionPosition(schema.nodes.doc.create(null, [title, paragraph("pristine_body")]))).toBe(title.nodeSize + 1);
 
     const heading = pristine.firstChild!;
     const body = pristine.lastChild!;

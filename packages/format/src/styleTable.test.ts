@@ -43,12 +43,23 @@ describe("ChalkLee style table", () => {
       "role.byline": style("role.byline", { color: "#666666" })
     });
     const css = chalkLeeStyleTableCss(styles);
-    expect(css).toContain('[data-pstyle="h2"] { font-size: 14pt; text-align: center; margin-top: 12pt; }');
-    expect(css).toContain('[data-pstyle="body"]:not(:where([data-chalklee-region] *, [data-chalklee-option] *)) { line-height: 1.75; text-indent: 21pt; }');
-    expect(css).toContain('[data-chalklee-region="stem"] p { font-weight: 700; }');
+    expect(css).toContain('[data-pstyle="h2"] { font-size: 14pt; text-align: center; margin-top: 12pt; margin-left: auto; margin-right: auto; }');
+    expect(css).toMatch(/\[data-pstyle="body"\]:not\(:where\(.+\)\) \{ line-height: 1\.75; text-indent: 21pt; \}/);
+    expect(css).toMatch(/\[data-chalklee-region="stem"\] p, .+ \{ font-weight: 700; \}/);
     expect(css).toContain('[data-pstyle="role.byline"] { color: #666666; }');
+    // A template's tag round a heading's words takes the heading's own colours.
+    expect(chalkLeeStyleTableCss(table({ h2: style("h2", { color: "#ffc000", background: "#00b050" }) }))).toContain('[data-pstyle="h2"] > .chalklee-heading-text { color: inherit; background-color: #00b050; }');
     expect(chalkLeeStyleTableCss(undefined)).toBe("");
     expect(chalkLeeStyleTableCss(table({ h2: style("h2", {}) }))).toBe("");
+  });
+
+  it("draws the words of a question in parts before its parts as its stem, of its class as well", () => {
+    const part = (mode: string) => `.group[data-question-number-mode="${mode}"] [data-chalklee-region="material"] p`;
+    expect(chalkLeeStyleSelector("q.stem")!.split(", ")).toEqual(['[data-chalklee-region="stem"] p', part("auto"), part("fixed")]);
+    // The class is written on the question in parts itself.
+    expect(chalkLeeStyleSelector("q.2.stem")!.split(", ")).toEqual([
+      '[data-chalklee-category="2"] [data-chalklee-region="stem"] p', `[data-chalklee-category="2"]${part("auto")}`, `[data-chalklee-category="2"]${part("fixed")}`
+    ]);
   });
 
   it("says nothing for a style no paragraph can take", () => {

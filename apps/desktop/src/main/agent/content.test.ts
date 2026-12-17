@@ -13,6 +13,7 @@ import { agentDocumentOutline, agentDocumentText, insertAgentBlocks, moveAgentNo
 import { agentQuestionInventory, patchAgentQuestions } from "../../shared/agent/editing";
 import { chalkLeeFixedNumberRunsAfterEdit } from "../../shared/document/numbering";
 import { patchAgentDesign } from "../../shared/agent/design";
+import { CHALKLEE_BUILTIN_LAYOUTS } from "../../shared/document/layouts";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const question = (id: string, label: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "fixed", label } }, content: [
@@ -269,6 +270,22 @@ describe("AgentWorkspaceService content edits", () => {
     await writeFile(path.join(root, "另一份.chalklee"), await createChalkLeeArchive(other));
     await styled.updateStyle("另一份.chalklee", undefined, {}, { name: "初三复习" });
     expect((await readChalkLeeArchive(await readFile(path.join(root, "另一份.chalklee")))).document.appearance.headingNumbering).toEqual({ style: "chinese" });
+  });
+
+  it("changes the colours of a whole look, keeps them when the template changes, and puts 密封线 and 水印 on the paper", async () => {
+    const layouts = { list: async () => CHALKLEE_BUILTIN_LAYOUTS.map(layout => ({ ...layout, builtIn: true })), find: async (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === name) ?? null, save: async () => undefined };
+    const styled = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, layouts });
+    await expect(styled.updateStyle("期中试卷.chalklee", undefined, { palette: "绿" })).rejects.toThrow("先用 layout");
+    await styled.updateStyle("期中试卷.chalklee", undefined, { palette: "绿色" }, { name: "胶囊" });
+    expect((await saved()).appearance.design).toMatchObject({ name: "胶囊", css: expect.stringContaining("#218358") });
+    await styled.updateStyle("期中试卷.chalklee", undefined, { sealLine: true, watermark: "育才中学" }, { name: "斜标" });
+    expect((await saved()).appearance.design).toMatchObject({ name: "斜标", css: expect.stringContaining("#218358") });
+    expect(await styled.readStyle("期中试卷.chalklee")).toMatchObject({ palette: "绿", sealLine: true, watermark: "育才中学" });
+    await styled.updateStyle("期中试卷.chalklee", undefined, { palette: null });
+    const back = (await saved()).appearance;
+    expect(back.design!.css).toBe(CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!.design!.css);
+    expect(back.pageDecorations).toHaveLength(2);
+    await expect(styled.updateStyle("期中试卷.chalklee", undefined, { palette: "彩虹" })).rejects.toThrow("天蓝");
   });
 
   it("says what a deletion removed, and lets a box name a style a layout brings later", async () => {

@@ -1,3 +1,5 @@
+import { chalkLeePaperMarks, chalkLeePaperMarksRedrawn } from "../../../shared/document/paperMarks";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { EditorState } from "@tiptap/pm/state";
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import { chalkLeeColumnLayout, chalkLeePageSizePt, CHALKLEE_MAX_COLUMNS } from "./pagination";
@@ -37,5 +39,9 @@ export function chalkLeePageSettingsTransaction(state: EditorState, patch: Chalk
     || (page.columnGapPt != null && (!Number.isFinite(page.columnGapPt) || page.columnGapPt < 0))
     || (page.columnCount ?? 1) > chalkLeeColumnLayout(page).maxCount
     || JSON.stringify(current) === JSON.stringify(page)) return null;
-  return state.tr.setDocAttribute("runtimePage", page);
+  const transaction = state.tr.setDocAttribute("runtimePage", page);
+  // 密封线 and 水印 are drawn to the page's size and margins.
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const marks = chalkLeePaperMarks(layout?.pageDecorations);
+  return layout && (marks.seal || marks.watermark) ? transaction.setDocAttribute("runtimeLayout", { ...layout, pageDecorations: chalkLeePaperMarksRedrawn(layout.pageDecorations, page) }) : transaction;
 }

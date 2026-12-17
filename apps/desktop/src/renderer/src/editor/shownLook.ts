@@ -12,21 +12,33 @@ export type ChalkLeeShownLook = {
   italic: boolean;
   underline: boolean;
   color: string;
+  /** The colour it is drawn on; null on the bare paper. */
+  background: string | null;
   align: string;
   lineHeight: number | null;
   families: string[];
 };
 
+/** The colour a box is filled with, the first of a gradient; null for none, or one only its words are cut from. */
+function fillOf(style: CSSStyleDeclaration): string | null {
+  if (style.backgroundClip === "text") return null;
+  const seen = (color: string | undefined) => color && color !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(color) ? color : null;
+  return seen(style.backgroundColor) ?? (/gradient\(/.test(style.backgroundImage ?? "") ? (style.backgroundImage.match(/rgba?\([^)]*\)/g) ?? []).map(seen).find(Boolean) ?? null : null);
+}
+
 export function chalkLeeShownLookOf(element: Element | null): ChalkLeeShownLook | null {
   if (!(element instanceof HTMLElement)) return null;
   const style = getComputedStyle(element);
+  // A heading drawn on a tag of its own shows the tag's words and fill.
+  const words = element.querySelector(":scope > .chalklee-heading-text"), tag = words instanceof HTMLElement ? getComputedStyle(words) : null;
   const px = parseFloat(style.fontSize), line = parseFloat(style.lineHeight);
   return {
     sizePt: Math.round(px * .75 * 2) / 2,
     bold: Number(style.fontWeight) >= 600,
     italic: style.fontStyle === "italic",
     underline: style.textDecorationLine.includes("underline"),
-    color: style.color,
+    color: (tag ?? style).color,
+    background: (tag ? fillOf(tag) : null) ?? fillOf(style),
     align: style.textAlign === "start" ? "left" : style.textAlign === "end" ? "right" : style.textAlign,
     lineHeight: Number.isFinite(line) && px ? Math.round(line / px * 100) / 100 : null,
     families: style.fontFamily.split(",").map(family => family.trim().replace(/^["']|["']$/g, "")).filter(Boolean)

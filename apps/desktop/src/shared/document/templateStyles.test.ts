@@ -165,13 +165,11 @@ describe("ChalkLee template styles", () => {
     expect(second.attrs.sourceBlankId).toBe(inline[1].attrs?.id);
   });
 
-  it("lets the template's title style set the title, taking off the size a new document writes into it", () => {
+  it("leaves the title of a new document to the template, with no size of its own", () => {
     const titled = { name: "带标题样式", styles: { version: 1 as const, paragraphs: { h1: { id: "h1", name: "标题 1", look: { fontSizePt: 22 } } } } };
     const title = createChalkLeeDocumentFromLayout(titled, "第9讲 一元一次方程基础", nextId).content.content[0] as ChalkLeeParagraphNode;
-    // The plain title a new document opens with says 16pt on its run, which would win over the style sheet's 22pt.
     expect(title.content?.[0]).toEqual({ type: "text", text: "第9讲 一元一次方程基础", marks: [{ type: "bold" }] });
-    // A template with no title style leaves the plain title as it is.
     const plain = createChalkLeeDocumentFromLayout({ name: "无标题样式" }, "第9讲", nextId).content.content[0] as ChalkLeeParagraphNode;
-    expect(plain.content?.[0]).toEqual({ type: "text", text: "第9讲", marks: [{ type: "bold" }, { type: "textStyle", attrs: { fontSizePt: 16 } }] });
+    expect(plain.content?.[0]).toEqual({ type: "text", text: "第9讲", marks: [{ type: "bold" }] });
   });
 });

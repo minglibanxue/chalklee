@@ -15,9 +15,9 @@ const paperVariables = /^--(?:design-|chalklee-)/;
 const forbiddenProperties = /^(behavior|-moz-binding|zoom|animation.*|transition.*|page|size)$/;
 const paintOnlyProperties = /^(color|background-color|border(?:-(?:top|right|bottom|left|block(?:-start|-end)?|inline(?:-start|-end)?))?-color|outline-color|text-decoration-color|text-emphasis-color|-webkit-text-fill-color|-webkit-text-stroke-color)$/i;
 const localLayoutProperties = /^(font(?:-family|-size|-style|-weight|-stretch|-kerning|-feature-settings|-variation-settings)?|line-height|letter-spacing|word-spacing|text-align|text-indent|text-rendering|(?:padding|margin)(?:-top|-right|-bottom|-left|-block(?:-start|-end)?|-inline(?:-start|-end)?)?|border(?:-top|-right|-bottom|-left|-block(?:-start|-end)?|-inline(?:-start|-end)?)?(?:-width|-style)?|border-radius)$/i;
-const localLayoutClasses = new Set(["chalklee-question-object", "chalklee-question-object-content"]);
+const localLayoutClasses = new Set(["chalklee-question-object", "chalklee-question-object-content", "group"]);
 const localLayoutAttributes = new Set([
-  "data-node-id", "data-chalklee-question", "data-chalklee-region", "data-question-type", "data-question-role", "data-chalklee-options", "data-chalklee-option"
+  "data-node-id", "data-chalklee-question", "data-chalklee-region", "data-question-type", "data-question-role", "data-question-number-mode", "data-chalklee-options", "data-chalklee-option"
 ]);
 /** Generated text and floats only decorate: they belong to ::before, ::after or ::marker. */
 const decorationProperties = /^(content|float)$/;

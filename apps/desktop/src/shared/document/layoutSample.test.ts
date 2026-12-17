@@ -38,7 +38,7 @@ describe("a layout's sample paper", () => {
   });
 
   it("saves a restyled preset box and restyled default box so applying the template uses the new looks", () => {
-    const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "蓝绿")!;
+    const layout = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "简线")!;
     const sample = chalkLeeLayoutSampleDocument(layout);
     const stickyStyle: ChalkLeeBoxStyle = {
       backgroundColor: "#fefce8",
@@ -81,7 +81,7 @@ describe("a layout's sample paper", () => {
       paddingPt: { top: 14, right: 14, bottom: 10, left: 14 },
       frame: { label: "实验步骤", design: "line", labelPosition: "top-left", labelStyle: "filled", accentColor: "#0891b2" }
     };
-    const base = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "蓝绿")!;
+    const base = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "简线")!;
     const withCustom: ChalkLeeLayout = { ...base, name: "物理讲义", boxStyles: { ...base.boxStyles, "box.custom": customStyle } };
     const sample = chalkLeeLayoutSampleDocument(withCustom);
     expect(sample.content.content.some(node => node.type === "box" && node.attrs.label === "实验步骤")).toBe(true);
@@ -101,7 +101,7 @@ describe("a layout's sample paper", () => {
   });
 
   it("saves, reloads and applies custom matching keywords, including clearing built-in keywords", () => {
-    const base = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "蓝绿")!;
+    const base = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "简线")!;
     const labStyle: ChalkLeeBoxStyle = {
       backgroundColor: "#ecfeff",
       border: { style: "solid", widthPt: 1, color: "#0891b2" },

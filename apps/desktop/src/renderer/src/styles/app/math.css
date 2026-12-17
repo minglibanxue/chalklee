@@ -278,3 +278,6 @@
   border-collapse: collapse;
   table-layout: fixed;
 }
+
+/* 还没填的公式只在编辑时提示，排版时和打印出来不写这几个字；位置留着，换行与编辑时一致。 */
+:is(.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]), #chalklee-print-root) .chalklee-math-empty { visibility: hidden; }

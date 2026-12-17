@@ -623,15 +623,46 @@
   height: 28px; padding: 0 10px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface-raised);
   color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
-.chalklee-tidy-actions > button.is-primary, .chalklee-tidy-all { border-color: transparent; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); }
+.chalklee-tidy-actions > button.is-primary { border-color: transparent; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); }
 .chalklee-tidy-actions > .chalklee-tidy-ai { margin-left: auto; border: 0; background: transparent; color: var(--cm-theme-accent-ink); }
 .chalklee-tidy-actions > button:disabled, .chalklee-tidy-all:disabled { opacity: .45; cursor: default; }
 .chalklee-tidy-select { width: auto; }
 .chalklee-tidy-select > .app-select-trigger { height: 28px; }
+/* Offered, never urged: the template and its colours lead the pane. */
 .chalklee-tidy-all { width: 100%; }
-/* While one place is looked at, its own action leads and doing all of them steps back. */
-.chalklee-tidy-all.is-quiet { border-color: var(--cm-ui-border); background: var(--cm-ui-surface-raised); color: var(--cm-ui-heading); }
+.chalklee-tidy-unsettled { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; color: var(--cm-ui-heading); }
+.chalklee-tidy-unsettled > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A picked heading level's word on paragraphs that read as it but are still body text. */
 .chalklee-typeset-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--cm-theme-hover-bg); color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); }
 .chalklee-typeset-hint > .chalklee-property-action { width: auto; margin-right: -4px; white-space: nowrap; }
 .chalklee-inspector-section > header > .chalklee-property-action { width: auto; white-space: nowrap; }
+/* 模板与配色, first in 排版: templates in a strip that scrolls sideways, the colours under it. */
+.chalklee-typeset-looks > header { display: flex; align-items: center; justify-content: space-between; }
+.chalklee-typeset-looks > header > .chalklee-property-action { display: inline-flex; align-items: center; gap: 2px; width: auto; margin-right: -6px; font-weight: 400; white-space: nowrap; }
+.chalklee-look-strip { --chalklee-page-background: #ffffff; position: relative; display: flex; gap: 4px; margin-inline: -10px; padding: 8px 8px 6px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.chalklee-look-strip::-webkit-scrollbar { display: none; }
+.chalklee-look-tile {
+  flex: none; display: flex; flex-direction: column; gap: 4px; width: 94px; padding: 5px 5px 4px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--cm-ui-muted); font-family: var(--cm-ui-font); cursor: pointer;
+}
+.chalklee-look-tile[aria-pressed="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); color: var(--cm-ui-selected-fg); }
+.chalklee-look-tile:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
+.chalklee-look-tile .chalklee-look-sheet { --look-scale: .165; }
+.chalklee-look-tile > small { overflow: hidden; font-size: var(--cm-font-size-small); line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-palettes { padding: 6px 0 10px; border-top: .5px solid var(--cm-ui-divider); }
+.chalklee-palettes-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--cm-ui-heading); }
+.chalklee-palettes-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px -2px 0; }
+.chalklee-palette-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 2px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.chalklee-palette-swatch > span {
+  display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #ffffff;
+  background: linear-gradient(135deg, var(--palette-primary) 0 60%, var(--palette-secondary) 60%);
+}
+.chalklee-palette-swatch:hover > span { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 2.5px var(--cm-ui-border-strong); }
+.chalklee-palette-swatch[aria-pressed="true"] > span { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 3px var(--cm-theme-accent-strong); }
+.chalklee-palette-swatch:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: 1px; }
+/* How a kind looks on the paper now, on a scrap of it: white whatever the window's appearance. */
+.chalklee-kind-sample { flex: none; padding: 1px 7px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 0 .5px var(--cm-ui-border-strong); font-size: var(--cm-font-size-small); line-height: 18px; }
+/* 水印's words, typed where the other rows have their switch. */
+.chalklee-watermark-field { flex: none; width: 132px; height: 24px; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); text-align: right; }
+.chalklee-watermark-field::placeholder { color: var(--cm-ui-subtle); }
+.chalklee-watermark-field:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }

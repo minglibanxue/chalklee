@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import type { ChalkLeeParagraphLook, ChalkLeeTextAppearance } from "@chalklee/format";
+import { useLayoutEffect, useRef } from "react";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Italic, Underline } from "lucide-react";
 import { AppSelect } from "../ui/AppSelect";
 import { chineseFontOptions } from "../settings/fontOptions";
@@ -52,8 +53,22 @@ export function ChalkLeeTypesetStrip({ editor, styleKey, label, count, selector,
   const align = (look.textAlign ?? shown?.align ?? "left") as keyof typeof ALIGN_ICONS;
   const AlignIcon = ALIGN_ICONS[align] ?? AlignLeft;
   const line = look.lineHeight ?? shown?.lineHeight ?? null;
+  const scope = useRef<HTMLSpanElement>(null);
+  // What a narrow window wraps out of sight leaves the tab order with it.
+  useLayoutEffect(() => {
+    const row = scope.current?.parentElement;
+    if (!row) return;
+    const fit = () => {
+      const bottom = row.getBoundingClientRect().bottom;
+      for (const item of row.querySelectorAll<HTMLElement>(":scope > *")) item.style.visibility = item.getBoundingClientRect().top >= bottom - 1 ? "hidden" : "";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [off, label, count]);
   return <>
-    <span className="chalklee-typeset-scope" data-empty={label ? undefined : ""}>
+    <span ref={scope} className="chalklee-typeset-scope" data-empty={label ? undefined : ""}>
       {label ? <><b>{label}</b><span>{count} 处</span></> : "点卷面选一类"}
     </span>
     {off ? null : <>
