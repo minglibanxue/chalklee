@@ -183,6 +183,10 @@
   transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
   transform-origin: left bottom;
 }
+/* A question drawn in a frame has its number and title in the frame's head: the bar sits above the frame, not on it. */
+.chalklee-question-object[data-question-frame] > .chalklee-question-object-head > .chalklee-question-bar {
+  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-padding-top, 0pt) + var(--chalklee-question-bar-sticky, 0px));
+}
 
 /* Only on the question being worked on: the one with the caret, selected, or whose menu is open. Showing a bar on
    every question the pointer passes made the paper busy. */
