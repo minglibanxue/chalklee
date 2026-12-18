@@ -597,10 +597,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const numberText = (node: Question, inGroup: boolean, continued: boolean) => {
     if (node.attrs.number.mode === "none" || chalkLeeGroupContinuesNumbers(node)) return "";
     const style = !inGroup || continued ? numbering.style : numbering.subStyle;
-    if (node.attrs.number.mode === "fixed") return chalkLeeQuestionLabelText(style, node.attrs.number.label);
-    // A question of a 题类 prints its 题类's number, 例1, as the paper does.
+    // A question of a 题类 prints its 题类's number, 例1, as the paper does, a number of its own too (例5).
     const named = !frames.has(node.attrs.id) ? names.get(node.attrs.id) : undefined;
     if (named) return named;
+    if (node.attrs.number.mode === "fixed") return chalkLeeQuestionLabelText(style, node.attrs.number.label);
     // A question a numbered box names takes no place of its own.
     const place = places.get(node.attrs.id);
     return place === undefined ? "" : chalkLeeQuestionNumberText(style, place);

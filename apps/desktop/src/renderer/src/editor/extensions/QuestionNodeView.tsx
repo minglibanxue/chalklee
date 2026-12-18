@@ -21,7 +21,7 @@ import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
-import { chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
@@ -170,9 +170,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     linkedPlaceholder
   } = chalkLeeQuestionStemPresentation(node);
   const showsHeadNumber = !isGroup && numberMode !== "none" && !ownsSourceBlank;
-  // A teacher's own number, typed as "3", "(3)" or "③", is written in the paper's style; "例1" as it is.
+  // A teacher's own number, typed as "3", "(3)" or "③", is written in the paper's style; "例1" as it is. On a question
+  // of a class numbered apart, as its class writes its numbers (例3).
   const fixedValue = numberMode === "fixed" ? chalkLeeQuestionLabelValue(fixedNumber) : null;
+  const categoryFixed = numberMode === "fixed" ? chalkLeeCategoryFixedOf(decorations) : undefined;
   const numberStyle = numberMode !== "fixed" ? {}
+    : categoryFixed ? { "--chalklee-number-text": JSON.stringify(categoryFixed) }
     : fixedValue !== null ? { "--chalklee-number-value": String(fixedValue) }
       : { "--chalklee-number-text": JSON.stringify(fixedNumber.trim()) };
   const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";

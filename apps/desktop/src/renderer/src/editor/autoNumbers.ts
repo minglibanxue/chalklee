@@ -6,7 +6,7 @@ import { paperRangeOrigin } from "./paperRange";
 import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeCategoryFixedName, chalkLeeCategoryNumberText, chalkLeeCategoryNumberWrapper, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 import { chalkLeeClassFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
@@ -76,6 +76,9 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
         // of a class with a frame prints its number on its frame's title the same way.
         const framed = paper ? counter.frame(handle) ?? (parent.type.name === "doc" ? classFrameNumber(doc, child, categoryCount) : null) : null;
         if (framed) add(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed });
+        // A teacher's own number on a question of a class without a frame, before its stem as the class writes it.
+        const categoryFixed = framed || !categoryCount ? null : classFixedNumber(doc, child, categoryCount);
+        if (categoryFixed) add(position, position + child.nodeSize, {}, { categoryFixed });
         const autoNumber = count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto") ? count : undefined;
         const attrs: Record<string, string> = {};
         if (autoNumber !== undefined) {
@@ -129,15 +132,30 @@ function classFrameNumber(doc: ProseMirrorNode, question: ProseMirrorNode, count
   if (!counted || !chalkLeeClassFrameName(layout, question.attrs.category)) return null;
   const look = chalkLeeCategoryNumbering(layout?.styles, question.attrs.category);
   if (!look) return null;
-  // A number the question keeps as written (例1 where it came from) is printed so; one it hides is not printed.
+  // A number the question keeps (例1 where it came from) is printed as its class writes it; one it hides is not printed.
   const kept = question.attrs.number as { mode?: string; label?: unknown } | null;
   const written = kept?.mode === "fixed" && String(kept.label ?? "").trim() ? String(kept.label).trim() : null;
-  const name = written ?? chalkLeeCategoryNumberText({ ...look, brackets: false }, counted.count, counted.lead);
+  const name = written ? chalkLeeCategoryFixedName(look, written, counted.lead) : chalkLeeCategoryNumberText({ ...look, brackets: false }, counted.count, counted.lead);
   const prefix = name.startsWith(look.label) ? look.label : "";
   return {
     count: counted.count, title: kept?.mode === "none" ? "" : look.brackets ? `【${name}】` : name,
     name, number: name.slice(prefix.length), brackets: look.brackets, label: prefix
   };
+}
+
+/** The number a question of a class without a frame prints for a number of its own, with its class's 【】. */
+function classFixedNumber(doc: ProseMirrorNode, question: ProseMirrorNode, counted: ChalkLeeCategoryCount): string | null {
+  const kept = question.attrs.number as { mode?: string; label?: unknown } | null;
+  const written = kept?.mode === "fixed" ? String(kept.label ?? "").trim() : "";
+  const look = written ? chalkLeeCategoryNumbering((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, question.attrs.category) : null;
+  if (!look) return null;
+  const { open, close } = chalkLeeCategoryNumberWrapper(look);
+  return `${open}${chalkLeeCategoryFixedName(look, written, counted.lead)}${close}`;
+}
+
+/** For a question of a class without a frame, the number it prints for a number of its own (例5); undefined for others. */
+export function chalkLeeCategoryFixedOf(decorations: readonly Decoration[]): string | undefined {
+  return decorations.find(decoration => decoration.spec.categoryFixed)?.spec.categoryFixed as string | undefined;
 }
 
 /** For the question a numbered box names, the box's count and name (例1). */

@@ -37,14 +37,10 @@
 
   /* 题类自带编号：每个题类各自从头数，前缀写在数字前——例1、练习1、变式1。题目只记是第几种题；样式表
      （appearance.styles.categories）写着每一种叫什么、前缀、写法、括号与两种颜色，改的正是这几个属性。没写进样式表的
-     常用几种按常用叫法作前缀：第一种例题写“例”。 */
+     按 @chalklee/format 的 chalkLeeCategoryDefaultLabel 作前缀：二类题写“例”，三类题写“练习”，再往后不写。 */
   [data-chalklee-category] { --chalklee-number-before: ""; --chalklee-number-after: ""; --chalklee-number-counter: decimal; }
-  [data-chalklee-category="1"] { --chalklee-number-before: "例"; }
-  [data-chalklee-category="2"] { --chalklee-number-before: "练习"; }
-  [data-chalklee-category="3"] { --chalklee-number-before: "作业"; }
-  [data-chalklee-category="4"] { --chalklee-number-before: "变式"; }
-  [data-chalklee-category="5"] { --chalklee-number-before: "辨析"; }
-  [data-chalklee-category="6"] { --chalklee-number-before: "拓展"; }
+  [data-chalklee-category="2"] { --chalklee-number-before: "例"; }
+  [data-chalklee-category="3"] { --chalklee-number-before: "练习"; }
 
   /* 题组中的小题有自己的写法，不带方框。 */
   :is(.chalklee-paper, .chalklee-number-thumb) [data-chalklee-subquestions] {

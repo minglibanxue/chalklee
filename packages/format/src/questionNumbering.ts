@@ -1,4 +1,6 @@
-import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, isChalkLeeNumberedCategory, type ChalkLeeStyleTable } from "./styleTable";
+import {
+  chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, isChalkLeeNumberedCategory, type ChalkLeeCategoryNumberLook, type ChalkLeeStyleTable
+} from "./styleTable";
 import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeQuestionNumbering } from "./types";
 
 export type ChalkLeeQuestionNumberStyle = NonNullable<ChalkLeeQuestionNumbering["style"]>;
@@ -66,6 +68,17 @@ export function chalkLeeQuestionLabelValue(label: string): number | null {
   if (digits && (/^[(（]/.test(written) === /[)）]\s*[.．、]?$/.test(written))) return Number(digits[1]);
   for (let value = 1; value <= CHALKLEE_CIRCLED_NUMBER_MAX; value += 1) if (chalkLeeCircledNumber(value) === written) return value;
   return null;
+}
+
+/**
+ * A teacher's own number on a question of a class numbered apart, as it prints without 【】: one that is only a number
+ * is written as the class writes its numbers (5 as 例5, 例五 or 变式2-5); one without the class's prefix takes it (5A
+ * as 例5A); one with it is printed as written.
+ */
+export function chalkLeeCategoryFixedName(look: ChalkLeeCategoryNumberLook, written: string, lead?: number | null): string {
+  const label = written.trim(), value = chalkLeeQuestionLabelValue(label);
+  if (value !== null) return chalkLeeCategoryNumberText({ ...look, brackets: false }, value, lead);
+  return look.label && !label.startsWith(look.label) ? `${look.label}${label}` : label;
 }
 
 /**
@@ -225,7 +238,7 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
         // A number the question keeps as written (例1 where it came from) is printed so, and it still counts.
         const kept = questions[0].attrs?.number as { mode?: string; label?: unknown } | undefined;
         const written = kept?.mode === "fixed" && String(kept.label ?? "").trim() ? String(kept.label).trim() : null;
-        const name = written ?? chalkLeeCategoryNumberText({ ...look, brackets: false }, count, lead);
+        const name = written ? chalkLeeCategoryFixedName(look, written, lead) : chalkLeeCategoryNumberText({ ...look, brackets: false }, count, lead);
         const prefix = name.startsWith(look.label) ? look.label : "";
         const hidden = own === "" || kept?.mode === "none";
         const number = { count, title: hidden ? "" : look.brackets ? `【${name}】` : name, name, number: name.slice(prefix.length), brackets: look.brackets, label: prefix };

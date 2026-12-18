@@ -139,7 +139,15 @@ describe("a class's own numbers", () => {
     const appearance = { styles: { version: 1 as const, paragraphs: {}, categories: { 4: { label: "变式", numberStyle: "sub" as const } } } };
     const numbers = chalkLeeQuestionNumbers([counted("a", 2), counted("b", 4), counted("c", 4), counted("d", 2), counted("e", 4),
       counted("f", 2, { mode: "fixed", label: "例9" })], appearance);
-    expect([...numbers.names]).toEqual([["a", "例1"], ["b", "变式1-1"], ["c", "变式1-2"], ["d", "例2"], ["e", "变式2-1"]]);
+    expect([...numbers.names]).toEqual([["a", "例1"], ["b", "变式1-1"], ["c", "变式1-2"], ["d", "例2"], ["e", "变式2-1"], ["f", "例9"]]);
+  });
+
+  it("writes a number a question of a class is given as its class writes its numbers", () => {
+    const appearance = { styles: { version: 1 as const, paragraphs: {}, categories: { 3: { label: "练习", numberStyle: "chinese" as const, brackets: true } } } };
+    const numbers = chalkLeeQuestionNumbers([counted("a", 2, { mode: "fixed", label: "5" }), counted("b", 2, { mode: "fixed", label: "5A" }),
+      counted("c", 3, { mode: "fixed", label: "(3)" }), counted("d", 2, { mode: "none" })], appearance);
+    // Only a number takes the class's prefix and way of writing; words without the prefix take the prefix.
+    expect([...numbers.names]).toEqual([["a", "例5"], ["b", "例5A"], ["c", "【练习三】"]]);
   });
 
   it("counts what is inside a box with the rest", () => {
