@@ -8,7 +8,7 @@ import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
   CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
-  chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
+  chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
   type ChalkLeeKindLookChoice, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
 import { ChalkLeeHeadingSplitHandle } from "./ChalkLeeHeadingSplitHandle";
@@ -165,9 +165,9 @@ function pieceAround(doc: ProseMirrorNode, spans: readonly ChalkLeeKnowledgePiec
   return piece && bounds ? { piece, at: bounds.from } : null;
 }
 
-/** Where a piece of knowledge's tag goes: beside its first line, or just above the paragraph's tag where they meet. */
-function stackedMiddle(pieceMiddle: number, blockMiddle: number, height: number) {
-  return Math.abs(pieceMiddle - blockMiddle) < height + STACK ? blockMiddle - height - STACK : pieceMiddle;
+/** Where a box's tag goes: beside its title, or just above the tag of what it holds where they meet. */
+function stackedMiddle(boxMiddle: number, blockMiddle: number, height: number) {
+  return Math.abs(boxMiddle - blockMiddle) < height + STACK ? blockMiddle - height - STACK : boxMiddle;
 }
 
 /**
@@ -187,19 +187,18 @@ type Shown = {
   max: number;
   /** The framed block the block is in, its tag beside the frame's title. */
   box: { at: number; middle: number; value: string; options: AppSelectOption[] } | null;
-  piece: { piece: ChalkLeeKnowledgePiece; middle: number } | null;
 };
 
 /**
  * The tags in the page margin that say what a block is and change it from their menus (the left margin, or the right
  * one for a block in the last of two or three columns): beside the first line
  * of the paragraph or question the caret is in while writing, and of the block picked in 排版. A paragraph says 正文,
- * 标题 2 or a list; a question says its class, 一类题 for one of none. A piece of knowledge has its tag beside its first line, or just
- * above the paragraph's when that is its first line, as its frame holds the paragraphs. Selected words can be made 题目,
- * 并入 the question before them or 知识 from the paragraph's tag. They step aside while the teacher types or drags, and
+ * 标题 2 or a list; a question says its class, 一类题 for one of none; a box has its type beside its title. 知识 is no
+ * type: its paragraphs keep theirs, 标题 or 正文, and its frame on the paper says it is 知识, with 不是知识 in its menu.
+ * Selected words can be made 题目, 并入 the question before them or 设为知识 from the paragraph's tag. They step aside while the teacher types or drags, and
  * come back when the pointer moves.
  */
-export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans, shortcut, typesetKey, onTypeset, onMarkKnowledge, onUnmarkKnowledge, onRepick, onNotice }: {
+export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans, shortcut, typesetKey, onTypeset, onMarkKnowledge, onRepick, onNotice }: {
   editor: Editor;
   active: boolean;
   typesetting: boolean;
@@ -212,14 +211,12 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   /** While writing, 调整样式: 排版 with the block's kind picked. */
   onTypeset?(pick: ChalkLeeTypesetPick): void;
   onMarkKnowledge(range: { firstId: string; lastId: string }): void;
-  onUnmarkKnowledge(piece: ChalkLeeKnowledgePiece): void;
   /** In 排版, the kind the block is once its type changed, so what is picked follows it. */
   onRepick(pick: ChalkLeeTypesetPick | null): void;
   onNotice(notice: string): void;
 }) {
   const blockRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const pieceRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const quietRef = useRef(false);
   const spansRef = useRef(spans);
@@ -338,7 +335,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     };
     const measure = () => {
       frame = 0;
-      const menuOpen = [root, boxRef.current, pieceRef.current].some(element => element && (element.querySelector("[aria-expanded='true']") || element.contains(document.activeElement)));
+      const menuOpen = [root, boxRef.current].some(element => element && (element.querySelector("[aria-expanded='true']") || element.contains(document.activeElement)));
       // A box's title, where it is renamed, is on the paper too: the box selected whole has its tag while it is.
       const focused = typesetting || editor.view.hasFocus() || editor.view.dom.contains(document.activeElement) || menuOpen;
       let block = !dragging && (!quietRef.current || menuOpen) && focused ? shownBlock() : null;
@@ -363,10 +360,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
       const textLeft = Math.min(line.column.left, line.left, ...frames.map(box => box.left)) - (typesetting ? 4 : 0);
       const textRight = Math.max(line.column.right, line.right, ...frames.map(box => box.right)) + (typesetting ? 4 : 0);
       const middle = line.middle + offsetTop;
-      // What holds the block has its tag beside its own first line, or just above the tag of what it holds where they
-      // meet: a box over the paragraph or question in it, a piece of knowledge over both.
-      const around = pieceAround(editor.state.doc, spansRef.current, block.at);
-      const pieceLine = around ? firstLine(around.at) : null;
+      // A box has its tag beside its title, or just above the tag of the paragraph or question in it where they meet.
       const boxAt = block.type === "box" ? null : boxAround(editor.state.doc, block.at);
       const boxTitle = boxAt === null ? null : titleLine(boxAt);
       const boxNode = boxAt === null ? null : editor.state.doc.nodeAt(boxAt);
@@ -375,7 +369,6 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         at: boxAt, middle: boxTitle.middle + offsetTop, value: boxValue,
         options: chalkLeeFramedTypeOptions(editor.state, boxAt, { more: moreRef.current, shortcut: shortcutRef.current })
       } : null;
-      const piece: Shown["piece"] = around && pieceLine ? { piece: around.piece, middle: pieceLine.middle + offsetTop } : null;
       const read = readFor(block);
       if (lastAt !== block.at) { lastAt = block.at; moreRef.current = false; }
       setShown({
@@ -391,8 +384,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         ...line.column.side === "right" ? { left: Math.round(textRight + GAP + offsetLeft) } : {},
         min: INSET,
         max: scroller.scrollLeft + scroller.clientWidth - INSET,
-        box,
-        piece
+        box
       });
     };
     const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
@@ -463,18 +455,15 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         : Math.max(current.min, Math.min(current.left, current.max - element.offsetWidth));
       block.style.left = `${across(block)}px`;
       block.style.top = `${Math.round(current.middle - height / 2)}px`;
-      // From the inside out, each holder's tag over the one before it where they meet.
-      let below = current.middle;
-      for (const [holder, element] of [[current.box, boxRef.current], [current.piece, pieceRef.current]] as const) {
-        if (!holder || !element) continue;
-        below = stackedMiddle(holder.middle, below, height);
+      const element = boxRef.current;
+      if (current.box && element) {
         element.style.left = `${across(element)}px`;
-        element.style.top = `${Math.round(below - element.offsetHeight / 2)}px`;
+        element.style.top = `${Math.round(stackedMiddle(current.box.middle, current.middle, height) - element.offsetHeight / 2)}px`;
       }
     };
     place();
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    for (const element of [blockRef.current, boxRef.current, pieceRef.current]) if (element) resize?.observe(element);
+    for (const element of [blockRef.current, boxRef.current]) if (element) resize?.observe(element);
     return () => resize?.disconnect();
   }, [shown]);
 
@@ -556,7 +545,6 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const hidden = { left: 0, top: 0, visibility: "hidden", pointerEvents: "none" } as const;
   const block = shown?.block ?? null;
   const box = shown?.box ?? null;
-  const piece = shown?.piece ?? null;
   const splitHandle = typesetting && block?.type === "paragraph" && editor.state.doc.nodeAt(block.at)?.type.name === "heading";
   return <>
     {splitHandle ? <ChalkLeeHeadingSplitHandle editor={editor} at={block.at} /> : null}
@@ -579,16 +567,6 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         onChange={choice => {
           if (choice === CHALKLEE_TYPE_MORE) { showMore(); return; }
           chooseBox(box.at, block.at, choice);
-          focusBack();
-        }} /> : null}
-    </div>
-    <div ref={pieceRef} className="chalklee-block-type-tag" style={piece ? undefined : hidden} aria-hidden={piece ? undefined : true}>
-      {piece ? <AppSelect className="chalklee-type-tag" label="段落类型" menuHeight={TYPE_MENU_HEIGHT} onOpen={showLess} title={`知识：${piece.piece.title}`} menuWidth="fit"
-        value={CHALKLEE_TYPE_KNOWLEDGE} options={chalkLeeKnowledgeTypeOptions()}
-        onChange={choice => {
-          if (choice !== "paragraph") return;
-          onUnmarkKnowledge(piece.piece);
-          if (typesetting && block) onRepick(pickOf(editor.state.doc, block.at));
           focusBack();
         }} /> : null}
     </div>

@@ -11,10 +11,11 @@ import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagr
 
 /**
  * 段落类型, as the tag beside a block on the paper tells it and changes it: 正文, a 标题, a question of one of the
- * document's classes (一类题, 二类题 …), a paragraph written for something (副标题, 导语), 知识, a framed type (学习目标,
+ * document's classes (一类题, 二类题 …), a paragraph written for something (副标题, 导语), a framed type (学习目标,
  * 注意, 方法 and those the template or the teacher made) and the lists. One list of choices for the paragraph the
- * caret is in, a question, a piece of knowledge and a framed block, so what a block is is said and changed in one
- * place, where the teacher is looking. What is seldom wanted waits under 更多.
+ * caret is in, a question and a framed block, so what a block is is said and changed in one place, where the teacher
+ * is looking. 知识 is not among them: it is several paragraphs, each still 标题 or 正文, so words selected are made
+ * 知识 by an action at the top. What is seldom wanted waits under 更多.
  */
 export const CHALKLEE_TYPE_JOIN = "join";
 export const CHALKLEE_TYPE_KNOWLEDGE = "knowledge";
@@ -108,6 +109,8 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     // First what can be done to the paragraph here, nearest the tag: where a menu opened on a paragraph formatted by
     // hand is likeliest to be for, and 排版.
     ...lookOptions(offers.look),
+    // Paragraphs selected made one piece of knowledge, each keeping its type.
+    ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "设为知识", group: ACTIONS, action: true, title: "这几段算作一条知识，可在题库中搜到" }] : [],
     ...typesetOption(offers.typeset),
     { value: "paragraph", label: "正文", meta: key(0), group: "" },
     // 大标题 and 副标题 under it, then the sections: 标题 1 is ⌥⌘1.
@@ -128,9 +131,8 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
       value: CHALKLEE_TYPE_JOIN, label: `并入${question.name}`, group: " ", action: true,
       title: `把选中的选项、答案和解析放回${question.name}`
     }] : [],
-    // What a paragraph is written for, and what is framed: 副标题, 知识, 学习目标, 注意, 方法.
+    // What a paragraph is written for, and what is framed: 导语, 要点, 学习目标, 注意, 方法.
     ...roleOptions(ROLES.filter(name => name !== "subtitle"), "  "),
-    ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "知识", group: "  ", title: "设为一段知识，可在题库中搜到" }] : [],
     ...frameOptions(frames, more, "  "),
     ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),
     ...moreOption(more, hidden)
@@ -173,11 +175,3 @@ export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, gr
   ];
 }
 
-
-/** The choices for a piece of knowledge: it stays 知识, or its words go back to being 正文. */
-export function chalkLeeKnowledgeTypeOptions(): AppSelectOption[] {
-  return [
-    { value: CHALKLEE_TYPE_KNOWLEDGE, label: "知识", group: "" },
-    { value: "paragraph", label: "正文", group: " ", title: "不再算作知识，内容留在原处" }
-  ];
-}

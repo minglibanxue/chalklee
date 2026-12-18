@@ -839,6 +839,8 @@
   cursor: pointer;
   transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
+/* 知识 first, saying what the paragraphs are; it selects the whole piece. */
+.chalklee-knowledge-bar > .chalklee-knowledge-bar-name { width: auto; padding: 0 7px; white-space: nowrap; color: var(--cm-theme-accent-ink); font: inherit; font-weight: 600; }
 .chalklee-knowledge-bar > button:hover:not(.selected):not([aria-expanded="true"]):not(.chalklee-knowledge-bar-delete) {
   color: var(--cm-theme-hover-fg);
   background: var(--cm-theme-hover-bg);

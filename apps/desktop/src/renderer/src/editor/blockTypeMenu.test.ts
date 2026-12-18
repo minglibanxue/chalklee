@@ -6,7 +6,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, chalkLeeParagraphTypeOptions,
   chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue
 } from "./blockTypeMenu";
 
@@ -52,11 +52,13 @@ describe("the type tag's menu for a paragraph", () => {
     expect(options.find(option => option.label === "四类题")?.meta).toBe("变式1-1");
   });
 
-  it("offers what selected words can be made: 知识, or more of the question before them", () => {
+  it("offers what selected words can be made: 设为知识, or more of the question before them", () => {
     const state = paper([text("p", "计算 1+1。")]);
     const options = chalkLeeParagraphTypeOptions(state, { question: { kind: "join", name: "第 3 题" }, knowledge: true, look: { label: "标题 2", spread: true } });
     expect(options.find(option => option.value === CHALKLEE_TYPE_JOIN)).toMatchObject({ label: "并入第 3 题", action: true });
-    expect(options.find(option => option.value === CHALKLEE_TYPE_KNOWLEDGE)?.label).toBe("知识");
+    // 知识 is no paragraph type: an action at the top, the paragraphs keeping theirs.
+    expect(options.find(option => option.value === CHALKLEE_TYPE_KNOWLEDGE)).toMatchObject({ label: "设为知识", action: true });
+    expect(options.findIndex(option => option.value === CHALKLEE_TYPE_KNOWLEDGE)).toBeLessThan(options.findIndex(option => option.value === "paragraph"));
     expect(options.find(option => option.value === CHALKLEE_TYPE_LOOK_SPREAD)).toMatchObject({ label: "所有标题 2 都改成这样", meta: "F3", action: true });
     expect(options.find(option => option.value === CHALKLEE_TYPE_LOOK_RESTORE)).toMatchObject({ label: "恢复成标题 2 的样子", action: true });
     // The only one of its kind has no others to give its look to; it can still go back to its kind's.
@@ -81,9 +83,5 @@ describe("the type tag's menu for a question and a piece of knowledge", () => {
     expect(chalkLeeQuestionTypeOptions(state, { unmarkable: true }).find(option => option.label === "正文")?.disabled).toBe(false);
     // In 排版, where the tag says 题干, the section says what the choices are about.
     expect(chalkLeeQuestionTypeOptions(state, { unmarkable: true, group: "这道题是" })[0].group).toBe("这道题是");
-  });
-
-  it("offers a piece of knowledge to stay 知识 or go back to 正文", () => {
-    expect(chalkLeeKnowledgeTypeOptions().map(option => [option.value, option.label])).toEqual([[CHALKLEE_TYPE_KNOWLEDGE, "知识"], ["paragraph", "正文"]]);
   });
 });
