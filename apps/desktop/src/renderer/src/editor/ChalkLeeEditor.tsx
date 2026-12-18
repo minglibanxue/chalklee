@@ -1696,13 +1696,18 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setEditorNotice(label ? `已删除“${label}”，这类标题将改用默认框，可撤销` : "已删除，可撤销");
   }, [editor, layout]);
   const runningLabels = useMemo(() => {
-    if (!isSample) return undefined;
+    if (!isSample && !typesetting) return undefined;
     const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
     return {
       header: chalkLeeRunningLineVisible(headerFooter.header) ? chalkLeeCurrentRunningPreset(headerFooter, headerFooter.header)?.name ?? "自定义" : null,
       footer: chalkLeeRunningLineVisible(headerFooter.footer) ? chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? "自定义" : null
     };
-  }, [isSample, layout.headerFooter]);
+  }, [isSample, typesetting, layout.headerFooter]);
+  // 排版's 版面: a part of the paper that is on opens its settings, as a click on it on the paper does.
+  const openPaperElementPage = useCallback((element: ChalkLeePaperElement) => {
+    setPaperElementPageClosed(false);
+    setPaperElement(element);
+  }, []);
   const inspectorBox = subjectBoxId ? inspectorBoxes.find(box => box.id === subjectBoxId) ?? null : null;
   const inspectorKnowledge = useMemo(() => subjectKnowledge ? { id: subjectKnowledge.id, label: subjectKnowledge.title } : null, [subjectKnowledge]);
   const knowledgeListRef = useRef<Array<{ id: string; label: string }>>([]);
@@ -1873,11 +1878,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, caretKnowledge, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
       paperElements, changePaperElements,
-      ...(isSample ? { runningLabels, openPaperElement: openTemplateRunningElement } : {}),
+      ...(isSample ? { runningLabels, openPaperElement: openTemplateRunningElement } : typesetting ? { runningLabels, openPaperElement: openPaperElementPage } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, knowledge: inspectorKnowledge, knowledgePieces: inspectorKnowledgePieces, questionStats, revealQuestionWithout,
       ...(typeset ? { typeset } : {}) });
-  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, runningLabels, openTemplateRunningElement, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
+  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, runningLabels, openTemplateRunningElement, openPaperElementPage, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;

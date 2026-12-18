@@ -62,9 +62,9 @@ export interface ChalkLeeInspectorTarget {
   /** Cover, contents, header and footer, turned on and off in the paper settings. */
   paperElements?: ChalkLeePaperElements;
   changePaperElements?(patch: ChalkLeePaperElementsPatch): void;
-  /** Current preset labels of header and footer, and direct entry to their styles in template editing. */
+  /** Current preset labels of header and footer, and direct entry to their styles, in 排版 and template editing. */
   runningLabels?: { header?: string | null; footer?: string | null };
-  openPaperElement?(element: "header" | "footer"): void;
+  openPaperElement?(element: ChalkLeePaperElement): void;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;

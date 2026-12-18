@@ -194,7 +194,8 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
                 elements={target.paperElements} onElementsChange={target.changePaperElements}
                 runningLabels={target.runningLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
                 : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements} stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
+                elements={target.paperElements} onElementsChange={target.changePaperElements} runningLabels={target.runningLabels} openPaperElement={target.openPaperElement}
+                stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
                 paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}

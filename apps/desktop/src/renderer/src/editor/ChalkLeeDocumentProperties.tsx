@@ -13,7 +13,7 @@ import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperCourse, ChalkLeeTypeset } from "./inspectorContext";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import { CHALKLEE_WATERMARK_MAX_LENGTH } from "../../../shared/document/paperMarks";
-import type { ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
+import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 
 const AUTO = "auto";
 
@@ -32,9 +32,9 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
-  /** Header/footer preset labels and direct entry to their styles when editing a template. */
+  /** Header/footer preset labels and direct entry to their styles, in 排版 and when editing a template. */
   runningLabels?: { header?: string | null; footer?: string | null };
-  openPaperElement?(element: "header" | "footer"): void;
+  openPaperElement?(element: ChalkLeePaperElement): void;
   /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
   /** Where 排版 puts its 整理, first on its pane: what in the document can be tidied in one go. */
@@ -61,7 +61,8 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   // down. What tidying found, when it found anything, is above both.
   if (laying) return <div className="chalklee-document-settings" aria-label="排版">
     {tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null}
-    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange} />
+    <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
+      runningLabels={runningLabels} openPaperElement={openPaperElement} />
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
   </div>;
   return <div className="chalklee-document-settings" aria-label="文档属性">
@@ -148,7 +149,7 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange, ru
   /** Only the header and footer switches, as a template keeps them. */
   runningLinesOnly?: boolean;
   runningLabels?: { header?: string | null; footer?: string | null };
-  openPaperElement?(element: "header" | "footer"): void;
+  openPaperElement?(element: ChalkLeePaperElement): void;
 }) {
   const [paperOpen, setPaperOpen] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
@@ -194,33 +195,35 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, ru
   onChange?(patch: ChalkLeePaperElementsPatch): void;
   runningLinesOnly?: boolean;
   runningLabels?: { header?: string | null; footer?: string | null };
-  openPaperElement?(element: "header" | "footer"): void;
+  openPaperElement?(element: ChalkLeePaperElement): void;
 }) {
   const row = (label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => <div className="chalklee-property-row chalklee-paper-element-row" data-on={checked ? "true" : undefined}>
     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
     <span>{label}</span>
     <SettingsSwitch label={label} checked={checked} disabled={!onChange} onChange={value => onChange?.(patch(value))} />
   </div>;
-  const runningRow = (kind: "header" | "footer", label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => {
-    if (!runningLinesOnly || !openPaperElement || !checked) return row(label, Icon, checked, patch);
+  // A part that is on opens its settings from its row, in 排版 and in a template; its switch stays beside it.
+  const openRow = (kind: ChalkLeePaperElement, label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => {
+    if (!openPaperElement || !checked) return row(label, Icon, checked, patch);
+    const look = kind === "header" || kind === "footer" ? runningLabels?.[kind] : undefined;
     return <div className="chalklee-property-row chalklee-paper-element-row chalklee-template-running-row" data-on="true">
       <button type="button" className="chalklee-template-running-trigger" title={`调整${label}样式`} onClick={() => openPaperElement(kind)}>
         <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
         <span>{label}</span>
-        <small>{runningLabels?.[kind] ?? "自定义"}</small>
+        {look === undefined ? null : <small>{look ?? "自定义"}</small>}
         <ChevronRight size={14} aria-hidden="true" />
       </button>
       <SettingsSwitch label={label} checked={checked} disabled={!onChange} onChange={value => onChange?.(patch(value))} />
     </div>;
   };
   const runningLines = <>
-    {runningRow("header", "页眉", PanelTop, elements.header, header => ({ header }))}
-    {runningRow("footer", "页脚", PanelBottom, elements.footer, footer => ({ footer }))}
+    {openRow("header", "页眉", PanelTop, elements.header, header => ({ header }))}
+    {openRow("footer", "页脚", PanelBottom, elements.footer, footer => ({ footer }))}
   </>;
   if (runningLinesOnly) return runningLines;
   return <>
-    {row("封面", Book, Boolean(elements.cover), on => ({ cover: on ? {} : null }))}
-    {row("目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
+    {openRow("cover", "封面", Book, Boolean(elements.cover), on => ({ cover: on ? {} : null }))}
+    {openRow("toc", "目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
     {runningLines}
     {row("密封线", PanelLeftDashed, elements.seal, seal => ({ seal }))}
     <WatermarkRow value={elements.watermark} onChange={onChange ? watermark => onChange({ watermark }) : undefined} />
