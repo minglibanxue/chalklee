@@ -73,6 +73,16 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   copy.style.removeProperty("transform");
   copy.removeAttribute("data-zoom");
   copy.removeAttribute("data-pristine");
+  // Chromium lays out printed pages at a device scale of one. Reuse the screen's
+  // layout grid (including fractional borders), then paint at the physical paper size.
+  const density = paper.ownerDocument.defaultView?.devicePixelRatio || 1;
+  if (density !== 1) {
+    copy.style.zoom = String(density);
+    copy.style.transform = `scale(${1 / density})`;
+  }
+  if (sheets.length > 1 && Number(paper.dataset.columnCount || page.columnCount || 1) === 1) {
+    preserveFormulaParagraphHeights(paper, copy, density);
+  }
   for (const node of copy.querySelectorAll<HTMLElement>("[contenteditable]")) node.setAttribute("contenteditable", "false");
   for (const node of copy.querySelectorAll(".selected, .ProseMirror-selectednode, .is-editing, .has-caret")) {
     node.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret");
@@ -118,7 +128,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     const container = paper.ownerDocument.createElement("section");
     container.className = "chalklee-print-sheet";
     const sheetPaper = copy.cloneNode(true) as HTMLElement;
-    sheetPaper.style.top = `-${sheet.style.top}`;
+    // The sheet's offset is outside the inverse transform but participates in zoom.
+    sheetPaper.style.top = density === 1 ? `-${sheet.style.top}` : `calc(-${sheet.style.top} / ${density})`;
     const surface = sheetRange[index];
     for (const node of sheetPaper.querySelectorAll<HTMLElement>(`[${PRINT_ITEM}]`)) {
       const rects = semanticRects[Number(node.getAttribute(PRINT_ITEM))];
@@ -132,6 +143,21 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     root.append(container);
   }
   return root;
+}
+
+/** A printer's font metrics can change the leading around inline formulas. Keep
+ * each paragraph's advance so those differences cannot shift later pages. */
+function preserveFormulaParagraphHeights(paper: HTMLElement, copy: HTMLElement, density: number) {
+  const selector = ".chalklee-editor-content p:has([data-chalklee-inline-math])";
+  const paragraphs = copy.querySelectorAll<HTMLElement>(selector);
+  paper.querySelectorAll<HTMLElement>(selector).forEach((paragraph, index) => {
+    const style = paper.ownerDocument.defaultView?.getComputedStyle?.(paragraph);
+    if (style?.display !== "block") return;
+    // Computed heights exclude the editor's transform and respect box-sizing.
+    // Recover the layout unit lost when a fractional height is serialized.
+    const height = layoutUnits(parseFloat(style.height) * density) / density;
+    if (height > 0) paragraphs[index].style.height = `${height}px`;
+  });
 }
 
 /** Preserve the measured box of an atomic formula when only its position can affect this sheet. */

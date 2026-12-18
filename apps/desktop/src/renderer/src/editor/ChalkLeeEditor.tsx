@@ -286,10 +286,9 @@ const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
 /** How long the first pagination waits for the pictures and fonts still loading. The paper shows after 4 seconds whatever happens. */
 const LAYOUT_ASSETS_WAIT_MS = 1500;
 
-/** How the paragraph type keys are written: ⌥⌘1 on a Mac, Ctrl+Alt+1 elsewhere, as in Google Docs. */
-const blockStyleKey = (key: number) => `${window.chalkLee.platform === "darwin" ? "⌥⌘" : "Ctrl+Alt+"}${key}`;
-/** The key into 排版 and out, on the kind the caret is in, written the same way. */
-const typesetKey = () => `${window.chalkLee.platform === "darwin" ? "⌥⌘" : "Ctrl+Alt+"}L`;
+/** The print preview mounts the editor without the desktop bridge. */
+const modAltKey = (key: number | string) => `${window.chalkLee?.platform === "darwin" ? "⌥⌘" : "Ctrl+Alt+"}${key}`;
+const typesetKey = () => modAltKey("L");
 
 /** The parts of questions a selection is in, innermost first, as `questionParts` gives them. */
 function selectionQuestionParts(selection: EditorState["selection"]): QuestionPart[] {
@@ -5627,7 +5626,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             </article>
           </div>
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
-            spans={knowledgeSpans} shortcut={blockStyleKey} typesetKey={typesetKey()} onTypeset={typesetPick}
+            spans={knowledgeSpans} shortcut={modAltKey} typesetKey={typesetKey()} onTypeset={typesetPick}
             onMarkKnowledge={markKnowledge} onUnmarkKnowledge={dismissKnowledge}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}
         </div>

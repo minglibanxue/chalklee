@@ -479,13 +479,19 @@ export const chalkLeeCategoryBadgeIsTwoPart = (look: Pick<ChalkLeeCategoryNumber
 /** The space a number in two parts leaves between its words and its number, where the colours meet. */
 export const CHALKLEE_BADGE_GAP = "\u2002";
 
+// Keep single-colour numbers as ordinary text. A gradient clipped to the
+// glyphs creates a PDF transparency mask that can leave gaps in the strokes.
+function hasDistinctLabelColor(look: ChalkLeeCategoryNumberLook) {
+  return !!look.labelColor && look.labelColor.toLowerCase() !== look.color?.toLowerCase();
+}
+
 /**
  * Where the first part of a number drawn as one piece ends, from its left edge: past its padding and `prefix`, half into
  * the gap. "0px" when it is one colour throughout.
  */
 export function chalkLeeCategoryBadgeSplit(look: ChalkLeeCategoryNumberLook, prefix = look.label): string {
   const two = chalkLeeCategoryBadgeIsTwoPart(look);
-  if (!prefix || !(two || look.badge === "outline" && look.labelColor)) return "0px";
+  if (!prefix || !(two || look.badge === "outline" && hasDistinctLabelColor(look))) return "0px";
   return `calc(.3em + ${trimNumber(textWidthEm(prefix) + (two ? .25 : 0))}em)`;
 }
 
@@ -516,7 +522,7 @@ export function chalkLeeCategoryBadgeDeclarations(look: ChalkLeeCategoryNumberLo
     case "slash": return [...piece, ...white, "border-radius: 0", "padding: 0 .5em 0 .3em", "clip-path: polygon(0 0, 100% 0, calc(100% - .3em) 100%, 0 100%)",
       `background: linear-gradient(100deg, ${words} 0 calc(${split} + .1em), ${number} calc(${split} + .1em))`];
     case "outline": return [...piece, `color: ${number}`, `border: .75pt solid ${number}`, "background: none",
-      ...(look.labelColor ? ["-webkit-text-fill-color: transparent", `background-image: ${twoColours(words, number)}`, "-webkit-background-clip: text", "background-clip: text"] : [])];
+      ...(hasDistinctLabelColor(look) ? ["-webkit-text-fill-color: transparent", `background-image: ${twoColours(words, number)}`, "-webkit-background-clip: text", "background-clip: text"] : [])];
   }
 }
 
@@ -542,7 +548,7 @@ export function chalkLeeCategoryNumberDeclarations(look: ChalkLeeCategoryNumberL
     `--chalklee-number-counter: ${CATEGORY_COUNTERS[look.numberStyle] ?? "decimal"}`
   ];
   if (look.color) out.push(`--chalklee-number-color: ${look.color}`);
-  if (look.labelColor && !look.badge) {
+  if (!look.badge && hasDistinctLabelColor(look)) {
     out.push(`--chalklee-category-label-color: ${look.labelColor}`, `--chalklee-category-label-width: ${trimNumber(labelWidthEm(look))}em`);
   }
   if (look.badge) out.push(`--chalklee-badge-split: ${chalkLeeCategoryBadgeSplit(look)}`);
@@ -594,7 +600,7 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     if (look.badge) rules.push(`${chalkLeeNumberBeforeSelectors(category, true).join(", ")} { ${chalkLeeCategoryBadgeDeclarations(look).join("; ")}; }`);
     // 前缀另有着色时，题号要分两段上色：底色按前缀的宽度切开，再裁成文字本身。文字的 color 留着，题号框的边
     // 用 currentColor 画，只把字身填成透明。
-    else if (look.labelColor) {
+    else if (hasDistinctLabelColor(look)) {
       rules.push(`${chalkLeeNumberBeforeSelectors(category).join(", ")} { -webkit-text-fill-color: transparent; background-image: linear-gradient(90deg, var(--chalklee-category-label-color) 0 var(--chalklee-category-label-width, 1em), var(--chalklee-number-color, currentColor) var(--chalklee-category-label-width, 1em)); -webkit-background-clip: text; background-clip: text; }`);
     }
   }
