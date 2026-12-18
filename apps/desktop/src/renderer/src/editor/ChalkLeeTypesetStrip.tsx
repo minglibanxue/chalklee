@@ -189,13 +189,10 @@ function LineHeight({ value, shown, disabled, onPick }: { value: number | null; 
 }
 
 /**
- * What the toolbar's controls act on, in words at its right end beside 排版: the kind's name and how many places it is
- * in. Kept off the controls' own side, a longer name or a bigger count never moves them.
+ * While nothing is picked, what the greyed controls wait for, in words at the toolbar's right end beside 排版. Once a
+ * kind is picked, the panel's page and the tag beside it on the paper name it.
  */
-export function ChalkLeeTypesetScope({ label, count }: { label: string | null; count: number }) {
-  // Each part shows whole or not at all; the empty mark first lets even the first part leave when it has no room.
-  return <span className="chalklee-typeset-scope" data-empty={label ? undefined : ""} title={label ? `${label}　${count} 处` : undefined}>
-    <i aria-hidden="true" />
-    {label ? <><b>{label}</b><span>{count} 处</span></> : <span>点选卷面上的内容</span>}
-  </span>;
+export function ChalkLeeTypesetScope() {
+  // It shows whole or not at all: the empty mark first lets it leave a narrow window for the controls.
+  return <span className="chalklee-typeset-scope"><i aria-hidden="true" /><span>点选卷面上的内容</span></span>;
 }

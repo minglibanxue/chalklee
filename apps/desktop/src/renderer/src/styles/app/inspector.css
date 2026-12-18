@@ -246,6 +246,11 @@
 /* The page's name reads as a title, like the panel's own. One class would lose to `.app-shell button { font: inherit }`. */
 .inspector-subpage-bar > .inspector-subpage-back { font-size: var(--cm-font-size-body); font-weight: 600; }
 .inspector-subpage-bar > .inspector-subpage-action { font-size: var(--cm-font-size-small); font-weight: 500; }
+/* 排版: which place of the kind is the one picked, of how many, and the steps between them. */
+.chalklee-typeset-places { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-right: -2px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-typeset-places > span { padding: 0 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chalklee-typeset-places > button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-subtle); cursor: pointer; }
+.chalklee-typeset-places > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 /* The selected question's own settings use the document properties' cards and rows. */
 .chalklee-question-settings.chalklee-selection-properties { gap: 20px; }
 .chalklee-question-settings-panel:not(.chalklee-selection-properties) > :is(.chalklee-inspector-section, .chalklee-property-group) ~ :is(.chalklee-inspector-section, .chalklee-property-group) { margin-top: 8px; }

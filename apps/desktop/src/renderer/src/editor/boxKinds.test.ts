@@ -6,7 +6,7 @@ import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { chalkLeeTypesetCount, chalkLeeTypesetSelector } from "./typesetTargets";
+import { chalkLeeTypesetSelector } from "./typesetTargets";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
 const p = (id: string) => schema.nodes.paragraph.create({ id }, schema.text("内容"));
@@ -49,7 +49,6 @@ describe("带框的类型", () => {
     const pick = chalkLeeBoxPick(doc, third)!;
     expect(pick.label).toBe("例");
     expect(chalkLeeBoxKindMembers(doc, pick.kind).map(member => member.id)).toEqual(["a", "b"]);
-    expect(chalkLeeTypesetCount(doc, pick.kind)).toBe(2);
     expect(chalkLeeTypesetSelector(pick.kind, doc)).toBe('.chalklee-box[data-node-id="a"], .chalklee-box[data-node-id="b"]');
     expect(chalkLeeBoxPick(doc, 0 + doc.child(0).nodeSize)).toBeNull();
   });

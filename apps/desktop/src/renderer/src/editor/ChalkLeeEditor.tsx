@@ -128,9 +128,10 @@ import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMo
 import { ChalkLeeCategoryDetail, ChalkLeeStyleDetail } from "./ChalkLeeParagraphStyles";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { useTypesetGuard } from "./typesetGuard";
-import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetCount, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
+import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetScope, ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
+import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
@@ -1773,9 +1774,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // A class, and a special paragraph renamed while picked (说明 → 提示), go by the name the style sheet gives them now.
   const typesetLabel = (typesetClass || typesetKind?.kind.startsWith("role.")) && editor
     ? chalkLeeStyleKeyLabel(typesetKind!.kind, (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles) : typesetKind?.label ?? null;
-  const typesetKindCount = useMemo(() => editor && typesetKind ? chalkLeeTypesetCount(editor.state.doc, typesetKind.kind) : 0,
-    // The count follows the document as tidying turns paragraphs into headings.
-    [editor, typesetKind, editor?.state.doc]);
   /** A kind picked on the laid-out paper: every place of it shows, and its look opens beside the paper. */
   const pickTypesetKind = useCallback((found: ChalkLeeTypesetPick) => {
     setSampleHover(null);
@@ -4855,6 +4853,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <InspectorSubpage page="document" title={typesetKind.kind === CHALKLEE_TYPESET_NUMBERS ? chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY)
           : typesetClass?.part && typesetClass.category === CHALKLEE_ORDINARY_CATEGORY ? `${chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY)}的${typesetLabel ?? typesetKind.label}`
           : typesetLabel ?? typesetKind.label}
+          action={<ChalkLeeTypesetPlaces editor={editor} kind={typesetKind.kind} at={typesetKind.at ?? null} doc={editor.state.doc}
+            onPick={at => setTypesetKind(current => current && { ...current, at })} />}
           // A part of a class goes back to its class, as on the paper the class holds it; the rest to the whole layout.
           onBack={() => typesetClass?.part ? pickTypesetKind({ kind: chalkLeeClassKind(typesetClass.category), label: chalkLeeCategoryNameIn(editor.state.doc, typesetClass.category) })
             : setTypesetKind(null)}>
@@ -5308,7 +5308,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           ), false)}
         </div>
         <span className="chalklee-toolbar-spacer" />
-        {typesetting && editor ? <ChalkLeeTypesetScope label={typesetLabel} count={typesetKindCount} /> : null}
+        {typesetting && editor && !typesetKind ? <ChalkLeeTypesetScope /> : null}
         <div className="chalklee-toolbar-overflow-menu">
           <button
             type="button"

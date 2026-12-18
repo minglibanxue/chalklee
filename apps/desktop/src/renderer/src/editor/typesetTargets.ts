@@ -1,11 +1,9 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeQuestionCategoryOf, chalkLeeStyleKeyFor, chalkLeeStyleSelector,
-  isChalkLeeNumberedCategory, type ChalkLeeStyleTable
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeStyleSelector, isChalkLeeNumberedCategory, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { chalkLeeBoxKindMembers, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeBoxTitleWord } from "./boxNumbering";
-import { chalkLeeMaterialIsStem } from "./kindLook";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeClassKind, chalkLeeClassOfKind } from "./questionCategories";
 
@@ -98,61 +96,4 @@ export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMi
 export function chalkLeeTypesetSelectionCss(kind: ChalkLeeTypesetKind): string {
   const alone = /^h[1-6]$/.test(kind) || kind === CHALKLEE_TYPESET_NUMBERS || chalkLeeIsBoxKind(kind) || chalkLeeClassOfKind(kind)?.part === "";
   return alone ? "outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .7); outline-offset: 2px;" : "box-shadow: inset 0 0 0 100vmax rgb(var(--cm-theme-accent-rgb) / .08) !important;";
-}
-
-const REGION_NODES: Readonly<Record<string, string>> = {
-  "q.stem": "questionStem", "q.option": "option", "q.answer": "questionAnswer", "q.analysis": "questionAnalysis"
-};
-const REGIONS = new Set(["questionStem", "questionAnswer", "questionAnalysis", "option"]);
-
-/** Whether a node is the part of a question a kind names, holding something: an empty 答案 shows nothing to restyle. */
-function isPart(node: ProseMirrorNode, parent: ProseMirrorNode | null, part: string): boolean {
-  const named = node.type.name === part || part === "questionStem" && node.type.name === "questionMaterial" && chalkLeeMaterialIsStem(parent);
-  if (!named) return false;
-  let filled = false;
-  node.descendants(inner => { if (inner.isText ? inner.text?.trim() : inner.isAtom && !inner.isText) filled = true; return !filled; });
-  return filled;
-}
-
-/** How many places of the kind the whole paper has, for 全部 标题 2（6 处）: read from the document, not the screen. */
-export function chalkLeeTypesetCount(doc: ProseMirrorNode, kind: ChalkLeeTypesetKind): number {
-  if (chalkLeeIsBoxKind(kind)) return chalkLeeBoxKindMembers(doc, kind).length;
-  let count = 0;
-  const picked = chalkLeeClassOfKind(kind);
-  if (picked && picked.category !== CHALKLEE_ORDINARY_CATEGORY) {
-    // Questions of the class on the paper and in its boxes, a group's subquestions going with their group; or the
-    // parts of the kind in them.
-    const node = picked.part ? REGION_NODES[`q.${picked.part}`] : null;
-    const visit = (parent: ProseMirrorNode) => parent.forEach(child => {
-      if (child.type.name === "box") { visit(child); return; }
-      if (chalkLeeQuestionCategoryOf(child.attrs.category) !== picked.category) return;
-      if (!node) { count += 1; return; }
-      child.descendants((inner, _position, parent) => { if (isPart(inner, parent, node)) count += 1; return true; });
-    });
-    visit(doc);
-    return count;
-  }
-  if (picked && !picked.part) {
-    doc.descendants(node => {
-      if ((node.type.name === "question" || node.type.name === "questionGroup") && !isChalkLeeNumberedCategory(node.attrs.category)) count += 1;
-      return node.type.name !== "question" && node.type.name !== "questionGroup";
-    });
-    return count;
-  }
-  const region = REGION_NODES[kind];
-  doc.descendants((node, _position, parent) => {
-    if (kind === CHALKLEE_TYPESET_NUMBERS) {
-      if ((node.type.name === "question" || node.type.name === "questionGroup") && !isChalkLeeNumberedCategory(node.attrs.category)) count += 1;
-      return true;
-    }
-    if (region) {
-      if (isPart(node, parent, region)) count += 1;
-      return true;
-    }
-    // 正文 is the running text: a question part's paragraphs are drawn by their part.
-    if (kind === "body" && (REGIONS.has(node.type.name) || node.type.name === "questionMaterial" && chalkLeeMaterialIsStem(parent))) return false;
-    if (chalkLeeStyleKeyFor(node) === kind) count += 1;
-    return !node.isTextblock;
-  });
-  return count;
 }
