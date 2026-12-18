@@ -80,6 +80,7 @@
 .chalklee-paper-guide > i { position: absolute; }
 .chalklee-paper-guide > i[data-axis="x"] { left: 0; right: 0; border-top: .5px solid var(--cm-document-paper-guide); }
 .chalklee-paper-guide > i[data-axis="y"] { top: 0; bottom: 0; border-left: .5px solid var(--cm-document-paper-guide); }
+:is(#chalklee-print-root, #chalklee-paginated-print-root) .chalklee-paper-guide { display: none !important; }
 
 #chalklee-print-root .chalklee-paper-running { display: none !important; }
 .chalklee-print-decoration { position: absolute; top: 0; left: 0; width: 100%; pointer-events: none; z-index: -1; }

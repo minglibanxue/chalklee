@@ -5642,7 +5642,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               </ChalkLeeQuestionPickBindingContext.Provider>
               </ChalkLeeInspectorContext.Provider>
               {typesetting && !isSample && typesetKind && editor && chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc) ? <style>{
-                `.chalklee-paper[data-typesetting="true"] .chalklee-editor-content :is(${chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc)}) { ${chalkLeeTypesetSelectionCss(typesetKind.kind)} }`
+                // Only on screen: a copy printed while a kind is picked does not show it picked.
+                `.chalklee-paper[data-typesetting="true"]:not(:is(#chalklee-print-root, #chalklee-paginated-print-root) *) .chalklee-editor-content :is(${chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc)}) { ${chalkLeeTypesetSelectionCss(typesetKind.kind)} }`
               }</style> : null}
               {(isSample || typesetting) && sampleHover ? <div className="chalklee-sample-hover-box" aria-hidden="true" style={{
                 top: sampleHover.rect.top - 4, left: sampleHover.rect.left - 6,
