@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
-import { chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
@@ -10,7 +10,7 @@ import { studentAnswerSpace } from "./answerSpace";
 import { printedCitation, questionCitation } from "./citation";
 import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
-import { docxBoxTitleLook, docxBodyLineHeight, docxHeadingLook, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { docxBoxTitleLook, docxBodyLineHeight, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
@@ -549,7 +549,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // A number in the paper's style and weight, and in the colour the document or its class chose; the blue the
   // application gives numbers until then is for reading on screen, and Word prints them black.
   const numberRuns = (text: string, framed: boolean, category: unknown) => {
-    const colors = docxNumberColors(document, category), prefix = chalkLeeCategoryNumbering(styleTable, category)?.label ?? "";
+    const look = chalkLeeCategoryNumbering(styleTable, category), badge = docxNumberBadge(document, category);
+    // A number drawn as one piece: its words and number each on their fill or in their edge, a space inside each.
+    if (look && badge) {
+      const { prefix, number } = chalkLeeCategoryNumberParts(look, text);
+      const piece = (words: string, own: DocxWords, kind: string) => words ? run(`\u00a0${words}\u00a0`, [{ type: "bold" }], labelStyle(kind, own)) : "";
+      return look.badge === "filled" || look.badge === "pill" ? piece(text, badge.number, "题号")
+        : piece(prefix, badge.label, "题号前缀") + piece(number, badge.number, "题号");
+    }
+    const colors = docxNumberColors(document, category), prefix = look?.label ?? "";
     const part = (words: string, ink: string | undefined) => run(words, [], [numbering.fontWeight === "bold" ? "<w:b/>" : "", numbering.fontWeight === "bold" ? "<w:bCs/>" : "", ...labelStyle("题号", ink ? { color: ink } : {}),
       framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
     const cut = colors.label !== colors.number && prefix && text.includes(prefix) ? text.indexOf(prefix) + prefix.length : 0;

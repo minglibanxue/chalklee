@@ -152,8 +152,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const hasOutsideGap = root?.betweenIsolatingBlocks && editor.state.doc.type.spec.allowGapCursor === true
     || position !== false && questionOutsideGapPosition(editor, position, node.nodeSize) !== null;
   const isGroup = node.type.name === "questionGroup";
-  // The question a numbered box names has its name in the box's title (例1) and no number before the stem; so has
-  // a question of a class with a frame (例题框), on its own frame's title.
+  // The question a numbered box names has its name in the box's title (例1) and no number before the stem. A question
+  // of a class with a frame is numbered before its stem as any other: the frame's title is the question's own (小标题).
   const frameNumber = chalkLeeFrameNumberOf(decorations);
   const classFrame = node.attrs.runtimeClassFrame as ChalkLeeClassFrame | null;
   const frame = classFrame ? { ...classFrame.frame, label: frameNumber?.title ? frameNumber.label ?? "" : "" } : null;
@@ -175,7 +175,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const fixedValue = numberMode === "fixed" ? chalkLeeQuestionLabelValue(fixedNumber) : null;
   const categoryFixed = numberMode === "fixed" ? chalkLeeCategoryFixedOf(decorations) : undefined;
   const numberStyle = numberMode !== "fixed" ? {}
-    : categoryFixed ? { "--chalklee-number-text": JSON.stringify(categoryFixed) }
+    : categoryFixed ? { "--chalklee-number-text": JSON.stringify(categoryFixed.text), "--chalklee-badge-split": categoryFixed.split }
     : fixedValue !== null ? { "--chalklee-number-value": String(fixedValue) }
       : { "--chalklee-number-text": JSON.stringify(fixedNumber.trim()) };
   const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";
@@ -337,7 +337,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     : optionCount ? `${label} ${nextOption}` : `${label} A–D`;
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
-  // A question in a class drawn with a frame can have a title on it, after its number (例1 整体代入求值).
+  // A question in a class drawn with a frame can have a title on it (整体代入求值).
   const captionOffered = offering && wholeQuestion && Boolean(frame) && !(typeof node.attrs.title === "string" && node.attrs.title.trim());
   const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered);
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
@@ -438,7 +438,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           Chromium can lose the first composition range after a leading noneditable header. */}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
       {frame ? <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} /> : null}
-      {/* The title is its number, as its class writes it: clicking it takes the whole question. */}
+      {/* The title is the question's own (整体代入求值): clicking it takes the whole question. */}
       {frame ? <ChalkLeeFrameLabel editor={editor} frame={frame} onWidth={setLabelWidth} count={frameNumber?.title ? frameNumber.number : ""} brackets={Boolean(frameNumber?.title && frameNumber.brackets)} readOnly
         labelTransaction={() => null} bodyTransaction={() => null}
         caption={{ value: typeof node.attrs.title === "string" ? node.attrs.title : "", transaction: (state, value) => {

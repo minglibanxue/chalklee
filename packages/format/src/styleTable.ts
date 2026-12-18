@@ -229,6 +229,13 @@ export function chalkLeeQuestionStyleKeys(category: unknown, region: "stem" | "o
 export type ChalkLeeCategoryNumberStyle = ChalkLeeQuestionNumberStyle | "chinese" | "sub";
 
 /**
+ * 题号画成一块的样子：filled 色块、pill 胶囊是一种颜色的底上白字；duo 双色是前缀在底色上、数字在白底上，外加一圈边；
+ * slash 斜标是前缀和数字各在一种颜色上，中间斜着分开；outline 描边是一圈边。
+ */
+export type ChalkLeeCategoryNumberBadge = "filled" | "duo" | "slash" | "pill" | "outline";
+export const CHALKLEE_CATEGORY_NUMBER_BADGES: readonly ChalkLeeCategoryNumberBadge[] = ["filled", "duo", "slash", "pill", "outline"];
+
+/**
  * How a class of question numbers its own questions and is framed: 二类 counted 例1, 例2 …, 三类 counted 练习1,
  * 练习2 … on its own, so a lesson can follow its 例 with 练习 without either count jumping. 一类 takes the paper's
  * numbers, so of these only its frame applies.
@@ -248,8 +255,13 @@ export type ChalkLeeCategoryNumbering = {
   /** 前缀与数字是否用【】括起，如【例1】. */
   brackets?: boolean;
   /**
-   * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题各画一个框（或一个徽标），二类起题号写在框的标题处，
-   * 一类题的题号照常在题干前。不写则不画框。
+   * 题号画成一块（见 `ChalkLeeCategoryNumberBadge`）；不写则是文字。画成一块的题号不加【】。前缀颜色不设时，色块、
+   * 胶囊、双色、描边与数字同色，斜标用版式的主色；数字颜色不设时用版式的主色，斜标的数字用辅色。
+   */
+  numberLook?: ChalkLeeCategoryNumberBadge;
+  /**
+   * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题外各画一个框，框的标题处只写这道题自己的小标题（题目的
+   * `title`），题号照常写在题干前。不写则不画框。
    */
   boxStyleRef?: string;
 };
@@ -261,6 +273,8 @@ export type ChalkLeeCategoryNumberLook = {
   color: string | null;
   labelColor: string | null;
   brackets: boolean;
+  /** Drawn as one piece (色块, 双色 …), or null for words. */
+  badge: ChalkLeeCategoryNumberBadge | null;
 };
 
 /** What a class prints before its numbers when the table does not say: 例 for 二类, 练习 for 三类, nothing after. */
@@ -272,12 +286,15 @@ export function chalkLeeCategoryDefaultLabel(category: ChalkLeeQuestionCategory)
 export function chalkLeeCategoryNumbering(table: ChalkLeeStyleTable | undefined, category: unknown): ChalkLeeCategoryNumberLook | null {
   if (!isChalkLeeNumberedCategory(category)) return null;
   const own = table?.categories?.[String(category)];
+  const badge = own?.numberLook && CHALKLEE_CATEGORY_NUMBER_BADGES.includes(own.numberLook) ? own.numberLook : null;
   return {
     label: (own?.label ?? chalkLeeCategoryDefaultLabel(category)).trim(),
     numberStyle: own?.numberStyle ?? "plain",
     color: own?.color ?? null,
     labelColor: own?.labelColor ?? null,
-    brackets: own?.brackets ?? false
+    // A number drawn as one piece is set apart by it, and takes no 【】.
+    brackets: !badge && (own?.brackets ?? false),
+    badge
   };
 }
 
@@ -434,22 +451,73 @@ export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): 
 }
 
 /** 题号在纸上画出的位置：题干首行、题组材料首行，以及题头里的那个数字；收窄到一类题上。 */
-export function chalkLeeNumberBeforeSelectors(category: ChalkLeeQuestionCategory): string[] {
+export function chalkLeeNumberBeforeSelectors(category: ChalkLeeQuestionCategory, ownNumbers = false): string[] {
   const question = `.chalklee-question-object[data-chalklee-category="${category}"]`;
   const content = "> .chalklee-question-object-content > [data-node-view-content-react]";
-  // 老师自己写的题号（例1 是打上去的）照原样写、一种颜色，不分两段。
-  const drawn = `:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-question-number-mode="fixed"]):not([data-stem-empty="true"])`;
+  // 老师自己写的题号（例1 是打上去的）照原样写、一种颜色，不分两段；画成一块的（`ownNumbers`）也画成一块。
+  const fixed = ownNumbers ? "" : `:not([data-question-number-mode="fixed"])`;
+  const drawn = `:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"])${fixed}:not([data-stem-empty="true"])`;
   return [
-    `${question}:not([data-question-number-mode="fixed"]) .chalklee-question-number::before`,
+    `${question}${fixed} .chalklee-question-number::before`,
     `${question}${drawn} ${content} > [data-chalklee-region="stem"] > p:first-child::before`,
     `${question}.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) ${content} > [data-chalklee-region="material"] > p:first-of-type::before`
   ];
 }
 
-/** 前缀占的宽度，按每个汉字一个字宽、其他字符半宽估，用来把前缀与数字分开着色。 */
+/** 一段字占的宽度，按每个汉字一个字宽、其他字符半宽估，用来把前缀与数字分开着色。 */
+const textWidthEm = (text: string) => [...text].reduce((sum, char) => sum + (/[\u2E80-\uFFFF]/.test(char) ? 1 : .55), 0);
+
+/** 前缀占的宽度。 */
 function labelWidthEm(look: ChalkLeeCategoryNumberLook): number {
   const { open } = chalkLeeCategoryNumberWrapper(look);
-  return [...`${open}${look.label}`].reduce((sum, char) => sum + (/[\u2E80-\uFFFF]/.test(char) ? 1 : .55), 0);
+  return textWidthEm(`${open}${look.label}`);
+}
+
+/** Whether a class's numbers are drawn in two parts, its words on one colour and its number on another: 双色, 斜标. */
+export const chalkLeeCategoryBadgeIsTwoPart = (look: Pick<ChalkLeeCategoryNumberLook, "badge">) => look.badge === "duo" || look.badge === "slash";
+
+/** The space a number in two parts leaves between its words and its number, where the colours meet. */
+export const CHALKLEE_BADGE_GAP = "\u2002";
+
+/**
+ * Where the first part of a number drawn as one piece ends, from its left edge: past its padding and `prefix`, half into
+ * the gap. "0px" when it is one colour throughout.
+ */
+export function chalkLeeCategoryBadgeSplit(look: ChalkLeeCategoryNumberLook, prefix = look.label): string {
+  const two = chalkLeeCategoryBadgeIsTwoPart(look);
+  if (!prefix || !(two || look.badge === "outline" && look.labelColor)) return "0px";
+  return `calc(.3em + ${trimNumber(textWidthEm(prefix) + (two ? .25 : 0))}em)`;
+}
+
+const BADGE_PRIMARY = "var(--design-primary, var(--chalklee-number-color, #113264))";
+const BADGE_SECONDARY = "var(--design-secondary, var(--design-primary, #c2410c))";
+
+/**
+ * How a number drawn as one piece looks, for the place it is drawn (the paper's number, a thumbnail): its colours, as the
+ * class sets them or else the template's, the piece's edge and fill, and the room around it.
+ */
+export function chalkLeeCategoryBadgeDeclarations(look: ChalkLeeCategoryNumberLook): string[] {
+  const badge = look.badge;
+  if (!badge) return [];
+  // 斜标 is in two colours of its own; the others take the number's colour for their words unless these have one.
+  const words = look.labelColor ?? (badge === "slash" ? null : look.color) ?? BADGE_PRIMARY;
+  const number = look.color ?? (badge === "slash" ? BADGE_SECONDARY : BADGE_PRIMARY);
+  const split = "var(--chalklee-badge-split, 0px)";
+  const piece = ["width: auto", "min-width: 0", "padding: 0 .3em", "margin-right: .4em", "line-height: 1.35", "border-radius: 2pt", "background-origin: padding-box"];
+  const white = ["color: #ffffff", "-webkit-text-fill-color: #ffffff", "border: 0"];
+  // Words in two colours: the glyphs are clear and a layer cut to them paints each part its own.
+  const twoColours = (first: string, second: string) => `linear-gradient(90deg, ${first} 0 ${split}, ${second} ${split})`;
+  switch (badge) {
+    case "filled": return [...piece, ...white, `background: ${number}`];
+    case "pill": return [...piece, ...white, "padding: 0 .55em", "border-radius: 999px", `background: ${number}`];
+    case "duo": return [...piece, `color: ${number}`, `border: .75pt solid ${words}`, "-webkit-text-fill-color: transparent",
+      `background-image: ${twoColours("#ffffff", number)}, ${twoColours(words, "#ffffff")}`, "-webkit-background-clip: text, padding-box", "background-clip: text, padding-box"];
+    // The colours meet on a slant, which a gradient a little off upright draws about where the words end.
+    case "slash": return [...piece, ...white, "border-radius: 0", "padding: 0 .5em 0 .3em", "clip-path: polygon(0 0, 100% 0, calc(100% - .3em) 100%, 0 100%)",
+      `background: linear-gradient(100deg, ${words} 0 calc(${split} + .1em), ${number} calc(${split} + .1em))`];
+    case "outline": return [...piece, `color: ${number}`, `border: .75pt solid ${number}`, "background: none",
+      ...(look.labelColor ? ["-webkit-text-fill-color: transparent", `background-image: ${twoColours(words, number)}`, "-webkit-background-clip: text", "background-clip: text"] : [])];
+  }
 }
 
 /** The counter style a 题类's numbers are drawn in on the paper. */
@@ -467,15 +535,17 @@ function categoryNumberAround(style: ChalkLeeCategoryNumberStyle): { before: str
 export function chalkLeeCategoryNumberDeclarations(look: ChalkLeeCategoryNumberLook): string[] {
   const { open, close } = chalkLeeCategoryNumberWrapper(look);
   const around = categoryNumberAround(look.numberStyle);
+  const gap = look.label && chalkLeeCategoryBadgeIsTwoPart(look) ? CHALKLEE_BADGE_GAP : "";
   const out = [
-    `--chalklee-number-before: ${cssString(`${open}${look.label}${around.before}`)}`,
+    `--chalklee-number-before: ${cssString(`${open}${look.label}${gap}${around.before}`)}`,
     `--chalklee-number-after: ${cssString(`${around.after}${close}`)}`,
     `--chalklee-number-counter: ${CATEGORY_COUNTERS[look.numberStyle] ?? "decimal"}`
   ];
   if (look.color) out.push(`--chalklee-number-color: ${look.color}`);
-  if (look.labelColor) {
+  if (look.labelColor && !look.badge) {
     out.push(`--chalklee-category-label-color: ${look.labelColor}`, `--chalklee-category-label-width: ${trimNumber(labelWidthEm(look))}em`);
   }
+  if (look.badge) out.push(`--chalklee-badge-split: ${chalkLeeCategoryBadgeSplit(look)}`);
   return out;
 }
 
@@ -517,11 +587,14 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     // 变式2-1：前面那一级的号数由纸上的 chalklee-category-lead 计数给出，紧跟在前缀后面。
     if (look.numberStyle === "sub") {
       const { open } = chalkLeeCategoryNumberWrapper(look);
-      rules.push(`[data-chalklee-category-lead] > [data-chalklee-category="${category}"] { --chalklee-number-before: ${cssString(`${open}${look.label}`)} counter(chalklee-category-lead) "-"; }`);
+      const gap = look.label && chalkLeeCategoryBadgeIsTwoPart(look) ? CHALKLEE_BADGE_GAP : "";
+      rules.push(`[data-chalklee-category-lead] > [data-chalklee-category="${category}"] { --chalklee-number-before: ${cssString(`${open}${look.label}${gap}`)} counter(chalklee-category-lead) "-"; }`);
     }
+    // A number drawn as one piece, a teacher's own number too, which is written as the class writes its numbers.
+    if (look.badge) rules.push(`${chalkLeeNumberBeforeSelectors(category, true).join(", ")} { ${chalkLeeCategoryBadgeDeclarations(look).join("; ")}; }`);
     // 前缀另有着色时，题号要分两段上色：底色按前缀的宽度切开，再裁成文字本身。文字的 color 留着，题号框的边
     // 用 currentColor 画，只把字身填成透明。
-    if (look.labelColor) {
+    else if (look.labelColor) {
       rules.push(`${chalkLeeNumberBeforeSelectors(category).join(", ")} { -webkit-text-fill-color: transparent; background-image: linear-gradient(90deg, var(--chalklee-category-label-color) 0 var(--chalklee-category-label-width, 1em), var(--chalklee-number-color, currentColor) var(--chalklee-category-label-width, 1em)); -webkit-background-clip: text; background-clip: text; }`);
     }
   }
@@ -585,6 +658,7 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
       const value = numbering[field];
       if (value != null && (typeof value !== "string" || !/^#[0-9A-Fa-f]{3,8}$/.test(value))) issues.push(`${name}的颜色须写成 #RRGGBB`);
     }
+    if (numbering.numberLook != null && !CHALKLEE_CATEGORY_NUMBER_BADGES.includes(numbering.numberLook)) issues.push(`${name}的题号样子不认识`);
     if (numbering.boxStyleRef != null && (typeof numbering.boxStyleRef !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(numbering.boxStyleRef))) issues.push(`${name}的外框须写成盒子样式名`);
   }
   return issues;

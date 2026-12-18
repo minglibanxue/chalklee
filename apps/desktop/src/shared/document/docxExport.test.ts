@@ -101,7 +101,7 @@ describe("editable Word export", () => {
     expect(result).toContain(String.raw`\operatorname{sgn} x`);
   });
 
-  it("writes the titles of boxes numbered by them as on the paper: 例1, 例2, the question each holds without a number", async () => {
+  it("writes boxes numbered by their titles as their class's frames, each question numbered before its stem: 例1, 例2", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = {
       numbered: { border: { color: "#1d4e89", style: "solid", widthPt: .8 }, frame: { label: "例", accentColor: "#1d4e89", numbered: true } },
@@ -111,7 +111,7 @@ describe("editable Word export", () => {
     document.content.content.push(boxed("a", "numbered") as never, question("b"), boxed("c", "numbered") as never, boxed("d", "titled") as never);
     const model = await parseDocx(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
     const lines = text(model).split("\n").filter(line => /选择正确的结果|^例\d|典例精讲/.test(line));
-    expect(lines).toEqual(["例1", "选择正确的结果", "1.\t选择正确的结果", "例2", "选择正确的结果", "典例精讲", "2.\t选择正确的结果"]);
+    expect(lines).toEqual(["例1\t选择正确的结果", "1.\t选择正确的结果", "例2\t选择正确的结果", "典例精讲", "2.\t选择正确的结果"]);
     // A title set to the left, as a converted example's, stands as the number of the stem it names, with no frame.
     const left = createEmptyChalkLeeDocument("讲义");
     left.appearance.boxStyles = { example: { paddingPt: { top: 0, right: 0, bottom: 0, left: 0 }, frame: { label: "例", labelPosition: "left", numbered: true } }, note: { frame: { label: "方法", labelPosition: "left" } } };
@@ -344,7 +344,7 @@ describe("editable Word export", () => {
     document = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!);
     const table = document.appearance.styles;
     document.appearance.styles = { version: 1, ...table, paragraphs: { ...table?.paragraphs, body: { id: "body", name: "正文", look: { firstLineIndentPt: 22 } }, "q.2.stem": { id: "q.2.stem", name: "题干", look: { fontWeight: "bold" } } },
-      categories: { "2": { label: "典例", boxStyleRef: "box.example" } } };
+      categories: { "2": { label: "典例", numberLook: "slash" } } };
     const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
     const styles = await zip.file("word/styles.xml")!.async("string"), body = await zip.file("word/document.xml")!.async("string");
     expect(XMLValidator.validate(styles)).toBe(true);
@@ -360,14 +360,15 @@ describe("editable Word export", () => {
     expect(style("ChalkLeeStem2")).toContain('<w:name w:val="二类题题干"/><w:basedOn w:val="ChalkLeeQuestion"/>');
     expect(body.match(/<w:pStyle w:val="ChalkLeeStem2"\/>/g)).toHaveLength(1);
     // Colours are never written on the words themselves: an editor changes one style and every badge follows.
-    const styleOf = (words: string) => style(new RegExp(`<w:rStyle w:val="(\\w+)"/>(?:<w:b/>)?</w:rPr><w:t xml:space="preserve">${words}</w:t>`).exec(body)![1]);
-    expect(styleOf("典例")).toContain('<w:name w:val="框标题（典例）"/>');
+    const styleOf = (words: string) => style(new RegExp(`<w:rStyle w:val="(\\w+)"/>(?:<w:b/>)?</w:rPr><w:t xml:space="preserve">\u00a0${words}\u00a0</w:t>`).exec(body)![1]);
+    // 斜标's words on the template's main colour and its number on the second.
+    expect(styleOf("典例")).toContain('<w:name w:val="题号前缀"/>');
     expect(styleOf("典例")).toContain('w:fill="1F2D5C"');
     expect(styleOf("1")).toContain('w:fill="CC4E00"');
     expect(body.replace(/<w:pPr>.*?<\/w:pPr>/gs, "")).not.toMatch(/<w:(color|shd) /);
     expect(body).not.toContain("【典例1】");
     // The badge opens the stem's own first line, as on the paper.
-    expect(body).toMatch(/<w:t xml:space="preserve">1<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>(?:(?!<\/w:p>).)*选择正确的结果/);
+    expect(body).toMatch(/<w:t xml:space="preserve">\u00a01\u00a0<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>(?:(?!<\/w:p>).)*选择正确的结果/);
   });
 
   it("writes each framed 一类题 in its frame, numbered with the paper and titled only by its own title", async () => {

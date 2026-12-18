@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeFreeCategory,
-  CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook,
+  CHALKLEE_CATEGORY_NUMBER_BADGES, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryBadgeSplit, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumberText,
+  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook,
   chalkLeeStyleTableCategories, chalkLeeStyleTableWithoutCategory, isChalkLeeCategoryName,
   chalkLeeParagraphLookDeclarations, chalkLeeParagraphLooks, chalkLeeQuestionStyleKey, chalkLeeQuestionStyleKeys, chalkLeeStyleKeyFor,
   chalkLeeStyleSelector, chalkLeeStyleTableCss, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
@@ -211,6 +212,24 @@ describe("ChalkLee style table", () => {
     expect(() => validateChalkLeeDesign(":root { --chalklee-number-color: #3b5b92 }")).toThrow("--design-");
     expect(() => validateChalkLeeDesign(":root { --design-primary: #3b5b92 }")).not.toThrow();
     expect(() => validateChalkLeeDesign(":root { --mine: #3b5b92 }")).toThrow("--design-");
+  });
+
+  it("draws a class's numbers as one piece, a teacher's own numbers too, in looks the paper's sheet takes", () => {
+    for (const numberLook of CHALKLEE_CATEGORY_NUMBER_BADGES) {
+      const sheet = chalkLeeStyleTableCss({ ...table({}), categories: { 2: { numberLook, labelColor: "#3b5b92" } } });
+      expect(() => compileChalkLeeDesignStyles(sheet, "doc-one", { ownSheet: true }), numberLook).not.toThrow();
+      // Numbers typed by the teacher are drawn in the piece as well, written as the class writes its own.
+      expect(sheet, numberLook).toContain('[data-chalklee-category="2"] .chalklee-question-number::before');
+    }
+    // A piece sets the number apart: no 【】. 双色 leaves a gap after 例 where its colours meet.
+    const duo = chalkLeeCategoryNumbering({ ...table({}), categories: { 2: { numberLook: "duo", brackets: true } } }, 2)!;
+    expect(duo.brackets).toBe(false);
+    expect(chalkLeeCategoryNumberText(duo, 1)).toBe("例1");
+    expect(chalkLeeCategoryNumberDeclarations(duo)).toContain('--chalklee-number-before: "例\u2002"');
+    expect(chalkLeeCategoryBadgeSplit(duo)).toBe("calc(.3em + 1.25em)");
+    // One colour throughout: nothing to split.
+    expect(chalkLeeCategoryBadgeSplit({ ...duo, badge: "filled" })).toBe("0px");
+    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { numberLook: "stamp" as never } } })).toEqual(["二类题的题号样子不认识"]);
   });
 
   it("reads the document's CSS and the style sheet as one sheet, in that order", () => {

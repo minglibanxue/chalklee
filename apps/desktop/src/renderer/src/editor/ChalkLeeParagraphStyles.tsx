@@ -23,7 +23,8 @@ import {
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
 import { chalkLeeClassFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
-import { ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow, chalkLeeBoxStyleIsBadge } from "./ChalkLeeBoxProperties";
+import { ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
+import { ChalkLeeCategoryNumberLooks } from "./ChalkLeeQuestionNumbering";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
@@ -242,7 +243,6 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
   const numbered = isChalkLeeNumberedCategory(category);
   const name = chalkLeeCategoryNameIn(editor.state.doc, category);
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, frameName = chalkLeeClassFrameName(layout, category);
-  const badged = Boolean(frameName && chalkLeeBoxStyleIsBadge(layout?.boxStyles[frameName]));
   if (part) {
     const key = numbered ? chalkLeeQuestionStyleKeyOf(category, part) : `q.${part}`;
     const partName = `${name}的${CLASS_PARTS.find(item => item.part === part)?.name ?? ""}`;
@@ -266,11 +266,11 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
     {askAssistant ? <div className="chalklee-style-detail-ask">
       <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
     </div> : null}
-    {/* The looks first, each a row: the class's 样式 (a frame, or only its number set apart), then 一类题's numbers;
-        二类题's numbers are settings, after them. */}
-    <ChalkLeeFrameGallery editor={editor} current={frameName} sample={numbering ? chalkLeeCategoryNumberText(numbering, 1, 1) : ""}
+    {/* The looks first, each a row: the frame round each question, then how its numbers look, before the stem; how
+        二类题's numbers are written comes after them. */}
+    <ChalkLeeFrameGallery editor={editor} current={frameName}
       onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
-    {numbers}
+    {numbering ? <ChalkLeeCategoryNumberLooks look={numbering} css={css} onPick={badge => number({ numberLook: badge })} onColour={color => number({ color })} /> : numbers}
     {numbering ? <section className="chalklee-inspector-section" aria-label="编号">
       <header><strong>编号</strong><span>{chalkLeeCategoryNumberText(numbering, 1, 1)}、{chalkLeeCategoryNumberText(numbering, 2, 1)}</span></header>
       <div className="chalklee-property-card">
@@ -280,10 +280,10 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
           <AppSelect className="chalklee-property-select" label={`${name}编号写法`} menuWidth="fit" menuAlign="end" value={numbering.numberStyle}
             options={NUMBER_STYLES} onChange={value => number({ numberStyle: value as typeof numbering.numberStyle })} />
         </div>
-        {/* A badge (胶囊's 例 1) sets the number apart itself and prints no 【】. */}
-        {badged ? null : <ToggleRow label="用【】括起" checked={numbering.brackets} onChange={on => number({ brackets: on ? true : null })} />}
-        <ColorRow label="前缀颜色" value={numbering.labelColor ?? null} auto="随数字" onChange={color => number({ labelColor: color })} />
-        <ColorRow label="数字颜色" value={numbering.color ?? null} auto="自动" onChange={color => number({ color })} />
+        {/* A number drawn as one piece (色块, 双色) is set apart by it and prints no 【】. */}
+        {numbering.badge ? null : <ToggleRow label="用【】括起" checked={numbering.brackets} onChange={on => number({ brackets: on ? true : null })} />}
+        {/* The number's own colour is the 题号 row's; 斜标's words are on the template's main colour unless given one. */}
+        <ColorRow label="前缀颜色" value={numbering.labelColor ?? null} auto={numbering.badge === "slash" ? "主色" : "随数字"} onChange={color => number({ labelColor: color })} />
       </div>
     </section> : null}
     <section className="chalklee-inspector-section" aria-label="各部分">

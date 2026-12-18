@@ -101,11 +101,11 @@ describe("paragraph types under a look", () => {
     // The row says how the class numbers.
     expect(row("三类题").textContent).toBe("三类题练习1");
     press(row("三类题"));
-    // Its looks first, in a row; the settings of its numbers after them.
-    expect(groups()).toEqual(["样式", "编号", "各部分", "文字", "段落", "分页"]);
+    // Its looks first, each a row: its frame, then its numbers; how they are written after them.
+    expect(groups()).toEqual(["框", "题号", "编号", "各部分", "文字", "段落", "分页"]);
     expect((page.querySelector("input[aria-label='题号前缀']") as HTMLInputElement).value).toBe("练习");
     // Its frame: none at first; one picked is copied into the document and drawn around every question of the class.
-    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题目的样式'] .chalklee-box-style-thumb")];
+    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题目的框'] .chalklee-box-style-thumb")];
     const inUse = () => frames().find(item => item.getAttribute("aria-pressed") === "true")?.querySelector("small")?.textContent;
     expect(inUse()).toBe("无");
     const firstPreset = frames()[1];
@@ -114,8 +114,10 @@ describe("paragraph types under a look", () => {
     expect(ref).toMatch(/^box\.preset-/);
     expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[ref!]).toBeDefined();
     expect(inUse()).toBe(firstPreset.title);
+    // No number goes on a frame: its title is the question's own.
+    expect(frames()[1].querySelector(".chalklee-question-frame-label-text")?.textContent ?? "").toBe("");
     // 全部 lays them out in their groups in place of the row, and 收起 brings the row back.
-    press([...page.querySelectorAll("button")].find(item => item.textContent === "全部")!);
+    press([...page.querySelectorAll("[aria-label='框'] button")].find(item => item.textContent === "全部")!);
     expect(page.querySelector("[aria-label='预设样式'] .chalklee-box-style-thumb")).not.toBeNull();
     press([...page.querySelectorAll("button")].find(item => item.textContent === "收起")!);
     press(frames().find(item => item.textContent === "无")!);
@@ -126,6 +128,15 @@ describe("paragraph types under a look", () => {
     toggle("用【】括起");
     expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
     expect(page.textContent).toContain("【练习1】、【练习2】");
+    // Its numbers drawn as one piece: a piece sets them apart, so it takes off the 【】 and its switch.
+    const looks = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题号样式'] .chalklee-box-style-thumb")];
+    expect(looks().map(item => item.title)).toEqual(["文字", "色块", "双色", "斜标", "胶囊", "描边"]);
+    press(looks().find(item => item.title === "双色")!);
+    expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true, numberLook: "duo" });
+    expect(page.textContent).toContain("练习1、练习2");
+    expect(page.querySelector("[role='switch'][aria-label='用【】括起']")).toBeNull();
+    press(looks().find(item => item.title === "文字")!);
+    expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
     // The whole question first; its look is the class's own.
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "三类题", look: { fontWeight: "bold" } });
@@ -148,9 +159,9 @@ describe("paragraph types under a look", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
     show(editor, "题目", [["class.1", "一类题"]]);
     press(row("一类题"));
-    expect(groups()).toContain("样式");
+    expect(groups()).toContain("框");
     // No number goes on its frame: the thumbnails show no title.
-    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题目的样式'] .chalklee-box-style-thumb")][1];
+    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题目的框'] .chalklee-box-style-thumb")][1];
     expect(firstPreset.querySelector(".chalklee-question-frame-label")).toBeNull();
     press(firstPreset);
     const ref = layoutOf(editor)?.categories?.[1]?.boxStyleRef;

@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeHeaderFooter, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle } from "@chalklee/format";
+import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeCategoryNumbering, ChalkLeeHeaderFooter, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle, ChalkLeeStyleTable } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS } from "./headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 import type { ChalkLeeLayout } from "./layouts";
@@ -102,53 +102,21 @@ const classicBox = (accent: string, label: string) => box({
 });
 
 // 胶囊: a workbook look. Section titles carry the tags, so boxes are light cards with small tags of the same kind;
-// examples and practice are not framed but start with a two-part badge, their solutions in red below.
+// examples and practice are not framed but numbered in two parts (例 on the colour, 1 on white), their solutions in red
+// below.
 /** A small filled tag on the top edge with a dashed ring inside, like the section titles. */
 const tagLabel = `${LABEL} { left: 12pt; padding: 1.5pt 9pt; border-radius: 3pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -2.5pt; }`;
 const cardBox = (accent: string, border: string, tint: string, label: string) => box({
   border: solid(border), borderRadiusPt: 4, backgroundColor: tint, paddingPt: pad(16, 14, 10, 14), frame: frame(accent, label, { labelStyle: "filled" }), css: tagLabel
 });
-/**
- * No frame: the title and number print as a badge in the margin column left of the first line, its right edge where
- * the text starts, so a longer title reaches into the page margin rather than over the words. Answers and analyses
- * start at the badge's column, their text lined up with the question's.
- */
-/** Where a badge's text starts: 3.2em in, or past a badge wider than that. */
-const BADGE_INDENT = "max(3.2em, var(--chalklee-frame-label-width, 0px) + 5pt)";
-const badgeBox = (accent: string, label: string) => framed({
-  paddingPt: pad(2, 0, 2, 0), spaceBeforePt: 10, spaceAfterPt: 8, frame: frame(accent, label),
-  css: [
-    // The question takes no number column: the text starts 3.2em in, or after a longer badge (【变式1-1】).
-    `${BOX} { padding-left: calc(${BADGE_INDENT} - var(--chalklee-number-slot, 18pt)) !important; }`,
-    // As high as the body's first line, which it centres on.
-    `${LABEL} { top: 2pt; left: auto; right: calc(100% - ${BADGE_INDENT} + 5pt); max-width: none; display: flex; align-items: center; min-height: 1lh; padding: 0; background: transparent; transform: none; font-size: inherit; line-height: inherit; letter-spacing: 0; }`,
-    `${LABEL} > * { font-size: .9em; line-height: 1.4; }`,
-    // The badge is what sets the number apart, so 【】 round it goes.
-    `${LABEL} > [data-chalklee-frame-bracket] { display: none; }`,
-    `${LABEL} > .chalklee-question-frame-label-text { padding: 0 3pt; color: #ffffff; background: ${accent}; border: .75pt solid ${accent}; border-radius: 2.5pt 0 0 2.5pt; }`,
-    `${LABEL} > .chalklee-question-frame-label-text:last-child { border-radius: 2.5pt; }`,
-    `${LABEL} > [data-chalklee-frame-number] { padding: 0 3.5pt; color: ${accent}; background: #ffffff; border: .75pt solid ${accent}; border-left: 0; border-radius: 0 2.5pt 2.5pt 0; }`,
-    `${BOX} [data-chalklee-region="answer"], ${BOX} [data-chalklee-region="analysis"] { margin-left: calc(var(--chalklee-number-slot, 18pt) - ${BADGE_INDENT}) !important; padding-left: ${BADGE_INDENT} !important; }`,
-    `${BOX} [data-chalklee-region="answer"]::before, ${BOX} [data-chalklee-region="analysis"]::before { left: 0 !important; }`
-  ].join(" ")
-});
-
-// 斜标: boxes held at their corners, their titles on slanted tags like the sections'; examples start with a slanted
-// badge, the number on the other colour.
+// 斜标: boxes held at their corners, their titles on slanted tags like the sections'; examples are numbered on a slanted
+// tag, the number on the other colour.
 const corners = (color: string) => ["left top", "right top", "left bottom", "right bottom"]
   .flatMap(at => [`linear-gradient(${color}, ${color}) ${at} / 13pt 1.75pt no-repeat`, `linear-gradient(${color}, ${color}) ${at} / 1.75pt 13pt no-repeat`]).join(", ");
 const cornerBox = (accent: string, border: string, tint: string, label: string) => box({
   border: solid(border, .75, "dashed"), backgroundColor: tint, paddingPt: pad(17, 15, 11, 15), spaceBeforePt: 17, frame: frame(accent, label, { labelStyle: "filled" }),
   css: `${DECO} { inset: -1.5pt; background: ${corners(accent)}; } ${LABEL} { left: 14pt; padding: 1.5pt 14pt 1.5pt 8pt; border-radius: 0; letter-spacing: .06em; clip-path: polygon(0 0, 100% 0, calc(100% - 7pt) 100%, 0 100%); }`
 });
-const slashBadge = (accent: string, other: string, label: string) => {
-  const badge = badgeBox(accent, label);
-  return { ...badge, css: [badge.css,
-    `${LABEL} > .chalklee-question-frame-label-text { padding: .5pt 6pt .5pt 4pt; border: 0; border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 4pt) 100%, 0 100%); }`,
-    `${LABEL} > .chalklee-question-frame-label-text:last-child { border-radius: 0; }`,
-    `${LABEL} > [data-chalklee-frame-number] { margin-left: -2.5pt; padding: .5pt 4pt .5pt 6pt; color: #ffffff; background: ${other}; border: 0; border-radius: 0; clip-path: polygon(4pt 0, 100% 0, 100% 100%, 0 100%); }`].join(" ") };
-};
-
 // 端正: an exam paper in black. Boxes are plain lines with the title in the sans-serif bold.
 const HEI = `font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700;`;
 const examBox = (label: string, extra: Partial<ChalkLeeBoxStyle> = {}) => box({
@@ -164,6 +132,9 @@ const leaf = "#2b8a5e", leafTeal = "#2c7a7b", leafWarm = "#c97a08";
 const cinnabar = "#8b2c2c", bronze = "#9a6b2f";
 const violet = "#5b4bb7", violetRose = "#c2255c", violetTeal = "#0f766e";
 const numbers = (color: string, extra: ChalkLeeQuestionNumbering = {}): ChalkLeeQuestionNumbering => ({ color, ...extra });
+/** How 例 (二类) and 练习 (三类) are numbered where a template draws their numbers rather than framing them. */
+const classNumbers = (example: ChalkLeeCategoryNumbering, practice: ChalkLeeCategoryNumbering): ChalkLeeStyleTable =>
+  ({ version: 1, paragraphs: {}, categories: { 2: example, 3: practice } });
 
 /**
  * Shipped with the app and named by how they look, so any paper can take any of them. Boxes and framed questions
@@ -181,9 +152,8 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.knowledge": examBox("知识要点"),
       "box.note": examBox("注意事项", { border: solid(ink, 1.25) }),
       "box.method": examBox("方法总结", { border: solid(ink, .75, "dashed") }),
-      "box.example": badgeBox(ink, "例"),
-      "box.practice": badgeBox("#4b5563", "练习")
     },
+    styles: classNumbers({ numberLook: "duo" }, { numberLook: "duo", color: "#4b5563" }),
     boxStyleRef: "box.exam",
     headerFooter: { footer: { center: "第 {page} 页（共 {pages} 页）", style: { fontSizePt: 9, color: ink } } },
     questionNumbering: numbers(ink)
@@ -198,9 +168,8 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.knowledge": cornerBox(indigo, "#abbdf9", "#f7f9ff", "知识要点"),
       "box.note": cornerBox(alarm, "#f4a9aa", "#fff7f7", "注意"),
       "box.method": cornerBox(ember, "#f5ae73", "#fff7ed", "方法总结"),
-      "box.example": slashBadge(indigo, ember, "例"),
-      "box.practice": slashBadge(ember, indigo, "练习")
     },
+    styles: classNumbers({ numberLook: "slash" }, { numberLook: "slash", labelColor: ember, color: indigo }),
     boxStyleRef: "box.corner",
     headerFooter: {
       header: { left: "{title}", style: { color: indigo, fontWeight: "bold", rule: { style: "solid", widthPt: 1, color: indigo } } },
@@ -337,9 +306,8 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.knowledge": cardBox(sky, "#8ec8f6", "#eef6fd", "知识要点"),
       "box.note": cardBox(skyRed, "#f4a9aa", "#fff7f7", "注意"),
       "box.method": cardBox(skyTeal, "#8bd1c4", "#f1faf8", "方法总结"),
-      "box.example": badgeBox(sky, "例"),
-      "box.practice": badgeBox(skyTeal, "练习")
     },
+    styles: classNumbers({ numberLook: "duo" }, { numberLook: "duo", color: skyTeal }),
     boxStyleRef: "box.sky",
     headerFooter: running({ color: sky, fontWeight: "bold", rule: { style: "solid", widthPt: 1.5, color: sky } }),
     questionNumbering: numbers(sky)
@@ -364,8 +332,9 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
 ];
 
 /**
- * 二类、三类题 are drawn in the template's 例题 and 练习 frames, their numbers on the frames' titles. The template sets
- * only the classes' frames: their numbering stays the document's, and the paragraphs keep their own styles.
+ * 二类、三类题 are drawn in the template's 例题 and 练习 frames, numbered before their stems as ever; a template without
+ * them numbers the classes in its own way. The template sets only the classes' frames and number looks: their
+ * numbering stays the document's, and the paragraphs keep their own styles.
  */
 export const CHALKLEE_BUILTIN_LAYOUTS: readonly ChalkLeeLayout[] = LAYOUTS.map(layout => layout.boxStyles?.["box.example"] ? {
   ...layout,

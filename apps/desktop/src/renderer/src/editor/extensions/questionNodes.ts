@@ -17,7 +17,7 @@ import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNod
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
 
 import { carryPaperRange, hasFollowingPaperBlocks } from "../paperRange";
-import { chalkLeeFrameNumberOf } from "../autoNumbers";
+import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
@@ -66,6 +66,7 @@ const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
   update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
     if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
       || chalkLeeFrameNumberOf(oldDecorations)?.name !== chalkLeeFrameNumberOf(newDecorations)?.name
+      || chalkLeeCategoryFixedOf(oldDecorations)?.text !== chalkLeeCategoryFixedOf(newDecorations)?.text
       || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
     return true;
   }

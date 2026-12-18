@@ -1,6 +1,7 @@
 import { chalkLeeAppearanceChanges, chalkLeeResolvedAppearance, sameChalkLeeValue, type ChalkLeeStoredAppearance } from "./appearance";
+import { chalkLeeCssDeclarations } from "./cssDeclarations";
 import { chalkLeeNumberingFrame } from "./questionNumbering";
-import { chalkLeeCategoryEnsured, chalkLeeCategoryFromText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeFreeCategory, chalkLeeStyleTableIsEmpty, isChalkLeeCategory, isChalkLeeNumberedCategory, type ChalkLeeStyleTable } from "./styleTable";
+import { chalkLeeCategoryEnsured, chalkLeeCategoryFromText, type ChalkLeeCategoryNumberBadge, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeFreeCategory, chalkLeeStyleTableIsEmpty, isChalkLeeCategory, isChalkLeeNumberedCategory, type ChalkLeeStyleTable } from "./styleTable";
 import type { ChalkLeeAppearance, ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeQuestionStyle } from "./types";
 
 /**
@@ -422,4 +423,59 @@ export function chalkLeeBoxedQuestionsByClass(document: ChalkLeeDocument): Chalk
     appearance: { ...document.appearance, boxStyles, ...(table ? { styles: table } : {}) },
     content: { ...document.content, content: content as never }
   };
+}
+
+const BADGE_LABEL = "[data-chalklee-box] > [data-chalklee-frame-label]";
+const hexOf = (value: string | undefined) => {
+  const found = /#[0-9a-f]{6}\b/i.exec(value ?? "")?.[0]?.toLowerCase();
+  return found ?? null;
+};
+
+/**
+ * The number look a box style drew as a badge before a class's numbers had looks of their own: a style with no edge
+ * whose title stands to the left of the first line, the words on one colour and the number on white (双色) or on a
+ * second colour (斜标). Null for a style that frames its question.
+ */
+export function chalkLeeBoxStyleNumberBadge(style: ChalkLeeBoxStyle | undefined): { badge: ChalkLeeCategoryNumberBadge; words: string | null; number: string | null } | null {
+  if (!style?.frame || style.border || style.backgroundColor) return null;
+  if (!/^calc\(\s*100%/.test(chalkLeeCssDeclarations(style.css, [BADGE_LABEL]).get("right") ?? "")) return null;
+  const words = chalkLeeCssDeclarations(style.css, [`${BADGE_LABEL} > .chalklee-question-frame-label-text`]);
+  const number = chalkLeeCssDeclarations(style.css, [`${BADGE_LABEL} > [data-chalklee-frame-number]`]);
+  const fill = hexOf(number.get("background") ?? number.get("background-color"));
+  const slash = Boolean(number.get("clip-path")) || Boolean(fill && fill !== "#ffffff");
+  return {
+    badge: slash ? "slash" : "duo",
+    words: hexOf(words.get("background") ?? words.get("background-color")) ?? hexOf(style.frame.accentColor),
+    number: slash ? fill : hexOf(number.get("color")) ?? hexOf(style.frame.accentColor)
+  };
+}
+
+/**
+ * A class drawn in a badge before its numbers were looks of their own (ChalkLee 0.6, and the badges a template gave
+ * 例 and 练习): its numbers take the badge's look and colours, and it has no frame, so the paper reads as before. A
+ * colour the badge took from the document's own colours is left to them, so a change of colours still reaches it.
+ * Returns the same document when no class is drawn so.
+ */
+export function chalkLeeClassBadgesAsNumbers(document: ChalkLeeDocument): ChalkLeeDocument {
+  let table = document.appearance.styles;
+  const boxStyles = document.appearance.boxStyles ?? {};
+  const root = chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]);
+  const primary = hexOf(root.get("--design-primary")), secondary = hexOf(root.get("--design-secondary"));
+  let changed = false;
+  for (const [key, set] of Object.entries(table?.categories ?? {})) {
+    const kind = chalkLeeCategoryFromText(key);
+    const found = kind !== null && isChalkLeeNumberedCategory(kind) && set?.boxStyleRef ? chalkLeeBoxStyleNumberBadge(boxStyles[set.boxStyleRef]) : null;
+    if (!found || kind === null) continue;
+    // What the look would draw anyway is not written: 双色 in the number's colour, 斜标 in the main and second colours.
+    const words = found.badge === "slash" ? found.words !== primary ? found.words : null : found.words !== found.number ? found.words : null;
+    const number = found.number !== (found.badge === "slash" ? secondary : primary) ? found.number : null;
+    table = chalkLeeCategoryNumberingWith(table, kind, {
+      numberLook: found.badge, boxStyleRef: null, brackets: null,
+      ...set.labelColor === undefined && words ? { labelColor: words } : {},
+      ...set.color === undefined && number ? { color: number } : {}
+    });
+    changed = true;
+  }
+  if (!changed) return document;
+  return { ...document, appearance: { ...document.appearance, ...(table ? { styles: table } : {}) } };
 }

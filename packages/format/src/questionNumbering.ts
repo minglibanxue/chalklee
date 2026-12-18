@@ -71,14 +71,20 @@ export function chalkLeeQuestionLabelValue(label: string): number | null {
 }
 
 /**
- * A teacher's own number on a question of a class numbered apart, as it prints without 【】: one that is only a number
- * is written as the class writes its numbers (5 as 例5, 例五 or 变式2-5); one without the class's prefix takes it (5A
- * as 例5A); one with it is printed as written.
+ * A teacher's own number on a question of a class numbered apart, as it prints without 【】, which are the class's to
+ * add: one that is only a number is written as the class writes its numbers (5 as 例5, 例五 or 变式2-5); one that starts
+ * with its number takes the class's prefix (5A as 例5A); one with words of its own (例题5, 练1) is printed as written.
  */
 export function chalkLeeCategoryFixedName(look: ChalkLeeCategoryNumberLook, written: string, lead?: number | null): string {
-  const label = written.trim(), value = chalkLeeQuestionLabelValue(label);
+  const label = written.trim().replace(/^【\s*(.*?)\s*】$/u, "$1"), value = chalkLeeQuestionLabelValue(label);
   if (value !== null) return chalkLeeCategoryNumberText({ ...look, brackets: false }, value, lead);
-  return look.label && !label.startsWith(look.label) ? `${look.label}${label}` : label;
+  return look.label && /^\d/.test(label) ? `${look.label}${label}` : label;
+}
+
+/** A class question's number in its two parts, the words before the number and the rest: 例 and 5, 练 and 1. */
+export function chalkLeeCategoryNumberParts(look: ChalkLeeCategoryNumberLook, name: string): { prefix: string; number: string } {
+  const prefix = look.label && name.startsWith(look.label) ? look.label : /^[^\d一二三四五六七八九十〇]*/u.exec(name)?.[0] ?? "";
+  return { prefix, number: name.slice(prefix.length) };
 }
 
 /**

@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
 import { createChalkLeeArchive, readChalkLeeArchive } from "./archive";
-import { chalkLeeBoxedQuestionsByClass, chalkLeeCategoriesByClass, chalkLeeCategoriesByKind, chalkLeeQuestionFramesAsBoxes } from "./legacy";
+import { chalkLeeBoxedQuestionsByClass, chalkLeeCategoriesByClass, chalkLeeCategoriesByKind, chalkLeeClassBadgesAsNumbers, chalkLeeQuestionFramesAsBoxes } from "./legacy";
 import { chalkLeeQuestionCounter } from "./questionNumbering";
 import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering } from "./styleTable";
 import type { ChalkLeeDocument } from "./types";
@@ -260,5 +260,42 @@ describe("boxes numbering the single question they hold, as documents had them u
     const before = paper();
     const read = await readChalkLeeArchive(await createChalkLeeArchive(before));
     expect((read.document.content.content as any[])[1].attrs.category).toBe(4);
+  });
+});
+
+describe("classes drawn in a badge, as templates drew 例 and 练习 until 2026-12-18", () => {
+  const LABEL = "[data-chalklee-box] > [data-chalklee-frame-label]";
+  // The number on white in the words' colour (双色), or on a colour of its own on a slant (斜标), left of the first line.
+  const badge = (words: string, number: string, slash = false) => ({
+    paddingPt: { top: 2, right: 0, bottom: 2, left: 0 }, frame: { label: "例", accentColor: words },
+    css: [`${LABEL} { top: 2pt; left: auto; right: calc(100% - 3.2em + 5pt); }`,
+      `${LABEL} > .chalklee-question-frame-label-text { color: #ffffff; background: ${words}; }`,
+      slash ? `${LABEL} > [data-chalklee-frame-number] { color: #ffffff; background: ${number}; clip-path: polygon(4pt 0, 100% 0, 100% 100%, 0 100%); }`
+        : `${LABEL} > [data-chalklee-frame-number] { color: ${number}; background: #ffffff; }`].join(" ")
+  });
+  const paper = (categories: Record<string, unknown>) => ({
+    schemaVersion: "chalklee/0.3", id: "badges", metadata: { title: "讲义", createdAt: date, updatedAt: date },
+    appearance: { ...CHALKLEE_STANDARD_APPEARANCE, design: { css: ":root { --design-primary: #1f2d5c; --design-secondary: #cc4e00; }" },
+      boxStyles: { ...CHALKLEE_STANDARD_APPEARANCE.boxStyles, "box.example": badge("#1f2d5c", "#cc4e00", true), "box.practice": badge("#0d8a7c", "#0d8a7c"),
+        "box.frame": { border: { style: "solid", widthPt: .75, color: "#111111" }, frame: { label: "例题" } } },
+      styles: { version: 1, paragraphs: {}, categories } },
+    content: { type: "doc", content: [question("q1", { category: 2 }), question("q2", { category: 3 })] }
+  }) as unknown as ChalkLeeDocument;
+
+  it("number the class in the badge's look and colours, with no frame", () => {
+    const read = chalkLeeClassBadgesAsNumbers(paper({ 2: { boxStyleRef: "box.example" }, 3: { label: "练习", boxStyleRef: "box.practice", brackets: true } }));
+    // 斜标 on the template's own two colours says none of them; 双色 in a colour of its own keeps it.
+    // 练习, 三类's own prefix anyway, is not written either.
+    expect(read.appearance.styles?.categories).toEqual({ 2: { numberLook: "slash" }, 3: { numberLook: "duo", color: "#0d8a7c" } });
+  });
+
+  it("leave a class in a frame as it is", () => {
+    const before = paper({ 2: { boxStyleRef: "box.frame" } });
+    expect(chalkLeeClassBadgesAsNumbers(before)).toBe(before);
+  });
+
+  it("are read so when the file opens", async () => {
+    const read = await readChalkLeeArchive(await createChalkLeeArchive(paper({ 2: { boxStyleRef: "box.example" } })));
+    expect(read.document.appearance.styles?.categories?.[2]).toEqual({ numberLook: "slash" });
   });
 });

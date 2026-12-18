@@ -796,6 +796,7 @@
         "color": { "$ref": "#/$defs/color" },
         "labelColor": { "$ref": "#/$defs/color" },
         "brackets": { "type": "boolean" },
+        "numberLook": { "enum": ["filled", "duo", "slash", "pill", "outline"] },
         "boxStyleRef": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" }
       }
     },

@@ -384,15 +384,13 @@ export function chalkLeeBoxStyleIsBadge(style: ChalkLeeBoxStyle | undefined) {
 
 /**
  * The frames a class of questions can be drawn in (二类题 in 例题框): none, or one from the document, 我的样式 or the
- * presets. Each thumbnail reads as its questions will, with `sample` (例1) on its title; a class with no number on its
- * frame (一类题) has no title and is offered no badges, which would be only an empty title.
+ * presets. A frame's title is the question's own (整体代入求值), so the thumbnails have none; a badge, which would be
+ * only an empty title, is not offered: how a number looks is the class's 题号.
  */
-export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
+export function ChalkLeeFrameGallery({ editor, current, onPick }: {
   editor: Editor;
   /** The style the class is drawn in now; null for none. */
   current: string | null;
-  /** What the frame's title says (例1); empty for a class that keeps its numbers before the stem. */
-  sample: string;
   onPick(choice: ChalkLeeBoxStyleChoice | null): void;
 }) {
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
@@ -405,7 +403,7 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
     const ownLooks = new Map<string, ReturnType<typeof thumb>>();
     for (const [name, style] of Object.entries(ownStyles ?? {})) {
       if (name.startsWith(CHALKLEE_BOX_STYLE_PREVIEW_NAME)) continue;
-      if (!sample && name !== current && chalkLeeBoxStyleIsBadge(style)) continue;
+      if (name !== current && chalkLeeBoxStyleIsBadge(style)) continue;
       const item = thumb({ name, style }, style.name ?? (style.frame?.label || (name === layout?.boxStyleRef ? "默认" : "未命名")));
       const look = drawnLookOf(style);
       if (!ownLooks.has(look) || item.current) ownLooks.set(look, item);
@@ -415,19 +413,18 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
     const copied = new Set(own.map(item => drawnLookOf(item.choice.style)));
     const fresh = (items: ReturnType<typeof thumb>[]) => items.filter(item => item.current || !copied.has(drawnLookOf(item.choice.style)));
     const mine = fresh([...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name)))
-      .filter(item => sample || item.current || !chalkLeeBoxStyleIsBadge(item.choice.style));
+      .filter(item => item.current || !chalkLeeBoxStyleIsBadge(item.choice.style));
     return [
       ...(own.length ? [{ title: "本文档", groups: [{ title: "", thumbs: own }] }] : []),
       ...(mine.length ? [{ title: "我的样式", groups: [{ title: "", thumbs: mine }] }] : []),
       { title: "预设样式", groups: CHALKLEE_BOX_PRESET_GROUPS.map(group => ({ title: group,
         thumbs: fresh(CHALKLEE_BOX_PRESETS.filter(preset => preset.group === group).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))) })) }
     ];
-  }, [saved, current, sample, ownStyles, layout?.boxStyleRef]);
+  }, [saved, current, ownStyles, layout?.boxStyleRef]);
   const css = useMemo(() => chalkLeeBoxStylesCss(Object.fromEntries(sections.flatMap(section => section.groups.flatMap(group => group.thumbs)).map(item => [item.key, item.choice.style])),
     `.${GALLERY}`, { keepControls: false }), [sections]);
   const thumbs = sections.flatMap(section => section.groups.flatMap(group => group.thumbs));
-  // Not every look is a frame: a badge only sets the number apart. So the row is the class's 样式, and the first is 无.
-  const none = <button type="button" className="chalklee-box-style-thumb" aria-pressed={!current} title="不加框，题号写在题干前" onClick={() => onPick(null)}>
+  const none = <button type="button" className="chalklee-box-style-thumb" aria-pressed={!current} title="不加框" onClick={() => onPick(null)}>
     <span className="chalklee-box-style-thumb-paper" aria-hidden="true">
       <section className="chalklee-box" style={{ border: 0, background: "none" }}><div className="chalklee-box-content"><i /><i /><i /></div></section>
     </span>
@@ -435,7 +432,7 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
   </button>;
   const thumbButton = (item: (typeof thumbs)[number]) => (
     <button key={item.key} type="button" className="chalklee-box-style-thumb" aria-pressed={item.current} title={item.title} onClick={() => onPick(item.choice)}>
-      <BoxStylePaper styleKey={item.key} title={sample} style={item.choice.style} />
+      <BoxStylePaper styleKey={item.key} title="" style={item.choice.style} />
       <small>{item.title}</small>
     </button>
   );
@@ -446,7 +443,7 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
   // In a row under the line to ChalkLee AI, as every kind's looks are; 全部 shows them in their groups.
   return <div className={`${GALLERY} chalklee-look-choices-host`}>
     {css ? <style>{css}</style> : null}
-    <ChalkLeeLookChoices title="样式" label="题目的样式" current={current ?? ""} colour={colour} all={() => <div className="chalklee-look-choices-all">
+    <ChalkLeeLookChoices title="框" label="题目的框" current={current ?? ""} colour={colour} all={() => <div className="chalklee-look-choices-all">
       <div className="chalklee-box-style-thumbs">{none}</div>
       {sections.map(section => (
         <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>

@@ -198,6 +198,27 @@ export function docxBoxTitleLook(style: ChalkLeeBoxStyle): { label: DocxWords; n
   };
 }
 
+/**
+ * A class's number drawn as one piece (色块, 双色, 斜标 …), as Word can: its words and its number each on a fill or in an
+ * edge, in the class's colours or else the template's main and second ones. Null for a number written as words.
+ */
+export function docxNumberBadge(document: ChalkLeeDocument, category: unknown): { label: DocxWords; number: DocxWords } | null {
+  const look = chalkLeeCategoryNumbering(document.appearance.styles, category);
+  if (!look?.badge) return null;
+  const root = chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]);
+  const paper = docxNumberColors(document, undefined).number;
+  const primary = docxColor(root.get("--design-primary")) ?? paper ?? "113264";
+  const secondary = docxColor(root.get("--design-secondary")) ?? primary;
+  const number = docxColor(look.color ?? undefined) ?? (look.badge === "slash" ? secondary : primary);
+  const words = docxColor(look.labelColor ?? undefined) ?? (look.badge === "slash" ? primary : number);
+  switch (look.badge) {
+    case "filled": case "pill": return { label: { color: "FFFFFF", fill: number }, number: { color: "FFFFFF", fill: number } };
+    case "duo": return { label: { color: "FFFFFF", fill: words, border: words }, number: { color: number, border: words } };
+    case "slash": return { label: { color: "FFFFFF", fill: words }, number: { color: "FFFFFF", fill: number } };
+    case "outline": return { label: { color: words, border: number }, number: { color: number, border: number } };
+  }
+}
+
 /** The colours a question's number is printed in, where the document or its class chose them. */
 export function docxNumberColors(document: ChalkLeeDocument, category: unknown): { label?: string; number?: string } {
   const all = document.appearance.questionNumbering?.color ? docxColor(chalkLeeQuestionNumberLook(document.appearance.questionNumbering).color) ?? undefined : undefined;
