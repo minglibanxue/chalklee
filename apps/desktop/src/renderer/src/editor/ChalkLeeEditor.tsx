@@ -130,7 +130,6 @@ import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
-import { ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
@@ -193,16 +192,6 @@ function printedWhere(parts: readonly SourceRegionPart[]) {
   return [...pages].map(([page, spans]) => `第 ${page} 页从上往下 ${spans.join("、")}`).join("，");
 }
 /** How many of the boxes framed are on the original; those on the document are counted after them. */
-/**
- * The style the toolbar changes for a kind picked in 排版: a class whole changes its questions' whole look (`q.2`);
- * 一类题 whole have none of their own, so the toolbar rests.
- */
-function typesetStripKey(kind: string): string | null {
-  const picked = chalkLeeClassOfKind(kind);
-  if (!picked || picked.part) return kind;
-  return picked.category === 1 ? null : `q.${picked.category}`;
-}
-
 const originalCount = (area: SourceFrameArea) => "parts" in area ? area.parts.length : area.boxes.length;
 /** The caret a box drawn on the document holding nothing stands for: after the top block the block above it is in. */
 function afterCaret(doc: ProseMirrorNode, after: string | null | undefined): { id?: string; index: number } | undefined {
@@ -5001,13 +4990,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           </div>
           ))}
         </div>
-        {typesetting && editor ? (
-          <div className="chalklee-toolbar-group chalklee-toolbar-typeset-group">
-            <ChalkLeeTypesetStrip editor={editor}
-              styleKey={typesetKind && typesetKind.kind !== CHALKLEE_TYPESET_NUMBERS && !chalkLeeIsBoxKind(typesetKind.kind) ? typesetStripKey(typesetKind.kind) : null}
-              selector={typesetKind ? chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc) : null} body={bodyAppearance} />
-          </div>
-        ) : null}
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="fontFamily" />
           {toolbarSlot("fontFamily", (

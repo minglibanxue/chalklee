@@ -598,7 +598,8 @@
   box-shadow: var(--cm-ui-selected-shadow);
 }
 
-/* 排版: the editing tools act on the words under the caret, and the words hold still while the paper is laid out. */
+/* 排版: the editing tools act on the words under the caret, and the words hold still while the paper is laid out. How
+   a kind looks is set on its page in the panel beside the paper, so the toolbar keeps only the file and undo. */
 .chalklee-editor-toolbar[data-typesetting="true"] :is(
   .chalklee-toolbar-add-group, .chalklee-toolbar-font-family-group, .chalklee-toolbar-text-group,
   .chalklee-toolbar-color-group, .chalklee-toolbar-list-group, .chalklee-toolbar-paragraph-group, .chalklee-toolbar-overflow-menu
@@ -606,8 +607,3 @@
   display: none;
 }
 
-/* 排版's own middle: the writing toolbar's controls, acting on every place of the kind picked on the paper. */
-/* It gives way before the modes at the right end do: those stay reachable in the narrowest window. What has no room
-   wraps below the one line shown and is hidden there, so a control is there whole or not at all; the panel beside the
-   paper has them all. The row does not clip, so the menus of the controls open below it. */
-.chalklee-toolbar-typeset-group { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 1px; min-width: 0; height: var(--chalklee-toolbar-h); }
