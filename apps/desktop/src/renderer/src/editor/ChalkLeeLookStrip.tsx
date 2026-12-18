@@ -24,11 +24,17 @@ export function ChalkLeeLookStrip({ label, current, children }: {
     if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - (row.clientWidth - tile.offsetWidth) / 2);
   }, [current]);
   const [more, setMore] = useState({ left: false, right: false });
+  // Compared with what was last drawn, not inside an update: an update from the row's scroll, still waiting behind
+  // these, would leave each of them starting from the arrows before it, never the same, and the row measured without end.
+  const shownRef = useRef(more);
+  shownRef.current = more;
   const measure = () => {
     const row = strip.current;
     if (!row) return;
     const left = row.scrollLeft > 1, right = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
-    setMore(now => now.left === left && now.right === right ? now : { left, right });
+    if (shownRef.current.left === left && shownRef.current.right === right) return;
+    shownRef.current = { left, right };
+    setMore(shownRef.current);
   };
   const measureRef = useRef(measure);
   measureRef.current = measure;
