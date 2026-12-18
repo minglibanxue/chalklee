@@ -654,6 +654,9 @@
 /* 模板与配色, first in 排版: templates in a strip that scrolls sideways, the colours under it. */
 .chalklee-typeset-looks > header { display: flex; align-items: center; justify-content: space-between; }
 .chalklee-typeset-looks > header > .chalklee-property-action { display: inline-flex; align-items: center; gap: 2px; width: auto; margin-right: -6px; font-weight: 400; white-space: nowrap; }
+/* Keeping a changed look: its actions side by side at the row's end. */
+.chalklee-typeset-look-keep { gap: 6px; }
+.chalklee-typeset-look-keep > .chalklee-property-action + .chalklee-property-action { margin-left: 0; }
 .chalklee-look-strip { --chalklee-page-background: #ffffff; position: relative; display: flex; gap: 4px; margin-inline: -10px; padding: 8px 8px 6px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
 .chalklee-look-strip::-webkit-scrollbar { display: none; }
 .chalklee-look-tile {

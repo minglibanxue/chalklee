@@ -9,9 +9,12 @@ import { ChalkLeePalettes } from "./ChalkLeePalettes";
  * First in 排版: the template the paper is in, among those it could be in, and its colours. The whole of how a paper
  * looks is two clicks from here; everything after this section changes a part of it. The strip scrolls sideways and
  * keeps its order, so the templates stay where they were looked at; 全部 opens the page to keep, edit and ask for one.
+ * Once the paper looks other than its template, a row under them keeps that look: as a template of the teacher's own,
+ * or written back into the one it came from when that one is theirs.
  */
 export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLeeDocumentLooks; onOpenGallery(): void }) {
-  const { saved, template, palette, shown, taken, changed, dialog } = useChalkLeeTemplateLibrary(looks);
+  const { saved, template, palette, shown, taken, changed, own, canSave, save, update, dialog } = useChalkLeeTemplateLibrary(looks);
+  const updatable = Boolean(template && own && (changed || palette));
   const takenRef = useRef<ChalkLeeLayout | undefined>(undefined);
   takenRef.current = taken;
   const { preview, previewPalette, applyPalette } = looks;
@@ -49,6 +52,11 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
       </div>
       {looks.coloured ? <ChalkLeePalettes palette={palette} native={native}
         onPreview={chosen => previewPalette(chosen, template)} onPick={chosen => applyPalette(chosen, template)} /> : null}
+      {canSave ? <div className="chalklee-property-row chalklee-typeset-look-keep">
+        <span>{template && changed ? `${template.name}已修改` : "当前样子"}</span>
+        {updatable ? <button type="button" className="chalklee-property-action" title={`把“${template!.name}”更新为现在的样子`} onClick={() => void update(template!)}>更新模板</button> : null}
+        <button type="button" className="chalklee-property-action" title="把现在的样子存为我的模板，任何文档都能用" onClick={save}>{updatable ? "存为新模板" : "存为模板"}</button>
+      </div> : null}
     </div>
     {dialog}
   </section>;
