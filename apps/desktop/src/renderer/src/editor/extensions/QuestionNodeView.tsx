@@ -923,10 +923,11 @@ function QuestionSettings({
         onReturnToEditor();
       }
     }}>
-      <section className="chalklee-property-group" aria-label="常用设置">
+      {/* How this document numbers the question, under the title that shows its number. Not the question's own, as its
+          type or difficulty are: those go with it into the bank and other documents, a number is given again there. So
+          a card of its own, untitled like the document page's first, above the question's own properties. */}
+      <section className="chalklee-property-group" aria-label="题号">
         <div className="chalklee-property-card">
-          {/* The number first, as on the paper: what the question is called, then what kind it is. Mostly automatic, so
-              one row here rather than a group of its own further down, where options pushed it out of sight. */}
           <div className="chalklee-property-row">
             <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>题号</span>
             {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
@@ -942,6 +943,10 @@ function QuestionSettings({
             <TextCursorInput size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
             <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
           </div> : null}
+        </div>
+      </section>
+      <section className="chalklee-property-group" aria-label="常用设置">
+        <div className="chalklee-property-card">
           {questionType && onTypeChange ? <div className="chalklee-property-row">
             <Shapes size={16} strokeWidth={1.75} aria-hidden="true" /><span>题型</span>
             <AppSelect className="chalklee-property-select" label="题型" menuWidth="fit" menuAlign="end" value={questionType.own ? questionType.shown : ""}
