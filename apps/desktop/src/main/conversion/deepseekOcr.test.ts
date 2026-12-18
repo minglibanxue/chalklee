@@ -68,6 +68,24 @@ describe("DeepSeek OCR pages", () => {
     expect(page.imageCandidates.map(({ id }) => id)).toEqual(["block_2", "block_3", "block_4"]);
     expect(ocrPageTranscript(page).figures).toHaveLength(3);
   });
+  it("leaves out the frame of a list, whose items it read as blocks of their own", () => {
+    const page = normalizeDeepSeekOcr([
+      block("text", [97, 77, 872, 96], "7. 化合物 M 是从红树林真菌代谢物中分离得到的一种天然产物，其结构如图所示。"),
+      block("text", [131, 103, 400, 121], "下列有关 M 的说法正确的是"),
+      block("text", [129, 129, 441, 146], "A. 分子中所有的原子可能共平面"),
+      block("text", [129, 156, 463, 173], "B. 1 mol M 最多能消耗 4 mol NaOH"),
+      block("text", [129, 182, 520, 200], "C. 既能发生取代反应，又能发生加成反应"),
+      block("text", [129, 208, 566, 226], "D. 能形成分子间氢键，但不能形成分子内氢键"),
+      block("list", [129, 129, 566, 226]),
+      block("image", [592, 104, 842, 216]),
+      // A list frame around nothing that was read is still something to look at.
+      block("list", [129, 300, 566, 400])
+    ].join(""), A4);
+    expect(page.imageCandidates.map(({ box }) => box)).toEqual([[592, 104, 250, 112], [129, 300, 437, 100]]);
+    const transcript = ocrPageTranscript(page);
+    expect(transcript.figures).toHaveLength(2);
+    expect(transcript.markdown).toContain("A. 分子中所有的原子可能共平面");
+  });
   it("leaves out words that cannot be printed in their place, as a reader's own instructions", () => {
     const own = "You are an assistant that reads pages. ".repeat(60);
     const page = normalizeDeepSeekOcr([block("text", [100, 80, 700, 100], "1. 计算"), block("text", [800, 26, 900, 110], own), block("text", [80, 120, 910, 400], own.slice(0, 1500))].join(""), A4);

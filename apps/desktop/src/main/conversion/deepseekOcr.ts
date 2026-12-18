@@ -180,6 +180,9 @@ function splitOptionFigures(layouts: OcrLayout[], page: { width: number; height:
   });
 }
 
+/** Whether a block's box lies within another's, give or take a few thousandths of the page. */
+const holds = (outer: OcrBox, inner: OcrBox) => inner[0] >= outer[0] - 3 && inner[1] >= outer[1] - 3
+  && inner[0] + inner[2] <= outer[0] + outer[2] + 3 && inner[1] + inner[3] <= outer[1] + outer[3] + 3;
 /** Smaller than any character printed on a page's image, in pixels; type that small could not be read. */
 const LEAST_AREA = 25;
 
@@ -187,12 +190,16 @@ const LEAST_AREA = 25;
 export function normalizeDeepSeekOcr(text: string, page: { width: number; height: number }): OcrReference {
   const blocks = [...text.matchAll(BLOCK)];
   if (!blocks.length) throw new OcrError(text.trim() ? "OCR 没有返回内容位置。" : "OCR 没有识别出这一页的内容。");
-  const layouts: OcrLayout[] = blocks.flatMap((block, index) => {
-    const raw = text.slice(block.index + block[0].length, blocks[index + 1]?.index ?? text.length);
-    const kind = block[1].trim();
+  const read = blocks.map((block, index) => ({ kind: block[1].trim(), found: boxes(block[2]), raw: text.slice(block.index + block[0].length, blocks[index + 1]?.index ?? text.length) }));
+  // A list is only the frame around its items, each of which comes as a block of its own: a question's options, or its
+  // parts. Taken for something to look at, the items were cut out once more as a picture beside their own words.
+  const frame = (item: typeof read[number]) => item.kind === "list" && !item.raw.trim()
+    && read.some(other => other !== item && other.raw.trim() && other.found.some(box => item.found.some(outer => holds(outer, box))));
+  const layouts: OcrLayout[] = read.flatMap((item, index) => {
+    const { raw, kind, found } = item;
+    if (frame(item)) return [];
     // What is of a kind that is not known and has no words is something to look at.
     const type = TYPES[kind] ?? (kind !== "text" && !raw.trim() ? "image" : /^\s*(?:\$\$|\\\[)/.test(raw) ? "display_formula" : "text");
-    const found = boxes(block[2]);
     if (type === "image") return found.map((box, part) => ({ id: `block_${index + 1}${found.length > 1 ? `_${part + 1}` : ""}`, type, box }));
     const content = ocrBlockText(type, raw), place = union(found);
     // A reader can write out its own instructions, two thousand characters of them, as a small block's words.
