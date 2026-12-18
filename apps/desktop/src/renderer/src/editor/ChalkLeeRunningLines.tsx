@@ -8,6 +8,7 @@ import {
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeColumnLayout } from "./pagination";
 import { chalkLeeChineseFaces, chalkLeeLatinFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
@@ -59,7 +60,7 @@ export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place,
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: next });
 }
 
-export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect }: {
+export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect, guides }: {
   editor: Editor | null;
   editable: boolean;
   layout: ChalkLeeEditorLayout;
@@ -74,6 +75,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   /** The header or footer selected on the paper, outlined on every page. */
   selected?: ChalkLeePaperElement | null;
   onSelect?(element: ChalkLeePaperElement): void;
+  /** While laying out: the margins' lines across each page, and the columns' edges. Never printed. */
+  guides?: boolean;
 }) {
   const margins = paper.marginsPt;
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -138,10 +141,26 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   if (editing && editing.page < first && editing.page < pageCount) pages.add(editing.page);
   for (let page = first; page <= last; page++) pages.add(page);
   if (editing && editing.page > last && editing.page < pageCount) pages.add(editing.page);
+  // The guides: each margin a line from edge to edge of the sheet, crossing as a 井 round the body, so the header and
+  // footer are the bands above and below it; the columns' edges run the body's height. The cover and contents keep
+  // their own layout and have none.
+  const columns = chalkLeeColumnLayout(paper);
+  const top = margins.top * 4 / 3, bottom = pageHeightPx - margins.bottom * 4 / 3;
+  const left = margins.left * 4 / 3, right = pageWidthPx - margins.right * 4 / 3;
+  const gutters = Array.from({ length: columns.count - 1 }, (_, index) => left + ((index + 1) * columns.widthPt + index * columns.gapPt) * 4 / 3)
+    .flatMap(edge => [edge, edge + columns.gapPt * 4 / 3]);
+  const bodyGuide = (page: number) => page < front ? null : (
+    <div key={`guide-${page}`} className="chalklee-paper-guide" aria-hidden="true" style={{ top: pageTop(page), width: pageWidthPx, height: pageHeightPx }}>
+      <i data-axis="x" style={{ top }} /><i data-axis="x" style={{ top: bottom }} />
+      <i data-axis="y" style={{ left }} /><i data-axis="y" style={{ left: right }} />
+      {gutters.map(x => <i key={x} data-axis="y" style={{ left: x, top, bottom: pageHeightPx - bottom }} />)}
+    </div>
+  );
   return (
     <div className="chalklee-paper-running" aria-label="页眉页脚">
       {/* A watermark sits over the text and blends under it; side drawings are drawn with the paper, below the controls. */}
       <ChalkLeePageDecorationLayer layout={layout} page={paper} title={title} pageCount={pageCount} front={front} pageHeightPx={pageHeightPx} places={["content"]} />
+      {guides ? [...pages].map(bodyGuide) : null}
       {[...pages].flatMap(page => [sheet("header", page), sheet("footer", page)])}
     </div>
   );

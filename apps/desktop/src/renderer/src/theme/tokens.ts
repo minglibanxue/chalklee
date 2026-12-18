@@ -148,6 +148,8 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-document-paper-note-label": yellow.yellow11,
     // Alternate shading on the white paper, light in either appearance. Step 2 and intermediate tints wash out on white.
     "--cm-document-paper-stripe": slate.slate3,
+    // 排版's margin guides on the white paper: a border step, plainly not ink, light in either appearance.
+    "--cm-document-paper-guide": slate.slate7,
     "--cm-folder-icon-front": light ? folder.amber8 : folder.amber11,
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,
     "--cm-favorite-star-fill": folder.amber9,

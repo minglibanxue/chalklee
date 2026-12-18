@@ -54,6 +54,14 @@
 }
 .chalklee-page-decoration[data-place="content"] { mix-blend-mode: multiply; }
 
+/* 排版's guides: the margins' lines across every page, crossing as a 井 round the body, and the columns' edges. Hairlines
+   in a light grey of their own, running to the paper's edge as nothing printed does. Multiplied like the watermark,
+   they read as under the text: a frame drawn along the body's edge stays its own colour where they meet. Never printed. */
+.chalklee-paper-guide { position: absolute; left: 0; pointer-events: none; mix-blend-mode: multiply; }
+.chalklee-paper-guide > i { position: absolute; }
+.chalklee-paper-guide > i[data-axis="x"] { left: 0; right: 0; border-top: .5px solid var(--cm-document-paper-guide); }
+.chalklee-paper-guide > i[data-axis="y"] { top: 0; bottom: 0; border-left: .5px solid var(--cm-document-paper-guide); }
+
 #chalklee-print-root .chalklee-paper-running { display: none !important; }
 .chalklee-print-decoration { position: absolute; top: 0; left: 0; width: 100%; pointer-events: none; z-index: -1; }
 .chalklee-print-decoration[data-pages="all"] { position: fixed; height: 100%; }

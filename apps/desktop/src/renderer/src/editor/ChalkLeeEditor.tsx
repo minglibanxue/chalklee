@@ -5585,7 +5585,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={active}
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
               <ChalkLeeRunningLines editor={editor} editable={Boolean(editor?.isEditable)} layout={shownLayout} body={runningBody}
-                selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement}
+                selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement} guides={Boolean(typesetting || isSample)}
                 title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 page={layoutDocument.appearance.page} />
