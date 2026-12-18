@@ -10,7 +10,7 @@ import { extractPdfDrawings } from "./pdfDrawings";
 import { extractPdfFigures } from "./pdfImages";
 import { withoutHiddenText } from "./pdfHiddenText";
 import { extractPdfNativeText, pdfNativeGeometry, readPdfPageByRules } from "./pdfNativeText";
-import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
+import { IMPORT_PDF_FIGURE_MAX_PIXELS, importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { printedBodySize, scannedBodySize, textLayerBodySize } from "../../../shared/conversion/printedText";
 import { clipPdfPageBounds, detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { measurePdfColumns, pdfDocumentColumnCount, type PdfPageColumns } from "../../../shared/conversion/pdfColumns";
@@ -238,7 +238,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
   }
 
   check();
-  const readImage: ImportWordImage = async (asset, width, height, role) => {
+  const readImage: ImportWordImage = async (asset, width, height, role, sheet) => {
     // A LaTeX picture saved as PDF: draw its first page at about 300 DPI.
     if (asset.mime === "application/pdf") {
       const rendered = await renderPdfPicture(asset.bytes, signal);
@@ -249,9 +249,13 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       const image = new Image(); image.src = url;
       await image.decode(); check();
       const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      // A vector form can contain fine lettering across an entire sheet.
+      // Rasterize it once at print resolution, bounded like a printed figure.
+      const paper = asset.mime === "image/svg+xml" ? sheet : undefined;
+      const scale = paper ? Math.min(300 / 72, IMPORT_PDF_FIGURE_MAX_PIXELS / Math.max(paper.widthPt, paper.heightPt))
+        : Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round((paper?.widthPt ?? image.naturalWidth) * scale));
+      canvas.height = Math.max(1, Math.round((paper?.heightPt ?? image.naturalHeight) * scale));
       const context = canvas.getContext("2d")!;
       if (role === "formula-preview") { context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); }
       context.drawImage(image, 0, 0, canvas.width, canvas.height);

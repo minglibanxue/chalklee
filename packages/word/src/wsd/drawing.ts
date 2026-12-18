@@ -3,6 +3,7 @@ import { brushCost, brushFill, imageSource, readBrush } from "./brush";
 import { paperScale } from "./metrics";
 import { inkOpacity, printColor } from "./styles";
 import { dimension } from "./dimensions";
+import { formText, type FrameRow } from "./formText";
 import { equationText, readEquation } from "./formula";
 import { emfSvg } from "../emf";
 import type { TextStyle, WordAsset, WordPageSettings } from "../model";
@@ -115,7 +116,7 @@ export function nextDrawing(data: Binary, from: number, until: number) {
 /** Read text in diagram frames independently of the surrounding paragraph. A
  * presentation placeholder has both a formatting stream and a content stream. */
 function frameText(data: Binary, at: number, limit: number, layerEnd: number) {
-  const rows: string[] = [];
+  const rows: FrameRow[] = [];
   let p = at;
   if (data.word(p) !== 7 && data.word(p + 2) === 7) p += 2;
   for (let stream = 0; stream < 2 && p + 8 < limit && data.word(p) === 7; stream++) {
@@ -123,7 +124,8 @@ function frameText(data: Binary, at: number, limit: number, layerEnd: number) {
     if (count < 0 || count > 1000) throw new RangeError();
     p += 8;
     for (let row = 0; row < count; row++) {
-      const line = readLine(data, p);
+      const font = data.word(p), line = readLine(data, p);
+      const runs = data.byte(8) > 0x32 && !/[\x05\x06\x08]/.test(line.text) ? p + 6 + 2 * line.text.length : undefined;
       p = line.end;
       let label = "", option = 0;
       for (const c of line.text) {
@@ -163,13 +165,13 @@ function frameText(data: Binary, at: number, limit: number, layerEnd: number) {
         } else if (c === "\x05" || c === "\x06") throw new RangeError();
         else label += c;
       }
-      rows.push(label);
+      rows.push({ text: label, font, runs, trailer: p });
       p = data.paragraphEnd(p);
       if (p > limit) throw new RangeError();
     }
     if (data.word(p) !== 0xffff) throw new RangeError();
     p += data.byte(8) <= 0x30 ? 7 : 8;
-    if (!rows.some(Boolean) && p + 2 < limit && data.word(p) === 7) rows.length = 0;
+    if (!rows.some(r => r.text) && p + 2 < limit && data.word(p) === 7) rows.length = 0;
   }
   return rows;
 }
@@ -274,10 +276,10 @@ export interface DrawingStyles {
   palette: string[];
   theme: string;
 }
-interface MasterSheet {
-  page: WordPageSettings;
-  fields: { x: number; y: number; color: string; size: number }[];
-}
+type MasterSheet = { page: WordPageSettings } & (
+  | { fields: { x: number; y: number; color: string; size: number }[] }
+  | { number: number; centered: ReadonlySet<number> }
+);
 
 /** A closed primitive in a compound path contributes a contour, including
  * holes. Apply its transform to the control points as well as the vertices. */
@@ -375,8 +377,13 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
     pictureBytes += asset.bytes.length;
     return asset;
   };
+  // In a form a short label may follow its own outlined cell. Keep
+  // only the immediately preceding box, in common page coordinates.
+  let cell: { center: Point; width: number; height: number } | undefined;
   const groups: { remaining: number; transform: Matrix }[] = [];
   for (const { start: at, end: until } of records) {
+    const previousCell = cell;
+    cell = undefined;
     pos = at + 10; limit = until;
     if (at >= start && background) { groups.length = 0; background = undefined; }
     while (groups.length && !groups.at(-1)!.remaining) groups.pop();
@@ -531,6 +538,14 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
           } catch { incomplete = true; }
         }
         if (!shape.startsWith("<")) shape = `<path d="${shape}" fill-rule="evenodd"/>`;
+        if (master && "number" in master && shape.startsWith("<rect ") && paint === "none" &&
+            ink !== "none" && !m[1] && !m[2]) {
+          const [[x1, y1], [x2, y2]] = paths[0];
+          const strokeWidth = Math.abs(data.int(at + 16));
+          cell = { center: apply(m, [(x1 + x2) / 2, (y1 + y2) / 2]),
+            width: (Math.abs(x2 - x1) - strokeWidth) * Math.abs(m[0]),
+            height: (Math.abs(y2 - y1) - strokeWidth) * Math.abs(m[3]) };
+        }
         const stroke = pen(data.byte(at + 12), data.int(at + 16));
         const alpha = inkOpacity(data.int(at + 8));
         shape = `<g fill="${paint}" fill-opacity="${opacity}" stroke="${ink}" stroke-opacity="${alpha}" ${stroke}>${shape}</g>`;
@@ -557,12 +572,25 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
         include(m, [tx,ty]); include(m, [tx+width,ty+2100]);
         if ((master || sheet && font) && !ax && !ay) {
           const size = font?.size ?? 16, color = font?.color ?? "#171717";
-          if (master && pageField && text === "#") {
+          if (master && "fields" in master && pageField && text === "#") {
             const [fx, fy] = apply(m, [x, y]);
             master.fields.push({ x: fx * paperScale + master.page.left, y: fy * paperScale + master.page.top, color, size });
             continue;
           }
-          shape = `<text x="${x}" y="${y}" fill="${color}" text-anchor="middle" dominant-baseline="central" font-size="${size/paperScale}" font-family="${font?.font === "微软雅黑" ? "sans-serif" : "serif"}">${escapeXml(text)}</text>`;
+          const label = master && "number" in master && pageField && text === "#" ? String(master.number) : text;
+          let cx = x, cy = y, em = size / paperScale;
+          let family = font?.font === "微软雅黑" ? "sans-serif" : "serif";
+          if (previousCell && !m[1] && !m[2] && m[0] && m[3] && /^[A-Z0-9]$/.test(label)) {
+            const { center: [mx, my], width, height } = previousCell;
+            const [px, py] = apply(m, [x, y]);
+            if (Math.abs(mx - px) < width / 4 && Math.abs(my - py) < height / 4) {
+              cx += (mx - px) / m[0];
+              cy += (my - py) / m[3];
+              em = Math.min(em, width / Math.abs(m[0]), height / Math.abs(m[3]));
+              if (font?.latinFont === "Times New Roman") family = "Times New Roman, serif";
+            }
+          }
+          shape = `<text x="${cx}" y="${cy}" fill="${color}" text-anchor="middle" dominant-baseline="central" font-size="${em}" font-family="${family}">${escapeXml(label)}</text>`;
         } else shape = `<text x="${tx}" y="${ty+1670}" font-size="2100">${escapeXml(text)}</text>`;
       } else {
         m = compose(parent, matrix());
@@ -613,7 +641,9 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
         } else if (tag === 0xa004 || tag === 0xa008 || tag === 0xafff) {
           const rows = frameText(data, pos + 5, limit, background?.end ?? end);
           if (!rows.length && tag !== 0xafff) throw new RangeError();
-          shape = labelRows(rows, pts[0], second);
+          const formatted = master && "number" in master
+            ? formText(data, rows, pts[0], second, fonts, master.centered) : undefined;
+          shape = formatted ?? labelRows(rows.map(r => r.text), pts[0], second);
           if (!shape) continue;
         } else if (tag === 0x600d) {
           const font = fonts.get(word());

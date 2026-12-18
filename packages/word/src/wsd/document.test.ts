@@ -233,6 +233,34 @@ describe("EE originals", () => {
     ]);
   });
 
+  it("lays out a two-sided blank form on its bound paper with shared registration coordinates", () => {
+    const dictionary = [...u16(1), ...u16(0), ...u16(0), 1, 0, 0, 0, 0, 0xe4, 0];
+    const paper = (key: number, width: number) => [...u16(key), ...u16(0x2080), ...i32(width), ...i32(110000),
+      ...[3000, 5000, 7000, 5000].flatMap(i32), ...u16(1200), ...u16(1200)];
+    const canvas = (count: number) => [...u16(1), ...u16(0x2020), ...u16(65535), ...u16(16), ...Array(22).fill(0), ...i32(count)];
+    const cell = [...u16(0x330f), 207, 16, 7, 4, ...u16(65535), ...i32(0xffff0000), ...i32(0), ...i32(80),
+      0, ...u16(1), ...i32(1), ...u16(0x4281), 0, ...u16(2), ...[0, 0, 2400, 1100].flatMap(i32), ...Array(5).fill(0)];
+    const label = (text: string) => [...u16(0x3908), 7, 16, 0, 4, ...u16(65535), ...u16(0xa002), ...Array(5).fill(0),
+      ...i32(1220), ...i32(560), ...Array(15).fill(0), ...line(text)];
+    const input = [...original().slice(0, 32), ...dictionary, ...paper(0, 80000), ...canvas(0),
+      ...paper(3, 160000), ...canvas(2), ...cell, ...label("X"), ...u16(512), ...canvas(1), ...label("Y"),
+      ...u16(1), ...u16(0x2001), ...Array(12).fill(0), ...u16(3), ...Array(10).fill(0),
+      ...u16(0x2020), ...u16(65535), ...Array(65).fill(0), ...original(line("")).slice(32, -8)];
+    const bytes = Uint8Array.from([...input, ...i32(input.length + 8), ...i32(-1)]);
+    const before = bytes.slice(), doc = parseWsd(bytes), section = doc.sections[0];
+    expect(bytes).toEqual(before);
+    expect(section.page.width).toBeCloseTo(160000 * 96 / 10160);
+    expect(section.page.height).toBeCloseTo(110000 * 96 / 10160);
+    expect(section.page).toMatchObject({ left: 0, top: 0, right: 0, bottom: 0 });
+    expect(section.blocks).toMatchObject([{ inlines: [{ asset: 0 }] }, { pageBreakBefore: true, inlines: [{ asset: 1 }] }]);
+    const [front, back] = doc.assets.map(a => new TextDecoder().decode(a.bytes));
+    const bounds = (svg: string) => svg.match(/viewBox="([^"]+)"/)![1].split(" ").map(Number).map(Math.round);
+    expect(bounds(front)).toEqual([-3000, -5000, 160000, 110000]);
+    expect(bounds(back)).toEqual([-7000, -5000, 160000, 110000]);
+    expect(front).toMatch(/<text x="1200" y="550"[^>]*font-size="1020"[^>]*>X<\/text>/);
+    expect(back).toMatch(/<text x="1220" y="560"[^>]*>Y<\/text>/);
+  });
+
   it("uses the master pages of a blank form without copying unused masters into ordinary text", () => {
     const master = (label: string) => [
       ...u16(1200), ...u16(1), ...u16(0x2020), ...u16(65535), ...u16(16), ...Array(22).fill(0), ...i32(1),

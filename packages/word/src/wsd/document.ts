@@ -1,6 +1,6 @@
 import { defaultPage, paragraph, type TextStyle, type WordAsset, type WordDocument, type WordInline, type WordBlock, type WordPrintMathRun } from "../model";
 import { bullets, characterStyles, chineseOrdinal, paperSettings, printColor } from "./styles";
-import { decorateSections, sectionMasters, textSections } from "./paper";
+import { decorateSections, formSections, sectionMasters, textSections } from "./paper";
 import { slideLayout } from "./slides";
 import { readTable } from "./table";
 import { Binary, frameEnd, readLine } from "./binary";
@@ -575,6 +575,14 @@ function readDocument(data: Binary): WordDocument {
   if (!pages && (!blocks.length || (blocks.length === 1 && blocks[0].kind !== "table" &&
     blocks[0].inlines.every(item => item.kind === "image" || item.kind === "text" && item.text.startsWith("[待核对]"))))) {
     const layers = masterLayers(data, starts[0]);
+    if (!blocks.length && masters) {
+      const centered = new Set([...table].flatMap(([key, style]) => style.centered ? [key] : []));
+      const forms = formSections(data, masters, layers, images, assets, totalBytes, data.word(starts[0] - 71) || 1, centered);
+      if (forms) {
+        warnings.add("EE 图形页按原稿纸张显示，字体和图形位置可能与原稿不同。");
+        return { format: "wsd", sections: forms, assets, warnings: [...warnings] };
+      }
+    }
     for (const [index, { start, end }] of layers.entries()) {
       const inlines = figure(start, end);
       if (inlines.some(item => item.kind === "image")) {

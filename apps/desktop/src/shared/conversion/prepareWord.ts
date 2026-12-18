@@ -1,4 +1,5 @@
 import { isPlausibleImportFormula } from "./importDocument";
+import { importPdfPageSize } from "./pdfPage";
 import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode } from "@chalklee/format";
 import type { ImportImage, PreparedImport } from "./types";
 import { chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
@@ -11,7 +12,8 @@ const answerLabelLine = (content: ChalkLeeInlineNode[]) => {
   return wordAnswerLabel.test(text) || wordAnalysisLabel.test(text);
 };
 
-export type ImportWordImage = (asset: WordAsset, width?: number, height?: number, role?: ImportImage["role"]) => Promise<Omit<ImportImage, "id"> | null>;
+export type ImportWordImage = (asset: WordAsset, width?: number, height?: number, role?: ImportImage["role"],
+  sheet?: { widthPt: number; heightPt: number }) => Promise<Omit<ImportImage, "id"> | null>;
 
 /** Convert the read-only Word model into content references, preserving the original bytes. */
 export async function prepareWordImport(result: PreparedImport, data: ArrayBuffer, signal: AbortSignal, readImage: ImportWordImage, joined: readonly ArrayBuffer[] = []): Promise<PreparedImport> {
@@ -55,14 +57,27 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const images: ImportImage[] = [];
   const imageIds = new Map<string, string | null>();
   const warnings = new Set(result.warnings);
-  const contentWidthPt = 595.28 - result.page.marginsPt.left - result.page.marginsPt.right;
+  // A full-page form includes the margins in its artwork. A ChalkLee
+  // document has one paper size, so mixed sections keep the usual flow.
+  const first = document.sections[0];
+  const form = document.format === "wsd" && first?.fullPageImages && document.sections.every(s =>
+    s.fullPageImages && s.page.width === first.page.width && s.page.height === first.page.height)
+    ? importPdfPageSize(first.page.width * .75, first.page.height * .75) : undefined;
+  if (form) {
+    result.page = { ...result.page, size: form.size, orientation: form.orientation,
+      ...(form.size === "custom" ? { widthPt: form.widthPt, heightPt: form.heightPt } : {}),
+      marginsPt: { top: 0, bottom: 0, left: 0, right: 0 } };
+  }
+  const contentWidthPt = (form?.widthPt ?? 595.28) - result.page.marginsPt.left - result.page.marginsPt.right;
   const decorative = (image: { width?: number; height?: number }) => (image.width ?? 8) < 4 || (image.height ?? 8) < 4;
   const addImage = async (image: Extract<WordInline, { kind: "image" }>): Promise<string | null> => {
     const key = image.asset + ":" + Boolean(image.mathType), known = imageIds.get(key);
     if (imageIds.has(key)) return known!;
     const asset = document.assets[image.asset];
     if (!asset) throw new Error("原稿配图数据缺失。");
-    const decoded = await readImage(asset, image.width, image.height, image.mathType ? "formula-preview" : "inline-image");
+    const decoded = form
+      ? await readImage(asset, form.widthPt / .75, form.heightPt / .75, "inline-image", form)
+      : await readImage(asset, image.width, image.height, image.mathType ? "formula-preview" : "inline-image");
     signal.throwIfAborted();
     if (decoded === null) { imageIds.set(key, null); return null; }
     const assetId = "source_image_" + (images.length + 1);
@@ -221,6 +236,16 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         const ref = id();
         output.push({ type: "pageBreak", attrs: { id: ref } });
         prose.add(ref);
+      }
+      if (form && block.styleId === "ee-page" && block.inlines.length === 1 && block.inlines[0].kind === "image") {
+        // A missing image would discard the entire page.
+        const assetId = await addImage(block.inlines[0]);
+        if (!assetId) throw new Error("有一页 EE 原稿无法读取，请检查原稿。");
+        const ref = id();
+        prose.add(ref);
+        output.push({ type: "image", attrs: { id: ref, assetId, layout: "block",
+          widthPt: form.widthPt, heightPt: form.heightPt, spaceBeforePt: 0, spaceAfterPt: 0 } });
+        continue;
       }
       const lineRuns = block.inlines.map(i => i.kind === "text"
         ? { text: i.text, underline: i.style.underline, sizeHalfPoints: i.style.size ? i.style.size * 1.5 : undefined }

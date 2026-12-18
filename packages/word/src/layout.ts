@@ -495,6 +495,12 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: s
     let rendered = 0;
     for (const node of wordBlockNodes(bodyBlocks, urls, Math.min(...[...variants.values()].map(v => v.height)), signal, !!section.paperArt)) {
       const block = bodyBlocks[rendered];
+      if (section.fullPageImages && node.childElementCount === 1 && node.firstElementChild?.tagName === "IMG") {
+        // A complete sheet has no paragraph baseline or extra line height.
+        Object.assign((node.firstElementChild as HTMLImageElement).style, {
+          display: "block", width: "100%", height: page.height + "px"
+        });
+      }
       if (paperTheme && (section.paperArt || (block.kind === "paragraph" &&
           (block.print?.decoration || block.print?.box?.color || block.print?.box?.fill)))) {
         stylePrintNode(node, block, paperTheme, urls);

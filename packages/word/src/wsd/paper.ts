@@ -62,6 +62,42 @@ export function sectionMasters(data: Binary, masters: ReturnType<typeof paperSet
   return sections.every(m => m !== undefined) ? sections : undefined;
 }
 
+/** With no body to paginate, each visible master layer is a complete
+ * sheet. Use its own paper origin and keep the paper margins inside the
+ * image. Fall back to the ordinary layer reader on ambiguous references. */
+export function formSections(data: Binary, masters: NonNullable<ReturnType<typeof sectionMasters>>, layers: Layer[],
+  images: Map<number, WordAsset>, assets: WordAsset[], bytes: number, firstNumber: number, centered: ReadonlySet<number>) {
+  if (!layers.length) return;
+  const byLayer = new Map<number, typeof masters[number]>();
+  for (const m of masters) {
+    for (const layer of [m.primary, m.cover, m.facing]) if (layer) byLayer.set(layer.start, m);
+  }
+  if (layers.some(l => !byLayer.has(l.start))) return;
+
+  const sections: WordSection[] = [], rendered: WordAsset[] = [];
+  for (const [i, layer] of layers.entries()) {
+    const m = byLayer.get(layer.start)!;
+    const page = m.mirror && layer.start === m.facing?.start
+      ? { ...m.page, left: m.page.right, right: m.page.left } : m.page;
+    const art = draw(data, layer.start, layer.end, images, m.styles, undefined, undefined, undefined,
+      { page, number: firstNumber + i, centered });
+    if (!art || art.incomplete) return;
+    if ((bytes += art.asset.bytes.length) > 64 * 1024 * 1024) throw new RangeError();
+    const { width, height } = page;
+    let section = sections.at(-1);
+    if (!section || section.page.width !== width || section.page.height !== height) {
+      section = { fullPageImages: true, page: { width, height, top: 0, left: 0, right: 0, bottom: 0 },
+        blocks: [], header: [], footer: [] };
+      sections.push(section);
+    }
+    const asset = assets.length + rendered.push(art.asset) - 1;
+    section.blocks.push({ ...paragraph("ee-" + (i + 1)), styleId: "ee-page", style: { after: 0 }, pageBreakBefore: i > 0,
+      inlines: [{ kind: "image", asset, width: art.width, height: art.height, alt: "EE 图形页" }] });
+  }
+  assets.push(...rendered);
+  return sections;
+}
+
 /** A master can occur several times. Render its artwork once, after the
  * body, so a damaged or oversize background cannot displace illustrations. */
 export function textSections(data: Binary, sections: NonNullable<ReturnType<typeof sectionMasters>>, starts: number[], offsets: number[],

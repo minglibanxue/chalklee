@@ -58,6 +58,31 @@ function equationObject(mtef: number[]) {
 const mtef = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1, 1, 0, 2, 0, 131, 120, 0, 0, 0];
 const object = (id: string) => '<w:object><v:shape style="width:48pt;height:24pt"><v:imagedata r:id="image"/></v:shape><o:OLEObject ProgID="Equation.DSMT4" r:id="' + id + '" ObjectID="' + id + '"/></w:object>';
 
+describe("EE form conversion", () => {
+  it("keeps uniform full-page images on landscape paper without a second set of margins", async () => {
+    const input = { sourcePath: "/workspace/form.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: [] };
+    const doc: WordDocument = {
+      format: "wsd", warnings: [], assets: [0, 1].map(() => ({ bytes: png, mime: "image/png" })),
+      sections: [{ fullPageImages: true, page: { width: 1587.4, height: 1122.52, top: 0, left: 0, right: 0, bottom: 0 },
+        header: [], footer: [], blocks: [0, 1].map(asset => ({
+          kind: "paragraph", id: "side" + asset, style: {}, textStyle: {}, styleId: "ee-page", pageBreakBefore: !!asset,
+          inlines: [{ kind: "image", asset, alt: "表单", width: 600, height: 424 }]
+        })) }]
+    };
+    const result = await prepareStructuredImport(input, doc, new AbortController().signal, image);
+    expect(result.page).toMatchObject({ size: "A3", orientation: "landscape", marginsPt: { top: 0, right: 0, bottom: 0, left: 0 } });
+    const blocks = result.units.flatMap(u => u.blocks);
+    expect(blocks.map(b => b.type)).toEqual(["image", "pageBreak", "image"]);
+    const pictures = result.units.flatMap(u => u.images);
+    expect(pictures).toHaveLength(2);
+    for (const [i, picture] of pictures.entries()) {
+      expect(blocks[2 * i]).toMatchObject({ attrs: { assetId: picture.id, widthPt: 1190.55, heightPt: 841.89 } });
+    }
+    await expect(prepareStructuredImport({ ...input, units: [] }, doc, new AbortController().signal,
+      async () => null)).rejects.toThrow("有一页 EE 原稿无法读取");
+  });
+});
+
 describe("Word conversion through the shared Word reader", () => {
   it("keeps repeated space-separated columns together without losing rich content or treating answer spaces as columns", async () => {
     const gap = " ".repeat(24);

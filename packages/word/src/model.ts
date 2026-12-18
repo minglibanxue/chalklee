@@ -172,6 +172,8 @@ export interface WordPaperLayer {
   fields: { x: number; y: number; color: string; size: number }[];
 }
 export interface WordSection {
+  /** Each block is a complete sheet. Keep image sizes for inline conversion. */
+  fullPageImages?: boolean;
   /** A document palette for local ornaments when the paper master is unresolved. */
   paragraphTheme?: string;
   paperArt?: { first?: WordPaperLayer; odd?: WordPaperLayer; even?: WordPaperLayer; mirror: boolean; theme: string };
