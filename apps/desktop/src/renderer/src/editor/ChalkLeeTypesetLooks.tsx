@@ -1,5 +1,5 @@
-import { ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
 import { ChalkLeeLookSheet, useChalkLeeTemplateLibrary, useLookHover, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
@@ -29,6 +29,40 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
     const left = tile.offsetLeft, right = left + tile.offsetWidth;
     if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - (row.clientWidth - tile.offsetWidth) / 2);
   }, [template, saved]);
+  // Which way the strip has more to show: an arrow there moves it a strip's width less a tile, for a mouse with no
+  // sideways wheel; its wheel turned up or down moves the strip too while there is room, then the panel scrolls.
+  const [more, setMore] = useState({ left: false, right: false });
+  useEffect(() => {
+    const row = strip.current;
+    if (!row) return;
+    const measure = () => setMore(current => {
+      const left = row.scrollLeft > 1, right = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+      return current.left === left && current.right === right ? current : { left, right };
+    });
+    const wheel = (event: WheelEvent) => {
+      if (event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      // A trackpad moves the strip sideways by itself, and its up and down scroll the panel.
+      const legacy = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+      if (event.deltaMode === 0 && legacy !== undefined && legacy !== 0 && Math.abs(legacy + 3 * event.deltaY) < 1) return;
+      const step = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? row.clientWidth : 1);
+      const next = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, row.scrollLeft + step));
+      if (Math.abs(next - row.scrollLeft) < 1) return;
+      event.preventDefault();
+      row.scrollLeft = next;
+    };
+    measure();
+    row.addEventListener("scroll", measure, { passive: true });
+    row.addEventListener("wheel", wheel, { passive: false });
+    const resized = new ResizeObserver(measure);
+    resized.observe(row);
+    return () => { row.removeEventListener("scroll", measure); row.removeEventListener("wheel", wheel); resized.disconnect(); };
+  }, [tiles]);
+  const page = (direction: -1 | 1) => {
+    const row = strip.current;
+    if (!row) return;
+    const tile = row.firstElementChild as HTMLElement | null;
+    row.scrollBy({ left: direction * Math.max(row.clientWidth - (tile?.offsetWidth ?? 0), 80), behavior: "smooth" });
+  };
   const native = useMemo(() => template ? chalkLeeLookSwatch(template) : null, [template]);
   return <section className="chalklee-property-group chalklee-typeset-looks" aria-label="模板">
     <header>
@@ -36,6 +70,7 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
       <button type="button" className="chalklee-property-action" onClick={onOpenGallery}>全部<ChevronRight size={13} aria-hidden="true" /></button>
     </header>
     <div className="chalklee-property-card">
+      <div className="chalklee-look-strip-frame" data-more-left={more.left || undefined} data-more-right={more.right || undefined}>
       <div ref={strip} className="chalklee-look-strip">
         {tiles.map(({ layout, look }) => {
           const current = layout === template;
@@ -49,6 +84,11 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
             <small>{layout.name}</small>
           </button>;
         })}
+      </div>
+      {more.left ? <button type="button" className="chalklee-look-strip-arrow" data-side="left" aria-label="向左滚动模板"
+        onMouseDown={event => event.preventDefault()} onClick={() => page(-1)}><ChevronLeft size={14} aria-hidden="true" /></button> : null}
+      {more.right ? <button type="button" className="chalklee-look-strip-arrow" data-side="right" aria-label="向右滚动模板"
+        onMouseDown={event => event.preventDefault()} onClick={() => page(1)}><ChevronRight size={14} aria-hidden="true" /></button> : null}
       </div>
       {looks.coloured ? <ChalkLeePalettes palette={palette} native={native}
         onPreview={chosen => previewPalette(chosen, template)} onPick={chosen => applyPalette(chosen, template)} /> : null}
