@@ -15,6 +15,7 @@ import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
+import { CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt } from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
 
 export type DocxExportOptions = DocumentOutputOptions;
@@ -769,6 +770,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const keepTogether = look?.breakInside === "avoid" || undefined;
     // The gap the paper leaves before each question, and a question that starts a new page, open its first paragraph.
     if (!inGroup) upcoming = { beforePt: (look?.spaceBeforePt ?? look?.gapPt) || upcoming.beforePt, pageBreakBefore: context.pageBreak || undefined };
+    // A class's 题间距 is the paper's when the class has none: set in 排版, it is what the teacher sees there.
+    const classSpace = inGroup ? null : chalkLeeCategorySpacePt(styleTable, chalkLeeQuestionCategoryOf(category) ?? CHALKLEE_ORDINARY_CATEGORY)
+      ?? chalkLeeCategorySpacePt(styleTable, CHALKLEE_ORDINARY_CATEGORY);
+    if (classSpace !== null) upcoming = { ...upcoming, beforePt: Math.max(classSpace, upcoming.beforePt ?? 0) };
     let lead = questionLead(node, inGroup, continued, slot);
     // A question whose number is in a blank of its own words, and an essay printed without a number, start at the margin.
     const stem = node.content.find(part => part.type === "questionStem");

@@ -238,7 +238,7 @@ export const CHALKLEE_CATEGORY_NUMBER_BADGES: readonly ChalkLeeCategoryNumberBad
 /**
  * How a class of question numbers its own questions and is framed: 二类 counted 例1, 例2 …, 三类 counted 练习1,
  * 练习2 … on its own, so a lesson can follow its 例 with 练习 without either count jumping. 一类 takes the paper's
- * numbers, so of these only its frame applies.
+ * numbers, so of these only its frame and spacing apply.
  */
 export type ChalkLeeCategoryNumbering = {
   /** 前缀，写在数字前，如“例”；写成空串则只写数字。不写时二类印“例”、三类印“练习”，其余只写数字。 */
@@ -264,6 +264,11 @@ export type ChalkLeeCategoryNumbering = {
    * `title`），题号照常写在题干前。不写则不画框。
    */
   boxStyleRef?: string;
+  /**
+   * 题间距：这一类每道题前留出的空，单位磅。一类题的是全卷的题间距，别的类不写时跟一类题；不写时用应用的 6 磅。
+   * 每道题前的空留在上一段的末尾，题目换到下一页时不带到页首。
+   */
+  spaceBeforePt?: number;
 };
 
 /** A category's numbering with every choice made, so the paper, the panel and Word write it the same. */
@@ -585,6 +590,16 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     const tag = [look.color ? "color: inherit;" : "", look.background ? `background-color: ${look.background};` : ""].filter(Boolean).join(" ");
     if (heading && tag) rules.push(`${selector} > .chalklee-heading-text { ${tag} }`);
   }
+  // 题间距: the space before every question, kept at the end of what is above it so a question starting a page brings
+  // none to its top. 一类题's is the paper's; a class with its own has it before its questions, and around them for its
+  // own outline and bars.
+  for (const category of chalkLeeStyleTableCategories(table)) {
+    const space = chalkLeeCategorySpacePt(table, category);
+    if (space === null) continue;
+    if (!isChalkLeeNumberedCategory(category)) { rules.push(`:root { --chalklee-question-spacing: ${space}pt; }`); continue; }
+    rules.push(`[data-chalklee-category="${category}"] { --chalklee-question-spacing: ${space}pt; }`);
+    rules.push(`[data-following-block="question"][data-following-category="${category}"] { margin-bottom: ${space}pt; }`);
+  }
   for (const category of chalkLeeStyleTableCategories(table)) {
     // A hand-edited file could write anything here; a key that is not a kind draws no rule.
     const look = chalkLeeCategoryNumbering(table, category);
@@ -666,6 +681,7 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
     }
     if (numbering.numberLook != null && !CHALKLEE_CATEGORY_NUMBER_BADGES.includes(numbering.numberLook)) issues.push(`${name}的题号样子不认识`);
     if (numbering.boxStyleRef != null && (typeof numbering.boxStyleRef !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(numbering.boxStyleRef))) issues.push(`${name}的外框须写成盒子样式名`);
+    if (numbering.spaceBeforePt != null && chalkLeeCategorySpacePt(table, category) === null) issues.push(`${name}的题间距须在 0 至 ${CATEGORY_SPACE_MAX_PT} 磅之间`);
   }
   return issues;
 }
@@ -696,9 +712,9 @@ export function chalkLeeCategoryNumberingWith(
     if (value === null) delete own[field];
     else if (value !== undefined) own[field] = value;
   }
-  // What the class would print anyway is not written. 一类 takes the paper's numbers: only its frame is its own.
+  // What the class would print anyway is not written. 一类 takes the paper's numbers: only its frame and spacing are its own.
   delete own.name;
-  if (!isChalkLeeNumberedCategory(category)) for (const field of Object.keys(own)) if (field !== "boxStyleRef") delete own[field];
+  if (!isChalkLeeNumberedCategory(category)) for (const field of Object.keys(own)) if (field !== "boxStyleRef" && field !== "spaceBeforePt") delete own[field];
   if (own.label === chalkLeeCategoryDefaultLabel(category)) delete own.label;
   if (own.numberStyle === "plain") delete own.numberStyle;
   if (own.brackets === false) delete own.brackets;
@@ -709,6 +725,14 @@ export function chalkLeeCategoryNumberingWith(
     return tableOrNothing({ ...current, categories: rest });
   }
   return tableOrNothing({ ...current, categories: { ...current.categories, [key]: own as ChalkLeeCategoryNumbering } });
+}
+
+const CATEGORY_SPACE_MAX_PT = 144;
+
+/** 一类题的题间距是全卷的，别的类不写时跟它：这一类自己写的题间距，单位磅；没写或写得不对时为 null。 */
+export function chalkLeeCategorySpacePt(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory): number | null {
+  const value = table?.categories?.[String(category)]?.spaceBeforePt;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= CATEGORY_SPACE_MAX_PT ? value : null;
 }
 
 /** The classes a table lists, first to last. */

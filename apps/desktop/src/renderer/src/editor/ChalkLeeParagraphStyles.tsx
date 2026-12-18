@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryNumbering, chalkLeeStyleSelector, chalkLeeCategoryNumberText, chalkLeeFamiliesWithLatin,
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryNumbering, chalkLeeCategorySpacePt, chalkLeeStyleSelector, chalkLeeCategoryNumberText, chalkLeeFamiliesWithLatin,
   isChalkLeeNumberedCategory, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { ChevronRight, Plus } from "lucide-react";
@@ -257,6 +257,11 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
   }
   const numbering = chalkLeeCategoryNumberIn(editor.state, category);
   const number = (patch: ChalkLeeCategoryNumberPatch) => chalkLeeApplyStyle(editor, chalkLeeCategoryNumberTransaction(editor.state, category, patch));
+  const paperSpace = chalkLeeCategorySpacePt(stylesIn(editor), CHALKLEE_ORDINARY_CATEGORY) ?? CHALKLEE_QUESTION_SPACE_PT;
+  const spacing: ClassSpacing = {
+    value: chalkLeeCategorySpacePt(stylesIn(editor), category), shown: numbered ? paperSpace : CHALKLEE_QUESTION_SPACE_PT,
+    onValue: value => number({ spaceBeforePt: value })
+  };
   const count = chalkLeeCategoryCounts(editor.state.doc).get(category) ?? 0;
   const prefixes = chalkLeeDocumentCategories(editor.state.doc).filter(item => item !== category && isChalkLeeNumberedCategory(item))
     .map(item => chalkLeeCategoryNumbering(stylesIn(editor), item)?.label ?? "");
@@ -300,8 +305,12 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
         })}
       </div>
     </section>
-    {/* 二类题 and the rest: the look of the whole question, under what its parts set. */}
-    {whole ? <ChalkLeeStyleDetail key={whole} editor={editor} body={body} css={css} styleKey={whole} ask={false} /> : null}
+    {/* 二类题 and the rest: the look of the whole question, under what its parts set, with their 题间距. 一类题's is the
+        paper's, which the rest follow until given their own. */}
+    {whole ? <ChalkLeeStyleDetail key={whole} editor={editor} body={body} css={css} styleKey={whole} ask={false} spacing={spacing} /> : <section className="chalklee-inspector-section" aria-label="段落">
+      <header><strong>段落</strong></header>
+      <div className="chalklee-property-card">{spacingRow(spacing, `class.${category}`)}</div>
+    </section>}
     {/* 二类、三类 are always there, as 一类 is; a class added after them can go again. */}
     {numbered && category > 3 ? <section className="chalklee-inspector-section" aria-label="删除">
       <div className="chalklee-property-card">
@@ -316,8 +325,10 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
 }
 
 /** The four groups of choices one paragraph type has: 文字、段落、边框与底色、分页. */
-export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, onLookPreview, onNotice }: {
+export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, spacing, onLookPreview, onNotice }: {
   editor: Editor;
+  /** A whole class: its 题间距, after its line spacing. */
+  spacing?: ClassSpacing;
   body: ChalkLeeTextAppearance;
   css?: string;
   styleKey: string;
@@ -421,6 +432,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
               look.lineHeight == null ? shown?.lineHeight ? chalkLeeBodyLineHeightLabel(shown.lineHeight) : "默认" : chalkLeeBodyLineHeightLabel(look.lineHeight))}
             onChange={value => onPatch({ lineHeight: Number(value) })} />
         </div>
+        {spacing ? spacingRow(spacing, styleKey) : null}
         {whole ? null : <>
         <NumberRow label="段前" styleKey={styleKey} field="spaceBeforePt" value={look.spaceBeforePt} onPatch={onPatch} />
         <NumberRow label="段后" styleKey={styleKey} field="spaceAfterPt" value={look.spaceAfterPt} onPatch={onPatch} />
@@ -573,7 +585,16 @@ function TextRow({ label, styleKey, value, placeholder, onChange }: {
  * A number in points, written by hand. What is typed is kept until it is a number the style sheet allows, so a value
  * half typed (“1” of “12”) never reaches the file; an empty field takes the setting off.
  */
-function NumberRow({ label, styleKey, field, value, onPatch, onChange, allowNegative = false }: {
+/** The paper's own space before a question, in points, when no class sets one. */
+const CHALKLEE_QUESTION_SPACE_PT = 6;
+
+/** A class's 题间距: its own, or empty showing the one it follows. */
+type ClassSpacing = { value: number | null; shown: number; onValue(value: number | null): void };
+
+const spacingRow = (spacing: ClassSpacing, key: string) => <NumberRow label="题间距" styleKey={key} field="spaceBeforePt"
+  value={spacing.value} placeholder={String(spacing.shown)} onPatch={() => undefined} onValue={spacing.onValue} />;
+
+function NumberRow({ label, styleKey, field, value, onPatch, onChange, onValue, placeholder = "默认", allowNegative = false }: {
   label: string;
   styleKey: string;
   field: string;
@@ -581,6 +602,10 @@ function NumberRow({ label, styleKey, field, value, onPatch, onChange, allowNega
   value: number | null | undefined;
   onPatch(patch: ChalkLeeStylePatch): void;
   onChange?(value: number): void;
+  /** A setting kept outside the style: a number, or null when the field is emptied. */
+  onValue?(value: number | null): void;
+  /** What an empty field stands for: the value followed. */
+  placeholder?: string;
   allowNegative?: boolean;
 }) {
   const shown = value == null ? "" : String(value);
@@ -590,6 +615,12 @@ function NumberRow({ label, styleKey, field, value, onPatch, onChange, allowNega
   const commit = (text: string) => {
     setDraft(text);
     const trimmed = text.trim();
+    if (onValue) {
+      const number = Number(trimmed);
+      if (!trimmed) onValue(null);
+      else if (Number.isFinite(number) && number >= 0) onValue(number);
+      return;
+    }
     // A field written through `onChange` sets more than one setting (a frame's width, a padding all round), and an
     // empty one has nothing to say.
     if (onChange) {
@@ -605,7 +636,7 @@ function NumberRow({ label, styleKey, field, value, onPatch, onChange, allowNega
     <span>{label}</span>
     <span className="chalklee-paper-number-input chalklee-property-input chalklee-style-number" data-unit="pt">
       <input ref={input} type="number" inputMode="decimal" aria-label={`${chalkLeeStyleKeyLabel(styleKey)}${label}`}
-        min={allowNegative ? -144 : 0} max={144} step="0.5" value={draft} placeholder="默认"
+        min={allowNegative ? -144 : 0} max={144} step="0.5" value={draft} placeholder={placeholder}
         onChange={event => commit(event.currentTarget.value)} />
       <small>磅</small>
     </span>

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeFreeCategory,
   CHALKLEE_CATEGORY_NUMBER_BADGES, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryBadgeSplit, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumberText,
-  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook,
+  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategorySpacePt, chalkLeeParagraphLook,
   chalkLeeStyleTableCategories, chalkLeeStyleTableWithoutCategory, isChalkLeeCategoryName,
   chalkLeeParagraphLookDeclarations, chalkLeeParagraphLooks, chalkLeeQuestionStyleKey, chalkLeeQuestionStyleKeys, chalkLeeStyleKeyFor,
   chalkLeeStyleSelector, chalkLeeStyleTableCss, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
@@ -63,6 +63,22 @@ describe("ChalkLee style table", () => {
     expect(css).toContain('[data-chalklee-category="2"] [data-chalklee-option] > .chalklee-option-marker { font-style: italic; }');
     // Nothing of the option's paragraphs: its spacing stays with its words.
     expect(css).not.toMatch(/chalklee-option-marker \{[^}]*margin/);
+  });
+
+  it("leaves 一类题's 题间距 before every question and a class's own before its questions", () => {
+    let styles = chalkLeeCategoryNumberingWith(undefined, 1, { spaceBeforePt: 14, label: "例" });
+    // 一类 keeps its spacing, as it keeps its frame; its numbers are the paper's.
+    expect(styles?.categories?.["1"]).toEqual({ spaceBeforePt: 14 });
+    styles = chalkLeeCategoryNumberingWith(styles, 2, { spaceBeforePt: 24 });
+    const css = chalkLeeStyleTableCss(styles);
+    expect(css).toContain(":root { --chalklee-question-spacing: 14pt; }");
+    expect(css).toContain('[data-following-block="question"][data-following-category="2"] { margin-bottom: 24pt; }');
+    // The sheet compiles under a document's scope, :root included.
+    expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
+    expect(chalkLeeCategorySpacePt(styles, 3)).toBeNull();
+    expect(chalkLeeStyleTableIssues({ version: 1, paragraphs: {}, categories: { 2: { spaceBeforePt: 400 } } })).toEqual(["二类题的题间距须在 0 至 144 磅之间"]);
+    // Cleared, 二类 follows 一类 again.
+    expect(chalkLeeCategoryNumberingWith(styles, 2, { spaceBeforePt: null })?.categories?.["2"]).toBeUndefined();
   });
 
   it("draws the words of a question in parts before its parts as its stem, of its class as well", () => {

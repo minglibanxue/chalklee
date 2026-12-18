@@ -459,6 +459,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         numberLook: Type.Optional(Type.Union(["filled", "duo", "slash", "pill", "outline"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "题号画成一块：filled 色块、duo 双色（前缀在底色上、数字在白底上）、slash 斜标（前缀和数字各一种颜色）、pill 胶囊、outline 描边；null 是文字。画成一块时不加【】" })),
         color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
         labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
+        spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；一类的是全卷的，别的类不写时跟一类；null 回到默认" })),
         frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
       }, strict), Type.Null()]), { description: "一类、二类……题，按第几类写（\"2\"）；二类起各自编号。null 去掉这一类自己的设置。哪道题是几类用 question_update 的 category" })),
       headerFooter: Type.Optional(Type.Union([Type.Object({

@@ -6,7 +6,7 @@ import { paperRangeOrigin } from "./paperRange";
 import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
@@ -91,7 +91,12 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
         }
         // Page spacers and the gap cursor can come and go between siblings without changing their spacing.
         const following = paper ? parent.maybeChild(index + 1) : null;
-        if (following && NUMBERED_NODES.has(following.type.name)) attrs["data-following-block"] = "question";
+        if (following && NUMBERED_NODES.has(following.type.name)) {
+          attrs["data-following-block"] = "question";
+          // A class with a 题间距 of its own has it here, before its questions.
+          const followingClass = chalkLeeQuestionCategoryOf(following.attrs.category);
+          if (isChalkLeeNumberedCategory(followingClass)) attrs["data-following-category"] = String(followingClass);
+        }
         if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
         if (Object.keys(attrs).length) add(position, position + child.nodeSize, attrs, { autoNumber });
       }
