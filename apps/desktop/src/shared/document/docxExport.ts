@@ -8,7 +8,9 @@ import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, 
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
 import { printedCitation, questionCitation } from "./citation";
-import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, chalkLeeDifficultyTint, printedDifficulty } from "./printedDifficulty";
+import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
+import { chalkLeeTint } from "./colorTint";
+import { chalkLeeTableLook } from "./tableLooks";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { docxBoxTitleLook, docxBodyLineHeight, docxColor, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
@@ -521,6 +523,32 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     floats = outer; upcoming = next;
     return contents && !contents.endsWith("</w:tbl>") ? contents : `${contents}<w:p/>`;
   };
+  // The tables in the document's look, as the paper draws them (tables.css): lines of its colour, near-black unless
+  // coloured, Word's black for the standard grid; a header and every other row on pale shades; header words bold,
+  // through a table style's first row and column so each run keeps its own properties.
+  const tableStyle = document.appearance.tableStyle;
+  const tableMain = `#${docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264"}`;
+  const tableLook = chalkLeeTableLook(tableStyle, tableMain);
+  const tableLine = tableStyle?.color || tableLook.bold ? color(tableLook.line) : "000000";
+  const tableEdge = (size: number) => `w:val="single" w:sz="${size}" w:space="0" w:color="${tableLine}"`;
+  const tableBorders = (): Record<string, string> => {
+    const thin = tableEdge(4), none = 'w:val="nil"';
+    if (tableLook.look === "threeLine") return { top: tableEdge(12), left: none, bottom: tableEdge(12), right: none, insideH: none, insideV: none };
+    if (tableLook.look === "stripes") return { top: thin, left: none, bottom: thin, right: none, insideH: thin, insideV: none };
+    if (tableLook.look === "frame") return { top: tableEdge(16), left: tableEdge(16), bottom: tableEdge(16), right: tableEdge(16), insideH: thin, insideV: thin };
+    return { top: thin, left: thin, bottom: thin, right: thin, insideH: thin, insideV: thin };
+  };
+  const tableBoldHeader = tableLook.bold && (tableLook.headerRow || tableLook.headerColumn);
+  /** A cell's own lines and shade in the look: three-line's thin rule under its header, a header's or band's ground. */
+  const tableCell = (row: number, column: number) => {
+    const head = (tableLook.headerRow && row === 0) || (tableLook.headerColumn && column === 0);
+    const band = tableLook.stripeFill && !head && (tableLook.headerRow ? row >= 2 && row % 2 === 0 : row % 2 === 1);
+    const sides = tableLook.look === "threeLine"
+      ? [...tableLook.headerRow && row === 0 ? [`<w:bottom ${tableEdge(6)}/>`] : [], ...tableLook.headerColumn && column === 0 ? [`<w:right ${tableEdge(6)}/>`] : []]
+      : [];
+    const fill = head ? tableLook.headerFill : band ? tableLook.stripeFill : null;
+    return `${sides.length ? `<w:tcBorders>${sides.join("")}</w:tcBorders>` : ""}${fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(fill)}"/>` : ""}`;
+  };
   const table = async (node: ChalkLeeTableNode, width: number, indentPt = 0): Promise<string> => {
     const columns = Math.max(...node.content.map(row => row.content.reduce((n, cell) => n + (cell.attrs.colspan ?? 1), 0)));
     // Columns share the table's width as on screen: saved widths in proportion, otherwise by their content.
@@ -529,16 +557,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const weights = saved ?? (content.length === columns ? content : Array.from({ length: columns }, () => 1));
     const tableWidth = Math.min(node.attrs.widthPt ?? width - indentPt, width - indentPt), total = weights.reduce((sum, value) => sum + value, 0);
     const widths = weights.map(value => tableWidth * value / total);
-    const borderRule = node.attrs.borderless === true ? 'w:val="nil"' : 'w:val="single" w:sz="4" w:space="0" w:color="000000"';
-    const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} ${borderRule}/>`).join("");
+    const plain = node.attrs.borderless === true, edges = tableBorders();
+    const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} ${plain ? 'w:val="nil"' : edges[side]}/>`).join("");
     const spans = new Map<number, { remaining: number; colspan: number }>();
     const rows: string[] = [];
-    for (const row of node.content) {
+    for (const [rowIndex, row] of node.content.entries()) {
       const cells: string[] = []; let col = 0;
       const continuation = () => {
         const span = spans.get(col);
         if (!span) return false;
-        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(widths.slice(col, col + span.colspan).reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:gridSpan w:val="${span.colspan}"/><w:vMerge/></w:tcPr><w:p/></w:tc>`);
+        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(widths.slice(col, col + span.colspan).reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:gridSpan w:val="${span.colspan}"/><w:vMerge/>${plain ? "" : tableCell(rowIndex, col)}</w:tcPr><w:p/></w:tc>`);
         span.remaining--; if (!span.remaining) spans.delete(col);
         col += span.colspan; return true;
       };
@@ -548,14 +576,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const rowspan = cell.attrs.rowspan ?? 1;
         if (rowspan > 1) spans.set(col, { remaining: rowspan - 1, colspan });
         const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8 }));
-        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
+        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${plain ? "" : tableCell(rowIndex, col)}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
         col += colspan;
       }
       while (continuation()) { /* Merged cells may finish the row. */ }
       const rowProps = `${row.attrs.repeatAsHeader ? "<w:tblHeader/>" : ""}${row.attrs.heightPt ? `<w:trHeight w:val="${twips(row.attrs.heightPt)}" w:hRule="atLeast"/>` : ""}`;
       rows.push(`<w:tr>${rowProps ? `<w:trPr>${rowProps}</w:trPr>` : ""}${cells.join("")}</w:tr>`);
     }
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/>${indentPt ? `<w:tblInd w:w="${twips(indentPt)}" w:type="dxa"/>` : ""}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
+    const boldRow = !plain && tableBoldHeader && tableLook.headerRow, boldColumn = !plain && tableBoldHeader && tableLook.headerColumn;
+    const lookValue = ((boldRow ? 0x20 : 0) | (boldColumn ? 0x80 : 0) | 0x600).toString(16).toUpperCase().padStart(4, "0");
+    return `<w:tbl><w:tblPr>${boldRow || boldColumn ? '<w:tblStyle w:val="ChalkLeeTableHeader"/>' : ""}<w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/>${indentPt ? `<w:tblInd w:w="${twips(indentPt)}" w:type="dxa"/>` : ""}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="${lookValue}" w:firstRow="${boldRow ? 1 : 0}" w:lastRow="0" w:firstColumn="${boldColumn ? 1 : 0}" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
   };
   // A number in the paper's style and weight, and in the colour the document or its class chose; the blue the
   // application gives numbers until then is for reading on screen, and Word prints them black.
@@ -638,7 +668,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (look === "meter") {
       const step = chalkLeeDifficultyStep(value);
       return (step ? run("■".repeat(step), [], [size, ...ink(own)]) : "")
-        + (step < 5 ? run("■".repeat(5 - step), [], [size, ...ink(chalkLeeDifficultyTint(own ?? "#1c2024", .2))]) : "");
+        + (step < 5 ? run("■".repeat(5 - step), [], [size, ...ink(chalkLeeTint(own ?? "#1c2024", .2))]) : "");
     }
     if (look !== "tag") return run(text, [], [size, ...ink(own)]);
     const fill = color(own, docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264");
@@ -656,7 +686,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     const main = citationStyle?.color ?? `#${docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264"}`;
     const frame = look === "tag"
-      ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(chalkLeeDifficultyTint(main, .12))}"/>`
+      ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(chalkLeeTint(main, .12))}"/>`
       : `<w:bdr w:val="single" w:sz="4" w:space="0" w:color="${color(main)}"/>`;
     return run(`\u00a0${text}\u00a0`, [], [`<w:sz w:val="${Math.round(fontPt * 1.56)}"/>`, `<w:color w:val="${color(main)}"/>`, frame]) + run(" ");
   };
@@ -978,7 +1008,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${separated(content)}${section}</w:body></w:document>`);
   const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
   const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {})).join("") + [...ownStyles.values()].join("");
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`);
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${tableBoldHeader ? '<w:style w:type="table" w:styleId="ChalkLeeTableHeader"><w:name w:val="ChalkLee Table Header"/><w:basedOn w:val="TableNormal"/><w:tblPr/><w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/></w:rPr></w:tblStylePr><w:tblStylePr w:type="firstCol"><w:rPr><w:b/><w:bCs/></w:rPr></w:tblStylePr></w:style>' : ""}</w:styles>`);
   // A current Word document, not one opened in compatibility mode; tabs every two characters, as Chinese Word sets them.
   zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:defaultTabStop w:val="${twips(fontPt * 2)}"/><w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
   contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");

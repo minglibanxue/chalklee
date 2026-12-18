@@ -168,6 +168,17 @@ li::marker, p::marker { content: "▸ "; }
     expect(cleared.metadata).not.toHaveProperty("citation");
     expect(cleared.appearance).not.toHaveProperty("hideCitations");
   });
+  it("draws the tables in another look, keeping the rest when one part changes", async () => {
+    const api = service();
+    await api.updateStyle(file, undefined, { tableStyle: { look: "threeLine" } });
+    await api.updateStyle(file, undefined, { tableStyle: { header: "both", color: "#1D4ED8" } });
+    expect(await api.readStyle(file)).toMatchObject({ tableStyle: { look: "threeLine", header: "both", color: "#1d4ed8" } });
+    // The standard grid headed by its first row leaves nothing behind.
+    await api.updateStyle(file, undefined, { tableStyle: { look: "grid", header: "row" } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance.tableStyle).toEqual({ color: "#1d4ed8" });
+    await api.updateStyle(file, undefined, { tableStyle: null });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("tableStyle");
+  });
   it("prints the questions' difficulty on the paper and stops again", async () => {
     const api = service();
     await api.updateStyle(file, undefined, { showDifficulty: true });

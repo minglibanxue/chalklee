@@ -1,6 +1,6 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
-import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumbering, chalkLeeStyleTableCategories, isChalkLeeNumberedCategory, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableKeepingCategories, chalkLeeStyleTableWithoutCategory } from "@chalklee/format";
 import { chalkLeeTakeStyles, type ChalkLeeStylesTaken } from "./styleApply";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
@@ -59,6 +59,8 @@ export type ChalkLeeLayout = {
   questionNumbering?: ChalkLeeQuestionNumbering;
   /** Drawings on the page itself, such as name fields in the left margin. */
   pageDecorations?: ChalkLeePageDecoration[];
+  /** How the template's tables are drawn; absent leaves a document's own. */
+  tableStyle?: ChalkLeeTableStyle;
 };
 
 export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number };
@@ -155,7 +157,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.headerFooter ? { headerFooter: appearance.headerFooter } : {}),
     ...(appearance.headingNumbering ? { headingNumbering: appearance.headingNumbering } : {}),
     ...(appearance.questionNumbering ? { questionNumbering: appearance.questionNumbering } : {}),
-    ...(appearance.pageDecorations?.length ? { pageDecorations: appearance.pageDecorations } : {})
+    ...(appearance.pageDecorations?.length ? { pageDecorations: appearance.pageDecorations } : {}),
+    ...(appearance.tableStyle ? { tableStyle: appearance.tableStyle } : {})
   });
 }
 
@@ -407,6 +410,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   if (layout.headingNumbering && !chalkLeeHeadingsNumberedByHand(next, layout.headingNumbering.fromLevel ?? 2)) appearance.headingNumbering = { ...layout.headingNumbering };
   if (layout.questionNumbering) appearance.questionNumbering = { ...layout.questionNumbering };
   else delete appearance.questionNumbering;
+  // A template that draws its tables its own way brings that; one that says nothing leaves the tables as they are.
+  if (layout.tableStyle) appearance.tableStyle = { ...layout.tableStyle };
   // 密封线 and 水印 are the paper's own and stay; every other drawing on the page is the look's.
   const keptDecorations = chalkLeeDecorationsKeepingMarks(before.pageDecorations, layout.pageDecorations);
   // A template may leave no room beside its columns. In that case retain the existing paper geometry.

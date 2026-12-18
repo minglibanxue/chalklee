@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
-import { type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeQuestionNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeQuestionNumbering, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, PencilLine, Pilcrow, Plus, SquareMenu, Trash2, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, PencilLine, Pilcrow, Plus, SquareMenu, Table2, Trash2, X, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
 import { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, chalkLeeBoxMatchDescription, chalkLeeLabelKind } from "../../../shared/document/layouts";
 import { CHALKLEE_STANDARD_SAMPLE_BOXES } from "../../../shared/document/layoutSample";
@@ -21,12 +21,14 @@ import { chalkLeeHeadingLevelsIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from
 import { chalkLeeClassKey, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
+import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
+import { CHALKLEE_TABLE_LOOKS } from "../../../shared/document/tableLooks";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { parseTemplateBoxKeywords, TEMPLATE_BOX_NAME_LIMIT, validateTemplateBoxName } from "./templateBoxes";
 
-export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "numbers" | "solutions";
+export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "tables" | "numbers" | "solutions";
 
 export interface ChalkLeeTemplateBoxItem {
   id: string;
@@ -50,7 +52,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * and the template's boxes list (default box + titled box types, with add/rename/delete and transparent match rules)
  * sit right alongside “样式” so every configurable part is visible in one overview.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -78,6 +80,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   openKind?: { key: string | null } | null;
   onHeadingPreview(css: string | null): void;
   onNumberingPreview(numbering: ChalkLeeQuestionNumbering | null): void;
+  /** The tables drawn in a look while it is pointed at; null shows them as they are. */
+  onTablePreview(style: ChalkLeeTableStyle | undefined | null): void;
   onNotice(text: string): void;
   /** Template editing only: all sample boxes listed directly in the overview so each opens in one click. */
   templateBoxes?: readonly ChalkLeeTemplateBoxItem[];
@@ -112,6 +116,13 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // 大标题, 标题 1 and 标题 2 (h1 to h3) are always there to set, level by level, and any deeper level the paper uses.
   const headingLevels = template ? [1, 2, 3, 4, 5, 6] : [...new Set([1, 2, 3, ...chalkLeeHeadingLevelsIn(doc)])].sort((a, b) => a - b);
   const boxKinds = useMemo(() => template ? [] : chalkLeeBoxKinds(doc), [doc, template]);
+  // 表格 is there once the paper has a table, and in a template, which sets how its papers' tables are drawn.
+  const hasTables = useMemo(() => {
+    if (template) return true;
+    let found = false;
+    doc.descendants(node => { if (found) return false; if (node.type.name === "table") { found = true; return false; } return !node.isTextblock; });
+    return found;
+  }, [doc, template]);
   const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
     items={keys.map(key => ({ key, name: chalkLeeStyleKeyLabel(key, layout?.styles) }))} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
     onLookPreview={onHeadingPreview} onNotice={onNotice}
@@ -130,6 +141,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         <ChalkLeeBodyStyles body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
         <ChalkLeeBodyParagraph editor={editor} />
       </>) },
+    ...(hasTables ? { tables: { name: "表格", title: "表格样式", Icon: Table2, current: CHALKLEE_TABLE_LOOKS.find(item => item.id === (layout.tableStyle?.look ?? "grid"))?.name,
+      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} onPreview={onTablePreview} />) } } : {}),
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
@@ -219,6 +232,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <div className="chalklee-property-card">
         {parts.layout && !templateListed ? row("layout") : null}
         {row("body")}
+        {parts.tables ? row("tables") : null}
         {palettes ? <ChalkLeePalettes palette={palettes.palette} native={null} onPreview={palettes.preview} onPick={palettes.apply} /> : null}
       </div>
       {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}

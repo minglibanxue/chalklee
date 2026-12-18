@@ -34,11 +34,6 @@ export function chalkLeeDifficultyStep(value: unknown): number {
   return CHALKLEE_DIFFICULTIES.indexOf(value as ChalkLeeDifficulty) + 1;
 }
 
-/** A colour mixed with white, `share` of it left: a bar's empty cells in its colour, as the paper draws them. */
-export function chalkLeeDifficultyTint(color: string, share: number): string {
-  const value = Number.parseInt(color.replace("#", ""), 16);
-  return "#" + [16, 8, 0].map(shift => Math.round(255 - (255 - (value >> shift & 255)) * share).toString(16).padStart(2, "0")).join("");
-}
 
 /**
  * A question's difficulty as a paper prints it after the number when it shows difficulty, as workbooks mark their

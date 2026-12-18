@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
-  type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
+  type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
@@ -13,6 +13,7 @@ import { chalkLeeWithDecorationPreset } from "../../../shared/document/decoratio
 import { chalkLeeLookPalette } from "../../../shared/document/palettes";
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import { chalkLeeCitationStyleSettled } from "../../../shared/document/citation";
+import { chalkLeeTableStyleSettled } from "../../../shared/document/tableLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -116,6 +117,7 @@ export type ChalkLeePaperStylePreview =
   | { element: "seal" | "watermark" | "decoration"; decorations: ChalkLeePageDecoration[] }
   | { element: "questionNumbering"; style: ChalkLeeQuestionNumbering }
   | { element: "citations"; style: ChalkLeeCitationStyle | undefined }
+  | { element: "tables"; style: ChalkLeeTableStyle | undefined }
   | { element: "difficulty"; style: ChalkLeeDifficultyStyle | undefined };
 
 /** The layout as the paper shows it, with a previewed look in place of the element's own. */
@@ -124,6 +126,7 @@ export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, pre
   if (preview.element === "questionNumbering") return { ...layout, questionNumbering: preview.style };
   if (preview.element === "difficulty") return { ...layout, difficultyStyle: preview.style };
   if (preview.element === "citations") return { ...layout, citationStyle: preview.style };
+  if (preview.element === "tables") return { ...layout, tableStyle: preview.style };
   if ("decorations" in preview) return { ...layout, pageDecorations: preview.decorations };
   if (preview.element === "cover") return layout.cover ? { ...layout, cover: withCoverStyle(layout.cover, preview.style) } : layout;
   if (preview.element === "toc") return layout.tableOfContents ? { ...layout, tableOfContents: withTocStyle(layout.tableOfContents, preview.style) } : layout;
@@ -134,6 +137,16 @@ export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, pre
 }
 
 /** How the questions' difficulty is printed, as chosen; the standard ★ in the words' colour takes it off the document. */
+/** The tables in another look, colour or header, one undoable step; the standard grid leaves nothing behind. */
+export function chalkLeeTableStyleTransaction(state: EditorState, style: ChalkLeeTableStyle | undefined) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return null;
+  const settled = chalkLeeTableStyleSettled(style);
+  if (JSON.stringify(settled) === JSON.stringify(chalkLeeTableStyleSettled(layout.tableStyle))) return null;
+  const { tableStyle: _old, ...rest } = layout;
+  return state.tr.setDocAttribute("runtimeLayout", settled ? { ...rest, tableStyle: settled } : rest);
+}
+
 /** The citations in another look or colour, one undoable step; the standard brackets leave nothing behind. */
 export function chalkLeeCitationStyleTransaction(state: EditorState, style: ChalkLeeCitationStyle | undefined) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;

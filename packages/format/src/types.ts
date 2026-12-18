@@ -491,6 +491,20 @@ export type ChalkLeeSubQuestionListNode = {
 };
 
 /**
+ * How the document's tables are drawn, except those drawn without lines (`borderless`): `grid` thin lines everywhere,
+ * `threeLine` a heavy rule above and below and a thin one under the header with no lines down, `header` lines with the
+ * header on a pale ground of the colour, `stripes` rules across only with every other row on a pale ground, `frame` a
+ * heavy outer frame round thin inner lines. `header` says which cells head the table: the first `row` (absent), the
+ * first `column`, `both`, or `none`. Absent `look` is `grid`; absent `color`, grid, three-line and frame lines are
+ * near-black and the others take the template's main colour.
+ */
+export interface ChalkLeeTableStyle {
+  look?: "grid" | "threeLine" | "header" | "stripes" | "frame";
+  color?: string;
+  header?: "row" | "column" | "both" | "none";
+}
+
+/**
  * How a question's citation is printed after its number: `paren` （2018 蛟川二模）, `bracket` 【2018 蛟川二模】,
  * `small` in brackets, smaller and grey, `tag` the words on a pale label of its colour, or `outline` in a thin
  * rounded outline. Absent `look` is `paren`; absent `color`, brackets take the colour of the words, small ones grey,
@@ -544,6 +558,7 @@ export type ChalkLeeAppearance = {
   /** How the difficulty is printed; absent, as ★ in the colour of the words. */
   difficultyStyle?: ChalkLeeDifficultyStyle;
   citationStyle?: ChalkLeeCitationStyle;
+  tableStyle?: ChalkLeeTableStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.
    * Absent: the style most of the document's own answer spaces take, else ruled lines for subjects answered in sentences.

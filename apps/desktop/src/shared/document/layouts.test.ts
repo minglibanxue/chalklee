@@ -252,6 +252,14 @@ describe("ChalkLee layouts", () => {
     expect(applyChalkLeeLayout(plain, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.headingNumbering).toEqual({ style: "decimal", fromLevel: 2 });
   });
 
+  it("brings a template's table look and leaves a document's own where the template has none", () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.tableStyle = { look: "stripes" };
+    expect(chalkLeeLayoutFromDocument(document, "斑马表").tableStyle).toEqual({ look: "stripes" });
+    expect(applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.tableStyle).toEqual({ look: "stripes" });
+    expect(applyChalkLeeLayout(document, { name: "三线表", tableStyle: { look: "threeLine" } }).appearance.tableStyle).toEqual({ look: "threeLine" });
+  });
+
   it("takes off only the numbers automatic numbering replaces", () => {
     expect(["一、知识回顾", "（一）定义", "(二) 性质", "1. 集合", "1.2 定义", "3 函数"].map(text => text.slice(chalkLeeHandNumberLength(text))))
       .toEqual(["知识回顾", "定义", "性质", "集合", "定义", "函数"]);

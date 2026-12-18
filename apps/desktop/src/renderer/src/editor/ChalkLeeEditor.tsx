@@ -129,7 +129,7 @@ import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMo
 import { ChalkLeeCategoryDetail, ChalkLeeStyleDetail } from "./ChalkLeeParagraphStyles";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { useTypesetGuard } from "./typesetGuard";
-import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
+import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, CHALKLEE_TYPESET_TABLES, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
@@ -137,6 +137,7 @@ import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurre
 import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
+import { chalkLeeTableStyleSettled } from "../../../shared/document/tableLooks";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -1802,8 +1803,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     closePaperSubpage();
     setPaperElement(null);
     setTypesetKind({ kind: found.kind, label: found.label, at: found.at ?? null });
-    // 正文 has a page of its own already, with the looks to choose from.
-    setOpenDocumentStyles(found.kind === "body" ? "body" : null);
+    // 正文 and 表格 have pages of their own already, with the looks to choose from.
+    setOpenDocumentStyles(found.kind === "body" ? "body" : found.kind === CHALKLEE_TYPESET_TABLES ? "tables" : null);
   }, []);
   /** 排版 opened on a kind from the paper while writing: its look beside the paper, every place of it shown. */
   const typesetPick = useCallback((pick: ChalkLeeTypesetPick) => {
@@ -4894,7 +4895,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <ChalkLeeBoxProperties key={subjectBoxId} editor={editor} boxId={subjectBoxId}
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
-      {active && editor && typesetting && !isSample && typesetKind && typesetKind.kind !== "body" && inspector.propertiesVisible ? (
+      {active && editor && typesetting && !isSample && typesetKind && typesetKind.kind !== "body" && typesetKind.kind !== CHALKLEE_TYPESET_TABLES && inspector.propertiesVisible ? (
         <InspectorSubpage page="document" title={typesetKind.kind === CHALKLEE_TYPESET_NUMBERS ? chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY)
           : typesetClass?.part && typesetClass.category === CHALKLEE_ORDINARY_CATEGORY ? `${chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY)}的${typesetLabel ?? typesetKind.label}`
           : typesetLabel ?? typesetKind.label}
@@ -4938,6 +4939,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           openKind={sampleKind}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}
+          onTablePreview={style => setPaperStylePreview(style === null ? null : { element: "tables", style })}
           onNotice={setEditorNotice}
           templateBoxes={templateBoxes}
           openBoxId={openTemplateBoxId}
@@ -5510,12 +5512,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
               data-difficulty-color-by={shownLayout.difficultyStyle?.colorBy}
               data-citation-look={shownLayout.citationStyle?.look && shownLayout.citationStyle.look !== "paren" ? shownLayout.citationStyle.look : undefined}
+              data-table-look={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.look}
+              data-table-header={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.header}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,
                 ...questionNumberPaper.style,
                 ...(shownLayout.difficultyStyle?.color ? { "--chalklee-difficulty-color": shownLayout.difficultyStyle.color } : {}),
                 ...(shownLayout.citationStyle?.color ? { "--chalklee-citation-color": shownLayout.citationStyle.color } : {}),
+                ...(shownLayout.tableStyle?.color ? { "--chalklee-table-color": shownLayout.tableStyle.color } : {}),
                 transform: `scale(${zoom / 100})`
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}

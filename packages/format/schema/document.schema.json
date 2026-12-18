@@ -1130,6 +1130,15 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
+        "tableStyle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "look": { "enum": ["grid", "threeLine", "header", "stripes", "frame"] },
+            "color": { "$ref": "#/$defs/color" },
+            "header": { "enum": ["row", "column", "both", "none"] }
+          }
+        },
         "citationStyle": {
           "type": "object",
           "additionalProperties": false,

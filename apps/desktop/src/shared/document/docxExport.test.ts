@@ -43,6 +43,53 @@ describe("editable Word export", () => {
     for (const grid of [byContent, byWidth]) expect(Math.abs(grid.reduce((sum, width) => sum + width, 0) - (595.28 - 108) * 20)).toBeLessThan(3);
   });
 
+  it("draws tables in the document's look: three rules, a shaded bold header, bands, a heavy frame", async () => {
+    const document = createEmptyChalkLeeDocument("表格");
+    const row = (id: string, cells: string[]) => ({ type: "tableRow" as const, attrs: { id }, content: cells.map((value, index) => ({ type: "tableCell" as const, attrs: { id: `${id}-${index}` }, content: [paragraph(`${id}-${index}-p`, value)] })) });
+    document.content.content.push(
+      { type: "table", attrs: { id: "drawn" }, content: [row("h", ["单词", "释义"]), row("a", ["apple", "苹果"]), row("b", ["pear", "梨"]), row("c", ["plum", "李子"])] },
+      { type: "table", attrs: { id: "plain", borderless: true }, content: [row("p", ["甲", "乙"])] }
+    );
+    const files = async () => {
+      const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+      const body = await zip.file("word/document.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+      expect(XMLValidator.validate(body)).toBe(true);
+      const [drawn, plain] = [...body.matchAll(/<w:tbl>.*?<\/w:tbl>/g)].map(match => match[0]);
+      const rows = [...drawn.matchAll(/<w:tr>.*?<\/w:tr>/g)].map(match => match[0]);
+      return { drawn, plain, rows, styles };
+    };
+    // The standard grid: thin black lines everywhere, as tables have always been written.
+    let { drawn, plain, rows, styles } = await files();
+    expect(drawn).toContain('<w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
+    expect(drawn).not.toContain("<w:shd");
+    expect(styles).not.toContain("ChalkLeeTableHeader");
+    // Three lines: heavy above and below, a thin rule under the header, nothing down; a table without lines stays so.
+    document.appearance.tableStyle = { look: "threeLine" };
+    ({ drawn, plain, rows } = await files());
+    expect(drawn).toContain('<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>');
+    expect(drawn).toContain('<w:insideV w:val="nil"/>');
+    expect(rows[0]).toContain('<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/></w:tcBorders>');
+    expect(rows[1]).not.toContain("<w:tcBorders>");
+    expect(plain).toContain('<w:top w:val="nil"/>');
+    // Stripes in red: lines across only, the header and every other row after it on paler shades, header words bold.
+    document.appearance.tableStyle = { look: "stripes", color: "#e5484d" };
+    ({ drawn, plain, rows, styles } = await files());
+    expect(drawn).toContain('<w:insideV w:val="nil"/>');
+    expect(drawn).toContain('<w:tblStyle w:val="ChalkLeeTableHeader"/>');
+    expect(drawn).toContain('w:firstRow="1"');
+    expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/></w:rPr></w:tblStylePr>');
+    expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1] ?? null)).toEqual(["fadedf", null, "fdf2f3", null]);
+    expect(plain).not.toContain("<w:shd");
+    // Headed by the first column instead; a heavy frame round thin lines.
+    document.appearance.tableStyle = { look: "header", header: "column" };
+    ({ rows } = await files());
+    expect(rows.every(row => /<w:tc><w:tcPr>[^]*?<w:shd/.test(row.split("</w:tc>")[0]) && !row.split("</w:tc>")[1].includes("<w:shd"))).toBe(true);
+    document.appearance.tableStyle = { look: "frame" };
+    ({ drawn } = await files());
+    expect(drawn).toContain('<w:left w:val="single" w:sz="16" w:space="0" w:color="000000"/>');
+    expect(drawn).toContain('<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
+  });
+
   it("keeps vectors, stretchy cases, accents and Unicode symbols in editable Word equations", async () => {
     const document = createEmptyChalkLeeDocument("公式");
     const formulas = [

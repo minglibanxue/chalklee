@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeeDifficultyStyleSettled, chalkLeeDifficultyTint, printedDifficulty } from "./printedDifficulty";
+import { chalkLeeDifficultyStyleSettled, printedDifficulty } from "./printedDifficulty";
+import { chalkLeeTint } from "./colorTint";
 import { chalkLeeEditorLayout, withChalkLeeEditorLayout } from "../../renderer/src/editor/layoutAppearance";
 
 describe("printed difficulty", () => {
@@ -19,7 +20,7 @@ describe("printed difficulty", () => {
     // Coloured by difficulty, its one colour has no part.
     expect(chalkLeeDifficultyStyleSettled({ look: "meter", color: "#B91C1C", colorBy: "level" })).toEqual({ look: "meter", colorBy: "level" });
     expect(chalkLeeDifficultyStyleSettled({ colorBy: "rainbow" as never })).toBeUndefined();
-    expect(chalkLeeDifficultyTint("#e5484d", .2)).toBe("#fadadb");
+    expect(chalkLeeTint("#e5484d", .2)).toBe("#fadadb");
     const document = createEmptyChalkLeeDocument("难度");
     document.appearance.difficultyStyle = { look: "meter", colorBy: "level" };
     expect(chalkLeeSchemaErrors(document)).toEqual([]);

@@ -24,7 +24,8 @@ import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
 import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeeCitationStyle, type ChalkLeeDifficultyStyle, type ChalkLeePageDecoration } from "@chalklee/format";
 import { CHALKLEE_CITATION_LOOKS, chalkLeeCitationStyleSettled, printedCitation, type ChalkLeeCitationLook } from "../../../shared/document/citation";
-import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, chalkLeeDifficultyStyleSettled, chalkLeeDifficultyTint, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
+import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, chalkLeeDifficultyStyleSettled, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
+import { chalkLeeTint } from "../../../shared/document/colorTint";
 import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -533,7 +534,7 @@ function CitationThumb({ look, colour }: { look: ChalkLeeCitationLook; colour: s
     const wide = [...text].reduce((sum, character) => sum + (/[\x20-\x7e]/.test(character) ? size * .55 : size), 0) + (framed ? 6 : 0);
     return <g key={y}>
       <text x={8} y={y + 3.4} fontSize={9.5} fontWeight={700} fill="#1c2024" fontFamily="'Times New Roman', serif">{number}</text>
-      {framed ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={look === "tag" ? chalkLeeDifficultyTint(colour, .12) : "none"}
+      {framed ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={look === "tag" ? chalkLeeTint(colour, .12) : "none"}
         stroke={look === "outline" ? colour : "none"} strokeWidth={.6} /> : null}
       <text x={framed ? at + 3 : at} y={y + 2.6} fontSize={size} fill={colour}>{text}</text>
       <rect x={at + wide + 3} y={y - 1.4} width={Math.max(8, width - wide)} height={2.8} rx={1.2} fill="#d9d9e0" />
@@ -569,7 +570,7 @@ function DifficultyThumb({ look, colour }: { look: ChalkLeeDifficultyLook; colou
       <text x={8} y={y + 3.4} fontSize={9.5} fontWeight={700} fill="#1c2024" fontFamily="'Times New Roman', serif">{number}</text>
       {tag ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={colors.mark} /> : null}
       {meter ? [0, 1, 2, 3, 4].map(cell => <rect key={cell} x={at + cell * 5.2} y={y - 2} width={4.3} height={4.4} rx={1.3}
-        fill={cell < filled ? colors.mark : chalkLeeDifficultyTint(colors.mark, .2)} />)
+        fill={cell < filled ? colors.mark : chalkLeeTint(colors.mark, .2)} />)
         : <text x={tag ? at + 3 : at} y={y + 3} fontSize={tag ? 6.6 : look === "words" ? 7.2 : 8} fill={tag ? colors.on : look === "words" ? colors.ink : colors.mark}
           letterSpacing={look === "dots" ? .6 : 0}>{text}</text>}
       <rect x={at + wide + 4} y={y - 1.4} width={Math.max(8, width - wide)} height={2.8} rx={1.2} fill="#d9d9e0" />
