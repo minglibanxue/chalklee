@@ -4,7 +4,7 @@ import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIc
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
-import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { imageBoxStyle } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
@@ -97,6 +97,11 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   };
   const align = (value: ChalkLeeImageAlign) => {
     const transaction = chalkLeeAlignImageTransaction(editor.state, String(node.attrs.id), value);
+    if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
+    editor.view.focus();
+  };
+  const alignAll = (value: ChalkLeeImageAlign) => {
+    const transaction = chalkLeeAlignAllImagesTransaction(editor.state, value);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
   };
@@ -460,6 +465,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             void redraws.redraw(imageId);
           }}><Sparkles size={15} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
+        {picturesEditable ? <button type="button" title="把整篇文档的图片都设为居左，可撤销" onClick={() => alignAll("left")}>全部居左</button> : null}
         {recognizable ? <button type="button" disabled={recognizing || working !== null || waiting} title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => {
           // As with redrawing, the paper keeps the focus while the button is disabled.
           editor.view.focus();
