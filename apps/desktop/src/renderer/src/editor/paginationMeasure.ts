@@ -1,7 +1,7 @@
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeImageRowRange } from "./imagePairs";
 import { chalkLeeFlowTextPositions } from "./flowTextPositions";
-import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
+import { chalkLeeClosingKeepWithNext, chalkLeeHeldQuestionLeadIns, chalkLeeMaterialTitles, chalkLeeQuestionLeadInRun, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns, type ChalkLeeLeadInHold } from "./closingFlow";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
@@ -1152,6 +1152,45 @@ function replaceMeasuredBlock(
   };
 }
 
+const leadInStates = new WeakMap<HTMLElement, { shown: Set<HTMLElement>; hold?: ChalkLeeLeadInHold }>();
+const leadInWatchers = new WeakSet<Editor>();
+
+/** The top-level paragraph holding the caret while the teacher types on the paper. */
+function typedPaperParagraph(editor: Editor, content: HTMLElement): HTMLElement | undefined {
+  if (editor.isDestroyed || !editor.isFocused || content !== editor.view.dom) return;
+  const { $from, $to } = editor.state.selection;
+  if ($from.depth !== 1 || $to.parent !== $from.parent || $from.parent.type.name !== "paragraph") return;
+  const host = editor.view.nodeDOM($from.before(1));
+  return host instanceof HTMLElement && host.parentElement === content ? host : undefined;
+}
+
+/** Paragraphs that open the following question. Those being typed in keep their page until
+ * the caret leaves them, which lays the paper out again so it matches the printed copy. */
+function questionLeadIns(editor: Editor, content: HTMLElement): HTMLElement[] {
+  if (content !== editor.view.dom) return chalkLeeQuestionLeadIns(content);
+  const state = leadInStates.get(content);
+  const { leadIns, hold } = chalkLeeHeldQuestionLeadIns(content, typedPaperParagraph(editor, content), state?.hold, state?.shown);
+  leadInStates.set(content, { shown: new Set(leadIns), hold });
+  if (hold && !leadInWatchers.has(editor)) {
+    leadInWatchers.add(editor);
+    const settle = () => {
+      const current = leadInStates.get(content);
+      if (!current?.hold) return;
+      const typing = typedPaperParagraph(editor, content);
+      if (typing && chalkLeeQuestionLeadInRun(typing)?.question === current.hold.question) return;
+      current.hold = undefined;
+      content.closest(".chalklee-paper")?.dispatchEvent(new Event("chalklee:full-layout"));
+    };
+    editor.on("selectionUpdate", settle);
+    editor.on("blur", settle);
+    editor.once("destroy", () => {
+      editor.off("selectionUpdate", settle);
+      editor.off("blur", settle);
+    });
+  }
+  return leadIns;
+}
+
 function collectChalkLeeFlowItems(
   editor: Editor, content: HTMLElement, scale: number, contentHeight: number, contentTop: number,
   gapHeightAbove: (top: number) => number, cache?: ChalkLeeFlowMeasurements
@@ -1411,11 +1450,18 @@ function collectChalkLeeFlowItems(
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node?.type.name === "heading" ? [{ from, to: from + node.nodeSize }] : [];
   });
-  const closings = [...keep, ...chalkLeeClosingKeepWithNext(content), ...titles, ...chalkLeeSharedChoiceLeadIns(content), ...chalkLeeQuestionLeadIns(content)].flatMap(paragraph => {
+  const leadIns = questionLeadIns(editor, content);
+  const closings = [...keep, ...chalkLeeClosingKeepWithNext(content), ...titles, ...chalkLeeSharedChoiceLeadIns(content), ...leadIns].flatMap(paragraph => {
     const from = chalkLeeNodeStartPosition(editor, paragraph, paragraph.matches("[data-chalklee-answer-line]") ? "answerLine" : "paragraph");
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node ? [{ from, to: from + node.nodeSize }] : [];
   });
+  // A held introduction emptied while typing has no text line. Measure its blank line, which then stays with the question.
+  for (const paragraph of leadIns) {
+    if (paragraph.textContent?.trim() || !paragraph.getClientRects().length) continue;
+    const from = chalkLeeNodeStartPosition(editor, paragraph, "paragraph");
+    if (from != null) items.push({ pos: from + 1, ...flowRect(paragraph) });
+  }
   // Framed boxes and questions that may break print their padding and border on every page.
   const frames = Array.from(content.querySelectorAll<HTMLElement>(":is(.chalklee-box, .chalklee-question-object)[data-question-frame]")).flatMap(frame => {
     if (frame.dataset.paginationKeepTogether === "true" || !frame.getClientRects().length) return [];

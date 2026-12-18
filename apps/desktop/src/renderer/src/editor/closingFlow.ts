@@ -51,6 +51,8 @@ export function chalkLeeSharedChoiceLeadIns(content: HTMLElement): HTMLElement[]
     return children as HTMLElement[];
   });
 }
+const QUESTION_BLOCK = ".chalklee-question-object, :has(> .chalklee-question-object)";
+
 /** Only the immediate introduction follows a question. Earlier explanations
  * remain free to paginate, identically on screen and in the print copy. */
 export function chalkLeeQuestionLeadIns(content: HTMLElement): HTMLElement[] {
@@ -59,8 +61,52 @@ export function chalkLeeQuestionLeadIns(content: HTMLElement): HTMLElement[] {
   let previous: HTMLElement | undefined;
   for (const element of Array.from(flow?.children ?? []) as HTMLElement[]) {
     if (element.matches(".chalklee-page-gap")) continue;
-    if (element.matches(".chalklee-question-object, :has(> .chalklee-question-object)") && previous?.matches("p") && previous.textContent?.trim()) result.push(previous);
+    if (element.matches(QUESTION_BLOCK) && previous?.matches("p") && previous.textContent?.trim()) result.push(previous);
     previous = element;
   }
   return result;
+}
+
+/** The paragraphs around a paper paragraph that run up to the next question,
+ * or nothing when another kind of block comes before that question. */
+export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs: HTMLElement[]; question: HTMLElement } | undefined {
+  if (!paragraph.matches("p")) return;
+  const paragraphs = [paragraph];
+  let next = paragraph.nextElementSibling;
+  for (; next; next = next.nextElementSibling) {
+    if (next.matches(".chalklee-page-gap")) continue;
+    if (!next.matches("p")) break;
+    paragraphs.push(next as HTMLElement);
+  }
+  if (!next?.matches(QUESTION_BLOCK)) return;
+  for (let previous = paragraph.previousElementSibling; previous; previous = previous.previousElementSibling) {
+    if (previous.matches(".chalklee-page-gap")) continue;
+    if (!previous.matches("p")) break;
+    paragraphs.unshift(previous as HTMLElement);
+  }
+  return { paragraphs, question: next as HTMLElement };
+}
+
+/** Which typed paragraphs before a question stay with it: from `first` on, or none. */
+export type ChalkLeeLeadInHold = { question: HTMLElement; first: HTMLElement | null };
+
+/**
+ * Question introductions while a paragraph just before the question is being typed in.
+ * Its first character, deleting its last one and each new line would otherwise move
+ * the text to the next page and back. These paragraphs keep the arrangement shown when
+ * typing began, `shown`, until the caret leaves them; then the usual rule applies again.
+ */
+export function chalkLeeHeldQuestionLeadIns(content: HTMLElement, typing: HTMLElement | undefined,
+  hold: ChalkLeeLeadInHold | undefined, shown: ReadonlySet<HTMLElement> | undefined): { leadIns: HTMLElement[]; hold?: ChalkLeeLeadInHold } {
+  const ruled = chalkLeeQuestionLeadIns(content);
+  const run = typing ? chalkLeeQuestionLeadInRun(typing) : undefined;
+  if (!typing || !run) return { leadIns: ruled };
+  const before = shown ?? new Set(ruled);
+  const held = hold?.question === run.question ? hold
+    : { question: run.question, first: run.paragraphs.find(paragraph => before.has(paragraph)) ?? null };
+  const leadIns = ruled.filter(paragraph => !run.paragraphs.includes(paragraph));
+  if (!held.first) return { leadIns, hold: held };
+  // The kept paragraph was deleted or merged: the text now continues in the typed one.
+  const first = run.paragraphs.includes(held.first) ? held.first : typing;
+  return { leadIns: [...leadIns, ...run.paragraphs.slice(run.paragraphs.indexOf(first))], hold: { question: run.question, first } };
 }
