@@ -3,7 +3,10 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 import { editableBlockView } from "./editableBlockView";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
-import type { Decoration } from "@tiptap/pm/view";
+import { Decoration as PaperDecoration, DecorationSet, type Decoration } from "@tiptap/pm/view";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { chalkLeeHeadingTypedNumber } from "../../../../shared/document/headingNumberParts";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { usePaperToolScale } from "../viewport";
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
@@ -97,8 +100,27 @@ export const ChalkLeeHeadingNode = Node.create({
     "data-node-id": node.attrs.id,
     "data-pstyle": chalkLeeStyleKeyFor(node),
     style: paragraphStyle(node.attrs)
-  }), ["span", { class: "chalklee-heading-text" }, 0]]
+  }), ["span", { class: "chalklee-heading-text" }, 0]],
+  // A number typed at the start of a heading (第1讲, 一、) is a part of its own on the paper, which a look can draw apart.
+  addProseMirrorPlugins: () => [new Plugin({
+    key: HEADING_NUMBERS,
+    state: { init: (_, state) => headingNumbers(state.doc), apply: (transaction, before) => transaction.docChanged ? headingNumbers(transaction.doc) : before },
+    props: { decorations: state => HEADING_NUMBERS.getState(state) }
+  })]
 });
+
+const HEADING_NUMBERS = new PluginKey<DecorationSet>("chalkleeHeadingNumbers");
+
+function headingNumbers(doc: ProseMirrorNode): DecorationSet {
+  const found: Decoration[] = [];
+  doc.forEach((node, offset) => {
+    const first = node.type.name === "heading" ? node.firstChild : null;
+    if (!first?.isText) return;
+    const part = chalkLeeHeadingTypedNumber(node.textContent);
+    if (part && part.to <= (first.text ?? "").length) found.push(PaperDecoration.inline(offset + 1 + part.from, offset + 1 + part.to, { class: "chalklee-heading-number" }));
+  });
+  return found.length ? DecorationSet.create(doc, found) : DecorationSet.empty;
+}
 
 export const ChalkLeeImageNode = Node.create({
   name: "image",

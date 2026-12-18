@@ -95,6 +95,7 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
       `h2::after { content: ""; position: absolute; right: 0; bottom: 0; width: 34pt; height: 3pt; background: ${SECONDARY}; }`,
       `h2 > .chalklee-heading-text { display: inline-block; vertical-align: bottom; max-width: 100%; box-sizing: border-box; padding: 2.5pt 20pt 2.5pt 10pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
       `h2::before { display: inline-block; vertical-align: bottom; margin-right: -6pt !important; padding: 2.5pt 13pt 2.5pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
+      `h2 > .chalklee-heading-text > .chalklee-heading-number { display: inline-block; vertical-align: bottom; margin: -2.5pt 8pt -2.5pt -10pt; padding: 2.5pt 13pt 2.5pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
       `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 15pt; background: linear-gradient(112deg, rgba(255, 255, 255, 0) 0 2.2pt, ${SECONDARY} 2.4pt 5pt, rgba(255, 255, 255, 0) 5.2pt 7pt, ${SECONDARY} 7.2pt 9.8pt, rgba(255, 255, 255, 0) 10pt) left center / 14pt 9pt no-repeat; margin: 12pt 0 5pt; }`,
       `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${SECONDARY}; margin: 8pt 0 3pt; }`].join("\n")
   },
@@ -105,6 +106,7 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     css: [title(PRIMARY),
       `h2 { font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 60%, rgba(255, 255, 255, 0)); padding: 2.5pt 10pt 2.5pt 8pt; margin: 16pt 0 8pt; }`,
       `h2::before { display: inline-block; margin: -2.5pt 0 -2.5pt -8pt; padding: 2.5pt 10pt 2.5pt 8pt; color: #ffffff; background: ${PRIMARY}; font-style: italic; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
+      `h2 .chalklee-heading-number { display: inline-block; margin: -2.5pt .4em -2.5pt -8pt; padding: 2.5pt 10pt 2.5pt 8pt; color: #ffffff; background: ${PRIMARY}; font-style: italic; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
       part(PRIMARY)].join("\n")
   },
   {
@@ -113,6 +115,7 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     css: [title(PRIMARY),
       `h2 { display: table; font-size: 11.5pt; line-height: 1.5; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 18pt 2.5pt 9pt; margin: 16pt 0 8pt; clip-path: polygon(0 0, calc(100% - 9pt) 0, 100% 50%, calc(100% - 9pt) 100%, 0 100%); }`,
       `h2::before { padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .7); }`,
+      `h2 .chalklee-heading-number { margin-right: .5em; padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .7); }`,
       `h3 { font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; margin: 10pt 0 4pt; }`].join("\n")
   },
   {
@@ -120,7 +123,18 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     css: [`h1 { display: table; font-size: 18pt; line-height: 1.45; letter-spacing: .06em; color: ${PRIMARY}; padding: 3pt 22pt; border: 1.5pt solid ${PRIMARY}; border-radius: 20pt; margin: 0 auto 12pt; }`,
       `h2 { font-size: 12.5pt; line-height: 1.5; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: .75pt solid ${SOFT}; margin: 16pt 0 8pt; }`,
       `h2::before { display: inline-block; min-width: 1.5em; padding: 0 .3em; color: #ffffff; background: ${PRIMARY}; border-radius: .75em; text-align: center; font-size: .9em; line-height: 1.5em; }`,
+      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.5em; margin-right: .4em; padding: 0 .3em; color: #ffffff; background: ${PRIMARY}; border-radius: .75em; text-align: center; font-size: .9em; line-height: 1.5em; }`,
       part(SECONDARY)].join("\n")
+  },
+  {
+    // A lecture's title in two blocks: its number (第1讲) on a dark block cut on the slant, its words on a light band
+    // over a rule; its sections as a tag of the other colour in the middle of the column.
+    id: "duo", name: "双块", needsBackground: true,
+    css: [`h1 { display: table; ${SANS} font-size: 16pt; line-height: 1.6; letter-spacing: .04em; color: ${PRIMARY}; background: ${SOFT}; padding: 0 16pt 0 12pt; border-bottom: 1.5pt solid ${PRIMARY}; margin: 0 auto 14pt; }`,
+      `h1::before { display: inline-block; margin: 0 6pt 0 -12pt !important; padding: 0 20pt 0 12pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, calc(100% - 12pt) 0, 100% 100%, 0 100%); }`,
+      `h1 .chalklee-heading-number { display: inline-block; margin: 0 6pt 0 -12pt; padding: 0 20pt 0 12pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, calc(100% - 12pt) 0, 100% 100%, 0 100%); }`,
+      `h2 { display: table; ${SANS} font-size: 12pt; line-height: 1.5; color: #ffffff; background: ${SECONDARY}; padding: 2.5pt 14pt; border-radius: 4pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -3pt; margin: 14pt auto 8pt; }`,
+      part(PRIMARY)].join("\n")
   }
 ];
 
@@ -160,10 +174,10 @@ export interface ChalkLeeHeadingLevelPreset {
  * presets give in the layout's colour is 彩色, not 下划线. Levels the presets leave alone have none.
  */
 const LEVEL_LOOKS: Record<number, ReadonlyArray<readonly [id: string, name: string, alike?: readonly string[]]>> = {
-  1: [["standard", "标准"], ["centered", "居中"], ["underline", "彩色", ["accent"]], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["round", "圆框"]],
+  1: [["standard", "标准"], ["centered", "居中"], ["underline", "彩色", ["accent"]], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["round", "圆框"], ["duo", "双块"]],
   2: [["standard", "标准", ["centered"]], ["double", "双线"], ["underline", "下划线"], ["bar", "竖条"], ["band", "色带"], ["soft", "浅底"], ["tag", "标签"],
-    ["accent", "短线"], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"]],
-  3: [["standard", "标准", ["centered", "double"]], ["soft", "彩色", ["underline", "bar", "accent", "round"]], ["band", "虚线"], ["capsule", "浅底"], ["exam", "黑体"], ["slash", "斜标"]],
+    ["accent", "短线"], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"], ["duo", "居中标签"]],
+  3: [["standard", "标准", ["centered", "double"]], ["soft", "彩色", ["underline", "bar", "accent", "round", "duo"]], ["band", "虚线"], ["capsule", "浅底"], ["exam", "黑体"], ["slash", "斜标"]],
   4: [["standard", "标准"], ["exam", "楷体"], ["slash", "彩色"]]
 };
 
@@ -181,9 +195,11 @@ export function chalkLeeHeadingLevelPresets(level: number): readonly ChalkLeeHea
 
 /** The look of one level a document is in; null when the level is drawn some other way, by hand or by ChalkLee AI. */
 export function chalkLeeCurrentHeadingLevelPreset(css: string | undefined, level: number): ChalkLeeHeadingLevelPreset | null {
-  const drawn = chalkLeeDesignHeadingLevelRules((css ?? "").replace(COLOUR_BLOCKS, ""), level);
+  // A look chosen before typed numbers were drawn apart has no rule for them, and is the same look.
+  const rules = (text: string) => chalkLeeDesignHeadingLevelRules(text, level).split("\n").filter(line => !line.includes("chalklee-heading-number")).join("\n");
+  const drawn = rules((css ?? "").replace(COLOUR_BLOCKS, ""));
   return chalkLeeHeadingLevelPresets(level).find(look => [look.id, ...look.alike].some(id =>
-    chalkLeeDesignHeadingLevelRules(levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level), level) === drawn)) ?? null;
+    rules(levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level)) === drawn)) ?? null;
 }
 
 /**

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelColour, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
   type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
+import { chalkLeeHeadingsHaveTypedNumbers } from "../../../shared/document/headingNumberParts";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
@@ -15,9 +16,13 @@ import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /** One level's heading on a thumbnail of its own, by itself over a line of text. */
-const LEVEL_SAMPLES: Record<number, { words: string; number?: string }> = {
-  1: { words: "第三章 函数" }, 2: { words: "知识梳理", number: "一、" }, 3: { words: "函数的单调性", number: "1. " }, 4: { words: "判断方法" }
+/** `typed` is a number written into the words, always shown; `number` stands for the automatic one where numbering is off. */
+const LEVEL_SAMPLES: Record<number, { words: string; number?: string; typed?: string }> = {
+  1: { words: " 函数", typed: "第三章" }, 2: { words: "知识梳理", number: "一、" }, 3: { words: " 函数的单调性", number: "1." }, 4: { words: "判断方法" }
 };
+
+/** A typed number as the paper draws it, a part of its own. */
+const Typed = ({ text }: { text?: string }) => text ? <span className="chalklee-heading-number">{text}</span> : null;
 
 /**
  * Headings of a page in miniature, written with the document's CSS and the preset's heading look. With numbering the
@@ -36,14 +41,14 @@ function HeadingSheet({ css, body, numbering, level }: { css: string; body: Chal
           {(() => {
             const Tag = `h${level}` as "h1";
             const sample = LEVEL_SAMPLES[level] ?? LEVEL_SAMPLES[4];
-            return <Tag><span className="chalklee-heading-text">{numbering ? "" : sample.number}{sample.words}</span></Tag>;
+            return <Tag><span className="chalklee-heading-text"><Typed text={sample.typed ?? (numbering ? undefined : sample.number)} />{sample.words}</span></Tag>;
           })()}
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
         </span> : <span className="chalklee-editor-content chalklee-look-sheet-content">
-          <h1><span className="chalklee-heading-text">第三章 函数</span></h1>
-          <h2><span className="chalklee-heading-text">{numbering ? "" : "一、"}知识梳理</span></h2>
+          <h1><span className="chalklee-heading-text"><Typed text="第三章" /> 函数</span></h1>
+          <h2><span className="chalklee-heading-text"><Typed text={numbering ? undefined : "一、"} />知识梳理</span></h2>
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
-          <h3><span className="chalklee-heading-text">{numbering ? "" : "1. "}函数的单调性</span></h3>
+          <h3><span className="chalklee-heading-text"><Typed text={numbering ? undefined : "1."} /> 函数的单调性</span></h3>
           <p>在区间内，函数值随自变量增大而增大或减小。</p>
         </span>}
       </span>
@@ -115,7 +120,8 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
   // A look that sets the number apart brings numbering with it when the document has none.
   const pick = (preset: ChalkLeeHeadingPreset) => {
     const transaction = chalkLeeHeadingPresetTransaction(editor.state, preset);
-    if (!preset.numbered || layout.headingNumbering) return apply(transaction);
+    // Numbers typed into the headings are drawn apart as automatic ones would be: they stay as they are.
+    if (!preset.numbered || layout.headingNumbering || chalkLeeHeadingsHaveTypedNumbers(editor.state.doc, level => level >= 2)) return apply(transaction);
     const numbered = transaction ?? editor.state.tr;
     const { changed, stripped } = withNumbering(numbered, "decimal");
     if (!transaction && !changed) return;
@@ -161,7 +167,7 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
   // A look that sets the number apart brings numbering with it when the document has none.
   const pick = (look: ChalkLeeHeadingLevelPreset) => {
     const transaction = chalkLeeHeadingLevelPresetTransaction(editor.state, look);
-    if (!look.numbered || layout?.headingNumbering) return apply(transaction);
+    if (!look.numbered || layout?.headingNumbering || chalkLeeHeadingsHaveTypedNumbers(editor.state.doc, at => at === level)) return apply(transaction);
     const numbered = transaction ?? editor.state.tr;
     const { changed, stripped } = withNumbering(numbered, "decimal");
     if (!transaction && !changed) return;
