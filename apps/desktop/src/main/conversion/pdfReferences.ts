@@ -14,7 +14,7 @@ import { checkPdfNativeText } from "./pdfNativeText";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { checkPdfTranscriptText, closestPrintedLine, pdfChangedDigits, pdfMissingBlankLines, pdfMissingPrintedLines, pdfMissingWords, restorePrintedCharacters } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
-import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, passedFigureKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, UncheckedFiguresError } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, passedFigureKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, trimOptionLetters, UncheckedFiguresError } from "./pdfFigureFidelity";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
@@ -415,7 +415,7 @@ export async function preparePdfReferences(options: {
                   transcript = usePdfDrawings(await repairPdfTranscriptFigures(credentials, transcript, figureSource, figureIssue, signal, observe, figureAudits), figureSource, true);
                   repairing = false;
                 }
-                transcript = groupAdjacentPdfFigures(completePdfFigureStrokes(transcript, figureSource), figureSource);
+                transcript = groupAdjacentPdfFigures(trimOptionLetters(completePdfFigureStrokes(transcript, figureSource), figureSource), figureSource);
                 transcript = await assertPdfTranscriptFigures(credentials, transcript, figureSource, signal, observe, figureAudits);
                 break;
               }

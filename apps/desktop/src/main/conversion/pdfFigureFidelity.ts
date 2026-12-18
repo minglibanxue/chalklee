@@ -9,7 +9,7 @@ import { cropImportImage } from "./review";
 import { auditImportContent, FIGURE_CAPTION_RULE, isFigureNumberCaption } from "./audit";
 import { unreadBesideCrop } from "./cropBeside";
 import { pageInkShapes, pixelBox, type InkShape } from "./pageInk";
-import { completeCropStrokes, cropComponentBox, cropContextBitmap, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, erasedInkShare, importCropRect, inkComponentsAt, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk, type CropSide, type PixelPoint, type PixelRect } from "./crop";
+import { completeCropStrokes, cropComponentBox, cropContextBitmap, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, erasedInkShare, importCropRect, inkComponentsAt, pixelCropBox, trimCropOptionLetter, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk, type CropSide, type PixelPoint, type PixelRect } from "./crop";
 import { type ImportBox, normalizeTranscriptBox, parseTranscript, prefixMaskFits, type ImportTranscript, type TranscriptFigure } from "./transcript";
 
 function alreadyCovered(figure: TranscriptFigure, existing: TranscriptFigure[], unit: ImportUnit) {
@@ -76,6 +76,36 @@ export function completePdfFigureStrokes(original: ImportTranscript, unit: Impor
     // The option letter masked on the old crop may not sit at the new one's edge.
     if (figure.prefixMask && !prefixMaskFits(figure.crop, figure.prefixMask)) delete figure.prefixMask;
   }
+  return transcript;
+}
+
+/**
+ * Options printed as drawings often have their letter under each drawing, which a reader boxes together with it; the
+ * document already shows the letter before the option. Where two or more of a question's option figures each have one
+ * letter-sized mark under their middle, apart from the drawing, each crop ends above it, without asking a model.
+ */
+export function trimOptionLetters(original: ImportTranscript, unit: ImportUnit): ImportTranscript {
+  const page = unit.images.find(image => image.id === unit.id);
+  if (!page) return original;
+  const trimmed = new Map<TranscriptFigure, ImportBox>();
+  for (const figure of original.figures) {
+    const bounds = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+    if (!figure.optionLabel || !bounds || drawnByPdf(figure)) continue;
+    const { image, size, rect } = importCropRect(page.dataUrl, bounds);
+    const next = trimCropOptionLetter(figurePixels(image.toBitmap(), size, figure), size, rect);
+    if (next) trimmed.set(figure, pixelCropBox([next.x, next.y, next.x + next.width, next.y + next.height], size));
+  }
+  const questions = new Map<string, number>();
+  for (const figure of trimmed.keys()) questions.set(figure.questionNumber ?? "", (questions.get(figure.questionNumber ?? "") ?? 0) + 1);
+  if (![...questions.values()].some(count => count >= 2)) return original;
+  const transcript = structuredClone(original);
+  transcript.figures.forEach((figure, index) => {
+    const box = trimmed.get(original.figures[index]);
+    if (!box || questions.get(figure.questionNumber ?? "")! < 2) return;
+    figure.crop = box;
+    delete figure.assetId;
+    if (figure.prefixMask && !prefixMaskFits(figure.crop, figure.prefixMask)) delete figure.prefixMask;
+  });
   return transcript;
 }
 

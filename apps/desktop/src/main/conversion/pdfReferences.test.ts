@@ -7,7 +7,7 @@ import { wordSourceEntries, wordSourceText } from "../../shared/conversion/wordS
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
 vi.mock("./pdfNativeText", () => ({ checkPdfNativeText: vi.fn() }));
 vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfTextFidelity")>(), checkPdfTranscriptText: vi.fn(async (_credentials: unknown, transcript: unknown) => transcript) }));
-vi.mock("./pdfFigureFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfFigureFidelity")>(), checkPdfTranscriptFigures: async (_credentials: unknown, transcript: unknown) => transcript, completePdfFigureStrokes: (transcript: unknown) => transcript, groupAdjacentPdfFigures: (transcript: unknown) => transcript, assertPdfTranscriptFigures: vi.fn(), repairPdfTranscriptFigures: vi.fn() }));
+vi.mock("./pdfFigureFidelity", async importOriginal => ({ ...await importOriginal<typeof import("./pdfFigureFidelity")>(), checkPdfTranscriptFigures: async (_credentials: unknown, transcript: unknown) => transcript, completePdfFigureStrokes: (transcript: unknown) => transcript, trimOptionLetters: (transcript: unknown) => transcript, groupAdjacentPdfFigures: (transcript: unknown) => transcript, assertPdfTranscriptFigures: vi.fn(), repairPdfTranscriptFigures: vi.fn() }));
 vi.mock("./pdfFigureCandidates", () => ({ pdfFigureRepairCandidates: (unit: unknown) => unit }));
 vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof import("./crop")>(),
   uncoveredPageInk: vi.fn(() => 0),

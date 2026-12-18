@@ -9,7 +9,7 @@ vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ getSize:
   return pixels;
 } }) } }));
 const { drawingsOfFigures, usePdfDrawings } = await import("./pdfDrawingFigures");
-const { completePdfFigureStrokes, inspectPdfTranscriptFigures } = await import("./pdfFigureFidelity");
+const { completePdfFigureStrokes, inspectPdfTranscriptFigures, trimOptionLetters } = await import("./pdfFigureFidelity");
 
 const drawing = (id: string, pageBounds: ImportBox): ImportImage => ({ id: `pdf_image_3_drawing_${id}`, dataUrl: `data:image/png;base64,${id}`, widthPt: 100, heightPt: 80, pageBounds });
 // Figures 17 and 18 of a paper reach into each other: no rectangle has all of one and nothing of the other.
@@ -95,5 +95,27 @@ describe("figures drawn as objects", () => {
   it("leave a figure alone that is already a picture of the PDF, or is another one", () => {
     expect(use({ assetId: "pdf_image_3_drawing_embedded" }).figure.assetId).toBe("pdf_image_3_drawing_embedded");
     expect(use({ crop: [600, 300, 100, 100] }).figure.assetId).toBeUndefined();
+  });
+});
+
+describe("an option's letter printed under its drawing", () => {
+  const unit = { id: "page_2", page: 2, blocks: [], images: [{ id: "page_2", dataUrl: "data:image/png;base64,eA==", widthPt: 595, heightPt: 842 }] } as unknown as ImportUnit;
+  // A drawing's frame with a letter, 14 pixels tall, 12 below it.
+  const option = (x: number) => [[x, 100, 200, 2], [x, 238, 200, 2], [x, 100, 2, 140], [x + 198, 100, 2, 140], [x + 94, 252, 12, 14]];
+  const figures = (labels: (string | undefined)[]) => labels.map((optionLabel, index) => ({ id: `figure_${index + 1}`, alt: "", crop: [40 + index * 240, 90, 220, 190] as ImportBox, questionNumber: "4", ...optionLabel ? { optionLabel } : {} }));
+  const transcript = (labels: (string | undefined)[]): ImportTranscript => ({ markdown: "", uncertainties: [], warnings: [], figures: figures(labels) });
+
+  it("is left out of each option's crop, where the question's options all have one", () => {
+    shown.boxes = [...option(50), ...option(290)];
+    const result = trimOptionLetters(transcript(["A", "B"]), unit).figures;
+    // The crop ends halfway between the drawing (to row 240) and its letter (from row 252).
+    expect(result.map(figure => figure.crop![3])).toEqual([156, 156]);
+    expect(result.map(figure => [figure.crop![0], figure.crop![1], figure.crop![2]])).toEqual([[40, 90, 220], [280, 90, 220]]);
+  });
+
+  it("stays where it may be the drawing's own: one option alone, or figures that are no options", () => {
+    shown.boxes = [...option(50), ...option(290)];
+    expect(trimOptionLetters(transcript(["A", undefined]), unit).figures).toEqual(figures(["A", undefined]));
+    expect(trimOptionLetters(transcript([undefined, undefined]), unit).figures).toEqual(figures([undefined, undefined]));
   });
 });

@@ -356,6 +356,39 @@ export function trimCropTextSides(pixels: Uint8Array, size: { width: number; hei
   return next.width * next.height >= rect.width * rect.height * .4 && JSON.stringify(next) !== JSON.stringify(rect) ? next : undefined;
 }
 
+/**
+ * Moves the bottom of an option's crop up past the option's own letter, printed under the drawing, to the middle of
+ * the blank gap between them. The letter is all the ink below that gap: one mark under the drawing's middle, no taller
+ * than a line of type and about as wide as "A.", where "图1" is wider. Anything else there is the drawing's own, and
+ * then nothing is returned.
+ */
+export function trimCropOptionLetter(pixels: Uint8Array, size: { width: number; height: number }, rect: PixelRect): PixelRect | undefined {
+  const marks = cropInkComponents(pixels, size, rect).map(component => {
+    const { x, y, width, height } = component.rect;
+    return { left: Math.max(x, rect.x), top: Math.max(y, rect.y), right: Math.min(x + width, rect.x + rect.width), bottom: Math.min(y + height, rect.y + rect.height) };
+  }).filter(mark => mark.right > mark.left && mark.bottom > mark.top);
+  // The marks below the first blank band up from the bottom. The dot of "A." is a few pixels from the letter.
+  const ordered = [...marks].sort((a, b) => b.bottom - a.bottom);
+  let edge = Infinity, gap = 0;
+  const letter: typeof marks = [];
+  for (const mark of ordered) {
+    if (letter.length && edge - mark.bottom >= Math.max(4, (letter[0].bottom - edge) * .3)) { gap = edge - mark.bottom; break; }
+    letter.push(mark);
+    edge = Math.min(edge, mark.top);
+  }
+  const rest = marks.filter(mark => !letter.includes(mark));
+  if (!rest.length || !gap) return undefined;
+  const box = (items: typeof marks) => ({ left: Math.min(...items.map(m => m.left)), top: Math.min(...items.map(m => m.top)), right: Math.max(...items.map(m => m.right)), bottom: Math.max(...items.map(m => m.bottom)) });
+  const mark = box(letter), drawing = box(rest);
+  const width = mark.right - mark.left, height = mark.bottom - mark.top;
+  // Body type is at least about a hundredth of the page and at most a few hundredths; a stroke's end, such as the last
+  // dash of a dashed line, is thinner than any letter.
+  const page = Math.max(size.width, size.height);
+  if (height < page * .006 || height > page * .03 || width < height * .4 || width > height * 1.6 || gap < Math.max(3, height * .2)) return undefined;
+  if (drawing.bottom - drawing.top < height * 1.5 || Math.abs((mark.left + mark.right) / 2 - (drawing.left + drawing.right) / 2) > (drawing.right - drawing.left) * .25) return undefined;
+  return { x: rect.x, y: rect.y, width: rect.width, height: Math.round(mark.top - gap / 2) - rect.y };
+}
+
 export function adjustCropBox(rect: PixelRect, size: { width: number; height: number }, edges: { left?: number; top?: number; right?: number; bottom?: number }): ImportBox {
   const x = rect.x + Math.round(edges.left ?? 0), y = rect.y + Math.round(edges.top ?? 0);
   const right = rect.x + rect.width - Math.round(edges.right ?? 0), bottom = rect.y + rect.height - Math.round(edges.bottom ?? 0);

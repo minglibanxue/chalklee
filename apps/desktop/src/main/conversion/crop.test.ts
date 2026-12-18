@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({ getSize: () => ({ width: 1190, height: 1684 }) }), createFromBitmap: vi.fn(() => ({ toDataURL: () => "data:image/png;base64,context" })), createFromBuffer: vi.fn() } }));
 import { nativeImage } from "electron";
-import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropTextSides, trimCropWhiteMargins, uncoveredBand, uncoveredInkBand, withoutErasedInk } from "./crop";
+import { adjustCropBox, completeCropStrokes, cropAssetMatches, cropComponentBox, cropContextBitmap, cropEraseMarks, cropGridCells, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, eraseCropInk, erasedInkShare, importCropRect, inkComponentsAt, maskCropPrefix, overlappingComponentGroups, overlappingCropInk, pixelCropBox, trimCropOptionLetter, trimCropTextSides, trimCropWhiteMargins, uncoveredBand, uncoveredInkBand, withoutErasedInk } from "./crop";
 
 it("moves a side past body text left in the crop to the gap before the drawing, and only there", () => {
   const size = { width: 300, height: 200 }, rect = { x: 20, y: 20, width: 240, height: 160 };
@@ -21,6 +21,41 @@ it("moves a side past body text left in the crop to the gap before the drawing, 
   drawing(plain);
   for (let x = 20; x < 120; x += 3) ink(plain, x, 60, x + 1, 140);
   expect(trimCropTextSides(plain, size, rect, ["left"])).toBeUndefined();
+});
+
+it("ends an option's crop above its own letter, and leaves the drawing's labels", () => {
+  const size = { width: 600, height: 800 }, rect = { x: 100, y: 100, width: 300, height: 200 };
+  const blank = () => new Uint8Array(size.width * size.height * 4).fill(255);
+  const ink = (pixels: Uint8Array, left: number, top: number, right: number, bottom: number) => {
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) pixels.fill(0, (y * size.width + x) * 4, (y * size.width + x) * 4 + 3);
+  };
+  const frame = (pixels: Uint8Array, left: number, top: number, right: number, bottom: number) => {
+    ink(pixels, left, top, right, top + 2); ink(pixels, left, bottom - 2, right, bottom); ink(pixels, left, top, left + 2, bottom); ink(pixels, right - 2, top, right, bottom);
+  };
+  // “A” centred under the drawing, 14 pixels tall, 12 below it.
+  const under = blank();
+  frame(under, 140, 110, 360, 250);
+  ink(under, 244, 262, 246, 276); ink(under, 254, 262, 256, 276); ink(under, 244, 262, 256, 264); ink(under, 244, 268, 256, 270);
+  expect(trimCropOptionLetter(under, size, rect)).toEqual({ x: 100, y: 100, width: 300, height: 156 });
+  // A sub-figure's name under it is the drawing's own.
+  const named = blank();
+  frame(named, 140, 110, 360, 250);
+  ink(named, 232, 262, 246, 276); ink(named, 251, 262, 256, 276);
+  expect(trimCropOptionLetter(named, size, rect)).toBeUndefined();
+  // Nor is the last dash of a dashed line run down from it.
+  const dashed = blank();
+  frame(dashed, 140, 110, 360, 250);
+  ink(dashed, 249, 262, 251, 276);
+  expect(trimCropOptionLetter(named, size, rect)).toBeUndefined();
+  // An axis name at the drawing's lower right is its own label, as is a caption wider than a letter.
+  const axis = blank();
+  frame(axis, 140, 110, 360, 250);
+  ink(axis, 370, 262, 382, 276);
+  expect(trimCropOptionLetter(axis, size, rect)).toBeUndefined();
+  const caption = blank();
+  frame(caption, 140, 110, 360, 250);
+  ink(caption, 180, 262, 320, 276);
+  expect(trimCropOptionLetter(caption, size, rect)).toBeUndefined();
 });
 
 it("removes large white crop margins while keeping pale detached labels and all source pixels unchanged", () => {
