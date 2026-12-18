@@ -35,5 +35,38 @@
   position: fixed;
   z-index: 40;
   width: 1px;
+  /* The paper's caret, also in 排版, where the paper has none. */
+  background: var(--cm-theme-accent-strong);
   pointer-events: none;
+}
+
+/* In 排版, the edge between a heading's two parts on the heading picked, dragged along its words to move it. */
+.chalklee-split-handle {
+  position: fixed;
+  z-index: 40;
+  width: 11px;
+  margin-left: -5.5px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.chalklee-split-handle::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4.5px;
+  width: 2px;
+  background: var(--cm-theme-accent-strong);
+}
+.chalklee-split-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 7px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 3.5px;
+  background: var(--cm-theme-accent-strong);
+  box-shadow: 0 0 0 1.5px var(--cm-ui-surface-raised);
 }

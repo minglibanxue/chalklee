@@ -13,6 +13,7 @@ import {
   chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
   type ChalkLeeKindLookChoice, type ChalkLeeSplitOffer, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
+import { ChalkLeeHeadingSplitHandle } from "./ChalkLeeHeadingSplitHandle";
 import { chalkLeeHeadingLevelDrawsNumberApart, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeShowHeadingSplit } from "./headingNumberSplit";
 import { chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords } from "./kindLook";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindOfKey, chalkLeeBoxKindReader, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
@@ -238,7 +239,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const pieceRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   /** Where the caret is drawn while the type menu has it. */
-  const [caretMark, setCaretMark] = useState<{ left: number; top: number; height: number; color: string } | null>(null);
+  const [caretMark, setCaretMark] = useState<{ left: number; top: number; height: number } | null>(null);
   const caretAtRef = useRef<number | null>(null);
   const quietRef = useRef(false);
   const spansRef = useRef(spans);
@@ -519,19 +520,15 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     const length = highlighted === CHALKLEE_TYPE_SPLIT ? chalkLeeHeadingTextOffset(heading, caret - block.at - 1)
       : highlighted === CHALKLEE_TYPE_UNSPLIT ? 0 : null;
     chalkLeeShowHeadingSplit(editor.view, length === null ? null : { at: block.at, length });
-    caretAtRef.current = caret;
+    caretAtRef.current = typesetting ? null : caret;
     placeCaret();
   };
   /** The caret as the paper draws it, over the paper: inserted among the words, it would change their spacing. */
   const placeCaret = () => {
     const at = caretAtRef.current;
     if (at === null || editor.isDestroyed || at > editor.state.doc.content.size) { setCaretMark(null); return; }
-    const view = editor.view, coords = view.coordsAtPos(at);
-    const { node } = view.domAtPos(at);
-    const element = node instanceof Element ? node : node.parentElement;
-    const style = element ? getComputedStyle(element) : null;
-    const color = style && style.caretColor !== "auto" ? style.caretColor : style?.color ?? "currentColor";
-    setCaretMark({ left: coords.left, top: coords.top, height: coords.bottom - coords.top, color });
+    const coords = editor.view.coordsAtPos(at);
+    setCaretMark({ left: coords.left, top: coords.top, height: coords.bottom - coords.top });
   };
   useEffect(() => {
     if (!caretMark) return;
@@ -618,9 +615,11 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const block = shown?.block ?? null;
   const box = shown?.box ?? null;
   const piece = shown?.piece ?? null;
+  const splitHandle = typesetting && block?.type === "paragraph" && editor.state.doc.nodeAt(block.at)?.type.name === "heading";
   return <>
+    {splitHandle ? <ChalkLeeHeadingSplitHandle editor={editor} at={block.at} /> : null}
     {caretMark ? createPortal(<span className="chalklee-split-caret" aria-hidden="true"
-      style={{ left: caretMark.left, top: caretMark.top, height: caretMark.height, background: caretMark.color }} />, document.body) : null}
+      style={{ left: caretMark.left, top: caretMark.top, height: caretMark.height }} />, document.body) : null}
     <div ref={blockRef} className="chalklee-block-type-tag" style={shown ? undefined : hidden}
       data-value={shown ? shown.value : undefined} aria-hidden={shown ? undefined : true}>
       {shown && block ? <AppSelect className="chalklee-type-tag" label="段落类型" menuHeight={TYPE_MENU_HEIGHT} onOpen={showLess} title="段落类型" menuWidth="fit"
