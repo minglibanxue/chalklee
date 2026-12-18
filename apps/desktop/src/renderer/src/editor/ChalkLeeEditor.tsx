@@ -5476,8 +5476,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 showSampleHover(found?.element ?? null, found?.label ?? "");
               } : undefined}
               onPointerLeave={isSample || typesetting ? () => setSampleHover(null) : undefined}
-              onPointerDown={(event) => {
-                if (typesetting && !isSample) {
+              // 排版 takes a click on the paper before anything on it does (an image's drag, a formula): it picks a kind.
+              onPointerDownCapture={typesetting && !isSample ? (event) => {
                   if (event.button !== 0 || !editor) return;
                   // A mark 整理 left on the paper is the place to look at, not the kind to restyle.
                   const tidy = chalkLeeTidyKey.getState(editor.state);
@@ -5486,6 +5486,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     const index = at ? chalkLeeTidyIndexAt(editor.state, at.pos) : -1;
                     if (index >= 0) {
                       event.preventDefault();
+                      event.stopPropagation();
                       editor.view.dispatch(chalkLeeTidyShow(editor.state, tidy.items, index));
                       return;
                     }
@@ -5494,13 +5495,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                   // Blank paper lets go of what was picked, back to the whole layout.
                   if (!found) { if (typesetKindRef.current) { setTypesetKind(null); setOpenDocumentStyles(null); } return; }
                   event.preventDefault();
+                  event.stopPropagation();
                   const at = chalkLeeTypesetPickAt(editor, found.element);
                   // A box is picked as its kind, read from its style and title.
                   const box = found.kind === CHALKLEE_TYPESET_BOX ? typeof at === "number" ? chalkLeeBoxPick(editor.state.doc, at) : null : undefined;
                   if (box === null) return;
                   pickTypesetKind(box ?? { kind: found.kind, label: found.label, at });
-                  return;
-                }
+              } : undefined}
+              onPointerDown={(event) => {
+                if (typesetting && !isSample) return;
                 if (isSample) {
                   if (event.button !== 0) return;
                   const found = findLayoutSampleTarget(event.target, editor?.view.dom ?? null);
