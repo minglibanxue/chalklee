@@ -923,28 +923,6 @@ function QuestionSettings({
         onReturnToEditor();
       }
     }}>
-      {/* How this document numbers the question, under the title that shows its number. Not the question's own, as its
-          type or difficulty are: those go with it into the bank and other documents, a number is given again there. So
-          a card of its own, untitled like the document page's first, above the question's own properties. */}
-      <section className="chalklee-property-group" aria-label="题号">
-        <div className="chalklee-property-card">
-          <div className="chalklee-property-row">
-            <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>题号</span>
-            {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
-              title="由所在的框按标题编号，可在排版中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（框的编号）` }]} />
-            : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
-              const mode = value as "auto" | "fixed" | "none" | "continue";
-              onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
-            }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
-              // A reading passage's questions run on from the paper's numbers.
-              ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
-          </div>
-          {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
-            <TextCursorInput size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
-            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
-          </div> : null}
-        </div>
-      </section>
       <section className="chalklee-property-group" aria-label="常用设置">
         <div className="chalklee-property-card">
           {questionType && onTypeChange ? <div className="chalklee-property-row">
@@ -972,6 +950,29 @@ function QuestionSettings({
           {/* Year and grade tags show as the rows above. */}
           <ChalkLeeQuestionTags tags={(Array.isArray(node.attrs.tags) ? node.attrs.tags as string[] : []).filter(tag => !yearAndGrade || !isQuestionContextTag(tag))} isGroup={isGroup}
             onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
+        </div>
+      </section>
+      {/* How this document numbers the question, next after the question's own properties above. Those go with it into
+          the bank and other documents; a number is given again there. Its own group so options do not push it out of
+          sight, the row named for what it sets, not the group's name again. */}
+      <section className="chalklee-property-group" aria-label="题号">
+        <header>题号</header>
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row">
+            <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号方式</span>
+            {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
+              title="由所在的框按标题编号，可在排版中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（框的编号）` }]} />
+            : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
+              const mode = value as "auto" | "fixed" | "none" | "continue";
+              onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
+            }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
+              // A reading passage's questions run on from the paper's numbers.
+              ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
+          </div>
+          {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
+            <TextCursorInput size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
+            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
+          </div> : null}
         </div>
       </section>
       {/* Answers belong to the question, not to its options: a group of their own, before the options' list. */}

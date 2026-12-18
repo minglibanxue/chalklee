@@ -71,19 +71,12 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
         <div className="chalklee-property-row chalklee-skill-use"><span>用途</span><p>{skill.description || "未写用途"}</p></div>
       </div>
     </section> : null}
-    {/* The document at a glance, in one untitled card of what ChalkLee keeps track of: its questions, what they lack
-        folded under them, where it came from and its versions. Then what the teacher fills in and keeps up, its year,
-        grade and note. A document's looks and paper are laid out in 排版, opened from the toolbar; only a sample, which
-        has no 排版, keeps them here. */}
-    {template ? null : <section className="chalklee-property-group" aria-label="概况">
-      <div className="chalklee-property-card chalklee-document-overview">
-        {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
-        {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
-        {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
-      </div>
-    </section>}
+    {/* First, untitled as on the question and knowledge pages, what the teacher fills in and keeps up: year, grade,
+        subject, citation and note, so switching between the pages keeps the same kind of card on top. Then the
+        document at a glance, what ChalkLee keeps track of: its questions, what they lack folded under them, where it
+        came from and its versions. A document's looks and paper are laid out in 排版, opened from the toolbar; only a
+        sample, which has no 排版, keeps them here. */}
     {paper ? <section className="chalklee-property-group" aria-label="信息">
-      <header>信息</header>
       <div className="chalklee-property-card">
         {detected ? <ChalkLeePaperContext paper={paper} detected={detected} course={course} onChange={onPaperChange} /> : null}
         <ChalkLeeCitationField value={paper.citation ?? null} auto={detectedCitation ?? null} empty="未识别" label="文档出处"
@@ -92,6 +85,14 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
       </div>
     </section> : null}
+    {template ? null : <section className="chalklee-property-group" aria-label="概况">
+      <header>概况</header>
+      <div className="chalklee-property-card chalklee-document-overview">
+        {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
+        {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
+        {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
+      </div>
+    </section>}
     {writing ? null : <>
       <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
         runningLinesOnly={template} runningLabels={runningLabels} openPaperElement={openPaperElement} />
