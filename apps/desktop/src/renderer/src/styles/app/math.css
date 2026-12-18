@@ -171,9 +171,7 @@
 [data-chalklee-inline-math] {
   display: inline-block;
   vertical-align: baseline;
-  /* The inline-block content already fills the paragraph line-height. Vertical
-     padding would inflate the line box and accumulate during printToPDF. */
-  padding: 0 2px;
+  padding: .12em 2px;
   white-space: pre-wrap;
 }
 
