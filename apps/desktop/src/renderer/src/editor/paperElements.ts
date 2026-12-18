@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
-  type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
+  type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
@@ -11,6 +11,7 @@ import {
 import { chalkLeeWithPageDecoration, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { chalkLeeWithDecorationPreset } from "../../../shared/document/decorationPresets";
 import { chalkLeeLookPalette } from "../../../shared/document/palettes";
+import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -103,8 +104,8 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   return transaction.setDocAttribute("runtimeLayout", next);
 }
 
-/** A cover, contents, header, footer, seal, watermark or the page's 装饰, selected to show its own panel. */
-export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal" | "watermark" | "decoration";
+/** A cover, contents, header, footer, seal, watermark, the page's 装饰 or the questions' difficulty, selected to show its own panel. */
+export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal" | "watermark" | "decoration" | "difficulty";
 
 /** A look shown on the paper while its thumbnail is pointed at; never written to the document. */
 export type ChalkLeePaperStylePreview =
@@ -112,12 +113,14 @@ export type ChalkLeePaperStylePreview =
   | { element: "cover"; style: ChalkLeeCoverStyle }
   | { element: "toc"; style: ChalkLeeTableOfContentsStyle }
   | { element: "seal" | "watermark" | "decoration"; decorations: ChalkLeePageDecoration[] }
-  | { element: "questionNumbering"; style: ChalkLeeQuestionNumbering };
+  | { element: "questionNumbering"; style: ChalkLeeQuestionNumbering }
+  | { element: "difficulty"; style: ChalkLeeDifficultyStyle | undefined };
 
 /** The layout as the paper shows it, with a previewed look in place of the element's own. */
 export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, preview: ChalkLeePaperStylePreview | null): ChalkLeeEditorLayout {
   if (!preview) return layout;
   if (preview.element === "questionNumbering") return { ...layout, questionNumbering: preview.style };
+  if (preview.element === "difficulty") return { ...layout, difficultyStyle: preview.style };
   if ("decorations" in preview) return { ...layout, pageDecorations: preview.decorations };
   if (preview.element === "cover") return layout.cover ? { ...layout, cover: withCoverStyle(layout.cover, preview.style) } : layout;
   if (preview.element === "toc") return layout.tableOfContents ? { ...layout, tableOfContents: withTocStyle(layout.tableOfContents, preview.style) } : layout;
@@ -125,6 +128,16 @@ export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, pre
   const line = headerFooter[preview.element];
   if (!chalkLeeRunningLineVisible(line)) return layout;
   return { ...layout, headerFooter: { ...headerFooter, [preview.element]: withRunningStyle(line, preview.style) } };
+}
+
+/** How the questions' difficulty is printed, as chosen; the standard ★ in the words' colour takes it off the document. */
+export function chalkLeeDifficultyStyleTransaction(state: EditorState, style: ChalkLeeDifficultyStyle | undefined) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return null;
+  const settled = chalkLeeDifficultyStyleSettled(style);
+  if (JSON.stringify(settled) === JSON.stringify(chalkLeeDifficultyStyleSettled(layout.difficultyStyle))) return null;
+  const { difficultyStyle: _old, ...rest } = layout;
+  return state.tr.setDocAttribute("runtimeLayout", settled ? { ...rest, difficultyStyle: settled } : rest);
 }
 
 /** The paper's drawings with its seal set as asked, for a look shown on the paper or chosen; none without a seal. */

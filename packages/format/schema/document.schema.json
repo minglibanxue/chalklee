@@ -1130,6 +1130,14 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
+        "difficultyStyle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "look": { "enum": ["stars", "rated", "dots", "words", "tag"] },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
         "answerSpaceStyle": { "enum": ["blank", "lines"] },
         "headerFooter": { "$ref": "#/$defs/headerFooter" },
         "headingNumbering": { "$ref": "#/$defs/headingNumbering" },

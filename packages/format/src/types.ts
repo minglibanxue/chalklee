@@ -490,6 +490,16 @@ export type ChalkLeeSubQuestionListNode = {
   content: ChalkLeeQuestionNode[];
 };
 
+/**
+ * How a printed difficulty looks: `stars` ★★★, `rated` ★★★☆☆ out of five, `dots` ●●●○○, `words` 〔中档〕, or
+ * `tag`, the word on a small coloured label. Absent `look` is `stars`; absent `color`, stars, dots and words take the
+ * colour of the words and a tag the template's main colour.
+ */
+export interface ChalkLeeDifficultyStyle {
+  look?: "stars" | "rated" | "dots" | "words" | "tag";
+  color?: string;
+}
+
 export type ChalkLeeAppearance = {
   /** Document-owned CSS. Structured content remains the source for editing. */
   design?: ChalkLeeDesign;
@@ -518,6 +528,8 @@ export type ChalkLeeAppearance = {
   hideCitations?: boolean;
   /** True: each question's difficulty is printed after its number as one to five ★. */
   showDifficulty?: boolean;
+  /** How the difficulty is printed; absent, as ★ in the colour of the words. */
+  difficultyStyle?: ChalkLeeDifficultyStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.
    * Absent: the style most of the document's own answer spaces take, else ruled lines for subjects answered in sentences.

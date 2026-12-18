@@ -440,6 +440,10 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       }, strict)),
       hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
       showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
+      difficultyStyle: Type.Optional(Type.Union([Type.Object({
+        look: Type.Optional(Type.Union(["stars", "rated", "dots", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
+        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时星号、圆点、文字跟正文同色，标签用模板主色" }))
+      }, strict), Type.Null()], { description: "印出难度的样子（没写的不变），null 恢复黑色星号；要印出来还需 showDifficulty:true" })),
       boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
         Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设框样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
         Type.Null()]), { description: "按名称新增或替换框样式，null 删除未使用的样式；再用 content_update 的 {id:框id, style} 给框换上。例题、变式训练等给一道题加框也用框" })),
@@ -536,9 +540,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
       ], { description: "整体套用模板（CSS、框样式、页眉页脚、标题编号、题号样式和纸张），框按标题对应同名样式；先于本次其他修改执行" }))
     }, strict),
-    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, showDifficulty, boxStyles, questionStyles, boxStyleRef, paragraphStyles, classes, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, sealLine, watermark, palette, layout, saveLayoutAs }, host) => {
+    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, showDifficulty, difficultyStyle, boxStyles, questionStyles, boxStyleRef, paragraphStyles, classes, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, sealLine, watermark, palette, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);
-      const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(body ? { body } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}), ...(showDifficulty !== undefined ? { showDifficulty } : {}),
+      const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(body ? { body } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}), ...(showDifficulty !== undefined ? { showDifficulty } : {}), ...(difficultyStyle !== undefined ? { difficultyStyle: difficultyStyle as never } : {}),
         ...(boxStyles ? { boxStyles: boxStyles as never } : {}), ...(questionStyles ? { questionStyles: questionStyles as never } : {}), ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(paragraphStyles ? { paragraphStyles: paragraphStyles as never } : {}), ...(classes ? { classes: classes as never } : {}), ...(headerFooter !== undefined ? { headerFooter: headerFooter as never } : {}),
         ...(headingNumbering !== undefined ? { headingNumbering: headingNumbering as never } : {}), ...(questionNumbering !== undefined ? { questionNumbering: questionNumbering as never } : {}), ...(cover !== undefined ? { cover: cover as never } : {}), ...(tableOfContents !== undefined ? { tableOfContents: tableOfContents as never } : {}), ...(pageDecorations !== undefined ? { pageDecorations: pageDecorations as never } : {}),
         ...(sealLine !== undefined ? { sealLine } : {}), ...(watermark !== undefined ? { watermark } : {}), ...(palette !== undefined ? { palette } : {}) };

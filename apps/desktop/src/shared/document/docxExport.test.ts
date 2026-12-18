@@ -166,6 +166,13 @@ describe("editable Word export", () => {
     expect(await text()).toContain("1.\t★★★★（2018 蛟川二模）");
     document.appearance.hideCitations = true;
     expect(await text()).toContain("1.\t★★★★ 选择正确的结果");
+    // In another look, and a label white on its colour.
+    document.appearance.difficultyStyle = { look: "words" };
+    expect(await text()).toContain("1.\t〔较难〕 选择正确的结果");
+    document.appearance.difficultyStyle = { look: "tag", color: "#B91C1C" };
+    expect(await text()).toContain("1.\t\u00a0较难\u00a0 选择正确的结果");
+    const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(xml).toMatch(/<w:color w:val="FFFFFF"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="B91C1C"\/>/);
   });
 
   it("keeps a heading made normal not bold in Word", async () => {

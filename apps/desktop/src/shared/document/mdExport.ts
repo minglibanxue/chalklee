@@ -113,7 +113,9 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
     const opening = node.content.find(part => part.type === "questionStem" || part.type === "questionMaterial");
     const [first = "", ...rest] = opening ? blocks(opening.content as ChalkLeeBlockNode[], depth) : [];
     const citation = depth === 0 && !document.appearance.hideCitations ? questionCitation(node.attrs.citation) : null;
-    const stars = depth === 0 && document.appearance.showDifficulty ? printedDifficulty(node.attrs.difficulty) : null;
+    // A label is its word, written as the words look writes it.
+    const look = document.appearance.difficultyStyle?.look;
+    const stars = depth === 0 && document.appearance.showDifficulty ? printedDifficulty(node.attrs.difficulty, look === "tag" ? "words" : look) : null;
     const head = `${label(node, depth)}${stars ? `${stars}${citation ? "" : " "}` : ""}${citation ? escapeText(printedCitation(citation)) : ""}${first}`.trim();
     if (head) output.push(head);
     output.push(...rest);

@@ -59,6 +59,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("runningLine", "style", "rule", "style"), every<Defined<Format.ChalkLeeRunningRule["style"]>>()(["solid", "dashed", "dotted", "double"])],
     [allowed("pageDecoration", "place"), every<Format.ChalkLeePageDecoration["place"]>()(["left", "right", "content", "page"])],
     [allowed("pageDecoration", "pages"), every<Defined<Format.ChalkLeePageDecoration["pages"]>>()(["all", "first", "rest", "odd", "even"])],
+    [allowed("appearance", "difficultyStyle", "look"), every<Defined<Format.ChalkLeeDifficultyStyle["look"]>>()(["stars", "rated", "dots", "words", "tag"])],
     [allowed("appearance", "cover", "style", "align"), every<Defined<Format.ChalkLeeCoverStyle["align"]>>()(["center", "left"])],
     [allowed("appearance", "cover", "style", "titleWeight"), every<Defined<Format.ChalkLeeCoverStyle["titleWeight"]>>()(["normal", "bold"])],
     [allowed("appearance", "tableOfContents", "style", "leader"), every<Defined<Format.ChalkLeeTableOfContentsStyle["leader"]>>()(["dots", "line", "none"])],

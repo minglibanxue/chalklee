@@ -22,17 +22,18 @@ import {
 } from "../../../shared/document/paperMarks";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
-import { chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeePageDecoration } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeeDifficultyStyle, type ChalkLeePageDecoration } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStyleSettled, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
 import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
-  chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
+  chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeeDifficultyStyleTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
-const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰" };
+const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", difficulty: "题目难度" };
 const DECORATION_ASKS = ["四角加淡雅的花边", "页面顶部加一条波浪装饰带", "左右页边画细竖条纹"] as const;
 
 const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
@@ -73,8 +74,21 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
     return decorations ? { element: "seal", decorations } : null;
   };
 
+  // The difficulty in each look, in its colour or, for a label without one, the template's main colour.
+  const difficulty: ChalkLeeDifficultyStyle = layout.difficultyStyle ?? {};
+  const difficultyLook = difficulty.look ?? "stars";
+  const mainColour = chalkLeeCssDeclarations((editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css, [":root"]).get("--design-primary")?.trim();
+  const tagColour = difficulty.color ?? (/^#[0-9a-f]{6}$/i.test(mainColour ?? "") ? mainColour! : "#113264");
+
   // A watermark is its words or picture: what it shows is chosen first, then how it is drawn.
   const thumbs = element === "watermark" || element === "decoration" ? []
+    : element === "difficulty"
+    ? CHALKLEE_DIFFICULTY_LOOKS.map(look => ({
+        id: look.id, name: look.name, current: difficultyLook === look.id,
+        picture: <DifficultyThumb look={look.id} colour={look.id === "tag" ? tagColour : difficulty.color ?? "#1c2024"} />,
+        preview: { element: "difficulty", style: chalkLeeDifficultyStyleSettled({ ...difficulty, look: look.id }) } as ChalkLeePaperStylePreview,
+        pick: () => apply(chalkLeeDifficultyStyleTransaction(editor.state, { ...difficulty, look: look.id }))
+      }))
     : element === "seal"
     ? CHALKLEE_SEAL_LOOKS.map(look => ({
         id: look.id, name: look.name, current: seal?.look === look.id,
@@ -105,6 +119,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
 
   // Its colour alone, whichever look it is in: the header's words and line, the contents' title, the cover's colour.
   const colour = ((): ChalkLeeLookColour | null => {
+    if (element === "difficulty") return { value: difficulty.color ?? null, shown: difficultyLook === "tag" ? tagColour : null, reset: "自动",
+      onChange: color => apply(chalkLeeDifficultyStyleTransaction(editor.state, { ...difficulty, color: color ?? undefined })) };
     if (element === "seal") return seal ? { value: seal.color, shown: seal.color, reset: null, onChange: color => color && apply(chalkLeeSealTransaction(editor.state, { color })) } : null;
     if (element === "header" || element === "footer") {
       const line = headerFooter[element];
@@ -483,6 +499,34 @@ function SealSettings({ seal, current, onChange }: { seal: ChalkLeeSeal; current
       </div>
     </section>
   </>;
+}
+
+/**
+ * Two questions' first lines in miniature, their numbers followed by the difficulty in this look, then grey bars for
+ * the words.
+ */
+function DifficultyThumb({ look, colour }: { look: ChalkLeeDifficultyLook; colour: string }) {
+  const W = 110, H = 76;
+  const line = (y: number, number: string, level: "medium" | "fairly-easy", width: number) => {
+    const text = printedDifficulty(level, look) ?? "";
+    const tag = look === "tag", at = 19;
+    const wide = tag ? text.length * 7 + 6 : [...text].length * (look === "words" ? 7.4 : 7.6);
+    return <g key={y}>
+      <text x={8} y={y + 3.4} fontSize={9.5} fontWeight={700} fill="#1c2024" fontFamily="'Times New Roman', serif">{number}</text>
+      {tag ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={colour} /> : null}
+      <text x={tag ? at + 3 : at} y={y + 3} fontSize={tag ? 6.6 : look === "words" ? 7.2 : 8} fill={tag ? "#fff" : colour} letterSpacing={look === "dots" ? .6 : 0}>{text}</text>
+      <rect x={at + wide + 4} y={y - 1.4} width={Math.max(8, width - wide)} height={2.8} rx={1.2} fill="#d9d9e0" />
+    </g>;
+  };
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`}>
+      {line(16, "1.", "medium", 72)}
+      <rect x={19} y={26} width={78} height={2.8} rx={1.2} fill="#d9d9e0" />
+      {line(44, "2.", "fairly-easy", 72)}
+      <rect x={19} y={54} width={78} height={2.8} rx={1.2} fill="#d9d9e0" />
+      <rect x={19} y={62} width={46} height={2.8} rx={1.2} fill="#d9d9e0" />
+    </svg>
+  );
 }
 
 /**

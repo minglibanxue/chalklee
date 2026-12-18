@@ -701,9 +701,11 @@
   user-select: none;
 }
 .chalklee-paper.hide-citations .chalklee-question-citation { display: none; }
-/* 难度：版面打开“题目难度”时印在题号后、出处前，易一颗星到难五颗星；星号比字小一些，与题干隔开一点。题库卡片头部已有难度，卡片里不印。 */
+/* 难度：版面打开“题目难度”时印在题号后、出处前，易一颗星到难五颗星；星号比字小一些，与题干隔开一点。题库卡片头部已有难度，卡片里不印。
+   样子由卷面的 data-difficulty-look 定：星号（默认）、五星、圆点、文字或标签，各样子的字都写在标记上；颜色为 --chalklee-difficulty-color，没有时跟正文同色，标签用模板主色。 */
 .chalklee-question-difficulty {
   margin-right: 0.3em;
+  color: var(--chalklee-difficulty-color, inherit);
   font-size: 0.8em;
   font-style: normal;
   font-weight: normal;
@@ -712,6 +714,26 @@
   cursor: default;
   user-select: none;
 }
+.chalklee-question-difficulty::before { content: attr(data-stars); }
+[data-difficulty-look="rated"] .chalklee-question-difficulty::before { content: attr(data-rated); }
+[data-difficulty-look="dots"] .chalklee-question-difficulty::before { content: attr(data-dots); letter-spacing: 0.06em; }
+[data-difficulty-look="words"] .chalklee-question-difficulty { font-size: 0.86em; letter-spacing: 0; }
+[data-difficulty-look="words"] .chalklee-question-difficulty::before { content: attr(data-words); }
+/* 标签：字印在小色块上，与题号同一行，不撑高行。 */
+[data-difficulty-look="tag"] .chalklee-question-difficulty {
+  display: inline-block;
+  margin-right: 0.4em;
+  padding: 0 0.4em;
+  border-radius: 0.3em;
+  background: var(--chalklee-difficulty-color, var(--design-primary, #113264));
+  color: #fff;
+  font-size: 0.72em;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  vertical-align: 0.12em;
+}
+[data-difficulty-look="tag"] .chalklee-question-difficulty::before { content: attr(data-tag); }
+[data-difficulty-look="tag"] .chalklee-question-difficulty:has(+ .chalklee-question-citation) { margin-right: 0.2em; }
 /* 出处括号自带前空，后面接出处时不再另隔。 */
 .chalklee-question-difficulty:has(+ .chalklee-question-citation) { margin-right: 0; }
 .question-card-paper .chalklee-question-difficulty { display: none; }

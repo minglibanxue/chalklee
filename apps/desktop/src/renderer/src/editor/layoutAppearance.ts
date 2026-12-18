@@ -1,4 +1,4 @@
-import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
@@ -23,6 +23,8 @@ export type ChalkLeeEditorLayout = {
   hideCitations?: boolean;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
+  /** How the difficulty is printed; absent, as ★. */
+  difficultyStyle?: ChalkLeeDifficultyStyle;
   /** Chosen on the room the paper gives worked questions; absent, it follows the paper (see `autoAnswerSpaceStyle`). */
   answerSpaceStyle?: "blank" | "lines";
   /** Template editing only: custom box-title matching keywords per sample box id; never written to `.chalklee` files. */
@@ -43,6 +45,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
+    ...(appearance.difficultyStyle ? { difficultyStyle: { ...appearance.difficultyStyle } } : {}),
     ...(appearance.answerSpaceStyle === "lines" || appearance.answerSpaceStyle === "blank" ? { answerSpaceStyle: appearance.answerSpaceStyle } : {})
   };
 }
@@ -50,7 +53,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -67,6 +70,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.hideCitations ? { hideCitations: true } : {}),
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
+      ...(layout.difficultyStyle && Object.keys(layout.difficultyStyle).length ? { difficultyStyle: layout.difficultyStyle } : {}),
       ...(layout.answerSpaceStyle === "lines" || layout.answerSpaceStyle === "blank" ? { answerSpaceStyle: layout.answerSpaceStyle } : {})
     }
   };

@@ -135,6 +135,7 @@ import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
 import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
+import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -1721,9 +1722,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       footer: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? null,
       seal: CHALKLEE_SEAL_LOOKS.find(look => look.id === chalkLeeSealOf(layout.pageDecorations)?.look)?.name ?? null,
       watermark: ((watermark) => watermark?.kind === "image" ? "图片" : watermark?.text ?? null)(chalkLeeWatermarkOf(layout.pageDecorations)),
-      decoration: ((count) => count ? `${count} 个` : null)(chalkLeeDecorationsWithoutMarks(layout.pageDecorations).length)
+      decoration: ((count) => count ? `${count} 个` : null)(chalkLeeDecorationsWithoutMarks(layout.pageDecorations).length),
+      difficulty: CHALKLEE_DIFFICULTY_LOOKS.find(look => look.id === (layout.difficultyStyle?.look ?? "stars"))?.name ?? null
     };
-  }, [isSample, typesetting, layout.headerFooter, layout.cover, layout.tableOfContents, layout.pageDecorations]);
+  }, [isSample, typesetting, layout.headerFooter, layout.cover, layout.tableOfContents, layout.pageDecorations, layout.difficultyStyle]);
   // 排版's 版面: a part of the paper that is on opens its settings, as a click on it on the paper does.
   const openPaperElementPage = useCallback((element: ChalkLeePaperElement) => {
     setPaperElementPageClosed(false);
@@ -5503,10 +5505,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-chalklee-design={designScope}
               data-layout-sample={isSample ? "true" : undefined}
               data-typesetting={typesetting && !isSample ? "true" : undefined}
+              data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,
                 ...questionNumberPaper.style,
+                ...(shownLayout.difficultyStyle?.color ? { "--chalklee-difficulty-color": shownLayout.difficultyStyle.color } : {}),
                 transform: `scale(${zoom / 100})`
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}

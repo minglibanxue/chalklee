@@ -169,6 +169,13 @@ li::marker, p::marker { content: "▸ "; }
     expect(await api.readStyle(file)).toMatchObject({ showDifficulty: true });
     await api.updateStyle(file, undefined, { showDifficulty: false });
     expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("showDifficulty");
+    // Its look and colour, each kept when the other is changed; null is the standard stars again.
+    await api.updateStyle(file, undefined, { difficultyStyle: { look: "dots" } });
+    await api.updateStyle(file, undefined, { difficultyStyle: { color: "#B91C1C" } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance.difficultyStyle).toEqual({ look: "dots", color: "#b91c1c" });
+    expect(await api.readStyle(file)).toMatchObject({ difficultyStyle: { look: "dots", color: "#b91c1c" } });
+    await api.updateStyle(file, undefined, { difficultyStyle: null });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("difficultyStyle");
   });
   it("changes a few rules without rewriting the whole CSS", async () => {
     const api = service();

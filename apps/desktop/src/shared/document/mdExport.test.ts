@@ -57,6 +57,9 @@ describe("Markdown export", () => {
     expect(createChalkLeeMarkdown(await archive(document)).markdown).not.toContain("★");
     document.appearance.showDifficulty = true;
     expect(createChalkLeeMarkdown(await archive(document)).markdown).toContain("例1. ★（2018 蛟川二模）选择正确的结果");
+    // A label is written as its word.
+    document.appearance.difficultyStyle = { look: "tag" };
+    expect(createChalkLeeMarkdown(await archive(document)).markdown).toContain("例1. 〔易〕（2018 蛟川二模）选择正确的结果");
   });
 
   it("writes images locally and references them with relative paths", async () => {

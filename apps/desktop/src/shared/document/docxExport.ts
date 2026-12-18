@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
-import { chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
@@ -10,7 +10,7 @@ import { studentAnswerSpace } from "./answerSpace";
 import { printedCitation, questionCitation } from "./citation";
 import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
-import { docxBoxTitleLook, docxBodyLineHeight, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { docxBoxTitleLook, docxBodyLineHeight, docxColor, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
@@ -626,11 +626,19 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const place = places.get(node.attrs.id);
     return place === undefined ? "" : chalkLeeQuestionNumberText(style, place);
   };
+  // The difficulty in its look: in its colour, smaller than the words; a label white on its colour or the template's main one.
+  const difficultyStyle = document.appearance.difficultyStyle;
+  const difficultyRun = (text: string) => {
+    const size = `<w:sz w:val="${Math.round(fontPt * (difficultyStyle?.look === "tag" ? 1.44 : 1.6))}"/>`;
+    if (difficultyStyle?.look !== "tag") return run(text, [], [size, ...difficultyStyle?.color ? [`<w:color w:val="${color(difficultyStyle.color)}"/>`] : []]);
+    const fill = color(difficultyStyle.color, docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264");
+    return run(`\u00a0${text}\u00a0`, [], [size, '<w:color w:val="FFFFFF"/>', `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`]);
+  };
   /** A question's opening: its number, or the title of the box that names it (例1), then its difficulty and citation. */
   const questionLead = (node: Question, inGroup: boolean, continued: boolean, slot: number): Lead | undefined => {
     const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
-    const stars = inGroup || !document.appearance.showDifficulty ? null : printedDifficulty(node.attrs.difficulty);
-    const words = (stars ? run(citation ? stars : `${stars} `) : "") + (citation ? run(printedCitation(citation)) : "");
+    const stars = inGroup || !document.appearance.showDifficulty ? null : printedDifficulty(node.attrs.difficulty, difficultyStyle?.look);
+    const words = (stars ? difficultyRun(stars) + (citation ? "" : run(" ")) : "") + (citation ? run(printedCitation(citation)) : "");
     // The question a numbered box names (例1) has its name in the box's title, and no number of its own.
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";

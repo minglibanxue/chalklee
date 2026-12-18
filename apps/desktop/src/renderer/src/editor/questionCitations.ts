@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { printedCitation, questionCitation } from "../../../shared/document/citation";
-import { printedDifficulty } from "../../../shared/document/printedDifficulty";
+import { CHALKLEE_DIFFICULTY_LOOKS, printedDifficulty } from "../../../shared/document/printedDifficulty";
 import { blockDecorationSet } from "./blockDecorations";
 import { onlyQuestionNumbersChanged } from "./questionNumberStep";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
@@ -43,6 +43,16 @@ function marker(className: string, text: string) {
 }
 
 /**
+ * The difficulty, printed in every look the paper may take: the paper says which (`data-difficulty-look`), so a look
+ * pointed at in 排版 shows at once and the document need not be drawn again.
+ */
+function difficultyMarker(difficulty: unknown) {
+  const span = marker("chalklee-question-difficulty", "");
+  for (const { id } of CHALKLEE_DIFFICULTY_LOOKS) span.dataset[id] = printedDifficulty(difficulty, id) ?? "";
+  return span;
+}
+
+/**
  * A question's citation printed right after its number, as “1.（2018 蛟川二模）若……”, and, on a paper that shows
  * difficulty, its stars before it, as “1.★★★（2018 蛟川二模）”: drawn at the start of the stem's or material's first
  * line, not typed into it, so the stem still reads as the question itself. A stem that opens with a table or formula
@@ -57,7 +67,7 @@ export function chalkLeeCitationDecorations(doc: ProseMirrorNode): DecorationSet
     const line = node.firstChild?.firstChild;
     if ((!citation && !stars) || line?.type.name !== "paragraph") return;
     if (stars) {
-      decorations.push(Decoration.widget(position + 3, () => marker("chalklee-question-difficulty", stars),
+      decorations.push(Decoration.widget(position + 3, () => difficultyMarker(node.attrs.difficulty),
         { side: -2, ignoreSelection: true, marks: [], key: `difficulty:${node.attrs.id}:${stars}` }));
     }
     if (citation) {
