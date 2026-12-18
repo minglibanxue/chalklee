@@ -3,16 +3,21 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeTypesetPickAt } from "./ChalkLeeBlockTypeTag";
+import { chalkLeeClassOfKind } from "./questionCategories";
 import { chalkLeeTypesetSelector, type ChalkLeeTypesetKind } from "./typesetTargets";
 
 /**
  * Every place of a kind on the paper, in reading order: the ones drawn and holding something, each the outermost where
- * a place holds another of its kind (a group of a class and its subquestions are one).
+ * a place holds another of its kind (a group of a class and its subquestions are one). A part of a question is marked
+ * paragraph by paragraph but is one place: a stem of two paragraphs, an option, an answer.
  */
 export function chalkLeeTypesetPlaces(root: HTMLElement, kind: ChalkLeeTypesetKind, doc: ProseMirrorNode): HTMLElement[] {
   const selector = chalkLeeTypesetSelector(kind, doc);
   if (!selector) return [];
-  const found = [...root.querySelectorAll<HTMLElement>(selector)]
+  const part = Boolean(chalkLeeClassOfKind(kind)?.part);
+  const marked = [...root.querySelectorAll<HTMLElement>(selector)]
+    .map(element => part ? element.closest<HTMLElement>("[data-chalklee-option], [data-chalklee-region]") ?? element : element);
+  const found = [...new Set(marked)]
     .filter(element => element.getClientRects().length && (element.textContent?.trim() || element.querySelector("img, svg, math-field, canvas")));
   return found.filter(element => !found.some(other => other !== element && other.contains(element)));
 }
