@@ -45,13 +45,15 @@ const sameTypeMark = (before: readonly Decoration[], after: readonly Decoration[
 
 const QUESTION_EDITOR_EVENTS = /^(key|beforeinput$|input$|textInput$|composition|paste$|copy$|cut$)/;
 
-function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
+export function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return false;
   const question = target.closest(".chalklee-question-object");
   const content = target.closest(".chalklee-question-object-content");
   if (content && question?.contains(content)) return false;
-  if (target.closest(".chalklee-question-object-head, .chalklee-question-note, .chalklee-question-outside-gap-target")) return true;
+  // A framed question's title is typed into on its frame: its keys and typing are its own, never the editor's, which
+  // has the question selected whole then and would type over it.
+  if (target.closest(".chalklee-question-object-head, .chalklee-question-note, .chalklee-question-outside-gap-target, .chalklee-question-frame-label")) return true;
   if (QUESTION_EDITOR_EVENTS.test(event.type)) return false;
   return !event.type.startsWith("drag") && event.type !== "drop";
 }
