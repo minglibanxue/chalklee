@@ -7,10 +7,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_SPLIT, CHALKLEE_TYPE_TYPESET,
+  CHALKLEE_TYPE_UNSPLIT,
   chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
-  type ChalkLeeKindLookChoice, type ChalkLeeTypeOffers
+  type ChalkLeeKindLookChoice, type ChalkLeeSplitOffer, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
+import { chalkLeeHeadingLevelDrawsNumberApart, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset } from "./headingNumberSplit";
 import { chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords } from "./kindLook";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindOfKey, chalkLeeBoxKindReader, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeFrameAsTypeTransaction, chalkLeeSetBoxTypeTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
@@ -111,6 +113,19 @@ function boxAround(doc: ProseMirrorNode, at: number) {
   return $at.depth >= 1 && $at.node(1).type.name === "box" ? $at.before(1) : null;
 }
 
+/** A heading whose level's look draws its number apart: whether the caret is where it can be split, and whether it is. */
+function splitOffer(state: EditorState): ChalkLeeSplitOffer | null {
+  const { selection } = state, heading = selection.$from.parent;
+  if (heading.type.name !== "heading" || selection.$from.depth !== 1) return null;
+  const css = (state.doc.attrs.runtimeDesign as { css?: string } | null)?.css;
+  if (!chalkLeeHeadingLevelDrawsNumberApart(css, Number(heading.attrs.level))) return null;
+  const part = chalkLeeHeadingNumberPart(heading), text = heading.textContent;
+  const at = selection.empty ? chalkLeeHeadingTextOffset(heading, selection.$from.parentOffset) : -1;
+  const here = at > 0 && Boolean(text.slice(0, at).trim()) && Boolean(text.slice(at).trim())
+    && text.slice(0, at).trimEnd().length !== part?.to;
+  return here || part ? { here, apart: Boolean(part) } : null;
+}
+
 /** The framed types the blocks selected can be made: none where one is a question or they are in a frame already. */
 function frameChoices(state: EditorState) {
   const probe = chalkLeeBoxKindChoices(state.doc);
@@ -145,7 +160,8 @@ function writingBlock(state: EditorState, spans: readonly ChalkLeeKnowledgePiece
   const offers: ChalkLeeTypeOffers = {
     question: offer ? { kind: offer.kind, name: offer.kind === "join" ? offer.name : null } : null,
     knowledge: Boolean(selected && !inPiece), look,
-    frames: !(selection instanceof NodeSelection) && !inKnowledge(selection.from) ? frameChoices(state) : null
+    frames: !(selection instanceof NodeSelection) && !inKnowledge(selection.from) ? frameChoices(state) : null,
+    split: splitOffer(state)
   };
   if (selection instanceof NodeSelection) return offers.knowledge ? { type: "paragraph", at: selection.from, whole: true, offers } : null;
   if (!(selection instanceof TextSelection)) return null;
@@ -537,7 +553,12 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     if (typesetting) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 1)));
     const { state } = editor;
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) chooseLook(choice);
-    else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
+    else if (choice === CHALKLEE_TYPE_SPLIT || choice === CHALKLEE_TYPE_UNSPLIT) {
+      const heading = state.doc.nodeAt(at);
+      if (heading?.type.name !== "heading") return;
+      const length = choice === CHALKLEE_TYPE_SPLIT ? chalkLeeHeadingTextOffset(heading, state.selection.from - at - 1) : 0;
+      run(state.tr.setNodeAttribute(at, "numberLength", length));
+    } else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
       const knowledge = chalkLeeKnowledgeSelection(state);
       if (knowledge) onMarkKnowledge({ firstId: knowledge.firstId, lastId: knowledge.lastId });
     } else if (choice === CHALKLEE_TYPE_JOIN || choice === "question" && !state.selection.empty && chalkLeeQuestionMarkOffer(state)?.kind === "make") {

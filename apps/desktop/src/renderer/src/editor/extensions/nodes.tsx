@@ -6,7 +6,7 @@ import { Fragment } from "@tiptap/pm/model";
 import { Decoration as PaperDecoration, DecorationSet, type Decoration } from "@tiptap/pm/view";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { chalkLeeHeadingTypedNumber } from "../../../../shared/document/headingNumberParts";
+import { chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeHeadingTextPosition } from "../headingNumberSplit";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { usePaperToolScale } from "../viewport";
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
@@ -92,7 +92,9 @@ export const ChalkLeeHeadingNode = Node.create({
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
     spaceAfterPt: { default: null },
-    knowledge: knowledgeAttribute
+    knowledge: knowledgeAttribute,
+    // Where the part drawn as its number ends, set by the teacher; 0 for none. See headingNumberSplit.
+    numberLength: { default: null, rendered: false },
   }),
   parseHTML: () => [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
   // The words sit in their own span, so a heading look can draw a tag around just them, as with a line under the whole heading.
@@ -105,7 +107,32 @@ export const ChalkLeeHeadingNode = Node.create({
   addProseMirrorPlugins: () => [new Plugin({
     key: HEADING_NUMBERS,
     state: { init: (_, state) => headingNumbers(state.doc), apply: (transaction, before) => transaction.docChanged ? headingNumbers(transaction.doc) : before },
-    props: { decorations: state => HEADING_NUMBERS.getState(state) }
+    props: { decorations: state => HEADING_NUMBERS.getState(state) },
+    // Where the teacher split a heading moves with what is typed or taken away before it, as the words do.
+    appendTransaction: (transactions, before, after) => {
+      if (!transactions.some(transaction => transaction.docChanged)) return null;
+      const splits: { id: unknown; at: number; length: number }[] = [];
+      before.doc.forEach((node, offset) => {
+        const length = node.type.name === "heading" ? node.attrs.numberLength : null;
+        const at = typeof length === "number" && length > 0 ? chalkLeeHeadingTextPosition(node, length) : null;
+        if (at !== null) splits.push({ id: node.attrs.id, at: offset + 1 + at, length });
+      });
+      if (!splits.length) return null;
+      const headings = new Map<unknown, number>();
+      after.doc.forEach((node, offset) => { if (node.type.name === "heading" && !headings.has(node.attrs.id)) headings.set(node.attrs.id, offset); });
+      const transaction = after.tr;
+      for (const split of splits) {
+        const offset = headings.get(split.id);
+        const heading = offset === undefined ? null : after.doc.nodeAt(offset);
+        // A split the step itself set or took away is the teacher's, as it is.
+        if (offset === undefined || !heading || heading.attrs.numberLength !== split.length) continue;
+        const moved = transactions.reduce((at, step) => step.mapping.map(at, 1), split.at) - offset - 1;
+        const length = moved > 0 && moved < heading.content.size ? chalkLeeHeadingTextOffset(heading, moved) : 0;
+        const next = length > 0 && length < heading.textContent.length ? length : null;
+        if (next !== heading.attrs.numberLength) transaction.setNodeAttribute(offset, "numberLength", next);
+      }
+      return transaction.docChanged ? transaction : null;
+    }
   })]
 });
 
@@ -114,10 +141,9 @@ const HEADING_NUMBERS = new PluginKey<DecorationSet>("chalkleeHeadingNumbers");
 function headingNumbers(doc: ProseMirrorNode): DecorationSet {
   const found: Decoration[] = [];
   doc.forEach((node, offset) => {
-    const first = node.type.name === "heading" ? node.firstChild : null;
-    if (!first?.isText) return;
-    const part = chalkLeeHeadingTypedNumber(node.textContent);
-    if (part && part.to <= (first.text ?? "").length) found.push(PaperDecoration.inline(offset + 1 + part.from, offset + 1 + part.to, { class: "chalklee-heading-number" }));
+    const part = node.type.name === "heading" ? chalkLeeHeadingNumberPart(node) : null;
+    const from = part ? chalkLeeHeadingTextPosition(node, part.from) : null, to = part ? chalkLeeHeadingTextPosition(node, part.to) : null;
+    if (from !== null && to !== null && to > from) found.push(PaperDecoration.inline(offset + 1 + from, offset + 1 + to, { class: "chalklee-heading-number", "data-chalklee-heading-number": "" }));
   });
   return found.length ? DecorationSet.create(doc, found) : DecorationSet.empty;
 }

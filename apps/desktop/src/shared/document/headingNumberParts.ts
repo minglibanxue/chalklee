@@ -23,7 +23,9 @@ export function chalkLeeHeadingsHaveTypedNumbers(doc: ProseMirrorNode, levels: (
   doc.forEach(node => {
     if (node.type.name !== "heading" || !levels(Number(node.attrs.level)) || !node.textContent.trim()) return;
     headings += 1;
-    if (chalkLeeHeadingTypedNumber(node.textContent)) typed += 1;
+    // One the teacher split by hand has its number in its words too; one set to draw none apart has none.
+    const split = node.attrs.numberLength;
+    if (typeof split === "number" ? split > 0 : chalkLeeHeadingTypedNumber(node.textContent)) typed += 1;
   });
   return headings > 0 && typed * 2 >= headings;
 }

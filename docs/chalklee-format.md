@@ -237,6 +237,8 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 装饰可以使用：`::before`、`::after` 和 `::marker` 上的生成文字与浮动，`position: relative | absolute`，-5 到 3 的 `z-index`，变换，`overflow: hidden | clip`，以及以 `data:image/…` URL 写进 CSS 的图片（SVG、PNG、JPEG、GIF 或 WebP）。网络和文件引用、字体下载、fixed 或 sticky 定位、动画、过渡、转义和嵌套都会被拒绝。
 
+标题开头的号在纸上单独成一部分，标题样式可以把它和后面的文字分开画，如“第1讲”放在深色块里、“平面向量”放在浅色底上。省略 `attrs.numberLength` 时，应用自动认出开头的号：第1讲、第三章、专题二、题型一：、一、、（一）、1.、1.2；“2024年”“1.5倍”这样的开头和只有一个号的标题不算。`numberLength` 是老师指定的分法，即开头单独成一部分的字数（前后的空格不算进这一部分），`0` 表示不分。
+
 段落和标题可以带 `attrs.role`，用一个简短的小写名称说明用途，如 `subtitle`、`byline`、`lead` 或 `key`。它显示为 `data-role`，文档 CSS 可以据此按用途设计样式，同一段 CSS 套用到其他文档时依然有效。应用认识的用途是特殊段落：`subtitle` 副标题、`byline` 作者与日期、`lead` 导语、`key` 重点句、`note` 说明、`quote` 引文，没有模板或样式表给它们样子时，应用也会画出各自的默认样子（如副标题居中、说明小一号灰字、引文用楷体并左右缩进）。样式表中 `role.<用途>` 的 `name` 是老师给这种特殊段落起的名字（如把说明叫作“提示”），只改名时 `look` 可以为空。
 
 ### 稳定标记
@@ -248,6 +250,7 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 | `h1`–`h6`、`p` | 标题和段落 |
 | `[data-node-id="…"]` | 按稳定 ID 选择任意块或区域 |
 | `[data-role="…"]` | 按用途选择段落和标题 |
+| `[data-chalklee-heading-number]` | 标题开头单独成一部分的号，如“第1讲”“一、” |
 | `[data-chalklee-question]`、`[data-chalklee-question-group]` | 题目（包括小题）和题组 |
 | `[data-question-style="…"]`、`[data-question-type="…"]` | 按样式名和题型选择题目，题型用老师看到的名称，如 `[data-question-type="实验探究题"]` |
 | `[data-chalklee-region="stem" \| "material" \| "answer" \| "analysis"]` | 题目的各个区域 |

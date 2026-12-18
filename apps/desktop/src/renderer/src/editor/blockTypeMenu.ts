@@ -23,6 +23,16 @@ export const CHALKLEE_TYPE_MORE = "more";
 /** 所有标题 2 都改成这样: the paragraph's hand formatting becomes its kind's look; and back to the kind's look. */
 export const CHALKLEE_TYPE_LOOK_SPREAD = "look-everywhere";
 export const CHALKLEE_TYPE_LOOK_RESTORE = "look-restore";
+/** A heading in two parts, its number drawn apart by its look: split where the caret is, or not at all. */
+export const CHALKLEE_TYPE_SPLIT = "split-here";
+export const CHALKLEE_TYPE_UNSPLIT = "split-none";
+/** `here`: the caret is between words the heading can be split at; `apart`: it is drawn in two parts now. */
+export type ChalkLeeSplitOffer = { here: boolean; apart: boolean };
+const splitOptions = (offer: ChalkLeeSplitOffer | null | undefined): AppSelectOption[] => offer ? [
+  ...offer.here ? [{ value: CHALKLEE_TYPE_SPLIT, label: "从光标处分成两块", group: "      ", action: true, title: "光标前的文字单独成一块，与后面的文字分开画" }] : [],
+  ...offer.apart ? [{ value: CHALKLEE_TYPE_UNSPLIT, label: "不分块", group: "      ", action: true, title: "整个标题画成一块" }] : []
+] : [];
+
 /** 调整样式: 排版, with the block's kind picked, its look beside the paper. */
 export const CHALKLEE_TYPE_TYPESET = "typeset";
 
@@ -48,6 +58,8 @@ export type ChalkLeeTypeOffers = {
   more?: boolean;
   /** While writing: 调整样式 at the end. */
   typeset?: ChalkLeeTypesetOffer | null;
+  /** A heading whose look draws its number apart: where it can be split, or that it is. */
+  split?: ChalkLeeSplitOffer | null;
   /** How the menu writes a shortcut, as ⌥⌘2. */
   shortcut?(level: number): string;
 };
@@ -129,6 +141,7 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     ...frameOptions(frames, more, "  "),
     ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),
     ...moreOption(more, hidden),
+    ...splitOptions(offers.split),
     ...typesetOption(offers.typeset)
   ];
 }

@@ -159,6 +159,11 @@ export type ChalkLeeHeadingNode = {
     spaceBeforePt?: number;
     spaceAfterPt?: number;
     knowledge?: ChalkLeeKnowledgeMark;
+    /**
+     * How many characters at the start of its words are drawn as its number, a part of their own (专题复习 | 平面向量);
+     * 0 draws none apart. Absent, a number typed at its start is that part: 第1讲 第三章 专题二 题型一： 一、 （一） 1. 1.2.
+     */
+    numberLength?: number;
   };
   content?: ChalkLeeInlineNode[];
 };
