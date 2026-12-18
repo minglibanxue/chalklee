@@ -53,56 +53,64 @@ export function chalkLeeSharedChoiceLeadIns(content: HTMLElement): HTMLElement[]
 }
 const QUESTION_BLOCK = ".chalklee-question-object, :has(> .chalklee-question-object)";
 
-/** Only the immediate introduction follows a question. Earlier explanations
- * remain free to paginate, identically on screen and in the print copy. */
+const LEAD_IN_LINES = 6, LEAD_IN_WRITTEN = 3, LEAD_IN_CHARACTERS = 200;
+const written = (paragraph: Element) => Boolean(paragraph.textContent?.trim());
+
+/** A short introduction before a question goes with it: the paragraphs from the first written one up to the
+ * question, with any empty lines among them. Longer explanations remain free to paginate, and only their last
+ * paragraph, when it is written, follows the question. Identical on screen and in the print copy. */
+function questionLeadIn(paragraphs: HTMLElement[]): HTMLElement[] {
+  const from = paragraphs.findIndex(written);
+  if (from < 0) return [];
+  const introduction = paragraphs.slice(from);
+  const lines = introduction.filter(written);
+  if (introduction.length <= LEAD_IN_LINES && lines.length <= LEAD_IN_WRITTEN
+    && lines.reduce((count, paragraph) => count + paragraph.textContent!.trim().length, 0) <= LEAD_IN_CHARACTERS) return introduction;
+  const last = paragraphs[paragraphs.length - 1];
+  return written(last) ? [last] : [];
+}
+
 export function chalkLeeQuestionLeadIns(content: HTMLElement): HTMLElement[] {
   const flow = content.matches(".chalklee-editor-content") ? content : content.querySelector<HTMLElement>(".chalklee-editor-content");
   const result: HTMLElement[] = [];
-  let previous: HTMLElement | undefined;
+  let paragraphs: HTMLElement[] = [];
   for (const element of Array.from(flow?.children ?? []) as HTMLElement[]) {
     if (element.matches(".chalklee-page-gap")) continue;
-    if (element.matches(QUESTION_BLOCK) && previous?.matches("p") && previous.textContent?.trim()) result.push(previous);
-    previous = element;
+    if (element.matches(QUESTION_BLOCK)) result.push(...questionLeadIn(paragraphs));
+    paragraphs = element.matches("p") ? [...paragraphs, element] : [];
   }
   return result;
 }
 
-/** The paragraphs around a paper paragraph that run up to the next question, and whether
- * a page begins after the block before them; nothing when another kind of block comes first. */
-export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs: HTMLElement[]; question: HTMLElement; newPage: boolean } | undefined {
+/** The paragraphs around a paper paragraph that run up to the next question;
+ * nothing when another kind of block comes before that question. */
+export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs: HTMLElement[]; question: HTMLElement } | undefined {
   if (!paragraph.matches("p")) return;
   const paragraphs = [paragraph];
-  let newPage = paragraph.querySelector(".chalklee-page-gap") !== null;
-  const add = (element: Element, before: boolean) => {
-    if (before) paragraphs.unshift(element as HTMLElement);
-    else paragraphs.push(element as HTMLElement);
-    newPage ||= element.querySelector(".chalklee-page-gap") !== null;
-  };
   let next = paragraph.nextElementSibling;
   for (; next; next = next.nextElementSibling) {
-    if (next.matches(".chalklee-page-gap")) newPage = true;
-    else if (next.matches("p")) add(next, false);
-    else break;
+    if (next.matches(".chalklee-page-gap")) continue;
+    if (!next.matches("p")) break;
+    paragraphs.push(next as HTMLElement);
   }
   if (!next?.matches(QUESTION_BLOCK)) return;
   for (let previous = paragraph.previousElementSibling; previous; previous = previous.previousElementSibling) {
-    if (previous.matches(".chalklee-page-gap")) newPage = true;
-    else if (previous.matches("p")) add(previous, true);
-    else break;
+    if (previous.matches(".chalklee-page-gap")) continue;
+    if (!previous.matches("p")) break;
+    paragraphs.unshift(previous as HTMLElement);
   }
-  return { paragraphs, question: next as HTMLElement, newPage };
+  return { paragraphs, question: next as HTMLElement };
 }
 
 /** Which typed paragraphs before a question stay with it: from `first` on, or none. */
 export type ChalkLeeLeadInHold = { question: HTMLElement; first: HTMLElement | null };
 
 /**
- * Question introductions while a paragraph just before the question is being typed in.
- * Its first character, deleting its last one and each new line would otherwise move
- * the text to the next page and back. These paragraphs keep the arrangement shown when
- * typing began, `shown`, until the caret leaves them; then the usual rule applies again.
- * The foot of a page that a question left for the next one is no place to write: a line
- * typed right before such a question goes to the question's page from its first character.
+ * Question introductions while a paragraph before the question is being typed in. A line written there goes
+ * with the question from its first character, so the foot of a page that the question left stays empty.
+ * While the caret stays in these paragraphs, what went with the question stays with it: deleting the last
+ * character or starting a new line does not send the text back to the previous page. When the caret leaves
+ * them, the usual rule applies again.
  */
 export function chalkLeeHeldQuestionLeadIns(content: HTMLElement, typing: HTMLElement | undefined,
   hold: ChalkLeeLeadInHold | undefined, shown: ReadonlySet<HTMLElement> | undefined): { leadIns: HTMLElement[]; hold?: ChalkLeeLeadInHold } {
@@ -110,11 +118,12 @@ export function chalkLeeHeldQuestionLeadIns(content: HTMLElement, typing: HTMLEl
   const run = typing ? chalkLeeQuestionLeadInRun(typing) : undefined;
   if (!typing || !run) return { leadIns: ruled };
   const before = shown ?? new Set(ruled);
-  const held = hold?.question === run.question ? hold.first
-    : run.paragraphs.find(paragraph => before.has(paragraph)) ?? null;
+  let held = hold?.question === run.question ? hold.first : run.paragraphs.find(paragraph => before.has(paragraph)) ?? null;
   // A kept paragraph that was deleted or merged continues in the typed one.
-  const first = held ? (run.paragraphs.includes(held) ? held : typing)
-    : run.newPage && typing === run.paragraphs.at(-1) ? typing : null;
+  if (held && !run.paragraphs.includes(held)) held = typing;
+  const index = (paragraph: HTMLElement | null | undefined) => paragraph ? run.paragraphs.indexOf(paragraph) : -1;
+  const indices = [index(held), index(ruled.find(paragraph => run.paragraphs.includes(paragraph)))].filter(at => at >= 0);
+  const first = indices.length ? run.paragraphs[Math.min(...indices)] : null;
   const leadIns = ruled.filter(paragraph => !run.paragraphs.includes(paragraph));
   return {
     leadIns: first ? [...leadIns, ...run.paragraphs.slice(run.paragraphs.indexOf(first))] : leadIns,

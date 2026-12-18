@@ -1,6 +1,47 @@
 import type { Editor } from "@tiptap/core";
-import { NodeSelection } from "@tiptap/pm/state";
+import { GapCursor } from "@tiptap/pm/gapcursor";
+import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
+import { isChalkLeeGapCursorValid } from "./extensions/questionCommands";
+
+/** A click on the paper between two blocks places the caret there: between two questions, at the end of the line
+ * above or at the start of the line below. The room left at the foot of a page, when the next block begins the next
+ * page, belongs to the last block on that page; the page's foot, the space between sheets and the next page's head
+ * are not written on. */
+export function chalkLeeBlankPaperCaret(editor: Editor, x: number, y: number): Selection | undefined {
+  const content = editor.view.dom;
+  const bounds = content.getBoundingClientRect();
+  if (x < bounds.left || x > bounds.right) return;
+  let above: number | undefined;
+  const boundary = (index: number) => {
+    let pos: number;
+    try {
+      pos = editor.view.posAtDOM(content, index);
+    } catch {
+      return;
+    }
+    const $pos = editor.state.doc.resolve(pos);
+    if ($pos.depth !== 0) return;
+    if (isChalkLeeGapCursorValid($pos)) return new GapCursor($pos);
+    if ($pos.nodeBefore?.isTextblock) return TextSelection.create(editor.state.doc, pos - 1);
+    if ($pos.nodeAfter?.isTextblock) return TextSelection.create(editor.state.doc, pos + 1);
+    return Selection.findFrom($pos, -1, true) ?? Selection.findFrom($pos, 1, true) ?? undefined;
+  };
+  for (const [index, child] of Array.from(content.childNodes).entries()) {
+    if (!(child instanceof HTMLElement) || child.matches(".ProseMirror-gapcursor")) continue;
+    const rect = child.getBoundingClientRect();
+    if (child.matches(".chalklee-page-gap")) {
+      if (y > rect.bottom) continue;
+      if (above === undefined || y < above) return;
+      const height = parseFloat(child.style.height);
+      const room = parseFloat(child.style.getPropertyValue("--chalklee-gap-fill"));
+      return height > 0 && room >= 0 && y <= rect.top + room * rect.height / height ? boundary(index) : undefined;
+    }
+    if (y < rect.top) return above !== undefined && y >= above ? boundary(index) : undefined;
+    if (y <= rect.bottom) return;
+    above = rect.bottom;
+  }
+}
 
 /** The visible selection outlives right-pane focus (inspector, ChalkLee AI, tools) and sidebar layout changes, but not a click on paper. */
 export function trackChalkLeeQuestionSelection(
@@ -70,6 +111,14 @@ export function trackChalkLeeQuestionSelection(
       if (blankPaper) {
         // ProseMirror otherwise maps an empty page margin back to the nearest question.
         event.preventDefault();
+        const pointer = event as PointerEvent;
+        const caret = element === content && pointer.button === 0 ? chalkLeeBlankPaperCaret(editor, pointer.clientX, pointer.clientY) : undefined;
+        if (caret) {
+          dismissed = false;
+          editor.view.focus();
+          editor.view.dispatch(editor.state.tr.setSelection(caret));
+          return;
+        }
       }
       if (blankPaper || !content.contains(element)) {
         const focused = document.activeElement as HTMLElement | null;
