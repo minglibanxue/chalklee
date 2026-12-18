@@ -14,11 +14,14 @@ import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagr
  * document's classes (一类题, 二类题 …), a paragraph written for something (副标题, 导语), a framed type (学习目标,
  * 注意, 方法 and those the template or the teacher made) and the lists. One list of choices for the paragraph the
  * caret is in, a question and a framed block, so what a block is is said and changed in one place, where the teacher
- * is looking. 知识 is not among them: it is several paragraphs, each still 标题 or 正文, so words selected are made
- * 知识 by an action at the top. What is seldom wanted waits under 更多.
+ * is looking. Words selected are made 知识 by an action at the top; in a piece of knowledge its plain words are 知识,
+ * as a framed type's are that type and a question's its class, its 标题 still 标题. What is seldom wanted waits
+ * under 更多.
  */
 export const CHALKLEE_TYPE_JOIN = "join";
 export const CHALKLEE_TYPE_KNOWLEDGE = "knowledge";
+/** 不是知识: the piece of knowledge the paragraph is in goes back to plain paragraphs, its words where they are. */
+export const CHALKLEE_TYPE_UNKNOWLEDGE = "not-knowledge";
 /** 更多: the menu shows every type, not only those the document uses and the common ones. */
 export const CHALKLEE_TYPE_MORE = "more";
 /** 所有标题 2 都改成这样: the paragraph's hand formatting becomes its kind's look; and back to the kind's look. */
@@ -44,6 +47,8 @@ export type ChalkLeeTypeOffers = {
   /** The selected words read as questions (make), or as more of the question before them (join, with its name). */
   question?: { kind: "make" | "join"; name: string | null } | null;
   knowledge?: boolean;
+  /** The paragraph is in a piece of knowledge while writing: its plain words are 知识, and it can stop being knowledge. */
+  inKnowledge?: boolean;
   /** The framed types the paragraph, or the paragraphs selected, can be made; none for words in a question. */
   frames?: ChalkLeeFrameChoices | null;
   /** A paragraph the teacher formatted by hand: its kind's name, and whether others of the kind can take its look. */
@@ -109,10 +114,11 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     // First what can be done to the paragraph here, nearest the tag: where a menu opened on a paragraph formatted by
     // hand is likeliest to be for, and 排版.
     ...lookOptions(offers.look),
-    // Paragraphs selected made one piece of knowledge, each keeping its type.
+    // Paragraphs selected made one piece of knowledge, each keeping its type; or the piece the caret is in undone.
     ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "设为知识", group: ACTIONS, action: true, title: "这几段算作一条知识，可在题库中搜到" }] : [],
+    ...offers.inKnowledge ? [{ value: CHALKLEE_TYPE_UNKNOWLEDGE, label: "不是知识", group: ACTIONS, action: true, title: "只去掉知识标记，内容留在原处" }] : [],
     ...typesetOption(offers.typeset),
-    { value: "paragraph", label: "正文", meta: key(0), group: "" },
+    { value: "paragraph", label: offers.inKnowledge ? "知识" : "正文", meta: key(0), group: "" },
     // 大标题 and 副标题 under it, then the sections: 标题 1 is ⌥⌘1.
     ...[1, 2, 3, 4, 5, 6].filter(level).flatMap(value => [{
       value: `heading-${value}`, label: chalkLeeHeadingLevelName(value), meta: value > 1 ? key(value - 1) : undefined, group: "",

@@ -6,7 +6,8 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, chalkLeeParagraphTypeOptions,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_UNKNOWLEDGE,
+  chalkLeeParagraphTypeOptions,
   chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue
 } from "./blockTypeMenu";
 
@@ -67,6 +68,18 @@ describe("the type tag's menu for a paragraph", () => {
     expect(alone.find(option => option.value === CHALKLEE_TYPE_LOOK_RESTORE)?.label).toBe("恢复成正文的样子");
     // Without them, neither is offered.
     expect(chalkLeeParagraphTypeOptions(state).some(option => option.value === CHALKLEE_TYPE_KNOWLEDGE || option.value === CHALKLEE_TYPE_JOIN)).toBe(false);
+  });
+
+  it("calls the plain words of a piece of knowledge 知识, as a question's are its class, and can undo the piece", () => {
+    const state = paper([text("p", "勾股定理：直角三角形两直角边的平方和等于斜边的平方。")]);
+    const options = chalkLeeParagraphTypeOptions(state, { inKnowledge: true });
+    expect(options.find(option => option.value === "paragraph")?.label).toBe("知识");
+    expect(options.find(option => option.value === CHALKLEE_TYPE_UNKNOWLEDGE)).toMatchObject({ label: "不是知识", action: true });
+    expect(options.findIndex(option => option.value === CHALKLEE_TYPE_UNKNOWLEDGE)).toBeLessThan(options.findIndex(option => option.value === "paragraph"));
+    // Its headings stay headings; elsewhere plain words are 正文.
+    expect(labels(options)).toEqual(expect.arrayContaining(["大标题", "标题 1"]));
+    expect(chalkLeeParagraphTypeOptions(state).find(option => option.value === "paragraph")?.label).toBe("正文");
+    expect(chalkLeeParagraphTypeOptions(state).some(option => option.value === CHALKLEE_TYPE_UNKNOWLEDGE)).toBe(false);
   });
 });
 

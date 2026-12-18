@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_UNKNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
   chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
   type ChalkLeeKindLookChoice, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
@@ -143,9 +143,12 @@ function writingBlock(state: EditorState, spans: readonly ChalkLeeKnowledgePiece
   // Words inside a piece are part of it already, as right after 设为知识.
   const inPiece = selected && spans.some(span => span.from <= selected.from && selected.to <= span.to);
   const offer = inPiece ? null : chalkLeeQuestionMarkOffer(state);
+  // The caret, or all the words selected, in one piece of knowledge.
+  const piece = pieceAround(doc, spans, selection.from);
   const offers: ChalkLeeTypeOffers = {
     question: offer ? { kind: offer.kind, name: offer.kind === "join" ? offer.name : null } : null,
     knowledge: Boolean(selected && !inPiece), look,
+    inKnowledge: Boolean(piece && pieceAround(doc, spans, selection.to)?.piece.id === piece.piece.id),
     frames: !(selection instanceof NodeSelection) && !inKnowledge(selection.from) ? frameChoices(state) : null
   };
   if (selection instanceof NodeSelection) return offers.knowledge ? { type: "paragraph", at: selection.from, whole: true, offers } : null;
@@ -194,11 +197,11 @@ type Shown = {
  * one for a block in the last of two or three columns): beside the first line
  * of the paragraph or question the caret is in while writing, and of the block picked in 排版. A paragraph says 正文,
  * 标题 2 or a list; a question says its class, 一类题 for one of none; a box has its type beside its title. 知识 is no
- * type: its paragraphs keep theirs, 标题 or 正文, and its frame on the paper says it is 知识, with 不是知识 in its menu.
+ * type of its own: its plain words say 知识, as a box's say its type and a question's its class, its 标题 its level.
  * Selected words can be made 题目, 并入 the question before them or 设为知识 from the paragraph's tag. They step aside while the teacher types or drags, and
  * come back when the pointer moves.
  */
-export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans, shortcut, typesetKey, onTypeset, onMarkKnowledge, onRepick, onNotice }: {
+export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans, shortcut, typesetKey, onTypeset, onMarkKnowledge, onUnmarkKnowledge, onRepick, onNotice }: {
   editor: Editor;
   active: boolean;
   typesetting: boolean;
@@ -211,6 +214,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   /** While writing, 调整样式: 排版 with the block's kind picked. */
   onTypeset?(pick: ChalkLeeTypesetPick): void;
   onMarkKnowledge(range: { firstId: string; lastId: string }): void;
+  onUnmarkKnowledge(piece: ChalkLeeKnowledgePiece): void;
   /** In 排版, the kind the block is once its type changed, so what is picked follows it. */
   onRepick(pick: ChalkLeeTypesetPick | null): void;
   onNotice(notice: string): void;
@@ -245,7 +249,8 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
       // What a block can be made is the same as while writing with the caret in it.
       if (!node.isTextblock) return null;
       const written = writingBlock(editor.state.apply(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 1))), spansRef.current);
-      return { type: "paragraph", at, offers: written?.type === "paragraph" ? written.offers : {} };
+      // A paragraph of knowledge is 正文 here: 排版 changes how 正文 looks, and knowledge has no look of its own.
+      return { type: "paragraph", at, offers: written?.type === "paragraph" ? { ...written.offers, inKnowledge: false } : {} };
     }
     return editor.isEditable ? writingBlock(editor.state, spansRef.current) : null;
   };
@@ -526,7 +531,10 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     if (typesetting) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 1)));
     const { state } = editor;
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) chooseLook(choice);
-    else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
+    else if (choice === CHALKLEE_TYPE_UNKNOWLEDGE) {
+      const around = pieceAround(state.doc, spansRef.current, state.selection.from);
+      if (around) onUnmarkKnowledge(around.piece);
+    } else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
       const knowledge = chalkLeeKnowledgeSelection(state);
       if (knowledge) onMarkKnowledge({ firstId: knowledge.firstId, lastId: knowledge.lastId });
     } else if (choice === CHALKLEE_TYPE_JOIN || choice === "question" && !state.selection.empty && chalkLeeQuestionMarkOffer(state)?.kind === "make") {

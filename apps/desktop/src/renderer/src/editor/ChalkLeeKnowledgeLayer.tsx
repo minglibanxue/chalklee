@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { BookX, ListPlus, ShoppingBasket, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ListPlus, ShoppingBasket, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useChalkLeePropertiesToggle } from "./inspectorContext";
@@ -172,7 +172,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
     {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}${deletePreview ? " is-delete-preview" : ""}`} style={box} />)}
     {mark && span ? <div ref={tagRef} className="chalklee-knowledge-head" style={{ top: mark.top, left: mark.left, "--chalklee-paper-zoom": scale } as React.CSSProperties}>
       <div className="chalklee-knowledge-bar" role="toolbar" aria-label="知识操作">
-        {/* What these paragraphs are, as they look like any others: the tag beside them says only 正文 or 标题. */}
+        {/* The piece whole, selected from its name: its words look like any others on the paper. */}
         <button type="button" className={`chalklee-knowledge-bar-name${caret?.whole ? " selected" : ""}`}
           title="选中整段知识" aria-label="选中整段知识" aria-pressed={Boolean(caret?.whole)}
           onMouseDown={(event) => event.preventDefault()}
@@ -197,9 +197,6 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           ><SlidersHorizontal size={15} strokeWidth={1.9} /></button> : null}
         </> : null}
         {hasTools && editor.isEditable ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
-        {editor.isEditable ? <button type="button" title="不是知识：只去掉标记，内容留在原处" aria-label="不是知识"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={run(onDismiss)}><BookX size={15} strokeWidth={1.9} /></button> : null}
         {editor.isEditable ? <button type="button" className="chalklee-knowledge-bar-delete"
           title="删除这段知识的内容（可撤销）" aria-label="删除知识"
           onMouseDown={(event) => event.preventDefault()}

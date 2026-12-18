@@ -5685,7 +5685,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           </div>
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
             spans={knowledgeSpans} shortcut={modAltKey} typesetKey={typesetKey()} onTypeset={typesetPick}
-            onMarkKnowledge={markKnowledge}
+            onMarkKnowledge={markKnowledge} onUnmarkKnowledge={dismissKnowledge}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}
         </div>
         {basketDropLine ? <div className="chalklee-basket-drop-line" style={basketDropLine} aria-hidden="true" /> : null}
