@@ -15,6 +15,11 @@
 .chalklee-inspector-section > header > strong { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; line-height: 18px; }
 .chalklee-inspector-section > header > span { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); }
 .workspace-inspector .document-properties-tab { padding: 8px 12px 12px; }
+/* Below the panel's title everything is small text, unless a rule sets otherwise: buttons and any text a rule has no
+   size for take it too, as `.app-shell button { font: inherit }` hands a button its parent's size. Empty fields are
+   named in the same quiet grey. */
+.workspace-inspector .inspector-section-content { font-size: var(--cm-font-size-small); }
+.workspace-inspector :is(input, textarea)::placeholder { color: var(--cm-ui-subtle); }
 /* Document properties: titled groups of light cards; each row puts its name on the left and its value on the right. */
 .chalklee-document-settings { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 /* A page's or note's version history, under its file overview. */
@@ -231,13 +236,16 @@
 .inspector-subpage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: inherit; }
 .inspector-subpage .chalklee-question-settings { background: transparent; }
 .inspector-subpage-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none; padding: 4px 8px 8px; }
-.inspector-subpage-back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; font-size: var(--cm-font-size-body); font-weight: 600; cursor: pointer; }
+.inspector-subpage-back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; cursor: pointer; }
 .inspector-subpage-back > svg { flex: none; color: inherit; }
 .inspector-subpage-back > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .inspector-subpage-back:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
-.inspector-subpage-action { display: inline-flex; align-items: center; flex: none; gap: 4px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; font-size: var(--cm-font-size-small); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.inspector-subpage-action { display: inline-flex; align-items: center; flex: none; gap: 4px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; white-space: nowrap; cursor: pointer; }
 .inspector-subpage-action > svg { flex: none; }
 .inspector-subpage-action:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+/* The page's name reads as a title, like the panel's own. One class would lose to `.app-shell button { font: inherit }`. */
+.inspector-subpage-bar > .inspector-subpage-back { font-size: var(--cm-font-size-body); font-weight: 600; }
+.inspector-subpage-bar > .inspector-subpage-action { font-size: var(--cm-font-size-small); font-weight: 500; }
 /* The selected question's own settings use the document properties' cards and rows. */
 .chalklee-question-settings.chalklee-selection-properties { gap: 20px; }
 .chalklee-question-settings-panel:not(.chalklee-selection-properties) > :is(.chalklee-inspector-section, .chalklee-property-group) ~ :is(.chalklee-inspector-section, .chalklee-property-group) { margin-top: 8px; }
@@ -309,7 +317,7 @@
 .chalklee-tag > button { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .chalklee-tag > button:hover { background: var(--cm-theme-hover-bg); }
 .chalklee-tag-editor > input { flex: 1 0 100%; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; margin-top: 0; padding: 0 9px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); }
-.chalklee-tag-editor > input::placeholder { color: var(--cm-ui-muted); }
+.chalklee-tag-editor > input::placeholder { color: var(--cm-ui-subtle); }
 .chalklee-tag-editor > input:focus-visible, .chalklee-tag > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 2px; }
 
 

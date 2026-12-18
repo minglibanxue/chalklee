@@ -311,7 +311,7 @@
   font: inherit;
   font-size: var(--cm-font-size-body);
 }
-.chalklee-box-style-ask > input::placeholder { color: var(--cm-ui-muted); }
+.chalklee-box-style-ask > input::placeholder { color: var(--cm-ui-subtle); }
 /* The field's own border shows focus; the panel's input frame and focus ring stay off this one. */
 .chalklee-question-settings .chalklee-box-style-ask > input,
 .chalklee-question-settings .chalklee-box-style-ask > input:is(:focus, :focus-visible, :hover) {
