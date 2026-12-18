@@ -121,7 +121,7 @@ import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentContentTransaction, ch
 import { chalkLeeDesignLayoutCss } from "./designLayout";
 import { chalkLeeBoxLabel, chalkLeeBoxStyleName, chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeInsertBoxTransaction, chalkLeeSelectBoxTransaction, findChalkLeeBox, selectedChalkLeeBox } from "./extensions/boxNodes";
-import { ChalkLeeBoxProperties, chalkLeeBoxStyleTitle } from "./ChalkLeeBoxProperties";
+import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, chalkLeeBoxStyleTitle } from "./ChalkLeeBoxProperties";
 import { ChalkLeeTypesetLooks } from "./ChalkLeeTypesetLooks";
 import { ChalkLeeTidyCard, ChalkLeeTypesetHint } from "./ChalkLeeTidyCard";
 import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode";
@@ -131,7 +131,6 @@ import { useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetCount, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
-import { ChalkLeeTypesetActions } from "./ChalkLeeTypesetActions";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
@@ -289,6 +288,8 @@ interface ChalkLeeEditorProps {
 const CHALKLEE_WHEEL_IDLE_MS = 180;
 /** How a notice ends when the step it tells of can be undone; the button beside it then says so. */
 const NOTICE_UNDO = /，可撤销(?:恢复)?$/;
+/** What 排版's first page asks ChalkLee AI about: the whole paper. */
+const TYPESET_ASK_PLACEHOLDERS = ["描述整份文档想要的样子，如简洁的讲义风格", "描述想要的样子"];
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
 /** How long the first pagination waits for the pictures and fonts still loading. The paper shows after 4 seconds whatever happens. */
 const LAYOUT_ASSETS_WAIT_MS = 1500;
@@ -4874,6 +4875,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ) : null}
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(
         <>
+          {/* As every page of 排版 opens, its first line asks ChalkLee AI: here, about the whole paper. */}
+          {inspector.askAssistant ? <div className="chalklee-style-detail-ask">
+            <ChalkLeeStyleAsk placeholders={TYPESET_ASK_PLACEHOLDERS} onAsk={wish => inspector.askAssistant?.(`调整这份文档的排版样式：${wish}`)} />
+          </div> : null}
           {looks ? <ChalkLeeTypesetLooks looks={looks} onOpenGallery={() => setOpenDocumentStyles("layout")} /> : null}
           <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} />
         </>, inspector.tidyHost
@@ -5001,13 +5006,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               styleKey={typesetKind && typesetKind.kind !== CHALKLEE_TYPESET_NUMBERS && !chalkLeeIsBoxKind(typesetKind.kind) ? typesetStripKey(typesetKind.kind) : null}
               label={typesetLabel} count={typesetKindCount}
               selector={typesetKind ? chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc) : null} body={bodyAppearance} />
-          </div>
-        ) : null}
-        {typesetting && editor ? (
-          <div className="chalklee-toolbar-group chalklee-toolbar-typeset-actions">
-            <ChalkLeeTypesetActions looks={looks} picked={typesetKind ? typesetLabel ?? typesetKind.label : null}
-              askAssistant={inspector.askAssistant ? text => inspector.askAssistant?.(text) : undefined}
-              onOpenTemplates={() => { setTypesetKind(null); setOpenDocumentStyles("layout"); }} />
           </div>
         ) : null}
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">

@@ -606,65 +606,16 @@
   display: none;
 }
 
-/* 排版's own middle: what is picked on the paper, then the word controls acting on all of it. */
+/* 排版's own middle: what is picked on the paper, then the writing toolbar's controls acting on all of it. */
 /* It gives way before the modes at the right end do: those stay reachable in the narrowest window. What has no room
-   wraps below the one line shown, so a control is there whole or not at all; the panel beside the paper has them all. */
-.chalklee-toolbar-typeset-group { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 1px; min-width: 0; height: var(--chalklee-toolbar-h); overflow: clip; }
+   wraps below the one line shown and is hidden there, so a control is there whole or not at all; the panel beside the
+   paper has them all. The row does not clip, so the menus of the controls open below it. */
+.chalklee-toolbar-typeset-group { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 1px; min-width: 0; height: var(--chalklee-toolbar-h); }
+/* What the controls act on, said in words beside them: the kind's name and how many places it is in the paper. */
 .chalklee-typeset-scope {
-  display: inline-flex; flex: none; align-items: baseline; gap: 6px; height: var(--chalklee-toolbar-h); align-items: center;
-  margin-right: 6px; padding: 0 10px; border-radius: var(--chalklee-toolbar-radius);
-  background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
-  color: var(--cm-ui-selected-fg); font-size: var(--cm-font-size-small); white-space: nowrap;
+  display: inline-flex; flex: none; align-items: center; gap: 6px; height: var(--chalklee-toolbar-h);
+  padding: 0 6px 0 2px; color: var(--cm-ui-heading); font-size: var(--cm-font-size-body); white-space: nowrap;
 }
 .chalklee-typeset-scope > b { font-weight: 600; }
-.chalklee-typeset-scope > span { color: var(--cm-ui-muted); }
-.chalklee-typeset-scope[data-empty] { background: transparent; box-shadow: none; color: var(--cm-ui-muted); }
-.chalklee-editor-toolbar .chalklee-typeset-select { flex: none; }
-.chalklee-editor-toolbar .chalklee-typeset-select.is-font { width: 84px; }
-.chalklee-editor-toolbar .chalklee-typeset-select.is-size { width: auto; min-width: 50px; }
-.chalklee-editor-toolbar .chalklee-typeset-select.is-line { width: auto; min-width: 70px; }
-.chalklee-editor-toolbar .chalklee-typeset-select.is-align { width: auto; }
-.chalklee-editor-toolbar .chalklee-typeset-select.is-align > .app-select-trigger { gap: 3px; padding: 0 5px 0 7px; color: var(--cm-ui-muted); }
-.chalklee-editor-toolbar .chalklee-typeset-select > .app-select-trigger {
-  height: var(--chalklee-toolbar-h); padding: 0 7px 0 9px; border: 0; border-radius: var(--chalklee-toolbar-radius); background: transparent;
-}
-.chalklee-editor-toolbar .chalklee-typeset-select > .app-select-trigger:hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
-.chalklee-editor-toolbar .chalklee-typeset-select > .app-select-trigger[aria-expanded="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-.chalklee-editor-toolbar .chalklee-typeset-select > .app-select-trigger:disabled { opacity: .38; }
-.chalklee-editor-toolbar .chalklee-typeset-color > .chalklee-style-swatch {
-  height: var(--chalklee-toolbar-h); margin: 0; padding: 0 5px 0 4px; gap: 1px; border-radius: var(--chalklee-toolbar-radius); color: var(--cm-ui-subtle);
-}
-.chalklee-editor-toolbar .chalklee-typeset-color > .chalklee-style-swatch:hover:not(:disabled) { background: var(--cm-theme-hover-bg); }
-.chalklee-editor-toolbar .chalklee-typeset-color > .chalklee-style-swatch[aria-expanded="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-/* The colour is shown once, under the letter, as the writing toolbar shows it: no swatch beside it, no 自动 written. */
-.chalklee-editor-toolbar .chalklee-typeset-color > .chalklee-style-swatch > :is(span:not(.chalklee-typeset-color-mark), em) { display: none; }
-.chalklee-typeset-color-mark {
-  display: inline-flex; flex-direction: column; align-items: center; gap: 1.5px; width: 22px;
-  color: var(--cm-ui-heading); font: 700 var(--cm-font-size-body)/1 Georgia, "Times New Roman", serif;
-}
-.chalklee-typeset-color-mark::after {
-  content: ""; width: 14px; height: 3px; border-radius: 999px; background: var(--chalklee-text-color, #1d2329);
-  box-shadow: 0 0 0 1px rgb(var(--cm-theme-shadow-rgb) / .22);
-}
-:root[data-appearance="dark"] .chalklee-typeset-color-mark::after { box-shadow: 0 0 0 1px rgba(255, 255, 255, .28); }
-
-/* 排版's own actions at the toolbar's end, before the modes: ChalkLee AI on what is picked, and the template. */
-.chalklee-toolbar-typeset-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; padding-left: 6px; }
-.chalklee-typeset-action {
-  display: inline-flex; align-items: center; gap: 5px; height: var(--chalklee-toolbar-h); padding: 0 8px;
-  border: 0; border-radius: var(--chalklee-toolbar-radius); background: transparent;
-  color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
-}
-.chalklee-typeset-action > svg { flex: none; color: var(--cm-ui-subtle); }
-.chalklee-typeset-action > span { max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
-.chalklee-typeset-action > small { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-typeset-action.is-icon { width: var(--chalklee-toolbar-h); justify-content: center; padding: 0; }
-.chalklee-typeset-action.is-icon > svg { color: var(--cm-theme-accent-ink); }
-.chalklee-typeset-action:hover { background: var(--cm-theme-hover-bg); }
-.chalklee-typeset-action[aria-expanded="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); color: var(--cm-ui-selected-fg); }
-.chalklee-typeset-ask-popover {
-  position: fixed; inset: auto; margin: 0; width: 320px; padding: 10px; display: grid; gap: 8px;
-  border: .5px solid var(--cm-ui-border); border-radius: 10px; background: var(--cm-ui-surface-raised); box-shadow: var(--cm-ui-float-shadow);
-  color: var(--cm-ui-heading);
-}
-.chalklee-typeset-ask-popover > strong { font-size: var(--cm-font-size-small); font-weight: 600; }
+.chalklee-typeset-scope > span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-typeset-scope[data-empty] { color: var(--cm-ui-muted); }

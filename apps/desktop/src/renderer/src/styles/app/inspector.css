@@ -595,7 +595,7 @@
 .chalklee-style-swatch { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 24px; margin-right: -4px; padding: 0 4px 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-heading); font: inherit; cursor: pointer; }
 .chalklee-style-swatch > svg { color: var(--cm-ui-subtle); }
 .chalklee-style-swatch > span { width: 22px; height: 14px; border-radius: 3px; background: var(--chalklee-swatch); box-shadow: inset 0 0 0 .5px var(--cm-ui-border-strong); }
-.chalklee-style-swatch[data-empty] > span:not(.chalklee-typeset-color-mark) { display: none; }
+.chalklee-style-swatch[data-empty] > span { display: none; }
 .chalklee-style-swatch > em { font-style: normal; }
 .chalklee-style-swatch:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 0; }
 .chalklee-style-color-popover { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; }
