@@ -266,11 +266,11 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
     {askAssistant ? <div className="chalklee-style-detail-ask">
       <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
     </div> : null}
-    {/* The looks first, each a row: 一类题's numbers, then the class's 样式 (a frame, or only its number set apart);
+    {/* The looks first, each a row: the class's 样式 (a frame, or only its number set apart), then 一类题's numbers;
         二类题's numbers are settings, after them. */}
-    {numbers}
     <ChalkLeeFrameGallery editor={editor} current={frameName} sample={numbering ? chalkLeeCategoryNumberText(numbering, 1, 1) : ""}
       onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
+    {numbers}
     {numbering ? <section className="chalklee-inspector-section" aria-label="编号">
       <header><strong>编号</strong><span>{chalkLeeCategoryNumberText(numbering, 1, 1)}、{chalkLeeCategoryNumberText(numbering, 2, 1)}</span></header>
       <div className="chalklee-property-card">
