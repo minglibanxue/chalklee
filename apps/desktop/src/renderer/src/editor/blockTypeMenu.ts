@@ -23,14 +23,17 @@ export const CHALKLEE_TYPE_MORE = "more";
 /** 所有标题 2 都改成这样: the paragraph's hand formatting becomes its kind's look; and back to the kind's look. */
 export const CHALKLEE_TYPE_LOOK_SPREAD = "look-everywhere";
 export const CHALKLEE_TYPE_LOOK_RESTORE = "look-restore";
+/** What can be done to the paragraph the caret is in, one section at the top of its menu, before the types it can be. */
+const ACTIONS = "    ";
+
 /** A heading in two parts, its number drawn apart by its look: split where the caret is, or not at all. */
 export const CHALKLEE_TYPE_SPLIT = "split-here";
 export const CHALKLEE_TYPE_UNSPLIT = "split-none";
 /** `here`: the caret is between words the heading can be split at; `apart`: it is drawn in two parts now. */
 export type ChalkLeeSplitOffer = { here: boolean; apart: boolean };
 const splitOptions = (offer: ChalkLeeSplitOffer | null | undefined): AppSelectOption[] => offer ? [
-  ...offer.here ? [{ value: CHALKLEE_TYPE_SPLIT, label: "从光标处分成两块", group: "      ", action: true, title: "光标前的文字单独成一块，与后面的文字分开画" }] : [],
-  ...offer.apart ? [{ value: CHALKLEE_TYPE_UNSPLIT, label: "不分块", group: "      ", action: true, title: "整个标题画成一块" }] : []
+  ...offer.here ? [{ value: CHALKLEE_TYPE_SPLIT, label: "从光标处分成两块", group: ACTIONS, action: true, title: "光标前的文字单独成一块，与后面的文字分开画" }] : [],
+  ...offer.apart ? [{ value: CHALKLEE_TYPE_UNSPLIT, label: "不分块", group: ACTIONS, action: true, title: "整个标题画成一块" }] : []
 ] : [];
 
 /** 调整样式: 排版, with the block's kind picked, its look beside the paper. */
@@ -39,7 +42,7 @@ export const CHALKLEE_TYPE_TYPESET = "typeset";
 /** The last choice while writing: this kind's look, in 排版. `shortcut` is how its key is written. */
 export type ChalkLeeTypesetOffer = { shortcut?: string };
 const typesetOption = (offer: ChalkLeeTypesetOffer | null | undefined): AppSelectOption[] => offer ? [{
-  value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: "      ", action: true, title: "进入排版，改全文这一类的样子"
+  value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: ACTIONS, action: true, title: "进入排版，改全文这一类的样子"
 }] : [];
 
 /** The framed types a block can be made, with whether the menu lists each without 更多. */
@@ -114,8 +117,11 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
   const hidden = [1, 2, 3, 4, 5, 6].some(value => !level(value)) || ROLES.some(name => !role(name)) || frames.some(kind => !kind.common)
     || ["ordered", "bullet"].some(value => !list(value));
   return [
-    // First, where a menu opened on a paragraph formatted by hand is likeliest to be for.
+    // First what can be done to the paragraph here, nearest the tag: where a menu opened on a heading drawn in two
+    // parts or a paragraph formatted by hand is likeliest to be for, and 排版.
+    ...splitOptions(offers.split),
     ...lookOptions(offers.look),
+    ...typesetOption(offers.typeset),
     { value: "paragraph", label: "正文", meta: key(0), group: "" },
     // 大标题 and 副标题 under it, then the sections: 标题 1 is ⌥⌘1.
     ...[1, 2, 3, 4, 5, 6].filter(level).flatMap(value => [{
@@ -140,9 +146,7 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "知识", group: "  ", title: "设为一段知识，可在题库中搜到" }] : [],
     ...frameOptions(frames, more, "  "),
     ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),
-    ...moreOption(more, hidden),
-    ...splitOptions(offers.split),
-    ...typesetOption(offers.typeset)
+    ...moreOption(more, hidden)
   ];
 }
 
@@ -153,8 +157,8 @@ function lookOptions(look: ChalkLeeKindLookChoice | null | undefined): AppSelect
   if (!look) return [];
   const words = chalkLeeKindLookWords(look.label);
   return [
-    ...look.spread ? [{ value: CHALKLEE_TYPE_LOOK_SPREAD, label: words.spread, meta: "F3", group: "    ", action: true, title: "全文同类一起改，之后新加的也一样" }] : [],
-    { value: CHALKLEE_TYPE_LOOK_RESTORE, label: words.restore, group: "    ", action: true, title: "去掉这一段单独改的格式" }
+    ...look.spread ? [{ value: CHALKLEE_TYPE_LOOK_SPREAD, label: words.spread, meta: "F3", group: ACTIONS, action: true, title: "全文同类一起改，之后新加的也一样" }] : [],
+    { value: CHALKLEE_TYPE_LOOK_RESTORE, label: words.restore, group: ACTIONS, action: true, title: "去掉这一段单独改的格式" }
   ];
 }
 
@@ -173,12 +177,12 @@ export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, gr
   return [
     // The paragraph of the question the caret is in, formatted by hand: its part (题干, 答案…) can take its look.
     ...lookOptions(look),
+    ...typesetOption(typeset),
     ...chalkLeeDocumentCategories(state.doc).map(category => ({
       value: chalkLeeQuestionTypeValue(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group
     })),
     // A section of its own after the question's, whatever that is called.
-    { value: "paragraph", label: "正文", group: "\t", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" },
-    ...typesetOption(typeset)
+    { value: "paragraph", label: "正文", group: "\t", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" }
   ];
 }
 

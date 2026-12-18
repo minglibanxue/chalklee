@@ -168,9 +168,11 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     };
   }, [id, open]);
 
+  const checkColumn = visibleOptions.some(option => !option.action);
   const renderOption = (index: number) => {
     const option = visibleOptions[index];
-    // Selectable options align their icons after the check; actions leave out that column.
+    // Selectable options align their icons after the check. Actions keep that column where the menu has a choice in
+    // it, so every label starts at one edge; a menu of nothing but actions leaves it out.
     const icon = renderOptionIcon?.(option);
     return <button key={option.value} type="button" role="option" id={`${id}-option-${index}`}
       className="app-select-option" aria-selected={isSelected(option)} disabled={option.disabled} tabIndex={-1}
@@ -178,7 +180,8 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       data-option-index={index} data-highlighted={index === activeIndex}
       onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }}
       onClick={event => { event.preventDefault(); event.stopPropagation(); commit(index); }}>
-      {option.action ? null : <Check size={12} className="app-select-check" aria-hidden="true" />}
+      {!option.action ? <Check size={12} className="app-select-check" aria-hidden="true" />
+        : checkColumn ? <span className="app-select-check-space" aria-hidden="true" /> : null}
       {icon != null ? <span className="app-select-option-icon" aria-hidden="true">{icon}</span> : null}
       <span style={option.style}>{option.label}</span>
       {option.meta ? <small className="app-select-meta">{option.meta}</small> : null}

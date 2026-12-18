@@ -61,6 +61,7 @@
 }
 .app-select-option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-select-option > .app-select-check { flex: none; opacity: 0; }
+.app-select-option > .app-select-check-space { flex: none; width: 12px; }
 .app-select-option > .app-select-meta { flex: none; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 .app-select-option[data-highlighted="true"] > .app-select-meta, .app-select-option[aria-selected="true"] > .app-select-meta { color: inherit; opacity: .7; }
 .app-select-option[aria-selected="true"] > .app-select-check { opacity: 1; }
