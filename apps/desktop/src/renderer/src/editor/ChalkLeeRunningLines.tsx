@@ -6,7 +6,7 @@ import {
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { chalkLeePaperDecorationShows } from "../../../shared/document/paperMarks";
+import { chalkLeePaperDecorationShows, isChalkLeeSeal } from "../../../shared/document/paperMarks";
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
@@ -73,7 +73,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   pageWidthPx: number;
   pageHeightPx: number;
   page: ChalkLeePageAppearance;
-  /** The header or footer selected on the paper, outlined on every page. */
+  /** The header, footer or seal selected on the paper, outlined on every page. */
   selected?: ChalkLeePaperElement | null;
   onSelect?(element: ChalkLeePaperElement): void;
   /** While laying out: the margins' lines across each page, and the columns' edges. Never printed. */
@@ -150,6 +150,14 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   const left = margins.left * 4 / 3, right = pageWidthPx - margins.right * 4 / 3;
   const gutters = Array.from({ length: columns.count - 1 }, (_, index) => left + ((index + 1) * columns.widthPt + index * columns.gapPt) * 4 / 3)
     .flatMap(edge => [edge, edge + columns.gapPt * 4 / 3]);
+  // The seal is drawn with the paper; over it, on each page it is on, its margin selects it as a header's band does.
+  const seal = onSelect ? layout.pageDecorations?.find(isChalkLeeSeal) : undefined;
+  const sealArea = seal ? chalkLeePageDecorationArea(paper, "left") : null;
+  const sealTarget = (page: number) => !seal || !sealArea?.width || page < front || !chalkLeePaperDecorationShows(seal, page + 1, front) ? null : (
+    <div key={`seal-${page}`} className="chalklee-seal-target" data-selected={selected === "seal" ? "true" : undefined} title="密封线"
+      onClick={() => onSelect?.("seal")}
+      style={{ top: pageTop(page) + sealArea.y * 4 / 3, left: sealArea.x * 4 / 3, width: sealArea.width * 4 / 3, height: sealArea.height * 4 / 3 }} />
+  );
   const bodyGuide = (page: number) => page < front ? null : (
     <div key={`guide-${page}`} className="chalklee-paper-guide" aria-hidden="true" style={{ top: pageTop(page), width: pageWidthPx, height: pageHeightPx }}>
       <i data-axis="x" style={{ top }} /><i data-axis="x" style={{ top: bottom }} />
@@ -162,7 +170,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
       {/* A watermark sits over the text and blends under it; side drawings are drawn with the paper, below the controls. */}
       <ChalkLeePageDecorationLayer layout={layout} page={paper} title={title} pageCount={pageCount} front={front} pageHeightPx={pageHeightPx} places={["content"]} />
       {guides ? [...pages].map(bodyGuide) : null}
-      {[...pages].flatMap(page => [sheet("header", page), sheet("footer", page)])}
+      {[...pages].flatMap(page => [sheet("header", page), sheet("footer", page), sealTarget(page)])}
     </div>
   );
 });

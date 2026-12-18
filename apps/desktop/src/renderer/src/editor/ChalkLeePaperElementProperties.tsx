@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef } from "react";
-import { EyeOff, ListTree } from "lucide-react";
+import { Check, EyeOff, Files, ListTree } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
   type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
@@ -15,20 +15,23 @@ import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
+import { CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, chalkLeeSealOf, type ChalkLeeSeal, type ChalkLeeSealLook } from "../../../shared/document/paperMarks";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
+  chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
-const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚" };
+const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线" };
+
+const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
 
 const TOC_LEVELS = [{ value: "1", label: "只列一级标题" }, { value: "2", label: "列到二级标题" }, { value: "3", label: "列到三级标题" }];
 
 /**
- * The style of a cover, contents, header or footer selected on the paper: described to ChalkLee AI or chosen from
- * the presets, which change its look and keep its words.
+ * The style of a cover, contents, header, footer or seal selected on the paper: described to ChalkLee AI or chosen
+ * from the presets, which change its look and keep its words.
  */
 export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview, on = true, onSwitch }: {
   editor: Editor;
@@ -51,8 +54,20 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
+  const seal = element === "seal" ? chalkLeeSealOf(layout.pageDecorations) : null;
+  const sealPreview = (change: Partial<ChalkLeeSeal>): ChalkLeePaperStylePreview | null => {
+    const decorations = chalkLeeSealDecorations(editor.state, change);
+    return decorations ? { element: "seal", decorations } : null;
+  };
 
-  const thumbs = element === "cover"
+  const thumbs = element === "seal"
+    ? CHALKLEE_SEAL_LOOKS.map(look => ({
+        id: look.id, name: look.name, current: seal?.look === look.id,
+        picture: <SealThumb look={look.id} seal={seal ?? CHALKLEE_SEAL_STANDARD} />,
+        preview: sealPreview({ look: look.id }),
+        pick: () => apply(chalkLeeSealTransaction(editor.state, { look: look.id }))
+      }))
+    : element === "cover"
     ? CHALKLEE_COVER_PRESETS.map(preset => ({
         id: preset.id, name: preset.name, current: chalkLeeCurrentCoverPreset(layout.cover)?.id === preset.id,
         picture: <CoverThumb style={preset.style} />,
@@ -67,14 +82,15 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         pick: () => apply(chalkLeeTocStyleTransaction(editor.state, preset.style))
       }))
     : CHALKLEE_RUNNING_PRESETS.map(preset => ({
-        id: preset.id, name: preset.name, current: chalkLeeCurrentRunningPreset(headerFooter, headerFooter[element])?.id === preset.id,
-        picture: <RunningThumb place={element} style={preset.style} />,
+        id: preset.id, name: preset.name, current: chalkLeeCurrentRunningPreset(headerFooter, headerFooter[element as "header" | "footer"])?.id === preset.id,
+        picture: <RunningThumb place={element as "header" | "footer"} style={preset.style} />,
         preview: { element, style: preset.style } as ChalkLeePaperStylePreview,
-        pick: () => apply(chalkLeeRunningStyleTransaction(editor.state, element, preset.style))
+        pick: () => apply(chalkLeeRunningStyleTransaction(editor.state, element as "header" | "footer", preset.style))
       }));
 
   // Its colour alone, whichever look it is in: the header's words and line, the contents' title, the cover's colour.
   const colour = ((): ChalkLeeLookColour | null => {
+    if (element === "seal") return seal ? { value: seal.color, shown: seal.color, reset: null, onChange: color => color && apply(chalkLeeSealTransaction(editor.state, { color })) } : null;
     if (element === "header" || element === "footer") {
       const line = headerFooter[element];
       if (!chalkLeeRunningLineVisible(line)) return null;
@@ -132,6 +148,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
               </div>
             </div>
           </section> : null}
+          {element === "seal" && seal ? <SealSettings seal={seal} current={() => chalkLeeSealOf((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations) ?? seal}
+            onChange={change => apply(chalkLeeSealTransaction(editor.state, change))} /> : null}
           {(element === "header" || element === "footer") && !layout.cover && !layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
             <div className="chalklee-property-card">
               <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
@@ -144,6 +162,75 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         </div>
       </> : null}
     </div>
+  );
+}
+
+/** What a student fills in, ticked in the order offered, and the pages the seal is on. */
+function SealSettings({ seal, current, onChange }: { seal: ChalkLeeSeal; current(): ChalkLeeSeal; onChange(change: Partial<ChalkLeeSeal>): void }) {
+  // Words ChalkLee AI or an older paper asked for stay offered after the usual ones, so they can be taken off.
+  const offered = [...CHALKLEE_SEAL_FIELDS, ...seal.fields.filter(field => !(CHALKLEE_SEAL_FIELDS as readonly string[]).includes(field))];
+  // Ticked against the paper as it is now, not as last drawn: quick clicks each count.
+  const toggle = (field: string) => {
+    const { fields } = current();
+    onChange({ fields: offered.filter(item => item === field ? !fields.includes(item) : fields.includes(item)) });
+  };
+  return <>
+    <section className="chalklee-inspector-section" aria-label="填写项">
+      <header><strong>填写项</strong></header>
+      <div className="chalklee-property-card chalklee-seal-fields">
+        <div className="chalklee-view-settings-chips">
+          {offered.map(field => {
+            const checked = seal.fields.includes(field);
+            return <button key={field} type="button" className="chalklee-view-settings-chip" aria-pressed={checked} onClick={() => toggle(field)}>
+              <span className="chalklee-view-settings-check" aria-hidden="true">{checked ? <Check size={11} strokeWidth={2.4} /> : null}</span>
+              <span>{field}</span>
+            </button>;
+          })}
+        </div>
+      </div>
+    </section>
+    <section className="chalklee-inspector-section" aria-label="显示">
+      <div className="chalklee-property-card">
+        <div className="chalklee-property-row">
+          <Files size={16} strokeWidth={1.75} aria-hidden="true" /><span>出现在</span>
+          <AppSelect className="chalklee-property-select" label="密封线出现在" menuWidth="fit" menuAlign="end"
+            value={seal.pages} options={SEAL_PAGES} onChange={value => onChange({ pages: value as ChalkLeeSeal["pages"] })} />
+        </div>
+      </div>
+    </section>
+  </>;
+}
+
+/**
+ * The left of a page in miniature: the seal as it reads, from the bottom up, its words breaking the line and the
+ * places to fill in outside it, then grey bars for the body.
+ */
+function SealThumb({ look: id, seal }: { look: ChalkLeeSealLook; seal: ChalkLeeSeal }) {
+  const look = CHALKLEE_SEAL_LOOKS.find(item => item.id === id) ?? CHALKLEE_SEAL_LOOKS[0];
+  const W = 110, H = 76, L = H, line = 30, words = 20, colour = seal.color;
+  const characters = [...look.words];
+  const room = Math.min(4.4, L / (characters.length + 1) / 2 - .6);
+  const marks = characters.map((mark, index) => ({ mark, at: L * (index + 1) / (characters.length + 1) }));
+  const segments = [0, ...marks.map(item => item.at + room)].map((from, index) => `M${from} ${line}H${index < marks.length ? marks[index].at - room : L}`).join("");
+  const dash = look.line === "dots" ? ".1 2" : look.line === "dashes" ? "3 1.6" : undefined;
+  // Two places to fill in are enough to read; their words in grey bars, as the other thumbnails draw words.
+  const fields = Math.min(2, seal.fields.length);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`}>
+      {[9, 16, 23, 30, 37, 44, 51, 58, 65].map((y, index, rows) => <rect key={y} x={46} y={y} width={index === rows.length - 1 ? 34 : 56} height={2.2} rx={1} fill="#d9d9e0" />)}
+      <g transform={`translate(0 ${H}) rotate(-90)`}>
+        {Array.from({ length: fields }, (_, index) => {
+          const x = L * (index * 2 + 1) / (fields * 2 + 1) - 8;
+          return <g key={index}>
+            <rect x={x} y={words - 3.4} width={7} height={2.6} rx={.8} fill={colour} opacity={.55} />
+            <line x1={x + 8.5} y1={words} x2={x + 22} y2={words} stroke={colour} strokeWidth={.5} />
+          </g>;
+        })}
+        <path d={segments} stroke={colour} strokeWidth={look.line === "solid" ? .6 : .8} strokeDasharray={dash} strokeLinecap={look.line === "dots" ? "round" : "butt"} fill="none" />
+        {marks.map(item => <text key={item.at} x={item.at} y={line + 1.9} fontSize={characters.length > 4 ? 4.8 : 5.4} textAnchor="middle" fill={colour}
+          fontFamily="'Songti SC', SimSun, serif">{item.mark}</text>)}
+      </g>
+    </svg>
   );
 }
 

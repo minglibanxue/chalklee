@@ -27,6 +27,9 @@
 /* 点页眉页脚的空白处选中整行，右侧显示它的样式；点文字仍原位编辑。 */
 .chalklee-running-line[data-selectable="true"] { pointer-events: auto; cursor: default; border-radius: 2pt; }
 .chalklee-running-line[data-selected="true"] { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: -2px; }
+/* 密封线：点它所在的左页边选中，与页眉页脚一样。 */
+.chalklee-seal-target { position: absolute; pointer-events: auto; cursor: default; border-radius: 2pt; }
+.chalklee-seal-target[data-selected="true"] { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: -2px; }
 
 .chalklee-running-slot { min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .chalklee-running-slot[data-slot="left"] { justify-self: start; }

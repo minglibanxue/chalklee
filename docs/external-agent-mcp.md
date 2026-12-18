@@ -177,7 +177,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | `metadata` | 文档属性中的年份 `year`、年级 `grade` 和备注 `note`；年份和年级写 `null` 恢复自动识别，备注写 `null` 删除。`workspace_search` 也按备注找文档 |
 | `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；框按标题对应同名或同义的框样式，各类题按第几类对应；模板没有给样子的框和特殊段落保留文档自己的样子；模板画了样子的标题按模板显示 |
 | `palette` | 整套外观换一种颜色，版面不变：`document_style_read` 返回的 `palettes` 中的名称，或 `#RRGGBB`；`null` 恢复模板原色。换模板时保留 |
-| `sealLine`、`watermark` | 首页左页边的密封线（`true`／`false`），每页正文下方的浅色斜字水印（最多 20 字，空字符串去掉）；属于文档，换模板时保留 |
+| `sealLine`、`watermark` | 左页边的密封线：`true` 加上标准的，`false` 去掉，或写 `{look, fields, color, pages}` 加上或修改（没写的不变）。`look` 为 `standard`、`notice`（“密封线内不要答题”）、`dashed`、`solid`、`binding`（“装订线”），`fields` 为线外的填写项（最多 8 项），`pages` 为 `first`（默认）、`odd` 或 `all`，从封面、目录之后算起。每页正文下方的浅色斜字水印最多 20 字，空字符串去掉。两者属于文档，换模板时保留 |
 
 CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入的 CSS 用到 `.chalklee-` 开头的内部类名时，结果中的 `selectorWarning` 会提醒改写。给题目样式设 `breakBefore: "page"` 可以让每道题另起一页。
 

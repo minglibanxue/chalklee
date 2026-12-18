@@ -134,6 +134,7 @@ import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
+import { CHALKLEE_SEAL_LOOKS, chalkLeeSealOf } from "../../../shared/document/paperMarks";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -1709,9 +1710,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       cover: chalkLeeCurrentCoverPreset(layout.cover)?.name ?? null,
       toc: chalkLeeCurrentTocPreset(layout.tableOfContents)?.name ?? null,
       header: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.header)?.name ?? null,
-      footer: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? null
+      footer: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? null,
+      seal: CHALKLEE_SEAL_LOOKS.find(look => look.id === chalkLeeSealOf(layout.pageDecorations)?.look)?.name ?? null
     };
-  }, [isSample, typesetting, layout.headerFooter, layout.cover, layout.tableOfContents]);
+  }, [isSample, typesetting, layout.headerFooter, layout.cover, layout.tableOfContents, layout.pageDecorations]);
   // 排版's 版面: a part of the paper that is on opens its settings, as a click on it on the paper does.
   const openPaperElementPage = useCallback((element: ChalkLeePaperElement) => {
     setPaperElementPageClosed(false);
@@ -5476,7 +5478,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPointerDown={(event) => {
             // A click anywhere but on the selected cover, contents, header or footer ends its selection: the blank
             // around the paper, its margins, and its words, even where the caret does not move.
-            if (event.button === 0 && !(event.target instanceof Element && event.target.closest(".chalklee-running-line, .chalklee-cover, .chalklee-toc-page"))) setPaperElement(null);
+            if (event.button === 0 && !(event.target instanceof Element && event.target.closest(".chalklee-running-line, .chalklee-cover, .chalklee-toc-page, .chalklee-seal-target"))) setPaperElement(null);
           }}>
           <div ref={paperViewportRef} className="chalklee-paper-viewport" style={{
             // Isolate movement of the page margins from the wrapped column fragments.

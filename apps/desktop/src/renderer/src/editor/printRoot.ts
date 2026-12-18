@@ -1,7 +1,7 @@
 import { isChalkLeeSeal } from "../../../shared/document/paperMarks";
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
-import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeePageAppearance, ChalkLeePageDecoration } from "@chalklee/format";
 import { outputSolutionEntries, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { chalkLeePaperFontFamilies, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeElementScale } from "./viewport";
@@ -169,10 +169,10 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
   clone.querySelector("[data-chalklee-front-spacer]")?.remove();
   const surface = clone.querySelector<HTMLElement>(".chalklee-editor-surface");
   surface?.style.removeProperty("clip-path");
-  // @page :first refers to the cover or contents. Anchor the seal to the start of the body instead.
+  // @page :first refers to the cover or contents. Anchor a seal on the first page of questions to the start of the body instead.
   if (front && surface && content) {
     const area = chalkLeePageDecorationArea(page, "left");
-    const picture = chalkLeePageDecorationPicture(content.appearance.pageDecorations?.filter(isChalkLeeSeal) ?? [], area, content.metadata.title);
+    const picture = chalkLeePageDecorationPicture(content.appearance.pageDecorations?.filter(item => isChalkLeeSeal(item) && (item.pages ?? "all") === "first") ?? [], area, content.metadata.title);
     if (picture) {
       const seal = document.createElement("img");
       seal.src = picture;
@@ -397,13 +397,17 @@ export function chalkLeeFrontPageCss(): string {
  * the odd and even pages after it each get the drawings meant for them.
  */
 export function chalkLeePageDecorationCss(document: ChalkLeeDocument, front = 0): string {
-  const decorations = (document.appearance.pageDecorations ?? []).filter(item => !front || !isChalkLeeSeal(item));
+  // After a cover or contents, a seal on the first page of questions is placed with the body. One on its odd pages
+  // or every page counts from that page; the front pages have no margins to draw it in.
+  const decorations = (document.appearance.pageDecorations ?? []).filter(item => !front || !isChalkLeeSeal(item) || (item.pages ?? "all") !== "first");
+  const shows = (decoration: ChalkLeePageDecoration, sample: number) => front && isChalkLeeSeal(decoration)
+    ? sample > front && chalkLeePageDecorationShows(decoration, sample - front) : chalkLeePageDecorationShows(decoration, sample);
   const rules: string[] = [];
   for (const [selector, sample] of [[":first", 1], [":right", 3], [":left", 2]] as const) {
     const boxes: string[] = [];
     for (const [place, box] of [["left", "left-middle"], ["right", "right-middle"]] as const) {
       if (!decorations.some(decoration => decoration.place === place)) continue;
-      const shown = decorations.filter(decoration => decoration.place === place && chalkLeePageDecorationShows(decoration, sample));
+      const shown = decorations.filter(decoration => decoration.place === place && shows(decoration, sample));
       const picture = chalkLeePageDecorationPicture(shown, chalkLeePageDecorationArea(document.appearance.page, place), document.metadata.title);
       boxes.push(`@${box} { content: ${picture ? `url("${picture}")` : "none"}; }`);
     }

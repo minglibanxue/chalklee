@@ -2,9 +2,9 @@ import type { EditorState } from "@tiptap/pm/state";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
-  chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
+  chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
-import { chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
+import { chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, type ChalkLeeSeal } from "../../../shared/document/paperMarks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -95,26 +95,44 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   return transaction.setDocAttribute("runtimeLayout", next);
 }
 
-/** A cover, contents, header or footer, selected on the paper to show its own style panel. */
-export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer";
+/** A cover, contents, header, footer or seal, selected on the paper to show its own style panel. */
+export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal";
 
 /** A look shown on the paper while its thumbnail is pointed at; never written to the document. */
 export type ChalkLeePaperStylePreview =
   | { element: "header" | "footer"; style: ChalkLeeRunningLineStyle }
   | { element: "cover"; style: ChalkLeeCoverStyle }
   | { element: "toc"; style: ChalkLeeTableOfContentsStyle }
+  | { element: "seal"; decorations: ChalkLeePageDecoration[] }
   | { element: "questionNumbering"; style: ChalkLeeQuestionNumbering };
 
 /** The layout as the paper shows it, with a previewed look in place of the element's own. */
 export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, preview: ChalkLeePaperStylePreview | null): ChalkLeeEditorLayout {
   if (!preview) return layout;
   if (preview.element === "questionNumbering") return { ...layout, questionNumbering: preview.style };
+  if (preview.element === "seal") return { ...layout, pageDecorations: preview.decorations };
   if (preview.element === "cover") return layout.cover ? { ...layout, cover: withCoverStyle(layout.cover, preview.style) } : layout;
   if (preview.element === "toc") return layout.tableOfContents ? { ...layout, tableOfContents: withTocStyle(layout.tableOfContents, preview.style) } : layout;
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const line = headerFooter[preview.element];
   if (!chalkLeeRunningLineVisible(line)) return layout;
   return { ...layout, headerFooter: { ...headerFooter, [preview.element]: withRunningStyle(line, preview.style) } };
+}
+
+/** The paper's drawings with its seal set as asked, for a look shown on the paper or chosen; none without a seal. */
+export function chalkLeeSealDecorations(state: EditorState, seal: Partial<ChalkLeeSeal>): ChalkLeePageDecoration[] | null {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  if (!layout || !page || !chalkLeeSealOf(layout.pageDecorations)) return null;
+  return chalkLeeWithSeal(layout.pageDecorations, page, seal);
+}
+
+/** One undoable step that changes how the seal is drawn: its look, what it asks for, its colour, its pages. */
+export function chalkLeeSealTransaction(state: EditorState, seal: Partial<ChalkLeeSeal>) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const decorations = chalkLeeSealDecorations(state, seal);
+  if (!layout || !decorations || JSON.stringify(decorations) === JSON.stringify(layout.pageDecorations)) return null;
+  return state.tr.setDocAttribute("runtimeLayout", { ...layout, pageDecorations: decorations });
 }
 
 /** One undoable step that gives a header or footer a new look; its words stay as they are. */

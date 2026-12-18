@@ -26,7 +26,7 @@ export type ChalkLeeInspectorPage = "document" | "selection";
 export const chalkLeeInspectorPane = (tab: ChalkLeeInspectorTab): ChalkLeeInspectorPage => tab === "document" ? "document" : "selection";
 
 /** The names of a cover, contents, header and footer, as their pages over the document's are titled. */
-export const CHALKLEE_PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚" } as const satisfies Record<ChalkLeePaperElement, string>;
+export const CHALKLEE_PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线" } as const satisfies Record<ChalkLeePaperElement, string>;
 
 /** A box as the box page names it: its title, or its place among the paper's boxes. */
 export interface ChalkLeeInspectorBox { id: string; label: string }
@@ -104,7 +104,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.knowledge?.id === next.knowledge?.id && current.knowledge?.label === next.knowledge?.label && current.knowledgePieces === next.knowledgePieces
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
-    && (["cover", "toc", "header", "footer"] as const).every(element => current.paperLabels?.[element] === next.paperLabels?.[element])
+    && (["cover", "toc", "header", "footer", "seal"] as const).every(element => current.paperLabels?.[element] === next.paperLabels?.[element])
     && current.openPaperElement === next.openPaperElement
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage

@@ -7,7 +7,7 @@ import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookHasColours, chalkLeePaletteNamed } from "../document/palettes";
-import { chalkLeePageWithSealRoom, isChalkLeeSeal, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "../document/paperMarks";
+import { chalkLeePageWithSealRoom, isChalkLeeSeal, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks, chalkLeeWithSeal, type ChalkLeeSeal } from "../document/paperMarks";
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
@@ -70,8 +70,8 @@ export type AgentDesignPatch = {
   tableOfContents?: (Omit<ChalkLeeTableOfContents, "style"> & { style?: ChalkLeeTableOfContentsStyle | string }) | null;
   /** Every drawing on the page itself, replacing the current ones; null or [] removes them. */
   pageDecorations?: ChalkLeePageDecoration[] | null;
-  /** 密封线 on the first page. */
-  sealLine?: boolean;
+  /** 密封线 in the left margin: on or off, or on as described; what is not described stays. */
+  sealLine?: boolean | Partial<ChalkLeeSeal>;
   /** Words drawn faintly across every page; "" for none. */
   watermark?: string;
   /** The look in other colours: a palette's name or #RRGGBB; null is the template's own. Applied after `layout`, before the rest. */
@@ -238,13 +238,15 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     next.appearance.page = page;
   }
   if (patch.sealLine !== undefined || patch.watermark !== undefined || patch.page && next.appearance.pageDecorations) {
-    if (patch.sealLine ?? next.appearance.pageDecorations?.some(isChalkLeeSeal)) {
+    const sealOn = patch.sealLine === undefined ? undefined : patch.sealLine !== false;
+    if (sealOn ?? next.appearance.pageDecorations?.some(isChalkLeeSeal)) {
       const page = chalkLeePageWithSealRoom(next.appearance.page);
       if (!page) throw new Error("左侧没有空间放密封线，请先调整页边距或栏数。");
       next.appearance.page = page;
     }
-    const decorations = chalkLeeWithPaperMarks(chalkLeePaperMarksRedrawn(next.appearance.pageDecorations, next.appearance.page), next.appearance.page,
-      { ...(patch.sealLine !== undefined ? { seal: patch.sealLine } : {}), ...(patch.watermark !== undefined ? { watermark: patch.watermark } : {}) });
+    let decorations = chalkLeeWithPaperMarks(chalkLeePaperMarksRedrawn(next.appearance.pageDecorations, next.appearance.page), next.appearance.page,
+      { ...(sealOn !== undefined ? { seal: sealOn } : {}), ...(patch.watermark !== undefined ? { watermark: patch.watermark } : {}) });
+    if (typeof patch.sealLine === "object") decorations = chalkLeeWithSeal(decorations, next.appearance.page, patch.sealLine);
     if (decorations.length) next.appearance.pageDecorations = decorations;
     else delete next.appearance.pageDecorations;
   }

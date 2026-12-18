@@ -5,7 +5,7 @@
  */
 
 /** Things drawn on the paper itself (seal lines, a header column, watermarks), and restyling one paper element. */
-export const PAPER_ELEMENTS_GUIDE = `卷头、密封线、装订线、侧栏、水印、正文外框这类画在纸张上的东西用 document_style_update 的 pageDecorations。老师说“加密封线”“卷头在左侧”，指在试卷左页边竖排学校、班级、姓名、考号并画虚线，不是把正文里的一行左对齐：按老师要的栏目画在 left，同时加宽左页边；正文里原有的“班级、姓名”卷头行随之删除，避免重复。老师要给页眉、页脚换样子（如“给页眉设计一个新样式：……”）时，按 document_style_read 的 guide.paperElements 只改它的外观。给标题、题号、答案和解析换样子（如“给题号设计一个新样式：……”）时，分别按 guide.headings、guide.questionNumbering、guide.solutions 只改这一部分。`;
+export const PAPER_ELEMENTS_GUIDE = `老师说“加密封线”“卷头在左侧”“装订线”，指在试卷左页边竖排学校、班级、姓名、考号并画线，不是把正文里的一行左对齐：用 document_style_update 的 sealLine，按老师要的填写项、样子、颜色和页面设置（“给密封线设计一个新样式：……”也这样改）；正文里原有的“班级、姓名”卷头行随之删除，避免重复。sealLine 做不到的卷头（如带考场号方框、条形码区）和侧栏、正文外框这类画在纸张上的东西，用 pageDecorations 画在 left、right 或 content，同时加宽相应页边。老师要给页眉、页脚换样子（如“给页眉设计一个新样式：……”）时，按 document_style_read 的 guide.paperElements 只改它的外观。给标题、题号、答案和解析换样子（如“给题号设计一个新样式：……”）时，分别按 guide.headings、guide.questionNumbering、guide.solutions 只改这一部分。`;
 /** Slides, animation, backgrounds, covers, contents and box styles follow the guide document_style_read returns. */
 export const SLIDES_GUIDE = `老师说做成课件、一页一题、投屏用，或要动画讲解、底纹、封面、目录时，先 document_style_read，按其 guide 的 slides、animation、background、cover、tableOfContents 来做。老师要设计或更换框样式时，同样先 document_style_read，按 guide 的 boxStyle 来做。`;
 /** A web page for something to click or drag in class: one offline file, checked in a preview. */
