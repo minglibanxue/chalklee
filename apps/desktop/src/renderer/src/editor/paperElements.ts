@@ -4,7 +4,10 @@ import {
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
-import { chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, type ChalkLeeSeal } from "../../../shared/document/paperMarks";
+import {
+  chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
+  type ChalkLeeSeal, type ChalkLeeWatermark
+} from "../../../shared/document/paperMarks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -14,11 +17,13 @@ export type ChalkLeePaperElements = {
   citations: boolean | null;
   /** Null where no question has a difficulty. */
   difficulty: boolean | null;
-  /** 密封线 on the first page, and the words of a 水印; empty for none. */
+  /** 密封线, and the words of a 水印 (empty for none or a picture). */
   seal: boolean;
   watermark: string;
+  watermarkImage: boolean;
 };
-export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations" | "difficulty"> & { citations: boolean; difficulty: boolean }>;
+/** Empty words take off a watermark of either kind. */
+export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations" | "difficulty" | "watermarkImage"> & { citations: boolean; difficulty: boolean }>;
 
 /** A header turned on names the document at its left; a footer counts the pages as documents do by default. */
 const STANDARD_HEADER = { left: "{title}" };
@@ -78,7 +83,7 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
     else delete next.showDifficulty;
     changed = true;
   }
-  const marks = { ...(patch.seal !== undefined && patch.seal !== current.seal ? { seal: patch.seal } : {}), ...(patch.watermark !== undefined && patch.watermark.trim() !== current.watermark ? { watermark: patch.watermark } : {}) };
+  const marks = { ...(patch.seal !== undefined && patch.seal !== current.seal ? { seal: patch.seal } : {}), ...(patch.watermark !== undefined && (patch.watermark.trim() !== current.watermark || !patch.watermark.trim() && current.watermarkImage) ? { watermark: patch.watermark } : {}) };
   const transaction = state.tr;
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (Object.keys(marks).length && page) {
@@ -95,22 +100,22 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   return transaction.setDocAttribute("runtimeLayout", next);
 }
 
-/** A cover, contents, header, footer or seal, selected on the paper to show its own style panel. */
-export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal";
+/** A cover, contents, header, footer, seal or watermark, selected on the paper to show its own style panel. */
+export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal" | "watermark";
 
 /** A look shown on the paper while its thumbnail is pointed at; never written to the document. */
 export type ChalkLeePaperStylePreview =
   | { element: "header" | "footer"; style: ChalkLeeRunningLineStyle }
   | { element: "cover"; style: ChalkLeeCoverStyle }
   | { element: "toc"; style: ChalkLeeTableOfContentsStyle }
-  | { element: "seal"; decorations: ChalkLeePageDecoration[] }
+  | { element: "seal" | "watermark"; decorations: ChalkLeePageDecoration[] }
   | { element: "questionNumbering"; style: ChalkLeeQuestionNumbering };
 
 /** The layout as the paper shows it, with a previewed look in place of the element's own. */
 export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, preview: ChalkLeePaperStylePreview | null): ChalkLeeEditorLayout {
   if (!preview) return layout;
   if (preview.element === "questionNumbering") return { ...layout, questionNumbering: preview.style };
-  if (preview.element === "seal") return { ...layout, pageDecorations: preview.decorations };
+  if ("decorations" in preview) return { ...layout, pageDecorations: preview.decorations };
   if (preview.element === "cover") return layout.cover ? { ...layout, cover: withCoverStyle(layout.cover, preview.style) } : layout;
   if (preview.element === "toc") return layout.tableOfContents ? { ...layout, tableOfContents: withTocStyle(layout.tableOfContents, preview.style) } : layout;
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
@@ -133,6 +138,19 @@ export function chalkLeeSealTransaction(state: EditorState, seal: Partial<ChalkL
   const decorations = chalkLeeSealDecorations(state, seal);
   if (!layout || !decorations || JSON.stringify(decorations) === JSON.stringify(layout.pageDecorations)) return null;
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, pageDecorations: decorations });
+}
+
+/** One undoable step that changes the watermark: its words or picture, place, size, angle, depth or pages. */
+export function chalkLeeWatermarkTransaction(state: EditorState, change: Partial<ChalkLeeWatermark>) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  if (!layout || !page || !chalkLeeWatermarkOf(layout.pageDecorations) && change.kind !== "image") return null;
+  const decorations = chalkLeeWithWatermark(layout.pageDecorations, page, change);
+  if (JSON.stringify(decorations) === JSON.stringify(layout.pageDecorations ?? [])) return null;
+  const next = { ...layout };
+  if (decorations.length) next.pageDecorations = decorations;
+  else delete next.pageDecorations;
+  return state.tr.setDocAttribute("runtimeLayout", next);
 }
 
 /** One undoable step that gives a header or footer a new look; its words stay as they are. */

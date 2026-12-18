@@ -1070,7 +1070,7 @@
       "additionalProperties": false,
       "required": ["place", "svg"],
       "properties": {
-        "place": { "enum": ["left", "right", "content"] },
+        "place": { "enum": ["left", "right", "content", "page"] },
         "pages": { "enum": ["all", "first", "rest", "odd", "even"] },
         "svg": { "type": "string", "minLength": 4, "maxLength": 60000, "pattern": "^\\s*<svg[\\s>]" }
       }

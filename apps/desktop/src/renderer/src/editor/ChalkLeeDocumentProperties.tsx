@@ -224,7 +224,9 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, pa
     {openRow("toc", "目录", TableOfContents, Boolean(elements.tableOfContents), on => ({ tableOfContents: on ? {} : null }))}
     {runningLines}
     {openRow("seal", "密封线", PanelLeftDashed, elements.seal, seal => ({ seal }))}
-    <WatermarkRow value={elements.watermark} onChange={onChange ? watermark => onChange({ watermark }) : undefined} />
+    {openPaperElement ? openRow("watermark", "水印", Stamp, Boolean(elements.watermark || elements.watermarkImage), on => ({ watermark: on ? "内部资料" : "" }))
+      : elements.watermarkImage ? row("水印", Stamp, true, () => ({ watermark: "" }))
+      : <WatermarkRow value={elements.watermark} onChange={onChange ? watermark => onChange({ watermark }) : undefined} />}
     {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
     {elements.difficulty !== null ? row("题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
   </>;

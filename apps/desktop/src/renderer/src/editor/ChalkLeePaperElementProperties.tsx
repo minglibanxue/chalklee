@@ -1,8 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { useEffect, useMemo, useRef } from "react";
-import { Check, EyeOff, Files, ListTree } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, EyeOff, Files, ImageIcon, ListTree, Type } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
   type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
@@ -15,15 +15,22 @@ import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
-import { CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, chalkLeeSealOf, type ChalkLeeSeal, type ChalkLeeSealLook } from "../../../shared/document/paperMarks";
+import {
+  CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf,
+  type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
+} from "../../../shared/document/paperMarks";
+import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
+import { chalkLeeWatermarkImage } from "./watermarkImage";
+import { chalkLeePageDecorationArea } from "@chalklee/format";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
+  chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
-const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线" };
+const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印" };
 
 const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
 
@@ -60,7 +67,9 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
     return decorations ? { element: "seal", decorations } : null;
   };
 
-  const thumbs = element === "seal"
+  // A watermark is its words or picture: what it shows is chosen first, then how it is drawn.
+  const thumbs = element === "watermark" ? []
+    : element === "seal"
     ? CHALKLEE_SEAL_LOOKS.map(look => ({
         id: look.id, name: look.name, current: seal?.look === look.id,
         picture: <SealThumb look={look.id} seal={seal ?? CHALKLEE_SEAL_STANDARD} />,
@@ -126,7 +135,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
         <div className="chalklee-box-style-gallery">
           {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
-          <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
+          {thumbs.length ? <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
             current={thumbs.find(thumb => thumb.current)?.id ?? ""} colour={colour}>
             {thumbs.map(thumb => (
               <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
@@ -137,7 +146,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
                 <small>{thumb.name}</small>
               </button>
             ))}
-          </ChalkLeeLookChoices>
+          </ChalkLeeLookChoices> : null}
+          {element === "watermark" ? <WatermarkSettings editor={editor} layout={layout} onChange={change => apply(chalkLeeWatermarkTransaction(editor.state, change))} /> : null}
           {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
             <div className="chalklee-property-card">
               <div className="chalklee-property-row">
@@ -163,6 +173,125 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
       </> : null}
     </div>
   );
+}
+
+const WATERMARK_SIZES = { text: [[.6, "小"], [.8, "中"], [1, "大"]], image: [[.25, "小"], [.5, "中"], [.8, "大"]] } as const;
+const WATERMARK_DEPTHS = [[.08, "很浅"], [.13, "浅"], [.2, "适中"], [.3, "深"]] as const;
+const WATERMARK_ANGLES = [[0, "水平"], [-32, "倾斜"]] as const;
+const WATERMARK_PAGES = [{ value: "all", label: "每页" }, { value: "first", label: "第一页" }];
+const near = (a: number, b: number) => Math.abs(a - b) < .006;
+/** Choices for a value, the one set among them; one set by dragging on the paper reads 自定义. */
+const choices = (values: readonly (readonly [number, string])[], value: number) => {
+  const options = values.map(([amount, label]) => ({ value: String(amount), label }));
+  const chosen = values.find(([amount]) => near(amount, value));
+  return { options: chosen ? options : [...options, { value: String(value), label: "自定义", disabled: true }], value: String(chosen ? chosen[0] : value) };
+};
+
+/**
+ * A watermark's words or picture, then how it is drawn. It is also moved and sized by dragging it on the paper, where
+ * it is framed while this page is open; the place chosen here sets it in the middle or a corner of the body.
+ */
+function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layout: ChalkLeeEditorLayout; onChange(change: Partial<ChalkLeeWatermark>): void }) {
+  const watermark = chalkLeeWatermarkOf(layout.pageDecorations);
+  const [draft, setDraft] = useState(watermark?.text ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => setDraft(watermark?.text ?? ""), [watermark?.text]);
+  if (!watermark) return null;
+  const page = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance;
+  const keepWords = () => { if (draft.trim() && draft.trim() !== watermark.text) onChange({ kind: "text", text: draft }); else setDraft(watermark.text); };
+  const chooseImage = async () => {
+    if (choosing) return;
+    setChoosing(true);
+    setProblem(null);
+    try {
+      const result = await window.chalkLee.chooseChalkLeeImage();
+      if (result.canceled) return;
+      const { image, ratio } = await chalkLeeWatermarkImage(new Uint8Array(result.data), result.mediaType);
+      onChange({ kind: "image", image, ratio });
+    } catch (error) {
+      setProblem(`这张图片用不了：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setChoosing(false);
+    }
+  };
+  // The middle of the body, or a corner with the watermark as it is drawn, turned, a little in from the edges.
+  const area = chalkLeePageDecorationArea(page, "content");
+  const box = chalkLeeWatermarkBox(page, watermark), turn = Math.abs(box.angle) * Math.PI / 180;
+  const across = (Math.abs(box.width * Math.cos(turn)) + Math.abs(box.height * Math.sin(turn))) / 2 + 12;
+  const down = (Math.abs(box.width * Math.sin(turn)) + Math.abs(box.height * Math.cos(turn))) / 2 + 12;
+  const left = Math.min(.5, across / Math.max(1, area.width)), top = Math.min(.5, down / Math.max(1, area.height));
+  const places = [["middle", "居中", .5, .5], ["top-left", "左上", left, top], ["top-right", "右上", 1 - left, top], ["bottom-left", "左下", left, 1 - top], ["bottom-right", "右下", 1 - left, 1 - top]] as const;
+  const place = places.find(([, , x, y]) => near(x, watermark.x) && near(y, watermark.y));
+  const size = choices(WATERMARK_SIZES[watermark.kind], watermark.size), depth = choices(WATERMARK_DEPTHS, watermark.opacity), angle = choices(WATERMARK_ANGLES, watermark.angle);
+  return <>
+    <section className="chalklee-inspector-section" aria-label="内容">
+      <header><strong>内容</strong></header>
+      <div className="chalklee-property-card">
+        <div className="chalklee-property-row">
+          <span>类型</span>
+          <div className="chalklee-segmented" role="radiogroup" aria-label="水印类型">
+            <button type="button" role="radio" aria-checked={watermark.kind === "text"} onClick={() => watermark.kind === "text" || onChange({ kind: "text", text: watermark.text || "内部资料" })}>
+              <Type size={13} aria-hidden="true" />文字
+            </button>
+            <button type="button" role="radio" aria-checked={watermark.kind === "image"} onClick={() => watermark.kind === "image" || (watermark.image ? onChange({ kind: "image" }) : void chooseImage())}>
+              <ImageIcon size={13} aria-hidden="true" />图片
+            </button>
+          </div>
+        </div>
+        {watermark.kind === "text" ? <div className="chalklee-property-row">
+          <span>文字</span>
+          <input className="chalklee-watermark-field" aria-label="水印文字" placeholder="如学校名" value={draft} maxLength={CHALKLEE_WATERMARK_MAX_LENGTH}
+            onChange={event => setDraft(event.target.value)} onBlur={keepWords}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") { event.preventDefault(); keepWords(); }
+              else if (event.key === "Escape" && draft !== watermark.text) { event.preventDefault(); event.stopPropagation(); setDraft(watermark.text); }
+            }} />
+        </div> : <div className="chalklee-property-row chalklee-watermark-image-row">
+          <span>图片</span>
+          {watermark.image ? <img className="chalklee-watermark-image" src={watermark.image} alt="" /> : null}
+          <button type="button" className="chalklee-property-action" disabled={choosing} onClick={() => void chooseImage()}>{watermark.image ? "换一张" : "选择图片"}</button>
+        </div>}
+        {problem ? <div className="chalklee-property-row chalklee-watermark-problem" role="alert"><span>{problem}</span></div> : null}
+      </div>
+    </section>
+    <section className="chalklee-inspector-section" aria-label="外观">
+      <header><strong>外观</strong></header>
+      <div className="chalklee-property-card">
+        {watermark.kind === "text" ? <div className="chalklee-property-row">
+          <span>颜色</span>
+          <ChalkLeeStyleColor label="水印的颜色" value={watermark.color} reset={null} onChange={color => color && onChange({ color })} />
+        </div> : null}
+        <div className="chalklee-property-row">
+          <span>大小</span>
+          <AppSelect className="chalklee-property-select" label="水印大小" menuWidth="fit" menuAlign="end" value={size.value} options={size.options}
+            onChange={value => onChange({ size: Number(value) })} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>深浅</span>
+          <AppSelect className="chalklee-property-select" label="水印深浅" menuWidth="fit" menuAlign="end" value={depth.value} options={depth.options}
+            onChange={value => onChange({ opacity: Number(value) })} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>角度</span>
+          <AppSelect className="chalklee-property-select" label="水印角度" menuWidth="fit" menuAlign="end" value={angle.value} options={angle.options}
+            onChange={value => onChange({ angle: Number(value) })} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>位置</span>
+          <AppSelect className="chalklee-property-select" label="水印位置" menuWidth="fit" menuAlign="end" value={place?.[0] ?? "custom"}
+            options={[...places.map(([value, label]) => ({ value, label })), ...(place ? [] : [{ value: "custom", label: "自定义", disabled: true }])]}
+            onChange={value => { const chosen = places.find(([id]) => id === value); if (chosen) onChange({ x: chosen[2], y: chosen[3] }); }} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>出现在</span>
+          <AppSelect className="chalklee-property-select" label="水印出现在" menuWidth="fit" menuAlign="end" value={watermark.pages} options={WATERMARK_PAGES}
+            onChange={value => onChange({ pages: value as ChalkLeeWatermark["pages"] })} />
+        </div>
+      </div>
+    </section>
+  </>;
 }
 
 /** What a student fills in, ticked in the order offered, and the pages the seal is on. */

@@ -604,12 +604,13 @@ export type ChalkLeeTableOfContentsStyle = {
 
 /**
  * An SVG drawn into one area of every chosen page. `left` and `right` are the side margins; `content` is the
- * body area, drawn faintly under the text (watermarks, a frame round the text). The drawing is sized to its
- * area in points: give the root a viewBox of that size, or lay it out in percentages. `{title}` is replaced.
+ * body area, drawn faintly under the text (watermarks, a frame round the text); `page` is the whole sheet, under
+ * the text, header and footer alike. The drawing is sized to its area in points: give the root a viewBox of that
+ * size, or lay it out in percentages. `{title}` is replaced.
  */
 export type ChalkLeePageDecoration = {
-  place: "left" | "right" | "content";
-  /** Default `all`. `rest` is every page but the first; a `content` decoration can be on all pages or the first. */
+  place: "left" | "right" | "content" | "page";
+  /** Default `all`. `rest` is every page but the first; a `content` or `page` decoration can be on all pages or the first. */
   pages?: "all" | "first" | "rest" | "odd" | "even";
   svg: string;
 };

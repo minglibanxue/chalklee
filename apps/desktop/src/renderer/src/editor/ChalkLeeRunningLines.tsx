@@ -6,7 +6,8 @@ import {
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { chalkLeePaperDecorationShows, isChalkLeeSeal } from "../../../shared/document/paperMarks";
+import { chalkLeePaperDecorationShows, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
+import { chalkLeeWatermarkTransaction } from "./paperElements";
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
@@ -61,7 +62,7 @@ export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place,
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: next });
 }
 
-export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect, guides }: {
+export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect, guides, onWatermarkMoving }: {
   editor: Editor | null;
   editable: boolean;
   layout: ChalkLeeEditorLayout;
@@ -76,6 +77,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   /** The header, footer or seal selected on the paper, outlined on every page. */
   selected?: ChalkLeePaperElement | null;
   onSelect?(element: ChalkLeePaperElement): void;
+  /** While the watermark is dragged, the paper leaves it out: its picture follows the pointer here. */
+  onWatermarkMoving?(moving: boolean): void;
   /** While laying out: the margins' lines across each page, and the columns' edges. Never printed. */
   guides?: boolean;
 }) {
@@ -158,6 +161,85 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
       onClick={() => onSelect?.("seal")}
       style={{ top: pageTop(page) + sealArea.y * 4 / 3, left: sealArea.x * 4 / 3, width: sealArea.width * 4 / 3, height: sealArea.height * 4 / 3 }} />
   );
+  // The watermark, while its page is open: framed on each page it is on, dragged to move it and by a corner to size it.
+  // While dragging, a picture of it alone follows the pointer and the drawing is changed once, when it is let go.
+  const watermark = editor && selected === "watermark" ? chalkLeeWatermarkOf(layout.pageDecorations) : null;
+  const [moving, setMoving] = useState<{ dx: number; dy: number; scale: number } | null>(null);
+  const bodyArea = chalkLeePageDecorationArea(paper, "content"), sheetArea = chalkLeePageDecorationArea(paper, "page");
+  const watermarkBox = watermark ? chalkLeeWatermarkBox(paper, watermark) : null;
+  // Drawn over the body, or over the whole page once it reaches past the body.
+  const watermarkArea = chalkLeePageDecorationArea(paper, layout.pageDecorations?.find(isChalkLeeWatermark)?.place ?? "content");
+  const watermarkAlone = useMemo(() => {
+    const drawn = layout.pageDecorations?.find(isChalkLeeWatermark);
+    return moving && drawn ? chalkLeePageDecorationPicture([drawn], chalkLeePageDecorationArea(paper, drawn.place), title) : null;
+  }, [moving !== null, layout.pageDecorations, paper, title]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The paper draws the watermark into it; while it is dragged, its picture here follows the pointer instead.
+  useEffect(() => { onWatermarkMoving?.(moving !== null); }, [moving !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dragWatermark = (event: React.PointerEvent<HTMLElement>, resize: boolean) => {
+    if (event.button !== 0 || !editor || !watermark || !watermarkBox) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const frame = (event.currentTarget.closest(".chalklee-watermark-frame") ?? event.currentTarget) as HTMLElement;
+    const sheet = frame.closest<HTMLElement>(".chalklee-paper");
+    const zoom = sheet && sheet.offsetWidth ? sheet.getBoundingClientRect().width / sheet.offsetWidth : 1;
+    const centre = frame.getBoundingClientRect();
+    const cx = centre.left + centre.width / 2, cy = centre.top + centre.height / 2;
+    const reach = Math.max(4, Math.hypot(event.clientX - cx, event.clientY - cy));
+    const startX = event.clientX, startY = event.clientY;
+    const [smallest, largest] = watermark.kind === "image" ? [.05, 1] : [.2, 1.6];
+    let change = { dx: 0, dy: 0, scale: 1 };
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const move = (next: PointerEvent) => {
+      if (resize) {
+        const scale = Math.hypot(next.clientX - cx, next.clientY - cy) / reach;
+        change = { dx: 0, dy: 0, scale: Math.min(largest, Math.max(smallest, watermark.size * scale)) / watermark.size };
+      } else {
+        // In points; the centre stays on the body.
+        const dx = (next.clientX - startX) / zoom * 3 / 4, dy = (next.clientY - startY) / zoom * 3 / 4;
+        // The centre stays on the paper: into the margins, the header and the footer, not past the edge.
+        const x = bodyArea.x + watermarkBox.x, y = bodyArea.y + watermarkBox.y;
+        change = { dx: Math.min(sheetArea.width - x, Math.max(-x, dx)), dy: Math.min(sheetArea.height - y, Math.max(-y, dy)), scale: 1 };
+      }
+      setMoving(change);
+    };
+    const end = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+      setMoving(null);
+      if (Math.abs(change.dx) < .5 && Math.abs(change.dy) < .5 && Math.abs(change.scale - 1) < .005) return;
+      const transaction = chalkLeeWatermarkTransaction(editor.state, resize ? { size: watermark.size * change.scale }
+        : { x: (watermarkBox.x + change.dx) / Math.max(1, bodyArea.width), y: (watermarkBox.y + change.dy) / Math.max(1, bodyArea.height) });
+      if (transaction) editor.view.dispatch(closeHistory(transaction));
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  };
+  const watermarkDrawn = watermark ? layout.pageDecorations?.find(isChalkLeeWatermark) : undefined;
+  const watermarkOn = (page: number) => Boolean(watermarkDrawn && chalkLeePaperDecorationShows(watermarkDrawn, page + 1, front));
+  const watermarkFrame = (page: number) => !watermark || !watermarkBox || !watermarkOn(page) ? null : (
+    <div key={`watermark-${page}`} className="chalklee-watermark-frame" title="拖动移动，拖动角上调整大小"
+      onPointerDown={event => dragWatermark(event, false)}
+      style={{
+        left: (bodyArea.x + watermarkBox.x + (moving?.dx ?? 0)) * 4 / 3, top: pageTop(page) + (bodyArea.y + watermarkBox.y + (moving?.dy ?? 0)) * 4 / 3,
+        width: watermarkBox.width * (moving?.scale ?? 1) * 4 / 3, height: watermarkBox.height * (moving?.scale ?? 1) * 4 / 3,
+        transform: `translate(-50%, -50%) rotate(${watermarkBox.angle}deg)`
+      }}>
+      {(["nw", "ne", "sw", "se"] as const).map(corner => <span key={corner} className="chalklee-watermark-handle" data-corner={corner}
+        onPointerDown={event => dragWatermark(event, true)} />)}
+    </div>
+  );
+  const watermarkFollowing = (page: number) => !watermarkAlone || !moving || !watermarkBox || !watermarkOn(page) ? null : (
+    <div key={`watermark-moving-${page}`} className="chalklee-page-decoration" data-moving="true" aria-hidden="true" style={{
+      top: pageTop(page) + watermarkArea.y * 4 / 3, left: watermarkArea.x * 4 / 3, width: watermarkArea.width * 4 / 3, height: watermarkArea.height * 4 / 3,
+      backgroundImage: `url("${watermarkAlone}")`,
+      transformOrigin: `${(bodyArea.x + watermarkBox.x - watermarkArea.x) * 4 / 3}px ${(bodyArea.y + watermarkBox.y - watermarkArea.y) * 4 / 3}px`,
+      transform: `translate(${moving.dx * 4 / 3}px, ${moving.dy * 4 / 3}px) scale(${moving.scale})`
+    }} />
+  );
   const bodyGuide = (page: number) => page < front ? null : (
     <div key={`guide-${page}`} className="chalklee-paper-guide" aria-hidden="true" style={{ top: pageTop(page), width: pageWidthPx, height: pageHeightPx }}>
       <i data-axis="x" style={{ top }} /><i data-axis="x" style={{ top: bottom }} />
@@ -167,15 +249,15 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   );
   return (
     <div className="chalklee-paper-running" aria-label="页眉页脚">
-      {/* A watermark sits over the text and blends under it; side drawings are drawn with the paper, below the controls. */}
-      <ChalkLeePageDecorationLayer layout={layout} page={paper} title={title} pageCount={pageCount} front={front} pageHeightPx={pageHeightPx} places={["content"]} />
+      {/* Page drawings are drawn with the paper, under the text; a watermark being dragged follows the pointer here. */}
+      {watermarkAlone ? [...pages].map(watermarkFollowing) : null}
       {guides ? [...pages].map(bodyGuide) : null}
-      {[...pages].flatMap(page => [sheet("header", page), sheet("footer", page), sealTarget(page)])}
+      {[...pages].flatMap(page => [sheet("header", page), sheet("footer", page), sealTarget(page), watermarkFrame(page)])}
     </div>
   );
 });
 
-type DecorationPlace = "content" | "left" | "right";
+type DecorationPlace = "page" | "content" | "left" | "right";
 
 /** Page drawings for the given areas, positioned on every sheet that shows them. */
 export function ChalkLeePageDecorationLayer({ layout, page, title, pageCount, front, pageHeightPx, places }: {

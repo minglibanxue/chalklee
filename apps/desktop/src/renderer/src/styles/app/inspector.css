@@ -710,3 +710,21 @@
 .chalklee-watermark-field { flex: none; width: 132px; height: 24px; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); text-align: right; }
 .chalklee-watermark-field::placeholder { color: var(--cm-ui-subtle); }
 .chalklee-watermark-field:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
+
+/* 水印：文字或图片两种，用分段按钮切换；图片在行内显示缩略图。 */
+.chalklee-segmented {
+  flex: none; display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 2px;
+  border-radius: 7px; background: var(--cm-neutral-step-4);
+}
+.chalklee-segmented > button {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px;
+  color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-segmented > button[aria-checked="true"] {
+  color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); font-weight: 600;
+  box-shadow: 0 1px 1px rgb(var(--cm-theme-shadow-rgb) / .08), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .1);
+}
+/* On the watermark's page as on the 版面 row: a short field at the row's end, its name beside it. */
+.chalklee-question-settings .chalklee-property-row > .chalklee-watermark-field { flex: none; width: 132px; min-width: 0; height: 24px; border-width: .5px; }
+.chalklee-watermark-image { flex: none; width: 40px; height: 24px; object-fit: contain; border: .5px solid var(--cm-ui-border); border-radius: 4px; background: var(--cm-ui-surface); }
+.chalklee-watermark-problem > span { white-space: normal; color: var(--cm-ui-danger); }

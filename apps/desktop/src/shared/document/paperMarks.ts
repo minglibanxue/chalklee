@@ -5,7 +5,13 @@ import { chalkLeePageDecorationArea, chalkLeePageDecorationShows, type ChalkLeeP
  * 密封线 and 水印: drawings on the page a teacher turns on for a paper, kept among its page decorations under an id of
  * their own. They belong to the paper, not to its look: changing the template keeps them.
  */
-export interface ChalkLeePaperMarks { seal: boolean; watermark: string }
+export interface ChalkLeePaperMarks {
+  seal: boolean;
+  /** A word watermark's words; empty for none or a picture. */
+  watermark: string;
+  /** The watermark is a picture. */
+  watermarkImage: boolean;
+}
 export const CHALKLEE_WATERMARK_MAX_LENGTH = 20;
 
 /** How a seal is drawn: its line, and the words that break it. */
@@ -30,10 +36,12 @@ export const CHALKLEE_SEAL_STANDARD: ChalkLeeSeal = { look: "standard", fields: 
 const SEAL = "chalklee-seal", WATERMARK = "chalklee-watermark";
 const markOf = (decoration: ChalkLeePageDecoration) => /^\s*<svg\b[^>]*\sid="(chalklee-(?:seal|watermark))"/.exec(decoration.svg)?.[1] ?? null;
 export const isChalkLeeSeal = (decoration: ChalkLeePageDecoration) => markOf(decoration) === SEAL;
+export const isChalkLeeWatermark = (decoration: ChalkLeePageDecoration) => markOf(decoration) === WATERMARK;
 
 /** A seal belongs to the first sheet of questions. Other decorations count the cover and contents. */
 export function chalkLeePaperDecorationShows(item: ChalkLeePageDecoration, page: number, front: number) {
-  return page > front && chalkLeePageDecorationShows(item, isChalkLeeSeal(item) ? page - front : page);
+  // The seal and what is drawn over the body count from the first page of questions: a cover or contents has neither.
+  return page > front && chalkLeePageDecorationShows(item, isChalkLeeSeal(item) || item.place === "content" || item.place === "page" ? page - front : page);
 }
 
 const SEAL_MARGIN_PT = 36;
@@ -47,8 +55,116 @@ export function chalkLeePageWithSealRoom(page: ChalkLeePageAppearance): ChalkLee
 }
 
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
-const unescapeXml = (value: string) => value.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+const XML_NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const unescapeXml = (value: string) => value.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi,
+  (whole, decimal?: string, hex?: string, named?: string) => decimal ? String.fromCodePoint(Number(decimal)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : XML_NAMED[named!.toLowerCase()] ?? whole);
 const round = (value: number) => Math.round(value * 10) / 10;
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
+
+/**
+ * A watermark: words or a picture, faint under what is printed. Its centre is a share of the body's width and height
+ * from the body's top left: 0–1 is within the body, and it goes on into the margins, the header and the footer as far as
+ * the paper's edge. A word watermark's size is a share of the size that spans the body, a picture's a share of its width.
+ */
+export interface ChalkLeeWatermark {
+  kind: "text" | "image";
+  text: string;
+  /** A picture as a data URL, small enough to be kept with the drawing. */
+  image: string | null;
+  /** The picture's height over its width. */
+  ratio: number;
+  x: number;
+  y: number;
+  size: number;
+  angle: number;
+  opacity: number;
+  color: string;
+  pages: "all" | "first";
+}
+const WATERMARK_TEXT: Omit<ChalkLeeWatermark, "kind" | "text" | "image" | "ratio"> = { x: .5, y: .5, size: 1, angle: -32, opacity: .13, color: "#8b8d98", pages: "all" };
+const WATERMARK_IMAGE = { size: .5, angle: 0, opacity: .15 };
+/** A picture's data URL leaves room in its drawing for the rest, within what a page drawing may hold. */
+export const CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH = 56_000;
+const WATERMARK_IMAGE_URL = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+const clamp = (value: number | undefined, min: number, max: number, fallback: number) => value === undefined || !Number.isFinite(value) ? fallback : Math.min(max, Math.max(min, value));
+
+/** The paper's watermark and its settings; one drawn before it had any is the standard word watermark. */
+export function chalkLeeWatermarkOf(decorations: readonly ChalkLeePageDecoration[] | undefined): ChalkLeeWatermark | null {
+  const drawn = decorations?.find(item => markOf(item) === WATERMARK);
+  if (!drawn) return null;
+  const tag = /^\s*<svg\b[^>]*>/.exec(drawn.svg)?.[0] ?? "";
+  const attribute = (name: string) => { const value = new RegExp(`\\sdata-${name}="([^"]*)"`).exec(tag)?.[1]; return value === undefined ? undefined : unescapeXml(value); };
+  const number = (name: string) => { const value = attribute(name); return value === undefined ? undefined : Number(value); };
+  const image = /<image\b[^>]*\shref="(data:image\/[^"]+)"/.exec(drawn.svg)?.[1] ?? null;
+  const kind = attribute("kind") === "image" && image ? "image" : "text";
+  const text = attribute("text") ?? unescapeXml(/<text\b[^>]*>([^<]*)<\/text>/.exec(drawn.svg)?.[1] ?? "");
+  return chalkLeeWatermarkSettled({
+    kind, text, image, ratio: number("ratio"), x: number("x"), y: number("y"), size: number("size"), angle: number("angle"),
+    opacity: number("opacity"), color: attribute("color"), pages: drawn.pages as ChalkLeeWatermark["pages"] | undefined
+  });
+}
+
+/**
+ * Settings as given, made whole and kept to what can be drawn; none where there is nothing to draw. Words and a
+ * picture start at their own size and angle; the place, depth and pages carry over from one to the other.
+ */
+export function chalkLeeWatermarkSettled(change: Partial<ChalkLeeWatermark>, base?: ChalkLeeWatermark | null): ChalkLeeWatermark | null {
+  const kind = change.kind ?? base?.kind ?? "text";
+  const own = kind === "image" ? { ...WATERMARK_TEXT, ...WATERMARK_IMAGE } : WATERMARK_TEXT;
+  const from = base && base.kind === kind ? base : base ? { ...own, x: base.x, y: base.y, opacity: base.opacity, pages: base.pages, color: base.color } : own;
+  const text = (change.text ?? base?.text ?? "").replace(/\s+/g, " ").trim().slice(0, CHALKLEE_WATERMARK_MAX_LENGTH);
+  const image = change.image !== undefined ? change.image : base?.image ?? null;
+  const usable = image && image.length <= CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH && WATERMARK_IMAGE_URL.test(image) ? image : null;
+  if (kind === "text" ? !text : !usable) return null;
+  return {
+    kind, text, image: usable, ratio: clamp(change.ratio ?? base?.ratio, .05, 20, 1),
+    x: clamp(change.x ?? from.x, -2, 3, own.x), y: clamp(change.y ?? from.y, -2, 3, own.y),
+    size: clamp(change.size ?? from.size, kind === "image" ? .05 : .2, kind === "image" ? 1 : 1.6, own.size),
+    angle: clamp(change.angle ?? from.angle, -90, 90, own.angle),
+    opacity: clamp(change.opacity ?? from.opacity, .03, .6, own.opacity),
+    color: change.color && /^#[0-9a-f]{6}$/i.test(change.color) ? change.color.toLowerCase() : from.color,
+    pages: change.pages === "all" || change.pages === "first" ? change.pages : from.pages
+  };
+}
+
+/** The decorations with the watermark set as asked, keeping what is not asked; nothing to draw takes it off. */
+export function chalkLeeWithWatermark(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, change: Partial<ChalkLeeWatermark>): ChalkLeePageDecoration[] {
+  const next = (decorations ?? []).filter(item => markOf(item) !== WATERMARK);
+  const watermark = chalkLeeWatermarkSettled(change, chalkLeeWatermarkOf(decorations));
+  return watermark ? [...next, watermarkOf(page, chalkLeeWatermarkOnPaper(page, watermark))] : next;
+}
+
+/** How far the watermark's centre can go, in shares of the body: from the body out to the paper's edges. */
+export function chalkLeeWatermarkReach(page: ChalkLeePageAppearance) {
+  const body = chalkLeePageDecorationArea(page, "content"), sheet = chalkLeePageDecorationArea(page, "page");
+  const width = Math.max(1, body.width), height = Math.max(1, body.height);
+  return { left: -body.x / width, right: (sheet.width - body.x) / width, top: -body.y / height, bottom: (sheet.height - body.y) / height };
+}
+
+/** The watermark with its centre kept on the paper. */
+function chalkLeeWatermarkOnPaper(page: ChalkLeePageAppearance, watermark: ChalkLeeWatermark): ChalkLeeWatermark {
+  const reach = chalkLeeWatermarkReach(page);
+  return { ...watermark, x: Math.min(reach.right, Math.max(reach.left, watermark.x)), y: Math.min(reach.bottom, Math.max(reach.top, watermark.y)) };
+}
+
+/** Where the watermark is drawn in the body, in points: its centre, its size before turning, and its angle. */
+export function chalkLeeWatermarkBox(page: ChalkLeePageAppearance, watermark: ChalkLeeWatermark) {
+  const { width, height } = chalkLeePageDecorationArea(page, "content");
+  const centre = { x: watermark.x * width, y: watermark.y * height };
+  if (watermark.kind === "image") {
+    const w = watermark.size * width;
+    return { ...centre, width: w, height: w * watermark.ratio, angle: watermark.angle };
+  }
+  const { size, ems } = watermarkWords(width, height, watermark);
+  return { ...centre, width: size * ems + size * .12 * Math.max(0, [...watermark.text].length - 1), height: size * 1.2, angle: watermark.angle };
+}
+
+/** A word watermark's size: what spans the page across, then the share chosen. */
+function watermarkWords(width: number, height: number, watermark: ChalkLeeWatermark) {
+  const ems = [...watermark.text].reduce((sum, char) => sum + (/[\u2E80-\uFFFF]/.test(char) ? 1.12 : .66), 0);
+  const fit = Math.max(16, Math.min(76, Math.hypot(width, Math.min(height, width * 1.1)) * .74 / Math.max(1, ems)));
+  return { size: fit * watermark.size, ems };
+}
 
 /** The paper's seal and its settings; a seal drawn before it had any is the standard one. */
 export function chalkLeeSealOf(decorations: readonly ChalkLeePageDecoration[] | undefined): ChalkLeeSeal | null {
@@ -84,8 +200,8 @@ export function chalkLeeWithSeal(decorations: readonly ChalkLeePageDecoration[] 
 }
 
 export function chalkLeePaperMarks(decorations: readonly ChalkLeePageDecoration[] | undefined): ChalkLeePaperMarks {
-  const watermark = decorations?.find(item => markOf(item) === WATERMARK);
-  return { seal: Boolean(decorations?.some(isChalkLeeSeal)), watermark: watermark ? unescapeXml(/<text\b[^>]*>([^<]*)<\/text>/.exec(watermark.svg)?.[1] ?? "") : "" };
+  const watermark = chalkLeeWatermarkOf(decorations);
+  return { seal: Boolean(decorations?.some(isChalkLeeSeal)), watermark: watermark?.kind === "text" ? watermark.text : "", watermarkImage: watermark?.kind === "image" };
 }
 
 /** The decorations with the marks set as asked; what else is drawn on the page stays. */
@@ -97,17 +213,19 @@ export function chalkLeeWithPaperMarks(decorations: readonly ChalkLeePageDecorat
   };
   // On again, or drawn again for a new page, the seal keeps its settings.
   if (patch.seal !== undefined) put(SEAL, patch.seal ? sealLine(page, chalkLeeSealOf(decorations) ?? CHALKLEE_SEAL_STANDARD) : null);
+  // New words keep where and how the watermark was drawn; none take it off, a picture too.
   if (patch.watermark !== undefined) {
-    const words = patch.watermark.replace(/\s+/g, " ").trim().slice(0, CHALKLEE_WATERMARK_MAX_LENGTH);
-    put(WATERMARK, words ? watermarkOf(page, words) : null);
+    const watermark = chalkLeeWatermarkSettled({ kind: "text", text: patch.watermark }, chalkLeeWatermarkOf(decorations));
+    put(WATERMARK, watermark ? watermarkOf(page, watermark) : null);
   }
   return next;
 }
 
 /** The marks drawn again for the page as it now is, after its size or margins changed. */
 export function chalkLeePaperMarksRedrawn(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance): ChalkLeePageDecoration[] {
-  const { seal, watermark } = chalkLeePaperMarks(decorations);
-  return chalkLeeWithPaperMarks(decorations, page, { ...(seal ? { seal } : {}), ...(watermark ? { watermark } : {}) });
+  const { seal } = chalkLeePaperMarks(decorations);
+  const next = chalkLeeWithPaperMarks(decorations, page, seal ? { seal } : {});
+  return chalkLeeWatermarkOf(next) ? chalkLeeWithWatermark(next, page, {}) : next;
 }
 
 /** What is drawn on the page besides the marks: the look's own. */
@@ -150,12 +268,31 @@ function sealLine(page: ChalkLeePageAppearance, seal: ChalkLeeSeal): ChalkLeePag
     + `<g font-size="9.5" text-anchor="middle">${marks.map(item => `<text x="${round(item.at)}" y="${round(line + 3.4)}">${item.mark}</text>`).join("")}</g></g></svg>` };
 }
 
-/** Faint words across every page's body. */
-function watermarkOf(page: ChalkLeePageAppearance, words: string): ChalkLeePageDecoration {
-  const { width, height } = chalkLeePageDecorationArea(page, "content");
-  const ems = [...words].reduce((sum, char) => sum + (/[\u2E80-\uFFFF]/.test(char) ? 1.12 : .66), 0);
-  const size = Math.max(16, Math.min(76, Math.hypot(width, Math.min(height, width * 1.1)) * .74 / Math.max(1, ems)));
-  return { place: "content", svg: `<svg id="${WATERMARK}" viewBox="0 0 ${round(width)} ${round(height)}">`
-    + `<text x="${round(width / 2)}" y="${round(height / 2)}" transform="rotate(-32 ${round(width / 2)} ${round(height / 2)})" text-anchor="middle" dominant-baseline="middle" `
-    + `font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${round(size)}" letter-spacing="${round(size * .12)}" fill="#8b8d98" fill-opacity=".13">${escapeXml(words)}</text></svg>` };
+/** Faint words or a picture under the body, on every page or the first; its settings kept on the drawing. */
+function watermarkOf(page: ChalkLeePageAppearance, watermark: ChalkLeeWatermark): ChalkLeePageDecoration {
+  const body = chalkLeePageDecorationArea(page, "content");
+  // Within the body it is drawn there, as every version shows it; reaching past it, on the whole page, under the
+  // header and footer as well.
+  const box = chalkLeeWatermarkBox(page, watermark), turn0 = Math.abs(box.angle) * Math.PI / 180;
+  const across = (Math.abs(box.width * Math.cos(turn0)) + Math.abs(box.height * Math.sin(turn0))) / 2;
+  const down = (Math.abs(box.width * Math.sin(turn0)) + Math.abs(box.height * Math.cos(turn0))) / 2;
+  const inside = box.x - across >= -.5 && box.x + across <= body.width + .5 && box.y - down >= -.5 && box.y + down <= body.height + .5;
+  const place = inside ? "content" as const : "page" as const;
+  const { width, height } = inside ? body : chalkLeePageDecorationArea(page, "page");
+  const offsetX = inside ? 0 : body.x, offsetY = inside ? 0 : body.y;
+  const cx = round(offsetX + watermark.x * body.width), cy = round(offsetY + watermark.y * body.height), turn = `rotate(${round(watermark.angle)} ${cx} ${cy})`;
+  const settings = [["kind", watermark.kind], ["x", round3(watermark.x)], ["y", round3(watermark.y)], ["size", round3(watermark.size)], ["angle", round(watermark.angle)],
+    ["opacity", round3(watermark.opacity)], ["color", watermark.color], ...(watermark.kind === "image" ? [["ratio", round3(watermark.ratio)]] : [["text", escapeXml(watermark.text)]])]
+    .map(([name, value]) => ` data-${name}="${value}"`).join("");
+  const open = `<svg id="${WATERMARK}"${settings} viewBox="0 0 ${round(width)} ${round(height)}">`;
+  const pages = watermark.pages === "first" ? { pages: "first" as const } : {};
+  if (watermark.kind === "image" && watermark.image) {
+    const w = box.width, h = box.height;
+    return { place, ...pages, svg: open + `<image href="${watermark.image}" x="${round(cx - w / 2)}" y="${round(cy - h / 2)}" width="${round(w)}" height="${round(h)}" `
+      + `preserveAspectRatio="none" opacity="${round3(watermark.opacity)}" transform="${turn}"/></svg>` };
+  }
+  const { size } = watermarkWords(body.width, body.height, watermark);
+  return { place, ...pages, svg: open
+    + `<text x="${cx}" y="${cy}" transform="${turn}" text-anchor="middle" dominant-baseline="middle" `
+    + `font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${round(size)}" letter-spacing="${round(size * .12)}" fill="${watermark.color}" fill-opacity="${round3(watermark.opacity)}">${escapeXml(watermark.text)}</text></svg>` };
 }

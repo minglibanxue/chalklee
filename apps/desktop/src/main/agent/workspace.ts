@@ -999,7 +999,7 @@ export class AgentWorkspaceService {
         headerFooter: appearance.headerFooter ?? null, headingNumbering: appearance.headingNumbering ?? null, questionNumbering: appearance.questionNumbering ?? null,
         cover: appearance.cover ?? null, tableOfContents: appearance.tableOfContents ?? null, pageDecorations: appearance.pageDecorations ?? [],
         coverArea: (({ width, height }) => ({ widthPt: Math.round(width * 10) / 10, heightPt: Math.round(height * 10) / 10 }))(chalkLeePageSize(appearance.page)),
-        decorationAreas: Object.fromEntries((["left", "right", "content"] as const).map(place => {
+        decorationAreas: Object.fromEntries((["left", "right", "content", "page"] as const).map(place => {
           const area = chalkLeePageDecorationArea(appearance.page, place);
           return [place, { widthPt: Math.round(area.width * 10) / 10, heightPt: Math.round(area.height * 10) / 10 }];
         })),

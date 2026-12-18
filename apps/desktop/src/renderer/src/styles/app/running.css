@@ -30,6 +30,19 @@
 /* 密封线：点它所在的左页边选中，与页眉页脚一样。 */
 .chalklee-seal-target { position: absolute; pointer-events: auto; cursor: default; border-radius: 2pt; }
 .chalklee-seal-target[data-selected="true"] { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: -2px; }
+/* 水印的设置页打开时，卷面上的水印带框：拖动框移动，拖动角上的方块调整大小。 */
+.chalklee-watermark-frame {
+  position: absolute; box-sizing: border-box; pointer-events: auto; cursor: move;
+  border: 1px solid rgb(var(--cm-theme-accent-rgb) / .7);
+}
+.chalklee-watermark-handle {
+  position: absolute; width: 8px; height: 8px; box-sizing: border-box;
+  border: 1px solid rgb(var(--cm-theme-accent-rgb)); border-radius: 2px; background: var(--cm-ui-surface-raised);
+}
+.chalklee-watermark-handle[data-corner="nw"] { left: -4.5px; top: -4.5px; cursor: nwse-resize; }
+.chalklee-watermark-handle[data-corner="ne"] { right: -4.5px; top: -4.5px; cursor: nesw-resize; }
+.chalklee-watermark-handle[data-corner="sw"] { left: -4.5px; bottom: -4.5px; cursor: nesw-resize; }
+.chalklee-watermark-handle[data-corner="se"] { right: -4.5px; bottom: -4.5px; cursor: nwse-resize; }
 
 .chalklee-running-slot { min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .chalklee-running-slot[data-slot="left"] { justify-self: start; }
@@ -48,14 +61,15 @@
 }
 .chalklee-running-slot[data-editing="true"]:empty::before { content: attr(aria-placeholder); color: var(--chalklee-placeholder-color); }
 
-/* 页面装饰：页边的卷头、密封线，正文区域的水印或边框。只是图画，不挡住编辑。正文区域的图层与文字相乘，看起来在文字下面。 */
+/* 页面装饰：页边的卷头、密封线，正文区域或整页的水印和边框。只是图画，不挡住编辑。页边的画在纸上；正文区域和整页的
+   在文字和分页留白之上、页眉页脚之下，与下面的一切相乘，看起来像印在纸上、在文字下面。 */
 .chalklee-page-decoration {
   position: absolute;
   pointer-events: none;
   background-repeat: no-repeat;
   background-size: 100% 100%;
 }
-.chalklee-page-decoration[data-place="content"] { mix-blend-mode: multiply; }
+.chalklee-page-decoration:is([data-place="content"], [data-place="page"]) { z-index: 1; mix-blend-mode: multiply; }
 
 /* 排版's guides: the margins' lines across every page, crossing as a 井 round the body, and the columns' edges. Hairlines
    in a light grey of their own, running to the paper's edge as nothing printed does. Multiplied like the watermark,

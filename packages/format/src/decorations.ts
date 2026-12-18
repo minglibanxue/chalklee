@@ -21,6 +21,7 @@ export function chalkLeePageDecorationArea(page: ChalkLeePageAppearance, place: 
   const { width, height } = chalkLeePageSize(page);
   const m = page.marginsPt;
   const top = m.top, bodyHeight = Math.max(0, height - m.top - m.bottom);
+  if (place === "page") return { x: 0, y: 0, width, height };
   if (place === "left") return { x: 0, y: top, width: m.left, height: bodyHeight };
   if (place === "right") return { x: width - m.right, y: top, width: m.right, height: bodyHeight };
   return { x: m.left, y: top, width: Math.max(0, width - m.left - m.right), height: bodyHeight };
@@ -41,7 +42,9 @@ export function chalkLeePageDecorationIssues(decorations: readonly ChalkLeePageD
   if (decorations.length > CHALKLEE_PAGE_DECORATION_LIMIT) issues.push(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个。`);
   decorations.forEach((decoration, index) => {
     const name = `第 ${index + 1} 个页面装饰`;
-    if (decoration.place === "content" && ["odd", "even", "rest"].includes(decoration.pages ?? "all")) issues.push(`${name}放在正文区域时只能用于每页（all）或首页（first）。`);
+    if ((decoration.place === "content" || decoration.place === "page") && ["odd", "even", "rest"].includes(decoration.pages ?? "all")) {
+      issues.push(`${name}放在${decoration.place === "page" ? "整页" : "正文区域"}时只能用于每页（all）或首页（first）。`);
+    }
     issues.push(...chalkLeeSvgIssues(decoration.svg).map(issue => `${name}${issue}`));
   });
   return issues;

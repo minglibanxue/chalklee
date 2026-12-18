@@ -134,7 +134,7 @@ import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
-import { CHALKLEE_SEAL_LOOKS, chalkLeeSealOf } from "../../../shared/document/paperMarks";
+import { CHALKLEE_SEAL_LOOKS, chalkLeeSealOf, chalkLeeWatermarkOf, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -475,6 +475,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [lookPreview, setLookPreview] = useState<ChalkLeeLookPreview | null>(null);
   const lookLayout = lookPreview?.layout ?? layout;
   const shownLayout = useMemo(() => chalkLeeLayoutWithPaperPreview(lookLayout, paperStylePreview), [lookLayout, paperStylePreview]);
+  // A watermark being dragged is drawn where the pointer takes it, not also where it was.
+  const [watermarkMoving, setWatermarkMoving] = useState(false);
+  const inkLayout = useMemo(() => watermarkMoving ? { ...shownLayout, pageDecorations: shownLayout.pageDecorations?.filter(item => !isChalkLeeWatermark(item)) } : shownLayout,
+    [watermarkMoving, shownLayout]);
   const questionNumberPaper = useMemo(() => chalkLeeQuestionNumberPaperAttributes(shownLayout.questionNumbering), [shownLayout.questionNumbering]);
   const [designLayoutCss, setDesignLayoutCss] = useState("");
   // The scope the paper carries and the scope its CSS is compiled under must be the same string for the whole life of
@@ -1155,7 +1159,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setPaperElement(element);
   }, [changePaperElements]);
   // Gone from the paper (turned off, undone, emptied), it is no longer selected.
-  const paperElementOn = (element: ChalkLeePaperElement) => Boolean(element === "toc" ? paperElements.tableOfContents : paperElements[element]);
+  const paperElementOn = (element: ChalkLeePaperElement) => Boolean(element === "toc" ? paperElements.tableOfContents
+    : element === "watermark" ? paperElements.watermark || paperElements.watermarkImage : paperElements[element]);
   // 排版 and a template open a part's page from its row whether it is on or not: its switch is there.
   const selectedPaperElement = paperElement && (paperElementOn(paperElement) || typesetting || isSample) ? paperElement : null;
   const selectCover = useCallback(() => setPaperElement("cover"), []);
@@ -1711,7 +1716,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       toc: chalkLeeCurrentTocPreset(layout.tableOfContents)?.name ?? null,
       header: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.header)?.name ?? null,
       footer: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? null,
-      seal: CHALKLEE_SEAL_LOOKS.find(look => look.id === chalkLeeSealOf(layout.pageDecorations)?.look)?.name ?? null
+      seal: CHALKLEE_SEAL_LOOKS.find(look => look.id === chalkLeeSealOf(layout.pageDecorations)?.look)?.name ?? null,
+      watermark: ((watermark) => watermark?.kind === "image" ? "图片" : watermark?.text ?? null)(chalkLeeWatermarkOf(layout.pageDecorations))
     };
   }, [isSample, typesetting, layout.headerFooter, layout.cover, layout.tableOfContents, layout.pageDecorations]);
   // 排版's 版面: a part of the paper that is on opens its settings, as a click on it on the paper does.
@@ -4867,7 +4873,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement onBack={() => setPaperElementPageClosed(true)}>
           <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview}
             on={paperElementOn(subjectPaperElement)} onSwitch={on => changePaperElements(
-              subjectPaperElement === "cover" ? { cover: on ? {} : null } : subjectPaperElement === "toc" ? { tableOfContents: on ? {} : null } : { [subjectPaperElement]: on })} />
+              subjectPaperElement === "cover" ? { cover: on ? {} : null } : subjectPaperElement === "toc" ? { tableOfContents: on ? {} : null }
+                : subjectPaperElement === "watermark" ? { watermark: on ? "内部资料" : "" } : { [subjectPaperElement]: on })} />
         </InspectorSubpage>
       ) : null}
       {active && editor && subjectKnowledge && inspector.selectionTab === "knowledge" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
@@ -5478,7 +5485,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPointerDown={(event) => {
             // A click anywhere but on the selected cover, contents, header or footer ends its selection: the blank
             // around the paper, its margins, and its words, even where the caret does not move.
-            if (event.button === 0 && !(event.target instanceof Element && event.target.closest(".chalklee-running-line, .chalklee-cover, .chalklee-toc-page, .chalklee-seal-target"))) setPaperElement(null);
+            if (event.button === 0 && !(event.target instanceof Element && event.target.closest(".chalklee-running-line, .chalklee-cover, .chalklee-toc-page, .chalklee-seal-target, .chalklee-watermark-frame"))) setPaperElement(null);
           }}>
           <div ref={paperViewportRef} className="chalklee-paper-viewport" style={{
             // Isolate movement of the page margins from the wrapped column fragments.
@@ -5629,8 +5636,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               }}><span>{sampleHover.label}</span></div> : null}
               {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={active}
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onDismiss={dismissKnowledge} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
+              {/* A watermark over the body or the whole page is printed into the paper: multiplied over the text, the page
+                  breaks' blank and the margins, it reads as under them all, and stays under the header and footer. */}
+              <ChalkLeePageDecorationLayer layout={inkLayout} page={layoutDocument.appearance.page} title={paperTitle}
+                pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["page", "content"]} />
               <ChalkLeeRunningLines editor={editor} editable={Boolean(editor?.isEditable)} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement} guides={Boolean(typesetting || isSample)}
+                onWatermarkMoving={setWatermarkMoving}
                 title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 page={layoutDocument.appearance.page} />

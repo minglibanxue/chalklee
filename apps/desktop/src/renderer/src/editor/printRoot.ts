@@ -169,16 +169,20 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
   clone.querySelector("[data-chalklee-front-spacer]")?.remove();
   const surface = clone.querySelector<HTMLElement>(".chalklee-editor-surface");
   surface?.style.removeProperty("clip-path");
-  // @page :first refers to the cover or contents. Anchor a seal on the first page of questions to the start of the body instead.
+  // @page :first refers to the cover or contents. Anchor a seal, and what is drawn over the body, on the first page of
+  // questions to the start of the body instead.
   if (front && surface && content) {
-    const area = chalkLeePageDecorationArea(page, "left");
-    const picture = chalkLeePageDecorationPicture(content.appearance.pageDecorations?.filter(item => isChalkLeeSeal(item) && (item.pages ?? "all") === "first") ?? [], area, content.metadata.title);
-    if (picture) {
-      const seal = document.createElement("img");
-      seal.src = picture;
-      seal.alt = "";
-      seal.style.cssText = `position:absolute;top:0;left:-${area.width}pt;width:${area.width}pt;height:${area.height}pt`;
-      surface.prepend(seal);
+    const body = chalkLeePageDecorationArea(page, "content");
+    for (const place of ["left", "content", "page"] as const) {
+      const area = chalkLeePageDecorationArea(page, place);
+      const picture = chalkLeePageDecorationPicture(content.appearance.pageDecorations?.filter(item => (place === "left" ? isChalkLeeSeal(item) : item.place === place)
+        && (item.pages ?? "all") === "first") ?? [], area, content.metadata.title);
+      if (!picture) continue;
+      const drawing = document.createElement("img");
+      drawing.src = picture;
+      drawing.alt = "";
+      drawing.style.cssText = `position:absolute;top:${area.y - body.y}pt;left:${area.x - body.x}pt;width:${area.width}pt;height:${area.height}pt;pointer-events:none;z-index:-1`;
+      surface.prepend(drawing);
     }
   }
   for (const sheet of clone.querySelectorAll<HTMLElement>(CHALKLEE_FRONT_PAGES)) {
@@ -315,7 +319,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
     }
   }
   root.append(clone);
-  if (content) root.append(...chalkLeePrintBodyDecorations(content));
+  if (content) root.append(...chalkLeePrintBodyDecorations(content, front));
   return root;
 }
 
@@ -416,19 +420,27 @@ export function chalkLeePageDecorationCss(document: ChalkLeeDocument, front = 0)
   return rules.join("\n");
 }
 
-/** Body-area drawings: on every page as a layer the printer repeats, or on the first page only. */
-export function chalkLeePrintBodyDecorations(document: ChalkLeeDocument): HTMLElement[] {
-  const decorations = (document.appearance.pageDecorations ?? []).filter(decoration => decoration.place === "content");
-  const area = chalkLeePageDecorationArea(document.appearance.page, "content");
-  return (["all", "first"] as const).flatMap(pages => {
-    const picture = chalkLeePageDecorationPicture(decorations.filter(decoration => (decoration.pages ?? "all") === pages), area, document.metadata.title);
-    if (!picture) return [];
-    const image = window.document.createElement("img");
-    image.className = "chalklee-print-decoration";
-    image.dataset.pages = pages;
-    image.alt = "";
-    image.src = picture;
-    if (pages === "first") image.style.height = `${area.height}pt`;
-    return [image];
+/**
+ * Body-area drawings: on every page as a layer the printer repeats, or on the first page only. After a cover or
+ * contents, the first page's are placed with the body instead.
+ */
+export function chalkLeePrintBodyDecorations(document: ChalkLeeDocument, front = 0): HTMLElement[] {
+  const body = chalkLeePageDecorationArea(document.appearance.page, "content");
+  // Placed from the body's top left, where the printed content starts; a whole-page one reaches back over the margins.
+  return (["content", "page"] as const).flatMap(place => {
+    const decorations = (document.appearance.pageDecorations ?? []).filter(decoration => decoration.place === place);
+    const area = chalkLeePageDecorationArea(document.appearance.page, place);
+    return (front ? ["all"] as const : ["all", "first"] as const).flatMap(pages => {
+      const picture = chalkLeePageDecorationPicture(decorations.filter(decoration => (decoration.pages ?? "all") === pages), area, document.metadata.title);
+      if (!picture) return [];
+      const image = window.document.createElement("img");
+      image.className = "chalklee-print-decoration";
+      image.dataset.pages = pages;
+      image.alt = "";
+      image.src = picture;
+      if (pages === "first") image.style.height = `${area.height}pt`;
+      if (place === "page") Object.assign(image.style, { top: `${area.y - body.y}pt`, left: `${area.x - body.x}pt`, width: `${area.width}pt`, height: `${area.height}pt` });
+      return [image];
+    });
   });
 }

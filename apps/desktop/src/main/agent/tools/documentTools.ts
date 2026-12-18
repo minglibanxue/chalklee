@@ -507,8 +507,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细线”“蓝色”，见 guide.tableOfContents" })], { description: "目录的外观" }))
       }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
       pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
-        place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框）" }),
-        pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 只能 all 或 first" })),
+        place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
+        pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 和 page 只能 all 或 first" })),
         svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；{title} 替换为文档标题" })
       }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、密封线、侧栏、水印等），完整替换现有装饰，null 删除全部" })),
       sealLine: Type.Optional(Type.Union([Type.Boolean(), Type.Object({
@@ -517,7 +517,16 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "#RRGGBB" })),
         pages: Type.Optional(Type.Union(["first", "odd", "all"].map(value => Type.Literal(value)), { description: "first 第一页（默认），odd 单数页（双面打印时每张纸的正面），all 每页；都从封面、目录之后算起" }))
       }, strict)], { description: "左页边的密封线：true 加上标准的，false 去掉，或写明样子加上或修改（没写的保持不变）；自动留出左页边" })),
-      watermark: Type.Optional(Type.String({ maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "每页正文下方的浅色斜字水印，如学校名；\"\" 去掉" })),
+      watermark: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "正文下方的浅色文字水印，如学校名；\"\" 去掉（图片水印也去掉）" }), Type.Object({
+        text: Type.Optional(Type.String({ minLength: 1, maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "水印文字；写了就是文字水印，原来的图片水印换成文字" })),
+        x: Type.Optional(Type.Number({ minimum: -2, maximum: 3, description: "中心的横向位置，按正文区域宽度算：0 正文左边、.5 居中、1 正文右边；小于 0 或大于 1 进入页边，最远到纸边" })),
+        y: Type.Optional(Type.Number({ minimum: -2, maximum: 3, description: "中心的纵向位置，按正文区域高度算：0 正文上边、.5 居中、1 正文下边；小于 0 进入页眉处、大于 1 进入页脚处，最远到纸边" })),
+        size: Type.Optional(Type.Number({ minimum: .05, maximum: 1.6, description: "文字为铺满正文的大小的倍数（.2–1.6，默认 1）；图片为占正文宽度的比例（.05–1，默认 .5）" })),
+        angle: Type.Optional(Type.Number({ minimum: -90, maximum: 90, description: "旋转角度，0 水平，负数向右上倾斜（文字默认 -32）" })),
+        opacity: Type.Optional(Type.Number({ minimum: .03, maximum: .6, description: "深浅：.08 很浅、.13 浅（文字默认）、.2 适中、.3 深" })),
+        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "文字颜色 #RRGGBB" })),
+        pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页（默认），first 只在第一页（封面、目录之后）" }))
+      }, strict)], { description: "正文下方的水印：写文字加上或换成文字水印，或写对象调整位置、大小、角度、深浅、颜色、页面（没写的不变）；图片水印由老师在排版的“水印”里选图片" })),
       palette: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "整套外观换一种颜色，版面不变：document_style_read 的 palettes 中的名称，或 #RRGGBB 自选，要两种颜色写 #RRGGBB-#RRGGBB（前主色、后辅色）；null 恢复模板原色。老师说“换成绿色”“颜色和上次一样”时用它，不要逐处改 CSS 里的颜色" })),
       saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
       layout: Type.Optional(Type.Union([

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationIssues, type ChalkLeePageDecoration } from "@chalklee/format";
+import {
+  CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationArea, chalkLeePageDecorationIssues, chalkLeePageSize, chalkLeeSchemaErrors, type ChalkLeePageDecoration
+} from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_SEAL_STANDARD, chalkLeePaperDecorationShows, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWithPaperMarks, chalkLeeWithSeal } from "./paperMarks";
+import {
+  CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH, chalkLeePaperDecorationShows, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWatermarkOf,
+  chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark
+} from "./paperMarks";
 import { patchAgentDesign } from "../agent/design";
 import { chalkLeePageDecorationCss } from "../../renderer/src/editor/printRoot";
 
@@ -14,7 +19,7 @@ describe("密封线 and 水印", () => {
     const marked = chalkLeeWithPaperMarks([strip], page, { seal: true, watermark: " 育才中学 <初二> " });
     expect(marked).toHaveLength(3);
     expect(chalkLeePageDecorationIssues(marked)).toEqual([]);
-    expect(chalkLeePaperMarks(marked)).toEqual({ seal: true, watermark: "育才中学 <初二>" });
+    expect(chalkLeePaperMarks(marked)).toEqual({ seal: true, watermark: "育才中学 <初二>", watermarkImage: false });
     expect(marked.find(item => item.place === "left")).toMatchObject({ pages: "first" });
     expect(chalkLeeWithPaperMarks(marked, page, { seal: false, watermark: "" })).toEqual([strip]);
   });
@@ -76,6 +81,76 @@ describe("密封线 and 水印", () => {
     expect(Number(/viewBox="0 0 ([\d.]+)/.exec(seal.svg)![1])).toBe(46);
   });
 
+  it("keep a watermark's words or picture, place, size, angle, depth, colour and pages through saving and a new page", () => {
+    const words = chalkLeeWithWatermark([strip], page, { text: "育才中学", x: .8, y: .2, size: .6, angle: 0, opacity: .2, color: "#B91C1C", pages: "first" });
+    expect(chalkLeePageDecorationIssues(words)).toEqual([]);
+    const kept = { kind: "text", text: "育才中学", image: null, x: .8, y: .2, size: .6, angle: 0, opacity: .2, color: "#b91c1c", pages: "first" };
+    expect(chalkLeeWatermarkOf(JSON.parse(JSON.stringify(words)))).toMatchObject(kept);
+    const wide = { ...page, orientation: "landscape" as const };
+    expect(chalkLeeWatermarkOf(chalkLeePaperMarksRedrawn(words, wide))).toMatchObject(kept);
+    // Other words keep where and how it is drawn.
+    expect(chalkLeeWatermarkOf(chalkLeeWithPaperMarks(words, page, { watermark: "内部资料" }))).toMatchObject({ ...kept, text: "内部资料" });
+
+    const image = `data:image/webp;base64,${"A".repeat(400)}`;
+    const picture = chalkLeeWithWatermark(words, page, { kind: "image", image, ratio: .5 });
+    expect(chalkLeePageDecorationIssues(picture)).toEqual([]);
+    // A picture has its own size and angle; the place, depth and pages stay.
+    expect(chalkLeeWatermarkOf(picture)).toMatchObject({ kind: "image", image, ratio: .5, x: .8, y: .2, size: .5, angle: 0, opacity: .2, pages: "first" });
+    expect(chalkLeePaperMarks(picture)).toEqual({ seal: false, watermark: "", watermarkImage: true });
+    expect(chalkLeeWatermarkOf(chalkLeePaperMarksRedrawn(picture, wide))).toMatchObject({ kind: "image", image, x: .8, y: .2 });
+    // Empty words take a picture off as well.
+    expect(chalkLeeWithPaperMarks(picture, page, { watermark: "" })).toEqual([strip]);
+  });
+
+  it("takes only a small picture as a watermark", () => {
+    expect(chalkLeeWithWatermark([], page, { kind: "image", image: `data:image/png;base64,${"A".repeat(CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH)}`, ratio: 1 })).toEqual([]);
+    expect(chalkLeeWithWatermark([], page, { kind: "image", image: "https://example.com/logo.png", ratio: 1 })).toEqual([]);
+    expect(chalkLeeWithWatermark([], page, { kind: "image", image: "data:text/html;base64,PGI+", ratio: 1 })).toEqual([]);
+  });
+
+  it("reads a watermark drawn before it had settings as slanted words in the middle", () => {
+    const old: ChalkLeePageDecoration = { place: "content", svg: `<svg id="chalklee-watermark" viewBox="0 0 481.89 697.89"><text x="240.94" y="348.94" transform="rotate(-32 240.94 348.94)" text-anchor="middle" dominant-baseline="middle" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="76" letter-spacing="9.12" fill="#8b8d98" fill-opacity=".13">育才 &amp; 中学</text></svg>` };
+    expect(chalkLeeWatermarkOf([old])).toMatchObject({ kind: "text", text: "育才 & 中学", x: .5, y: .5, size: 1, angle: -32, opacity: .13, color: "#8b8d98", pages: "all" });
+    expect(chalkLeePaperMarks([old])).toEqual({ seal: false, watermark: "育才 & 中学", watermarkImage: false });
+  });
+
+  it("draws a watermark moved into the header, a margin or the footer over the whole page, kept on the paper", () => {
+    const body = chalkLeePageDecorationArea(page, "content"), sheet = chalkLeePageDecorationArea(page, "page");
+    expect(sheet).toEqual({ x: 0, y: 0, ...chalkLeePageSize(page) });
+    const [middle] = chalkLeeWithWatermark([], page, { text: "样卷" });
+    expect(middle.place).toBe("content");
+    const [header] = chalkLeeWithWatermark([], page, { text: "样卷", angle: 0, size: .4, y: -.02 });
+    expect(header.place).toBe("page");
+    expect(header.svg).toContain(`viewBox="0 0 ${Math.round(sheet.width * 10) / 10} ${Math.round(sheet.height * 10) / 10}"`);
+    // Drawn where it was, from the body's corner: the words' centre is the body's left edge plus half its width.
+    expect(header.svg).toContain(`x="${Math.round((body.x + body.width / 2) * 10) / 10}"`);
+    expect(chalkLeeWatermarkOf([header])).toMatchObject({ y: -.02, angle: 0 });
+    expect(chalkLeePageDecorationIssues([header])).toEqual([]);
+    expect(chalkLeeSchemaErrors({ ...createEmptyChalkLeeDocument("期中测试"), appearance: { ...CHALKLEE_STANDARD_APPEARANCE, pageDecorations: [header] } })).toEqual([]);
+    // Not past the paper's edge.
+    const far = chalkLeeWatermarkOf(chalkLeeWithWatermark([], page, { text: "样卷", x: 3, y: -2 }))!;
+    expect(far.x * body.width + body.x).toBeCloseTo(sheet.width, 0);
+    expect(far.y * body.height + body.y).toBeCloseTo(0, 0);
+    // Shown on the first page of questions as a body drawing is, and only on all pages or the first.
+    const [first] = chalkLeeWithWatermark([], page, { text: "样卷", y: -.02, angle: 0, size: .4, pages: "first" });
+    expect([1, 2, 3].filter(n => chalkLeePaperDecorationShows(first, n, 1))).toEqual([2]);
+    expect(chalkLeePageDecorationIssues([{ ...header, pages: "odd" }])).toHaveLength(1);
+  });
+
+  it("puts a first-page watermark on the first page of questions, after a cover and contents", () => {
+    const [watermark] = chalkLeeWithWatermark([], page, { text: "样卷", pages: "first" });
+    for (const front of [0, 1, 2]) expect([1, 2, 3, 4].filter(n => chalkLeePaperDecorationShows(watermark, n, front))).toEqual([front + 1]);
+  });
+
+  it("are moved and faded by ChalkLee AI, which cannot start one without words", () => {
+    const document = createEmptyChalkLeeDocument("期中测试");
+    const started = patchAgentDesign(document, { watermark: "育才中学" });
+    const moved = patchAgentDesign(started, { watermark: { x: 1, y: 1, opacity: .08, angle: 0 } });
+    expect(chalkLeeWatermarkOf(moved.appearance.pageDecorations)).toMatchObject({ kind: "text", text: "育才中学", x: 1, y: 1, opacity: .08, angle: 0 });
+    expect(() => patchAgentDesign(document, { watermark: { x: .2 } })).toThrow("text");
+    expect(chalkLeeWatermarkOf(patchAgentDesign(document, { watermark: { text: "样卷", size: 9 } }).appearance.pageDecorations)).toMatchObject({ text: "样卷", size: 1.6 });
+  });
+
   it("are drawn again when the page changes", () => {
     const marked = chalkLeeWithPaperMarks([strip], page, { seal: true, watermark: "育才中学" });
     const wide = { ...page, orientation: "landscape" as const };
@@ -87,7 +162,7 @@ describe("密封线 and 水印", () => {
     const document = createEmptyChalkLeeDocument("期中测试");
     document.appearance.pageDecorations = chalkLeeWithPaperMarks([strip], page, { seal: true });
     const after = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!);
-    expect(chalkLeePaperMarks(after.appearance.pageDecorations)).toEqual({ seal: true, watermark: "" });
+    expect(chalkLeePaperMarks(after.appearance.pageDecorations)).toEqual({ seal: true, watermark: "", watermarkImage: false });
     expect(after.appearance.pageDecorations).toHaveLength(1);
   });
 });
