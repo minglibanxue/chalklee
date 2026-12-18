@@ -1,6 +1,6 @@
 import { Extension, type Editor } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { blockDecorationSet, blockDecorationView } from "../blockDecorations";
 import type { ChalkLeeRepeatedTableHeader } from "../pagination";
 
@@ -67,11 +67,50 @@ export const ChalkLeePaginationGapsExtension = Extension.create({
         decorations(state) {
           const set = chalkLeePaginationGapsKey.getState(state)?.decorations ?? DecorationSet.empty;
           return blockDecorationView(state.doc, set);
-        }
+        },
+        handleKeyDown: moveAcrossPageGap
       }
     })];
   }
 });
+
+/** A page spacer inside a paragraph is a box of its own above or below the caret's line. The editor takes it for more
+ * of the paragraph and leaves ↑ and ↓ to the browser, which cannot place the caret in it: the caret stayed on the
+ * line, or went to the top of the paper. Next to a spacer, the caret goes to the line on its other side. */
+function moveAcrossPageGap(view: EditorView, event: KeyboardEvent) {
+  const up = event.key === "ArrowUp";
+  if ((!up && event.key !== "ArrowDown") || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return false;
+  const { selection } = view.state;
+  if (!(selection instanceof TextSelection) || (!event.shiftKey && !selection.empty)) return false;
+  const $head = selection.$head;
+  if (!$head.parent.isTextblock || $head.depth === 0) return false;
+  const block = view.nodeDOM($head.before());
+  if (!(block instanceof HTMLElement)) return false;
+  const gaps = block.querySelectorAll<HTMLElement>(":scope > .chalklee-page-gap");
+  if (!gaps.length) return false;
+  let caret: { left: number; top: number; bottom: number };
+  try {
+    caret = view.coordsAtPos($head.pos, up ? 1 : -1);
+  } catch {
+    return false;
+  }
+  const line = Math.max(4, caret.bottom - caret.top);
+  for (const gap of gaps) {
+    const rect = gap.getBoundingClientRect();
+    if (rect.height <= 0) continue;
+    const beside = up ? Math.abs(rect.bottom - caret.top) <= line : Math.abs(rect.top - caret.bottom) <= line;
+    if (!beside) continue;
+    const found = view.posAtCoords({ left: caret.left, top: up ? rect.top - Math.min(4, line / 2) : rect.bottom + Math.min(4, line / 2) });
+    if (!found) return false;
+    const $target = view.state.doc.resolve(found.pos);
+    const target = $target.parent.inlineContent
+      ? TextSelection.create(view.state.doc, event.shiftKey ? selection.anchor : found.pos, found.pos)
+      : Selection.near($target, up ? -1 : 1);
+    view.dispatch(view.state.tr.setSelection(target).scrollIntoView());
+    return true;
+  }
+  return false;
+}
 
 /** Identifies a layout of page spacers; equal signatures render identically. */
 export function chalkLeePageGapSignature(specs: ChalkLeePageGapSpec[]) {

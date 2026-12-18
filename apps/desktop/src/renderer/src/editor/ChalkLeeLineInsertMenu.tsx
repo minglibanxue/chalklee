@@ -43,7 +43,11 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
       }
       if (targetId !== target.id) setOpen(false);
       targetId = target.id;
-      const rect = paragraph.getBoundingClientRect();
+      const box = paragraph.getBoundingClientRect();
+      // A page beginning on the empty line sets its spacer first in the paragraph: the line, and the caret, are below it.
+      const spacer = paragraph.querySelector<HTMLElement>(":scope > .chalklee-page-gap");
+      const lineTop = spacer ? Math.max(box.top, spacer.getBoundingClientRect().bottom) : box.top;
+      const rect = { top: lineTop, bottom: box.bottom, left: box.left, height: box.bottom - lineTop };
       const bounds = shell.getBoundingClientRect();
       if (rect.bottom <= bounds.top || rect.top >= bounds.bottom || rect.left < bounds.left || rect.left > bounds.right) {
         setAnchor(null); setOpen(false); return;
