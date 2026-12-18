@@ -468,7 +468,10 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   if (patch.showDifficulty === true) appearance.showDifficulty = true;
   else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.difficultyStyle !== undefined) {
-    const style = chalkLeeDifficultyStyleSettled(patch.difficultyStyle && { ...appearance.difficultyStyle, ...patch.difficultyStyle });
+    // One colour and colouring by difficulty take each other's place: the one asked for now stays.
+    const asked = patch.difficultyStyle;
+    const kept = asked && { ...appearance.difficultyStyle, ...(asked.color ? { colorBy: undefined } : {}), ...(asked.colorBy ? { color: undefined } : {}) };
+    const style = chalkLeeDifficultyStyleSettled(asked && { ...kept, ...asked });
     if (style) appearance.difficultyStyle = style;
     else delete appearance.difficultyStyle;
   }

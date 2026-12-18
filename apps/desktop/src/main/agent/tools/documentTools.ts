@@ -441,8 +441,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
       showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
       difficultyStyle: Type.Optional(Type.Union([Type.Object({
-        look: Type.Optional(Type.Union(["stars", "rated", "dots", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
-        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时星号、圆点、文字跟正文同色，标签用模板主色" }))
+        look: Type.Optional(Type.Union(["stars", "rated", "dots", "meter", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；meter 色条：五格填到它的难度；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
+        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "一种颜色 #RRGGBB，取代按难度着色；不写时星号、圆点、色条、文字跟正文同色，标签用模板主色" })),
+        colorBy: Type.Optional(Type.Literal("level", { description: "level：按难度着色，易蓝、较易绿、中档金、较难橙、难红，取代 color" }))
       }, strict), Type.Null()], { description: "印出难度的样子（没写的不变），null 恢复黑色星号；要印出来还需 showDifficulty:true" })),
       boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
         Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设框样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),

@@ -5506,6 +5506,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-layout-sample={isSample ? "true" : undefined}
               data-typesetting={typesetting && !isSample ? "true" : undefined}
               data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
+              data-difficulty-color-by={shownLayout.difficultyStyle?.colorBy}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,

@@ -264,18 +264,27 @@ function ChalkLeeColorSwatch({ color, current, label, onPick }: {
   );
 }
 
-export function ChalkLeeTextColorPalette({ current, onPick, resetLabel = "自动颜色" }: {
+export function ChalkLeeTextColorPalette({ current, onPick, resetLabel = "自动颜色", scheme }: {
   current: string | null;
   onPick(color: string | null): void;
   /** What taking the color off is called; none for a color that must have one. */
   resetLabel?: string | null;
+  /** Colours chosen together in place of one, as each difficulty in its own: offered first. */
+  scheme?: ChalkLeeColorScheme | null;
 }) {
   return (
     <div className="chalklee-toolbar-color-popover chalklee-text-color-popover" role="dialog" aria-label="选择文字颜色">
+      {scheme ? <button
+        type="button"
+        className={`chalklee-toolbar-color-reset chalklee-color-scheme${scheme.on ? " active" : ""}`}
+        aria-pressed={scheme.on}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={scheme.onPick}
+      ><span aria-hidden="true" style={{ background: scheme.swatch }} />{scheme.label}</button> : null}
       {resetLabel === null ? null : <button
         type="button"
-        className={`chalklee-toolbar-color-reset${current ? "" : " active"}`}
-        aria-pressed={!current}
+        className={`chalklee-toolbar-color-reset${current || scheme?.on ? "" : " active"}`}
+        aria-pressed={!current && !scheme?.on}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onPick(null)}
       >{resetLabel}</button>}
@@ -307,6 +316,15 @@ export function ChalkLeeTextColorPalette({ current, onPick, resetLabel = "自动
       </label>
     </div>
   );
+}
+
+/** Several colours taken as one choice, as each difficulty in its own colour, with a swatch showing them side by side. */
+export interface ChalkLeeColorScheme {
+  label: string;
+  /** A CSS background showing its colours. */
+  swatch: string;
+  on: boolean;
+  onPick(): void;
 }
 
 export function ChalkLeeHighlightColorPalette({ current, onPick }: {

@@ -536,3 +536,7 @@
 }
 
 .chalklee-toolbar-split-popover { right: 0; }
+
+/* 一组颜色当一个选项（如按难度着色）：色块并排画出这几种颜色，排在“自动”前面。 */
+.chalklee-style-color-popover .chalklee-color-scheme { gap: 8px; }
+.chalklee-style-color-popover .chalklee-color-scheme > span { flex: none; width: 22px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 .5px var(--cm-ui-border-strong); }

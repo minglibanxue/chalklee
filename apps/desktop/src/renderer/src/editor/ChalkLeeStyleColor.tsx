@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
-import { ChalkLeeTextColorPalette } from "./toolbarControls";
+import { ChalkLeeTextColorPalette, type ChalkLeeColorScheme } from "./toolbarControls";
 
 const EDGE = 8;
 
@@ -10,7 +10,7 @@ const EDGE = 8;
  * system's color window, so a heading's color is chosen from the same colors as the text's. `auto` names the choice of
  * none (自动, 无); without it the color must have one.
  */
-export function ChalkLeeStyleColor({ label, value, shown = null, auto, reset = auto ?? null, prefix, disabled = false, onChange }: {
+export function ChalkLeeStyleColor({ label, value, shown = null, auto, reset = auto ?? null, prefix, scheme = null, disabled = false, onChange }: {
   label: string;
   value: string | null;
   auto?: string;
@@ -20,6 +20,8 @@ export function ChalkLeeStyleColor({ label, value, shown = null, auto, reset = a
   reset?: string | null;
   /** Drawn before the colour, as the toolbar's letter is. */
   prefix?: ReactNode;
+  /** Several colours offered as one choice first; while taken, the button shows them and their name. */
+  scheme?: ChalkLeeColorScheme | null;
   disabled?: boolean;
   onChange(color: string | null): void;
 }) {
@@ -53,15 +55,17 @@ export function ChalkLeeStyleColor({ label, value, shown = null, auto, reset = a
       window.removeEventListener("blur", close);
     };
   }, [open]);
+  const drawn = scheme?.on ? scheme.swatch : value ?? shown;
   return <>
     <button ref={button} type="button" className="chalklee-style-swatch" aria-label={label} aria-expanded={open}
-      data-empty={value ?? shown ? undefined : ""} style={value ?? shown ? { "--chalklee-swatch": value ?? shown } as CSSProperties : undefined} disabled={disabled}
+      data-empty={drawn ? undefined : ""} style={drawn ? { "--chalklee-swatch": drawn } as CSSProperties : undefined} disabled={disabled}
       onMouseDown={event => event.preventDefault()} onClick={() => setOpen(now => !now)}>
-      {prefix}<span aria-hidden="true" />{value ?? shown ? null : <em>{auto ?? "无"}</em>}<ChevronDown size={12} aria-hidden="true" />
+      {prefix}<span aria-hidden="true" />{scheme?.on ? <em>{scheme.label}</em> : drawn ? null : <em>{auto ?? "无"}</em>}<ChevronDown size={12} aria-hidden="true" />
     </button>
     {open ? createPortal(<div ref={popover} className="chalklee-style-color-popover"
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-      <ChalkLeeTextColorPalette current={value} resetLabel={reset}
+      <ChalkLeeTextColorPalette current={scheme?.on ? null : value} resetLabel={reset}
+        scheme={scheme && { ...scheme, onPick: () => { scheme.onPick(); setOpen(false); } }}
         onPick={color => { onChange(color); setOpen(false); }} />
     </div>, document.body) : null}
   </>;

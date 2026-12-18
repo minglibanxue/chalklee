@@ -23,7 +23,7 @@ import {
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
 import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeeDifficultyStyle, type ChalkLeePageDecoration } from "@chalklee/format";
-import { CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStyleSettled, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
+import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, chalkLeeDifficultyStyleSettled, chalkLeeDifficultyTint, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
 import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -79,13 +79,14 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
   const difficultyLook = difficulty.look ?? "stars";
   const mainColour = chalkLeeCssDeclarations((editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css, [":root"]).get("--design-primary")?.trim();
   const tagColour = difficulty.color ?? (/^#[0-9a-f]{6}$/i.test(mainColour ?? "") ? mainColour! : "#113264");
+  const byLevel = difficulty.colorBy === "level";
 
   // A watermark is its words or picture: what it shows is chosen first, then how it is drawn.
   const thumbs = element === "watermark" || element === "decoration" ? []
     : element === "difficulty"
     ? CHALKLEE_DIFFICULTY_LOOKS.map(look => ({
         id: look.id, name: look.name, current: difficultyLook === look.id,
-        picture: <DifficultyThumb look={look.id} colour={look.id === "tag" ? tagColour : difficulty.color ?? "#1c2024"} />,
+        picture: <DifficultyThumb look={look.id} colour={byLevel ? null : look.id === "tag" ? tagColour : difficulty.color ?? "#1c2024"} />,
         preview: { element: "difficulty", style: chalkLeeDifficultyStyleSettled({ ...difficulty, look: look.id }) } as ChalkLeePaperStylePreview,
         pick: () => apply(chalkLeeDifficultyStyleTransaction(editor.state, { ...difficulty, look: look.id }))
       }))
@@ -119,8 +120,11 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
 
   // Its colour alone, whichever look it is in: the header's words and line, the contents' title, the cover's colour.
   const colour = ((): ChalkLeeLookColour | null => {
-    if (element === "difficulty") return { value: difficulty.color ?? null, shown: difficultyLook === "tag" ? tagColour : null, reset: "自动",
-      onChange: color => apply(chalkLeeDifficultyStyleTransaction(editor.state, { ...difficulty, color: color ?? undefined })) };
+    // Each difficulty in its own colour is offered first, as one choice; one colour, or none, takes its place.
+    if (element === "difficulty") return { value: byLevel ? null : difficulty.color ?? null, shown: !byLevel && difficultyLook === "tag" ? tagColour : null, reset: "自动",
+      scheme: { label: "按难度", swatch: DIFFICULTY_LEVEL_SWATCH, on: byLevel,
+        onPick: () => apply(chalkLeeDifficultyStyleTransaction(editor.state, { look: difficulty.look, colorBy: "level" })) },
+      onChange: color => apply(chalkLeeDifficultyStyleTransaction(editor.state, { look: difficulty.look, color: color ?? undefined })) };
     if (element === "seal") return seal ? { value: seal.color, shown: seal.color, reset: null, onChange: color => color && apply(chalkLeeSealTransaction(editor.state, { color })) } : null;
     if (element === "header" || element === "footer") {
       const line = headerFooter[element];
@@ -501,20 +505,28 @@ function SealSettings({ seal, current, onChange }: { seal: ChalkLeeSeal; current
   </>;
 }
 
+/** Each difficulty's colour side by side, 易 to 难, for the swatch of colouring by difficulty. */
+const DIFFICULTY_LEVEL_SWATCH = `linear-gradient(to right, ${Object.values(CHALKLEE_DIFFICULTY_COLORS).map((colors, index) => `${colors.mark} ${index * 20}% ${index * 20 + 20}%`).join(", ")})`;
+
 /**
  * Two questions' first lines in miniature, their numbers followed by the difficulty in this look, then grey bars for
- * the words.
+ * the words; in the colour given, or each in its difficulty's own where none is.
  */
-function DifficultyThumb({ look, colour }: { look: ChalkLeeDifficultyLook; colour: string }) {
+function DifficultyThumb({ look, colour }: { look: ChalkLeeDifficultyLook; colour: string | null }) {
   const W = 110, H = 76;
   const line = (y: number, number: string, level: "medium" | "fairly-easy", width: number) => {
     const text = printedDifficulty(level, look) ?? "";
-    const tag = look === "tag", at = 19;
-    const wide = tag ? text.length * 7 + 6 : [...text].length * (look === "words" ? 7.4 : 7.6);
+    const colors = colour ? { mark: colour, ink: colour, on: "#ffffff" } : CHALKLEE_DIFFICULTY_COLORS[level];
+    const tag = look === "tag", meter = look === "meter", at = 19;
+    const wide = meter ? 26 : tag ? text.length * 7 + 6 : [...text].length * (look === "words" ? 7.4 : 7.6);
+    const filled = chalkLeeDifficultyStep(level);
     return <g key={y}>
       <text x={8} y={y + 3.4} fontSize={9.5} fontWeight={700} fill="#1c2024" fontFamily="'Times New Roman', serif">{number}</text>
-      {tag ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={colour} /> : null}
-      <text x={tag ? at + 3 : at} y={y + 3} fontSize={tag ? 6.6 : look === "words" ? 7.2 : 8} fill={tag ? "#fff" : colour} letterSpacing={look === "dots" ? .6 : 0}>{text}</text>
+      {tag ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={colors.mark} /> : null}
+      {meter ? [0, 1, 2, 3, 4].map(cell => <rect key={cell} x={at + cell * 5.2} y={y - 2} width={4.3} height={4.4} rx={1.3}
+        fill={cell < filled ? colors.mark : chalkLeeDifficultyTint(colors.mark, .2)} />)
+        : <text x={tag ? at + 3 : at} y={y + 3} fontSize={tag ? 6.6 : look === "words" ? 7.2 : 8} fill={tag ? colors.on : look === "words" ? colors.ink : colors.mark}
+          letterSpacing={look === "dots" ? .6 : 0}>{text}</text>}
       <rect x={at + wide + 4} y={y - 1.4} width={Math.max(8, width - wide)} height={2.8} rx={1.2} fill="#d9d9e0" />
     </g>;
   };

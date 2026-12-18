@@ -174,6 +174,12 @@ li::marker, p::marker { content: "▸ "; }
     await api.updateStyle(file, undefined, { difficultyStyle: { color: "#B91C1C" } });
     expect((await readChalkLeeArchive(await readFile(file))).document.appearance.difficultyStyle).toEqual({ look: "dots", color: "#b91c1c" });
     expect(await api.readStyle(file)).toMatchObject({ difficultyStyle: { look: "dots", color: "#b91c1c" } });
+    // Coloured by difficulty in place of the one colour, and one colour again in place of that.
+    await api.updateStyle(file, undefined, { difficultyStyle: { colorBy: "level" } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance.difficultyStyle).toEqual({ look: "dots", colorBy: "level" });
+    await api.updateStyle(file, undefined, { difficultyStyle: { look: "meter" } });
+    await api.updateStyle(file, undefined, { difficultyStyle: { color: "#B91C1C" } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance.difficultyStyle).toEqual({ look: "meter", color: "#b91c1c" });
     await api.updateStyle(file, undefined, { difficultyStyle: null });
     expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("difficultyStyle");
   });

@@ -1134,8 +1134,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "look": { "enum": ["stars", "rated", "dots", "words", "tag"] },
-            "color": { "$ref": "#/$defs/color" }
+            "look": { "enum": ["stars", "rated", "dots", "meter", "words", "tag"] },
+            "color": { "$ref": "#/$defs/color" },
+            "colorBy": { "enum": ["level"] }
           }
         },
         "answerSpaceStyle": { "enum": ["blank", "lines"] },

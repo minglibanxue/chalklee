@@ -173,6 +173,15 @@ describe("editable Word export", () => {
     expect(await text()).toContain("1.\t\u00a0较难\u00a0 选择正确的结果");
     const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
     expect(xml).toMatch(/<w:color w:val="FFFFFF"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="B91C1C"\/>/);
+    // Coloured by difficulty: 较难 on orange; the bar four orange squares and one pale.
+    document.appearance.difficultyStyle = { look: "tag", colorBy: "level" };
+    expect(await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string"))
+      .toMatch(/<w:color w:val="FFFFFF"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="f76b15"\/>/);
+    document.appearance.difficultyStyle = { look: "meter", colorBy: "level" };
+    expect(await text()).toContain("1.\t■■■■■ 选择正确的结果");
+    const bar = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(bar).toMatch(/<w:color w:val="f76b15"\/>.*<w:t[^>]*>■■■■<\/w:t>/);
+    expect(bar).toMatch(/<w:color w:val="fde1d0"\/>.*<w:t[^>]*>■<\/w:t>/);
   });
 
   it("keeps a heading made normal not bold in Word", async () => {

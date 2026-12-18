@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
+import type { ChalkLeeColorScheme } from "./toolbarControls";
 
 /**
  * Looks to choose from in one row that scrolls sideways, as the templates are first in 排版. The one in use (the child
@@ -77,6 +78,8 @@ export interface ChalkLeeLookColour {
   shown?: string | null;
   /** What having none is called (跟随配色, 自动); null offers no such choice. */
   reset?: string | null;
+  /** Several colours offered as one choice, as each difficulty in its own. */
+  scheme?: ChalkLeeColorScheme | null;
   onChange(color: string | null): void;
 }
 
@@ -111,7 +114,7 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, colour
       {colour ? <div className="chalklee-property-row chalklee-look-colour">
         <span>颜色</span>
         <ChalkLeeStyleColor label={`${title === "样式" ? label.replace(/的样式$/, "") : title}的颜色`} value={colour.value} shown={colour.shown ?? null}
-          auto={colour.reset ?? undefined} reset={colour.reset ?? null} onChange={colour.onChange} />
+          auto={colour.reset ?? undefined} reset={colour.reset ?? null} scheme={colour.scheme ?? null} onChange={colour.onChange} />
       </div> : null}
     </div>}
   </section>;

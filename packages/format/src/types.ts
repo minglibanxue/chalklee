@@ -491,13 +491,15 @@ export type ChalkLeeSubQuestionListNode = {
 };
 
 /**
- * How a printed difficulty looks: `stars` ★★★, `rated` ★★★☆☆ out of five, `dots` ●●●○○, `words` 〔中档〕, or
- * `tag`, the word on a small coloured label. Absent `look` is `stars`; absent `color`, stars, dots and words take the
- * colour of the words and a tag the template's main colour.
+ * How a printed difficulty looks: `stars` ★★★, `rated` ★★★☆☆ out of five, `dots` ●●●○○, `meter` a bar of five cells
+ * filled up to it, `words` 〔中档〕, or `tag`, the word on a small coloured label. Absent `look` is `stars`; absent
+ * `color`, stars, dots, the bar and words take the colour of the words and a tag the template's main colour.
  */
 export interface ChalkLeeDifficultyStyle {
-  look?: "stars" | "rated" | "dots" | "words" | "tag";
+  look?: "stars" | "rated" | "dots" | "meter" | "words" | "tag";
   color?: string;
+  /** `level`: each difficulty in its own colour, 易 blue to 难 red, in place of `color`. */
+  colorBy?: "level";
 }
 
 export type ChalkLeeAppearance = {

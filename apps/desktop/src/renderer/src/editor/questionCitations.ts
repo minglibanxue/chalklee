@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { printedCitation, questionCitation } from "../../../shared/document/citation";
-import { CHALKLEE_DIFFICULTY_LOOKS, printedDifficulty } from "../../../shared/document/printedDifficulty";
+import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, printedDifficulty } from "../../../shared/document/printedDifficulty";
 import { blockDecorationSet } from "./blockDecorations";
 import { onlyQuestionNumbersChanged } from "./questionNumberStep";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
@@ -49,6 +49,15 @@ function marker(className: string, text: string) {
 function difficultyMarker(difficulty: unknown) {
   const span = marker("chalklee-question-difficulty", "");
   for (const { id } of CHALKLEE_DIFFICULTY_LOOKS) span.dataset[id] = printedDifficulty(difficulty, id) ?? "";
+  // How far the bar fills, and the difficulty's own colours for a paper coloured by it.
+  const step = chalkLeeDifficultyStep(difficulty);
+  span.style.setProperty("--chalklee-difficulty-step", String(step));
+  const colors = CHALKLEE_DIFFICULTY_COLORS[difficulty as keyof typeof CHALKLEE_DIFFICULTY_COLORS];
+  if (colors) {
+    span.style.setProperty("--chalklee-difficulty-level-mark", colors.mark);
+    span.style.setProperty("--chalklee-difficulty-level-ink", colors.ink);
+    span.style.setProperty("--chalklee-difficulty-level-on", colors.on);
+  }
   return span;
 }
 
