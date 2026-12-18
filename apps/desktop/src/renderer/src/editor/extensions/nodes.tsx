@@ -6,7 +6,10 @@ import { Fragment } from "@tiptap/pm/model";
 import { Decoration as PaperDecoration, DecorationSet, type Decoration } from "@tiptap/pm/view";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeHeadingTextPosition } from "../headingNumberSplit";
+import {
+  CHALKLEE_HEADING_NUMBERS, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeHeadingTextPosition,
+  type ChalkLeeHeadingSplitPreview
+} from "../headingNumberSplit";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { usePaperToolScale } from "../viewport";
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
@@ -106,8 +109,17 @@ export const ChalkLeeHeadingNode = Node.create({
   // A number typed at the start of a heading (第1讲, 一、) is a part of its own on the paper, which a look can draw apart.
   addProseMirrorPlugins: () => [new Plugin({
     key: HEADING_NUMBERS,
-    state: { init: (_, state) => headingNumbers(state.doc), apply: (transaction, before) => transaction.docChanged ? headingNumbers(transaction.doc) : before },
-    props: { decorations: state => HEADING_NUMBERS.getState(state) },
+    state: {
+      init: (_, state): { preview: ChalkLeeHeadingSplitPreview | null; set: DecorationSet } => ({ preview: null, set: headingNumbers(state.doc, null) }),
+      apply: (transaction, before) => {
+        const meta = transaction.getMeta(HEADING_NUMBERS) as ChalkLeeHeadingSplitPreview | null | undefined;
+        if (meta === undefined && !transaction.docChanged && !(before.preview && transaction.selectionSet)) return before;
+        // A preview lasts while its menu is open, on the paper as it was.
+        const preview = meta !== undefined ? meta : null;
+        return { preview, set: headingNumbers(transaction.doc, preview) };
+      }
+    },
+    props: { decorations: state => HEADING_NUMBERS.getState(state)?.set },
     // Where the teacher split a heading moves with what is typed or taken away before it, as the words do.
     appendTransaction: (transactions, before, after) => {
       if (!transactions.some(transaction => transaction.docChanged)) return null;
@@ -136,12 +148,20 @@ export const ChalkLeeHeadingNode = Node.create({
   })]
 });
 
-const HEADING_NUMBERS = new PluginKey<DecorationSet>("chalkleeHeadingNumbers");
+const HEADING_NUMBERS = CHALKLEE_HEADING_NUMBERS as unknown as PluginKey<{ preview: ChalkLeeHeadingSplitPreview | null; set: DecorationSet }>;
 
-function headingNumbers(doc: ProseMirrorNode): DecorationSet {
+function headingNumbers(doc: ProseMirrorNode, preview: ChalkLeeHeadingSplitPreview | null): DecorationSet {
   const found: Decoration[] = [];
+  if (preview && preview.caret >= 0 && preview.caret <= doc.content.size) {
+    found.push(PaperDecoration.widget(preview.caret, view => {
+      const caret = view.dom.ownerDocument.createElement("span");
+      caret.className = "chalklee-split-caret";
+      return caret;
+    }, { side: -1, key: "split-caret", ignoreSelection: true }));
+  }
   doc.forEach((node, offset) => {
-    const part = node.type.name === "heading" ? chalkLeeHeadingNumberPart(node) : null;
+    const length = preview?.at === offset && preview.length !== undefined ? preview.length : node.attrs.numberLength;
+    const part = node.type.name === "heading" ? chalkLeeHeadingNumberPart(node, length) : null;
     const from = part ? chalkLeeHeadingTextPosition(node, part.from) : null, to = part ? chalkLeeHeadingTextPosition(node, part.to) : null;
     if (from !== null && to !== null && to > from) found.push(PaperDecoration.inline(offset + 1 + from, offset + 1 + to, { class: "chalklee-heading-number", "data-chalklee-heading-number": "" }));
   });

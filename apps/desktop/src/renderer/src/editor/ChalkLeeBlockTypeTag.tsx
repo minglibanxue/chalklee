@@ -12,7 +12,7 @@ import {
   chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
   type ChalkLeeKindLookChoice, type ChalkLeeSplitOffer, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
-import { chalkLeeHeadingLevelDrawsNumberApart, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset } from "./headingNumberSplit";
+import { chalkLeeHeadingLevelDrawsNumberApart, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeShowHeadingSplit } from "./headingNumberSplit";
 import { chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords } from "./kindLook";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindOfKey, chalkLeeBoxKindReader, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeFrameAsTypeTransaction, chalkLeeSetBoxTypeTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
@@ -500,6 +500,17 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     return true;
   };
   const focusBack = () => { if (!typesetting && !editor.isDestroyed) editor.view.focus(); };
+  /** The menu has the caret while it is open: the paper shows where it was, and the split highlighted in the menu. */
+  const showSplit = (open: boolean, highlighted: string | null) => {
+    if (editor.isDestroyed) return;
+    const split = block?.type === "paragraph" ? block.offers.split : null;
+    const heading = open && split && block ? editor.state.doc.nodeAt(block.at) : null;
+    if (!block || heading?.type.name !== "heading") { chalkLeeShowHeadingSplit(editor.view, null); return; }
+    const caret = editor.state.selection.from;
+    const length = highlighted === CHALKLEE_TYPE_SPLIT ? chalkLeeHeadingTextOffset(heading, caret - block.at - 1)
+      : highlighted === CHALKLEE_TYPE_UNSPLIT ? 0 : undefined;
+    chalkLeeShowHeadingSplit(editor.view, { at: block.at, caret, ...length === undefined ? {} : { length } });
+  };
 
   /** 正文 for a framed block: its frame goes, what it held stays where it was, one place up. */
   const unwrapBox = (boxAt: number, innerAt: number | null) => {
@@ -582,6 +593,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     <div ref={blockRef} className="chalklee-block-type-tag" style={shown ? undefined : hidden}
       data-value={shown ? shown.value : undefined} aria-hidden={shown ? undefined : true}>
       {shown && block ? <AppSelect className="chalklee-type-tag" label="段落类型" menuHeight={TYPE_MENU_HEIGHT} onOpen={showLess} title="段落类型" menuWidth="fit"
+        onMenuState={showSplit}
         value={shown.value} valueLabel={block.type === "paragraph" && block.whole ? "选中的内容" : undefined} options={shown.options}
         onChange={choice => {
           if (choice === CHALKLEE_TYPE_MORE) { showMore(); return; }
