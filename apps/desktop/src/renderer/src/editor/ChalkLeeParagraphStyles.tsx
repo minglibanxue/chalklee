@@ -272,7 +272,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
       <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
     </div> : null}
     {/* The looks first, each a row: the frame round each question, then how its numbers look, before the stem; how
-        二类题's numbers are written comes after them. */}
+        二类题's numbers are written comes after them, then how its answers and analyses are labelled. */}
     <ChalkLeeFrameGallery editor={editor} current={frameName}
       onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
     {numbering ? <ChalkLeeCategoryNumberLooks look={numbering} css={css} onPick={badge => number({ numberLook: badge })} onColour={color => number({ color })} /> : numbers}
@@ -291,6 +291,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
         <ColorRow label="前缀颜色" value={numbering.labelColor ?? null} auto={numbering.badge === "slash" ? "主色" : "随数字"} onChange={color => number({ labelColor: color })} />
       </div>
     </section> : null}
+    <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} row title="答案解析" />
     <section className="chalklee-inspector-section" aria-label="各部分">
       <header><strong>各部分</strong></header>
       <div className="chalklee-property-card">

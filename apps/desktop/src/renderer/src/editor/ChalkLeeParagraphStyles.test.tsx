@@ -102,7 +102,7 @@ describe("paragraph types under a look", () => {
     expect(row("三类题").textContent).toBe("三类题练习1");
     press(row("三类题"));
     // Its looks first, each a row: its frame, then its numbers; how they are written after them.
-    expect(groups()).toEqual(["框", "题号", "编号", "各部分", "文字", "段落", "分页"]);
+    expect(groups()).toEqual(["框", "题号", "编号", "答案解析", "各部分", "文字", "段落", "分页"]);
     expect((page.querySelector("input[aria-label='题号前缀']") as HTMLInputElement).value).toBe("练习");
     // Its frame: none at first; one picked is copied into the document and drawn around every question of the class.
     const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题目的框'] .chalklee-box-style-thumb")];

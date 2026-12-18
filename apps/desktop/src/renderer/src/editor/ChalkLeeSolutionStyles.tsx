@@ -16,11 +16,13 @@ const FOLLOW = { id: "follow", name: "跟一类题", variables: {} } as const sa
  * which every class takes; 二类题 and the rest may have their own, or follow 一类题. Pointing at one shows it on the
  * paper; choosing it is one undoable step.
  */
-export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
+export function ChalkLeeSolutionStyles({ editor, category, row = false, title }: {
   editor: Editor;
   category?: number;
   /** In a row titled 标签, as on the page of a class's answers, where they come before the part's other settings. */
   row?: boolean;
+  /** The row's title, for a class's page: 答案解析, beside its 框 and 题号. */
+  title?: string;
 }) {
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
@@ -76,6 +78,6 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
           <small>{preset.name}</small>
         </button>
       ));
-  return row ? <ChalkLeeLookChoices title="标签" detail="答案、解析一起" label="答案解析标签" current={current ?? ""}>{thumbs}</ChalkLeeLookChoices>
+  return row ? <ChalkLeeLookChoices title={title ?? "标签"} detail={title ? null : "答案、解析一起"} label="答案解析标签" current={current ?? ""}>{thumbs}</ChalkLeeLookChoices>
     : <div className="chalklee-box-style-thumbs chalklee-solution-styles" role="group" aria-label="答案解析标签">{thumbs}</div>;
 }
