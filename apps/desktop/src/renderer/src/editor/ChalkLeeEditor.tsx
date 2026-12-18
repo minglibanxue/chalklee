@@ -5472,7 +5472,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 const found = findLayoutSampleTarget(event.target, editor?.view.dom ?? null);
                 showSampleHover(found?.element ?? null, found?.label ?? "");
               } : typesetting ? (event) => {
-                const found = chalkLeeTypesetTarget(event.target, editor?.view.dom ?? null, (editor?.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles);
+                const found = chalkLeeTypesetTarget(event.target, editor?.view.dom ?? null, (editor?.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, typesetKindRef.current?.kind);
                 showSampleHover(found?.element ?? null, found?.label ?? "");
               } : undefined}
               onPointerLeave={isSample || typesetting ? () => setSampleHover(null) : undefined}
@@ -5490,7 +5490,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                       return;
                     }
                   }
-                  const found = chalkLeeTypesetTarget(event.target, editor?.view.dom ?? null, (editor?.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles);
+                  const found = chalkLeeTypesetTarget(event.target, editor?.view.dom ?? null, (editor?.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, typesetKindRef.current?.kind);
                   // Blank paper lets go of what was picked, back to the whole layout.
                   if (!found) { if (typesetKindRef.current) { setTypesetKind(null); setOpenDocumentStyles(null); } return; }
                   event.preventDefault();

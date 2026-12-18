@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseHTML } from "linkedom";
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeParagraphKindAt } from "./kindLook";
+import { chalkLeeClassKind } from "./questionCategories";
+import { CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetTarget } from "./typesetTargets";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -25,3 +28,52 @@ describe("排版时点中的段落归哪一类", () => {
     expect(keys).toEqual(["body", "q.stem", "q.stem", "q.stem", "body", "q.stem", "q.stem", "q.2.stem", "q.2.stem", "q.2.stem"]);
   });
 });
+
+describe("排版时在卷面上点一道题", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const paper = () => {
+    const { window, document } = parseHTML(`<html><body><div id="root">
+      <h2 data-pstyle="h2" id="h">一、选择题</h2>
+      <div class="chalklee-question-object" id="q1">
+        <span class="chalklee-question-number" id="n1">1.</span>
+        <div data-chalklee-region="stem" id="r1"><p data-pstyle="body" id="s1">已知 x+y=3</p></div>
+        <div data-chalklee-option id="o1">A. 3</div>
+        <div class="chalklee-question-object" id="q1a"><div data-chalklee-region="stem"><p data-pstyle="body" id="s1a">第一问</p></div></div>
+      </div>
+      <div class="chalklee-question-object" data-chalklee-category="2" id="q2">
+        <span class="chalklee-question-number" id="n2">例1</span>
+        <div data-chalklee-region="stem"><p data-pstyle="body" id="s2">这是一道例题</p></div>
+      </div>
+    </div></body></html>`);
+    vi.stubGlobal("Element", window.Element);
+    const root = document.getElementById("root") as unknown as HTMLElement;
+    const at = (id: string) => document.getElementById(id);
+    return { root, at, click: (id: string, picked?: string | null) => {
+      const found = chalkLeeTypesetTarget(at(id), root, undefined, picked);
+      return found && { kind: found.kind, element: found.element.id };
+    } };
+  };
+
+  it("picks the question whole first, as its class, a subquestion with the question it is in", () => {
+    const { click } = paper();
+    expect(click("s1")).toEqual({ kind: chalkLeeClassKind(1), element: "q1" });
+    expect(click("o1")).toEqual({ kind: chalkLeeClassKind(1), element: "q1" });
+    expect(click("n1")).toEqual({ kind: chalkLeeClassKind(1), element: "q1" });
+    expect(click("s1a")).toEqual({ kind: chalkLeeClassKind(1), element: "q1" });
+    expect(click("s2")).toEqual({ kind: chalkLeeClassKind(2), element: "q2" });
+    // What is not in a question is picked at once.
+    expect(click("h")).toEqual({ kind: "h2", element: "h" });
+  });
+
+  it("goes into the part under the pointer once the class is picked, and from one part to another", () => {
+    const { click } = paper();
+    expect(click("s1", chalkLeeClassKind(1))).toEqual({ kind: chalkLeeClassKind(1, "stem"), element: "r1" });
+    expect(click("o1", chalkLeeClassKind(1, "stem"))).toEqual({ kind: chalkLeeClassKind(1, "option"), element: "o1" });
+    expect(click("n1", chalkLeeClassKind(1, "option"))?.kind).toBe(CHALKLEE_TYPESET_NUMBERS);
+    expect(click("s1", CHALKLEE_TYPESET_NUMBERS)?.kind).toBe(chalkLeeClassKind(1, "stem"));
+    // A question of another class is picked whole again.
+    expect(click("s2", chalkLeeClassKind(1, "stem"))).toEqual({ kind: chalkLeeClassKind(2), element: "q2" });
+    expect(click("s2", chalkLeeClassKind(2))?.kind).toBe(chalkLeeClassKind(2, "stem"));
+  });
+});
+

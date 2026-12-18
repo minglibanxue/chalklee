@@ -23,11 +23,20 @@ export type ChalkLeeTypesetTarget = { kind: ChalkLeeTypesetKind; label: string; 
 
 const within = (root: HTMLElement, element: HTMLElement | null) => element && root.contains(element) ? element : null;
 
+/** The class a picked kind belongs to: the class itself, a part of it, or 一类题's numbers. */
+function classOfPick(kind: ChalkLeeTypesetKind | null | undefined) {
+  if (!kind) return null;
+  if (kind === CHALKLEE_TYPESET_NUMBERS) return CHALKLEE_ORDINARY_CATEGORY;
+  return chalkLeeClassOfKind(kind)?.category ?? null;
+}
+
 /**
- * The kind under the pointer on the paper, the innermost that has a look of its own; null off the words. `styles`
- * names the document's 题类.
+ * The kind under the pointer on the paper; null off the words. A question is picked whole first, as the class it is
+ * in (一类题, 二类题); with its class picked, or a part of it, what is under the pointer within it is picked: its
+ * stem, options, answer, number. Elsewhere the innermost kind that has a look of its own. `styles` names the
+ * document's 题类; `picked` is the kind picked now.
  */
-export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElement | null, styles?: ChalkLeeStyleTable): ChalkLeeTypesetTarget | null {
+export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElement | null, styles?: ChalkLeeStyleTable, picked?: ChalkLeeTypesetKind | null): ChalkLeeTypesetTarget | null {
   if (!(target instanceof Element) || !root || !root.contains(target)) return null;
   const box = within(root, target.closest<HTMLElement>(".chalklee-box[data-node-id]"));
   if (box && !target.closest(".chalklee-box-content > *")) {
@@ -39,6 +48,12 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
   const classed = question?.closest<HTMLElement>(".chalklee-question-object[data-chalklee-category]");
   const found = chalkLeeCategoryFromText(classed && root.contains(classed) ? classed.dataset.chalkleeCategory : undefined);
   const category = isChalkLeeNumberedCategory(found) ? found : CHALKLEE_ORDINARY_CATEGORY;
+  // The question as its class shows it: 一类题 the outermost question, a group with its subquestions.
+  let whole = category === CHALKLEE_ORDINARY_CATEGORY ? question : classed && root.contains(classed) ? classed : question;
+  if (category === CHALKLEE_ORDINARY_CATEGORY) {
+    for (let outer = whole?.parentElement?.closest<HTMLElement>(".chalklee-question-object"); outer && root.contains(outer); outer = outer.parentElement?.closest<HTMLElement>(".chalklee-question-object")) whole = outer;
+  }
+  if (question && whole && classOfPick(picked) !== category) return { kind: chalkLeeClassKind(category), label: chalkLeeCategoryName(styles, category), element: whole };
   const number = within(root, target.closest<HTMLElement>(".chalklee-question-number"));
   if (number) {
     if (category === CHALKLEE_ORDINARY_CATEGORY) return { kind: CHALKLEE_TYPESET_NUMBERS, label: "题号", element: number };
@@ -57,9 +72,9 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
     const kind = chalkLeeClassKind(category, part);
     return { kind, label: chalkLeeStyleKeyLabel(kind, styles), element: region };
   }
-  // Elsewhere on a question of a class (its frame, the space between its parts): the class whole.
-  if (!material && classed && category !== CHALKLEE_ORDINARY_CATEGORY && target.closest(".chalklee-question-object") === classed) {
-    return { kind: chalkLeeClassKind(category), label: chalkLeeCategoryName(styles, category), element: classed };
+  // Elsewhere on a question (its frame, the space between its parts): the class whole.
+  if (!material && whole && target.closest(".chalklee-question-object") === whole) {
+    return { kind: chalkLeeClassKind(category), label: chalkLeeCategoryName(styles, category), element: whole };
   }
   const paragraph = within(root, target.closest<HTMLElement>("[data-pstyle]"));
   const kind = paragraph?.dataset.pstyle;
