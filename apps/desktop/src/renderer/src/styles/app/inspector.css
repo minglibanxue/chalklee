@@ -676,7 +676,7 @@
 .chalklee-palette-swatch[aria-pressed="true"] > span { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 3px var(--cm-theme-accent-strong); }
 .chalklee-palette-swatch:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: 1px; }
 /* How a kind looks on the paper now, on a scrap of it: white whatever the window's appearance. */
-.chalklee-kind-sample { flex: none; padding: 1px 7px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 0 .5px var(--cm-ui-border-strong); font-size: var(--cm-font-size-small); line-height: 18px; }
+.chalklee-property-link > .chalklee-kind-sample { flex: none; padding: 1px 7px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 0 .5px var(--cm-ui-border-strong); font-size: var(--cm-font-size-small); line-height: 18px; }
 /* 水印's words, typed where the other rows have their switch. */
 .chalklee-watermark-field { flex: none; width: 132px; height: 24px; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); text-align: right; }
 .chalklee-watermark-field::placeholder { color: var(--cm-ui-subtle); }
