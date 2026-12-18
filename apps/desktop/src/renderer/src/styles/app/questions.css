@@ -160,7 +160,7 @@
   position: absolute;
   z-index: 10;
   left: calc(-3.5px - var(--chalklee-question-bar-shift, 0px));
-  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px + var(--chalklee-question-bar-sticky, 0px));
+  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-bar-lift, 0px) + var(--chalklee-question-bar-sticky, 0px));
   display: inline-flex;
   /* One line in any column; one that would run past the paper's edge is moved left by the editor. */
   width: max-content;
@@ -185,7 +185,7 @@
 }
 /* A question drawn in a frame has its number and title in the frame's head: the bar sits above the frame, not on it. */
 .chalklee-question-object[data-question-frame] > .chalklee-question-object-head > .chalklee-question-bar {
-  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-padding-top, 0pt) + var(--chalklee-question-bar-sticky, 0px));
+  top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-padding-top, 0pt) - var(--chalklee-question-bar-lift, 0px) + var(--chalklee-question-bar-sticky, 0px));
 }
 
 /* Only on the question being worked on: the one with the caret, selected, or whose menu is open. Showing a bar on

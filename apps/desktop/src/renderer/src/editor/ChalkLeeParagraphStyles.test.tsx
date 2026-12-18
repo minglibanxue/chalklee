@@ -114,8 +114,8 @@ describe("paragraph types under a look", () => {
     expect(ref).toMatch(/^box\.preset-/);
     expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[ref!]).toBeDefined();
     expect(inUse()).toBe(firstPreset.title);
-    // No number goes on a frame: its title is the question's own.
-    expect(frames()[1].querySelector(".chalklee-question-frame-label-text")?.textContent ?? "").toBe("");
+    // No number goes on a frame: its title is the question's own, shown as 小标题.
+    expect(frames()[1].querySelector(".chalklee-question-frame-label-text")?.textContent).toBe("小标题");
     // 全部 lays them out in their groups in place of the row, and 收起 brings the row back.
     press([...page.querySelectorAll("[aria-label='框'] button")].find(item => item.textContent === "全部")!);
     expect(page.querySelector("[aria-label='预设样式'] .chalklee-box-style-thumb")).not.toBeNull();
@@ -160,9 +160,9 @@ describe("paragraph types under a look", () => {
     show(editor, "题目", [["class.1", "一类题"]]);
     press(row("一类题"));
     expect(groups()).toContain("框");
-    // No number goes on its frame: the thumbnails show no title.
+    // No number goes on its frame: the thumbnails show the question's own title.
     const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题目的框'] .chalklee-box-style-thumb")][1];
-    expect(firstPreset.querySelector(".chalklee-question-frame-label")).toBeNull();
+    expect(firstPreset.querySelector(".chalklee-question-frame-label-text")?.textContent).toBe("小标题");
     press(firstPreset);
     const ref = layoutOf(editor)?.categories?.[1]?.boxStyleRef;
     expect(ref).toMatch(/^box\.preset-/);

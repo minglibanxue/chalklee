@@ -214,7 +214,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     const scroller = head.closest<HTMLElement>(".chalklee-editor-scroll");
     const paper = head.closest<HTMLElement>(".chalklee-paper");
     if (!scroller || !paper) return;
-    let applied = 0, shifted = 0;
+    let applied = 0, shifted = 0, lifted = 0;
     const setSticky = (value: number) => {
       if (Math.abs(value - applied) < 0.25) return;
       applied = value;
@@ -226,6 +226,22 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       shifted = value;
       if (value === 0) bar.style.removeProperty("--chalklee-question-bar-shift");
       else bar.style.setProperty("--chalklee-question-bar-shift", `${value}px`);
+    };
+    const setLift = (value: number) => {
+      if (Math.abs(value - lifted) < 0.25) return;
+      lifted = value;
+      if (value === 0) bar.style.removeProperty("--chalklee-question-bar-lift");
+      else bar.style.setProperty("--chalklee-question-bar-lift", `${value}px`);
+    };
+    /** A title on the question's frame stands above its top edge: the bar goes above the title, not over it. */
+    const syncLift = (question: HTMLElement | null, zoom: number) => {
+      const label = question?.querySelector<HTMLElement>(":scope > .chalklee-question-frame-label");
+      const labelRect = label && getComputedStyle(label).opacity !== "0" ? label.getBoundingClientRect() : null;
+      const barRect = bar.getBoundingClientRect();
+      if (!labelRect?.height || !barRect.height || labelRect.right <= barRect.left || labelRect.left >= barRect.right) { setLift(0); return; }
+      // Where its bottom would be, neither lifted nor pinned.
+      const bottom = barRect.bottom + (lifted - applied) * zoom;
+      setLift(Math.max(0, bottom + 4 * zoom - labelRect.top) / zoom);
     };
     /**
      * The bar stays on one line however narrow the column: one that would run past the paper's right edge, or the
@@ -244,6 +260,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       const question = head.parentElement;
       const zoom = chalkLeeElementScale(paper);
       syncShift(zoom);
+      syncLift(question, zoom);
       if (!question || question.getClientRects().length > 1) { setSticky(0); return; }
       const barRect = bar.getBoundingClientRect();
       if (!barRect.height) { setSticky(0); return; }
@@ -276,6 +293,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       editor.off("transaction", sync);
       bar.style.removeProperty("--chalklee-question-bar-sticky");
       bar.style.removeProperty("--chalklee-question-bar-shift");
+      bar.style.removeProperty("--chalklee-question-bar-lift");
     };
   }, [editor, barShown, inCard]);
   // While the teacher types, the bars step aside: they ride over the lines around the question, and would catch a click

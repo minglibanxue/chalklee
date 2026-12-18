@@ -384,8 +384,8 @@ export function chalkLeeBoxStyleIsBadge(style: ChalkLeeBoxStyle | undefined) {
 
 /**
  * The frames a class of questions can be drawn in (二类题 in 例题框): none, or one from the document, 我的样式 or the
- * presets. A frame's title is the question's own (整体代入求值), so the thumbnails have none; a badge, which would be
- * only an empty title, is not offered: how a number looks is the class's 题号.
+ * presets. A frame's title is the question's own (整体代入求值), so the thumbnails show it as 小标题; a badge, which
+ * would be only an empty title, is not offered: how a number looks is the class's 题号.
  */
 export function ChalkLeeFrameGallery({ editor, current, onPick }: {
   editor: Editor;
@@ -432,7 +432,7 @@ export function ChalkLeeFrameGallery({ editor, current, onPick }: {
   </button>;
   const thumbButton = (item: (typeof thumbs)[number]) => (
     <button key={item.key} type="button" className="chalklee-box-style-thumb" aria-pressed={item.current} title={item.title} onClick={() => onPick(item.choice)}>
-      <BoxStylePaper styleKey={item.key} title="" style={item.choice.style} />
+      <BoxStylePaper styleKey={item.key} title="小标题" style={item.choice.style} />
       <small>{item.title}</small>
     </button>
   );
