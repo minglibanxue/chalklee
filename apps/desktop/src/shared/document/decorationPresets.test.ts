@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationIssues, chalkLeePageSize, type ChalkLeePageDecoration } from "@chalklee/format";
-import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeWithDecorationPreset } from "./decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeeWithDecorationPreset } from "./decorationPresets";
+import { chalkLeeWithPageDecoration } from "./pagePictures";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookPalette } from "./palettes";
 import { chalkLeePaperMarksRedrawn } from "./paperMarks";
 import { createEmptyChalkLeeDocument } from "./newDocument";
@@ -22,6 +23,18 @@ describe("built-in decorations", () => {
     expect(both.map(chalkLeeDecorationPresetOf)).toEqual(["corners", "waves"]);
     const full = Array.from({ length: CHALKLEE_PAGE_DECORATION_LIMIT }, (): ChalkLeePageDecoration => ({ place: "left", svg: "<svg/>" }));
     expect(chalkLeeWithDecorationPreset(full, page, "waves", sky)).toEqual(full);
+  });
+
+  it("keeps a depth and the pages it shows on, changed like a picture's, through a new paper", () => {
+    const [drawn] = chalkLeeWithDecorationPreset([], page, "flows", sky);
+    expect(chalkLeeDecorationPresetSettings(drawn)).toEqual({ opacity: 1, pages: "all" });
+    const [lighter] = chalkLeeWithPageDecoration([drawn], page, 0, { opacity: .3, pages: "first" });
+    expect(chalkLeeDecorationPresetSettings(lighter)).toEqual({ opacity: .3, pages: "first" });
+    expect(lighter.svg).toContain('<g opacity="0.3">');
+    expect(chalkLeePageDecorationIssues([lighter])).toEqual([]);
+    const [redrawn] = chalkLeePaperMarksRedrawn([lighter], { ...page, size: "A3" });
+    expect(chalkLeeDecorationPresetSettings(redrawn)).toEqual({ opacity: .3, pages: "first" });
+    expect(chalkLeeWithPageDecoration([lighter], page, 0, null)).toEqual([]);
   });
 
   it("is drawn again to a new paper in its colours, and takes another palette's with the look", () => {

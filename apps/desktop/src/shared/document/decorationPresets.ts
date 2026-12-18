@@ -76,6 +76,38 @@ const folds: Draw = (W, H, { p, s }) => [[96, p.soft], [60, p.line], [28, p.stro
   `<path d="M${r(W - (size as number))} 0H${r(W)}V${size}Z" fill="${fill}"/>`).join("")
   + [[72, s.soft], [40, s.line]].map(([size, fill]) => `<path d="M0 ${r(H - (size as number))}V${r(H)}H${size}Z" fill="${fill}"/>`).join("");
 
+/*
+ * The ones below lie in the body, under the words: drawn in the palette's tints, so the words over them stay easy to
+ * read, and a 深浅 lighter still where the teacher wants it.
+ */
+
+/** Smooth bands rising from the foot of the page, one over another, with a fine line along one of them. */
+const flows: Draw = (W, H, { p, s }) => {
+  const curve = (h: number, a: number, flip: number) => {
+    const y = H - h;
+    return `M0 ${r(y + a * .5 * flip)}C${r(W * .2)} ${r(y - a * flip)} ${r(W * .34)} ${r(y + a * flip)} ${r(W * .55)} ${r(y)}S${r(W * .86)} ${r(y - a * 1.1 * flip)} ${r(W)} ${r(y + a * .3 * flip)}`;
+  };
+  const band = (h: number, a: number, flip: number, fill: string, opacity = 1) =>
+    `<path d="${curve(h, a, flip)}V${r(H)}H0Z" fill="${fill}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ""}/>`;
+  return band(104, 16, 1, s.soft) + band(72, 13, -1, p.soft) + band(34, 9, 1, p.line, .3)
+    + `<path d="${curve(84, 13, -1)}" fill="none" stroke="${p.line}" stroke-width=".6"/>`;
+};
+
+/** Rings spreading from the bottom right corner, and a few smaller from the top left. */
+const rings: Draw = (W, H, { p, s }) => {
+  const set = (cx: number, cy: number, count: number, from: number) => Array.from({ length: count }, (_, index) =>
+    `<circle cx="${r(cx)}" cy="${r(cy)}" r="${from + index * 22}" fill="none" stroke="${index % 2 ? s.line : p.line}" stroke-width=".8" stroke-opacity=".7"/>`).join("");
+  return `<circle cx="${r(W - 24)}" cy="${r(H - 30)}" r="34" fill="${p.soft}"/>${set(W - 24, H - 30, 9, 48)}`
+    + `<circle cx="6" cy="6" r="22" fill="${s.soft}"/>${set(6, 6, 4, 34)}`;
+};
+
+/** Round bubbles of several sizes, gathered in the bottom right corner and a few in the top left, mostly in the margins. */
+const bubbles: Draw = (W, H, { p, s }) => ([
+  [.92, .94, 46, 1], [.78, .975, 20, 0], [.975, .8, 24, 0], [.84, .87, 11, 1], [.71, .94, 7, 0], [.96, .7, 9, 0], [.9, .78, 5, 0],
+  [.06, .06, 30, 1], [.17, .025, 11, 0], [.025, .17, 9, 0], [.12, .13, 5, 0]
+] as const).map(([x, y, size, ring], index) => `<circle cx="${r(W * x)}" cy="${r(H * y)}" r="${size}" fill="${index % 3 === 1 ? s.soft : p.soft}"`
+  + `${ring ? ` stroke="${p.line}" stroke-width=".8"` : ""}/>`).join("");
+
 export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; draw: Draw }[] = [
   { id: "corners", name: "角线", draw: corners },
   { id: "flowers", name: "花角", draw: flowers },
@@ -84,7 +116,10 @@ export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; d
   { id: "side", name: "侧条", draw: side },
   { id: "dots", name: "圆点", draw: dots },
   { id: "frame", name: "页框", draw: frame },
-  { id: "folds", name: "折角", draw: folds }
+  { id: "folds", name: "折角", draw: folds },
+  { id: "flows", name: "流线", draw: flows },
+  { id: "rings", name: "圆环", draw: rings },
+  { id: "bubbles", name: "气泡", draw: bubbles }
 ];
 
 const PRESET = "chalklee-decoration";
@@ -97,26 +132,28 @@ export function chalkLeeDecorationPresetOf(decoration: ChalkLeePageDecoration): 
   return id && CHALKLEE_DECORATION_PRESETS.some(preset => preset.id === id) ? id : null;
 }
 
-/** A built-in decoration drawn on the page in a palette's colours, which it keeps to be drawn again in them. */
-export function chalkLeeDecorationPresetDrawn(page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">): ChalkLeePageDecoration | null {
+/** A built-in decoration drawn on the page in a palette's colours and at a depth, which it keeps to be drawn again so. */
+export function chalkLeeDecorationPresetDrawn(page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">, opacity = 1): ChalkLeePageDecoration | null {
   const preset = CHALKLEE_DECORATION_PRESETS.find(item => item.id === id);
   if (!preset) return null;
   const { width, height } = chalkLeePageDecorationArea(page, "page");
   const colours = [...STRENGTHS.map(strength => palette.primary[strength]), ...STRENGTHS.map(strength => palette.secondary[strength])].join(",");
-  return { place: "page", svg: `<svg id="${PRESET}" data-preset="${id}" data-colors="${colours}" viewBox="0 0 ${r(width)} ${r(height)}">${preset.draw(width, height, { p: palette.primary, s: palette.secondary })}</svg>` };
+  const depth = Math.round(Math.min(1, Math.max(.1, opacity)) * 100) / 100;
+  const drawn = preset.draw(width, height, { p: palette.primary, s: palette.secondary });
+  return { place: "page", svg: `<svg id="${PRESET}" data-preset="${id}" data-colors="${colours}"${depth < 1 ? ` data-opacity="${depth}"` : ""} viewBox="0 0 ${r(width)} ${r(height)}">${depth < 1 ? `<g opacity="${depth}">${drawn}</g>` : drawn}</svg>` };
 }
 
 /**
  * A built-in decoration on a small page for its thumbnail, as a picture: drawn to a page about a third the size, so its
  * lines and corners read at that size, with grey bars for the words.
  */
-export function chalkLeeDecorationPresetSample(id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">, ratio: number): string | null {
+export function chalkLeeDecorationPresetSample(id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">, ratio: number, opacity = 1): string | null {
   const preset = CHALKLEE_DECORATION_PRESETS.find(item => item.id === id);
   if (!preset) return null;
   const W = 200, H = r(W * ratio);
   const words = Array.from({ length: Math.floor((H * .66) / 11) }, (_, index) =>
     `<rect x="${r(W * .2)}" y="${r(H * .18 + index * 11)}" width="${r(W * (index % 4 === 3 ? .38 : .6))}" height="3.4" rx="1.7" fill="#e0e1e6"/>`).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect x=".5" y=".5" width="${W - 1}" height="${r(H - 1)}" fill="#ffffff" stroke="#e0e1e6"/>${words}${preset.draw(W, H, { p: palette.primary, s: palette.secondary })}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect x=".5" y=".5" width="${W - 1}" height="${r(H - 1)}" fill="#ffffff" stroke="#e0e1e6"/>${words}<g opacity="${opacity}">${preset.draw(W, H, { p: palette.primary, s: palette.secondary })}</g></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -128,23 +165,36 @@ export function chalkLeeWithDecorationPreset(decorations: readonly ChalkLeePageD
   return drawn ? [...next, drawn] : next;
 }
 
-/** A built-in decoration on the page and the colours it was last drawn in, which a palette may since have changed. */
-function presetDrawn(decoration: ChalkLeePageDecoration): { id: string; palette: Pick<ChalkLeePalette, "primary" | "secondary"> } | null {
-  const id = chalkLeeDecorationPresetOf(decoration);
-  const colours = /\sdata-colors="([^"]*)"/.exec(tagOf(decoration) ?? "")?.[1].split(",");
+/** A built-in decoration on the page, the colours it was last drawn in (a palette may since have changed them) and its depth. */
+function presetDrawn(decoration: ChalkLeePageDecoration): { id: string; palette: Pick<ChalkLeePalette, "primary" | "secondary">; opacity: number } | null {
+  const id = chalkLeeDecorationPresetOf(decoration), tag = tagOf(decoration) ?? "";
+  const colours = /\sdata-colors="([^"]*)"/.exec(tag)?.[1].split(",");
   if (!id || colours?.length !== 8 || !colours.every(colour => /^#[0-9a-f]{6}$/i.test(colour))) return null;
   const role = (from: number): ChalkLeeColorRole => ({ strong: colours[from], line: colours[from + 1], soft: colours[from + 2], faint: colours[from + 3] });
-  return { id, palette: { primary: role(0), secondary: role(4) } };
+  const opacity = Number(/\sdata-opacity="([0-9.]+)"/.exec(tag)?.[1] ?? 1);
+  return { id, palette: { primary: role(0), secondary: role(4) }, opacity: Number.isFinite(opacity) ? Math.min(1, Math.max(.1, opacity)) : 1 };
 }
 
-/** The thumbnail of a built-in decoration on the page, in its colours; none for anything else drawn there. */
+/** How a built-in decoration on the page is set: its depth and the pages it shows on; none for anything else drawn there. */
+export function chalkLeeDecorationPresetSettings(decoration: ChalkLeePageDecoration): { opacity: number; pages: "all" | "first" } | null {
+  const drawn = presetDrawn(decoration);
+  return drawn ? { opacity: drawn.opacity, pages: decoration.pages === "first" ? "first" : "all" } : null;
+}
+
+/** A built-in decoration on the page with its depth or the pages it shows on changed; none for anything else drawn there. */
+export function chalkLeeDecorationPresetChanged(page: ChalkLeePageAppearance, decoration: ChalkLeePageDecoration, change: { opacity?: number; pages?: "all" | "first" }): ChalkLeePageDecoration | null {
+  const drawn = presetDrawn(decoration);
+  if (!drawn) return null;
+  const next = chalkLeeDecorationPresetDrawn(page, drawn.id, drawn.palette, change.opacity ?? drawn.opacity)!;
+  return (change.pages ?? (decoration.pages === "first" ? "first" : "all")) === "first" ? { ...next, pages: "first" } : next;
+}
+
+/** The thumbnail of a built-in decoration on the page, in its colours and depth; none for anything else drawn there. */
 export function chalkLeeDecorationPresetSampleOf(decoration: ChalkLeePageDecoration, ratio: number): string | null {
   const drawn = presetDrawn(decoration);
-  return drawn ? chalkLeeDecorationPresetSample(drawn.id, drawn.palette, ratio) : null;
+  return drawn ? chalkLeeDecorationPresetSample(drawn.id, drawn.palette, ratio, drawn.opacity) : null;
 }
 
-/** The built-in decorations drawn again for the page as it is now, in the colours they were last drawn in. */
-export const chalkLeeDecorationPresetsRedrawn = (decorations: readonly ChalkLeePageDecoration[], page: ChalkLeePageAppearance) => decorations.map(decoration => {
-  const drawn = presetDrawn(decoration);
-  return drawn ? { ...chalkLeeDecorationPresetDrawn(page, drawn.id, drawn.palette)!, ...(decoration.pages ? { pages: decoration.pages } : {}) } : decoration;
-});
+/** The built-in decorations drawn again for the page as it is now, in the colours and depth they were last drawn in. */
+export const chalkLeeDecorationPresetsRedrawn = (decorations: readonly ChalkLeePageDecoration[], page: ChalkLeePageAppearance) => decorations.map(decoration =>
+  presetDrawn(decoration) ? chalkLeeDecorationPresetChanged(page, decoration, {})! : decoration);

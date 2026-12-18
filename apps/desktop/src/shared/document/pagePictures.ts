@@ -1,4 +1,5 @@
 import { CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeePageDecorationArea, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
+import { chalkLeeDecorationPresetChanged } from "./decorationPresets";
 
 /**
  * 装饰: pictures a teacher puts on the page, such as a pattern in a corner or a band along the top. Each is a drawing of
@@ -90,6 +91,11 @@ export function chalkLeeWithPageDecoration(decorations: readonly ChalkLeePageDec
   }
   if (!next[index]) return next;
   if (!change) return next.filter((_, at) => at !== index);
+  const preset = chalkLeeDecorationPresetChanged(page, next[index], { opacity: change.opacity, pages: change.pages });
+  if (preset) {
+    next[index] = preset;
+    return next;
+  }
   const picture = chalkLeePagePictureSettled(change, chalkLeePagePictureOf(next[index]));
   if (picture) next[index] = chalkLeePagePictureDrawn(page, picture);
   return next;

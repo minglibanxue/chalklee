@@ -15,7 +15,7 @@ import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeLookPalette, chalkLeeMainColour } from "../../../shared/document/palettes";
-import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf } from "../../../shared/document/decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf, chalkLeeDecorationPresetSettings } from "../../../shared/document/decorationPresets";
 import {
   CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark,
   type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
@@ -356,7 +356,9 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
       setChoosing(false);
     }
   };
-  const depth = current?.picture ? choices(PICTURE_DEPTHS, current.picture.opacity) : null;
+  // A picture and a built-in decoration both have a depth and the pages they show on.
+  const look = current ? current.picture ?? chalkLeeDecorationPresetSettings(current.decoration) : null;
+  const depth = look ? choices(PICTURE_DEPTHS, look.opacity) : null;
   const previewOf = (id: string): ChalkLeePaperStylePreview | null => { const next = chalkLeeDecorationPresetDecorations(editor.state, id); return next ? { element: "decoration", decorations: next } : null; };
   return <>
     <ChalkLeeLookChoices title="内置" label="内置装饰" current={presets.find(preset => shown.has(preset.id))?.id ?? ""}>
@@ -398,15 +400,15 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
     {current ? <section className="chalklee-inspector-section" aria-label={name(current)}>
       <header><strong>{name(current)}</strong></header>
       <div className="chalklee-property-card">
-        {current.picture && depth ? <>
+        {look && depth ? <>
           <div className="chalklee-property-row">
             <span>深浅</span>
-            <AppSelect className="chalklee-property-select" label="装饰图片的深浅" menuWidth="fit" menuAlign="end" value={depth.value} options={depth.options}
+            <AppSelect className="chalklee-property-select" label={`${name(current)}的深浅`} menuWidth="fit" menuAlign="end" value={depth.value} options={depth.options}
               onChange={value => onChange(current.index, { opacity: Number(value) })} />
           </div>
           <div className="chalklee-property-row">
             <span>出现在</span>
-            <AppSelect className="chalklee-property-select" label="装饰图片出现在" menuWidth="fit" menuAlign="end" value={current.picture.pages} options={WATERMARK_PAGES}
+            <AppSelect className="chalklee-property-select" label={`${name(current)}出现在`} menuWidth="fit" menuAlign="end" value={look.pages} options={WATERMARK_PAGES}
               onChange={value => onChange(current.index, { pages: value as ChalkLeePagePicture["pages"] })} />
           </div>
         </> : null}
