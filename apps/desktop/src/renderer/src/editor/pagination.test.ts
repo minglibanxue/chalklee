@@ -13,6 +13,38 @@ import { chalkLeeLayoutAssetsLoading, keepChalkLeeFrameEdges } from "./paginatio
 import { chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, currentChalkLeeViewportPage, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, tableRowBreakAvailability, type ChalkLeePaginationFlowItem } from "./pagination";
 
 describe("ChalkLee pagination", () => {
+  it("breaks before styled paragraphs and keeps a subtitle with the next paragraph", () => {
+    const { document, window } = parseHTML('<main><p data-node-id="a"></p><p data-node-id="b" data-pstyle="role.subtitle"></p><p data-node-id="c"></p></main>');
+    const content = document.querySelector("main")!;
+    const paper = createEmptyChalkLeeDocument("讲义");
+    const height = pageContentHeightPx(paper);
+    const paragraphs = [...content.querySelectorAll("p")];
+    const schema = new Schema({ nodes: { doc: { content: "paragraph+", attrs: { runtimeLayout: {} } }, paragraph: { content: "text*" }, text: {} } });
+    const rect = (top: number) => ({ top, bottom: top + 20, height: 20, left: 0, width: 400 }) as DOMRect;
+    content.getBoundingClientRect = () => rect(0);
+    const measure = (look: { pageBreakBefore?: boolean; keepWithNext?: boolean }, top: number) => {
+      const styles = { version: 1, paragraphs: { "role.subtitle": { id: "role.subtitle", name: "副标题", look } } };
+      const doc = schema.nodes.doc.create({ runtimeLayout: { styles } }, paragraphs.map(() => schema.nodes.paragraph.create()));
+      paragraphs.forEach((p, i) => {
+        p.getBoundingClientRect = () => rect([0, top, top + 20][i]);
+        p.getClientRects = () => [p.getBoundingClientRect()] as unknown as DOMRectList;
+      });
+      const editor = { state: EditorState.create({ doc }), view: {
+        dom: content, posAtDOM: (p: HTMLParagraphElement) => paragraphs.indexOf(p) * 2 + 1
+      } } as unknown as Editor;
+      return measureChalkLeePagination(editor, content, paper, 1).gaps.map(gap => gap.pos);
+    };
+    vi.stubGlobal("Element", window.Element);
+    vi.stubGlobal("Text", window.Text);
+    vi.stubGlobal("NodeFilter", { SHOW_TEXT: 4 });
+    try {
+      expect(measure({}, 50)).toEqual([]);
+      expect(measure({ pageBreakBefore: true }, 50)).toEqual([2]);
+      expect(measure({}, height - 25)).toEqual([4]);
+      expect(measure({ keepWithNext: true }, height - 25)).toEqual([2]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("measures automatic rows after pictures move out of their separate blocks", async () => {
     const { document, window } = parseHTML(`<main>
       <img><img>

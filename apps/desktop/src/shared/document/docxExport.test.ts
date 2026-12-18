@@ -335,6 +335,27 @@ describe("editable Word export", () => {
     expect(XMLValidator.validate(styles)).toBe(true);
   });
 
+  it.each([false, true])("starts a class on a new page only once per question (framed: %s)", async framed => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const example = question("example");
+    Object.assign(example.attrs, { category: 2 });
+    document.content.content = [paragraph("a", "引言"), example, question("other")];
+    if (framed) document.appearance.boxStyles = { line: { border: { style: "solid", widthPt: 1, color: "#000000" } } };
+    document.appearance.styles = {
+      version: 1, paragraphs: { "q.2": { id: "q.2", name: "二类题", look: { pageBreakBefore: true, italic: true } } },
+      categories: { "2": { label: "例", ...(framed ? { boxStyleRef: "line" } : {}) } }
+    };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader));
+    const body = await zip.file("word/document.xml")!.async("string");
+    const styles = await zip.file("word/styles.xml")!.async("string");
+    expect(body.match(/<w:pageBreakBefore\/>/g)).toHaveLength(1);
+    expect(body.indexOf("<w:pageBreakBefore/>")).toBeGreaterThan(body.indexOf("引言"));
+    expect(body.indexOf("<w:pageBreakBefore/>")).toBeLessThan(body.indexOf("选择正确的结果"));
+    expect(body).toContain("正确答案甲");
+    expect(body).toContain("推理过程乙");
+    expect(styles).not.toContain("<w:pageBreakBefore/>");
+  });
+
   it("makes a template's look and 排版's kinds Word styles of their own, and a class's badge two tags", async () => {
     let document = createEmptyChalkLeeDocument("讲义");
     const example = question("q1");

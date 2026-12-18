@@ -4,7 +4,7 @@ import { chalkLeeFlowTextPositions } from "./flowTextPositions";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
@@ -169,6 +169,46 @@ export function intactBlockEditKeepsPagination(editor: Editor, content: HTMLElem
     && unchanged(before.lineTop ?? 0, after.lineTop ?? 0));
 }
 
+/** Use the same selectors as the paper. A break at the first line of a stem or a solution
+ * moves its number or label with it. Options sharing a row start together. */
+function stylePagination(editor: Editor, content: HTMLElement) {
+  const table: ChalkLeeStyleTable | undefined = editor.state.doc.attrs.runtimeLayout?.styles;
+  const before = new Map<number, HTMLElement>();
+  const keep = new Set<HTMLElement>();
+  const add = (element: HTMLElement) => {
+    let block = element;
+    const question = element.closest<HTMLElement>(".chalklee-question-object");
+    const region = element.closest<HTMLElement>("[data-chalklee-region]");
+    const options = element.closest<HTMLElement>("[data-chalklee-options]");
+    if (options) block = options;
+    else if (region && region.firstElementChild === element) {
+      block = question && (region.dataset.chalkleeRegion === "stem" || region.dataset.chalkleeRegion === "material") ? question : region;
+    }
+    if (block.matches(".chalklee-question-object") && block.closest("[data-chalklee-subquestions]")) return;
+    const type = block === options ? "optionGroup"
+      : block !== region ? undefined
+      : region.dataset.chalkleeRegion === "answer" ? "questionAnswer" : "questionAnalysis";
+    const pos = chalkLeeNodeStartPosition(editor, block, type);
+    if (pos == null || pos <= 0 || editor.state.doc.resolve(pos).nodeBefore?.type.name === "pageBreak") return;
+    before.set(pos, block.parentElement?.dataset.frameRoom === "true" ? block.parentElement : block);
+  };
+  for (const key of Object.keys(table?.paragraphs ?? {})) {
+    const look = chalkLeeParagraphLook(table, key);
+    if (!look.pageBreakBefore && !look.keepWithNext) continue;
+    const selector = chalkLeeStyleSelector(key);
+    if (!selector) continue;
+    for (const element of content.querySelectorAll<HTMLElement>(selector)) {
+      if (!element.getClientRects().length || element.closest("[data-chalklee-table]")) continue;
+      if (look.pageBreakBefore) add(element);
+      if (look.keepWithNext && element.matches("p")) keep.add(element);
+    }
+  }
+  for (const question of content.querySelectorAll<HTMLElement>(".chalklee-question-object")) {
+    if (question.style.getPropertyValue("--chalklee-break-before") === "page") add(question);
+  }
+  return { before, keep };
+}
+
 export function reflowChalkLeeColumns(
   editor: Editor, content: HTMLElement, document: ChalkLeeDocument, scale: number,
   { previous, customLayout, measurementCss }: { previous?: ProseMirrorNode; customLayout: boolean; measurementCss: string }
@@ -193,10 +233,11 @@ export function reflowChalkLeeColumns(
   pendingPaper?.removeAttribute("data-column-layout-pending");
   const columns = chalkLeeColumnLayout(document.appearance.page);
   const pageBreaks = Array.from(content.querySelectorAll<HTMLElement>("[data-chalklee-page-break]"));
+  const { before } = stylePagination(editor, content);
   // Earlier manual breaks can move later ones to a different column. Iterate
   // until their skip counts settle; at most one pass per authored break.
-  for (let pass = 0; pass <= pageBreaks.length; pass += 1) {
-    const left = pageBreaks.length ? content.getBoundingClientRect().left : 0;
+  for (let pass = 0; pass <= pageBreaks.length + before.size; pass += 1) {
+    const left = pageBreaks.length || before.size ? content.getBoundingClientRect().left : 0;
     const specs = pageBreaks.flatMap(element => {
       const pos = chalkLeeNodeEndPosition(editor, element, "pageBreak");
       if (pos == null) return [];
@@ -204,6 +245,16 @@ export function reflowChalkLeeColumns(
       return [{ pos, emptyColumns: rect ? chalkLeeColumnsRemaining((rect.left - left) / scale,
         columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count) : 0 }];
     });
+    for (const [pos, element] of before) {
+      // Measure the first skip already placed, not the block it pushed to the next sheet.
+      const host = element.matches(".chalklee-question-object") && element.parentElement?.matches(".react-renderer")
+        ? element.parentElement : element;
+      const previous = host.previousElementSibling;
+      const start = previous?.matches(".chalklee-column-page-skip") ? previous.firstElementChild : host;
+      const rect = start?.getClientRects()[0];
+      if (rect) specs.push({ pos, emptyColumns: 1 + chalkLeeColumnsRemaining((rect.left - left) / scale,
+        columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count) });
+    }
     if (!setChalkLeeColumnPageBreaks(editor, specs)) break;
   }
   const rect = content.getBoundingClientRect();
@@ -1175,16 +1226,6 @@ function collectChalkLeeFlowItems(
     items.push({ pos: 0, top, bottom: top, forced: true });
   }
 
-  // A question whose style starts a new page (slides: one question per page); subquestions stay with their group.
-  for (const question of content.querySelectorAll<HTMLElement>(".chalklee-question-object")) {
-    if (question.style.getPropertyValue("--chalklee-break-before") !== "page" || question.closest("[data-chalklee-subquestions]")) continue;
-    const pos = chalkLeeNodeStartPosition(editor, question);
-    if (pos == null) continue;
-    const rect = (question.parentElement?.dataset.frameRoom === "true" ? question.parentElement : question).getBoundingClientRect();
-    const top = (rect.top - contentTop - gapHeightAbove(rect.top)) / scale;
-    items.push({ pos, top, bottom: top, forced: true });
-  }
-
   for (const row of content.querySelectorAll<HTMLElement>(".chalklee-auto-image-row")) {
     if (row.closest("[data-pagination-keep-together='true']") || !row.getClientRects().length
       || row.querySelectorAll("[data-chalklee-image]").length !== row.children.length) continue;
@@ -1303,6 +1344,14 @@ function collectChalkLeeFlowItems(
   items = keepChalkLeeOptionMarkersWithContent(items, options);
   items = keepChalkLeeShortGroupsTogether(items, groups, contentHeight);
 
+  // Place style breaks after measuring the parts kept together, so even a short question
+  // can start its solution on another sheet without losing the requested break.
+  const { before, keep } = stylePagination(editor, content);
+  for (const [pos, element] of before) {
+    const { top } = flowRect(element);
+    items.push({ pos, top, bottom: top, forced: true });
+  }
+
   const frameOpenings: { pos: number; top: number; bottom: number }[] = [];
   for (const group of content.querySelectorAll<HTMLElement>('.chalklee-question-object.group[data-question-role="matching"][data-pagination-overflow="true"]')) {
     if (group.querySelector("[data-chalklee-page-break]")) continue;
@@ -1362,7 +1411,7 @@ function collectChalkLeeFlowItems(
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node?.type.name === "heading" ? [{ from, to: from + node.nodeSize }] : [];
   });
-  const closings = [...chalkLeeClosingKeepWithNext(content), ...titles, ...chalkLeeSharedChoiceLeadIns(content), ...chalkLeeQuestionLeadIns(content)].flatMap(paragraph => {
+  const closings = [...keep, ...chalkLeeClosingKeepWithNext(content), ...titles, ...chalkLeeSharedChoiceLeadIns(content), ...chalkLeeQuestionLeadIns(content)].flatMap(paragraph => {
     const from = chalkLeeNodeStartPosition(editor, paragraph, paragraph.matches("[data-chalklee-answer-line]") ? "answerLine" : "paragraph");
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node ? [{ from, to: from + node.nodeSize }] : [];

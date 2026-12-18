@@ -160,7 +160,10 @@ export function docxParagraphLook(table: ChalkLeeStyleTable | undefined, key: st
 export function docxQuestionLook(table: ChalkLeeStyleTable | undefined, category: number, region: "stem" | "option" | "answer" | "analysis"): DocxLook {
   const own = chalkLeeQuestionStyleKeys(category, region);
   // What a class sets for the whole question lies under what it sets for the part.
-  return docxTableLook(chalkLeeParagraphLooks(table, own.length > 1 ? [own[0], `q.${category}`, own[1]] : own));
+  const look = chalkLeeParagraphLooks(table, own.length > 1 ? [own[0], `q.${category}`, own[1]] : own);
+  // A class starts a page once. Only a break explicitly set on the part belongs in its paragraph style.
+  if (own.length > 1) look.pageBreakBefore = chalkLeeParagraphLooks(table, own).pageBreakBefore;
+  return docxTableLook(look);
 }
 
 /** Words on a tag, or plain words in a colour. */

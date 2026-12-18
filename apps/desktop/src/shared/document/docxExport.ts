@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
-import { chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
@@ -372,6 +372,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
 
   type WrappedPicture = { side: "left" | "right"; width: number; remaining: number };
   const clearPicture = '<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>';
+  const startsPage = (node: Question) => {
+    const style = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
+    const category = chalkLeeQuestionCategoryOf(node.attrs.category);
+    return style?.breakBefore === "page" || chalkLeeParagraphLook(styleTable, `q.${category}`).pageBreakBefore === true;
+  };
   const blocks = async (nodes: readonly ChalkLeeBlockNode[], at: Place, wrapChoices?: (picture: WrappedPicture) => void): Promise<string> => {
     const parts: string[] = [];
     let lead = at.lead;
@@ -483,10 +488,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           // The words after a table keep a little apart from its last rule, as on the paper.
           upcoming = { ...upcoming, beforePt: Math.max(upcoming.beforePt ?? 0, 6) };
           break;
-        case "box": parts.push(await box(node, at.width)); break;
+        case "box": {
+          const first = node.content[0];
+          const breakBefore = index > 0 && nodes[index - 1].type !== "pageBreak"
+            && (first?.type === "question" || first?.type === "questionGroup") && startsPage(first);
+          parts.push(await box(node, at.width, breakBefore));
+          break;
+        }
         case "question": case "questionGroup": {
-          const style = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
-          parts.push(await question(node, at.width, { pageBreak: style?.breakBefore === "page" && index > 0 }));
+          parts.push(await question(node, at.width, { pageBreak: index > 0 && nodes[index - 1].type !== "pageBreak" && startsPage(node) }));
           break;
         }
       }
@@ -573,7 +583,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return cut ? title(cut[1], "框标题", look.label) + title(cut[2], "框标题编号", look.number) : title(words, "框标题", look.label);
   };
   /** A box with a frame or a tint keeps them in a one-cell table; one that only numbers its examples adds no table. */
-  const box = async (node: ChalkLeeBoxNode, width: number): Promise<string> => {
+  const box = async (node: ChalkLeeBoxNode, width: number, breakBefore: boolean): Promise<string> => {
     const style = chalkLeeDocumentBoxStyle(document.appearance, node.attrs.styleRef);
     // A box its title numbers says its count, as 例1, the title being hidden or shown as on the paper.
     const numbered = boxes.get(node.attrs.id);
@@ -586,6 +596,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // of the question it names, or before the first paragraph.
     const first = node.content[0];
     const render = async () => {
+      // A framed question starts with its title, whether that is a separate paragraph or part of the stem.
+      if (breakBefore) upcoming.pageBreakBefore = true;
       const look = docxBoxTitleLook(style);
       if (titleRuns && look.beside) {
         const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
@@ -769,7 +781,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const look = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
     const keepTogether = look?.breakInside === "avoid" || undefined;
     // The gap the paper leaves before each question, and a question that starts a new page, open its first paragraph.
-    if (!inGroup) upcoming = { beforePt: (look?.spaceBeforePt ?? look?.gapPt) || upcoming.beforePt, pageBreakBefore: context.pageBreak || undefined };
+    if (!inGroup) upcoming = { beforePt: (look?.spaceBeforePt ?? look?.gapPt) || upcoming.beforePt, pageBreakBefore: context.pageBreak || upcoming.pageBreakBefore };
     // A class's 题间距 is the paper's when the class has none: set in 排版, it is what the teacher sees there.
     const classSpace = inGroup ? null : chalkLeeCategorySpacePt(styleTable, chalkLeeQuestionCategoryOf(category) ?? CHALKLEE_ORDINARY_CATEGORY)
       ?? chalkLeeCategorySpacePt(styleTable, CHALKLEE_ORDINARY_CATEGORY);

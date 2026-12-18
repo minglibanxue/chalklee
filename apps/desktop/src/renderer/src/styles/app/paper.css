@@ -192,6 +192,12 @@ img.ProseMirror-separator {
 }
 
 
+/* A page break on the following block would override the last column break of the skip. */
+.chalklee-column-page-skip + *,
+.chalklee-column-page-skip + .react-renderer > .chalklee-question-object,
+.chalklee-column-page-skip + [data-chalklee-region] > p:first-child {
+  break-before: auto !important;
+}
 .chalklee-column-page-skip { display: contents; }
 .chalklee-column-page-skip > span {
   display: block;
