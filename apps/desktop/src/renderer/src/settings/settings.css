@@ -210,6 +210,9 @@
 .settings-form :is([data-setting-id="ai-key"], [data-setting-id="search-key"], [data-setting-id="ocr-api-key"]) .settings-row-hint { display: flex; align-items: baseline; gap: 8px; }
 .settings-form .settings-row-hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .settings-form .settings-row-hint > a { flex: none; }
+.settings-form [data-setting-id="ocr-api-key"] .settings-row-text:has(.settings-inline-link) { display: flex; flex-flow: row wrap; min-width: min-content; }
+.settings-form [data-setting-id="ocr-api-key"] .settings-row-label { min-width: 72px; }
+.settings-form [data-setting-id="ocr-api-key"] .settings-row-control { flex-shrink: 1; }
 .settings-form .settings-row-error { grid-column: 1 / -1; }
 /* A folded group: its title opens it, the hover fill hugging the words like the back link. */
 .settings-disclosure > summary {

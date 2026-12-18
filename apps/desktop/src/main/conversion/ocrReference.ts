@@ -14,4 +14,9 @@ export class OcrError extends Error {
   constructor(message: string, readonly account = false) { super(message); }
 }
 
+export function pngSize(image: Buffer): { width: number; height: number } {
+  if (image.length < 24 || image.readUInt32BE(0) !== 0x89504e47 || image.toString("ascii", 12, 16) !== "IHDR") throw new OcrError("页面图像无效。");
+  return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
+}
+
 export interface PageRecognizer { recognize(png: string, fileName: string, signal: AbortSignal): Promise<OcrReference> }

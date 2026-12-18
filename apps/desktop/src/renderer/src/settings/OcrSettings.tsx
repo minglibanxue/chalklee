@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type MutableRefObject } from "react
 import { ExternalLink } from "lucide-react";
 import { uniqueName } from "../../../shared/settings/addedServices";
 import {
-  OCR_BUILT_IN_LABELS, ocrProvider, QWEN_OCR_WORKSPACE_ID,
+  OCR_BUILT_IN_LABELS, ocrKeyLabel, ocrProvider, QWEN_LAYOUT_MODEL, QWEN_OCR_WORKSPACE_ID,
   type OcrConfigDraft, type OcrConfigView, type OcrKeyField, type OcrProviderId, type OcrSettingsView
 } from "../../../shared/settings/ocr";
 import { AppSelect } from "../ui/AppSelect";
@@ -13,7 +13,6 @@ import {
 } from "./addedServices";
 import { SettingsBackLink, SettingsDisclosure, SettingsGroup, SettingsPageHeader, SettingsRow, settingsErrorMessage } from "./settingsControls";
 
-const KEY_LABELS: Record<OcrKeyField, string> = { apiKey: "API Key", secretKey: "Secret Key" };
 /**
  * What an OCR model is doing, said before it is deleted. External AI applications are named only when they read with it
  * alone; reading with ChalkLee AI's choice is that job too.
@@ -45,6 +44,8 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
   const [nameTouched, setNameTouched] = useState(false);
   const shownName = config || nameTouched ? name : defaultName;
   const [keys, setKeys] = useState<Record<OcrKeyField, KeyDraft>>({ apiKey: UNTOUCHED_KEY, secretKey: UNTOUCHED_KEY });
+  const [model, setModel] = useState(config?.model ?? service.models?.[0]);
+  const aiStudio = provider === "aistudio-paddleocr-vl";
   const [workspaceId, setWorkspaceId] = useState(config?.workspaceId ?? "");
   // A self-hosted service starts from the usual address of one on this computer.
   const [baseUrl, setBaseUrl] = useState(config?.baseUrl ?? service.baseUrl ?? "");
@@ -53,6 +54,7 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
   const saved = (field: OcrKeyField) => Boolean(config && (field === "apiKey" ? config.hasApiKey : config.hasSecretKey));
   const touched = service.keys.some(field => keys[field].touched);
   const dirty = touched || provider !== (config?.provider ?? initialProvider) || shownName.trim() !== (config?.name ?? defaultName)
+    || model !== (config?.model ?? service.models?.[0])
     || provider === "qwen-ocr" && workspaceId.trim() !== (config?.workspaceId ?? "")
     || Boolean(service.baseUrl) && baseUrl.trim() !== (config?.baseUrl ?? service.baseUrl);
   const hasKey = (field: OcrKeyField) => keys[field].touched ? Boolean(keys[field].value.trim()) : saved(field);
@@ -61,6 +63,7 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
   const fail = (error: unknown) => setStatus({ ok: false, message: settingsErrorMessage(error) });
   const draft = (): OcrConfigDraft => ({
     ...(config ? { id: config.id } : external ? { external: true } : {}), name: shownName.trim(), provider,
+    ...(model ? { model } : {}),
     ...(provider === "qwen-ocr" ? { workspaceId: workspaceId.trim() } : {}),
     ...(service.baseUrl ? { baseUrl: baseUrl.trim() } : {}),
     ...Object.fromEntries(service.keys.filter(field => keys[field].touched).map(field => [field, keys[field].value]))
@@ -100,15 +103,16 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
     } catch (error) { fail(error); }
     finally { setBusy(null); }
   };
-  const apiKeyLabel = provider === "mineru" ? "API Token" : "API Key";
-  const keyRow = (field: OcrKeyField) => <KeyRow key={`${provider}-${field}`} id={field === "apiKey" ? "ocr-api-key" : "ocr-secret-key"} inputId={`${id}-${field}`} label={field === "apiKey" ? apiKeyLabel : KEY_LABELS[field]}
-    hint={field !== "apiKey" ? undefined : service.keyUrl ? <a className="settings-inline-link" href={service.keyUrl} target="_blank" rel="noreferrer">获取 {apiKeyLabel}<ExternalLink size={12} aria-hidden="true" /></a>
+  const keyRow = (field: OcrKeyField) => <KeyRow key={`${provider}-${field}`} id={field === "apiKey" ? "ocr-api-key" : "ocr-secret-key"} inputId={`${id}-${field}`} label={ocrKeyLabel(provider, field)}
+    hint={field !== "apiKey" ? undefined : service.keyUrl ? <a className="settings-inline-link" href={service.keyUrl} target="_blank" rel="noreferrer">获取 {ocrKeyLabel(provider, field)}<ExternalLink size={12} aria-hidden="true" /></a>
       : service.keysOptional ? "服务设置了 API Key 时填写" : undefined}
     saved={saved(field)} draft={keys[field]} disabled={Boolean(busy)} onError={fail} reveal={() => window.chalkLee.revealOcrKey(config!.id, field)}
     onChange={value => { setKeys(current => ({ ...current, [field]: { value, touched: true } })); setStatus(null); }} />;
   // A configuration keeps its provider; only a new one can switch.
   const options = config ? [{ value: `${OCR_PREFIX}${provider}`, label: service.label }] : providerOptions("ocr");
-  const footnote = service.note || service.pricingUrl ? <>{service.note}{service.note && service.pricingUrl ? " " : null}
+  const note = model === "PP-OCRv5" ? "PP-OCRv5 只识别文字。需要保留公式、表格和题图时，请选文档解析模型。"
+    : model === QWEN_LAYOUT_MODEL ? "请填写已开通文档解析模型邀测权限的北京业务空间。" : service.note;
+  const footnote = note || service.pricingUrl ? <>{note}{note && service.pricingUrl ? " " : null}
     {service.pricingUrl ? <a className="settings-inline-link" href={service.pricingUrl} target="_blank" rel="noreferrer">计费说明<ExternalLink size={12} aria-hidden="true" /></a> : null}</> : undefined;
   const testTitle = provider === "deepseek" ? "检查 Key 是否可用，不消耗额度"
     : provider === "baidu-paddleocr-vl" ? "检查 Key 和接口权限，不消耗识别额度"
@@ -124,9 +128,19 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
           onChange={value => {
             // Keys belong to the provider they were typed for.
             const next = value.slice(OCR_PREFIX.length) as OcrProviderId;
-            setProvider(next); setKeys({ apiKey: UNTOUCHED_KEY, secretKey: UNTOUCHED_KEY }); setWorkspaceId(""); setBaseUrl(ocrProvider(next).baseUrl ?? ""); setStatus(null);
+            const nextService = ocrProvider(next);
+            setProvider(next); setModel(nextService.models?.[0]); setKeys({ apiKey: UNTOUCHED_KEY, secretKey: UNTOUCHED_KEY });
+            setWorkspaceId(""); setBaseUrl(nextService.baseUrl ?? ""); setStatus(null);
           }} />
       </SettingsRow>
+      {service.models && model ? <SettingsRow id="ocr-model" label="模型">
+        <AppSelect className="settings-select" label="模型" value={model} disabled={Boolean(busy)} menuWidth={260}
+          options={service.models.map(value => ({ value, label: value, group: aiStudio ? (value === "PP-OCRv5" ? "仅识别文字" : "文档解析") : undefined }))}
+          onChange={value => {
+            const selected = service.models?.find(item => item === value);
+            if (selected) { setModel(selected); setStatus(null); }
+          }} />
+      </SettingsRow> : null}
       {service.baseUrl ? <SettingsRow id="ocr-base-url" label="服务地址" htmlFor={`${id}-base-url`}>
         <input id={`${id}-base-url`} type="text" className="settings-input" value={baseUrl} maxLength={2048} placeholder={service.baseUrl} autoComplete="off" spellCheck={false} disabled={Boolean(busy)}
           onChange={event => { setBaseUrl(event.target.value); setStatus(null); }} />

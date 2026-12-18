@@ -1,6 +1,6 @@
 import { PDFDocument } from "@cantoo/pdf-lib";
 import { setTimeout as delay } from "node:timers/promises";
-import { OcrError, type OcrReference, type PageRecognizer } from "./ocrReference";
+import { OcrError, pngSize, type OcrReference, type PageRecognizer } from "./ocrReference";
 import { structuredOcrPage, type StructuredBlock } from "./structuredOcr";
 import { serviceTurns } from "./serviceTurns";
 
@@ -45,11 +45,6 @@ function serviceError(reply: any, apiKey: string): OcrError {
   if (code === "parse_status_not_found" || code === "parse_history_not_found") return withDetail("Doc2X 找不到这个解析任务，请重新转换。");
   const reason = detail ? `（${detail}）` : code ? `（${code}）` : "";
   return new OcrError(`Doc2X 解析未完成${reason}。`);
-}
-
-function pngSize(image: Buffer): { width: number; height: number } {
-  if (image.length < 24 || image.readUInt32BE(0) !== 0x89504e47 || image.toString("ascii", 12, 16) !== "IHDR") throw new OcrError("页面图像无效。");
-  return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
 }
 
 /** Doc2X accepts PDFs, so a scanned page is wrapped in a PDF of its own at its pixel size. */

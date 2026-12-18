@@ -1,6 +1,7 @@
 import { addAbortSignal, Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import JSZip from "jszip";
+import type { MineruOcrModel } from "../../shared/settings/ocr";
 import { OcrError, type OcrReference, type PageRecognizer } from "./ocrReference";
 import { ocrJson, ocrRequest, structuredOcrPage, type StructuredBlock } from "./structuredOcr";
 
@@ -89,14 +90,14 @@ async function readLayout(response: Response, signal: AbortSignal): Promise<OcrR
 }
 
 export class MineruPageRecognizer implements PageRecognizer {
-  constructor(private readonly apiKey: string) {}
+  constructor(private readonly apiKey: string, private readonly model: MineruOcrModel) {}
 
   async recognize(png: string, fileName: string, signal: AbortSignal): Promise<OcrReference> {
     const timeout = AbortSignal.timeout(180_000);
     const taskSignal = AbortSignal.any([signal, timeout]);
     try {
       const submitted = resultData(await ocrJson(LABEL, `${API}/file-urls/batch`, this.apiKey, taskSignal, {
-        files: [{ name: fileName, is_ocr: true }], model_version: "vlm", enable_formula: true, enable_table: true
+        files: [{ name: fileName, is_ocr: true }], model_version: this.model, enable_formula: true, enable_table: true
       }));
       if (typeof submitted?.batch_id !== "string" || !/^[a-z0-9-]+$/i.test(submitted.batch_id)) {
         throw new OcrError("MinerU 未返回解析任务。");

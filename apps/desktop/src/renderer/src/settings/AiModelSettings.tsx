@@ -7,7 +7,7 @@ import {
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
 import { isDeepSeekService, isZhipuCnService, uniqueName } from "../../../shared/settings/addedServices";
-import { OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
+import { ocrModelName, OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
 import {
   DEFAULT_SEARCH_PROVIDER, SEARCH_BUILT_IN_LABELS, SEARCH_CHAT_MODEL, SEARCH_NONE, SEARCH_SERVICE_LABELS, supportsBuiltInWebSearch, type SearchProviderId, type SearchSettingsView
 } from "../../../shared/settings/webSearch";
@@ -214,9 +214,13 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
   const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps, conversionHandOff) : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
   // Each row opens its own form; a tag beside the name says what kind it is, the line below where it comes from.
   const added = [
-    ...(ocr?.configs ?? []).map(config => <ServiceRow key={config.id} settingId={`ocr-${config.id}`} icon={`${OCR_PREFIX}${config.provider}`} name={config.name} kind={SERVICE_TYPE_LABELS.ocr}
-      detail={config.name === ocrProvider(config.provider).label ? "" : ocrProvider(config.provider).label}
-      onOpen={() => onRoute({ view: "ocr", configId: config.id })} />),
+    ...(ocr?.configs ?? []).map(config => {
+      const provider = ocrProvider(config.provider).label;
+      const source = config.model ? ocrModelName(config.provider, config.model) : provider;
+      return <ServiceRow key={config.id} settingId={`ocr-${config.id}`} icon={`${OCR_PREFIX}${config.provider}`} name={config.name} kind={SERVICE_TYPE_LABELS.ocr}
+        detail={config.name === provider ? config.model ?? "" : config.name === source ? "" : source}
+        onOpen={() => onRoute({ view: "ocr", configId: config.id })} />;
+    }),
     ...(search?.configs ?? []).map(config => <ServiceRow key={config.id} settingId={`search-${config.id}`} icon={`${SEARCH_PREFIX}${config.provider}`} name={config.name} kind={SERVICE_TYPE_LABELS.search}
       detail={config.name === SEARCH_SERVICE_LABELS[config.provider] ? "" : SEARCH_SERVICE_LABELS[config.provider]}
       onOpen={() => onRoute({ view: "search", configId: config.id })} />)

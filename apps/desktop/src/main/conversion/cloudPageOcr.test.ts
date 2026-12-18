@@ -36,15 +36,45 @@ it("reads Qwen's workspace-specific structured response and rejects truncated ou
   const response = (finish_reason: string) => Response.json({ choices: [{ finish_reason, message: { content: JSON.stringify(layout) } }] });
   const request = vi.fn().mockResolvedValueOnce(response("stop")).mockResolvedValueOnce(response("length"));
   vi.stubGlobal("fetch", request);
-  const recognizer = pageRecognizer({ provider: "qwen-ocr", apiKey: "test", workspaceId: "llm-test" });
+  const recognizer = pageRecognizer({ provider: "qwen-ocr", apiKey: "test", workspaceId: "llm-test", model: "qwen-vl-ocr-2026-09-28" });
   const result = await recognizer.recognize(png, "page.png", signal);
   expect(ocrPageTranscript(result).markdown).toContain("| 数量 |");
   expect(result.imageCandidates[0].box).toEqual([400, 100, 400, 100]);
+  expect(JSON.parse(request.mock.calls[0][1].body).model).toBe("qwen-vl-ocr-2026-09-28");
   expect(request.mock.calls[0][0]).toBe("https://llm-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions");
   await expect(recognizer.recognize(png, "page.png", signal)).rejects.toThrow("未返回完整结果");
 });
 
-it("uploads one MinerU page, polls and extracts text and figure locations from its ZIP", async () => {
+it.each(["qwen3.5-ocr", "qwen-vl-ocr", "qwen-vl-ocr-2025-11-20"] as const)("requests a full layout from %s and keeps formulas, tables and crops", async model => {
+  const layout = [
+    { category: "display_formula", bbox: [20, 10, 500, 30], content: "x^2=4" },
+    { category: "table", bbox: [20, 50, 400, 200], content: "<table><tr><td>数量</td></tr><tr><td>2</td></tr></table>" },
+    { category: "image", bbox: [400, 100, 800, 200] }
+  ];
+  const content = "```json\n" + JSON.stringify(layout) + "\n```";
+  const request = vi.fn().mockResolvedValue(Response.json({ choices: [{ finish_reason: "stop", message: { content } }] }));
+  vi.stubGlobal("fetch", request);
+  const recognizer = pageRecognizer({ provider: "qwen-ocr", apiKey: "test", workspaceId: "llm-test", model });
+  const result = await recognizer.recognize(png, "page.png", signal);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({ model, messages: [
+    { role: "user", content: [{ type: "image_url" }, { type: "text", text: expect.stringContaining("bbox") }] }
+  ] });
+  expect(result.imageCandidates[0].box).toEqual([400, 100, 400, 100]);
+  expect(ocrPageTranscript(result).markdown).toContain("$$x^2=4$$");
+  expect(ocrPageTranscript(result).markdown).toContain("| 数量 |");
+});
+
+it("rejects Qwen crops with missing or out-of-scale coordinates", async () => {
+  const recognizer = pageRecognizer({ provider: "qwen-ocr", apiKey: "test", workspaceId: "llm-test", model: "qwen3.5-ocr" });
+  for (const bbox of [undefined, [0.1, 0, 0.9, 0.5], [100, 20, 1400, 800]]) {
+    const content = JSON.stringify([{ category: "image", bbox }]);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ choices: [{ finish_reason: "stop", message: { content } }] })));
+    await expect(recognizer.recognize(png, "page.png", signal)).rejects.toThrow("坐标无效");
+  }
+});
+
+it.each(["vlm", "pipeline"] as const)("uploads one MinerU %s page, polls and extracts text and figure locations from its ZIP", async model => {
   const upload = "https://mineru.oss-cn-shanghai.aliyuncs.com/api-upload/test";
   const download = "https://cdn-mineru.openxlab.org.cn/result.zip";
   const archive = new JSZip();
@@ -61,8 +91,9 @@ it("uploads one MinerU page, polls and extracts text and figure locations from i
     .mockResolvedValueOnce(Response.json({ code: 0, data: { extract_result: [{ state: "done", full_zip_url: download }] } }))
     .mockResolvedValueOnce(new Response(new Uint8Array(data)));
   vi.stubGlobal("fetch", request);
-  const result = pageRecognizer({ provider: "mineru", apiKey: "test" }).recognize(png, "page.png", signal);
+  const result = pageRecognizer({ provider: "mineru", apiKey: "test", model }).recognize(png, "page.png", signal);
   await expect(result).resolves.toMatchObject({ imageCandidates: [{ box: [100, 200, 200, 200] }] });
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({ model_version: model, enable_table: true, enable_formula: true });
   expect(request.mock.calls.map(call => call[0])).toEqual([
     "https://mineru.net/api/v4/file-urls/batch", upload,
     "https://mineru.net/api/v4/extract-results/batch/batch-test",
@@ -83,5 +114,5 @@ it("asks again after a rate limit, and stops using an OCR whose account cannot p
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "1113", message: "余额不足或无可用资源包,请充值。" } }, { status: 429 })));
   await expect(pageRecognizer({ provider: "glm-ocr", apiKey: "test" }).recognize(png, "page.png", signal)).rejects.toMatchObject({ account: true });
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "Arrearage", message: "Access denied, please make sure your account is in good standing." }, { status: 400 })));
-  await expect(pageRecognizer({ provider: "qwen-ocr", apiKey: "test", workspaceId: "llm-test" }).recognize(png, "page.png", signal)).rejects.toMatchObject({ account: true });
+  await expect(pageRecognizer({ provider: "qwen-ocr", apiKey: "test", workspaceId: "llm-test", model: "qwen-vl-ocr-2026-09-28" }).recognize(png, "page.png", signal)).rejects.toMatchObject({ account: true });
 });

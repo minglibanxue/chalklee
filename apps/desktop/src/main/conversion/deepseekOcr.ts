@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { OcrError, type OcrBox, type OcrLayout, type OcrReference, type PageRecognizer } from "./ocrReference";
+import { OcrError, pngSize, type OcrBox, type OcrLayout, type OcrReference, type PageRecognizer } from "./ocrReference";
 
 /** DeepSeek OCR's key; tests may bring their own fetch. */
 export interface DeepSeekOcrConnection { apiKey: string; fetch?: typeof fetch }
@@ -212,11 +212,6 @@ export function normalizeDeepSeekOcr(text: string, page: { width: number; height
     coordinateSystem: "whole-page-0..1000-[x,y,width,height]", sourcePageSize: page, layouts: split, tables: [],
     imageCandidates: split.filter(layout => layout.type === "image").map(layout => ({ id: layout.id, type: "image", sourceImageId: "page_1", box: layout.box }))
   };
-}
-
-function pngSize(image: Buffer): { width: number; height: number } {
-  if (image.length < 24 || image.readUInt32BE(0) !== 0x89504e47 || image.toString("ascii", 12, 16) !== "IHDR") throw new OcrError("页面图像无效。");
-  return { width: image.readUInt32BE(16), height: image.readUInt32BE(20) };
 }
 
 function serviceError(status: number, message: unknown): OcrError {

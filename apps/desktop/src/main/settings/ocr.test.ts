@@ -7,7 +7,7 @@ vi.mock("electron", () => ({
   app: { getPath: () => state.directory },
   safeStorage: { isEncryptionAvailable: () => state.available, getSelectedStorageBackend: () => "keychain", encryptString: (key: string) => Buffer.from(`sealed:${key}`), decryptString: (buffer: Buffer) => buffer.toString().replace(/^sealed:/, "") }
 }));
-const { addDeepSeekOcr, chooseExternalOcr, chooseOcr, conversionOcr, deleteOcrConfig, externalOcr, externalOcrFallbackAllowed, getOcrSettings, ocrDraftConnection, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchConversionOcrForBalance, switchExternalOcrForBalance } = await import("./ocr");
+const { addDeepSeekOcr, chooseExternalOcr, chooseOcr, conversionOcr, deleteOcrConfig, externalOcr, externalOcrFallbackAllowed, getOcrSettings, ocrDraftConnection, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchConversionOcrForBalance, switchExternalOcrForBalance, testOcrConnection } = await import("./ocr");
 const file = () => path.join(state.directory, "ocr-settings.json");
 const sealed = (key: string) => Buffer.from(`sealed:${key}`).toString("base64");
 const BAIDU = "百度智能云 PaddleOCR-VL";
@@ -204,7 +204,26 @@ it("requires a valid Qwen workspace and saves it separately from the encrypted A
   expect(await readFile(file(), "utf8")).not.toContain("qwen-test-key");
   const { configs: [updated] } = await saveOcrConfig({ id: config.id, workspaceId: "llm-second" });
   expect(updated.workspaceId).toBe("llm-second");
-  expect(await conversionOcr()).toEqual({ ...draft, workspaceId: "llm-second" });
+  expect(await conversionOcr()).toEqual({ ...draft, workspaceId: "llm-second", model: "qwen-vl-ocr-2026-09-28" });
+});
+
+it.each([
+  { provider: "qwen-ocr", details: { workspaceId: "llm-test" }, original: "qwen-vl-ocr-2026-09-28", selected: "qwen3.5-ocr", invalid: "pipeline" },
+  { provider: "mineru", details: {}, original: "vlm", selected: "pipeline", invalid: "qwen-vl-ocr" }
+] as const)("keeps the original $provider model until changed, retaining credentials and rejecting other providers' models", async ({ provider, details, original, selected, invalid }) => {
+  const id = "existing";
+  const config = { id, provider, name: "学校账号", encryptedApiKey: sealed("existing-key"), ...details };
+  await writeFile(file(), JSON.stringify({ choice: id, configs: [config] }));
+  expect((await getOcrSettings()).configs[0].model).toBe(original);
+  const connection = { provider, ...details, apiKey: "existing-key", model: selected };
+  expect(await ocrDraftConnection({ id, model: selected })).toEqual(connection);
+  expect(await conversionOcr()).toEqual({ ...connection, model: original });
+  await saveOcrConfig({ id, model: selected });
+  await saveOcrConfig({ id, name: "新名称" });
+  await expect(ocrDraftConnection({ id, model: invalid })).rejects.toThrow("请选择");
+  await expect(saveOcrConfig({ id, model: invalid })).rejects.toThrow("请选择");
+  expect(await conversionOcr()).toEqual(connection);
+  expect((await externalOcr())?.ocr).toEqual(connection);
 });
 
 it("keeps a SoMark API Key and service address, with the key bound to that address", async () => {
@@ -230,6 +249,50 @@ it("keeps a Doc2X API Key and service address, with the key bound to that addres
   expect(await ocrDraftConnection({ id: doc2x.id })).toEqual({ provider: "doc2x", apiKey: "sk-doc2x", baseUrl: "https://v2.doc2x.noedgeai.com" });
   await expect(saveOcrConfig({ provider: "doc2x" })).rejects.toThrow("请填写 API Key");
   expect(await readFile(file(), "utf8")).not.toContain("sk-doc2x");
+});
+
+it("keeps the AI Studio token encrypted and separate from Baidu Cloud credentials", async () => {
+  const provider = "aistudio-paddleocr-vl";
+  await expect(saveOcrConfig({ provider })).rejects.toThrow("Access Token");
+  const { configs: [cloud] } = await saveOcrConfig({ apiKey: "ak", secretKey: "sk" });
+  const { configs: [, studio] } = await saveOcrConfig({ provider, apiKey: " studio-token ", external: true });
+  expect(studio).toEqual({ id: studio.id, name: "百度飞桨 PaddleOCR", model: "PaddleOCR-VL-1.8", provider, hasApiKey: true, hasSecretKey: false });
+  expect(await readFile(file(), "utf8")).not.toContain("studio-token");
+  expect(await conversionOcr()).toEqual({ provider: cloud.provider, credentials: { apiKey: "ak", secretKey: "sk" } });
+  expect((await externalOcr())?.ocr).toEqual({ provider, apiKey: "studio-token", model: "PaddleOCR-VL-1.8" });
+  await chooseOcr(studio.id);
+  await saveOcrConfig({ id: studio.id, model: "PP-StructureV4" });
+  await saveOcrConfig({ id: studio.id, name: "学校飞桨" });
+  expect(await conversionOcr()).toEqual({ provider, apiKey: "studio-token", model: "PP-StructureV4" });
+  expect(await ocrDraftConnection({ id: studio.id, apiKey: "new-token" })).toEqual({ provider, apiKey: "new-token", model: "PP-StructureV4" });
+  expect(await ocrDraftConnection({ id: studio.id, model: "PP-OCRv5" })).toEqual({ provider, apiKey: "studio-token", model: "PP-OCRv5" });
+  expect((await externalOcr())?.ocr).toMatchObject({ model: "PP-StructureV4" });
+  expect(await revealOcrKey(studio.id, "apiKey")).toBe("studio-token");
+});
+
+it("keeps previous AI Studio configurations on VL 1.8 and rejects unsupported choices", async () => {
+  const config = { id: "existing", provider: "aistudio-paddleocr-vl", name: "学校账号", encryptedApiKey: sealed("studio-token") };
+  await writeFile(file(), JSON.stringify({ choice: config.id, configs: [config] }));
+  expect((await getOcrSettings()).configs[0]).toMatchObject({ name: config.name, model: "PaddleOCR-VL-1.8" });
+  const draft = { id: config.id, model: "unknown" as never };
+  await expect(saveOcrConfig(draft)).rejects.toThrow("请选择");
+  await expect(ocrDraftConnection(draft)).rejects.toThrow("请选择");
+  expect(await conversionOcr()).toMatchObject({ model: "PaddleOCR-VL-1.8", apiKey: "studio-token" });
+});
+
+it("tests a draft AI Studio token on the built-in image without saving it or requiring readable words", async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { jobId: "ocrjob-test" } }))
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { state: "done", resultUrl: { jsonUrl: "https://results.bj.bcebos.com/test.jsonl" } } }))
+    .mockResolvedValueOnce(Response.json({ result: { layoutParsingResults: [{ prunedResult: { width: 320, height: 160, parsing_res_list: [] } }] } }));
+  vi.stubGlobal("fetch", request);
+  try {
+    await expect(testOcrConnection({ provider: "aistudio-paddleocr-vl", apiKey: "test-token", model: "PaddleOCR-VL-1.5" })).resolves.toMatchObject({ latencyMs: expect.any(Number) });
+    expect(request.mock.calls[0][1].body.get("model")).toBe("PaddleOCR-VL-1.5");
+    expect(request.mock.calls[0][1].body.get("file").type).toBe("image/png");
+    expect(request.mock.calls[0][1].headers.Authorization).toBe("Bearer test-token");
+    expect((await getOcrSettings()).configs).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it("keeps the address of a self-hosted PaddleOCR-VL or GLM-OCR, which need no key", async () => {

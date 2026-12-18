@@ -48,8 +48,8 @@ function addedServices(deepSeek: boolean) {
     chooseOcr: vi.fn(async (choice: string) => { ocr.choice = choice; return ocrView(); }),
     chooseExternalOcr: vi.fn(async (choice: string) => { ocr.external = choice; return ocrView(); }),
     setExternalOcrFallback: vi.fn(async (enabled: boolean) => { ocr.externalFallback = enabled; return ocrView(); }),
-    saveOcrConfig: vi.fn(async ({ id, name = "", provider = "baidu-paddleocr-vl", external }: OcrConfigDraft) => {
-      const config = { id: id ?? `ocr-${ocr.configs.length + 1}`, name: name || "百度智能云 PaddleOCR-VL", provider, hasApiKey: true, hasSecretKey: provider !== "deepseek" };
+    saveOcrConfig: vi.fn(async ({ id, name = "", provider = "baidu-paddleocr-vl", model, workspaceId, external }: OcrConfigDraft) => {
+      const config = { id: id ?? `ocr-${ocr.configs.length + 1}`, name: name || "百度智能云 PaddleOCR-VL", provider, model, workspaceId, hasApiKey: true, hasSecretKey: provider === "baidu-paddleocr-vl" };
       if (id) ocr.configs = ocr.configs.map(item => item.id === id ? config : item);
       else if (external) { ocr.configs = [...ocr.configs, config]; ocr.external = config.id; }
       else { ocr.configs = [...ocr.configs, config]; ocr.choice = config.id; }
@@ -427,6 +427,74 @@ describe("settings window", () => {
     expect(container.querySelector<HTMLTextAreaElement>('[data-setting-id="mcp-conversion-requirements"] textarea')?.value).toBe("全角标点");
   });
 
+  it("tests, saves and changes the AI Studio model without reentering the token", async () => {
+    const { chalkLee } = await mount();
+    await addFromMenu("文字识别");
+    await menu("ocr-provider");
+    await pick("百度飞桨 PaddleOCR");
+    expect(trigger("ocr-model").textContent).toBe("PaddleOCR-VL-1.8");
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-api-key"] input')!, "studio-token");
+    await menu("ocr-model");
+    await pickIn("文档解析", "PP-StructureV4");
+    const draft = { provider: "aistudio-paddleocr-vl", name: "百度飞桨 PaddleOCR", model: "PP-StructureV4", apiKey: "studio-token" };
+    await click(button("测试连接"));
+    expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith(draft);
+    await click(button("保存"));
+    await flush();
+    expect(chalkLee.saveOcrConfig).toHaveBeenLastCalledWith(draft);
+    const row = container.querySelector('[data-setting-id="ocr-ocr-1"]')!;
+    expect(row.textContent).toContain("PP-StructureV4");
+    await click(row);
+    await flush();
+    expect(trigger("ocr-model").textContent).toBe("PP-StructureV4");
+    expect(button("保存").disabled).toBe(true);
+    await menu("ocr-model");
+    await pickIn("仅识别文字", "PP-OCRv5");
+    expect(container.textContent).toContain("只识别文字");
+    expect(button("保存").disabled).toBe(false);
+    await click(button("保存"));
+    await flush();
+    expect(chalkLee.saveOcrConfig).toHaveBeenLastCalledWith({ id: "ocr-1", provider: draft.provider, name: draft.name, model: "PP-OCRv5" });
+  });
+
+  it.each([
+    { name: "百炼 Qwen-OCR", provider: "qwen-ocr", models: ["qwen-vl-ocr-2026-09-28", "qwen3.5-ocr", "qwen-vl-ocr", "qwen-vl-ocr-2025-11-20"] },
+    { name: "MinerU", provider: "mineru", models: ["vlm", "pipeline"] }
+  ])("uses the selected $name model for testing, saving and editing", async ({ name, provider, models }) => {
+    const { chalkLee } = await mount();
+    await addFromMenu("文字识别");
+    await menu("ocr-provider");
+    await pickIn("在线服务", name);
+    expect(trigger("ocr-model").textContent).toBe(models[0]);
+    await type(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-api-key"] input')!, "ocr-key");
+    if (provider === "qwen-ocr") {
+      expect(container.textContent).toContain("邀测权限");
+      await type(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-workspace-id"] input')!, "llm-test");
+    }
+    expect(await menu("ocr-model")).toEqual(models);
+    await pick(models[1]);
+    expect(container.textContent).not.toContain("邀测权限");
+    const draft = { name, provider, model: models[1], apiKey: "ocr-key", ...(provider === "qwen-ocr" ? { workspaceId: "llm-test" } : {}) };
+    await click(button("测试连接"));
+    expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith(draft);
+    await click(button("保存"));
+    await flush();
+    expect(chalkLee.saveOcrConfig).toHaveBeenLastCalledWith(draft);
+    const row = container.querySelector('[data-setting-id="ocr-ocr-1"]')!;
+    expect(row.textContent).toContain(models[1]);
+    await click(row);
+    await flush();
+    expect(trigger("ocr-model").textContent).toBe(models[1]);
+    expect(button("保存").disabled).toBe(true);
+    await menu("ocr-model");
+    await pick(models[0]);
+    expect(button("保存").disabled).toBe(false);
+    await click(button("测试连接"));
+    expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({
+      id: "ocr-1", name, provider, model: models[0], ...(provider === "qwen-ocr" ? { workspaceId: "llm-test" } : {})
+    });
+  });
+
   it("adds, changes and deletes OCR models in the same list as models, and the new one does the job", async () => {
     const { chalkLee } = await mount();
     expect(await menu("ai-conversion-ocr")).toEqual(["不用 OCR", "添加文字识别…"]);
@@ -438,10 +506,23 @@ describe("settings window", () => {
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
     expect(container.querySelector('[data-setting-id="ocr-secret-key"]')).toBeNull();
     // Services the teacher or the school deployed come last, under their own heading.
-    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "SoMark", "Doc2X", "PaddleOCR-VL", "GLM-OCR", "MinerU"]);
+    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "百度飞桨 PaddleOCR", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "SoMark", "Doc2X", "PaddleOCR-VL", "GLM-OCR", "MinerU"]);
     expect(Array.from(container.querySelectorAll(".app-select-menu .app-select-group-label")).map(item => item.textContent)).toEqual(["在线服务", "本地部署"]);
+    await pick("百度飞桨 PaddleOCR");
+    const token = container.querySelector<HTMLInputElement>('[data-setting-id="ocr-api-key"] input')!;
+    expect(token.placeholder).toBe("粘贴 Access Token");
+    expect(container.querySelector('[data-setting-id="ocr-api-key"] a')?.getAttribute("href")).toBe("https://aistudio.baidu.com/account/accessToken");
+    expect(container.querySelector('[data-setting-id="ocr-secret-key"], [data-setting-id="ocr-base-url"]')).toBeNull();
+    expect(button("测试连接").disabled).toBe(true);
+    await type(token, "studio-token");
+    expect(button("保存").disabled).toBe(false);
+    await click(button("测试连接"));
+    expect(chalkLee.testOcrConnection).toHaveBeenLastCalledWith({ name: "百度飞桨 PaddleOCR", provider: "aistudio-paddleocr-vl", model: "PaddleOCR-VL-1.8", apiKey: "studio-token" });
+    await click(trigger("ocr-provider"));
     // SoMark has its own API Key and a service address the recognizer adds /api/v1/parse/sync to.
     await pick("SoMark");
+    expect(trigger("ocr-model")).toBeNull();
+    expect(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-api-key"] input')!.value).toBe("");
     expect(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!.value).toBe("https://somark.cn");
     expect(container.querySelector('[data-setting-id="ocr-api-key"]')?.textContent).toContain("获取 API Key");
     expect(button("测试连接").title).toBe("识别一页测试图片，可能消耗识别额度");

@@ -1088,7 +1088,7 @@ function registerSettingsIpc(): void {
     return { results: result.sources.length, latencyMs: Date.now() - started };
   });
   const ocrDraft = (value: unknown): OcrConfigDraft => {
-    const draft = fields(value, "文字识别设置无效。", ["id", "name", "provider", "apiKey", "secretKey", "workspaceId", "baseUrl"]) as OcrConfigDraft;
+    const draft = fields(value, "文字识别设置无效。", ["id", "name", "provider", "apiKey", "secretKey", "model", "workspaceId", "baseUrl"]) as OcrConfigDraft;
     const external = (value as { external?: unknown }).external;
     if (external !== undefined && typeof external !== "boolean") throw new Error("文字识别设置无效。");
     if (external) draft.external = true;

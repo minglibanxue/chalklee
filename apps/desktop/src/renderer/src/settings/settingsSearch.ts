@@ -47,7 +47,7 @@ const about = (anchor: string, title: string, description: string, keywords: str
 export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   { id: "search-key", title: "添加或修改联网搜索配置", description: "填写联网搜索的 API Key", keywords: ["联网", "搜索", "search", "fetch", "API Key", "密钥", "添加", "修改", "元宝", "腾讯", "wsa", "豆包搜索", "智谱联网搜索", "博查"], target: { page: "ai", aiSection: "search", anchor: "search-key" } },
   { id: "search-base-urls", title: "搜索和网页读取地址", description: "分别配置联网搜索和网页读取的 Base URL", keywords: ["Base URL", "Search", "Fetch", "endpoint", "接口地址", "搜索地址", "网页读取"], target: { page: "ai", aiSection: "search", anchor: "search-base-urls" } },
-  { id: "ocr-keys", title: "添加或修改文字识别配置", description: "填写文字识别服务的 Key", keywords: ["ocr", "文字识别", "deepseek", "百度", "paddleocr", "飞桨", "glm-ocr", "qwen-ocr", "mineru", "somark", "doc2x", "本地部署", "服务地址", "业务空间", "api token", "api key", "secret key", "密钥", "添加", "修改"], target: { page: "ai", aiSection: "ocr", anchor: "ocr-keys" } },
+  { id: "ocr-keys", title: "添加或修改文字识别配置", description: "填写文字识别服务的 Key", keywords: ["ocr", "文字识别", "deepseek", "百度", "paddleocr", "pp-structure", "pp-ocr", "飞桨", "星河社区", "aistudio", "ai studio", "access token", "glm-ocr", "qwen-ocr", "qwen3.5-ocr", "qwen-vl-ocr", "mineru", "vlm", "pipeline", "somark", "doc2x", "本地部署", "服务地址", "业务空间", "api token", "api key", "secret key", "密钥", "添加", "修改"], target: { page: "ai", aiSection: "ocr", anchor: "ocr-keys" } },
   general("general-language", "语言", "界面显示的语言", ["language", "中文", "english", "英文", "简体"]),
   general("general-appearance", "外观模式", "浅色、深色或跟随系统", ["外观", "浅色", "深色", "暗色", "夜间", "跟随系统", "dark", "light", "mode"]),
   general("general-theme-color", "主题色", "界面的强调色", ["颜色", "主题", "配色", "color", "theme", ...THEME_COLOR_OPTIONS.flatMap(theme => [theme.light.name, theme.dark.name])]),
@@ -57,7 +57,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-services", "模型和服务", "已添加的 AI 大模型、文字识别和联网搜索，以及它们的 API Key", ["配置", "服务", "列表", "删除", "模型配置"]),
   ai("ai-chat-model", "对话模型", "ChalkLee AI 对话使用的模型，也可在输入框左下角切换", ["对话", "聊天", "模型", "对话模型", "大模型", "助手"]),
   ai("ai-conversion-model", "转换模型", "转换 PDF、Word、LaTeX 原稿和 Markdown 使用的模型，需支持图片输入", ["转换", "原稿", "模型", "转换模型", "大模型", "转换原稿", "pdf", "word", "docx", "latex", "tex", "markdown", "md", "识图", "图像", "视觉", "内置"]),
-  ai("ai-conversion-ocr", "文字识别（OCR）", "转换扫描件、图片版 PDF 时，由 AI 大模型或添加的 OCR 模型识别", ["ocr", "文字识别", "图片识别", "扫描", "扫描件", "图片版", "识别", "deepseek", "自定义", "百度", "paddleocr", "mineru", "somark", "doc2x", "本地部署", "转换"]),
+  ai("ai-conversion-ocr", "文字识别（OCR）", "转换扫描件、图片版 PDF 时，由 AI 大模型或添加的 OCR 模型识别", ["ocr", "文字识别", "图片识别", "扫描", "扫描件", "图片版", "识别", "deepseek", "自定义", "百度", "paddleocr", "pp-structure", "pp-ocr", "飞桨", "星河社区", "aistudio", "ai studio", "mineru", "somark", "doc2x", "本地部署", "转换"]),
   ai("ai-search", "联网搜索", "让 ChalkLee AI 上网找原题、找资料和阅读网页", ["联网", "搜题", "试卷", "资料", "搜索", "网页", "DeepSeek", "OpenAI", "自带", "search", "开关", "开启", "关闭", "停用"]),
   ai("ai-conversion-knowledge", "自动补充内置知识点标签", "关闭后，只使用当前工作区已有的标签", ["自动打标签", "知识点", "只用已有标签", "标签", "分类", "教材", "转换", "tag"]),
   ai("ai-conversion-fallback", "余额不足时自动切换", "转换模型或文字识别余额用完时，改用已添加的其他配置继续转换", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "换模型", "转换", "文字识别", "ocr"]),

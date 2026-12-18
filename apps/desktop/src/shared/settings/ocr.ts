@@ -1,10 +1,33 @@
 import { textWithName } from "./aiProviders";
 
 /** OCR models, each added with its own keys. */
-export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "somark" | "doc2x" | "paddleocr-vl-local" | "glm-ocr-local" | "mineru-local";
+export type OcrProviderId = "deepseek" | "baidu-paddleocr-vl" | "aistudio-paddleocr-vl" | "glm-ocr" | "qwen-ocr" | "mineru" | "somark" | "doc2x" | "paddleocr-vl-local" | "glm-ocr-local" | "mineru-local";
 export type OcrKeyField = "apiKey" | "secretKey";
+export function ocrKeyLabel(provider: OcrProviderId, field: OcrKeyField): string {
+  if (field === "secretKey") return "Secret Key";
+  if (provider === "aistudio-paddleocr-vl") return "Access Token";
+  return provider === "mineru" ? "API Token" : "API Key";
+}
+export const AI_STUDIO_OCR_MODELS = [
+  "PaddleOCR-VL-1.8", "PaddleOCR-VL-1.6", "PaddleOCR-VL-1.5", "PaddleOCR-VL", "PP-StructureV4", "PP-StructureV3", "PP-OCRv5"
+] as const;
+export type AiStudioOcrModel = typeof AI_STUDIO_OCR_MODELS[number];
+export const QWEN_LAYOUT_MODEL = "qwen-vl-ocr-2026-09-28";
+export const QWEN_OCR_MODELS = [QWEN_LAYOUT_MODEL, "qwen3.5-ocr", "qwen-vl-ocr", "qwen-vl-ocr-2025-11-20"] as const;
+export type QwenOcrModel = typeof QWEN_OCR_MODELS[number];
+export const MINERU_OCR_MODELS = ["vlm", "pipeline"] as const;
+export type MineruOcrModel = typeof MINERU_OCR_MODELS[number];
+export type OcrModel = AiStudioOcrModel | QwenOcrModel | MineruOcrModel;
+
+export function ocrModelName(provider: OcrProviderId, model: OcrModel): string {
+  const name = provider === "aistudio-paddleocr-vl" ? "百度飞桨" : provider === "qwen-ocr" ? "百炼" : ocrProvider(provider).label;
+  return `${name} ${model}`;
+}
+
 export interface OcrProvider {
   id: OcrProviderId; label: string; keys: readonly OcrKeyField[];
+  /** The first choice is also the model used by configurations saved before model selection. */
+  models?: readonly OcrModel[];
   /**
    * Deployed by the teacher or the school, listed apart under 本地部署 by `menuLabel`, which needs no word for that.
    * Its name elsewhere, `label`, still says so.
@@ -32,6 +55,13 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   pricingUrl: "https://cloud.baidu.com/doc/OCR/s/rmvt5uvkv",
   note: "免费额度用完后按页计费。"
 }, {
+  id: "aistudio-paddleocr-vl",
+  label: "百度飞桨 PaddleOCR",
+  models: AI_STUDIO_OCR_MODELS,
+  keys: ["apiKey"],
+  keyUrl: "https://aistudio.baidu.com/account/accessToken",
+  note: "使用飞桨星河社区（AI Studio）的文档解析服务。"
+}, {
   id: "glm-ocr",
   label: "智谱 GLM-OCR",
   keys: ["apiKey"],
@@ -40,12 +70,14 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
 }, {
   id: "qwen-ocr",
   label: "百炼 Qwen-OCR",
+  models: QWEN_OCR_MODELS,
   keys: ["apiKey"],
   keyUrl: "https://help.aliyun.com/zh/model-studio/get-api-key",
-  note: "请填写已开通文档解析模型邀测权限的北京业务空间。"
+  note: "请填写北京地域的业务空间 ID。"
 }, {
   id: "mineru",
   label: "MinerU",
+  models: MINERU_OCR_MODELS,
   keys: ["apiKey"],
   keyUrl: "https://mineru.net/apiManage/token",
   note: "使用精度版文档解析，上传页面后等待识别结果。"
@@ -88,7 +120,6 @@ export const OCR_PROVIDERS: readonly OcrProvider[] = [{
   baseUrl: "http://127.0.0.1:8000",
   note: "支持 MinerU 2.2 及以上版本的 API 服务。"
 }];
-export const QWEN_OCR_MODEL = "qwen-vl-ocr-2026-09-28";
 export const QWEN_OCR_WORKSPACE_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 export const isOcrProvider = (value: unknown): value is OcrProviderId => OCR_PROVIDERS.some(provider => provider.id === value);
 export const ocrProvider = (id: OcrProviderId): OcrProvider => OCR_PROVIDERS.find(provider => provider.id === id) ?? OCR_PROVIDERS[1];
@@ -104,6 +135,7 @@ export interface OcrConfigView {
   provider: OcrProviderId;
   hasApiKey: boolean;
   hasSecretKey: boolean;
+  model?: OcrModel;
   workspaceId?: string;
   baseUrl?: string;
 }
@@ -130,6 +162,7 @@ export interface OcrConfigDraft {
   /** Omit either to keep the saved one; an empty optional key removes it. */
   apiKey?: string;
   secretKey?: string;
+  model?: OcrModel;
   workspaceId?: string;
   /** The service's address, when it has one. */
   baseUrl?: string;

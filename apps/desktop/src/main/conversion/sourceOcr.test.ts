@@ -66,6 +66,17 @@ describe("reading an original's pages with the teacher's OCR", () => {
     expect((result.pages[0] as { figures: { crop: number[] }[] }).figures.map(figure => figure.crop)).toEqual([[60, 160, 150, 240], [560, 160, 150, 240]]);
   });
 
+  it("keeps AI Studio readings separate by model and reports which one read the page", async () => {
+    const { render, recognize } = service(1);
+    const read = (model: "PaddleOCR-VL-1.8" | "PP-StructureV4") => recognizeSourcePages({
+      pdf, root, pages: [1], ocr: { provider: "aistudio-paddleocr-vl", model, apiKey: "key" }, render, recognizer: { recognize }
+    });
+    expect((await read("PaddleOCR-VL-1.8")).service).toBe("百度飞桨 PaddleOCR-VL-1.8");
+    expect((await read("PP-StructureV4")).readBy.get(1)).toBe("百度飞桨 PP-StructureV4");
+    await read("PaddleOCR-VL-1.8");
+    expect(recognize).toHaveBeenCalledTimes(2);
+  });
+
   it("reads a page again for another service", async () => {
     await service().read([1]);
     const other = service();

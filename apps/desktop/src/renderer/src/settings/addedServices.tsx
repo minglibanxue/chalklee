@@ -58,8 +58,7 @@ export function ServiceIcon({ value }: { value: string }) {
   if (provider === "glm-ocr" || provider === "glm-ocr-local") return <AiProviderLogo provider="zhipu" />;
   if (provider === "qwen-ocr") return <AiProviderLogo provider="bailian" />;
   if (type === "ocr" && provider === "baidu-paddleocr-vl") return <AiBrandLogo src={baiducloud} fallback={<ScanText className="settings-service-glyph" />} />;
-  // Self-hosted, it is PaddlePaddle's open model rather than Baidu AI Cloud's service.
-  if (type === "ocr" && provider === "paddleocr-vl-local") return <AiBrandLogo src={paddlepaddle} fallback={<ScanText className="settings-service-glyph" />} />;
+  if (type === "ocr" && (provider === "aistudio-paddleocr-vl" || provider === "paddleocr-vl-local")) return <AiBrandLogo src={paddlepaddle} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && (provider === "mineru" || provider === "mineru-local")) return <AiBrandLogo src={mineru} monochrome fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider === "somark") return <AiBrandLogo src={somarkLight} darkSrc={somarkDark} fallback={<ScanText className="settings-service-glyph" />} />;
   if (type === "ocr" && provider === "doc2x") return <AiBrandLogo src={doc2x} fallback={<ScanText className="settings-service-glyph" />} />;

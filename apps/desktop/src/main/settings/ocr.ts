@@ -3,10 +3,11 @@ import { EventEmitter } from "node:events";
 import { rm } from "node:fs/promises";
 import { activeChoice, uniqueName } from "../../shared/settings/addedServices";
 import {
-  isOcrProvider, OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, QWEN_OCR_WORKSPACE_ID,
-  type OcrConfigDraft, type OcrConfigView, type OcrConnectionTest, type OcrKeyField, type OcrProviderId, type OcrSettingsView,
+  AI_STUDIO_OCR_MODELS, isOcrProvider, MINERU_OCR_MODELS, OCR_BUILT_IN_LABELS, OCR_NONE, ocrKeyLabel, ocrProvider, QWEN_OCR_MODELS, QWEN_OCR_WORKSPACE_ID,
+  type OcrModel, type OcrConfigDraft, type OcrConfigView, type OcrConnectionTest, type OcrKeyField, type OcrProviderId, type OcrSettingsView,
   type OcrSwitched
 } from "../../shared/settings/ocr";
+import { AiStudioPageRecognizer } from "../conversion/aiStudioOcr";
 import { checkBaiduOcrAccess } from "../conversion/baiduOcr";
 import { checkDeepSeekKey } from "../conversion/deepseekOcr";
 import { Doc2xPageRecognizer } from "../conversion/doc2xOcr";
@@ -19,6 +20,7 @@ import { draftKey, draftName, readSettingsFile, seal, serializer, settingsFile, 
 
 interface StoredOcrConfig {
   id: string; name: string; provider: OcrProviderId; encryptedApiKey?: string; encryptedSecretKey?: string; workspaceId?: string;
+  model?: OcrModel;
   /** The service's address; its key is only sent there. */
   baseUrl?: string;
 }
@@ -33,7 +35,6 @@ interface StoredOcrSettings {
 }
 const FILE = "ocr-settings.json";
 const BAIDU: OcrProviderId = "baidu-paddleocr-vl";
-const KEY_LABELS: Record<OcrKeyField, string> = { apiKey: "API Key", secretKey: "Secret Key" };
 const STORED_FIELDS = { apiKey: "encryptedApiKey", secretKey: "encryptedSecretKey" } as const;
 /** Before several models could be added, the one model was kept at the top level of the file. */
 const EARLIER_ID = "paddleocr-vl";
@@ -43,9 +44,11 @@ function storedConfig(item: unknown): StoredOcrConfig[] {
   if (!item || typeof item !== "object") return [];
   const value = item as Record<string, unknown>;
   if (typeof value.id !== "string" || !value.id || !isOcrProvider(value.provider)) return [];
+  const { label, models } = ocrProvider(value.provider);
   return [{
-    id: value.id, name: textField(value.name)?.trim() || ocrProvider(value.provider).label, provider: value.provider,
+    id: value.id, name: textField(value.name)?.trim() || label, provider: value.provider,
     encryptedApiKey: textField(value.encryptedApiKey), encryptedSecretKey: textField(value.encryptedSecretKey), workspaceId: textField(value.workspaceId),
+    ...(models ? { model: models.find(model => model === value.model) ?? models[0] } : {}),
     baseUrl: textField(value.baseUrl)
   }];
 }
@@ -69,6 +72,7 @@ async function save(settings: StoredOcrSettings) {
 }
 const configView = (item: StoredOcrConfig): OcrConfigView => ({
   id: item.id, name: item.name, provider: item.provider, hasApiKey: Boolean(item.encryptedApiKey), hasSecretKey: Boolean(item.encryptedSecretKey),
+  ...(item.model ? { model: item.model } : {}),
   ...(item.workspaceId ? { workspaceId: item.workspaceId } : {}),
   ...(item.baseUrl ? { baseUrl: item.baseUrl } : {})
 });
@@ -93,6 +97,12 @@ function savedConfig(settings: StoredOcrSettings, id: string): StoredOcrConfig {
   if (!config) throw new Error("这个 OCR 模型已被删除，请重新添加。");
   return config;
 }
+function selectedModel<T extends OcrModel>(models: readonly T[], value: unknown): T {
+  if (value === undefined) return models[0];
+  const model = models.find(item => item === value);
+  if (!model) throw new Error("请选择当前提供商支持的识别模型。");
+  return model;
+}
 function qwenWorkspace(value: unknown): string {
   const id = textField(value)?.trim();
   if (!id || !QWEN_OCR_WORKSPACE_ID.test(id)) throw new Error("请填写有效的百炼业务空间 ID。");
@@ -115,29 +125,31 @@ const sameOrigin = (left: string | undefined, right: string | undefined) => {
   try { return Boolean(left && right) && new URL(left!).origin === new URL(right!).origin; } catch { return false; }
 };
 /** A typed key; an optional one left empty is none at all, and undefined keeps the saved one. */
-function typedKey(draft: OcrConfigDraft, field: OcrKeyField, optional = false): string | null | undefined {
+function typedKey(draft: OcrConfigDraft, provider: OcrProviderId, field: OcrKeyField, optional = false): string | null | undefined {
   const value = draft[field];
   if (optional && typeof value === "string" && !value.trim()) return null;
-  return draftKey(value, KEY_LABELS[field]);
+  return draftKey(value, ocrKeyLabel(provider, field));
 }
 /** A saved key goes only to the address it was entered for. */
 function keptKey(previous: StoredOcrConfig | undefined, field: OcrKeyField, baseUrl: string | undefined): string | undefined {
   const sealed = previous?.[STORED_FIELDS[field]];
-  if (sealed && baseUrl && !sameOrigin(previous!.baseUrl, baseUrl)) throw new Error(`更换服务地址后，请重新填写或清空 ${KEY_LABELS[field]}。`);
+  if (sealed && baseUrl && !sameOrigin(previous!.baseUrl, baseUrl)) throw new Error(`更换服务地址后，请重新填写或清空 ${ocrKeyLabel(previous!.provider, field)}。`);
   return sealed;
 }
 
 /** What a model needs to connect, from typed keys or, where the form leaves them unchanged, the saved ones. */
-function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string | undefined, details: { workspaceId?: string; baseUrl?: string }): ConversionOcr {
+function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string | undefined, details: { model?: OcrModel; workspaceId?: string; baseUrl?: string }): ConversionOcr {
   const required = (field: OcrKeyField) => {
     const value = key(field);
-    if (!value) throw new Error(`请填写 ${KEY_LABELS[field]}。`);
+    if (!value) throw new Error(`请填写 ${ocrKeyLabel(provider, field)}。`);
     return value;
   };
   switch (provider) {
     case "deepseek": return { provider, connection: { apiKey: required("apiKey") } };
     case "baidu-paddleocr-vl": return { provider, credentials: { apiKey: required("apiKey"), secretKey: required("secretKey") } };
-    case "qwen-ocr": return { provider, apiKey: required("apiKey"), workspaceId: qwenWorkspace(details.workspaceId) };
+    case "aistudio-paddleocr-vl": return { provider, apiKey: required("apiKey"), model: selectedModel(AI_STUDIO_OCR_MODELS, details.model) };
+    case "qwen-ocr": return { provider, apiKey: required("apiKey"), workspaceId: qwenWorkspace(details.workspaceId), model: selectedModel(QWEN_OCR_MODELS, details.model) };
+    case "mineru": return { provider, apiKey: required("apiKey"), model: selectedModel(MINERU_OCR_MODELS, details.model) };
     case "mineru-local": {
       const apiKey = key("apiKey");
       return { provider, baseUrl: normalizeServiceUrl(details.baseUrl ?? ocrProvider(provider).baseUrl), ...(apiKey ? { apiKey } : {}) };
@@ -154,14 +166,17 @@ function connection(provider: OcrProviderId, key: (field: OcrKeyField) => string
 }
 const savedConnection = (config: StoredOcrConfig) => connection(config.provider, field => {
   const sealed = config[STORED_FIELDS[field]];
-  return sealed ? unseal(sealed, KEY_LABELS[field]) : undefined;
+  return sealed ? unseal(sealed, ocrKeyLabel(config.provider, field)) : undefined;
 }, config);
 /** Keeps a choice the person made, or a model that is still there; otherwise the new model takes over. */
 const keepsChoice = (settings: StoredOcrSettings) => settings.choice === OCR_NONE || settings.configs.some(item => item.id === settings.choice);
 
 export function getOcrSettings(): Promise<OcrSettingsView> { return serialized(async () => view(await readSettings())); }
 export function revealOcrKey(id: string, field: OcrKeyField): Promise<string> {
-  return serialized(async () => unseal(savedConfig(await readSettings(), id)[STORED_FIELDS[field]], KEY_LABELS[field]));
+  return serialized(async () => {
+    const config = savedConfig(await readSettings(), id);
+    return unseal(config[STORED_FIELDS[field]], ocrKeyLabel(config.provider, field));
+  });
 }
 
 /** The model being edited, with the saved keys where the form leaves them unchanged. */
@@ -171,11 +186,11 @@ export function ocrDraftConnection(draft: OcrConfigDraft): Promise<ConversionOcr
     const service = ocrProvider(saved?.provider ?? draft.provider ?? BAIDU);
     const baseUrl = service.baseUrl ? normalizeServiceUrl(draft.baseUrl ?? saved?.baseUrl ?? service.baseUrl) : undefined;
     return connection(service.id, field => {
-      const typed = typedKey(draft, field, service.keysOptional);
+      const typed = typedKey(draft, service.id, field, service.keysOptional);
       if (typed !== undefined) return typed ?? undefined;
       const sealed = keptKey(saved, field, baseUrl);
-      return sealed ? unseal(sealed, KEY_LABELS[field]) : undefined;
-    }, { workspaceId: draft.workspaceId ?? saved?.workspaceId, baseUrl });
+      return sealed ? unseal(sealed, ocrKeyLabel(service.id, field)) : undefined;
+    }, { model: draft.model ?? saved?.model, workspaceId: draft.workspaceId ?? saved?.workspaceId, baseUrl });
   });
 }
 
@@ -255,6 +270,7 @@ export async function testOcrConnection(draft: OcrConfigDraft): Promise<OcrConne
   const signal = new AbortController().signal;
   if (ocr.provider === "deepseek") await checkDeepSeekKey(ocr.connection, signal);
   else if (ocr.provider === "baidu-paddleocr-vl") await checkBaiduOcrAccess(ocr.credentials, signal);
+  else if (ocr.provider === "aistudio-paddleocr-vl") await new AiStudioPageRecognizer(ocr.apiKey, ocr.model).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "mineru-local") await new MineruLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "paddleocr-vl-local") await new PaddleLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
   else if (ocr.provider === "glm-ocr-local") await new GlmLocalPageRecognizer(ocr).check(OCR_TEST_PAGE, signal);
@@ -325,15 +341,16 @@ export function saveOcrConfig(draft: OcrConfigDraft): Promise<OcrSettingsView> {
     const name = draftName(draft.name) ?? uniqueName(ocrProvider(provider).label, taken);
     if (taken.some(item => item.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error(`已有名为“${name}”的选项，请换一个名称。`);
     const config: StoredOcrConfig = { id: previous?.id ?? randomUUID(), name, provider };
+    const { keys, keysOptional, baseUrl, models } = ocrProvider(provider);
+    if (models) config.model = selectedModel(models, draft.model ?? previous?.model);
     if (provider === "qwen-ocr") config.workspaceId = qwenWorkspace(draft.workspaceId ?? previous?.workspaceId);
-    const { keys, keysOptional, baseUrl } = ocrProvider(provider);
     if (baseUrl) config.baseUrl = normalizeServiceUrl(draft.baseUrl ?? previous?.baseUrl ?? baseUrl);
     for (const field of keys) {
-      const key = typedKey(draft, field, keysOptional);
+      const key = typedKey(draft, provider, field, keysOptional);
       const sealed = key ? seal(key) : key === null ? undefined : keptKey(previous, field, config.baseUrl);
       if (sealed) config[STORED_FIELDS[field]] = sealed;
     }
-    if (!keysOptional && keys.some(field => !config[STORED_FIELDS[field]])) throw new Error(`请填写 ${keys.map(field => KEY_LABELS[field]).join(" 和 ")}。`);
+    if (!keysOptional && keys.some(field => !config[STORED_FIELDS[field]])) throw new Error(`请填写 ${keys.map(field => ocrKeyLabel(provider, field)).join(" 和 ")}。`);
     const next: StoredOcrSettings = previous
       ? { ...settings, configs: settings.configs.map(item => item === previous ? config : item) }
       : { ...settings, ...(draft.external ? { external: config.id } : { choice: config.id }), configs: [...settings.configs, config] };
