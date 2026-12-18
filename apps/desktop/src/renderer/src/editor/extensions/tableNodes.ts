@@ -4,6 +4,7 @@ import type { NodeView } from "@tiptap/pm/view";
 import { readChalkLeeTableColumnWidths } from "../editing";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { commonIdAttribute } from "./nodes";
+import { chalkLeeTableStyleSettled } from "../../../../shared/document/tableLooks";
 import { TableNodeView } from "./TableNodeView";
 import { tableLogicalColumnCount, tableColumnPercentages, parseTableColumnWidths } from "./tableCommands";
 
@@ -23,6 +24,14 @@ export const ChalkLeeTableNode = Node.create({
     borderless: {
       default: null,
       parseHTML: (element: HTMLElement) => element.getAttribute("data-borderless") === "true" ? true : null
+    },
+    // The table drawn its own way, as the format's table.attrs.style; carried through copy and paste.
+    style: {
+      default: null,
+      rendered: false,
+      parseHTML: (element: HTMLElement) => {
+        try { return chalkLeeTableStyleSettled(JSON.parse(element.getAttribute("data-table-style") ?? "null")) ?? null; } catch { return null; }
+      }
     }
   }),
   parseHTML: () => [{ tag: "table[data-chalklee-table]" }],
@@ -34,6 +43,7 @@ export const ChalkLeeTableNode = Node.create({
       "data-node-id": node.attrs.id,
       ...(savedWidths ? { "data-column-widths-pt": savedWidths.join(",") } : {}),
       ...(node.attrs.borderless === true ? { "data-borderless": "true" } : {}),
+      ...(node.attrs.style ? { "data-table-style": JSON.stringify(node.attrs.style) } : {}),
       style: tableStyle(node.attrs)
     }, ...(widths ? [["colgroup", {}, ...tableColumnPercentages(widths).map((width) => ["col", { style: `width:${width}%` }])]] : []), ["tbody", 0]];
   },

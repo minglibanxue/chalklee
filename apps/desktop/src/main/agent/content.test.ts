@@ -480,6 +480,25 @@ describe("agent boxes in handouts", () => {
     expect(box.content[0].content.some((node: any) => node.type === "mathInline")).toBe(true);
   });
 
+  it("draws one table its own way, wherever it is, and back to the document's look", () => {
+    const document = createEmptyChalkLeeDocument("表格");
+    document.appearance.tableStyle = { look: "stripes", color: "#e5484d" };
+    const [table] = agentContentBlocks([{ type: "table", rows: [["单词", "释义"], ["apple", "苹果"]] }]) as any[];
+    document.content.content.push({ type: "box", attrs: { id: "box" }, content: [table] } as any);
+    const id = table.attrs.id;
+    // What is not written stays as the table is drawn now: the document's red stripes become red three lines.
+    let next = updateAgentBlocks(document, [{ id, tableStyle: { look: "threeLine" } }]).document;
+    const own = () => (next.content.content.find(node => node.attrs?.id === "box") as any).content[0].attrs.style;
+    expect(own()).toEqual({ look: "threeLine", color: "#e5484d", header: "row" });
+    // The document's own look leaves the table following the document; so does null.
+    next = updateAgentBlocks(next, [{ id, tableStyle: { look: "stripes" } }]).document;
+    expect(own()).toBeUndefined();
+    next = updateAgentBlocks(next, [{ id, tableStyle: { look: "frame" } }]).document;
+    next = updateAgentBlocks(next, [{ id, tableStyle: null }]).document;
+    expect(own()).toBeUndefined();
+    expect(() => updateAgentBlocks(next, [{ id: "box", tableStyle: { look: "frame" } }])).toThrow(/不是表格/);
+  });
+
   it("marks what a paragraph is for, wherever it is, so the design can style it by use", () => {
     const wrapped = updateAgentBlocks(notes(), [{ wrap: ["goal_1"], label: "学习目标" }]).document;
     const { document } = updateAgentBlocks(wrapped, [{ id: "goal_title", role: "subtitle" }, { id: "goal_1", role: "key" }]);

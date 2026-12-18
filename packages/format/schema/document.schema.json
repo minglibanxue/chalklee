@@ -318,6 +318,15 @@
         }
       }
     },
+    "tableStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "look": { "enum": ["grid", "threeLine", "header", "stripes", "frame"] },
+        "color": { "$ref": "#/$defs/color" },
+        "header": { "enum": ["row", "column", "both", "none"] }
+      }
+    },
     "table": {
       "type": "object",
       "additionalProperties": false,
@@ -336,7 +345,8 @@
               "minItems": 1,
               "items": { "$ref": "#/$defs/positive" }
             },
-            "borderless": { "type": "boolean" }
+            "borderless": { "type": "boolean" },
+            "style": { "$ref": "#/$defs/tableStyle" }
           }
         },
         "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tableRow" } }
@@ -1130,15 +1140,7 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
-        "tableStyle": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "look": { "enum": ["grid", "threeLine", "header", "stripes", "frame"] },
-            "color": { "$ref": "#/$defs/color" },
-            "header": { "enum": ["row", "column", "both", "none"] }
-          }
-        },
+        "tableStyle": { "$ref": "#/$defs/tableStyle" },
         "citationStyle": {
           "type": "object",
           "additionalProperties": false,

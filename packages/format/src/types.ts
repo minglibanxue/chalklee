@@ -251,6 +251,8 @@ export type ChalkLeeTableNode = {
     columnWidthsPt?: number[];
     /** Omit cell borders on print and export; useful for aligned arithmetic grids and figure rows. */
     borderless?: boolean;
+    /** This table drawn its own way, in place of the document's `appearance.tableStyle`. */
+    style?: ChalkLeeTableStyle;
   };
   content: ChalkLeeTableRowNode[];
 };
@@ -491,7 +493,8 @@ export type ChalkLeeSubQuestionListNode = {
 };
 
 /**
- * How the document's tables are drawn, except those drawn without lines (`borderless`): `grid` thin lines everywhere,
+ * How tables are drawn — the document's (`appearance.tableStyle`) or one table's own (`table.attrs.style`) — except
+ * those drawn without lines (`borderless`): `grid` thin lines everywhere,
  * `threeLine` a heavy rule above and below and a thin one under the header with no lines down, `header` lines with the
  * header on a pale ground of the colour, `stripes` rules across only with every other row on a pale ground, `frame` a
  * heavy outer frame round thin inner lines. `header` says which cells head the table: the first `row` (absent), the

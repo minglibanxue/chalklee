@@ -4,7 +4,7 @@ import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
 import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
 import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
@@ -675,7 +675,11 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
         className={`chalklee-table-grid${resizingBoundary == null ? "" : " resizing-columns"}${resizingRow == null ? "" : " resizing-rows"}`}
         style={node.attrs.widthPt == null ? undefined : { width: `${node.attrs.widthPt}pt`, maxWidth: "100%" }}
       >
-        <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" data-borderless={node.attrs.borderless === true ? "true" : undefined} />
+        <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" data-table-id={node.attrs.id ?? undefined}
+          data-borderless={node.attrs.borderless === true ? "true" : undefined}
+          // Drawn its own way, every part of it: none of the paper's look or colour shows through.
+          data-table-look={node.attrs.style ? node.attrs.style.look ?? "grid" : undefined} data-table-header={node.attrs.style ? node.attrs.style.header ?? "row" : undefined}
+          style={node.attrs.style ? { "--chalklee-table-color": node.attrs.style.color ?? "initial" } as CSSProperties : undefined} />
         <button
           type="button"
           className={`chalklee-table-select-all${cellSelection?.rowSelection && cellSelection.columnSelection ? " active" : ""}`}

@@ -1,51 +1,107 @@
 import type { Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { useEffect, useRef } from "react";
-import { PanelTop } from "lucide-react";
+import { CopyCheck, PanelTop, Undo2 } from "lucide-react";
 import { chalkLeeCssDeclarations, type ChalkLeeTableStyle } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeTableStyleTransaction } from "./paperElements";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LOOKS, chalkLeeTableLook, chalkLeeTableStyleSettled, type ChalkLeeTableHeader, type ChalkLeeTableLook } from "../../../shared/document/tableLooks";
+import {
+  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LOOKS, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleSettled, chalkLeeTableStyleShown,
+  type ChalkLeeTableHeader, type ChalkLeeTableLook
+} from "../../../shared/document/tableLooks";
 
 const HEADERS = CHALKLEE_TABLE_HEADERS.map(item => ({ value: item.id, label: item.name }));
 
+/** The tables with lines in the document: where each is, and its node with the style it keeps of its own. */
+function drawnTables(doc: ProseMirrorNode) {
+  const tables: Array<{ pos: number; node: ProseMirrorNode }> = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "table") { if (node.attrs.borderless !== true) tables.push({ pos, node }); return false; }
+    return !node.isTextblock;
+  });
+  return tables;
+}
+
 /**
- * 全文 › 表格: how every table of the paper is drawn, the ones without lines aside. Its looks in a row, each shown on
- * the paper while pointed at; a colour; and, for the looks that set a header apart, which cells head the tables.
+ * Every table drawn `style`, those drawn their own way too, as one undoable step: the document's style becomes it
+ * and no table keeps one of its own.
  */
-export function ChalkLeeTableStyles({ editor, layout, css, onPreview }: {
+export function chalkLeeAllTablesTransaction(state: EditorState, style: ChalkLeeTableStyle | undefined): Transaction | null {
+  const tr = chalkLeeTableStyleTransaction(state, style) ?? state.tr;
+  for (const table of drawnTables(state.doc)) if (table.node.attrs.style) tr.setNodeAttribute(table.pos, "style", null);
+  return tr.docChanged || tr.steps.length ? tr : null;
+}
+
+/** One table drawn `style` as one undoable step; the document's own style leaves it following the document. */
+export function chalkLeeOneTableTransaction(state: EditorState, pos: number, style: ChalkLeeTableStyle | undefined): Transaction | null {
+  const node = state.doc.nodeAt(pos);
+  if (node?.type.name !== "table") return null;
+  const own = chalkLeeTableOwnStyle(style, (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.tableStyle) ?? null;
+  return JSON.stringify(own) === JSON.stringify(node.attrs.style ?? null) ? null : state.tr.setNodeAttribute(pos, "style", own);
+}
+
+/**
+ * How tables are drawn, the ones without lines aside: with `tableId`, that one table, picked on the paper; without,
+ * every table that has no look of its own (全文 › 表格). Its looks in a row, each shown on the paper while pointed at;
+ * a colour; and, for the looks that set a header apart, which cells head the table. A table drawn its own way can go
+ * back to the document's look, and any look can be given to every table at once.
+ */
+export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
   css?: string;
-  /** The tables drawn in a look while it is pointed at; null shows them as they are. */
+  tableId?: string | null;
+  /** The document's tables drawn in a look while it is pointed at; null shows them as they are. */
   onPreview(style: ChalkLeeTableStyle | undefined | null): void;
 }) {
+  const tables = drawnTables(editor.state.doc);
+  const table = tableId ? tables.find(item => item.node.attrs.id === tableId) ?? null : null;
+  const own = (table?.node.attrs.style ?? null) as ChalkLeeTableStyle | null;
+  const style: ChalkLeeTableStyle = table ? chalkLeeTableStyleShown(own, layout.tableStyle) : layout.tableStyle ?? {};
+  // One table is previewed on its own element, as its node view draws it; the document's tables by the paper.
+  const preview = (next: ChalkLeeTableStyle | undefined | null) => {
+    if (!tableId) { onPreview(next); return; }
+    const target = editor.view.dom.querySelector<HTMLElement>(`[data-chalklee-table][data-table-id="${CSS.escape(tableId)}"]`);
+    if (!target) return;
+    const shown = next === null ? own : next ?? {};
+    if (!shown) {
+      target.removeAttribute("data-table-look"); target.removeAttribute("data-table-header"); target.style.removeProperty("--chalklee-table-color");
+      return;
+    }
+    target.setAttribute("data-table-look", shown.look ?? "grid");
+    target.setAttribute("data-table-header", shown.header ?? "row");
+    target.style.setProperty("--chalklee-table-color", shown.color ?? "initial");
+  };
   // Nothing stays previewed once this page is gone.
-  const previewRef = useRef(onPreview);
-  previewRef.current = onPreview;
-  useEffect(() => () => previewRef.current(null), []);
-  const style: ChalkLeeTableStyle = layout.tableStyle ?? {};
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  useEffect(() => () => previewRef.current(null), [tableId]);
   const declared = chalkLeeCssDeclarations(css, [":root"]).get("--design-primary")?.trim();
   const main = /^#[0-9a-f]{6}$/i.test(declared ?? "") ? declared! : "#113264";
   const look = style.look ?? "grid";
-  const apply = (next: ChalkLeeTableStyle) => {
-    const transaction = chalkLeeTableStyleTransaction(editor.state, next);
+  const dispatch = (transaction: Transaction | null) => {
     if (!transaction) return;
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
+  const apply = (next: ChalkLeeTableStyle) => dispatch(table ? chalkLeeOneTableTransaction(editor.state, table.pos, next) : chalkLeeTableStyleTransaction(editor.state, next));
   // The lines are near-black unless coloured; a header or stripes take the template's main colour.
   const colour: ChalkLeeLookColour = { value: style.color ?? null, shown: look === "header" || look === "stripes" ? chalkLeeTableLook(style, main).accent : null,
     reset: "自动", onChange: color => apply({ ...style, color: color ?? undefined }) };
+  const settled = (value: ChalkLeeTableStyle | null | undefined) => JSON.stringify(chalkLeeTableStyleSettled(value) ?? {});
+  // Every table alike, offered where some table is drawn otherwise than this.
+  const unlike = tables.some(item => settled(chalkLeeTableStyleShown(item.node.attrs.style, layout.tableStyle)) !== settled(style));
   return <>
     <ChalkLeeLookChoices title="样式" label="表格的样式" current={look} colour={colour}>
       {CHALKLEE_TABLE_LOOKS.map(item => {
-        const preview = chalkLeeTableStyleSettled({ ...style, look: item.id });
+        const next = chalkLeeTableStyleSettled({ ...style, look: item.id }) ?? {};
         return <button key={item.id} type="button" className="chalklee-box-style-thumb" aria-pressed={look === item.id} title={item.name}
-          onMouseEnter={() => onPreview(preview)} onMouseLeave={() => onPreview(null)} onFocus={() => onPreview(preview)} onBlur={() => onPreview(null)}
-          onClick={() => { onPreview(null); apply({ ...style, look: item.id }); }}>
+          onMouseEnter={() => preview(next)} onMouseLeave={() => preview(null)} onFocus={() => preview(next)} onBlur={() => preview(null)}
+          onClick={() => { preview(null); apply({ ...style, look: item.id }); }}>
           <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true"><TableThumb style={{ ...style, look: item.id }} main={main} /></span>
           <small>{item.name}</small>
         </button>;
@@ -59,6 +115,16 @@ export function ChalkLeeTableStyles({ editor, layout, css, onPreview }: {
           <AppSelect className="chalklee-property-select" label="表头" menuWidth="fit" menuAlign="end" value={style.header ?? "row"} options={HEADERS}
             onChange={value => apply({ ...style, header: value as ChalkLeeTableHeader })} />
         </div>
+      </div>
+    </section> : null}
+    {unlike || (table && own) ? <section className="chalklee-property-group" aria-label="表格操作">
+      <div className="chalklee-property-card">
+        {unlike ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => dispatch(chalkLeeAllTablesTransaction(editor.state, style))}>
+          <CopyCheck size={16} strokeWidth={1.75} aria-hidden="true" /><span>所有表格都改成这样</span>
+        </button> : null}
+        {table && own ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => dispatch(editor.state.tr.setNodeAttribute(table.pos, "style", null))}>
+          <Undo2 size={16} strokeWidth={1.75} aria-hidden="true" /><span>改回全文的样子</span>
+        </button> : null}
       </div>
     </section> : null}
   </>;

@@ -44,3 +44,18 @@ export function chalkLeeTableLook(style: ChalkLeeTableStyle | null | undefined, 
     bold: tinted
   };
 }
+
+/** How a table is drawn: its own style where it has one, otherwise the document's. */
+export function chalkLeeTableStyleShown(own: ChalkLeeTableStyle | null | undefined, documentStyle: ChalkLeeTableStyle | null | undefined): ChalkLeeTableStyle {
+  return chalkLeeTableStyleSettled(own ?? documentStyle) ?? {};
+}
+
+/**
+ * The style a table keeps of its own when drawn `style`: none where that is how the document draws its tables, so it
+ * goes on following them; otherwise every part of it written out, so none of the document's shows through.
+ */
+export function chalkLeeTableOwnStyle(style: ChalkLeeTableStyle | null | undefined, documentStyle: ChalkLeeTableStyle | null | undefined): ChalkLeeTableStyle | undefined {
+  const settled = chalkLeeTableStyleSettled(style);
+  if (JSON.stringify(settled ?? {}) === JSON.stringify(chalkLeeTableStyleSettled(documentStyle) ?? {})) return undefined;
+  return { look: settled?.look ?? "grid", ...settled?.color ? { color: settled.color } : {}, header: settled?.header ?? "row" };
+}

@@ -88,6 +88,11 @@ describe("editable Word export", () => {
     ({ drawn } = await files());
     expect(drawn).toContain('<w:left w:val="single" w:sz="16" w:space="0" w:color="000000"/>');
     expect(drawn).toContain('<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
+    // A table drawn its own way keeps it whatever the document's: three lines among framed tables.
+    (document.content.content.find(node => node.attrs?.id === "drawn") as any).attrs.style = { look: "threeLine", header: "row" };
+    ({ drawn } = await files());
+    expect(drawn).toContain('<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>');
+    expect(drawn).not.toContain('w:sz="16"');
   });
 
   it("keeps vectors, stretchy cases, accents and Unicode symbols in editable Word equations", async () => {

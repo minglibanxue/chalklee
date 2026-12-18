@@ -129,10 +129,11 @@ import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMo
 import { ChalkLeeCategoryDetail, ChalkLeeStyleDetail } from "./ChalkLeeParagraphStyles";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { useTypesetGuard } from "./typesetGuard";
-import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, CHALKLEE_TYPESET_TABLES, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
+import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetTableId, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
+import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
 import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
@@ -1787,6 +1788,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     inspector.typesetSide?.(on);
   }, [inspector.typesetSide]);
   // A kind of box picked in 排版 opens the box page, for all boxes of the kind: the one picked stands for them.
+  /** A table picked by itself, drawn its own way or the document's. */
+  const typesetTableId = chalkLeeTypesetTableId(typesetKind?.kind);
   const typesetBoxId = typesetKind && chalkLeeIsBoxKind(typesetKind.kind) && typeof typesetKind.at === "number" && editor
     ? (() => { const node = editor.state.doc.nodeAt(typesetKind.at); return node?.type.name === "box" ? String(node.attrs.id) : null; })() : null;
   // A class or a part of a question picked in 排版 opens the class's page of numbering and looks, on that part.
@@ -1803,8 +1806,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     closePaperSubpage();
     setPaperElement(null);
     setTypesetKind({ kind: found.kind, label: found.label, at: found.at ?? null });
-    // 正文 and 表格 have pages of their own already, with the looks to choose from.
-    setOpenDocumentStyles(found.kind === "body" ? "body" : found.kind === CHALKLEE_TYPESET_TABLES ? "tables" : null);
+    // 正文 has a page of its own already, with the looks to choose from.
+    setOpenDocumentStyles(found.kind === "body" ? "body" : null);
   }, []);
   /** 排版 opened on a kind from the paper while writing: its look beside the paper, every place of it shown. */
   const typesetPick = useCallback((pick: ChalkLeeTypesetPick) => {
@@ -4895,17 +4898,21 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <ChalkLeeBoxProperties key={subjectBoxId} editor={editor} boxId={subjectBoxId}
           onPreview={style => setBoxStylePreview(style ? { boxId: subjectBoxId, style } : null)} onNotice={setEditorNotice} />
       ) : null}
-      {active && editor && typesetting && !isSample && typesetKind && typesetKind.kind !== "body" && typesetKind.kind !== CHALKLEE_TYPESET_TABLES && inspector.propertiesVisible ? (
+      {active && editor && typesetting && !isSample && typesetKind && typesetKind.kind !== "body" && inspector.propertiesVisible ? (
         <InspectorSubpage page="document" title={typesetKind.kind === CHALKLEE_TYPESET_NUMBERS ? chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY)
           : typesetClass?.part && typesetClass.category === CHALKLEE_ORDINARY_CATEGORY ? `${chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY)}的${typesetLabel ?? typesetKind.label}`
           : typesetLabel ?? typesetKind.label}
-          action={<ChalkLeeTypesetPlaces editor={editor} kind={typesetKind.kind} at={typesetKind.at ?? null} doc={editor.state.doc}
+          action={typesetTableId !== null ? undefined : <ChalkLeeTypesetPlaces editor={editor} kind={typesetKind.kind} at={typesetKind.at ?? null} doc={editor.state.doc}
             onPick={at => setTypesetKind(current => current && { ...current, at })} />}
           // A part of a class goes back to its class, as on the paper the class holds it; the rest to the whole layout.
           onBack={() => typesetClass?.part ? pickTypesetKind({ kind: chalkLeeClassKind(typesetClass.category), label: chalkLeeCategoryNameIn(editor.state.doc, typesetClass.category) })
             : setTypesetKind(null)}>
-          {typesetBoxId ? null : <ChalkLeeTypesetHint editor={editor} kind={typesetKind.kind} />}
-          {typesetBoxId ? <ChalkLeeBoxProperties key={typesetBoxId} editor={editor} boxId={typesetBoxId} kind
+          {typesetBoxId || typesetTableId !== null ? null : <ChalkLeeTypesetHint editor={editor} kind={typesetKind.kind} />}
+          {typesetTableId !== null ? <div className="chalklee-look-choices">
+            {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给这张表格（id ${typesetTableId}）设计一个新样式：${wish}`)} /> : null}
+            <ChalkLeeTableStyles key={typesetTableId} editor={editor} layout={layout} css={design?.css} tableId={typesetTableId} onPreview={() => undefined} />
+          </div>
+          : typesetBoxId ? <ChalkLeeBoxProperties key={typesetBoxId} editor={editor} boxId={typesetBoxId} kind
             onOpenCategory={category => pickTypesetKind({ kind: chalkLeeClassKind(category), label: chalkLeeCategoryNameIn(editor.state.doc, category) })}
             onPreview={style => setBoxStylePreview(style ? { boxId: typesetBoxId, style, boxes: chalkLeeBoxKindPreview(editor.state, typesetBoxId, style) } : null)}
             onNotice={setEditorNotice} />
@@ -5512,8 +5519,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
               data-difficulty-color-by={shownLayout.difficultyStyle?.colorBy}
               data-citation-look={shownLayout.citationStyle?.look && shownLayout.citationStyle.look !== "paren" ? shownLayout.citationStyle.look : undefined}
-              data-table-look={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.look}
-              data-table-header={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.header}
+              data-table-look={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.look ?? "grid"}
+              data-table-header={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.header ?? "row"}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,

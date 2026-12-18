@@ -18,9 +18,14 @@ export type ChalkLeeTypesetKind = string;
 export const CHALKLEE_TYPESET_NUMBERS = "numbers";
 /** A box under the pointer: its kind is read from the document once the box is found. */
 export const CHALKLEE_TYPESET_BOX = "box";
-/** The tables with lines, all drawn one way (全文 › 表格); a table drawn without lines is laid out as words are. */
-export const CHALKLEE_TYPESET_TABLES = "tables";
+/**
+ * A table with lines, picked by itself (`table:` and its id) as each can be drawn its own way; a table drawn without
+ * lines is laid out as words are.
+ */
+const TABLE_KIND = "table:";
 const DRAWN_TABLES = '[data-chalklee-table]:not([data-borderless="true"])';
+/** The id of the table a kind picks; null for any other kind. */
+export const chalkLeeTypesetTableId = (kind: ChalkLeeTypesetKind | null | undefined) => kind?.startsWith(TABLE_KIND) ? kind.slice(TABLE_KIND.length) : null;
 
 export type ChalkLeeTypesetTarget = { kind: ChalkLeeTypesetKind; label: string; element: HTMLElement };
 
@@ -58,7 +63,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
   }
   if (question && whole && classOfPick(picked) !== category) return { kind: chalkLeeClassKind(category), label: chalkLeeCategoryName(styles, category), element: whole };
   const table = within(root, target.closest<HTMLElement>(DRAWN_TABLES));
-  if (table) return { kind: CHALKLEE_TYPESET_TABLES, label: "表格", element: table };
+  if (table?.dataset.tableId) return { kind: `${TABLE_KIND}${table.dataset.tableId}`, label: "表格", element: table };
   const number = within(root, target.closest<HTMLElement>(".chalklee-question-number"));
   if (number) {
     if (category === CHALKLEE_ORDINARY_CATEGORY) return { kind: CHALKLEE_TYPESET_NUMBERS, label: "题号", element: number };
@@ -96,7 +101,8 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
 export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMirrorNode): string | null {
   // 一类题's numbers: the numbers of questions no class numbers apart.
   if (kind === CHALKLEE_TYPESET_NUMBERS) return ".chalklee-question-number:not([data-chalklee-category]:not([data-chalklee-category=\"1\"]) *)";
-  if (kind === CHALKLEE_TYPESET_TABLES) return DRAWN_TABLES;
+  const tableId = chalkLeeTypesetTableId(kind);
+  if (tableId !== null) return `[data-chalklee-table][data-table-id="${tableId.replace(/["\\]/g, "\\$&")}"]`;
   const whole = chalkLeeClassOfKind(kind);
   if (whole && !whole.part) {
     return whole.category === CHALKLEE_ORDINARY_CATEGORY
@@ -115,6 +121,6 @@ export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMi
  * a frame round each would double every line between them. A heading, a box, a number stands alone and is framed.
  */
 export function chalkLeeTypesetSelectionCss(kind: ChalkLeeTypesetKind): string {
-  const alone = /^h[1-6]$/.test(kind) || kind === CHALKLEE_TYPESET_NUMBERS || kind === CHALKLEE_TYPESET_TABLES || chalkLeeIsBoxKind(kind) || chalkLeeClassOfKind(kind)?.part === "";
+  const alone = /^h[1-6]$/.test(kind) || kind === CHALKLEE_TYPESET_NUMBERS || chalkLeeTypesetTableId(kind) !== null || chalkLeeIsBoxKind(kind) || chalkLeeClassOfKind(kind)?.part === "";
   return alone ? "outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .7); outline-offset: 2px;" : "box-shadow: inset 0 0 0 100vmax rgb(var(--cm-theme-accent-rgb) / .08) !important;";
 }

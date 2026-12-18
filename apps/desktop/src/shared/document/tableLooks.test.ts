@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeeTableLook, chalkLeeTableStyleSettled } from "./tableLooks";
+import { chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleSettled, chalkLeeTableStyleShown } from "./tableLooks";
 
 describe("table looks", () => {
   it("keeps only what can be drawn and nothing for the standard grid headed by its first row", () => {
@@ -16,11 +16,22 @@ describe("table looks", () => {
     expect(chalkLeeTableLook({ look: "stripes", color: "#e5484d", header: "none" })).toMatchObject({ accent: "#e5484d", headerRow: false, headerColumn: false });
   });
 
+  it("keeps a table's own look whole, and none where it is the document's", () => {
+    expect(chalkLeeTableOwnStyle({ look: "stripes" }, { look: "stripes" })).toBeUndefined();
+    expect(chalkLeeTableOwnStyle({}, undefined)).toBeUndefined();
+    // The standard grid is a look of its own where the document draws its tables otherwise.
+    expect(chalkLeeTableOwnStyle({}, { look: "threeLine" })).toEqual({ look: "grid", header: "row" });
+    expect(chalkLeeTableStyleShown({ look: "frame", color: "#113264", header: "row" }, { look: "stripes" })).toEqual({ look: "frame", color: "#113264" });
+    expect(chalkLeeTableStyleShown(undefined, { look: "stripes" })).toEqual({ look: "stripes" });
+  });
+
   it("is a valid part of a document and of its schema", () => {
     const document = createEmptyChalkLeeDocument("表格");
     document.appearance.tableStyle = { look: "frame", color: "#113264", header: "column" };
+    document.content.content.push({ type: "table", attrs: { id: "t", style: { look: "threeLine", header: "both" } }, content: [{ type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [{ type: "paragraph", attrs: { id: "p" } }] }] }] });
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     document.appearance.tableStyle = { look: "dotted" } as never;
     expect(chalkLeeSchemaErrors(document)).not.toEqual([]);
   });
 });
+

@@ -10,7 +10,7 @@ import { studentAnswerSpace } from "./answerSpace";
 import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
 import { chalkLeeTint } from "./colorTint";
-import { chalkLeeTableLook } from "./tableLooks";
+import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { docxBoxTitleLook, docxBodyLineHeight, docxColor, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
@@ -526,25 +526,30 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // The tables in the document's look, as the paper draws them (tables.css): lines of its colour, near-black unless
   // coloured, Word's black for the standard grid; a header and every other row on pale shades; header words bold,
   // through a table style's first row and column so each run keeps its own properties.
-  const tableStyle = document.appearance.tableStyle;
   const tableMain = `#${docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264"}`;
-  const tableLook = chalkLeeTableLook(tableStyle, tableMain);
-  const tableLine = tableStyle?.color || tableLook.bold ? color(tableLook.line) : "000000";
-  const tableEdge = (size: number) => `w:val="single" w:sz="${size}" w:space="0" w:color="${tableLine}"`;
-  const tableBorders = (): Record<string, string> => {
-    const thin = tableEdge(4), none = 'w:val="nil"';
-    if (tableLook.look === "threeLine") return { top: tableEdge(12), left: none, bottom: tableEdge(12), right: none, insideH: none, insideV: none };
+  // A table's look: its own, or the document's.
+  const tableLookOf = (node: ChalkLeeTableNode) => {
+    const style = chalkLeeTableStyleShown(node.attrs.style, document.appearance.tableStyle);
+    const look = chalkLeeTableLook(style, tableMain);
+    return { ...look, edge: style.color || look.bold ? color(look.line) : "000000", boldHeader: look.bold && (look.headerRow || look.headerColumn) };
+  };
+  type TableLook = ReturnType<typeof tableLookOf>;
+  const tableEdge = (tableLook: TableLook, size: number) => `w:val="single" w:sz="${size}" w:space="0" w:color="${tableLook.edge}"`;
+  const tableBorders = (tableLook: TableLook): Record<string, string> => {
+    const thin = tableEdge(tableLook, 4), heavy = (size: number) => tableEdge(tableLook, size), none = 'w:val="nil"';
+    if (tableLook.look === "threeLine") return { top: heavy(12), left: none, bottom: heavy(12), right: none, insideH: none, insideV: none };
     if (tableLook.look === "stripes") return { top: thin, left: none, bottom: thin, right: none, insideH: thin, insideV: none };
-    if (tableLook.look === "frame") return { top: tableEdge(16), left: tableEdge(16), bottom: tableEdge(16), right: tableEdge(16), insideH: thin, insideV: thin };
+    if (tableLook.look === "frame") return { top: heavy(16), left: heavy(16), bottom: heavy(16), right: heavy(16), insideH: thin, insideV: thin };
     return { top: thin, left: thin, bottom: thin, right: thin, insideH: thin, insideV: thin };
   };
-  const tableBoldHeader = tableLook.bold && (tableLook.headerRow || tableLook.headerColumn);
+  // Whether any table heads itself in bold, for the table style that does it.
+  let tableBoldHeader = false;
   /** A cell's own lines and shade in the look: three-line's thin rule under its header, a header's or band's ground. */
-  const tableCell = (row: number, column: number) => {
+  const tableCell = (tableLook: TableLook, row: number, column: number) => {
     const head = (tableLook.headerRow && row === 0) || (tableLook.headerColumn && column === 0);
     const band = tableLook.stripeFill && !head && (tableLook.headerRow ? row >= 2 && row % 2 === 0 : row % 2 === 1);
     const sides = tableLook.look === "threeLine"
-      ? [...tableLook.headerRow && row === 0 ? [`<w:bottom ${tableEdge(6)}/>`] : [], ...tableLook.headerColumn && column === 0 ? [`<w:right ${tableEdge(6)}/>`] : []]
+      ? [...tableLook.headerRow && row === 0 ? [`<w:bottom ${tableEdge(tableLook, 6)}/>`] : [], ...tableLook.headerColumn && column === 0 ? [`<w:right ${tableEdge(tableLook, 6)}/>`] : []]
       : [];
     const fill = head ? tableLook.headerFill : band ? tableLook.stripeFill : null;
     return `${sides.length ? `<w:tcBorders>${sides.join("")}</w:tcBorders>` : ""}${fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(fill)}"/>` : ""}`;
@@ -557,7 +562,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const weights = saved ?? (content.length === columns ? content : Array.from({ length: columns }, () => 1));
     const tableWidth = Math.min(node.attrs.widthPt ?? width - indentPt, width - indentPt), total = weights.reduce((sum, value) => sum + value, 0);
     const widths = weights.map(value => tableWidth * value / total);
-    const plain = node.attrs.borderless === true, edges = tableBorders();
+    const plain = node.attrs.borderless === true, tableLook = tableLookOf(node), edges = tableBorders(tableLook);
+    if (!plain && tableLook.boldHeader) tableBoldHeader = true;
     const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} ${plain ? 'w:val="nil"' : edges[side]}/>`).join("");
     const spans = new Map<number, { remaining: number; colspan: number }>();
     const rows: string[] = [];
@@ -566,7 +572,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const continuation = () => {
         const span = spans.get(col);
         if (!span) return false;
-        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(widths.slice(col, col + span.colspan).reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:gridSpan w:val="${span.colspan}"/><w:vMerge/>${plain ? "" : tableCell(rowIndex, col)}</w:tcPr><w:p/></w:tc>`);
+        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(widths.slice(col, col + span.colspan).reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:gridSpan w:val="${span.colspan}"/><w:vMerge/>${plain ? "" : tableCell(tableLook, rowIndex, col)}</w:tcPr><w:p/></w:tc>`);
         span.remaining--; if (!span.remaining) spans.delete(col);
         col += span.colspan; return true;
       };
@@ -576,14 +582,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const rowspan = cell.attrs.rowspan ?? 1;
         if (rowspan > 1) spans.set(col, { remaining: rowspan - 1, colspan });
         const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8 }));
-        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${plain ? "" : tableCell(rowIndex, col)}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
+        cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${plain ? "" : tableCell(tableLook, rowIndex, col)}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
         col += colspan;
       }
       while (continuation()) { /* Merged cells may finish the row. */ }
       const rowProps = `${row.attrs.repeatAsHeader ? "<w:tblHeader/>" : ""}${row.attrs.heightPt ? `<w:trHeight w:val="${twips(row.attrs.heightPt)}" w:hRule="atLeast"/>` : ""}`;
       rows.push(`<w:tr>${rowProps ? `<w:trPr>${rowProps}</w:trPr>` : ""}${cells.join("")}</w:tr>`);
     }
-    const boldRow = !plain && tableBoldHeader && tableLook.headerRow, boldColumn = !plain && tableBoldHeader && tableLook.headerColumn;
+    const boldRow = !plain && tableLook.boldHeader && tableLook.headerRow, boldColumn = !plain && tableLook.boldHeader && tableLook.headerColumn;
     const lookValue = ((boldRow ? 0x20 : 0) | (boldColumn ? 0x80 : 0) | 0x600).toString(16).toUpperCase().padStart(4, "0");
     return `<w:tbl><w:tblPr>${boldRow || boldColumn ? '<w:tblStyle w:val="ChalkLeeTableHeader"/>' : ""}<w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/>${indentPt ? `<w:tblInd w:w="${twips(indentPt)}" w:type="dxa"/>` : ""}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="${lookValue}" w:firstRow="${boldRow ? 1 : 0}" w:lastRow="0" w:firstColumn="${boldColumn ? 1 : 0}" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
   };

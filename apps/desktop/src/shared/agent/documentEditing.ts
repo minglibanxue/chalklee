@@ -1,4 +1,5 @@
-import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeTableOwnStyle } from "../document/tableLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
@@ -286,7 +287,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { wrap: string[]; label?: string; style?: string }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
+  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
@@ -457,7 +458,19 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }) {
+function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }) {
+  if (edit.tableStyle !== undefined) {
+    // One table drawn its own way, wherever it is: in the body, a box, a question. What is not written stays as it is
+    // drawn now; the document's look itself leaves the table following the document.
+    let table: any;
+    const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
+    visit(document.content);
+    if (!table) throw new Error(`${edit.id} 不是表格，不能设置 tableStyle；请重新读取文档结构。`);
+    const own = edit.tableStyle && chalkLeeTableOwnStyle({ ...table.attrs.style ?? document.appearance.tableStyle, ...edit.tableStyle }, document.appearance.tableStyle);
+    if (own) table.attrs.style = own;
+    else delete table.attrs.style;
+    if (edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) return;
+  }
   if (edit.role !== undefined) {
     // A role names what a paragraph or heading is for; it can be anywhere in the body or in a box.
     const { container, index } = locate(document, edit.id);

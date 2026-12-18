@@ -339,7 +339,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_update", label: "修改内容", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。框：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个框（讲义中的学习目标、定义、注意等），{id:框id, label?, style?} 改框标题或样式（null 恢复默认），{id:框id, unwrap:true} 取消框、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。知识：{knowledge:[{start, end?, title?, points?}]} 标出这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}），老师在题库的“知识”中搜到后插进别的讲义再配题；整份替换原有的知识标记，[] 表示没有知识。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
+    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。框：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个框（讲义中的学习目标、定义、注意等），{id:框id, label?, style?} 改框标题或样式（null 恢复默认），{id:框id, unwrap:true} 取消框、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。表格：{id:表格id, tableStyle:{look?, color?, header?}} 单独改这张表格的样子，null 改回全文的样子。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。知识：{knowledge:[{start, end?, title?, points?}]} 标出这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}），老师在题库的“知识”中搜到后插进别的讲义再配题；整份替换原有的知识标记，[] 表示没有知识。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam, ...TagOptions,
       edits: Type.Array(Type.Union([
@@ -351,7 +351,12 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "框的 id" }), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
           style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "取消框，内容留在原位" })),
-          role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })) }, strict),
+          role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })),
+          tableStyle: Type.Optional(Type.Union([Type.Object({
+            look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)))),
+            color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })),
+            header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value))))
+          }, strict), Type.Null()], { description: "只改这一张表格的样子，写法同 document_style_update 的 tableStyle（没写的不变）；null 改回全文的样子。改全部表格用 document_style_update" })) }, strict),
         Type.Object({ knowledge: Type.Array(Type.Object({
           start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的框" }),
           end: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 start 这一块" })),
@@ -447,7 +452,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
         color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),
         header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)), { description: "表头在哪：row 首行（默认）、column 首列、both 首行和首列、none 没有；网格和外框不区分表头" }))
-      }, strict), Type.Null()], { description: "全文表格的样子（没写的不变），不画线的表格不受影响；null 恢复细线网格" })),
+      }, strict), Type.Null()], { description: "全文表格的样子（没写的不变），单独设过样子的表格和不画线的表格不受影响；null 恢复细线网格" })),
       showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
       difficultyStyle: Type.Optional(Type.Union([Type.Object({
         look: Type.Optional(Type.Union(["stars", "rated", "dots", "meter", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；meter 色条：五格填到它的难度；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
