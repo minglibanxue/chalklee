@@ -248,8 +248,8 @@ export type ChalkLeeCategoryNumbering = {
   /** 前缀与数字是否用【】括起，如【例1】. */
   brackets?: boolean;
   /**
-   * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题各画一个框（或一个徽标），题号写在框的标题处。不写则
-   * 不画框。
+   * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题各画一个框（或一个徽标），二类起题号写在框的标题处，
+   * 一类题的题号照常在题干前。不写则不画框。
    */
   boxStyleRef?: string;
 };

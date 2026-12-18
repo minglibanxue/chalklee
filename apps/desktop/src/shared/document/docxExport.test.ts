@@ -370,6 +370,23 @@ describe("editable Word export", () => {
     expect(body).toMatch(/<w:t xml:space="preserve">1<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>(?:(?!<\/w:p>).)*选择正确的结果/);
   });
 
+  it("writes each framed 一类题 in its frame, numbered with the paper and titled only by its own title", async () => {
+    const document = createEmptyChalkLeeDocument("学案");
+    const titled = question("q1");
+    (titled.attrs as { title?: string }).title = "整体代入";
+    document.content.content = [titled, question("q2")];
+    document.appearance.boxStyles = { "box.line": { border: { style: "solid", widthPt: .75, color: "#111111" }, frame: { label: "注意", design: "line", labelPosition: "top-left", labelStyle: "plain" } } };
+    document.appearance.styles = { version: 1, paragraphs: {}, categories: { "1": { boxStyleRef: "box.line" } } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body.match(/<w:tbl>/g)).toHaveLength(2);
+    expect(body).not.toContain("注意");
+    const written = text(await parseDocx(await zip.generateAsync({ type: "uint8array" })));
+    expect(written).toMatch(/整体代入\n1\.\s*选择正确的结果/);
+    expect(written).toMatch(/2\.\s*选择正确的结果/);
+  });
+
   it("never prints words in the colour behind them, whatever the template", async () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
       const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(chalkLeeLayoutSampleDocument(layout)), {}, reader));

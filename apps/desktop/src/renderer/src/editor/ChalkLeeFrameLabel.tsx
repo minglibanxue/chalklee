@@ -82,7 +82,8 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
       className="chalklee-question-frame-label"
       data-chalklee-frame-label=""
       data-label-style={frame.labelStyle ?? "plain"}
-      data-label-empty={!frame.label.trim() ? "true" : undefined}
+      // Empty when it prints nothing: no prefix, number or title of the question's (一类题's frame, a 四类 of no prefix has its number).
+      data-label-empty={!frame.label.trim() && !count && !caption?.value.trim() ? "true" : undefined}
       contentEditable={false}
       // A title that is not typed into (its question's number) still takes the box when clicked, as a typed one does.
       onMouseDown={editor.isEditable ? event => {

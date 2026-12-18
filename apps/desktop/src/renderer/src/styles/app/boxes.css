@@ -11,10 +11,10 @@
   box-sizing: border-box;
 }
 
-/* 一类、二类题的框画在题目自己身上，和盒子同样留边。 */
-/* A class's frame prints the question's number on itself, so the text keeps no room for one: it starts where a box's does. */
+/* 各类题的框画在题目自己身上，和盒子同样留边。 */
+/* 二类起的框把题号印在框上，正文不再给题号留位置，从盒子正文的位置开始；一类题的题号仍在题干前。 */
+.chalklee-question-object[data-question-frame][data-frame-named="true"] { --chalklee-number-slot: 0pt; }
 .chalklee-question-object[data-question-frame] {
-  --chalklee-number-slot: 0pt;
   --chalklee-question-padding-top: 12pt;
   --chalklee-question-padding-left: 14pt;
   --chalklee-question-padding-right: 14pt;

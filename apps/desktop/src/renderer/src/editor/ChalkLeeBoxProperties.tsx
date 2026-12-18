@@ -66,9 +66,10 @@ function BoxStylePaper({ styleKey, title, style }: { styleKey: string; title: st
         data-question-frame={runtimeFrame?.labelPosition ?? "top-left"} data-frame-design={runtimeFrame?.design}
         style={runtimeStyle ?? undefined}>
         <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" />
-        <span className="chalklee-question-frame-label" data-chalklee-frame-label="" data-label-style={runtimeFrame?.labelStyle ?? "plain"}>
+        {/* No title (一类题's frame) is drawn as the paper draws it: without the gap a title would leave in the line. */}
+        {title ? <span className="chalklee-question-frame-label" data-chalklee-frame-label="" data-label-style={runtimeFrame?.labelStyle ?? "plain"}>
           <span className="chalklee-question-frame-label-text">{title}</span>
-        </span>
+        </span> : null}
         <div className="chalklee-box-content"><i /><i /><i /></div>
       </section>
     </span>
@@ -357,14 +358,21 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
   );
 }
 
+/** A badge (胶囊's 例 1): no frame, only the number set apart in the margin, which prints no 【】 round it. */
+export function chalkLeeBoxStyleIsBadge(style: ChalkLeeBoxStyle | undefined) {
+  return /frame-bracket\][^}]*display: none/.test(style?.css ?? "");
+}
+
 /**
  * The frames a class of questions can be drawn in (二类题 in 例题框): none, or one from the document, 我的样式 or the
- * presets. Each thumbnail reads as its questions will, with `sample` (例1) on its title.
+ * presets. Each thumbnail reads as its questions will, with `sample` (例1) on its title; a class with no number on its
+ * frame (一类题) has no title and is offered no badges, which would be only an empty title.
  */
 export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
   editor: Editor;
   /** The style the class is drawn in now; null for none. */
   current: string | null;
+  /** What the frame's title says (例1); empty for a class that keeps its numbers before the stem. */
   sample: string;
   onPick(choice: ChalkLeeBoxStyleChoice | null): void;
 }) {
@@ -378,6 +386,7 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
     const ownLooks = new Map<string, ReturnType<typeof thumb>>();
     for (const [name, style] of Object.entries(ownStyles ?? {})) {
       if (name.startsWith(CHALKLEE_BOX_STYLE_PREVIEW_NAME)) continue;
+      if (!sample && name !== current && chalkLeeBoxStyleIsBadge(style)) continue;
       const item = thumb({ name, style }, style.name ?? (style.frame?.label || (name === layout?.boxStyleRef ? "默认" : "未命名")));
       const look = drawnLookOf(style);
       if (!ownLooks.has(look) || item.current) ownLooks.set(look, item);
@@ -386,14 +395,15 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
     // A copy of a preset or of 我的样式 in the document is shown where it came from.
     const copied = new Set(own.map(item => drawnLookOf(item.choice.style)));
     const fresh = (items: ReturnType<typeof thumb>[]) => items.filter(item => item.current || !copied.has(drawnLookOf(item.choice.style)));
-    const mine = fresh([...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name)));
+    const mine = fresh([...(saved ?? [])].reverse().map(item => thumb(savedChoice(item), item.name)))
+      .filter(item => sample || item.current || !chalkLeeBoxStyleIsBadge(item.choice.style));
     return [
       ...(own.length ? [{ title: "本文档", groups: [{ title: "", thumbs: own }] }] : []),
       ...(mine.length ? [{ title: "我的样式", groups: [{ title: "", thumbs: mine }] }] : []),
       { title: "预设样式", groups: CHALKLEE_BOX_PRESET_GROUPS.map(group => ({ title: group,
         thumbs: fresh(CHALKLEE_BOX_PRESETS.filter(preset => preset.group === group).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))) })) }
     ];
-  }, [saved, current, ownStyles, layout?.boxStyleRef]);
+  }, [saved, current, sample, ownStyles, layout?.boxStyleRef]);
   const css = useMemo(() => chalkLeeBoxStylesCss(Object.fromEntries(sections.flatMap(section => section.groups.flatMap(group => group.thumbs)).map(item => [item.key, item.choice.style])),
     `.${GALLERY}`, { keepControls: false }), [sections]);
   // The frames open under the row that names the one in use, so the class's other choices stay close by.

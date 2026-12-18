@@ -46,8 +46,8 @@
 }
 .chalklee-question-frame-label-text:empty::before { content: attr(aria-placeholder); opacity: .65; pointer-events: none; }
 .chalklee-question-frame-label[data-label-empty="true"] { opacity: 0; }
-.chalklee-question-object:hover > .chalklee-question-frame-label[data-label-empty="true"],
-.chalklee-question-object.is-editing > .chalklee-question-frame-label[data-label-empty="true"],
+/* A question's title is not typed into: an empty one (一类题, a number hidden) shows only for 添加 › 小标题. */
+.chalklee-question-frame-label[data-label-empty="true"]:has(> .chalklee-question-frame-caption[data-open="true"]),
 .chalklee-box:is(:hover, :focus-within) > .chalklee-question-frame-label[data-label-empty="true"],
 .chalklee-question-frame-label[data-label-empty="true"]:focus-within { opacity: 1; }
 

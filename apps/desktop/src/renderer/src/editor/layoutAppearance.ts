@@ -1,4 +1,4 @@
-import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
@@ -98,10 +98,12 @@ export function chalkLeeBoxStyleAppearance(style: ChalkLeeBoxStyle) {
   return chalkLeeFrameAppearance(withFrame);
 }
 
-/** The frame look a class of questions has (二类题 in 例题框), or null: 一类 and classes without one draw none. */
+/**
+ * The frame look a class of questions has (二类题 in 例题框), or null for a class without one. 一类 may have one too:
+ * each question boxed, its number still before its stem.
+ */
 export function chalkLeeClassFrameName(layout: ChalkLeeEditorLayout | null | undefined, category: unknown): string | null {
   const kind = chalkLeeQuestionCategoryOf(category);
-  if (!isChalkLeeNumberedCategory(kind)) return null;
   const ref = layout?.styles?.categories?.[String(kind)]?.boxStyleRef;
   return ref && layout?.boxStyles?.[ref] ? ref : null;
 }

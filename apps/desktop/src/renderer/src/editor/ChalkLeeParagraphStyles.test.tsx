@@ -139,6 +139,24 @@ describe("paragraph types under a look", () => {
     expect(part("答案").textContent).toBe("答案已改");
   });
 
+  it("draws every 一类题 in a frame of its own when one is picked, its number staying before the stem", () => {
+    const editor = fakeEditor({ boxStyles: {}, styles });
+    show(editor, "题目", [["class.1", "一类题"]]);
+    press(row("一类题"));
+    expect(groups()).toContain("外观");
+    const frameRow = () => [...page.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(item => item.textContent?.startsWith("框"))!;
+    expect(frameRow().textContent).toBe("框无框");
+    press(frameRow());
+    // No number goes on its frame: the thumbnails show no title.
+    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[aria-label='预设样式'] .chalklee-box-style-thumb")][0];
+    expect(firstPreset.querySelector(".chalklee-question-frame-label")).toBeNull();
+    press(firstPreset);
+    const ref = layoutOf(editor)?.categories?.[1]?.boxStyleRef;
+    expect(ref).toMatch(/^box\.preset-/);
+    expect(layoutOf(editor)?.categories?.[1]).toEqual({ boxStyleRef: ref });
+    expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[ref!]).toBeDefined();
+  });
+
   it("takes off a class added after 三类, its numbering and looks with it", () => {
     const editor = fakeEditor({ boxStyles: {}, styles: { ...styles, categories: { 4: { label: "变式" } } } });
     show(editor, "题目", [["class.4", "四类题"]]);

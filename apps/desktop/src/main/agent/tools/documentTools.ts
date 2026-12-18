@@ -304,7 +304,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
           category: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 20 }), Type.Null()], { description: "几类题：null 或 1 是一类（普通题，按全卷编号），2 二类、3 三类……各类单独编号，题号前缀（默认二类“例”、三类“练习”）和题目的框由文档的那一类定，换模板时按第几类对应；讲义里的例题、变式、练习按老师的说法分到二类、三类，同一种题用同一类；小题跟着所在的大题，不单独设" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" })),
-          title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这一类题的框上、题号后面（例1　整体代入求值），这一类不画框时不显示；null 或空字符串删除；小题没有" }))
+          title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这一类题的框上，二类起跟在题号后面（例1　整体代入求值），这一类不画框时不显示；null 或空字符串删除；小题没有" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
@@ -458,7 +458,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         brackets: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "用【】括起，如【例1】" })),
         color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
         labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
-        frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框（或徽标），题号写在框的标题处，题目的小标题（question_update 的 title）跟在题号后；null 不画框" }))
+        frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框（或徽标），二类起题号写在框的标题处，题目的小标题（question_update 的 title）跟在题号后；一类题也可以画框，题号照常在题干前，框上只印小标题；null 不画框" }))
       }, strict), Type.Null()]), { description: "一类、二类……题，按第几类写（\"2\"）；二类起各自编号。null 去掉这一类自己的设置。哪道题是几类用 question_update 的 category" })),
       headerFooter: Type.Optional(Type.Union([Type.Object({
         header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),

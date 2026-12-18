@@ -22,7 +22,7 @@ import {
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
 import { chalkLeeClassFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
-import { ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
+import { ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow, chalkLeeBoxStyleIsBadge } from "./ChalkLeeBoxProperties";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
@@ -238,7 +238,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
   const numbered = isChalkLeeNumberedCategory(category);
   const name = chalkLeeCategoryNameIn(editor.state.doc, category);
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, frameName = chalkLeeClassFrameName(layout, category);
-  const badged = Boolean(frameName && /frame-bracket\][^}]*display: none/.test(layout?.boxStyles[frameName]?.css ?? ""));
+  const badged = Boolean(frameName && chalkLeeBoxStyleIsBadge(layout?.boxStyles[frameName]));
   if (part) {
     const key = numbered ? chalkLeeQuestionStyleKeyOf(category, part) : `q.${part}`;
     const partName = `${name}的${CLASS_PARTS.find(item => item.part === part)?.name ?? ""}`;
@@ -283,10 +283,10 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
       <header><strong>编号</strong></header>
       {numbers}
     </section> : null}
-    {/* 二类、三类 can be drawn in a frame of their own (例题框), their numbers on its title. */}
-    {numbered ? <ChalkLeeFrameGallery editor={editor} current={chalkLeeClassFrameName(editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, category)}
-      sample={numbering ? chalkLeeCategoryNumberText(numbering, 1, 1) : name}
-      onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} /> : null}
+    {/* Every class can be drawn in a frame of its own: 二类、三类 (例题框) with their numbers on its title, 一类 with its
+        numbers before the stem as ever, so its frames have no title. */}
+    <ChalkLeeFrameGallery editor={editor} current={frameName} sample={numbering ? chalkLeeCategoryNumberText(numbering, 1, 1) : ""}
+      onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
     <section className="chalklee-inspector-section" aria-label="各部分">
       <header><strong>各部分</strong></header>
       <div className="chalklee-property-card">
