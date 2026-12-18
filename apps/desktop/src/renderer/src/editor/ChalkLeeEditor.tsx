@@ -1857,8 +1857,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setSampleHover(null);
     setOpenDocumentStyles(null);
   }, [typesetting]);
-  const typeset = useMemo(() => isSample ? undefined : { on: typesetting, set: changeTypesetting, template: looks?.current ?? null },
-    [isSample, typesetting, changeTypesetting, looks?.current]);
+  const typeset = useMemo(() => isSample ? undefined : { on: typesetting, set: changeTypesetting },
+    [isSample, typesetting, changeTypesetting]);
   useLayoutEffect(() => {
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, caretKnowledge, subject,

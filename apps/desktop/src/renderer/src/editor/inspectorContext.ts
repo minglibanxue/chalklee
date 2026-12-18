@@ -85,8 +85,6 @@ export interface ChalkLeeInspectorTarget {
 export interface ChalkLeeTypeset {
   on: boolean;
   set(on: boolean): void;
-  /** The template the document follows, for the row that opens 排版; null for a look of its own. */
-  template: string | null;
 }
 
 export interface ChalkLeePaperCourse { subject: string | null; stage: string | null }
@@ -111,7 +109,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout
-    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set && current.typeset?.template === next.typeset?.template ? current : next;
+    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set ? current : next;
 }
 
 export function sameChalkLeeInspectorSubject(a: ChalkLeeInspectorSubject | null | undefined, b: ChalkLeeInspectorSubject | null | undefined) {

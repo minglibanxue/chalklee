@@ -1,4 +1,4 @@
-import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, RectangleVertical, Stamp, TableOfContents, type LucideIcon, WandSparkles } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, RectangleVertical, Stamp, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -73,7 +73,8 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
     </section> : null}
     {/* The document at a glance, in one untitled card of what ChalkLee keeps track of: its questions, what they lack
         folded under them, where it came from and its versions. Then what the teacher fills in and keeps up, its year,
-        grade and note; then its looks, and the page's layout with the paper, set once for most documents, a row of it. */}
+        grade and note. A document's looks and paper are laid out in 排版, opened from the toolbar; only a sample, which
+        has no 排版, keeps them here. */}
     {template ? null : <section className="chalklee-property-group" aria-label="概况">
       <div className="chalklee-property-card chalklee-document-overview">
         {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
@@ -91,13 +92,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
       </div>
     </section> : null}
-    {writing ? <section className="chalklee-property-group" aria-label="排版">
-      <div className="chalklee-property-card">
-        <button type="button" className="chalklee-property-row chalklee-property-link" title="模板、样式、纸张和整理" onClick={() => typeset!.set(true)}>
-          <WandSparkles size={16} strokeWidth={1.75} aria-hidden="true" /><span>排版</span>{typeset!.template && typeset!.template !== "无" ? <small>{typeset!.template}</small> : null}<ChevronRight size={14} aria-hidden="true" />
-        </button>
-      </div>
-    </section> : <>
+    {writing ? null : <>
       <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
         runningLinesOnly={template} runningLabels={runningLabels} openPaperElement={openPaperElement} />
       {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
