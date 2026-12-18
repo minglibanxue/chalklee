@@ -5458,8 +5458,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor && findRequest ? <ChalkLeeFindBar editor={editor} request={findRequest} onClose={() => setFindRequest(null)} /> : null}
         <div ref={scrollerRef} className="chalklee-editor-scroll" tabIndex={typesetting ? -1 : undefined} data-layout-pending={layoutVisible ? undefined : "true"} style={{ paddingBlock: DOCUMENT_PAGE_GAP_PX * zoom / 100 }}
           onPointerDown={(event) => {
-            // Clicking the blank area around the paper ends a cover, contents, header or footer selection.
-            if (event.button === 0 && (event.target === event.currentTarget || event.target === paperViewportRef.current)) setPaperElement(null);
+            // A click anywhere but on the selected cover, contents, header or footer ends its selection: the blank
+            // around the paper, its margins, and its words, even where the caret does not move.
+            if (event.button === 0 && !(event.target instanceof Element && event.target.closest(".chalklee-running-line, .chalklee-cover, .chalklee-toc-page"))) setPaperElement(null);
           }}>
           <div ref={paperViewportRef} className="chalklee-paper-viewport" style={{
             // Isolate movement of the page margins from the wrapped column fragments.
