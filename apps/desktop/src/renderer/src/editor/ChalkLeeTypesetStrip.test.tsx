@@ -59,7 +59,7 @@ const pickFace = (name: string) => {
 describe("排版 toolbar", () => {
   it("sets the face of every paragraph of the kind picked, by the script the face is for", () => {
     const editor = fakeEditor();
-    act(() => root.render(<ChalkLeeTypesetStrip editor={editor as never} styleKey="h2" label="标题 2" count={1} selector={null} body={CHALKLEE_STANDARD_APPEARANCE.body} />));
+    act(() => root.render(<ChalkLeeTypesetStrip editor={editor as never} styleKey="h2" selector={null} body={CHALKLEE_STANDARD_APPEARANCE.body} />));
     pickFace("黑体");
     expect(chalkLeeDocumentChineseFont(look(editor)!.fontFamilies!)).toBe("heiti");
     // A Latin face keeps the Chinese one picked before it.
@@ -70,7 +70,7 @@ describe("排版 toolbar", () => {
 
   it("keeps its controls in place, greyed, while nothing is picked", () => {
     const editor = fakeEditor();
-    act(() => root.render(<ChalkLeeTypesetStrip editor={editor as never} styleKey={null} label={null} count={0} selector={null} body={CHALKLEE_STANDARD_APPEARANCE.body} />));
+    act(() => root.render(<ChalkLeeTypesetStrip editor={editor as never} styleKey={null} selector={null} body={CHALKLEE_STANDARD_APPEARANCE.body} />));
     const bold = container.querySelector<HTMLButtonElement>("button[aria-label='加粗']")!;
     expect(bold.disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>("button[aria-label='文字颜色']")!.disabled).toBe(true);

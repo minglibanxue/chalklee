@@ -130,7 +130,7 @@ import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetCount, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
-import { ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
+import { ChalkLeeTypesetScope, ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
@@ -5001,10 +5001,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         </div>
         {typesetting && editor ? (
           <div className="chalklee-toolbar-group chalklee-toolbar-typeset-group">
-            <i className="chalklee-toolbar-separator" aria-hidden="true" />
             <ChalkLeeTypesetStrip editor={editor}
               styleKey={typesetKind && typesetKind.kind !== CHALKLEE_TYPESET_NUMBERS && !chalkLeeIsBoxKind(typesetKind.kind) ? typesetStripKey(typesetKind.kind) : null}
-              label={typesetLabel} count={typesetKindCount}
               selector={typesetKind ? chalkLeeTypesetSelector(typesetKind.kind, editor.state.doc) : null} body={bodyAppearance} />
           </div>
         ) : null}
@@ -5310,6 +5308,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           ), false)}
         </div>
         <span className="chalklee-toolbar-spacer" />
+        {typesetting && editor ? <ChalkLeeTypesetScope label={typesetLabel} count={typesetKindCount} /> : null}
         <div className="chalklee-toolbar-overflow-menu">
           <button
             type="button"

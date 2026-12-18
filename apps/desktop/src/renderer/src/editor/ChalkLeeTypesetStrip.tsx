@@ -57,12 +57,10 @@ function useMenuDismiss(open: boolean, menu: React.RefObject<HTMLElement | null>
  * drawn the same, acting on every paragraph of that kind at once — every 标题 2 — through the document's style sheet,
  * each change one undo step. Nothing picked, they stay where they are, greyed, so the toolbar does not shift.
  */
-export function ChalkLeeTypesetStrip({ editor, styleKey, label, count, selector, body }: {
+export function ChalkLeeTypesetStrip({ editor, styleKey, selector, body }: {
   editor: Editor;
   /** The style the controls change; null while nothing is picked, or for a kind whose look has a page of its own. */
   styleKey: string | null;
-  label: string | null;
-  count: number;
   selector: string | null;
   body: ChalkLeeTextAppearance;
 }) {
@@ -95,25 +93,27 @@ export function ChalkLeeTypesetStrip({ editor, styleKey, label, count, selector,
   const italic = look.italic ?? Boolean(shown?.italic);
   const underline = look.underline ?? Boolean(shown?.underline);
   const align = (look.textAlign ?? shown?.align ?? "left") as Align;
-  const scope = useRef<HTMLSpanElement>(null);
+  const lead = useRef<HTMLElement>(null);
   // What a narrow window wraps out of sight leaves the tab order with it.
   useLayoutEffect(() => {
-    const row = scope.current?.parentElement;
+    const row = lead.current?.parentElement;
     if (!row) return;
     const fit = () => {
       const bottom = row.getBoundingClientRect().bottom;
-      for (const item of row.querySelectorAll<HTMLElement>(":scope > *")) item.style.visibility = item.getBoundingClientRect().top >= bottom - 1 ? "hidden" : "";
+      const items = [...row.querySelectorAll<HTMLElement>(":scope > *")];
+      const out = items.map(item => item.getBoundingClientRect().top >= bottom - 1);
+      // A divider goes with what follows it: with nothing after it in the line, it would stand beside the next one.
+      items.forEach((item, index) => {
+        item.style.visibility = out[index] || (item.classList.contains("chalklee-toolbar-separator") && (index === items.length - 1 || out[index + 1])) ? "hidden" : "";
+      });
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [off, label, count]);
+  }, [off]);
   return <>
-    <span ref={scope} className="chalklee-typeset-scope" data-empty={label ? undefined : ""}>
-      {label ? <><b>{label}</b><span>{count} 处</span></> : "点选卷面上的内容"}
-    </span>
-    <i className="chalklee-toolbar-separator" aria-hidden="true" />
+    <i ref={lead} className="chalklee-toolbar-separator" aria-hidden="true" />
     <ChalkLeeToolbarCombo className="chalklee-font-family" label="字体类型" value={fontValue} options={faces.options} disabled={off}
       renderOptionStyle={option => faces.styles.get(option.value) ?? {}} onOpen={loadLocalFonts} onCommit={pickFace} />
     <ChalkLeeToolbarCombo className="chalklee-font-size" label="字体大小" value={trim(size)} options={sizeOptions} disabled={off} inputMode="decimal"
@@ -186,4 +186,16 @@ function LineHeight({ value, shown, disabled, onPick }: { value: number | null; 
       })}
     </div> : null}
   </div>;
+}
+
+/**
+ * What the toolbar's controls act on, in words at its right end beside 排版: the kind's name and how many places it is
+ * in. Kept off the controls' own side, a longer name or a bigger count never moves them.
+ */
+export function ChalkLeeTypesetScope({ label, count }: { label: string | null; count: number }) {
+  // Each part shows whole or not at all; the empty mark first lets even the first part leave when it has no room.
+  return <span className="chalklee-typeset-scope" data-empty={label ? undefined : ""} title={label ? `${label}　${count} 处` : undefined}>
+    <i aria-hidden="true" />
+    {label ? <><b>{label}</b><span>{count} 处</span></> : <span>点选卷面上的内容</span>}
+  </span>;
 }

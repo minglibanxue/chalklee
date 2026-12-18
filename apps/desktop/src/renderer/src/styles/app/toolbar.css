@@ -611,11 +611,13 @@
    wraps below the one line shown and is hidden there, so a control is there whole or not at all; the panel beside the
    paper has them all. The row does not clip, so the menus of the controls open below it. */
 .chalklee-toolbar-typeset-group { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 1px; min-width: 0; height: var(--chalklee-toolbar-h); }
-/* What the controls act on, said in words beside them: the kind's name and how many places it is in the paper. */
+/* What the controls act on, in words at the right end beside 排版: the kind's name and how many places it is in the
+   paper. It takes only the room the controls leave, so they never move for it; in a narrow window its count and then
+   its name wrap below the one line shown, before any control has to. */
 .chalklee-typeset-scope {
-  display: inline-flex; flex: none; align-items: center; gap: 6px; height: var(--chalklee-toolbar-h);
-  padding: 0 6px 0 2px; color: var(--cm-ui-heading); font-size: var(--cm-font-size-body); white-space: nowrap;
+  display: flex; flex: 1000 1 0; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; column-gap: 6px;
+  min-width: 0; height: var(--chalklee-toolbar-h); overflow: hidden; padding-right: 10px;
+  color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: var(--chalklee-toolbar-h); white-space: nowrap;
 }
-.chalklee-typeset-scope > b { font-weight: 600; }
-.chalklee-typeset-scope > span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-typeset-scope[data-empty] { color: var(--cm-ui-muted); }
+.chalklee-typeset-scope > i { width: 0; height: var(--chalklee-toolbar-h); }
+.chalklee-typeset-scope > b { color: var(--cm-ui-text); font-weight: 600; }
