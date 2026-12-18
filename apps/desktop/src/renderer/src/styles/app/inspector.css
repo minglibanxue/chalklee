@@ -681,6 +681,7 @@
 .chalklee-look-tile .chalklee-look-sheet { --look-scale: .165; }
 .chalklee-look-tile > small { overflow: hidden; font-size: var(--cm-font-size-small); line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .chalklee-palettes { padding: 6px 0 10px; border-top: .5px solid var(--cm-ui-divider); }
+.chalklee-layout-gallery-palettes > .chalklee-palettes { border-top: 0; }
 .chalklee-palettes-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--cm-ui-heading); }
 .chalklee-palettes-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px -2px 0; }
 .chalklee-palette-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 2px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }

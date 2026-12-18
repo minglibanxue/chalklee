@@ -3,7 +3,7 @@ import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
+import { chalkLeeLookSwatch, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -12,6 +12,7 @@ import { chalkLeeRunningFontFamilies } from "./ChalkLeeRunningLines";
 import { chalkLeeBoxStyleAppearance } from "./layoutAppearance";
 import { CHALKLEE_LAYOUT_SAVED_EVENT } from "./layoutSampleTab";
 import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
+import { ChalkLeePalettes } from "./ChalkLeePalettes";
 
 /** What document properties need to offer the document's whole look. */
 export interface ChalkLeeDocumentLooks {
@@ -248,9 +249,15 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
     );
   };
   const mine = [...(saved ?? [])].reverse();
+  const native = useMemo(() => template ? chalkLeeLookSwatch(template) : null, [template]);
   return (
     <div className="chalklee-layout-gallery">
       {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套模板：${wish}`)} /> : null}
+      {/* The colours, as on 排版's first page: every template below shows in them. */}
+      {looks.coloured ? <div className="chalklee-property-card chalklee-layout-gallery-palettes">
+        <ChalkLeePalettes palette={palette} native={native}
+          onPreview={chosen => looks.previewPalette(chosen, template)} onPick={chosen => looks.applyPalette(chosen, template)} />
+      </div> : null}
       <div className="chalklee-box-style-gallery">
         {mine.length || canSave ? <div className="chalklee-box-style-group" role="group" aria-label="我的模板">
           <small>我的模板</small>
