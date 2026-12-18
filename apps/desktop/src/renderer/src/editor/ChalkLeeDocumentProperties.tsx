@@ -17,7 +17,7 @@ import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElements
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, runningLabels, openPaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset }: {
+export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, onElementsChange, paperLabels, openPaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset }: {
   /**
    * A template's sample paper: only what the template keeps shows, its looks, paper, header and footer. A cover,
    * contents and the questions' citations and difficulty belong to each document, and the questions are sample text.
@@ -33,7 +33,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   elements?: ChalkLeePaperElements;
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
   /** Header/footer preset labels and direct entry to their styles, in 排版 and when editing a template. */
-  runningLabels?: { header?: string | null; footer?: string | null };
+  paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
   /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
@@ -62,7 +62,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   if (laying) return <div className="chalklee-document-settings" aria-label="排版">
     {tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null}
     <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
-      runningLabels={runningLabels} openPaperElement={openPaperElement} />
+      paperLabels={paperLabels} openPaperElement={openPaperElement} />
     {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
   </div>;
   return <div className="chalklee-document-settings" aria-label="文档属性">
@@ -96,7 +96,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
     </section>}
     {writing ? null : <>
       <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
-        runningLinesOnly={template} runningLabels={runningLabels} openPaperElement={openPaperElement} />
+        runningLinesOnly={template} paperLabels={paperLabels} openPaperElement={openPaperElement} />
       {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
     </>}
   </div>;
@@ -141,14 +141,14 @@ function ChalkLeeQuestionCounts({ stats, onReveal }: { stats: ChalkLeeQuestionSt
  * “版面”: the paper, a row naming its size and orientation that opens its settings on a page of their own, set once
  * for most documents; then the common parts of a paper, turned on and off.
  */
-function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange, runningLinesOnly, runningLabels, openPaperElement }: {
+function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange, runningLinesOnly, paperLabels, openPaperElement }: {
   page: ChalkLeePageAppearance;
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
   onElementsChange?(patch: ChalkLeePaperElementsPatch): void;
   /** Only the header and footer switches, as a template keeps them. */
   runningLinesOnly?: boolean;
-  runningLabels?: { header?: string | null; footer?: string | null };
+  paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
 }) {
   const [paperOpen, setPaperOpen] = useState(false);
@@ -178,7 +178,7 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange, ru
         <RectangleVertical size={16} strokeWidth={1.75} aria-hidden="true" /><span>纸张</span><small>{chalkLeePaperSummary(page)}</small><ChevronRight size={14} aria-hidden="true" />
       </button>
       {elements ? <ChalkLeePaperElementSwitches elements={elements} onChange={onElementsChange} runningLinesOnly={runningLinesOnly}
-        runningLabels={runningLabels} openPaperElement={openPaperElement} /> : null}
+        paperLabels={paperLabels} openPaperElement={openPaperElement} /> : null}
     </div>
     {paperOpen ? <InspectorSubpage ref={subpage} page="document" title="纸张" onBack={back}>
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
@@ -190,11 +190,11 @@ function ChalkLeePageLayout({ page, onPageChange, elements, onElementsChange, ru
  * Common parts of a paper, added in their standard look, rows of “版面”. Their style is set by selecting them on the paper.
  * In template editing, an enabled header or footer row also opens its style page directly.
  */
-function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, runningLabels, openPaperElement }: {
+function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, paperLabels, openPaperElement }: {
   elements: ChalkLeePaperElements;
   onChange?(patch: ChalkLeePaperElementsPatch): void;
   runningLinesOnly?: boolean;
-  runningLabels?: { header?: string | null; footer?: string | null };
+  paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
 }) {
   const row = (label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => <div className="chalklee-property-row chalklee-paper-element-row" data-on={checked ? "true" : undefined}>
@@ -202,19 +202,17 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, ru
     <span>{label}</span>
     <SettingsSwitch label={label} checked={checked} disabled={!onChange} onChange={value => onChange?.(patch(value))} />
   </div>;
-  // A part that is on opens its settings from its row, in 排版 and in a template; its switch stays beside it.
+  // In 排版 and a template a part with settings of its own is a row that opens them, saying whether it is on and in
+  // which look: one thing to do on a row, the switch on its page.
   const openRow = (kind: ChalkLeePaperElement, label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => {
-    if (!openPaperElement || !checked) return row(label, Icon, checked, patch);
-    const look = kind === "header" || kind === "footer" ? runningLabels?.[kind] : undefined;
-    return <div className="chalklee-property-row chalklee-paper-element-row chalklee-template-running-row" data-on="true">
-      <button type="button" className="chalklee-template-running-trigger" title={`调整${label}样式`} onClick={() => openPaperElement(kind)}>
-        <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span>{label}</span>
-        {look === undefined ? null : <small>{look ?? "自定义"}</small>}
-        <ChevronRight size={14} aria-hidden="true" />
-      </button>
-      <SettingsSwitch label={label} checked={checked} disabled={!onChange} onChange={value => onChange?.(patch(value))} />
-    </div>;
+    if (!openPaperElement) return row(label, Icon, checked, patch);
+    return <button type="button" className="chalklee-property-row chalklee-property-link chalklee-paper-element-row" data-on={checked ? "true" : undefined}
+      title={checked ? `调整${label}` : `打开${label}`} onClick={() => openPaperElement(kind)}>
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+      <span>{label}</span>
+      <small>{checked ? paperLabels?.[kind] ?? "打开" : "关闭"}</small>
+      <ChevronRight size={14} aria-hidden="true" />
+    </button>;
   };
   const runningLines = <>
     {openRow("header", "页眉", PanelTop, elements.header, header => ({ header }))}

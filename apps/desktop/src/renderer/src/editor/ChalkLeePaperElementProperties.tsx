@@ -30,11 +30,15 @@ const TOC_LEVELS = [{ value: "1", label: "只列一级标题" }, { value: "2", l
  * The style of a cover, contents, header or footer selected on the paper: described to ChalkLee AI or chosen from
  * the presets, which change its look and keep its words.
  */
-export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview }: {
+export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview, on = true, onSwitch }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
   element: ChalkLeePaperElement;
   onPreview(preview: ChalkLeePaperStylePreview | null): void;
+  /** Whether it is on the paper; off, its page offers only to turn it on. */
+  on?: boolean;
+  /** 排版 and a template: its switch, first on its page. */
+  onSwitch?(on: boolean): void;
 }) {
   // Nothing stays previewed once this panel is gone.
   const previewRef = useRef(onPreview);
@@ -94,41 +98,51 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
   return (
     <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label={`${NAMES[element]}样式`}
       onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
-      {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
-      <div className="chalklee-box-style-gallery">
-        {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
-        <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
-          current={thumbs.find(thumb => thumb.current)?.id ?? ""} colour={colour}>
-          {thumbs.map(thumb => (
-            <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
-              onMouseEnter={() => onPreview(thumb.preview)} onMouseLeave={() => onPreview(null)}
-              onFocus={() => onPreview(thumb.preview)} onBlur={() => onPreview(null)}
-              onClick={() => { onPreview(null); thumb.pick(); }}>
-              <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true">{thumb.picture}</span>
-              <small>{thumb.name}</small>
-            </button>
-          ))}
-        </ChalkLeeLookChoices>
-        {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
-          <div className="chalklee-property-card">
-            <div className="chalklee-property-row">
-              <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>列出标题</span>
-              <AppSelect className="chalklee-property-select" label="目录列出的标题" menuWidth="fit" menuAlign="end"
-                value={String(chalkLeeTocLevels(layout.tableOfContents))} options={TOC_LEVELS}
-                onChange={value => apply(chalkLeeTocTransaction(editor.state, { levels: Number(value) as 1 | 2 | 3 }))} />
-            </div>
+      {onSwitch ? <section className="chalklee-inspector-section" aria-label={`显示${NAMES[element]}`}>
+        <div className="chalklee-property-card">
+          <div className="chalklee-property-row chalklee-paper-element-row" data-on={on ? "true" : undefined}>
+            <span>显示{NAMES[element]}</span>
+            <SettingsSwitch label={`显示${NAMES[element]}`} checked={on} onChange={onSwitch} />
           </div>
-        </section> : null}
-        {(element === "header" || element === "footer") && !layout.cover && !layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
-          <div className="chalklee-property-card">
-            <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
-              <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /><span>首页不显示</span>
-              <SettingsSwitch label="首页不显示页眉页脚" checked={Boolean(headerFooter.differentFirstPage)}
-                onChange={hidden => apply(chalkLeeRunningFirstPageTransaction(editor.state, hidden))} />
+        </div>
+      </section> : null}
+      {on ? <>
+        {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
+        <div className="chalklee-box-style-gallery">
+          {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
+          <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
+            current={thumbs.find(thumb => thumb.current)?.id ?? ""} colour={colour}>
+            {thumbs.map(thumb => (
+              <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
+                onMouseEnter={() => onPreview(thumb.preview)} onMouseLeave={() => onPreview(null)}
+                onFocus={() => onPreview(thumb.preview)} onBlur={() => onPreview(null)}
+                onClick={() => { onPreview(null); thumb.pick(); }}>
+                <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true">{thumb.picture}</span>
+                <small>{thumb.name}</small>
+              </button>
+            ))}
+          </ChalkLeeLookChoices>
+          {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
+            <div className="chalklee-property-card">
+              <div className="chalklee-property-row">
+                <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>列出标题</span>
+                <AppSelect className="chalklee-property-select" label="目录列出的标题" menuWidth="fit" menuAlign="end"
+                  value={String(chalkLeeTocLevels(layout.tableOfContents))} options={TOC_LEVELS}
+                  onChange={value => apply(chalkLeeTocTransaction(editor.state, { levels: Number(value) as 1 | 2 | 3 }))} />
+              </div>
             </div>
-          </div>
-        </section> : null}
-      </div>
+          </section> : null}
+          {(element === "header" || element === "footer") && !layout.cover && !layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
+            <div className="chalklee-property-card">
+              <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
+                <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /><span>首页不显示</span>
+                <SettingsSwitch label="首页不显示页眉页脚" checked={Boolean(headerFooter.differentFirstPage)}
+                  onChange={hidden => apply(chalkLeeRunningFirstPageTransaction(editor.state, hidden))} />
+              </div>
+            </div>
+          </section> : null}
+        </div>
+      </> : null}
     </div>
   );
 }

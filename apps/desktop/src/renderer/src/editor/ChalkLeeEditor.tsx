@@ -133,7 +133,7 @@ import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectio
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
-import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
+import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -1149,7 +1149,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setPaperElement(element);
   }, [changePaperElements]);
   // Gone from the paper (turned off, undone, emptied), it is no longer selected.
-  const selectedPaperElement = paperElement && (paperElement === "toc" ? paperElements.tableOfContents : paperElements[paperElement]) ? paperElement : null;
+  const paperElementOn = (element: ChalkLeePaperElement) => Boolean(element === "toc" ? paperElements.tableOfContents : paperElements[element]);
+  // 排版 and a template open a part's page from its row whether it is on or not: its switch is there.
+  const selectedPaperElement = paperElement && (paperElementOn(paperElement) || typesetting || isSample) ? paperElement : null;
   const selectCover = useCallback(() => setPaperElement("cover"), []);
   const selectToc = useCallback(() => setPaperElement("toc"), []);
   const hasOwnAnswerSpace = useMemo(() => Boolean(editorDoc && chalkLeeOwnAnswerSpacePresent(editorDoc)), [editorDoc]);
@@ -1610,7 +1612,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const subjectKnowledge = heldKnowledgeId ? knowledgeSpans.find(span => span.id === heldKnowledgeId) ?? null : null;
   const subjectKnowledgeId = subjectKnowledge?.id ?? null;
   const subjectPaperElement = heldSubject?.kind === "paperElement"
-    && (heldSubject.element === "toc" ? paperElements.tableOfContents : paperElements[heldSubject.element]) ? heldSubject.element : null;
+    && (paperElementOn(heldSubject.element) || typesetting || isSample) ? heldSubject.element : null;
   const subjectQuestionId = subjectQuestion?.id ?? null, subjectQuestionLabel = subjectQuestion?.label ?? null;
   // What was selected last, while it is still on the paper.
   const subject = useMemo<ChalkLeeInspectorSubject | null>(() => heldSubject?.kind === "question" ? subjectQuestionId === heldSubject.id ? { kind: "question", id: subjectQuestionId, label: subjectQuestionLabel } : null
@@ -1695,14 +1697,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setOpenTemplateBoxId(null);
     setEditorNotice(label ? `已删除“${label}”，这类标题将改用默认框，可撤销` : "已删除，可撤销");
   }, [editor, layout]);
-  const runningLabels = useMemo(() => {
+  const paperLabels = useMemo(() => {
     if (!isSample && !typesetting) return undefined;
     const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
     return {
-      header: chalkLeeRunningLineVisible(headerFooter.header) ? chalkLeeCurrentRunningPreset(headerFooter, headerFooter.header)?.name ?? "自定义" : null,
-      footer: chalkLeeRunningLineVisible(headerFooter.footer) ? chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? "自定义" : null
+      cover: chalkLeeCurrentCoverPreset(layout.cover)?.name ?? null,
+      toc: chalkLeeCurrentTocPreset(layout.tableOfContents)?.name ?? null,
+      header: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.header)?.name ?? null,
+      footer: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? null
     };
-  }, [isSample, typesetting, layout.headerFooter]);
+  }, [isSample, typesetting, layout.headerFooter, layout.cover, layout.tableOfContents]);
   // 排版's 版面: a part of the paper that is on opens its settings, as a click on it on the paper does.
   const openPaperElementPage = useCallback((element: ChalkLeePaperElement) => {
     setPaperElementPageClosed(false);
@@ -1878,11 +1882,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, caretKnowledge, subject,
       pointedAt: questionId ? null : pointedAt, page: pageAppearance, changePage,
       paperElements, changePaperElements,
-      ...(isSample ? { runningLabels, openPaperElement: openTemplateRunningElement } : typesetting ? { runningLabels, openPaperElement: openPaperElementPage } : {}),
+      ...(isSample ? { paperLabels, openPaperElement: openTemplateRunningElement } : typesetting ? { paperLabels, openPaperElement: openPaperElementPage } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, knowledge: inspectorKnowledge, knowledgePieces: inspectorKnowledgePieces, questionStats, revealQuestionWithout,
       ...(typeset ? { typeset } : {}) });
-  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, runningLabels, openTemplateRunningElement, openPaperElementPage, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
+  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, paperLabels, openTemplateRunningElement, openPaperElementPage, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -4854,7 +4858,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ) : null}
       {active && editor && subjectPaperElement && !paperElementPageClosed && inspector.propertiesVisible ? (
         <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement onBack={() => setPaperElementPageClosed(true)}>
-          <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview} />
+          <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview}
+            on={paperElementOn(subjectPaperElement)} onSwitch={on => changePaperElements(
+              subjectPaperElement === "cover" ? { cover: on ? {} : null } : subjectPaperElement === "toc" ? { tableOfContents: on ? {} : null } : { [subjectPaperElement]: on })} />
         </InspectorSubpage>
       ) : null}
       {active && editor && subjectKnowledge && inspector.selectionTab === "knowledge" && inspector.host && inspector.propertiesVisible ? inspectorPortal(

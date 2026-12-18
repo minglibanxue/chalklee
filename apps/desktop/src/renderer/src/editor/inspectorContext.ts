@@ -62,8 +62,8 @@ export interface ChalkLeeInspectorTarget {
   /** Cover, contents, header and footer, turned on and off in the paper settings. */
   paperElements?: ChalkLeePaperElements;
   changePaperElements?(patch: ChalkLeePaperElementsPatch): void;
-  /** Current preset labels of header and footer, and direct entry to their styles, in 排版 and template editing. */
-  runningLabels?: { header?: string | null; footer?: string | null };
+  /** The look each part of the paper is in, by its preset's name (null for one of its own), in 排版 and template editing. */
+  paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
@@ -104,7 +104,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.knowledge?.id === next.knowledge?.id && current.knowledge?.label === next.knowledge?.label && current.knowledgePieces === next.knowledgePieces
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
-    && current.runningLabels?.header === next.runningLabels?.header && current.runningLabels?.footer === next.runningLabels?.footer
+    && (["cover", "toc", "header", "footer"] as const).every(element => current.paperLabels?.[element] === next.paperLabels?.[element])
     && current.openPaperElement === next.openPaperElement
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
