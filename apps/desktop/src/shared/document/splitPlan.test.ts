@@ -28,7 +28,7 @@ describe("ChalkLee split suggestions", () => {
   it("offers each heading level that repeats and the document's dividers, never a cut before everything", () => {
     const blocks = splitBlocks(document(heading(2, "第一节"), question("甲"), heading(2, "第二节"), question("乙"), { type: "pageBreak", attrs: { id: id() } }, question("丙")));
     const presets = splitPresets(blocks);
-    expect(presets.map(preset => preset.label)).toEqual(["按二级标题", "按分页符"]);
+    expect(presets.map(preset => preset.label)).toEqual(["按标题 1", "按分页符"]);
     expect(presets[0].cuts).toEqual([blocks[2].id]);
     expect(suggestedSplit(blocks)).toEqual([blocks[2].id]);
   });

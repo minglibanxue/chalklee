@@ -103,12 +103,13 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     .filter(Boolean).join(" ") || null;
   // The special paragraphs most papers have a use for are always there to be given a look before any is written; the
   // others once the paper has one.
-  const roles = [...new Set([...COMMON_ROLE_KEYS, ...chalkLeeRoleKeys(editor.state.doc)])];
+  // 副标题 is listed with the headings, under 大标题.
+  const roles = [...new Set([...COMMON_ROLE_KEYS, ...chalkLeeRoleKeys(editor.state.doc)])].filter(key => key !== SUBTITLE);
   // A paper lists the heading levels it uses, each a thing to click on it; a template sets them all. Every paper has
   // 一类、二类、三类题, and any class it added after them.
   const doc = editor.state.doc;
   const categories = useMemo(() => chalkLeeDocumentCategories(doc).map(category => chalkLeeClassKey(category)), [doc]);
-  // 标题 1 to 3 are always there to set, level by level, and any deeper level the paper uses.
+  // 大标题, 标题 1 and 标题 2 (h1 to h3) are always there to set, level by level, and any deeper level the paper uses.
   const headingLevels = template ? [1, 2, 3, 4, 5, 6] : [...new Set([1, 2, 3, ...chalkLeeHeadingLevelsIn(doc)])].sort((a, b) => a - b);
   const boxKinds = useMemo(() => template ? [] : chalkLeeBoxKinds(doc), [doc, template]);
   const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
@@ -222,7 +223,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       </div>
       {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
     </section>
-    {styleRows("标题", headingLevels.map(level => `h${level}`), row("headings", "整套样式"))}
+    {styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"))}
     {/* Each class, whose page sets how it numbers its questions, the looks of its stems, options, answers and analyses
         and how its answers are marked — 一类题's being the paper's own, which the other classes start from. */}
     {hasQuestions ? styleRows("题目", categories, undefined, true) : null}
@@ -348,7 +349,8 @@ function TemplateBoxSubpageHeader({ box, existingLabels, onRename, onDelete, onC
   );
 }
 
-const COMMON_ROLE_KEYS = ["role.subtitle", "role.note", "role.quote"];
+const SUBTITLE = "role.subtitle";
+const COMMON_ROLE_KEYS = [SUBTITLE, "role.note", "role.quote"];
 
 /** Inline creator at the foot of the template's 特殊段落 card: type any name or one-click a missing common one. */
 function TemplateBoxCreator({ existingLabels, onAdd }: {

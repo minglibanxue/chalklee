@@ -114,6 +114,6 @@ describe("段落类型 coverage", () => {
 
   it("names the types as the menu does", () => {
     expect(["heading-1", "heading-6", "paragraph", "ordered", "bullet"].map(type => chalkLeeBlockTypeName(type as never)))
-      .toEqual(["标题 1", "标题 6", "正文", "有序列表", "无序列表"]);
+      .toEqual(["大标题", "标题 5", "正文", "有序列表", "无序列表"]);
   });
 });

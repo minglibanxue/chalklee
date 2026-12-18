@@ -1,5 +1,6 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { isChalkLeeCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /**
  * What one paragraph of the paper is, written as the 段落类型 menu writes it. A paragraph's type is what the paper
@@ -18,7 +19,7 @@ export const CHALKLEE_BLOCK_TYPES: readonly ChalkLeeBlockType[] = [
 /** The name the menu and the coverage list show for a type. */
 export function chalkLeeBlockTypeName(type: ChalkLeeBlockType): string {
   const heading = /^heading-([1-6])$/.exec(type);
-  if (heading) return `标题 ${heading[1]}`;
+  if (heading) return chalkLeeHeadingLevelName(Number(heading[1]));
   return ({ paragraph: "正文", ordered: "有序列表", bullet: "无序列表" } as Record<string, string>)[type] ?? type;
 }
 

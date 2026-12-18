@@ -11,6 +11,7 @@ import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
 import { chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /** One level's heading on a thumbnail of its own, by itself over a line of text. */
 const LEVEL_SAMPLES: Record<number, { words: string; number?: string }> = {
@@ -177,7 +178,7 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
         </button>
       </div>
     </section>
-    {open ? <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label={`标题 ${level}的样式`}>
+    {open ? <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label={`${chalkLeeHeadingLevelName(level)}的样式`}>
       {looks.map(({ look, css: lookCss }) => (
         <button key={look.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === look.id} title={look.name}
           onMouseEnter={() => hover.enter(lookCss)} onMouseLeave={hover.leave}

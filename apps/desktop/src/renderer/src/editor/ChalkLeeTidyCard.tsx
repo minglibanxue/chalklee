@@ -15,6 +15,7 @@ import { chalkLeeTidyClear, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode
 import { chalkLeeTypeAskFrom, chalkLeeTypeReviewed } from "./typeClassifier";
 import { chalkLeeTypeCoverage } from "./typeCoverage";
 import { chalkLeeCategoryNameIn, chalkLeeDocumentCategories } from "./questionCategories";
+import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 const LEVELS = [1, 2, 3, 4, 5, 6];
 
 /** An item's place, which stays the same while the teacher looks elsewhere: dismissing one is remembered by it. */
@@ -259,7 +260,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
           {item.group === "heading" ? <>
             <button type="button" className="is-primary" onClick={() => tidy([item])}>设为标题 {item.level}</button>
             <AppSelect className="chalklee-tidy-select" label="设为其他级别的标题" placeholder="其他级别" value="" menuWidth="fit"
-              options={LEVELS.filter(level => level !== item.level).map(level => ({ value: String(level), label: `标题 ${level}` }))}
+              options={LEVELS.filter(level => level !== item.level).map(level => ({ value: String(level), label: chalkLeeHeadingLevelName(level) }))}
               onChange={value => tidy([{ ...item, level: Number(value) }])} />
           </> : item.group === "kind" ? <>
             <AppSelect className="chalklee-tidy-select" label={`“${item.writing}”是哪一类题`} placeholder="选择" value={item.category ?? ""} menuWidth="fit"

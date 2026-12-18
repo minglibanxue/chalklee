@@ -40,13 +40,15 @@ function keys(content: ProseMirrorNode[], selection: number | [number, number] =
 const blocks = (doc: ProseMirrorNode) => doc.content.content.map(node => `${node.type.name}${node.type.name === "heading" ? node.attrs.level : ""}:${node.attrs.id}:${node.textContent}`);
 
 describe("段落类型快捷键", () => {
-  it("⌥⌘1 把选中的段落设为标题 1，⌥⌘0 设回正文，一步可撤销", () => {
+  it("⌥⌘1 把选中的段落设为标题 1（大标题下的第一级），⌥⌘0 设回正文，一步可撤销", () => {
     const editor = keys([paragraph("a", "一、知识梳理"), paragraph("b", "正文")]);
     expect(editor.shortcuts["Mod-Alt-1"]()).toBe(true);
-    expect(blocks(editor.doc)).toEqual(["heading1:a:一、知识梳理", "paragraph:b:正文"]);
+    expect(blocks(editor.doc)).toEqual(["heading2:a:一、知识梳理", "paragraph:b:正文"]);
     // 同一段再按 3 是换成标题 3，id 不变，全文按模板里标题 3 的样子排。
     expect(editor.shortcuts["Mod-Alt-3"]()).toBe(true);
-    expect(blocks(editor.doc)).toEqual(["heading3:a:一、知识梳理", "paragraph:b:正文"]);
+    expect(blocks(editor.doc)).toEqual(["heading4:a:一、知识梳理", "paragraph:b:正文"]);
+    // 大标题一份文档只写一次，没有快捷键。
+    expect(editor.shortcuts["Mod-Alt-6"]).toBeUndefined();
     expect(editor.shortcuts["Mod-Alt-0"]()).toBe(true);
     expect(blocks(editor.doc)).toEqual(["paragraph:a:一、知识梳理", "paragraph:b:正文"]);
     editor.undo();
@@ -56,7 +58,7 @@ describe("段落类型快捷键", () => {
   it("一次给选中的几段设同一级标题", () => {
     const editor = keys([paragraph("a", "甲"), paragraph("b", "乙"), paragraph("c", "丙")], [2, 8]);
     expect(editor.shortcuts["Mod-Alt-2"]()).toBe(true);
-    expect(blocks(editor.doc).map(block => block.split(":")[0])).toEqual(["heading2", "heading2", "heading2"]);
+    expect(blocks(editor.doc).map(block => block.split(":")[0])).toEqual(["heading3", "heading3", "heading3"]);
   });
 
   it("题目的题干里没有标题可言，按键不接管、文档不动", () => {

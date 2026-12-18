@@ -70,7 +70,7 @@ describe("body appearance by ChalkLee AI", () => {
 describe("paragraph styles and classes by ChalkLee AI", () => {
   it("write a kind's look as 排版 does, take fields off and reset it", () => {
     const red = patchAgentDesign(document(), { paragraphStyles: { h2: { color: "#c62828", fontWeight: "bold" }, "q.2.answer": { color: "#1565c0" } } });
-    expect(red.appearance.styles?.paragraphs.h2).toEqual({ id: "h2", name: "标题 2", look: { color: "#c62828", fontWeight: "bold" } });
+    expect(red.appearance.styles?.paragraphs.h2).toEqual({ id: "h2", name: "标题 1", look: { color: "#c62828", fontWeight: "bold" } });
     expect(red.appearance.styles?.paragraphs["q.2.answer"]?.look).toEqual({ color: "#1565c0" });
     const plain = patchAgentDesign(red, { paragraphStyles: { h2: { color: null } } });
     expect(plain.appearance.styles?.paragraphs.h2?.look).toEqual({ fontWeight: "bold" });

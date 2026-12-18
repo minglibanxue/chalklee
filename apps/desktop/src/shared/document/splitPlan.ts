@@ -1,4 +1,5 @@
 import { chalkLeeQuestionCounter, chalkLeeQuestionLabelValue, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeHeadingLevelName } from "./specialParagraphs";
 
 type Node = { type?: string; attrs?: Record<string, unknown>; content?: Node[]; text?: string };
 
@@ -91,7 +92,6 @@ export function splitBlocks(document: ChalkLeeDocument): SplitBlock[] {
 /** Ways to split the dialog offers at once, by what the document has. */
 export interface SplitPreset { key: string; label: string; cuts: string[] }
 
-const LEVEL_NAMES = ["一", "二", "三", "四", "五", "六"];
 
 /** Where the document's own dividers, page breaks or headings of one level would split it, for those it has. */
 export function splitPresets(blocks: readonly SplitBlock[]): SplitPreset[] {
@@ -105,7 +105,7 @@ export function splitPresets(blocks: readonly SplitBlock[]): SplitPreset[] {
   for (const level of levels) {
     const cuts = at(block => block.kind === "heading" && block.level === level);
     // Splitting before the first heading of the level as well, when content comes before it.
-    if (cuts.length >= 1 && blocks.filter(block => block.kind === "heading" && block.level === level && !block.title).length >= 2) presets.push({ key: `h${level}`, label: `按${LEVEL_NAMES[level - 1]}级标题`, cuts });
+    if (cuts.length >= 1 && blocks.filter(block => block.kind === "heading" && block.level === level && !block.title).length >= 2) presets.push({ key: `h${level}`, label: `按${chalkLeeHeadingLevelName(level)}`, cuts });
   }
   const dividers = at(block => block.kind === "divider");
   if (dividers.length) presets.push({ key: "divider", label: "按分割线", cuts: dividers });

@@ -7,6 +7,7 @@ import type { ChalkLeeBoxKind } from "./boxKinds";
 import { chalkLeeKindLookWords } from "./kindLook";
 import { CHALKLEE_ORDINARY_CATEGORY, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCanSetCategory, chalkLeeCategoryChoice, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories } from "./questionCategories";
+import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /**
  * 段落类型, as the tag beside a block on the paper tells it and changes it: 正文, a 标题, a question of one of the
@@ -80,22 +81,25 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
   const more = Boolean(offers.more);
   const used = usedOnPaper(state.doc);
   const deepest = Math.max(0, ...used.levels);
-  // The levels the paper has, the next one down, and the one the paragraph is.
-  const level = (value: number) => more || value === 1 || used.levels.has(value) || value === deepest + 1 || current === `heading-${value}`;
+  // 大标题 and 标题 1, the levels the paper has, the next one down, and the one the paragraph is.
+  const level = (value: number) => more || value <= 2 || used.levels.has(value) || value === Math.max(deepest, 1) + 1 || current === `heading-${value}`;
   const role = (name: string) => more || COMMON_ROLES.has(name) || used.roles.has(name) || current === `${CHALKLEE_ROLE_VALUE}${name}`;
   const frames = offers.frames ?? [];
   // Lists have their buttons on the toolbar: the menu has them under 更多, and the one the paragraph is.
   const list = (value: string) => more || current === value;
+  const roleOptions = (names: readonly string[], group: string): AppSelectOption[] => names.filter(role).map(name => ({
+    value: `${CHALKLEE_ROLE_VALUE}${name}`, label: chalkLeeStyleKeyLabel(`role.${name}`, (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles), group }));
   const hidden = [1, 2, 3, 4, 5, 6].some(value => !level(value)) || ROLES.some(name => !role(name)) || frames.some(kind => !kind.common)
     || ["ordered", "bullet"].some(value => !list(value));
   return [
     // First, where a menu opened on a paragraph formatted by hand is likeliest to be for.
     ...lookOptions(offers.look),
     { value: "paragraph", label: "正文", meta: key(0), group: "" },
-    ...[1, 2, 3, 4, 5, 6].filter(level).map(value => ({
-      value: `heading-${value}`, label: `标题 ${value}`, meta: key(value), group: "",
+    // 大标题 and 副标题 under it, then the sections: 标题 1 is ⌥⌘1.
+    ...[1, 2, 3, 4, 5, 6].filter(level).flatMap(value => [{
+      value: `heading-${value}`, label: chalkLeeHeadingLevelName(value), meta: value > 1 ? key(value - 1) : undefined, group: "",
       disabled: !chalkLeeCanSetBlockStyle(state, `heading-${value}`)
-    })),
+    }, ...value === 1 ? roleOptions(["subtitle"], "") : []]),
     // A selection is read as questions the way a pasted paper is; one line becomes one question, of 一类 or a class
     // numbered apart.
     ...categories.map(category => category === CHALKLEE_ORDINARY_CATEGORY ? {
@@ -110,7 +114,7 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
       title: `把选中的选项、答案和解析放回${question.name}`
     }] : [],
     // What a paragraph is written for, and what is framed: 副标题, 知识, 学习目标, 注意, 方法.
-    ...ROLES.filter(role).map(name => ({ value: `${CHALKLEE_ROLE_VALUE}${name}`, label: chalkLeeStyleKeyLabel(`role.${name}`, (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles), group: "  " })),
+    ...roleOptions(ROLES.filter(name => name !== "subtitle"), "  "),
     ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "知识", group: "  ", title: "设为一段知识，可在题库中搜到" }] : [],
     ...frameOptions(frames, more, "  "),
     ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),

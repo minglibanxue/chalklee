@@ -60,7 +60,7 @@ describe("AI 说的合回清单", () => {
     expect(line.value).toBe("heading-3");
     expect(line.ai).toBe("heading-3");
     expect(line.skip).toBe(false);
-    expect(line.note).toBe("AI 88%：标题 3，短行、在「一、」下面一级");
+    expect(line.note).toBe("AI 88%：标题 2，短行、在「一、」下面一级");
   });
 
   it("drops a line the AI reads as body text, since the list only holds body text that looks like a head", () => {

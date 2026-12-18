@@ -32,11 +32,13 @@ describe("the type tag's menu for a paragraph", () => {
     const state = paper([heading("h", 2, "一、选择题"), text("p", "计算 1+1。")]);
     expect(chalkLeeParagraphTypeValue(state)).toBe("heading-2");
     const options = chalkLeeParagraphTypeOptions(state, { shortcut: level => `⌥⌘${level}` });
-    // The levels the paper has and the next one down; 副标题; the rest under 更多.
-    expect(labels(options)).toEqual(["正文", "标题 1", "标题 2", "标题 3", "一类题", "二类题", "三类题", "副标题", "更多"]);
-    expect(labels(chalkLeeParagraphTypeOptions(state, { more: true }))).toEqual(["正文", "标题 1", "标题 2", "标题 3", "标题 4", "标题 5", "标题 6",
-      "一类题", "二类题", "三类题", "副标题", "作者与日期", "导语", "重点句", "引文", "说明", "有序列表", "无序列表"]);
-    expect(options.find(option => option.value === "heading-3")?.meta).toBe("⌥⌘3");
+    // 大标题 and 副标题 under it, the levels the paper has and the next one down; the rest under 更多.
+    expect(labels(options)).toEqual(["正文", "大标题", "副标题", "标题 1", "标题 2", "一类题", "二类题", "三类题", "更多"]);
+    expect(labels(chalkLeeParagraphTypeOptions(state, { more: true }))).toEqual(["正文", "大标题", "副标题", "标题 1", "标题 2", "标题 3", "标题 4", "标题 5",
+      "一类题", "二类题", "三类题", "作者与日期", "导语", "重点句", "引文", "说明", "有序列表", "无序列表"]);
+    // 标题 2 (h3) is ⌥⌘2; 大标题 has no key.
+    expect(options.find(option => option.value === "heading-3")?.meta).toBe("⌥⌘2");
+    expect(options.find(option => option.value === "heading-1")?.meta).toBeUndefined();
     // Each says what its first question would print: 一类 the paper's 1., 二类 例1, 三类 练习1.
     expect(["一类题", "二类题", "三类题"].map(label => options.find(option => option.label === label)?.meta)).toEqual(["1.", "例1", "练习1"]);
     // Sections are told apart without names: no header is drawn for a blank one.

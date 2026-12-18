@@ -171,6 +171,7 @@ import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
 import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } from "./imageFiles";
+import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /**
  * One place framed on the original that ChalkLee AI reads from one picture: what of the document boxes drawn on it with
@@ -1419,7 +1420,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         if (editor.isDestroyed) return;
         const { transaction: levelLook } = chalkLeeHeadingLevelLookTransaction(editor.state, level, look);
         editor.view.dispatch(levelLook.setMeta(SAMPLE_HEADING_LOOK, true).setMeta("appendedTransaction", transaction));
-        setEditorNotice(`已把所有标题 ${level} 改成这样，可撤销`);
+        setEditorNotice(`已把所有${chalkLeeHeadingLevelName(level)}改成这样，可撤销`);
       });
     };
     editor.on("update", restyle);

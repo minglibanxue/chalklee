@@ -106,7 +106,7 @@ describe("paragraph styles in the editor", () => {
 
   it("names the paragraph types the panel lists", () => {
     expect(["h1", "h2", "h3", "h4", "h5", "h6", "body", "q.stem", "q.option", "role.byline", "role.motto"].map(key => chalkLeeStyleKeyLabel(key)))
-      .toEqual(["标题 1", "标题 2", "标题 3", "标题 4", "标题 5", "标题 6", "正文", "题干", "选项", "作者与日期", "motto"]);
+      .toEqual(["大标题", "标题 1", "标题 2", "标题 3", "标题 4", "标题 5", "正文", "题干", "选项", "作者与日期", "motto"]);
     // A class's looks, and a class picked whole in 排版, are named after the class.
     expect(["q.2", "q.2.stem", "q.3.answer", "class.1", "class.4"].map(key => chalkLeeStyleKeyLabel(key)))
       .toEqual(["二类题", "二类题的题干", "三类题的答案", "一类题", "四类题"]);

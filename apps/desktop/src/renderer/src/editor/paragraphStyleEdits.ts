@@ -6,7 +6,7 @@ import {
   type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { CHALKLEE_ROLE_NAMES } from "../../../shared/document/specialParagraphs";
+import { CHALKLEE_ROLE_NAMES, chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /** What a style's own entry sets; `null` takes the field off again, so the style follows what it is based on. */
 export type ChalkLeeStylePatch = { [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null };
@@ -17,7 +17,7 @@ export { CHALKLEE_ROLE_NAMES };
 /** The name the panel shows for a key, and the name a style saved under it carries. */
 export function chalkLeeStyleKeyLabel(key: string, styles?: ChalkLeeStyleTable): string {
   const heading = /^h([1-6])$/.exec(key);
-  if (heading) return `标题 ${heading[1]}`;
+  if (heading) return chalkLeeHeadingLevelName(Number(heading[1]));
   // A class picked whole in 排版 (class.2) is called by its name: 二类题.
   const whole = /^class\.([0-9]+)$/.exec(key);
   if (whole) return chalkLeeCategoryName(styles, Number(whole[1]));

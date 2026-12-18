@@ -451,7 +451,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
       boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的框使用的样式名" })),
       paragraphStyles: Type.Optional(Type.Record(Type.String({ pattern: "^(body|h[1-6]|role\\.[A-Za-z0-9_-]{1,40}|q\\.(stem|option|answer|analysis)|q\\.[0-9]{1,2}(\\.(stem|option|answer|analysis))?)$" }),
-        Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1–h6 各级标题、role.note 等特殊段落、q.stem/q.option/q.answer/q.analysis 一类题的题干选项答案解析、q.2 二类题整道题的文字、q.2.answer 二类题的答案……字段给 null 去掉，整项 null 恢复默认" })),
+        Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1 大标题、role.subtitle 副标题、h2–h6 标题 1～标题 5、role.note 等特殊段落、q.stem/q.option/q.answer/q.analysis 一类题的题干选项答案解析、q.2 二类题整道题的文字、q.2.answer 二类题的答案……字段给 null 去掉，整项 null 恢复默认" })),
       classes: Type.Optional(Type.Record(Type.String({ pattern: "^([1-9]|1[0-9]|20)$" }), Type.Union([Type.Object({
         label: Type.Optional(Type.Union([Type.String({ maxLength: 8 }), Type.Null()], { description: "题号前缀，如“例”“变式”“练习”，\"\" 不印前缀" })),
         numberStyle: Type.Optional(Type.Union(["plain", "dot", "comma", "paren", "circle", "chinese", "sub"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "数字写法：plain 1、dot 1.、comma 1、、paren (1)、circle ①、chinese 一、sub 1-1（接着前面最近一道别类题的号数，如变式1-1）" })),
@@ -468,7 +468,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       }, strict), Type.Null()], { description: "完整替换页眉页脚；文字中 {page}、{pages}、{title} 自动替换为页码、总页数、文档标题；null 恢复页脚居中“第 N 页／共 M 页”，{} 不显示" })),
       headingNumbering: Type.Optional(Type.Union([Type.Object({
         style: Type.Union([Type.Literal("decimal"), Type.Literal("chinese")], { description: "decimal：1、1.1、1.1.1；chinese：一、（一）、1." }),
-        fromLevel: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "从几级标题开始编号，默认 2（一级标题通常是文档名）" }))
+        fromLevel: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "从哪一级开始编号，写 h 的级数：默认 2，即从标题 1（h2）开始，大标题（h1）是文档名不编号" }))
       }, strict), Type.Null()], { description: "标题自动编号，null 关闭；开启前去掉标题文字中手写的编号" })),
       questionNumbering: Type.Optional(Type.Union([Type.Object({
         style: Type.Optional(Type.Union(["dot", "comma", "paren", "circle", "plain"].map(value => Type.Literal(value)), { description: "大题号写法：dot 1.（默认）、comma 1、、paren (1)、circle ①、plain 只写数字（配 frame）" })),

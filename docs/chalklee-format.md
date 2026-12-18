@@ -425,7 +425,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 {
   "version": 1,
   "paragraphs": {
-    "h2": { "id": "h2", "name": "标题 2", "look": { "fontSizePt": 14, "color": "#0D74CE" } },
+    "h2": { "id": "h2", "name": "标题 1", "look": { "fontSizePt": 14, "color": "#0D74CE" } },
     "q.2": { "id": "q.2", "name": "二类题", "look": { "fontWeight": "bold" } }
   },
   "categories": { "2": { "boxStyleRef": "box.example" }, "4": { "label": "变式", "numberStyle": "sub" } }
