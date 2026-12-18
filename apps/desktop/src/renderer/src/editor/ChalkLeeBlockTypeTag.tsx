@@ -4,17 +4,14 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeQuestionCategoryOf, chalkLeeStyleKeyFor } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_SPLIT, CHALKLEE_TYPE_TYPESET,
-  CHALKLEE_TYPE_UNSPLIT,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
   chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
-  type ChalkLeeKindLookChoice, type ChalkLeeSplitOffer, type ChalkLeeTypeOffers
+  type ChalkLeeKindLookChoice, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
 import { ChalkLeeHeadingSplitHandle } from "./ChalkLeeHeadingSplitHandle";
-import { chalkLeeHeadingLevelDrawsNumberApart, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeShowHeadingSplit } from "./headingNumberSplit";
 import { chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords } from "./kindLook";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindOfKey, chalkLeeBoxKindReader, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeFrameAsTypeTransaction, chalkLeeSetBoxTypeTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
@@ -115,19 +112,6 @@ function boxAround(doc: ProseMirrorNode, at: number) {
   return $at.depth >= 1 && $at.node(1).type.name === "box" ? $at.before(1) : null;
 }
 
-/** A heading whose level's look draws its number apart: whether the caret is where it can be split, and whether it is. */
-function splitOffer(state: EditorState): ChalkLeeSplitOffer | null {
-  const { selection } = state, heading = selection.$from.parent;
-  if (heading.type.name !== "heading" || selection.$from.depth !== 1) return null;
-  const css = (state.doc.attrs.runtimeDesign as { css?: string } | null)?.css;
-  if (!chalkLeeHeadingLevelDrawsNumberApart(css, Number(heading.attrs.level))) return null;
-  const part = chalkLeeHeadingNumberPart(heading), text = heading.textContent;
-  const at = selection.empty ? chalkLeeHeadingTextOffset(heading, selection.$from.parentOffset) : -1;
-  const here = at > 0 && Boolean(text.slice(0, at).trim()) && Boolean(text.slice(at).trim())
-    && text.slice(0, at).trimEnd().length !== part?.to;
-  return here || part ? { here, apart: Boolean(part) } : null;
-}
-
 /** The framed types the blocks selected can be made: none where one is a question or they are in a frame already. */
 function frameChoices(state: EditorState) {
   const probe = chalkLeeBoxKindChoices(state.doc);
@@ -162,8 +146,7 @@ function writingBlock(state: EditorState, spans: readonly ChalkLeeKnowledgePiece
   const offers: ChalkLeeTypeOffers = {
     question: offer ? { kind: offer.kind, name: offer.kind === "join" ? offer.name : null } : null,
     knowledge: Boolean(selected && !inPiece), look,
-    frames: !(selection instanceof NodeSelection) && !inKnowledge(selection.from) ? frameChoices(state) : null,
-    split: splitOffer(state)
+    frames: !(selection instanceof NodeSelection) && !inKnowledge(selection.from) ? frameChoices(state) : null
   };
   if (selection instanceof NodeSelection) return offers.knowledge ? { type: "paragraph", at: selection.from, whole: true, offers } : null;
   if (!(selection instanceof TextSelection)) return null;
@@ -238,9 +221,6 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const boxRef = useRef<HTMLDivElement>(null);
   const pieceRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<Shown | null>(null);
-  /** Where the caret is drawn while the type menu has it. */
-  const [caretMark, setCaretMark] = useState<{ left: number; top: number; height: number } | null>(null);
-  const caretAtRef = useRef<number | null>(null);
   const quietRef = useRef(false);
   const spansRef = useRef(spans);
   spansRef.current = spans;
@@ -505,39 +485,6 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     return true;
   };
   const focusBack = () => { if (!typesetting && !editor.isDestroyed) editor.view.focus(); };
-  /** The menu has the caret while it is open: the paper shows where it was, and the split highlighted in the menu. */
-  const showSplit = (open: boolean, highlighted: string | null) => {
-    if (editor.isDestroyed) return;
-    const split = block?.type === "paragraph" ? block.offers.split : null;
-    const heading = open && split && block ? editor.state.doc.nodeAt(block.at) : null;
-    if (!block || heading?.type.name !== "heading") {
-      chalkLeeShowHeadingSplit(editor.view, null);
-      caretAtRef.current = null;
-      setCaretMark(null);
-      return;
-    }
-    const caret = editor.state.selection.from;
-    const length = highlighted === CHALKLEE_TYPE_SPLIT ? chalkLeeHeadingTextOffset(heading, caret - block.at - 1)
-      : highlighted === CHALKLEE_TYPE_UNSPLIT ? 0 : null;
-    chalkLeeShowHeadingSplit(editor.view, length === null ? null : { at: block.at, length });
-    caretAtRef.current = typesetting ? null : caret;
-    placeCaret();
-  };
-  /** The caret as the paper draws it, over the paper: inserted among the words, it would change their spacing. */
-  const placeCaret = () => {
-    const at = caretAtRef.current;
-    if (at === null || editor.isDestroyed || at > editor.state.doc.content.size) { setCaretMark(null); return; }
-    const coords = editor.view.coordsAtPos(at);
-    setCaretMark({ left: coords.left, top: coords.top, height: coords.bottom - coords.top });
-  };
-  useEffect(() => {
-    if (!caretMark) return;
-    const place = () => placeCaret();
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
-  });
-
   /** 正文 for a framed block: its frame goes, what it held stays where it was, one place up. */
   const unwrapBox = (boxAt: number, innerAt: number | null) => {
     if (!run(chalkLeeUnwrapBoxTransaction(editor.state, boxAt))) return;
@@ -590,12 +537,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     if (typesetting) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 1)));
     const { state } = editor;
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) chooseLook(choice);
-    else if (choice === CHALKLEE_TYPE_SPLIT || choice === CHALKLEE_TYPE_UNSPLIT) {
-      const heading = state.doc.nodeAt(at);
-      if (heading?.type.name !== "heading") return;
-      const length = choice === CHALKLEE_TYPE_SPLIT ? chalkLeeHeadingTextOffset(heading, state.selection.from - at - 1) : 0;
-      run(state.tr.setNodeAttribute(at, "numberLength", length));
-    } else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
+    else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
       const knowledge = chalkLeeKnowledgeSelection(state);
       if (knowledge) onMarkKnowledge({ firstId: knowledge.firstId, lastId: knowledge.lastId });
     } else if (choice === CHALKLEE_TYPE_JOIN || choice === "question" && !state.selection.empty && chalkLeeQuestionMarkOffer(state)?.kind === "make") {
@@ -618,12 +560,9 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const splitHandle = typesetting && block?.type === "paragraph" && editor.state.doc.nodeAt(block.at)?.type.name === "heading";
   return <>
     {splitHandle ? <ChalkLeeHeadingSplitHandle editor={editor} at={block.at} /> : null}
-    {caretMark ? createPortal(<span className="chalklee-split-caret" aria-hidden="true"
-      style={{ left: caretMark.left, top: caretMark.top, height: caretMark.height }} />, document.body) : null}
     <div ref={blockRef} className="chalklee-block-type-tag" style={shown ? undefined : hidden}
       data-value={shown ? shown.value : undefined} aria-hidden={shown ? undefined : true}>
       {shown && block ? <AppSelect className="chalklee-type-tag" label="段落类型" menuHeight={TYPE_MENU_HEIGHT} onOpen={showLess} title="段落类型" menuWidth="fit"
-        onMenuState={showSplit}
         value={shown.value} valueLabel={block.type === "paragraph" && block.whole ? "选中的内容" : undefined} options={shown.options}
         onChange={choice => {
           if (choice === CHALKLEE_TYPE_MORE) { showMore(); return; }

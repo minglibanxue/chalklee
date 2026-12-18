@@ -7,7 +7,7 @@ const OPEN_EVENT = APP_MENU_OPEN_EVENT;
 const MAX_FIT_WIDTH = 360;
 const useMenuLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", menuHeight, openRequest, onOpenRequestHandled, onOpen, onMenuState, onChange, onRemoveOption }: {
+export function AppSelect({ value, selectedValues, options, label, placeholder = "请选择", valueLabel, className = "", title, triggerIcon, renderOptionIcon, disabled = false, editable = false, inputId, maxLength, menuWidth, menuAlign = "start", menuHeight, openRequest, onOpenRequestHandled, onOpen, onChange, onRemoveOption }: {
   value: string;
   /** Independent option groups can each show their current selection. */
   selectedValues?: readonly string[];
@@ -38,8 +38,6 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   openRequest?: number | null;
   onOpenRequestHandled?(): void;
   onOpen?(): void;
-  /** Whether the menu is open and which option is highlighted, as the pointer or the keys move: for previewing it. */
-  onMenuState?(open: boolean, highlighted: string | null): void;
   onChange(value: string): void;
   /** Removes an option that has a `removeLabel`; the menu stays open and the caller passes the shorter list. */
   onRemoveOption?(option: AppSelectOption): void;
@@ -128,17 +126,6 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [open, editable, triggerUnavailable, optionKey, menuWidth, menuAlign, menuHeight]);
-
-  const highlightedValue = open ? visibleOptions[activeIndex]?.value ?? null : null;
-  const menuStateRef = useRef(onMenuState);
-  menuStateRef.current = onMenuState;
-  const reportedRef = useRef(false);
-  useEffect(() => {
-    if (!open && !reportedRef.current) return;
-    reportedRef.current = open;
-    menuStateRef.current?.(open, highlightedValue);
-  }, [open, highlightedValue]);
-  useEffect(() => () => { if (reportedRef.current) menuStateRef.current?.(false, null); }, []);
 
   // After an option is removed the highlight stays on the row that took its place.
   useEffect(() => {

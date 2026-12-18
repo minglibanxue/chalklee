@@ -30,16 +30,6 @@
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2) "." counter(chalklee-heading-3); margin-right: .6em; }
 .chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-3) "."; margin-right: .25em; }
 
-/* Where the caret was while a heading's type menu has it, drawn over the paper so the words keep their spacing. */
-.chalklee-split-caret {
-  position: fixed;
-  z-index: 40;
-  width: 1px;
-  /* The paper's caret, also in 排版, where the paper has none. */
-  background: var(--cm-theme-accent-strong);
-  pointer-events: none;
-}
-
 /* In 排版, the edge between a heading's two parts on the heading picked, dragged along its words to move it. */
 .chalklee-split-handle {
   position: fixed;

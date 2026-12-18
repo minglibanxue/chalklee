@@ -26,16 +26,6 @@ export const CHALKLEE_TYPE_LOOK_RESTORE = "look-restore";
 /** What can be done to the paragraph the caret is in, one section at the top of its menu, before the types it can be. */
 const ACTIONS = "    ";
 
-/** A heading in two parts, its number drawn apart by its look: split where the caret is, or not at all. */
-export const CHALKLEE_TYPE_SPLIT = "split-here";
-export const CHALKLEE_TYPE_UNSPLIT = "split-none";
-/** `here`: the caret is between words the heading can be split at; `apart`: it is drawn in two parts now. */
-export type ChalkLeeSplitOffer = { here: boolean; apart: boolean };
-const splitOptions = (offer: ChalkLeeSplitOffer | null | undefined): AppSelectOption[] => offer ? [
-  ...offer.here ? [{ value: CHALKLEE_TYPE_SPLIT, label: "从光标处分成两块", group: ACTIONS, action: true, title: "光标前的文字单独成一块，与后面的文字分开画" }] : [],
-  ...offer.apart ? [{ value: CHALKLEE_TYPE_UNSPLIT, label: "不分块", group: ACTIONS, action: true, title: "整个标题画成一块" }] : []
-] : [];
-
 /** 调整样式: 排版, with the block's kind picked, its look beside the paper. */
 export const CHALKLEE_TYPE_TYPESET = "typeset";
 
@@ -61,8 +51,6 @@ export type ChalkLeeTypeOffers = {
   more?: boolean;
   /** While writing: 调整样式 at the end. */
   typeset?: ChalkLeeTypesetOffer | null;
-  /** A heading whose look draws its number apart: where it can be split, or that it is. */
-  split?: ChalkLeeSplitOffer | null;
   /** How the menu writes a shortcut, as ⌥⌘2. */
   shortcut?(level: number): string;
 };
@@ -117,9 +105,8 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
   const hidden = [1, 2, 3, 4, 5, 6].some(value => !level(value)) || ROLES.some(name => !role(name)) || frames.some(kind => !kind.common)
     || ["ordered", "bullet"].some(value => !list(value));
   return [
-    // First what can be done to the paragraph here, nearest the tag: where a menu opened on a heading drawn in two
-    // parts or a paragraph formatted by hand is likeliest to be for, and 排版.
-    ...splitOptions(offers.split),
+    // First what can be done to the paragraph here, nearest the tag: where a menu opened on a paragraph formatted by
+    // hand is likeliest to be for, and 排版.
     ...lookOptions(offers.look),
     ...typesetOption(offers.typeset),
     { value: "paragraph", label: "正文", meta: key(0), group: "" },
