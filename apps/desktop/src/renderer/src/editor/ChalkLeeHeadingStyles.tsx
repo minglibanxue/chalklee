@@ -2,33 +2,48 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { useEffect, useId, useMemo, useRef } from "react";
-import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
+  type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
-import { chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
+import { chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+
+/** One level's heading on a thumbnail of its own, by itself over a line of text. */
+const LEVEL_SAMPLES: Record<number, { words: string; number?: string }> = {
+  1: { words: "第三章 函数" }, 2: { words: "知识梳理", number: "一、" }, 3: { words: "函数的单调性", number: "1. " }, 4: { words: "判断方法" }
+};
 
 /**
  * Headings of a page in miniature, written with the document's CSS and the preset's heading look. With numbering the
- * numbers are the automatic ones, as the paper will show them.
+ * numbers are the automatic ones, as the paper will show them. With a level, only that level's heading shows.
  */
-function HeadingSheet({ css, body, numbering }: { css: string; body: ChalkLeeTextAppearance; numbering: ChalkLeeHeadingNumbering["style"] | null }) {
+function HeadingSheet({ css, body, numbering, level }: { css: string; body: ChalkLeeTextAppearance; numbering: ChalkLeeHeadingNumbering["style"] | null; level?: number }) {
   const scope = `heading-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const compiled = useMemo(() => { try { return css ? compileChalkLeeDesign(css, scope, { keepControls: false }) : ""; } catch { return ""; } }, [css, scope]);
   return (
-    <span className="chalklee-look-sheet-frame chalklee-heading-sheet-frame" aria-hidden="true">
+    <span className="chalklee-look-sheet-frame chalklee-heading-sheet-frame" data-level={level} aria-hidden="true">
       {compiled ? <style>{compiled}</style> : null}
-      <span className="chalklee-look-sheet chalklee-heading-sheet" data-chalklee-design={scope} data-sheet-numbering={numbering ?? undefined}
+      {/* A level by itself is numbered only as a section, which counts from its own first. */}
+      <span className="chalklee-look-sheet chalklee-heading-sheet" data-chalklee-design={scope} data-sheet-numbering={(level === undefined || level === 2) && numbering ? numbering : undefined}
         style={{ ...chalkLeePaperFontStyle(body.fontFamilies), fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color }}>
-        <span className="chalklee-editor-content chalklee-look-sheet-content">
+        {level !== undefined ? <span className="chalklee-editor-content chalklee-look-sheet-content">
+          {(() => {
+            const Tag = `h${level}` as "h1";
+            const sample = LEVEL_SAMPLES[level] ?? LEVEL_SAMPLES[4];
+            return <Tag><span className="chalklee-heading-text">{numbering ? "" : sample.number}{sample.words}</span></Tag>;
+          })()}
+          <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
+        </span> : <span className="chalklee-editor-content chalklee-look-sheet-content">
           <h1><span className="chalklee-heading-text">第三章 函数</span></h1>
           <h2><span className="chalklee-heading-text">{numbering ? "" : "一、"}知识梳理</span></h2>
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
           <h3><span className="chalklee-heading-text">{numbering ? "" : "1. "}函数的单调性</span></h3>
           <p>在区间内，函数值随自变量增大而增大或减小。</p>
-        </span>
+        </span>}
       </span>
     </span>
   );
@@ -117,4 +132,61 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
         </button>
       ))}
     </div>;
+}
+
+/**
+ * The look of one level of headings by itself, on the level's own page: 标题 1 in 胶囊 while 标题 2 stays 双线. The
+ * looks open under the row that names the one in use, as a class's frames do. Pointing at a look shows it on the
+ * paper; choosing it is one undoable step.
+ */
+export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onNotice }: {
+  editor: Editor;
+  level: number;
+  body: ChalkLeeTextAppearance;
+  onPreview?(css: string | null): void;
+  onNotice?(text: string): void;
+}) {
+  const previewRef = useRef(onPreview);
+  previewRef.current = onPreview;
+  useEffect(() => () => previewRef.current?.(null), []);
+  const show = useCallback((css: string | null) => previewRef.current?.(css), []);
+  const hover = useLookHover(show);
+  const [open, setOpen] = useState(false);
+  const css = (editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
+  const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const looks = useMemo(() => chalkLeeHeadingLevelPresets(level).map(look => ({ look, css: chalkLeeDesignWithHeadingLevelPreset(css, look) })), [css, level]);
+  if (!looks.length) return null;
+  const current = chalkLeeCurrentHeadingLevelPreset(css, level);
+  const { apply, withNumbering, stripNotice } = headingNumberingActions(editor, text => onNotice?.(text));
+  // A look that sets the number apart brings numbering with it when the document has none.
+  const pick = (look: ChalkLeeHeadingLevelPreset) => {
+    const transaction = chalkLeeHeadingLevelPresetTransaction(editor.state, look);
+    if (!look.numbered || layout?.headingNumbering) return apply(transaction);
+    const numbered = transaction ?? editor.state.tr;
+    const { changed, stripped } = withNumbering(numbered, "decimal");
+    if (!transaction && !changed) return;
+    apply(numbered);
+    if (changed) stripNotice(stripped, "，编号放进标题的色块");
+  };
+  return <>
+    <section className="chalklee-inspector-section" aria-label="外观">
+      <header><strong>外观</strong></header>
+      <div className="chalklee-property-card">
+        <button type="button" className="chalklee-property-row chalklee-property-link" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+          <span>样式</span><small>{current?.name ?? "自定义"}</small>{open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+        </button>
+      </div>
+    </section>
+    {open ? <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label={`标题 ${level}的样式`}>
+      {looks.map(({ look, css: lookCss }) => (
+        <button key={look.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === look.id} title={look.name}
+          onMouseEnter={() => hover.enter(lookCss)} onMouseLeave={hover.leave}
+          onFocus={() => hover.enter(lookCss)} onBlur={hover.leave}
+          onClick={() => { hover.cancel(); pick(look); }}>
+          <HeadingSheet css={lookCss} body={body} level={level} numbering={layout?.headingNumbering?.style ?? (look.numbered ? "decimal" : null)} />
+          <small>{look.name}</small>
+        </button>
+      ))}
+    </div> : null}
+  </>;
 }

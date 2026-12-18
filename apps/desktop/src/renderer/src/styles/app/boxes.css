@@ -265,6 +265,12 @@
 .chalklee-look-sheet .chalklee-number-thumb-line { height: auto; align-items: baseline; gap: 4pt; margin: 5pt 0; }
 .chalklee-heading-sheet-frame { aspect-ratio: 210 / 150; }
 .chalklee-heading-sheet { --look-scale: .27; padding-top: 18pt; }
+/* One level by itself: its heading over a line of text, larger, in a shorter frame. */
+.chalklee-heading-sheet-frame[data-level] { aspect-ratio: 210 / 96; }
+.chalklee-heading-sheet-frame[data-level] > .chalklee-heading-sheet { --look-scale: .42; padding: 10pt 20pt 0; }
+.chalklee-heading-sheet-frame[data-level] .chalklee-look-sheet-content > :first-child { margin-top: 0; }
+/* The title is set large; it takes a smaller scale to fit. */
+.chalklee-heading-sheet-frame[data-level="1"] > .chalklee-heading-sheet { --look-scale: .3; padding: 14pt 36pt 0; }
 /* Automatic numbers in the miniature, as heading-numbers.css writes them on the paper from the second level. */
 .chalklee-heading-sheet[data-sheet-numbering] .chalklee-look-sheet-content { counter-reset: sheet-heading-2 sheet-heading-3; }
 .chalklee-heading-sheet[data-sheet-numbering] .chalklee-look-sheet-content > h2 { counter-increment: sheet-heading-2; counter-set: sheet-heading-3; }

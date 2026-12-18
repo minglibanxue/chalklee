@@ -113,6 +113,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const boxKinds = useMemo(() => template ? [] : chalkLeeBoxKinds(doc), [doc, template]);
   const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
     items={keys.map(key => ({ key, name: chalkLeeStyleKeyLabel(key, layout?.styles) }))} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
+    onLookPreview={onHeadingPreview} onNotice={onNotice}
     numbers={addCategory ? <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} /> : undefined} />;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current,

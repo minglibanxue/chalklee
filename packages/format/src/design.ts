@@ -321,6 +321,111 @@ export function chalkLeeDesignWithoutVariables(css: string | undefined, prefix: 
   return sheet.toString();
 }
 
+/**
+ * Whether a selector draws headings of one level, or the words inside them: `h2`, `h2::before`,
+ * `.x h2`, `h2 > .chalklee-heading-text`; not what follows them, such as `h2 + p`.
+ */
+function drawsHeadingLevel(selector: selectorParser.Selector, level: number): boolean {
+  const nodes = selector.nodes;
+  let start = nodes.length;
+  while (start > 0 && nodes[start - 1].type !== "combinator") start--;
+  const subject = nodes.slice(start);
+  const isLevel = (node: selectorParser.Node) => node.type === "tag" && node.value.toLowerCase() === `h${level}`;
+  if (subject.some(isLevel)) return true;
+  return subject.some(node => node.type === "class" && node.value === "chalklee-heading-text") && nodes.slice(0, start).some(isLevel);
+}
+
+/** A rule's selectors split by whether they draw headings of the level. */
+function splitHeadingLevel(rule: Rule, level: number): { level: string[]; rest: string[] } {
+  const split = { level: [] as string[], rest: [] as string[] };
+  try {
+    selectorParser(root => {
+      root.each(selector => { (drawsHeadingLevel(selector, level) ? split.level : split.rest).push(selector.toString().trim()); });
+    }).processSync(rule.selector);
+  } catch { split.rest.push(rule.selector); }
+  return split;
+}
+
+const ruleText = (selectors: string[], rule: Rule) =>
+  `${selectors.join(", ")} { ${rule.nodes.filter((node): node is Declaration => node.type === "decl")
+    .map(decl => `${decl.prop}: ${decl.value.replace(/\s+/g, " ").trim()}${decl.important ? " !important" : ""}`).join("; ")} }`;
+
+/**
+ * What the document CSS draws headings of one level with, wherever it is written, one rule a line in a spelling that
+ * does not depend on how it was typed: two sheets that draw the level alike give the same text. Empty when none.
+ */
+export function chalkLeeDesignHeadingLevelRules(css: string | undefined, level: number): string {
+  if (!css?.trim()) return "";
+  let sheet: Root;
+  try { sheet = postcss.parse(css); } catch { return ""; }
+  const lines: string[] = [];
+  sheet.walkRules(rule => {
+    const { level: selectors } = splitHeadingLevel(rule, level);
+    if (!selectors.length) return;
+    const parent = rule.parent?.type === "atrule" ? `@${(rule.parent as postcss.AtRule).name} ${(rule.parent as postcss.AtRule).params} ` : "";
+    lines.push(parent + ruleText(selectors, rule));
+  });
+  return lines.join("\n");
+}
+
+/** The heading level a rule of a heading look is for, the first named; rules for none go last. */
+function ruleLevel(node: postcss.ChildNode): number {
+  return node.type === "rule" ? Number(/(?:^|[\s,>+~(])h([1-6])(?![0-9a-z-])/i.exec(` ${node.selector}`)?.[1] ?? 7) : 7;
+}
+
+/**
+ * The document CSS with headings of one level drawn by `rules` alone, as one level of the heading look: whatever drew
+ * the level before, in the look or outside it, is taken out, and the rules go into the look's block, in level order,
+ * where the block stands, so what comes after it still wins over it. The other levels keep their look. The block is
+ * named for the preset whose look it now is, else `custom`; with nothing left in it, it goes and headings follow the app.
+ */
+export function chalkLeeDesignWithHeadingLevel(css: string | undefined, level: number, rules: string, presets: ReadonlyArray<{ id: string; css: string }> = []): string {
+  const sheet = postcss.parse(css ?? "");
+  const added = postcss.parse(rules);
+  // What drew the level before.
+  sheet.walkRules(rule => {
+    const { level: selectors, rest } = splitHeadingLevel(rule, level);
+    if (!selectors.length) return;
+    const parent = rule.parent;
+    if (rest.length) rule.selector = rest.join(", ");
+    else rule.remove();
+    if (parent?.type === "atrule" && !parent.nodes?.length) parent.remove();
+  });
+  let open: postcss.Comment | undefined, close: postcss.Comment | undefined;
+  for (const node of sheet.nodes) {
+    if (node.type !== "comment") continue;
+    const text = node.text.trim();
+    if (!open && HEADINGS_OPEN.test(text)) open = node;
+    else if (open && !close && text === HEADINGS_CLOSE) close = node;
+  }
+  if (!open || !close) {
+    open?.remove();
+    if (!added.nodes.length) return sheet.toString().trim();
+    open = postcss.comment({ text: "chalklee-headings: custom" });
+    close = postcss.comment({ text: HEADINGS_CLOSE });
+    sheet.append(open, close);
+  }
+  const inside: postcss.ChildNode[] = [];
+  for (let node = open.next(); node && node !== close; node = node.next()) inside.push(node);
+  const look = [...inside.map(node => node.clone()), ...added.nodes.map(node => node.clone())]
+    .map((node, index) => ({ node, index, level: ruleLevel(node) }))
+    .sort((a, b) => a.level - b.level || a.index - b.index).map(item => item.node);
+  for (const node of inside) node.remove();
+  if (!look.some(node => node.type !== "comment")) {
+    open.remove(); close.remove();
+    return sheet.toString().trim();
+  }
+  for (const node of look) node.raws.before = "\n";
+  close.raws.before = "\n";
+  open.after(look);
+  // The block is a preset's look when it draws every level as that preset does.
+  const text = look.map(node => node.toString()).join("\n");
+  const same = (a: string, b: string) => [1, 2, 3, 4, 5, 6].every(each => chalkLeeDesignHeadingLevelRules(a, each) === chalkLeeDesignHeadingLevelRules(b, each));
+  const named = presets.find(preset => preset.css.trim() && same(text, preset.css))?.id ?? "custom";
+  open.text = `chalklee-headings: ${named}`;
+  return sheet.toString().trim();
+}
+
 /** Drop the selectors whose subject is a heading; the rule goes when none is left. */
 function withoutHeadingSelectors(rule: Rule) {
   const kept: string[] = [];

@@ -79,7 +79,8 @@ describe("paragraph types under a look", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
     show(editor, "各级标题", [["h2", "标题 2"]]);
     press(row("标题 2"));
-    expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
+    // A heading level also takes a look of its own, as the whole set does.
+    expect(groups()).toEqual(["外观", "文字", "段落", "边框与底色", "分页"]);
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs.h2.look).toEqual({ fontSizePt: 14, fontWeight: "bold" });
     expect(page.querySelector("[role='switch'][aria-label='加粗']")?.getAttribute("aria-checked")).toBe("true");

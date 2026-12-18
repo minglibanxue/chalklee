@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeDecorationsWithoutMarks } from "../../../shared/document/paperMarks";
@@ -103,6 +103,17 @@ export function chalkLeeHeadingPresetTransaction(state: EditorState, preset: Cha
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (preset.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
+  return transaction;
+}
+
+/** One undoable step that gives the headings of one level a look of their own; a filled look also prints backgrounds. */
+export function chalkLeeHeadingLevelPresetTransaction(state: EditorState, look: ChalkLeeHeadingLevelPreset) {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const css = chalkLeeDesignWithHeadingLevelPreset(design?.css, look);
+  if (css === (design?.css ?? "")) return null;
+  const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  if (look.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;
 }
 

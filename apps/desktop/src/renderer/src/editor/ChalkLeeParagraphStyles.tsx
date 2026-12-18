@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { SettingsSwitch } from "../settings/settingsControls";
+import { ChalkLeeHeadingLevelStyles } from "./ChalkLeeHeadingStyles";
 import { useChalkLeeShownLook } from "./shownLook";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import {
@@ -94,7 +95,7 @@ export function chalkLeeApplyStyle(editor: Editor, transaction: Transaction | nu
  * on a page of its own over the look's page. A style is written into the document's style sheet, so every paragraph of
  * that type changes at once, as on a paper: one undoable step each.
  */
-export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail, onPick, addCategory = false, openRequest, numbers }: {
+export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail, onPick, addCategory = false, openRequest, numbers, onLookPreview, onNotice }: {
   editor: Editor;
   /** The body text as shown, which a style choosing no face of its own follows. */
   body: ChalkLeeTextAppearance;
@@ -117,6 +118,9 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
   openRequest?: { key: string | null } | null;
   /** 题目: the paper's number choices, on 一类题's page. */
   numbers?: ReactNode;
+  /** 标题: a level's look pointed at, shown on the paper. */
+  onLookPreview?(css: string | null): void;
+  onNotice?(text: string): void;
 }) {
   useChalkLeeStyleRevision(editor);
   const [open, setOpen] = useState<string | null>(null);
@@ -175,7 +179,7 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
       }}>
       {category !== null ? <ChalkLeeCategoryDetail editor={editor} body={body} css={css} category={category} part={openPart} onOpenPart={setOpenPart}
         numbers={category === CHALKLEE_ORDINARY_CATEGORY ? numbers : undefined} onRemoved={() => setOpen(null)} />
-        : <ChalkLeeStyleDetail key={shown.key} editor={editor} body={body} css={css} styleKey={shown.key} />}
+        : <ChalkLeeStyleDetail key={shown.key} editor={editor} body={body} css={css} styleKey={shown.key} onLookPreview={onLookPreview} onNotice={onNotice} />}
     </InspectorSubpage> : null}
   </section>;
 }
@@ -317,13 +321,16 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
 }
 
 /** The four groups of choices one paragraph type has: 文字、段落、边框与底色、分页. */
-export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true }: {
+export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, onLookPreview, onNotice }: {
   editor: Editor;
   body: ChalkLeeTextAppearance;
   css?: string;
   styleKey: string;
   /** Whether the page opens with the line to ChalkLee AI; a class's page asks for the whole class above. */
   ask?: boolean;
+  /** A heading level's look pointed at, shown on the paper as the document's CSS; null when the pointer leaves. */
+  onLookPreview?(css: string | null): void;
+  onNotice?(text: string): void;
 }) {
   const { askAssistant } = useChalkLeeInspector();
   useChalkLeeStyleRevision(editor);
@@ -352,6 +359,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true }:
   const padding = look.paddingPt;
   const paddingValue = padding ? (padding.top === padding.bottom && padding.left === padding.right && padding.top === padding.left ? padding.top : null) : 0;
   const role = /^role\.(.+)$/.exec(styleKey)?.[1];
+  const headingLevel = Number(/^h([1-6])$/.exec(styleKey)?.[1] ?? 0);
   // A whole class of question: its words take the look, and its frame, spacing and fill are its 外观's and its parts'.
   const whole = /^q\.\d+$/.test(styleKey);
   return <>
@@ -366,6 +374,8 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true }:
           onChange={next => onApply(chalkLeeStyleRenameTransaction(editor.state, styleKey, next))} />
       </div>
     </section> : null}
+    {/* A heading level takes a look of its own, as the whole set of headings does. */}
+    {headingLevel ? <ChalkLeeHeadingLevelStyles editor={editor} level={headingLevel} body={body} onPreview={onLookPreview} onNotice={onNotice} /> : null}
     <section className="chalklee-inspector-section" aria-label="文字">
       <header>
         <strong>文字</strong>

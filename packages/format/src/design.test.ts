@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeDesignWithoutVariables, validateChalkLeeDesign } from "./design";
+import { chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadingLevel, chalkLeeDesignWithHeadings, chalkLeeDesignWithoutVariables, validateChalkLeeDesign } from "./design";
 
 describe("heading looks in document CSS", () => {
   const css = `:root { --design-primary: #123456; }
@@ -30,6 +30,56 @@ h1 span { font-size: inherit !important; }
     expect(chalkLeeDesignHeadingsId(none)).toBeNull();
     expect(none).not.toMatch(/border-left|chalklee-headings/);
     expect(chalkLeeDesignWithHeadings(undefined, null)).toBe("");
+  });
+});
+
+describe("one level of the heading look", () => {
+  const band = { id: "band", css: "h1 { color: navy; }\nh2 { color: white; background: navy; }\nh3 { border-bottom: 1pt dashed navy; }" };
+  const bar = { id: "bar", css: "h1 { color: navy; }\nh2 { border-left: 4pt solid navy; }\nh3 { color: navy; }" };
+  const presets = [band, bar];
+  const css = `:root { --design-primary: navy; }\n${chalkLeeDesignWithHeadings("", band)}\n/* chalklee-heading-level: 3 */\nh3 { color: red; }\n/* end chalklee-heading-level */`;
+
+  it("draws the level by the new rules alone and leaves the others and what follows the look", () => {
+    const next = chalkLeeDesignWithHeadingLevel(css, 2, "h2 { border-left: 4pt solid navy; }", presets);
+    expect(chalkLeeDesignHeadingLevelRules(next, 2)).toBe("h2 { border-left: 4pt solid navy }");
+    expect(chalkLeeDesignHeadingLevelRules(next, 1)).toBe("h1 { color: navy }");
+    expect(next).toContain("--design-primary: navy");
+    // The look stays where it was, so the level look written after it still wins.
+    expect(next.indexOf("end chalklee-headings")).toBeLessThan(next.indexOf("h3 { color: red; }"));
+    expect(chalkLeeDesignHeadingsId(next)).toBe("custom");
+    expect(() => validateChalkLeeDesign(next)).not.toThrow();
+  });
+
+  it("is a preset's look again once every level is drawn as the preset draws it", () => {
+    const mixed = chalkLeeDesignWithHeadingLevel(chalkLeeDesignWithHeadings("", band), 2, "h2 { border-left: 4pt solid navy; }", presets);
+    const bars = chalkLeeDesignWithHeadingLevel(mixed, 3, "h3 { color: navy; }", presets);
+    expect(chalkLeeDesignHeadingsId(bars)).toBe("bar");
+    expect(bars.indexOf("h2 {")).toBeLessThan(bars.indexOf("h3 {"));
+    const back = chalkLeeDesignWithHeadingLevel(mixed, 2, "h2 { color: white; background: navy; }", presets);
+    expect(chalkLeeDesignHeadingsId(back)).toBe("band");
+  });
+
+  it("takes out the words' look and other rules for the level, and leaves what follows a heading", () => {
+    const own = "h2, .note { color: blue; }\nh2 > .chalklee-heading-text { background: navy; }\nh2 + p { margin-top: 0; }\nh1 { color: red; }";
+    const next = chalkLeeDesignWithHeadingLevel(own, 2, "h2 { color: green; }");
+    expect(next).toContain(".note { color: blue; }");
+    expect(next).toContain("h2 + p { margin-top: 0; }");
+    expect(next).not.toContain(".chalklee-heading-text");
+    expect(chalkLeeDesignHeadingLevelRules(next, 2)).toBe("h2 { color: green }");
+    expect(chalkLeeDesignHeadingLevelRules(next, 1)).toBe("h1 { color: red }");
+    expect(chalkLeeDesignHeadingsId(next)).toBe("custom");
+  });
+
+  it("leaves headings to the application when no level has a look left", () => {
+    const one = chalkLeeDesignWithHeadings(":root { --design-primary: navy; }", { id: "x", css: "h2 { color: white; }" });
+    const none = chalkLeeDesignWithHeadingLevel(one, 2, "");
+    expect(none).toBe(":root { --design-primary: navy; }");
+    expect(chalkLeeDesignWithHeadingLevel(undefined, 1, "")).toBe("");
+  });
+
+  it("reads a level alike however it was typed", () => {
+    expect(chalkLeeDesignHeadingLevelRules("h2{color:red;margin:0   4pt}", 2)).toBe(chalkLeeDesignHeadingLevelRules("h2 { color: red; margin: 0 4pt; }", 2));
+    expect(chalkLeeDesignHeadingLevelRules("h2 + p { margin: 0; }", 2)).toBe("");
   });
 });
 

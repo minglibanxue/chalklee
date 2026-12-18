@@ -4870,7 +4870,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             numbers={typesetClass.category === CHALKLEE_ORDINARY_CATEGORY ? <ChalkLeeQuestionNumberingStyles editor={editor}
               numbering={(editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.questionNumbering} css={design?.css}
               onPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)} /> : undefined} />
-            : <ChalkLeeStyleDetail key={typesetKind.kind} editor={editor} body={bodyAppearance} css={design?.css} styleKey={typesetKind.kind} />}
+            : <ChalkLeeStyleDetail key={typesetKind.kind} editor={editor} body={bodyAppearance} css={design?.css} styleKey={typesetKind.kind}
+              onLookPreview={css => setLookPreview(css === null ? null : { css })} onNotice={setEditorNotice} />}
         </InspectorSubpage>
       ) : null}
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(

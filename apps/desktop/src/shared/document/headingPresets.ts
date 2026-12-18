@@ -1,4 +1,4 @@
-import { chalkLeeDeclarationFaces, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
+import { chalkLeeDeclarationFaces, chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadingLevel, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
 
 /**
  * A heading look shipped with the app: the document title (一级), sections (二级) and their parts (三级) designed
@@ -135,6 +135,64 @@ export function chalkLeeCurrentHeadingPreset(css: string | undefined): ChalkLeeH
 /** The document CSS with a heading preset in place of the headings' look, including looks given to one level. */
 export function chalkLeeDesignWithHeadingPreset(css: string | undefined, preset: ChalkLeeHeadingPreset): string {
   return chalkLeeDesignWithHeadings(withoutLevelLooks(css), preset.css ? { id: preset.id, css: preset.css } : null);
+}
+
+/**
+ * A look for the headings of one level alone, taken from a preset: 标题 1 in 胶囊 and 标题 2 in 双线. Its rules are
+ * the preset's for that level.
+ */
+export interface ChalkLeeHeadingLevelPreset {
+  /** The preset it comes from. */
+  id: string;
+  name: string;
+  level: number;
+  css: string;
+  /** Drawn with a filled background, which only prints when the paper prints backgrounds. */
+  needsBackground: boolean;
+  /** Sets the automatic number apart, so choosing it turns numbering on when the document has none. */
+  numbered: boolean;
+  /** Presets that draw the level as near the same as makes no difference, so a document in them is in this look. */
+  alike: readonly string[];
+}
+
+/**
+ * Each level's looks, one for each way the presets draw it, named for how it looks at that level: the title most
+ * presets give in the layout's colour is 彩色, not 下划线. Levels the presets leave alone have none.
+ */
+const LEVEL_LOOKS: Record<number, ReadonlyArray<readonly [id: string, name: string, alike?: readonly string[]]>> = {
+  1: [["standard", "标准"], ["centered", "居中"], ["underline", "彩色", ["accent"]], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["round", "圆框"]],
+  2: [["standard", "标准", ["centered"]], ["double", "双线"], ["underline", "下划线"], ["bar", "竖条"], ["band", "色带"], ["soft", "浅底"], ["tag", "标签"],
+    ["accent", "短线"], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"]],
+  3: [["standard", "标准", ["centered", "double"]], ["soft", "彩色", ["underline", "bar", "accent", "round"]], ["band", "虚线"], ["capsule", "浅底"], ["exam", "黑体"], ["slash", "斜标"]],
+  4: [["standard", "标准"], ["exam", "楷体"], ["slash", "彩色"]]
+};
+
+/** A preset's rules for one level: each is a line of its own, starting with the level's tag. */
+const levelRulesOf = (preset: ChalkLeeHeadingPreset, level: number) =>
+  preset.css.split("\n").filter(line => new RegExp(`^h${level}(?![0-9])`).test(line.trim())).join("\n");
+
+/** The looks one level of headings can take by itself; none for a level the presets leave alone. */
+export function chalkLeeHeadingLevelPresets(level: number): readonly ChalkLeeHeadingLevelPreset[] {
+  return (LEVEL_LOOKS[level] ?? []).map(([id, name, alike = []]) => {
+    const css = levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level);
+    return { id, name, level, css, alike, needsBackground: /\bbackground\s*:/.test(css), numbered: Boolean(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)?.numbered) && css.includes("::before") };
+  });
+}
+
+/** The look of one level a document is in; null when the level is drawn some other way, by hand or by ChalkLee AI. */
+export function chalkLeeCurrentHeadingLevelPreset(css: string | undefined, level: number): ChalkLeeHeadingLevelPreset | null {
+  const drawn = chalkLeeDesignHeadingLevelRules(css, level);
+  return chalkLeeHeadingLevelPresets(level).find(look => [look.id, ...look.alike].some(id =>
+    chalkLeeDesignHeadingLevelRules(levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level), level) === drawn)) ?? null;
+}
+
+/**
+ * The document CSS with one level of headings in a look of its own; the other levels keep theirs, and formatting
+ * given to the level's headings by hand gives way to it. Every level in one preset's look is that preset again.
+ */
+export function chalkLeeDesignWithHeadingLevelPreset(css: string | undefined, look: ChalkLeeHeadingLevelPreset): string {
+  const rest = (css ?? "").replace(levelBlock(look.level), "");
+  return chalkLeeDesignWithHeadingLevel(rest, look.level, look.css, CHALKLEE_HEADING_PRESETS);
 }
 
 /**
