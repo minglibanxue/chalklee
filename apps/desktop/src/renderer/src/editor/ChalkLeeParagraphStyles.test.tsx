@@ -79,8 +79,8 @@ describe("paragraph types under a look", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
     show(editor, "各级标题", [["h2", "标题 2"]]);
     press(row("标题 2"));
-    // A heading level also takes a look of its own, as the whole set does.
-    expect(groups()).toEqual(["外观", "文字", "段落", "边框与底色", "分页"]);
+    // A heading level also takes a look of its own, as the whole set does: its looks first, then the settings.
+    expect(groups()).toEqual(["样式", "文字", "段落", "边框与底色", "分页"]);
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs.h2.look).toEqual({ fontSizePt: 14, fontWeight: "bold" });
     expect(page.querySelector("[role='switch'][aria-label='加粗']")?.getAttribute("aria-checked")).toBe("true");
@@ -101,22 +101,26 @@ describe("paragraph types under a look", () => {
     // The row says how the class numbers.
     expect(row("三类题").textContent).toBe("三类题练习1");
     press(row("三类题"));
-    expect(groups()).toEqual(["编号", "外观", "各部分", "文字", "段落", "分页"]);
+    // Its looks first, the frames in a row; the settings of its numbers after them.
+    expect(groups()).toEqual(["框", "编号", "各部分", "文字", "段落", "分页"]);
     expect((page.querySelector("input[aria-label='题号前缀']") as HTMLInputElement).value).toBe("练习");
     // Its frame: none at first; one picked is copied into the document and drawn around every question of the class.
-    const frameRow = () => [...page.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(item => item.textContent?.startsWith("框"))!;
-    expect(frameRow().textContent).toBe("框无框");
-    press(frameRow());
-    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[aria-label='预设样式'] .chalklee-box-style-thumb")][0];
+    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='框的样式'] .chalklee-box-style-thumb")];
+    const inUse = () => frames().find(item => item.getAttribute("aria-pressed") === "true")?.querySelector("small")?.textContent;
+    expect(inUse()).toBe("无框");
+    const firstPreset = frames()[1];
     press(firstPreset);
     const ref = layoutOf(editor)?.categories?.[3]?.boxStyleRef;
     expect(ref).toMatch(/^box\.preset-/);
     expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[ref!]).toBeDefined();
-    expect(frameRow().textContent).toBe(`框${firstPreset.title}`);
-    press([...page.querySelectorAll<HTMLButtonElement>(".chalklee-box-style-thumb")].find(item => item.textContent === "无框")!);
+    expect(inUse()).toBe(firstPreset.title);
+    // 全部 lays them out in their groups in place of the row, and 收起 brings the row back.
+    press([...page.querySelectorAll("button")].find(item => item.textContent === "全部")!);
+    expect(page.querySelector("[aria-label='预设样式'] .chalklee-box-style-thumb")).not.toBeNull();
+    press([...page.querySelectorAll("button")].find(item => item.textContent === "收起")!);
+    press(frames().find(item => item.textContent === "无框")!);
     expect(layoutOf(editor)?.categories?.[3]).toBeUndefined();
     expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({});
-    press(frameRow());
     // 这一类题自己从头数：练习1、练习2。
     expect(page.textContent).toContain("练习1、练习2");
     toggle("用【】括起");
@@ -144,12 +148,9 @@ describe("paragraph types under a look", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
     show(editor, "题目", [["class.1", "一类题"]]);
     press(row("一类题"));
-    expect(groups()).toContain("外观");
-    const frameRow = () => [...page.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(item => item.textContent?.startsWith("框"))!;
-    expect(frameRow().textContent).toBe("框无框");
-    press(frameRow());
+    expect(groups()).toContain("框");
     // No number goes on its frame: the thumbnails show no title.
-    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[aria-label='预设样式'] .chalklee-box-style-thumb")][0];
+    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='框的样式'] .chalklee-box-style-thumb")][1];
     expect(firstPreset.querySelector(".chalklee-question-frame-label")).toBeNull();
     press(firstPreset);
     const ref = layoutOf(editor)?.categories?.[1]?.boxStyleRef;

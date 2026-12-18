@@ -251,10 +251,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
         <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${partName}设计样式：${wish}`)} />
       </div> : null}
       {/* 答案 and 解析 are marked by a label (标签, 红字): 一类题's are the document's, the rest may have their own. */}
-      {part === "answer" || part === "analysis" ? <section className="chalklee-inspector-section" aria-label="标签">
-        <header><strong>标签</strong><span>答案、解析一起</span></header>
-        <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} />
-      </section> : null}
+      {part === "answer" || part === "analysis" ? <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} row /> : null}
       <ChalkLeeStyleDetail key={key} editor={editor} body={body} css={css} styleKey={key} ask={false} />
     </>;
   }
@@ -269,6 +266,10 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
     {askAssistant ? <div className="chalklee-style-detail-ask">
       <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
     </div> : null}
+    {/* The looks first, each a row: 一类题's numbers, then the frame; 二类题's numbers are settings, after them. */}
+    {numbers}
+    <ChalkLeeFrameGallery editor={editor} current={frameName} sample={numbering ? chalkLeeCategoryNumberText(numbering, 1, 1) : ""}
+      onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
     {numbering ? <section className="chalklee-inspector-section" aria-label="编号">
       <header><strong>编号</strong><span>{chalkLeeCategoryNumberText(numbering, 1, 1)}、{chalkLeeCategoryNumberText(numbering, 2, 1)}</span></header>
       <div className="chalklee-property-card">
@@ -283,14 +284,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
         <ColorRow label="前缀颜色" value={numbering.labelColor ?? null} auto="随数字" onChange={color => number({ labelColor: color })} />
         <ColorRow label="数字颜色" value={numbering.color ?? null} auto="自动" onChange={color => number({ color })} />
       </div>
-    </section> : numbers ? <section className="chalklee-inspector-section" aria-label="编号">
-      <header><strong>编号</strong></header>
-      {numbers}
     </section> : null}
-    {/* Every class can be drawn in a frame of its own: 二类、三类 (例题框) with their numbers on its title, 一类 with its
-        numbers before the stem as ever, so its frames have no title. */}
-    <ChalkLeeFrameGallery editor={editor} current={frameName} sample={numbering ? chalkLeeCategoryNumberText(numbering, 1, 1) : ""}
-      onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
     <section className="chalklee-inspector-section" aria-label="各部分">
       <header><strong>各部分</strong></header>
       <div className="chalklee-property-card">

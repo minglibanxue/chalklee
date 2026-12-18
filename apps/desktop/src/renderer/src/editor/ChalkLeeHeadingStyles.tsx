@@ -2,13 +2,13 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
   type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
+import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
@@ -136,9 +136,8 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
 }
 
 /**
- * The look of one level of headings by itself, on the level's own page: 标题 1 in 胶囊 while 标题 2 stays 双线. The
- * looks open under the row that names the one in use, as a class's frames do. Pointing at a look shows it on the
- * paper; choosing it is one undoable step.
+ * The look of one level of headings by itself, on the level's own page: 标题 1 in 胶囊 while 标题 2 stays 双线, in a
+ * row under the line to ChalkLee AI. Pointing at a look shows it on the paper; choosing it is one undoable step.
  */
 export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onNotice }: {
   editor: Editor;
@@ -152,7 +151,6 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
   useEffect(() => () => previewRef.current?.(null), []);
   const show = useCallback((css: string | null) => previewRef.current?.(css), []);
   const hover = useLookHover(show);
-  const [open, setOpen] = useState(false);
   const css = (editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const looks = useMemo(() => chalkLeeHeadingLevelPresets(level).map(look => ({ look, css: chalkLeeDesignWithHeadingLevelPreset(css, look) })), [css, level]);
@@ -169,16 +167,7 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
     apply(numbered);
     if (changed) stripNotice(stripped, "，编号放进标题的色块");
   };
-  return <>
-    <section className="chalklee-inspector-section" aria-label="外观">
-      <header><strong>外观</strong></header>
-      <div className="chalklee-property-card">
-        <button type="button" className="chalklee-property-row chalklee-property-link" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-          <span>样式</span><small>{current?.name ?? "自定义"}</small>{open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-        </button>
-      </div>
-    </section>
-    {open ? <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label={`${chalkLeeHeadingLevelName(level)}的样式`}>
+  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${chalkLeeHeadingLevelName(level)}的样式`} current={current?.id}>
       {looks.map(({ look, css: lookCss }) => (
         <button key={look.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === look.id} title={look.name}
           onMouseEnter={() => hover.enter(lookCss)} onMouseLeave={hover.leave}
@@ -188,6 +177,5 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
           <small>{look.name}</small>
         </button>
       ))}
-    </div> : null}
-  </>;
+    </ChalkLeeLookChoices>;
 }

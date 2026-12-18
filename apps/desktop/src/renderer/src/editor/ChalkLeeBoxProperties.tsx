@@ -2,7 +2,7 @@ import { chalkLeeFrameNumberSample, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { ArrowUp, BookmarkPlus, ChevronDown, ChevronRight, CircleCheck, Ellipsis, Hash, LayoutGrid, ListOrdered, PencilLine, Plus, Trash2 } from "lucide-react";
+import { ArrowUp, BookmarkPlus, ChevronRight, CircleCheck, Ellipsis, Hash, LayoutGrid, ListOrdered, PencilLine, Plus, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CHALKLEE_BOX_PRESET_GROUPS, CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../shared/document/boxPresets";
 import { CHALKLEE_BOX_STYLE_NAME_LIMIT } from "../../../shared/document/boxStyleCheck";
@@ -17,6 +17,7 @@ import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, chalkLeeApplyBoxStyleToAllTransaction,
 import { chalkLeeRenameBoxKindTransaction, findChalkLeeBox } from "./extensions/boxNodes";
 import { chalkLeeBoxKindReader, chalkLeeBoxStyleTitle, chalkLeeQuestionFrameStyles } from "./boxKinds";
 import { useChalkLeeInspector } from "./inspectorContext";
+import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn } from "./questionCategories";
 import { chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -276,6 +277,12 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
     { title: "预设样式", groups: groups.filter(group => group.kind === "preset") }
   ];
 
+  const thumbOf = (thumb: Thumb) => <BoxStyleThumb key={thumb.key} thumb={thumb} onPreview={onPreview}
+    renaming={Boolean(thumb.saved) && renaming === thumb.saved!.id}
+    onPick={() => apply(kind ? chalkLeeApplyBoxStyleToKindTransaction(editor.state, boxId, thumb.choice)
+      : chalkLeeApplyBoxStyleTransaction(editor.state, boxId, thumb.choice))}
+    onMenu={(x, y) => setMenu({ thumb, x, y })}
+    onRename={name => thumb.saved && rename(thumb.saved, name)} />;
   const save = (title: string, style: ChalkLeeBoxStyle) => library?.saveBoxStyle({ name: title, style })
     .then(items => { setSaved(items); onNotice(`已保存到我的样式：${items[items.length - 1]?.name ?? title}`); }).catch(fail("保存"));
   const remove = (item: SavedBoxStyle) => library?.deleteBoxStyle(item.id)
@@ -298,6 +305,34 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
     <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label="框的样式"
       onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
       {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${kindName ? `文档里所有“${kindName}”` : "这个框"}设计一个新样式：${wish}`)} /> : null}
+      {/* The looks first, in a row under the line to ChalkLee AI as every kind's are; 全部 shows them in their groups. */}
+      <div className={`${GALLERY} chalklee-look-choices-host`}>
+        {galleryCss ? <style>{galleryCss}</style> : null}
+        <ChalkLeeLookChoices title="样式" label={`${kindName || "框"}的样式`} current={currentName ?? ""} all={() => <div className="chalklee-look-choices-all">
+          {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
+          {sections.map(section => (
+            <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
+              <header><strong>{section.title}</strong></header>
+              {section.groups.map(group => (
+                <div key={group.title} className="chalklee-box-style-group" role="group" aria-label={group.title}>
+                  {group.kind === "preset" ? <small>{group.title}</small> : null}
+                  <div className="chalklee-box-style-thumbs">
+                    {group.kind === "mine" && canSaveCurrent ? <BoxStyleSaveTile styleKey={CURRENT_KEY} title={currentTitle} style={currentStyle!}
+                      onSave={() => void save(currentTitle, currentStyle!)} /> : null}
+                    {group.thumbs.map(thumb => thumbOf(thumb))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>}>
+          {sections.flatMap(section => section.groups.flatMap(group => [
+            ...(group.kind === "mine" && canSaveCurrent ? [<BoxStyleSaveTile key="save" styleKey={CURRENT_KEY} title={currentTitle} style={currentStyle!}
+              onSave={() => void save(currentTitle, currentStyle!)} />] : []),
+            ...group.thumbs.map(thumb => thumbOf(thumb))
+          ]))}
+        </ChalkLeeLookChoices>
+      </div>
       {kindKey ? <div className="chalklee-property-card">
         <TypeNameRow value={kindWord} onChange={name => apply(chalkLeeRenameBoxKindTransaction(editor.state, kindKey, name))} />
       </div> : null}
@@ -329,30 +364,6 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
               value === FOLLOW_DOCUMENT ? null : CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === value) ?? null))} />
         </div> : null}
       </div> : null}
-      <div className={GALLERY}>
-        {galleryCss ? <style>{galleryCss}</style> : null}
-        {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
-        {sections.map(section => (
-          <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
-            <header><strong>{section.title}</strong></header>
-            {section.groups.map(group => (
-              <div key={group.title} className="chalklee-box-style-group" role="group" aria-label={group.title}>
-                {group.kind === "preset" ? <small>{group.title}</small> : null}
-                <div className="chalklee-box-style-thumbs">
-                  {group.kind === "mine" && canSaveCurrent ? <BoxStyleSaveTile styleKey={CURRENT_KEY} title={currentTitle} style={currentStyle!}
-                    onSave={() => void save(currentTitle, currentStyle!)} /> : null}
-                  {group.thumbs.map(thumb => <BoxStyleThumb key={thumb.key} thumb={thumb} onPreview={onPreview}
-                    renaming={Boolean(thumb.saved) && renaming === thumb.saved!.id}
-                    onPick={() => apply(kind ? chalkLeeApplyBoxStyleToKindTransaction(editor.state, boxId, thumb.choice)
-                      : chalkLeeApplyBoxStyleTransaction(editor.state, boxId, thumb.choice))}
-                    onMenu={(x, y) => setMenu({ thumb, x, y })}
-                    onRename={name => thumb.saved && rename(thumb.saved, name)} />)}
-                </div>
-              </div>
-            ))}
-          </section>
-        ))}
-      </div>
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.thumb.shown}的操作`} items={menuItems(menu.thumb)} onClose={() => setMenu(null)} /> : null}
     </div>
   );
@@ -406,50 +417,40 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
   }, [saved, current, sample, ownStyles, layout?.boxStyleRef]);
   const css = useMemo(() => chalkLeeBoxStylesCss(Object.fromEntries(sections.flatMap(section => section.groups.flatMap(group => group.thumbs)).map(item => [item.key, item.choice.style])),
     `.${GALLERY}`, { keepControls: false }), [sections]);
-  // The frames open under the row that names the one in use, so the class's other choices stay close by.
-  const [open, setOpen] = useState(false);
-  const shown = current ? sections.flatMap(section => section.groups.flatMap(group => group.thumbs)).find(item => item.current)?.title ?? "框" : "无框";
-  return (<>
-    <section className="chalklee-inspector-section" aria-label="外观">
-      <header><strong>外观</strong></header>
-      <div className="chalklee-property-card">
-        <button type="button" className="chalklee-property-row chalklee-property-link" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-          <span>框</span><small>{shown}</small>{open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-        </button>
-      </div>
-    </section>
-    {open ? <div className={GALLERY} role="group" aria-label="框的样式">
-      {css ? <style>{css}</style> : null}
-      <section className="chalklee-inspector-section" aria-label="不加框">
-        <div className="chalklee-box-style-thumbs">
-          <button type="button" className="chalklee-box-style-thumb" aria-pressed={!current} title="不加框，题号写在题干前" onClick={() => onPick(null)}>
-            <span className="chalklee-box-style-thumb-paper" aria-hidden="true">
-              <section className="chalklee-box" style={{ border: 0, background: "none" }}><div className="chalklee-box-content"><i /><i /><i /></div></section>
-            </span>
-            <small>无框</small>
-          </button>
-        </div>
-      </section>
+  const thumbs = sections.flatMap(section => section.groups.flatMap(group => group.thumbs));
+  const none = <button type="button" className="chalklee-box-style-thumb" aria-pressed={!current} title="不加框，题号写在题干前" onClick={() => onPick(null)}>
+    <span className="chalklee-box-style-thumb-paper" aria-hidden="true">
+      <section className="chalklee-box" style={{ border: 0, background: "none" }}><div className="chalklee-box-content"><i /><i /><i /></div></section>
+    </span>
+    <small>无框</small>
+  </button>;
+  const thumbButton = (item: (typeof thumbs)[number]) => (
+    <button key={item.key} type="button" className="chalklee-box-style-thumb" aria-pressed={item.current} title={item.title} onClick={() => onPick(item.choice)}>
+      <BoxStylePaper styleKey={item.key} title={sample} style={item.choice.style} />
+      <small>{item.title}</small>
+    </button>
+  );
+  // In a row under the line to ChalkLee AI, as every kind's looks are; 全部 shows them in their groups.
+  return <div className={`${GALLERY} chalklee-look-choices-host`}>
+    {css ? <style>{css}</style> : null}
+    <ChalkLeeLookChoices title="框" label="框的样式" current={current ?? ""} all={() => <div className="chalklee-look-choices-all">
+      <div className="chalklee-box-style-thumbs">{none}</div>
       {sections.map(section => (
         <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
           <header><strong>{section.title}</strong></header>
           {section.groups.map(group => (
             <div key={group.title} className="chalklee-box-style-group" role="group" aria-label={group.title || section.title}>
               {group.title ? <small>{group.title}</small> : null}
-              <div className="chalklee-box-style-thumbs">
-                {group.thumbs.map(item => (
-                  <button key={item.key} type="button" className="chalklee-box-style-thumb" aria-pressed={item.current} title={item.title} onClick={() => onPick(item.choice)}>
-                    <BoxStylePaper styleKey={item.key} title={sample} style={item.choice.style} />
-                    <small>{item.title}</small>
-                  </button>
-                ))}
-              </div>
+              <div className="chalklee-box-style-thumbs">{group.thumbs.map(thumbButton)}</div>
             </div>
           ))}
         </section>
       ))}
-    </div> : null}
-  </>);
+    </div>}>
+      {none}
+      {thumbs.map(thumbButton)}
+    </ChalkLeeLookChoices>
+  </div>;
 }
 
 /** A framed type's name, the title its blocks print: written down and kept on Enter or leaving the field. */

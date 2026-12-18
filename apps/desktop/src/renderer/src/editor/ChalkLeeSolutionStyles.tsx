@@ -5,6 +5,7 @@ import type { ChalkLeeDesign } from "@chalklee/format";
 import {
   CHALKLEE_SOLUTION_PRESETS, chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset, type ChalkLeeSolutionPreset
 } from "../../../shared/document/solutionPresets";
+import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeSolutionPresetTransaction } from "./documentLooks";
 
 /** The first choice of a class's labels: as 一类题's, the document's. */
@@ -15,7 +16,12 @@ const FOLLOW = { id: "follow", name: "跟一类题", variables: {} } as const sa
  * which every class takes; 二类题 and the rest may have their own, or follow 一类题. Pointing at one shows it on the
  * paper; choosing it is one undoable step.
  */
-export function ChalkLeeSolutionStyles({ editor, category }: { editor: Editor; category?: number }) {
+export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
+  editor: Editor;
+  category?: number;
+  /** In a row titled 标签, as on the page of a class's answers, where they come before the part's other settings. */
+  row?: boolean;
+}) {
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     editor.on("transaction", refresh);
@@ -56,9 +62,7 @@ export function ChalkLeeSolutionStyles({ editor, category }: { editor: Editor; c
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
-  return (
-    <div className="chalklee-box-style-thumbs chalklee-solution-styles" role="group" aria-label="答案解析标签">
-      {choices.map(preset => (
+  const thumbs = choices.map(preset => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={preset.name}
           onMouseEnter={() => preview(preset)} onMouseLeave={() => preview(null)}
           onFocus={() => preview(preset)} onBlur={() => preview(null)}
@@ -71,7 +75,7 @@ export function ChalkLeeSolutionStyles({ editor, category }: { editor: Editor; c
           </span>
           <small>{preset.name}</small>
         </button>
-      ))}
-    </div>
-  );
+      ));
+  return row ? <ChalkLeeLookChoices title="标签" detail="答案、解析一起" label="答案解析标签" current={current ?? ""}>{thumbs}</ChalkLeeLookChoices>
+    : <div className="chalklee-box-style-thumbs chalklee-solution-styles" role="group" aria-label="答案解析标签">{thumbs}</div>;
 }

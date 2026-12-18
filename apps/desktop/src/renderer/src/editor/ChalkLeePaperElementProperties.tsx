@@ -13,6 +13,7 @@ import {
 import { AppSelect } from "../ui/AppSelect";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
+import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
@@ -72,6 +73,19 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
       onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
       {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
       <div className="chalklee-box-style-gallery">
+        {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
+        <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
+          current={thumbs.find(thumb => thumb.current)?.id ?? ""}>
+          {thumbs.map(thumb => (
+            <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
+              onMouseEnter={() => onPreview(thumb.preview)} onMouseLeave={() => onPreview(null)}
+              onFocus={() => onPreview(thumb.preview)} onBlur={() => onPreview(null)}
+              onClick={() => { onPreview(null); thumb.pick(); }}>
+              <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true">{thumb.picture}</span>
+              <small>{thumb.name}</small>
+            </button>
+          ))}
+        </ChalkLeeLookChoices>
         {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
           <div className="chalklee-property-card">
             <div className="chalklee-property-row">
@@ -91,20 +105,6 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
             </div>
           </div>
         </section> : null}
-        <section className="chalklee-inspector-section" aria-label="预设样式">
-          <header><strong>预设样式</strong></header>
-          <div className="chalklee-box-style-thumbs">
-            {thumbs.map(thumb => (
-              <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
-                onMouseEnter={() => onPreview(thumb.preview)} onMouseLeave={() => onPreview(null)}
-                onFocus={() => onPreview(thumb.preview)} onBlur={() => onPreview(null)}
-                onClick={() => { onPreview(null); thumb.pick(); }}>
-                <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true">{thumb.picture}</span>
-                <small>{thumb.name}</small>
-              </button>
-            ))}
-          </div>
-        </section>
       </div>
     </div>
   );
