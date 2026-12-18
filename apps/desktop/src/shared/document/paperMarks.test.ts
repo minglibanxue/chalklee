@@ -6,7 +6,7 @@ import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import {
   CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH, chalkLeePaperDecorationShows, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWatermarkOf,
-  chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark
+  chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark, isChalkLeeWatermark
 } from "./paperMarks";
 import { patchAgentDesign } from "../agent/design";
 import { chalkLeePageDecorationCss } from "../../renderer/src/editor/printRoot";
@@ -100,6 +100,27 @@ describe("密封线 and 水印", () => {
     expect(chalkLeeWatermarkOf(chalkLeePaperMarksRedrawn(picture, wide))).toMatchObject({ kind: "image", image, x: .8, y: .2 });
     // Empty words take a picture off as well.
     expect(chalkLeeWithPaperMarks(picture, page, { watermark: "" })).toEqual([strip]);
+  });
+
+  it("tiles a watermark over the whole sheet and keeps it tiled through saving, a new page and a picture", () => {
+    const one = chalkLeeWithWatermark([strip], page, { text: "内部资料", size: .8 });
+    const tiled = chalkLeeWithWatermark(one, page, { tile: true, gap: .05 });
+    expect(chalkLeePageDecorationIssues(tiled)).toEqual([]);
+    const drawn = tiled.find(isChalkLeeWatermark)!;
+    expect(drawn.place).toBe("page");
+    expect(drawn.svg.match(/<use\b/g)!.length).toBeGreaterThan(8);
+    // Tiling starts at its own size, and going back to one at the size of one.
+    expect(chalkLeeWatermarkOf(JSON.parse(JSON.stringify(tiled)))).toMatchObject({ text: "内部资料", tile: true, gap: .05, size: .3 });
+    expect(chalkLeeWatermarkOf(chalkLeeWithWatermark(tiled, page, { tile: false }))).toMatchObject({ tile: false, size: 1 });
+    const wide = { ...page, orientation: "landscape" as const };
+    expect(chalkLeeWatermarkOf(chalkLeePaperMarksRedrawn(tiled, wide))).toMatchObject({ tile: true, gap: .05 });
+    // A picture stays tiled, and a large one is spaced out to fit in a drawing.
+    const image = `data:image/webp;base64,${"A".repeat(CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH - 30)}`;
+    const picture = chalkLeeWithWatermark(tiled, { ...page, size: "A3" }, { kind: "image", image, ratio: 1, size: .05 });
+    expect(chalkLeePageDecorationIssues(picture)).toEqual([]);
+    expect(picture.find(isChalkLeeWatermark)!.svg.length).toBeLessThanOrEqual(60_000);
+    expect(chalkLeeWatermarkOf(picture)).toMatchObject({ kind: "image", image, tile: true });
+    expect(picture.find(isChalkLeeWatermark)!.svg.match(/<use\b/g)!.length).toBeGreaterThan(1);
   });
 
   it("takes only a small picture as a watermark", () => {

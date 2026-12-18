@@ -67,6 +67,8 @@ const round3 = (value: number) => Math.round(value * 1000) / 1000;
  * A watermark: words or a picture, faint under what is printed. Its centre is a share of the body's width and height
  * from the body's top left: 0–1 is within the body, and it goes on into the margins, the header and the footer as far as
  * the paper's edge. A word watermark's size is a share of the size that spans the body, a picture's a share of its width.
+ * Tiled, copies of it cover the whole sheet in rows along its angle, each row set half a step along; the one at its centre
+ * places them all.
  */
 export interface ChalkLeeWatermark {
   kind: "text" | "image";
@@ -82,9 +84,15 @@ export interface ChalkLeeWatermark {
   opacity: number;
   color: string;
   pages: "all" | "first";
+  /** Copies cover the whole sheet. */
+  tile: boolean;
+  /** Tiled, the room between copies, a share of the body's width. */
+  gap: number;
 }
-const WATERMARK_TEXT: Omit<ChalkLeeWatermark, "kind" | "text" | "image" | "ratio"> = { x: .5, y: .5, size: 1, angle: -32, opacity: .13, color: "#8b8d98", pages: "all" };
+const WATERMARK_TEXT: Omit<ChalkLeeWatermark, "kind" | "text" | "image" | "ratio"> = { x: .5, y: .5, size: 1, angle: -32, opacity: .13, color: "#8b8d98", pages: "all", tile: false, gap: .12 };
 const WATERMARK_IMAGE = { size: .5, angle: 0, opacity: .15 };
+/** Tiled, each copy starts smaller. */
+const WATERMARK_TILE_SIZE = { text: .3, image: .15 } as const;
 /** A picture's data URL leaves room in its drawing for the rest, within what a page drawing may hold. */
 export const CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH = 56_000;
 const WATERMARK_IMAGE_URL = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
@@ -102,18 +110,22 @@ export function chalkLeeWatermarkOf(decorations: readonly ChalkLeePageDecoration
   const text = attribute("text") ?? unescapeXml(/<text\b[^>]*>([^<]*)<\/text>/.exec(drawn.svg)?.[1] ?? "");
   return chalkLeeWatermarkSettled({
     kind, text, image, ratio: number("ratio"), x: number("x"), y: number("y"), size: number("size"), angle: number("angle"),
-    opacity: number("opacity"), color: attribute("color"), pages: drawn.pages as ChalkLeeWatermark["pages"] | undefined
+    opacity: number("opacity"), color: attribute("color"), pages: drawn.pages as ChalkLeeWatermark["pages"] | undefined,
+    tile: attribute("tile") === "true", gap: number("gap")
   });
 }
 
 /**
  * Settings as given, made whole and kept to what can be drawn; none where there is nothing to draw. Words and a
- * picture start at their own size and angle; the place, depth and pages carry over from one to the other.
+ * picture start at their own size and angle, and tiling or not at its own size; the place, depth, pages and tiling
+ * carry over from words to a picture and back.
  */
 export function chalkLeeWatermarkSettled(change: Partial<ChalkLeeWatermark>, base?: ChalkLeeWatermark | null): ChalkLeeWatermark | null {
   const kind = change.kind ?? base?.kind ?? "text";
-  const own = kind === "image" ? { ...WATERMARK_TEXT, ...WATERMARK_IMAGE } : WATERMARK_TEXT;
-  const from = base && base.kind === kind ? base : base ? { ...own, x: base.x, y: base.y, opacity: base.opacity, pages: base.pages, color: base.color } : own;
+  const tile = typeof change.tile === "boolean" ? change.tile : base?.tile ?? false;
+  const own = { ...WATERMARK_TEXT, ...kind === "image" ? WATERMARK_IMAGE : {}, ...tile ? { size: WATERMARK_TILE_SIZE[kind] } : {} };
+  const carried = base ? { ...own, x: base.x, y: base.y, opacity: base.opacity, pages: base.pages, color: base.color, gap: base.gap } : own;
+  const from = base && base.kind === kind ? { ...base, ...base.tile === tile ? {} : { size: own.size } } : carried;
   const text = (change.text ?? base?.text ?? "").replace(/\s+/g, " ").trim().slice(0, CHALKLEE_WATERMARK_MAX_LENGTH);
   const image = change.image !== undefined ? change.image : base?.image ?? null;
   const usable = image && image.length <= CHALKLEE_WATERMARK_IMAGE_MAX_LENGTH && WATERMARK_IMAGE_URL.test(image) ? image : null;
@@ -125,7 +137,8 @@ export function chalkLeeWatermarkSettled(change: Partial<ChalkLeeWatermark>, bas
     angle: clamp(change.angle ?? from.angle, -90, 90, own.angle),
     opacity: clamp(change.opacity ?? from.opacity, .03, .6, own.opacity),
     color: change.color && /^#[0-9a-f]{6}$/i.test(change.color) ? change.color.toLowerCase() : from.color,
-    pages: change.pages === "all" || change.pages === "first" ? change.pages : from.pages
+    pages: change.pages === "all" || change.pages === "first" ? change.pages : from.pages,
+    tile, gap: clamp(change.gap ?? from.gap, .02, .4, own.gap)
   };
 }
 
@@ -272,6 +285,7 @@ function sealLine(page: ChalkLeePageAppearance, seal: ChalkLeeSeal): ChalkLeePag
 
 /** Faint words or a picture under the body, on every page or the first; its settings kept on the drawing. */
 function watermarkOf(page: ChalkLeePageAppearance, watermark: ChalkLeeWatermark): ChalkLeePageDecoration {
+  if (watermark.tile) return watermarkTiled(page, watermark);
   const body = chalkLeePageDecorationArea(page, "content");
   // Within the body it is drawn there, as every version shows it; reaching past it, on the whole page, under the
   // header and footer as well.
@@ -283,18 +297,70 @@ function watermarkOf(page: ChalkLeePageAppearance, watermark: ChalkLeeWatermark)
   const { width, height } = inside ? body : chalkLeePageDecorationArea(page, "page");
   const offsetX = inside ? 0 : body.x, offsetY = inside ? 0 : body.y;
   const cx = round(offsetX + watermark.x * body.width), cy = round(offsetY + watermark.y * body.height), turn = `rotate(${round(watermark.angle)} ${cx} ${cy})`;
-  const settings = [["kind", watermark.kind], ["x", round3(watermark.x)], ["y", round3(watermark.y)], ["size", round3(watermark.size)], ["angle", round(watermark.angle)],
-    ["opacity", round3(watermark.opacity)], ["color", watermark.color], ...(watermark.kind === "image" ? [["ratio", round3(watermark.ratio)]] : [["text", escapeXml(watermark.text)]])]
-    .map(([name, value]) => ` data-${name}="${value}"`).join("");
-  const open = `<svg id="${WATERMARK}"${settings} viewBox="0 0 ${round(width)} ${round(height)}">`;
+  const open = `<svg id="${WATERMARK}"${watermarkSettings(watermark)} viewBox="0 0 ${round(width)} ${round(height)}">`;
   const pages = watermark.pages === "first" ? { pages: "first" as const } : {};
   if (watermark.kind === "image" && watermark.image) {
     const w = box.width, h = box.height;
     return { place, ...pages, svg: open + `<image href="${watermark.image}" x="${round(cx - w / 2)}" y="${round(cy - h / 2)}" width="${round(w)}" height="${round(h)}" `
       + `preserveAspectRatio="none" opacity="${round3(watermark.opacity)}" transform="${turn}"/></svg>` };
   }
+  return { place, ...pages, svg: open + watermarkWordsDrawn(body, watermark, `x="${cx}" y="${cy}" transform="${turn}"`) + "</svg>" };
+}
+
+/** The settings kept on the drawing, read back when it is changed. */
+function watermarkSettings(watermark: ChalkLeeWatermark) {
+  return [["kind", watermark.kind], ["x", round3(watermark.x)], ["y", round3(watermark.y)], ["size", round3(watermark.size)], ["angle", round(watermark.angle)],
+    ["opacity", round3(watermark.opacity)], ["color", watermark.color], ...(watermark.tile ? [["tile", "true"], ["gap", round3(watermark.gap)]] : []),
+    ...(watermark.kind === "image" ? [["ratio", round3(watermark.ratio)]] : [["text", escapeXml(watermark.text)]])]
+    .map(([name, value]) => ` data-${name}="${value}"`).join("");
+}
+
+function watermarkWordsDrawn(body: { width: number; height: number }, watermark: ChalkLeeWatermark, at: string) {
   const { size } = watermarkWords(body.width, body.height, watermark);
-  return { place, ...pages, svg: open
-    + `<text x="${cx}" y="${cy}" transform="${turn}" text-anchor="middle" dominant-baseline="middle" `
-    + `font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${round(size)}" letter-spacing="${round(size * .12)}" fill="${watermark.color}" fill-opacity="${round3(watermark.opacity)}">${escapeXml(watermark.text)}</text></svg>` };
+  return `<text ${at} text-anchor="middle" dominant-baseline="middle" `
+    + `font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${round(size)}" letter-spacing="${round(size * .12)}" fill="${watermark.color}" fill-opacity="${round3(watermark.opacity)}">${escapeXml(watermark.text)}</text>`;
+}
+
+const WATERMARK_COPY = "chalklee-watermark-copy";
+/** What a page drawing may hold. */
+const DRAWING_MAX_LENGTH = 60_000;
+
+/**
+ * Copies over the whole sheet: one drawn once, turned, then placed in rows along its angle through its centre, each row
+ * set half a step along. Rows are further apart for words than for a picture, so slanted lines of words stay apart.
+ * Should the copies not fit in a drawing, they are spaced out until they do.
+ */
+function watermarkTiled(page: ChalkLeePageAppearance, watermark: ChalkLeeWatermark): ChalkLeePageDecoration {
+  const body = chalkLeePageDecorationArea(page, "content"), sheet = chalkLeePageDecorationArea(page, "page");
+  const box = chalkLeeWatermarkBox(page, watermark);
+  const turn = box.angle * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
+  const cx = body.x + box.x, cy = body.y + box.y, room = watermark.gap * body.width;
+  const copy = watermark.kind === "image" && watermark.image
+    ? `<image href="${watermark.image}" x="${round(-box.width / 2)}" y="${round(-box.height / 2)}" width="${round(box.width)}" height="${round(box.height)}" `
+      + `preserveAspectRatio="none" opacity="${round3(watermark.opacity)}" transform="rotate(${round(box.angle)})"/>`
+    : watermarkWordsDrawn(body, watermark, `x="0" y="0" transform="rotate(${round(box.angle)})"`);
+  const open = `<svg id="${WATERMARK}"${watermarkSettings(watermark)} viewBox="0 0 ${round(sheet.width)} ${round(sheet.height)}"><defs><g id="${WATERMARK_COPY}">${copy}</g></defs>`;
+  // The sheet's corners in the copies' own frame, turned back about the centre: the rows and places that cover it.
+  const corners = [[0, 0], [sheet.width, 0], [0, sheet.height], [sheet.width, sheet.height]]
+    .map(([x, y]) => [(x - cx) * cos + (y - cy) * sin, -(x - cx) * sin + (y - cy) * cos]);
+  const reach = Math.hypot(box.width, box.height) / 2;
+  let uses = "";
+  for (let spread = 1; ; spread *= 1.15) {
+    const along = (box.width + room) * spread, across = (box.height * (watermark.kind === "image" ? 1 : 2.5) + room) * spread;
+    const [u0, u1] = [Math.min(...corners.map(c => c[0])) - reach, Math.max(...corners.map(c => c[0])) + reach];
+    const [v0, v1] = [Math.min(...corners.map(c => c[1])) - reach, Math.max(...corners.map(c => c[1])) + reach];
+    const places: string[] = [];
+    for (let row = Math.floor(v0 / across); row <= Math.ceil(v1 / across); row++) {
+      const shift = Math.abs(row) % 2 ? along / 2 : 0;
+      for (let column = Math.floor((u0 - shift) / along); column <= Math.ceil((u1 - shift) / along); column++) {
+        const u = column * along + shift, v = row * across;
+        const x = cx + u * cos - v * sin, y = cy + u * sin + v * cos;
+        if (x < -reach || y < -reach || x > sheet.width + reach || y > sheet.height + reach) continue;
+        places.push(`<use href="#${WATERMARK_COPY}" x="${round(x)}" y="${round(y)}"/>`);
+      }
+    }
+    uses = places.join("");
+    if (open.length + uses.length + 6 <= DRAWING_MAX_LENGTH || places.length <= 1) break;
+  }
+  return { place: "page", ...watermark.pages === "first" ? { pages: "first" as const } : {}, svg: `${open}${uses}</svg>` };
 }

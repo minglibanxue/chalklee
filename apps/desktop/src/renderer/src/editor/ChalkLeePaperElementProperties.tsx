@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, EyeOff, Files, ImageIcon, ImagePlus, ListTree, Type } from "lucide-react";
+import { Check, EyeOff, Files, Grid3x3, ImageIcon, ImagePlus, ListTree, Square, Type } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
   type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
@@ -187,6 +187,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
 }
 
 const WATERMARK_SIZES = { text: [[.6, "小"], [.8, "中"], [1, "大"]], image: [[.25, "小"], [.5, "中"], [.8, "大"]] } as const;
+const WATERMARK_TILE_SIZES = { text: [[.22, "小"], [.3, "中"], [.42, "大"]], image: [[.1, "小"], [.15, "中"], [.22, "大"]] } as const;
+const WATERMARK_GAPS = [[.05, "密集"], [.12, "适中"], [.22, "稀疏"]] as const;
 const WATERMARK_DEPTHS = [[.08, "很浅"], [.13, "浅"], [.2, "适中"], [.3, "深"]] as const;
 const WATERMARK_ANGLES = [[0, "水平"], [-32, "倾斜"]] as const;
 const WATERMARK_PAGES = [{ value: "all", label: "每页" }, { value: "first", label: "第一页" }];
@@ -199,8 +201,9 @@ const choices = (values: readonly (readonly [number, string])[], value: number) 
 };
 
 /**
- * A watermark's words or picture, then how it is drawn. It is also moved and sized by dragging it on the paper, where
- * it is framed while this page is open; the place chosen here sets it in the middle or a corner of the body.
+ * A watermark's words or picture, then how it is drawn: one, or copies tiled over the sheet. It is also moved and sized
+ * by dragging it on the paper, where it is framed while this page is open, tiled by the copy that places the rest; the
+ * place chosen here sets one in the middle or a corner of the body.
  */
 function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layout: ChalkLeeEditorLayout; onChange(change: Partial<ChalkLeeWatermark>): void }) {
   const watermark = chalkLeeWatermarkOf(layout.pageDecorations);
@@ -234,7 +237,8 @@ function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layou
   const left = Math.min(.5, across / Math.max(1, area.width)), top = Math.min(.5, down / Math.max(1, area.height));
   const places = [["middle", "居中", .5, .5], ["top-left", "左上", left, top], ["top-right", "右上", 1 - left, top], ["bottom-left", "左下", left, 1 - top], ["bottom-right", "右下", 1 - left, 1 - top]] as const;
   const place = places.find(([, , x, y]) => near(x, watermark.x) && near(y, watermark.y));
-  const size = choices(WATERMARK_SIZES[watermark.kind], watermark.size), depth = choices(WATERMARK_DEPTHS, watermark.opacity), angle = choices(WATERMARK_ANGLES, watermark.angle);
+  const size = choices((watermark.tile ? WATERMARK_TILE_SIZES : WATERMARK_SIZES)[watermark.kind], watermark.size), depth = choices(WATERMARK_DEPTHS, watermark.opacity), angle = choices(WATERMARK_ANGLES, watermark.angle);
+  const gap = choices(WATERMARK_GAPS, watermark.gap);
   return <>
     <section className="chalklee-inspector-section" aria-label="内容">
       <header><strong>内容</strong></header>
@@ -270,6 +274,22 @@ function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layou
     <section className="chalklee-inspector-section" aria-label="外观">
       <header><strong>外观</strong></header>
       <div className="chalklee-property-card">
+        <div className="chalklee-property-row">
+          <span>排列</span>
+          <div className="chalklee-segmented" role="radiogroup" aria-label="水印排列">
+            <button type="button" role="radio" aria-checked={!watermark.tile} onClick={() => watermark.tile && onChange({ tile: false })}>
+              <Square size={13} aria-hidden="true" />单个
+            </button>
+            <button type="button" role="radio" aria-checked={watermark.tile} onClick={() => watermark.tile || onChange({ tile: true })}>
+              <Grid3x3 size={13} aria-hidden="true" />平铺
+            </button>
+          </div>
+        </div>
+        {watermark.tile ? <div className="chalklee-property-row">
+          <span>间距</span>
+          <AppSelect className="chalklee-property-select" label="水印间距" menuWidth="fit" menuAlign="end" value={gap.value} options={gap.options}
+            onChange={value => onChange({ gap: Number(value) })} />
+        </div> : null}
         {watermark.kind === "text" ? <div className="chalklee-property-row">
           <span>颜色</span>
           <ChalkLeeStyleColor label="水印的颜色" value={watermark.color} reset={null} onChange={color => color && onChange({ color })} />
@@ -289,12 +309,12 @@ function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layou
           <AppSelect className="chalklee-property-select" label="水印角度" menuWidth="fit" menuAlign="end" value={angle.value} options={angle.options}
             onChange={value => onChange({ angle: Number(value) })} />
         </div>
-        <div className="chalklee-property-row">
+        {watermark.tile ? null : <div className="chalklee-property-row">
           <span>位置</span>
           <AppSelect className="chalklee-property-select" label="水印位置" menuWidth="fit" menuAlign="end" value={place?.[0] ?? "custom"}
             options={[...places.map(([value, label]) => ({ value, label })), ...(place ? [] : [{ value: "custom", label: "自定义", disabled: true }])]}
             onChange={value => { const chosen = places.find(([id]) => id === value); if (chosen) onChange({ x: chosen[2], y: chosen[3] }); }} />
-        </div>
+        </div>}
         <div className="chalklee-property-row">
           <span>出现在</span>
           <AppSelect className="chalklee-property-select" label="水印出现在" menuWidth="fit" menuAlign="end" value={watermark.pages} options={WATERMARK_PAGES}

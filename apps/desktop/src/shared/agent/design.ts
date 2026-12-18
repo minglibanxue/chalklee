@@ -13,7 +13,7 @@ import {
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../document/paperMarks";
 /** What ChalkLee AI may change of a watermark: a picture is chosen by the teacher. */
-export type ChalkLeeWatermarkPatch = Partial<Pick<ChalkLeeWatermark, "text" | "x" | "y" | "size" | "angle" | "opacity" | "color" | "pages">>;
+export type ChalkLeeWatermarkPatch = Partial<Pick<ChalkLeeWatermark, "text" | "x" | "y" | "size" | "angle" | "opacity" | "color" | "pages" | "tile" | "gap">>;
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {

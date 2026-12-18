@@ -525,8 +525,10 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         angle: Type.Optional(Type.Number({ minimum: -90, maximum: 90, description: "旋转角度，0 水平，负数向右上倾斜（文字默认 -32）" })),
         opacity: Type.Optional(Type.Number({ minimum: .03, maximum: .6, description: "深浅：.08 很浅、.13 浅（文字默认）、.2 适中、.3 深" })),
         color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "文字颜色 #RRGGBB" })),
-        pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页（默认），first 只在第一页（封面、目录之后）" }))
-      }, strict)], { description: "正文下方的水印：写文字加上或换成文字水印，或写对象调整位置、大小、角度、深浅、颜色、页面（没写的不变）；图片水印由老师在排版的“水印”里选图片" })),
+        pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页（默认），first 只在第一页（封面、目录之后）" })),
+        tile: Type.Optional(Type.Boolean({ description: "true 平铺：同一水印按行重复铺满整张纸（沿角度成行、相邻行错开半格），x、y 只决定整片的位置；false 单个（默认）。切换时大小回到该排列的默认（平铺文字 .3、图片 .15）" })),
+        gap: Type.Optional(Type.Number({ minimum: .02, maximum: .4, description: "平铺时相邻水印间的空隙，按正文区域宽度算：.05 密集、.12 适中（默认）、.22 稀疏" }))
+      }, strict)], { description: "正文下方的水印：写文字加上或换成文字水印，或写对象调整位置、大小、角度、深浅、颜色、页面、平铺（没写的不变）；图片水印由老师在排版的“水印”里选图片" })),
       palette: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "整套外观换一种颜色，版面不变：document_style_read 的 palettes 中的名称，或 #RRGGBB 自选，要两种颜色写 #RRGGBB-#RRGGBB（前主色、后辅色）；null 恢复模板原色。老师说“换成绿色”“颜色和上次一样”时用它，不要逐处改 CSS 里的颜色" })),
       saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
       layout: Type.Optional(Type.Union([
