@@ -1,4 +1,4 @@
-import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeCitationStyle, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
@@ -21,6 +21,8 @@ export type ChalkLeeEditorLayout = {
   pageDecorations?: ChalkLeePageDecoration[];
   /** The questions' citations are kept but not printed. */
   hideCitations?: boolean;
+  /** How the citations are printed; absent, in （）. */
+  citationStyle?: ChalkLeeCitationStyle;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
   /** How the difficulty is printed; absent, as ★. */
@@ -44,6 +46,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.tableOfContents ? { tableOfContents: structuredClone(appearance.tableOfContents) } : {}),
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
+    ...(appearance.citationStyle ? { citationStyle: { ...appearance.citationStyle } } : {}),
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: { ...appearance.difficultyStyle } } : {}),
     ...(appearance.answerSpaceStyle === "lines" || appearance.answerSpaceStyle === "blank" ? { answerSpaceStyle: appearance.answerSpaceStyle } : {})
@@ -53,7 +56,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -69,6 +72,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.tableOfContents ? { tableOfContents: layout.tableOfContents } : {}),
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.hideCitations ? { hideCitations: true } : {}),
+      ...(layout.citationStyle && Object.keys(layout.citationStyle).length ? { citationStyle: layout.citationStyle } : {}),
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
       ...(layout.difficultyStyle && Object.keys(layout.difficultyStyle).length ? { difficultyStyle: layout.difficultyStyle } : {}),
       ...(layout.answerSpaceStyle === "lines" || layout.answerSpaceStyle === "blank" ? { answerSpaceStyle: layout.answerSpaceStyle } : {})

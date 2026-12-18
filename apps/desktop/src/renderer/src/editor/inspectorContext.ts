@@ -26,7 +26,7 @@ export type ChalkLeeInspectorPage = "document" | "selection";
 export const chalkLeeInspectorPane = (tab: ChalkLeeInspectorTab): ChalkLeeInspectorPage => tab === "document" ? "document" : "selection";
 
 /** The names of a cover, contents, header and footer, as their pages over the document's are titled. */
-export const CHALKLEE_PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", difficulty: "题目难度" } as const satisfies Record<ChalkLeePaperElement, string>;
+export const CHALKLEE_PAPER_ELEMENT_NAMES = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", citations: "题目出处", difficulty: "题目难度" } as const satisfies Record<ChalkLeePaperElement, string>;
 
 /** A box as the box page names it: its title, or its place among the paper's boxes. */
 export interface ChalkLeeInspectorBox { id: string; label: string }

@@ -44,6 +44,11 @@ describe("Markdown export", () => {
     cited.attrs.citation = "2018 蛟川二模";
     document.content.content.push(cited);
     expect(createChalkLeeMarkdown(await archive(document)).markdown).toContain("例1. （2018 蛟川二模）选择正确的结果");
+    // Square brackets as chosen; a label or outline, which text cannot draw, in round ones.
+    document.appearance.citationStyle = { look: "bracket" };
+    expect(createChalkLeeMarkdown(await archive(document)).markdown).toContain("例1. 【2018 蛟川二模】选择正确的结果");
+    document.appearance.citationStyle = { look: "tag" };
+    expect(createChalkLeeMarkdown(await archive(document)).markdown).toContain("例1. （2018 蛟川二模）选择正确的结果");
     document.appearance.hideCitations = true;
     expect(createChalkLeeMarkdown(await archive(document)).markdown).not.toContain("蛟川");
   });

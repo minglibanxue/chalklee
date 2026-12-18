@@ -439,6 +439,10 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()]))
       }, strict)),
       hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
+      citationStyle: Type.Optional(Type.Union([Type.Object({
+        look: Type.Optional(Type.Union(["paren", "bracket", "small", "tag", "outline"].map(value => Type.Literal(value)), { description: "paren 括号（2018 蛟川二模）（默认）；bracket 方括号【2018 蛟川二模】；small 括号里的小一号灰字；tag 标签：字印在它颜色的浅色小块上；outline 描边：细线圆角框" })),
+        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时括号跟正文同色，小字灰色，标签和描边用模板主色" }))
+      }, strict), Type.Null()], { description: "题号后出处的样子（没写的不变），null 恢复圆括号" })),
       showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
       difficultyStyle: Type.Optional(Type.Union([Type.Object({
         look: Type.Optional(Type.Union(["stars", "rated", "dots", "meter", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；meter 色条：五格填到它的难度；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
@@ -541,9 +545,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
       ], { description: "整体套用模板（CSS、框样式、页眉页脚、标题编号、题号样式和纸张），框按标题对应同名样式；先于本次其他修改执行" }))
     }, strict),
-    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, showDifficulty, difficultyStyle, boxStyles, questionStyles, boxStyleRef, paragraphStyles, classes, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, sealLine, watermark, palette, layout, saveLayoutAs }, host) => {
+    execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, citationStyle, showDifficulty, difficultyStyle, boxStyles, questionStyles, boxStyleRef, paragraphStyles, classes, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, sealLine, watermark, palette, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);
-      const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(body ? { body } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}), ...(showDifficulty !== undefined ? { showDifficulty } : {}), ...(difficultyStyle !== undefined ? { difficultyStyle: difficultyStyle as never } : {}),
+      const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(body ? { body } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}), ...(citationStyle !== undefined ? { citationStyle: citationStyle as never } : {}), ...(showDifficulty !== undefined ? { showDifficulty } : {}), ...(difficultyStyle !== undefined ? { difficultyStyle: difficultyStyle as never } : {}),
         ...(boxStyles ? { boxStyles: boxStyles as never } : {}), ...(questionStyles ? { questionStyles: questionStyles as never } : {}), ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(paragraphStyles ? { paragraphStyles: paragraphStyles as never } : {}), ...(classes ? { classes: classes as never } : {}), ...(headerFooter !== undefined ? { headerFooter: headerFooter as never } : {}),
         ...(headingNumbering !== undefined ? { headingNumbering: headingNumbering as never } : {}), ...(questionNumbering !== undefined ? { questionNumbering: questionNumbering as never } : {}), ...(cover !== undefined ? { cover: cover as never } : {}), ...(tableOfContents !== undefined ? { tableOfContents: tableOfContents as never } : {}), ...(pageDecorations !== undefined ? { pageDecorations: pageDecorations as never } : {}),
         ...(sealLine !== undefined ? { sealLine } : {}), ...(watermark !== undefined ? { watermark } : {}), ...(palette !== undefined ? { palette } : {}) };

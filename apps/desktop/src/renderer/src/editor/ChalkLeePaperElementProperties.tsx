@@ -22,18 +22,19 @@ import {
 } from "../../../shared/document/paperMarks";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
-import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeeDifficultyStyle, type ChalkLeePageDecoration } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeeCitationStyle, type ChalkLeeDifficultyStyle, type ChalkLeePageDecoration } from "@chalklee/format";
+import { CHALKLEE_CITATION_LOOKS, chalkLeeCitationStyleSettled, printedCitation, type ChalkLeeCitationLook } from "../../../shared/document/citation";
 import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, chalkLeeDifficultyStyleSettled, chalkLeeDifficultyTint, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
 import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
-  chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeeDifficultyStyleTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
+  chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeeCitationStyleTransaction, chalkLeeDifficultyStyleTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
-const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", difficulty: "题目难度" };
+const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", citations: "题目出处", difficulty: "题目难度" };
 const DECORATION_ASKS = ["四角加淡雅的花边", "页面顶部加一条波浪装饰带", "左右页边画细竖条纹"] as const;
 
 const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
@@ -78,11 +79,23 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
   const difficulty: ChalkLeeDifficultyStyle = layout.difficultyStyle ?? {};
   const difficultyLook = difficulty.look ?? "stars";
   const mainColour = chalkLeeCssDeclarations((editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css, [":root"]).get("--design-primary")?.trim();
-  const tagColour = difficulty.color ?? (/^#[0-9a-f]{6}$/i.test(mainColour ?? "") ? mainColour! : "#113264");
+  const mainShown = /^#[0-9a-f]{6}$/i.test(mainColour ?? "") ? mainColour! : "#113264";
+  const tagColour = difficulty.color ?? mainShown;
   const byLevel = difficulty.colorBy === "level";
+  // The citations likewise: brackets in the words' colour, small ones grey, a label or outline the main colour.
+  const citation: ChalkLeeCitationStyle = layout.citationStyle ?? {};
+  const citationLook = citation.look ?? "paren";
+  const citationShown = (look: ChalkLeeCitationLook) => citation.color ?? (look === "tag" || look === "outline" ? mainShown : look === "small" ? "#60646c" : null);
 
   // A watermark is its words or picture: what it shows is chosen first, then how it is drawn.
   const thumbs = element === "watermark" || element === "decoration" ? []
+    : element === "citations"
+    ? CHALKLEE_CITATION_LOOKS.map(look => ({
+        id: look.id, name: look.name, current: citationLook === look.id,
+        picture: <CitationThumb look={look.id} colour={citationShown(look.id) ?? "#1c2024"} />,
+        preview: { element: "citations", style: chalkLeeCitationStyleSettled({ ...citation, look: look.id }) } as ChalkLeePaperStylePreview,
+        pick: () => apply(chalkLeeCitationStyleTransaction(editor.state, { ...citation, look: look.id }))
+      }))
     : element === "difficulty"
     ? CHALKLEE_DIFFICULTY_LOOKS.map(look => ({
         id: look.id, name: look.name, current: difficultyLook === look.id,
@@ -120,6 +133,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
 
   // Its colour alone, whichever look it is in: the header's words and line, the contents' title, the cover's colour.
   const colour = ((): ChalkLeeLookColour | null => {
+    if (element === "citations") return { value: citation.color ?? null, shown: citationShown(citationLook), reset: "自动",
+      onChange: color => apply(chalkLeeCitationStyleTransaction(editor.state, { ...citation, color: color ?? undefined })) };
     // Each difficulty in its own colour is offered first, as one choice; one colour, or none, takes its place.
     if (element === "difficulty") return { value: byLevel ? null : difficulty.color ?? null, shown: !byLevel && difficultyLook === "tag" ? tagColour : null, reset: "自动",
       scheme: { label: "按难度", swatch: DIFFICULTY_LEVEL_SWATCH, on: byLevel,
@@ -503,6 +518,36 @@ function SealSettings({ seal, current, onChange }: { seal: ChalkLeeSeal; current
       </div>
     </section>
   </>;
+}
+
+/**
+ * Two questions' first lines in miniature, their numbers followed by a citation in this look, then grey bars for the
+ * words.
+ */
+function CitationThumb({ look, colour }: { look: ChalkLeeCitationLook; colour: string }) {
+  const W = 110, H = 76;
+  const line = (y: number, number: string, source: string, width: number) => {
+    const text = printedCitation(source, look);
+    const framed = look === "tag" || look === "outline", small = look === "small", at = 19;
+    const size = framed ? 6.4 : small ? 6.4 : 7.4;
+    const wide = [...text].reduce((sum, character) => sum + (/[\x20-\x7e]/.test(character) ? size * .55 : size), 0) + (framed ? 6 : 0);
+    return <g key={y}>
+      <text x={8} y={y + 3.4} fontSize={9.5} fontWeight={700} fill="#1c2024" fontFamily="'Times New Roman', serif">{number}</text>
+      {framed ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={look === "tag" ? chalkLeeDifficultyTint(colour, .12) : "none"}
+        stroke={look === "outline" ? colour : "none"} strokeWidth={.6} /> : null}
+      <text x={framed ? at + 3 : at} y={y + 2.6} fontSize={size} fill={colour}>{text}</text>
+      <rect x={at + wide + 3} y={y - 1.4} width={Math.max(8, width - wide)} height={2.8} rx={1.2} fill="#d9d9e0" />
+    </g>;
+  };
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`}>
+      {line(16, "1.", "2024 中考", 80)}
+      <rect x={19} y={26} width={78} height={2.8} rx={1.2} fill="#d9d9e0" />
+      {line(44, "2.", "2023 期末", 80)}
+      <rect x={19} y={54} width={78} height={2.8} rx={1.2} fill="#d9d9e0" />
+      <rect x={19} y={62} width={46} height={2.8} rx={1.2} fill="#d9d9e0" />
+    </svg>
+  );
 }
 
 /** Each difficulty's colour side by side, 易 to 难, for the swatch of colouring by difficulty. */

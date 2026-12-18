@@ -157,6 +157,12 @@ li::marker, p::marker { content: "▸ "; }
     expect(saved.metadata.citation).toBe("2018 蛟川二模");
     expect(saved.appearance.hideCitations).toBe(true);
     expect(await api.readStyle(file)).toMatchObject({ metadata: { citation: "2018 蛟川二模" }, hideCitations: true });
+    // The citations' look and colour, each kept when the other changes; null is round brackets again.
+    await api.updateStyle(file, undefined, { citationStyle: { look: "tag" } });
+    await api.updateStyle(file, undefined, { citationStyle: { color: "#B91C1C" } });
+    expect(await api.readStyle(file)).toMatchObject({ citationStyle: { look: "tag", color: "#b91c1c" } });
+    await api.updateStyle(file, undefined, { citationStyle: null });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("citationStyle");
     await api.updateStyle(file, undefined, { metadata: { citation: null }, hideCitations: false });
     const cleared = (await readChalkLeeArchive(await readFile(file))).document;
     expect(cleared.metadata).not.toHaveProperty("citation");

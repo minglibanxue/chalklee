@@ -1130,6 +1130,14 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
+        "citationStyle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "look": { "enum": ["paren", "bracket", "small", "tag", "outline"] },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
         "difficultyStyle": {
           "type": "object",
           "additionalProperties": false,

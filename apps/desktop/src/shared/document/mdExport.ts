@@ -116,7 +116,7 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
     // A label is its word, written as the words look writes it.
     const look = document.appearance.difficultyStyle?.look;
     const stars = depth === 0 && document.appearance.showDifficulty ? printedDifficulty(node.attrs.difficulty, look === "tag" ? "words" : look) : null;
-    const head = `${label(node, depth)}${stars ? `${stars}${citation ? "" : " "}` : ""}${citation ? escapeText(printedCitation(citation)) : ""}${first}`.trim();
+    const head = `${label(node, depth)}${stars ? `${stars}${citation ? "" : " "}` : ""}${citation ? escapeText(printedCitation(citation, document.appearance.citationStyle?.look === "bracket" ? "bracket" : undefined)) : ""}${first}`.trim();
     if (head) output.push(head);
     output.push(...rest);
     for (const part of node.content) {

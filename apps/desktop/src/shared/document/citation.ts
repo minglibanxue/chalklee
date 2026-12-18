@@ -1,4 +1,4 @@
-import { CHALKLEE_CITATION_MAX_LENGTH, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_CITATION_MAX_LENGTH, type ChalkLeeCitationStyle, type ChalkLeeDocument } from "@chalklee/format";
 
 /**
  * A citation as it is kept, as 2018 蛟川二模: blank space run together, the brackets it is printed in left out (they
@@ -12,8 +12,30 @@ export function questionCitation(value: unknown): string | null {
   return text.slice(0, CHALKLEE_CITATION_MAX_LENGTH).trim() || null;
 }
 
-/** How a citation is printed after the question number. */
-export const printedCitation = (citation: string) => `（${citation}）`;
+export type ChalkLeeCitationLook = NonNullable<ChalkLeeCitationStyle["look"]>;
+
+/** The ways a paper prints citations, the standard first: in brackets, smaller, or on a label of their own. */
+export const CHALKLEE_CITATION_LOOKS: ReadonlyArray<{ id: ChalkLeeCitationLook; name: string }> = [
+  { id: "paren", name: "括号" }, { id: "bracket", name: "方括号" }, { id: "small", name: "小字" }, { id: "tag", name: "标签" }, { id: "outline", name: "描边" }
+];
+
+/** A citation style kept to what can be printed; nothing for the standard （…） in the words' colour. */
+export function chalkLeeCitationStyleSettled(style: ChalkLeeCitationStyle | null | undefined): ChalkLeeCitationStyle | undefined {
+  const look = CHALKLEE_CITATION_LOOKS.some(item => item.id === style?.look) && style?.look !== "paren" ? style!.look : undefined;
+  const color = style?.color && /^#[0-9a-f]{6}$/i.test(style.color) ? style.color.toLowerCase() : undefined;
+  return look || color ? { ...look ? { look } : {}, ...color ? { color } : {} } : undefined;
+}
+
+/** The brackets a citation is printed in, in each look; a label or outline is its frame instead. */
+export function chalkLeeCitationBrackets(look: ChalkLeeCitationLook | undefined): [string, string] {
+  return look === "bracket" ? ["【", "】"] : look === "tag" || look === "outline" ? ["", ""] : ["（", "）"];
+}
+
+/** How a citation is printed after the question number, in its look. */
+export const printedCitation = (citation: string, look?: ChalkLeeCitationLook) => {
+  const [open, close] = chalkLeeCitationBrackets(look);
+  return `${open}${citation}${close}`;
+};
 
 const OPENING = /^[\s\u3000]*([（(【[])\s*((?:19|20)\d{2}|\d{2})(?!\d)([^（()）【】[\]]{0,36}?)\s*([）)】\]])[\s\u3000]*/;
 const CLOSING: Record<string, string> = { "（": "）", "(": ")", "【": "】", "[": "]" };

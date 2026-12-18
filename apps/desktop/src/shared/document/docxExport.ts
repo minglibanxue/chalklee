@@ -644,11 +644,27 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const fill = color(own, docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264");
     return run(`\u00a0${text}\u00a0`, [], [size, `<w:color w:val="${color(level?.on, "FFFFFF").toUpperCase()}"/>`, `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`]);
   };
+  // The citation in its look: in brackets in its colour, smaller and grey, or on a pale label or in a thin outline of
+  // its colour, the template's main one where it has none.
+  const citationStyle = document.appearance.citationStyle;
+  const citationRun = (citation: string) => {
+    const look = citationStyle?.look;
+    const text = printedCitation(citation, look);
+    if (look !== "tag" && look !== "outline") {
+      const own = citationStyle?.color ?? (look === "small" ? "#60646c" : undefined);
+      return run(text, [], [...look === "small" ? [`<w:sz w:val="${Math.round(fontPt * 1.64)}"/>`] : [], ...own ? [`<w:color w:val="${color(own)}"/>`] : []]);
+    }
+    const main = citationStyle?.color ?? `#${docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264"}`;
+    const frame = look === "tag"
+      ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(chalkLeeDifficultyTint(main, .12))}"/>`
+      : `<w:bdr w:val="single" w:sz="4" w:space="0" w:color="${color(main)}"/>`;
+    return run(`\u00a0${text}\u00a0`, [], [`<w:sz w:val="${Math.round(fontPt * 1.56)}"/>`, `<w:color w:val="${color(main)}"/>`, frame]) + run(" ");
+  };
   /** A question's opening: its number, or the title of the box that names it (例1), then its difficulty and citation. */
   const questionLead = (node: Question, inGroup: boolean, continued: boolean, slot: number): Lead | undefined => {
     const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
     const stars = inGroup || !document.appearance.showDifficulty ? null : printedDifficulty(node.attrs.difficulty, difficultyStyle?.look);
-    const words = (stars ? difficultyRun(node.attrs.difficulty, stars) + (citation ? "" : run(" ")) : "") + (citation ? run(printedCitation(citation)) : "");
+    const words = (stars ? difficultyRun(node.attrs.difficulty, stars) + (citation ? "" : run(" ")) : "") + (citation ? citationRun(citation) : "");
     // The question a numbered box names (例1) has its name in the box's title, and no number of its own.
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";

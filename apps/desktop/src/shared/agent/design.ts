@@ -1,8 +1,8 @@
 import { CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, isChineseFontFamily, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
-import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDifficultyStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
+import type { ChalkLeeBoxStyle, ChalkLeeCitationStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDifficultyStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
-import { questionCitation } from "../document/citation";
+import { chalkLeeCitationStyleSettled, questionCitation } from "../document/citation";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
@@ -47,6 +47,8 @@ export type AgentDesignPatch = {
   metadata?: { year?: number | null; grade?: number | null; subject?: string | null; note?: string | null; citation?: string | null };
   /** True keeps the questions' citations but leaves them off the paper; false shows them again. */
   hideCitations?: boolean;
+  /** How the citations are printed: their look and colour; null for the standard （…）. */
+  citationStyle?: ChalkLeeCitationStyle | null;
   /** True prints each question's difficulty after its number as ★; false stops. */
   showDifficulty?: boolean;
   /** How the difficulty is printed: its look and colour; null for the standard ★. */
@@ -165,7 +167,7 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
 
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
-  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.paragraphStyles !== undefined || patch.classes !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined || patch.difficultyStyle !== undefined || patch.palette !== undefined || patch.sealLine !== undefined || patch.watermark !== undefined;
+  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.paragraphStyles !== undefined || patch.classes !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined || patch.difficultyStyle !== undefined || patch.citationStyle !== undefined || patch.palette !== undefined || patch.sealLine !== undefined || patch.watermark !== undefined;
   if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations、sealLine、watermark、palette 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout, patch.previousLayout) : structuredClone(document);
@@ -465,6 +467,11 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.headingNumbering !== undefined) appearance.headingNumbering = { ...patch.headingNumbering };
   if (patch.hideCitations === true) appearance.hideCitations = true;
   else if (patch.hideCitations === false) delete appearance.hideCitations;
+  if (patch.citationStyle !== undefined) {
+    const style = chalkLeeCitationStyleSettled(patch.citationStyle && { ...appearance.citationStyle, ...patch.citationStyle });
+    if (style) appearance.citationStyle = style;
+    else delete appearance.citationStyle;
+  }
   if (patch.showDifficulty === true) appearance.showDifficulty = true;
   else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.difficultyStyle !== undefined) {

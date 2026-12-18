@@ -96,6 +96,8 @@ questionGroup                   题组
 
 `appearance.showDifficulty: true` 时，题号后面印出这道题的难度（`attrs.difficulty`），易一颗★到难五颗★，在出处前面，写作“1.★★★（2018 蛟川二模）”；只有文档中的大题和题组印，没有难度的题不印。省略时不印。ChalkLee 0.3 及更早版本保存文件时会去掉这一项。
 
+`appearance.citationStyle` 是题号后出处的样子：`look` 为 `paren`（（2018 蛟川二模），省略时）、`bracket`（【2018 蛟川二模】）、`small`（括号里的小一号灰字）、`tag`（字印在它颜色的浅色小块上）或 `outline`（细线圆角框）；`color` 是颜色，省略时括号跟正文同色，小字为灰色，小块和细框用模板的主色。不认识这一项的版本照圆括号印。
+
 `appearance.difficultyStyle` 是印出难度的样子：`look` 为 `stars`（★★★，省略时）、`rated`（满五颗，★★★☆☆）、`dots`（●●●○○）、`meter`（五格的色条，填到它的难度）、`words`（〔中档〕，易、较易、中档、较难、难）或 `tag`（同样的字印在小色块上）；`color` 是颜色，省略时星号、圆点、色条和文字跟正文同色，色块用模板的主色；`colorBy` 为 `level` 时按难度着色，易蓝、较易绿、中档金、较难橙、难红，不用 `color`。不认识这一项的版本照星号印。
 
 答案和解析可以带 `attrs.origin: "ai"`，表示这段内容由 ChalkLee AI 或外部 AI 应用写的，老师还没有核对；界面、打印和导出的标签写作“答案（AI）”“解析（AI）”。老师核对后去掉这个属性。

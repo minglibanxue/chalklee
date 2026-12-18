@@ -82,7 +82,8 @@ export function chalkLeeCitationDecorations(doc: ProseMirrorNode): DecorationSet
     if (citation) {
       const text = printedCitation(citation);
       decorations.push(Decoration.widget(position + 3, () => {
-        const span = marker("chalklee-question-citation", text);
+        // The words alone: the paper's look draws the brackets, or a label or outline around them.
+        const span = marker("chalklee-question-citation", citation);
         span.dataset.chalkleeCitation = "";
         return span;
       }, { side: -1, ignoreSelection: true, marks: [], key: `citation:${node.attrs.id}:${text}` }));

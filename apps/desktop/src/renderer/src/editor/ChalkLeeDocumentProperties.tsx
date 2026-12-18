@@ -235,7 +235,7 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, pa
       <small>{paperLabels?.decoration ?? "无"}</small>
       <ChevronRight size={14} aria-hidden="true" />
     </button> : null}
-    {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
+    {elements.citations !== null ? openRow("citations", "题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
     {elements.difficulty !== null ? openRow("difficulty", "题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
   </>;
 }

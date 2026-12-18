@@ -147,6 +147,15 @@ describe("editable Word export", () => {
       return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>/g)].map(match => match[1] ?? "\t").join("");
     };
     expect(await text()).toContain("1.\t（2018 蛟川二模）选择正确的结果");
+    // In its look: square brackets; a label on a pale shade of its colour; an outline in it.
+    document.appearance.citationStyle = { look: "bracket" };
+    expect(await text()).toContain("1.\t【2018 蛟川二模】选择正确的结果");
+    document.appearance.citationStyle = { look: "tag", color: "#B91C1C" };
+    const xml = async () => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(await text()).toContain("1.\t\u00a02018 蛟川二模\u00a0 选择正确的结果");
+    expect(await xml()).toMatch(/<w:color w:val="B91C1C"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="f7e4e4"\/>/);
+    document.appearance.citationStyle = { look: "outline", color: "#B91C1C" };
+    expect(await xml()).toContain('<w:bdr w:val="single" w:sz="4" w:space="0" w:color="B91C1C"/>');
     document.appearance.hideCitations = true;
     expect(await text()).not.toContain("蛟川");
   });

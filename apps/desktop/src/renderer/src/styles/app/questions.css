@@ -692,14 +692,38 @@
 
 .chalklee-paper.hide-notes .chalklee-question-note { display: none !important; }
 
-/* 出处：印在题号后面，如“1.（2018 蛟川二模）”，与题干同样的字；不是题干文字，不能在卷面上改，改在题目属性中。 */
+/* 出处：印在题号后面，如“1.（2018 蛟川二模）”，与题干同样的字；不是题干文字，不能在卷面上改，改在题目属性中。
+   样子由卷面的 data-citation-look 定：括号（默认）、方括号、小字、标签或描边；标记上只有出处的字，括号由样子画出。颜色为 --chalklee-citation-color，没有时括号跟正文同色，小字灰色，标签和描边用模板主色。 */
 .chalklee-question-citation {
+  color: var(--chalklee-citation-color, inherit);
   font-style: normal;
   font-weight: inherit;
   white-space: nowrap;
   cursor: default;
   user-select: none;
 }
+.chalklee-question-citation::before { content: "（"; }
+.chalklee-question-citation::after { content: "）"; }
+[data-citation-look="bracket"] .chalklee-question-citation::before { content: "【"; }
+[data-citation-look="bracket"] .chalklee-question-citation::after { content: "】"; }
+[data-citation-look="small"] .chalklee-question-citation { color: var(--chalklee-citation-color, #60646c); font-size: 0.82em; }
+/* 标签和描边：字印在浅色小块上或细线圆角框里，不要括号，与题号同一行，不撑高行。 */
+:is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-citation {
+  display: inline-block;
+  margin-right: 0.4em;
+  padding: 0 0.4em;
+  border-radius: 0.3em;
+  color: var(--chalklee-citation-color, var(--design-primary, #113264));
+  font-size: 0.78em;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  vertical-align: 0.08em;
+}
+:is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-citation::before,
+:is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-citation::after { content: none; }
+[data-citation-look="tag"] .chalklee-question-citation { background: color-mix(in srgb, currentColor 12%, #fff); }
+[data-citation-look="outline"] .chalklee-question-citation { line-height: calc(1.5em - 1.2pt); border: 0.6pt solid currentColor; }
+:is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-difficulty + .chalklee-question-citation { margin-left: 0.3em; }
 .chalklee-paper.hide-citations .chalklee-question-citation { display: none; }
 /* 难度：版面打开“题目难度”时印在题号后、出处前，易一颗星到难五颗星；星号比字小一些，与题干隔开一点。题库卡片头部已有难度，卡片里不印。
    样子由卷面的 data-difficulty-look 定：星号（默认）、五星、圆点、色条、文字或标签，各样子的字都写在标记上；颜色为 --chalklee-difficulty-color，没有时跟正文同色，标签用模板主色。

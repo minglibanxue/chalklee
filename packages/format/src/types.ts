@@ -491,6 +491,17 @@ export type ChalkLeeSubQuestionListNode = {
 };
 
 /**
+ * How a question's citation is printed after its number: `paren` （2018 蛟川二模）, `bracket` 【2018 蛟川二模】,
+ * `small` in brackets, smaller and grey, `tag` the words on a pale label of its colour, or `outline` in a thin
+ * rounded outline. Absent `look` is `paren`; absent `color`, brackets take the colour of the words, small ones grey,
+ * and a label or outline the template's main colour.
+ */
+export interface ChalkLeeCitationStyle {
+  look?: "paren" | "bracket" | "small" | "tag" | "outline";
+  color?: string;
+}
+
+/**
  * How a printed difficulty looks: `stars` ★★★, `rated` ★★★☆☆ out of five, `dots` ●●●○○, `meter` a bar of five cells
  * filled up to it, `words` 〔中档〕, or `tag`, the word on a small coloured label. Absent `look` is `stars`; absent
  * `color`, stars, dots, the bar and words take the colour of the words and a tag the template's main colour.
@@ -532,6 +543,7 @@ export type ChalkLeeAppearance = {
   showDifficulty?: boolean;
   /** How the difficulty is printed; absent, as ★ in the colour of the words. */
   difficultyStyle?: ChalkLeeDifficultyStyle;
+  citationStyle?: ChalkLeeCitationStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.
    * Absent: the style most of the document's own answer spaces take, else ruled lines for subjects answered in sentences.

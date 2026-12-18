@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { leadingCitation, liftLeadingCitations, questionCitation } from "./citation";
+import { chalkLeeSchemaErrors } from "@chalklee/format";
+import { chalkLeeCitationStyleSettled, leadingCitation, liftLeadingCitations, printedCitation, questionCitation } from "./citation";
+import { createEmptyChalkLeeDocument } from "./newDocument";
+import { chalkLeeEditorLayout, withChalkLeeEditorLayout } from "../../renderer/src/editor/layoutAppearance";
 
 describe("question citations", () => {
+  it("prints a citation in each look, and keeps a look only where it differs from round brackets", () => {
+    expect(["paren", "bracket", "small", "tag", "outline"].map(look => printedCitation("2018 蛟川二模", look as never)))
+      .toEqual(["（2018 蛟川二模）", "【2018 蛟川二模】", "（2018 蛟川二模）", "2018 蛟川二模", "2018 蛟川二模"]);
+    expect(chalkLeeCitationStyleSettled({ look: "paren" })).toBeUndefined();
+    expect(chalkLeeCitationStyleSettled({ look: "nope" as never, color: "red" })).toBeUndefined();
+    expect(chalkLeeCitationStyleSettled({ look: "outline", color: "#B91C1C" })).toEqual({ look: "outline", color: "#b91c1c" });
+    const document = createEmptyChalkLeeDocument("出处");
+    document.appearance.citationStyle = { look: "tag", color: "#b91c1c" };
+    expect(chalkLeeSchemaErrors(document)).toEqual([]);
+    expect(withChalkLeeEditorLayout(document, chalkLeeEditorLayout(document)).appearance.citationStyle).toEqual({ look: "tag", color: "#b91c1c" });
+    expect(withChalkLeeEditorLayout(document, { ...chalkLeeEditorLayout(document), citationStyle: undefined }).appearance).not.toHaveProperty("citationStyle");
+  });
+
   it("keeps a citation without its brackets and extra space", () => {
     expect(questionCitation("  （2018  蛟川二模） ")).toBe("2018 蛟川二模");
     expect(questionCitation("(2016 保送)")).toBe("2016 保送");
