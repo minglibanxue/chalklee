@@ -386,6 +386,8 @@ export type ChalkLeePaginationFlowItem = {
   tableStart?: number;
   /** Inside framed boxes or questions: room their top edges take on a page beginning here, as printing repeats them. */
   frameTopPx?: number;
+  /** An empty line: it takes room on the page, but a heading is kept with the written line after it. */
+  blank?: boolean;
 };
 
 type ChalkLeeKeptRange = { from: number; to: number; top: number; bottom: number };
@@ -486,6 +488,7 @@ export function mergeChalkLeeFlowLines(items: readonly ChalkLeePaginationFlowIte
       || ((previous.image || item.image || previous.inline || item.inline) && item.top < previous.bottom - .75))) {
       previous.image ||= item.image;
       previous.inline ||= item.inline;
+      if (!item.blank) delete previous.blank;
       previous.pos = Math.min(previous.pos, item.pos);
       previous.bottom = Math.max(previous.bottom, item.bottom);
     } else {
@@ -739,7 +742,7 @@ export function keepChalkLeeHeadingsWithNext(items: ChalkLeePaginationFlowItem[]
     while (first < result.length && (result[first].pos < heading.from || result[first].pos >= heading.to)) first++;
     if (first === result.length) continue;
     let after = first;
-    while (after < result.length && result[after].pos < heading.to) after++;
+    while (after < result.length && (result[after].pos < heading.to || result[after].blank)) after++;
     const next = result[after];
     if (!next || next.forced || result.slice(first, after).some(item => item.forced) || next.bottom - result[first].top > contentHeight) continue;
     // A heading kept with a table's first row also opens that table, so the table moving takes the heading along.

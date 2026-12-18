@@ -73,6 +73,12 @@
   text-indent: 0;
 }
 
+/* An empty line beginning a page has no text to wrap below the spacer: the spacer takes a line of its own,
+   so the empty line, and the caret in it, start the next page instead of the foot of this one. */
+.chalklee-page-gap:has(+ br.ProseMirror-trailingBreak, + img.ProseMirror-separator + br.ProseMirror-trailingBreak) {
+  display: block;
+}
+
 /* With drawings in the side margins, a page break covers only the body width, so the drawings stay whole. */
 /* Pagination measures the authored flow without the current page spacers; front-matter pages keep theirs. */
 .chalklee-pagination-measuring .chalklee-page-gap:not(.chalklee-front-spacer *),

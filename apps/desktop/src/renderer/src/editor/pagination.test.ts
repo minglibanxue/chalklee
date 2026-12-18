@@ -169,6 +169,16 @@ describe("ChalkLee pagination", () => {
     const result = keepChalkLeeHeadingsWithNext(lines, [{ from: 21, to: 25 }, { from: 51, to: 55 }], 100);
     expect(result.map(({ pos, bottom }) => [pos, bottom])).toEqual([[1, 10], [51, 30], [21, 50], [70, 60]]);
   });
+  it("moves empty lines on to the next page like written ones, and keeps a heading with the writing below them", () => {
+    const line = (pos: number, top: number, blank?: true) => ({ pos, top, bottom: top + 10, ...(blank ? { blank } : {}) });
+    // A run of empty lines after the text: the first one past the page's end begins the next page.
+    expect(paginateChalkLeeFlow([line(1, 0), line(11, 70, true), line(12, 80, true), line(13, 90, true), line(14, 100, true)], 100))
+      .toMatchObject([{ pos: 14, startPx: 100 }]);
+    // A heading with empty lines below it goes along with the first written line.
+    const flow = [line(1, 0), line(20, 70), line(31, 80, true), line(32, 90, true), line(40, 100)];
+    const kept = keepChalkLeeHeadingsWithNext(mergeChalkLeeFlowLines(flow), [{ from: 20, to: 30 }], 100);
+    expect(paginateChalkLeeFlow(kept, 100)).toMatchObject([{ pos: 20, startPx: 70 }]);
+  });
   it("moves a tall inline formula with its prefix and punctuation instead of splitting the line", () => {
     const lines = mergeChalkLeeFlowLines([
       { pos: 1, top: 0, bottom: 20 },

@@ -590,7 +590,7 @@ export function chalkLeeLongTables(content: HTMLElement, scale: number, contentH
   return long;
 }
 
-type ChalkLeeTextLine = { pos: number; top: number; bottom: number };
+type ChalkLeeTextLine = { pos: number; top: number; bottom: number; blank?: boolean };
 type ChalkLeeMeasuredAtom = ChalkLeeTextLine & { image: boolean; inline: boolean };
 type ChalkLeeMeasuredBlockFlow = { node: ProseMirrorNode; bounds: DOMRect; lines: ChalkLeeTextLine[]; atoms: ChalkLeeMeasuredAtom[] };
 type ChalkLeeFlowMeasurements = {
@@ -715,6 +715,15 @@ function prepareChalkLeeFlowMeasurements(content: HTMLElement, scale: number, mo
   return cache;
 }
 
+/** The break ProseMirror keeps in an empty paragraph or heading, or after a line break at its end, holding an empty line open. */
+function isChalkLeeEmptyLine(element: Element) {
+  if (!element.matches("br.ProseMirror-trailingBreak") || !element.parentElement?.matches("p, h1, h2, h3, h4, h5, h6")) return false;
+  // A page beginning on the line sets its spacer, and the caret image ProseMirror adds after it, before the break.
+  let previous = element.previousSibling;
+  while (previous instanceof Element && previous.matches(".chalklee-page-gap, img.ProseMirror-separator")) previous = previous.previousSibling;
+  return !previous || previous instanceof HTMLBRElement;
+}
+
 function measureChalkLeeFlowRects(
   editor: Editor,
   content: HTMLElement,
@@ -732,10 +741,25 @@ function measureChalkLeeFlowRects(
       // These elements have their own pagination rules. Reject the whole subtree
       // before visiting its rendered formula, control or table text.
       if (node instanceof Element) {
-        return node.matches(PAGINATION_TEXT_EXCLUSIONS) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+        if (node.matches(PAGINATION_TEXT_EXCLUSIONS)) return NodeFilter.FILTER_REJECT;
+        return isChalkLeeEmptyLine(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       }
       return node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     }
+  };
+  // An empty line takes its room on the page like a written one: a run of blank lines moves on to the next page
+  // instead of running through the foot of the page and the space between sheets.
+  const measureEmptyLine = (lineBreak: Element, useLine: (line: ChalkLeeTextLine) => void) => {
+    const rect = lineBreak.getBoundingClientRect();
+    if (rect.height <= .5) return;
+    const parent = lineBreak.parentNode!;
+    let pos: number;
+    try {
+      pos = editor.view.posAtDOM(parent, Array.prototype.indexOf.call(parent.childNodes, lineBreak));
+    } catch {
+      return;
+    }
+    useLine({ pos, top: rect.top, bottom: rect.bottom, blank: true });
   };
   const measureText = (textNode: Text, useLine: (line: ChalkLeeTextLine) => void) => {
     range.selectNodeContents(textNode);
@@ -767,7 +791,10 @@ function measureChalkLeeFlowRects(
     if (root instanceof Text && root.textContent?.trim()) measureText(root, useLine);
     if (!(root instanceof Element) || root.matches(PAGINATION_TEXT_EXCLUSIONS)) return;
     const walker = content.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, filter);
-    for (let current = walker.nextNode(); current; current = walker.nextNode()) measureText(current as Text, useLine);
+    for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+      if (current instanceof Text) measureText(current, useLine);
+      else measureEmptyLine(current as Element, useLine);
+    }
   };
   const measureAtomsIn = (root: Node, useAtom: (atom: ChalkLeeMeasuredAtom) => void) => {
     if (!(root instanceof Element)) return;
@@ -1203,7 +1230,8 @@ function collectChalkLeeFlowItems(
     items.push({
       pos: position + line.pos,
       top: (line.top - contentTop - gapHeight) / scale,
-      bottom: (line.bottom - contentTop - gapHeight) / scale
+      bottom: (line.bottom - contentTop - gapHeight) / scale,
+      ...(line.blank ? { blank: true } : {})
     });
   }, (atom, position = 0) => {
     atoms.push({
@@ -1456,12 +1484,6 @@ function collectChalkLeeFlowItems(
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node ? [{ from, to: from + node.nodeSize }] : [];
   });
-  // A held introduction emptied while typing has no text line. Measure its blank line, which then stays with the question.
-  for (const paragraph of leadIns) {
-    if (paragraph.textContent?.trim() || !paragraph.getClientRects().length) continue;
-    const from = chalkLeeNodeStartPosition(editor, paragraph, "paragraph");
-    if (from != null) items.push({ pos: from + 1, ...flowRect(paragraph) });
-  }
   // Framed boxes and questions that may break print their padding and border on every page.
   const frames = Array.from(content.querySelectorAll<HTMLElement>(":is(.chalklee-box, .chalklee-question-object)[data-question-frame]")).flatMap(frame => {
     if (frame.dataset.paginationKeepTogether === "true" || !frame.getClientRects().length) return [];
