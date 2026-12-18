@@ -67,24 +67,30 @@ export function chalkLeeQuestionLeadIns(content: HTMLElement): HTMLElement[] {
   return result;
 }
 
-/** The paragraphs around a paper paragraph that run up to the next question,
- * or nothing when another kind of block comes before that question. */
-export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs: HTMLElement[]; question: HTMLElement } | undefined {
+/** The paragraphs around a paper paragraph that run up to the next question, and whether
+ * a page begins after the block before them; nothing when another kind of block comes first. */
+export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs: HTMLElement[]; question: HTMLElement; newPage: boolean } | undefined {
   if (!paragraph.matches("p")) return;
   const paragraphs = [paragraph];
+  let newPage = paragraph.querySelector(".chalklee-page-gap") !== null;
+  const add = (element: Element, before: boolean) => {
+    if (before) paragraphs.unshift(element as HTMLElement);
+    else paragraphs.push(element as HTMLElement);
+    newPage ||= element.querySelector(".chalklee-page-gap") !== null;
+  };
   let next = paragraph.nextElementSibling;
   for (; next; next = next.nextElementSibling) {
-    if (next.matches(".chalklee-page-gap")) continue;
-    if (!next.matches("p")) break;
-    paragraphs.push(next as HTMLElement);
+    if (next.matches(".chalklee-page-gap")) newPage = true;
+    else if (next.matches("p")) add(next, false);
+    else break;
   }
   if (!next?.matches(QUESTION_BLOCK)) return;
   for (let previous = paragraph.previousElementSibling; previous; previous = previous.previousElementSibling) {
-    if (previous.matches(".chalklee-page-gap")) continue;
-    if (!previous.matches("p")) break;
-    paragraphs.unshift(previous as HTMLElement);
+    if (previous.matches(".chalklee-page-gap")) newPage = true;
+    else if (previous.matches("p")) add(previous, true);
+    else break;
   }
-  return { paragraphs, question: next as HTMLElement };
+  return { paragraphs, question: next as HTMLElement, newPage };
 }
 
 /** Which typed paragraphs before a question stay with it: from `first` on, or none. */
@@ -95,6 +101,8 @@ export type ChalkLeeLeadInHold = { question: HTMLElement; first: HTMLElement | n
  * Its first character, deleting its last one and each new line would otherwise move
  * the text to the next page and back. These paragraphs keep the arrangement shown when
  * typing began, `shown`, until the caret leaves them; then the usual rule applies again.
+ * The foot of a page that a question left for the next one is no place to write: a line
+ * typed right before such a question goes to the question's page from its first character.
  */
 export function chalkLeeHeldQuestionLeadIns(content: HTMLElement, typing: HTMLElement | undefined,
   hold: ChalkLeeLeadInHold | undefined, shown: ReadonlySet<HTMLElement> | undefined): { leadIns: HTMLElement[]; hold?: ChalkLeeLeadInHold } {
@@ -102,11 +110,14 @@ export function chalkLeeHeldQuestionLeadIns(content: HTMLElement, typing: HTMLEl
   const run = typing ? chalkLeeQuestionLeadInRun(typing) : undefined;
   if (!typing || !run) return { leadIns: ruled };
   const before = shown ?? new Set(ruled);
-  const held = hold?.question === run.question ? hold
-    : { question: run.question, first: run.paragraphs.find(paragraph => before.has(paragraph)) ?? null };
+  const held = hold?.question === run.question ? hold.first
+    : run.paragraphs.find(paragraph => before.has(paragraph)) ?? null;
+  // A kept paragraph that was deleted or merged continues in the typed one.
+  const first = held ? (run.paragraphs.includes(held) ? held : typing)
+    : run.newPage && typing === run.paragraphs.at(-1) ? typing : null;
   const leadIns = ruled.filter(paragraph => !run.paragraphs.includes(paragraph));
-  if (!held.first) return { leadIns, hold: held };
-  // The kept paragraph was deleted or merged: the text now continues in the typed one.
-  const first = run.paragraphs.includes(held.first) ? held.first : typing;
-  return { leadIns: [...leadIns, ...run.paragraphs.slice(run.paragraphs.indexOf(first))], hold: { question: run.question, first } };
+  return {
+    leadIns: first ? [...leadIns, ...run.paragraphs.slice(run.paragraphs.indexOf(first))] : leadIns,
+    hold: { question: run.question, first }
+  };
 }

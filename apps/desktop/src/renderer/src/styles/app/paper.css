@@ -456,6 +456,11 @@ img.ProseMirror-separator {
   cursor: text;
 }
 
+/* The foot of a page that the next question left for the following page is no place to write. */
+.chalklee-editor-content > :is(.node-question, .node-questionGroup):has(+ .chalklee-page-gap) > .chalklee-question-object > .chalklee-question-outside-gap-target {
+  display: none;
+}
+
 .chalklee-question-outside-gap-target:hover::after {
   content: "";
   position: absolute;

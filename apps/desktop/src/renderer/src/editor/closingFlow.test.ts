@@ -18,41 +18,55 @@ describe("letter closing pagination", () => {
     root.querySelector(".node-questionGroup")!.insertAdjacentHTML("beforebegin", '<div data-chalklee-page-break></div>');
     expect(chalkLeeQuestionLeadIns(root)).toEqual([]);
   });
-  it("keeps typed paragraphs before a question on their page until the caret leaves them", () => {
-    const { document } = parseHTML('<main><div class="chalklee-editor-content"><section class="chalklee-question-object">1.</section><p></p><span class="chalklee-page-gap"></span><section class="chalklee-question-object">2.</section></div></main>');
-    const content = document.querySelector(".chalklee-editor-content")! as unknown as HTMLElement;
-    const typed = content.querySelector("p")! as unknown as HTMLElement;
-    let shown = new Set<HTMLElement>(chalkLeeQuestionLeadIns(content)), hold: ChalkLeeLeadInHold | undefined;
-    const layout = (typing?: HTMLElement) => {
-      const result = chalkLeeHeldQuestionLeadIns(content, typing, hold, shown);
-      shown = new Set(result.leadIns);
-      hold = result.hold;
-      return result.leadIns.map(paragraph => paragraph.textContent);
+  it("keeps typed paragraphs before a question where typing began, and off the foot a question left", () => {
+    const paper = (gap: string) => {
+      const { document } = parseHTML(`<main><div class="chalklee-editor-content"><section class="chalklee-question-object">1.</section><p></p>${gap}<section class="chalklee-question-object">2.</section></div></main>`);
+      const content = document.querySelector(".chalklee-editor-content")! as unknown as HTMLElement;
+      let shown = new Set<HTMLElement>(chalkLeeQuestionLeadIns(content)), hold: ChalkLeeLeadInHold | undefined;
+      const layout = (typing?: HTMLElement) => {
+        const result = chalkLeeHeldQuestionLeadIns(content, typing, hold, shown);
+        shown = new Set(result.leadIns);
+        hold = result.hold;
+        return result.leadIns.map(paragraph => paragraph.textContent);
+      };
+      const line = (after: HTMLElement) => {
+        const added = document.createElement("p") as unknown as HTMLElement;
+        after.after(added);
+        return added;
+      };
+      return { typed: content.querySelector("p")! as unknown as HTMLElement, layout, line };
     };
-    // Typing into the empty line at the foot of page 1 leaves it there, through Delete and Enter.
-    typed.textContent = "s";
-    expect(layout(typed)).toEqual([]);
-    typed.textContent = "";
-    expect(layout(typed)).toEqual([]);
-    typed.textContent = "sss";
-    const next = document.createElement("p") as unknown as HTMLElement;
-    typed.after(next);
-    expect(layout(next)).toEqual([]);
-    next.textContent = "ss";
-    expect(layout(next)).toEqual([]);
-    // Once the caret has left, the line before the question opens it as usual.
-    expect(layout()).toEqual(["ss"]);
 
-    // An introduction that already opens the question stays with it while it is rewritten or extended.
-    next.textContent = "";
-    expect(layout(next)).toEqual([""]);
-    next.textContent = "Read the passage below.";
-    const added = document.createElement("p") as unknown as HTMLElement;
-    next.after(added);
-    expect(layout(added)).toEqual(["Read the passage below.", ""]);
+    // Question 2 starts the next page: the line typed at the foot of page 1 goes to that page and stays there through Delete and Enter.
+    const foot = paper('<span class="chalklee-page-gap"></span>');
+    foot.typed.textContent = "s";
+    expect(foot.layout(foot.typed)).toEqual(["s"]);
+    foot.typed.textContent = "";
+    expect(foot.layout(foot.typed)).toEqual([""]);
+    foot.typed.textContent = "sss";
+    const next = foot.line(foot.typed);
+    expect(foot.layout(next)).toEqual(["sss", ""]);
+    next.textContent = "ss";
+    expect(foot.layout(next)).toEqual(["sss", "ss"]);
+    // Once the caret has left, the line before the question opens it as usual.
+    expect(foot.layout()).toEqual(["ss"]);
+
+    // On the same page as the question, typed lines stay where they are until the caret leaves them.
+    const page = paper("");
+    page.typed.textContent = "s";
+    expect(page.layout(page.typed)).toEqual([]);
+    page.typed.textContent = "Read the passage.";
+    const added = page.line(page.typed);
+    expect(page.layout(added)).toEqual([]);
     added.textContent = "Then answer.";
-    expect(layout(added)).toEqual(["Read the passage below.", "Then answer."]);
-    expect(layout()).toEqual(["Then answer."]);
+    expect(page.layout(added)).toEqual([]);
+    expect(page.layout()).toEqual(["Then answer."]);
+    // An introduction that already opens the question stays with it while it is rewritten or extended.
+    added.textContent = "";
+    expect(page.layout(added)).toEqual([""]);
+    added.textContent = "Then answer below.";
+    const last = page.line(added);
+    expect(page.layout(last)).toEqual(["Then answer below.", ""]);
   });
   it("keeps short shared-choice instructions with the first option without binding a long passage", () => {
     const { document } = parseHTML('<main><section data-chalklee-region="material"><p>Match the people with the activities.</p></section><div class="react-renderer node-optionGroup"><section data-chalklee-options>A. First activity</section></div></main>');
