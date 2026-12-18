@@ -130,7 +130,7 @@ import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
-import { ChalkLeeTypesetScope, ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
+import { ChalkLeeTypesetStrip } from "./ChalkLeeTypesetStrip";
 import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { chalkLeeCurrentRunningPreset } from "../../../shared/document/paperPresets";
@@ -5308,7 +5308,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           ), false)}
         </div>
         <span className="chalklee-toolbar-spacer" />
-        {typesetting && editor && !typesetKind ? <ChalkLeeTypesetScope /> : null}
         <div className="chalklee-toolbar-overflow-menu">
           <button
             type="button"

@@ -187,12 +187,3 @@ function LineHeight({ value, shown, disabled, onPick }: { value: number | null; 
     </div> : null}
   </div>;
 }
-
-/**
- * While nothing is picked, what the greyed controls wait for, in words at the toolbar's right end beside 排版. Once a
- * kind is picked, the panel's page and the tag beside it on the paper name it.
- */
-export function ChalkLeeTypesetScope() {
-  // It shows whole or not at all: the empty mark first lets it leave a narrow window for the controls.
-  return <span className="chalklee-typeset-scope"><i aria-hidden="true" /><span>点选卷面上的内容</span></span>;
-}
