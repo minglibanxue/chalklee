@@ -40,7 +40,12 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPrev
           <small>{preset.name}</small>
         </button>
       ));
-  return row ? <ChalkLeeLookChoices title="编号" detail={current ? null : "自定义"} label="题号样式" current={current ?? ""}>{thumbs}</ChalkLeeLookChoices>
+  // The numbers' colour alone, whichever look they are in.
+  const colour = { value: numbering?.color ?? null, reset: "自动", onChange: (color: string | null) => {
+    const { color: _color, ...rest } = numbering ?? {};
+    pick(color ? { ...rest, color } : rest);
+  } };
+  return row ? <ChalkLeeLookChoices title="编号" detail={current ? null : "自定义"} label="题号样式" current={current ?? ""} colour={colour}>{thumbs}</ChalkLeeLookChoices>
     : <div className="chalklee-box-style-thumbs chalklee-question-numbering-styles" role="group" aria-label="题号样式">{thumbs}</div>;
 }
 

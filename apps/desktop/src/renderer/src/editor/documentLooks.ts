@@ -3,8 +3,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
-import { chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
+import { chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeColourVariables, chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeDecorationsWithoutMarks } from "../../../shared/document/paperMarks";
 import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
@@ -115,6 +115,14 @@ export function chalkLeeHeadingLevelPresetTransaction(state: EditorState, look: 
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (look.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;
+}
+
+/** One undoable step that draws one level's headings in a colour of their own, or in the layout's again (null). */
+export function chalkLeeHeadingLevelColourTransaction(state: EditorState, level: number, color: string | null) {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const css = chalkLeeDesignWithHeadingLevelColour(design?.css, level, color ? chalkLeeColourVariables(color) : null);
+  if (css === (design?.css ?? "")) return null;
+  return state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
 }
 
 /** One undoable step that gives every answer and analysis the preset's look; a filled look also prints backgrounds. */

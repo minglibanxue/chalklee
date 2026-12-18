@@ -224,6 +224,35 @@ const paletteMarked = (css: string, palette: ChalkLeePalette | null) => {
   return palette ? `/* chalklee-palette: ${palette.id} */\n${plain}` : plain;
 };
 
+/** The colour one kind's look is drawn in most, as a frame or a line: what its 颜色 shows. Null for black and greys. */
+export function chalkLeeMainColour(value: unknown): string | null {
+  const counts = new Map<string, number>();
+  for (const found of JSON.stringify(value ?? null).match(HEX) ?? []) {
+    const hex = full(found), color = chalkLeeColorOf(hex);
+    if (isNeutral(color)) continue;
+    // Strong colours count first: a pale fill is a tint of the colour, not the colour.
+    counts.set(hex, (counts.get(hex) ?? 0) + (strengthOf(color.light) === "strong" ? 100 : 1));
+  }
+  return [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
+}
+
+/**
+ * One kind's look in a colour of the teacher's own, as 配色 does the whole look: its main colour and the tints of it
+ * take the new one; black, greys and colours of another hue stay.
+ */
+export function chalkLeeInColour<T>(value: T, color: string): T {
+  const main = chalkLeeMainColour(value), palette = chalkLeeCustomPalette(color);
+  if (!main || !palette) return value;
+  const colours: LookColours = { primary: main, secondary: null, exact: new Map([[main, { which: "primary", strength: "strong" }]]), palette: null };
+  return painted(value, colours, ({ strength }) => palette.primary[strength]);
+}
+
+/** The layout's colour variables for a colour of the teacher's own, to set on one kind alone: its own and a deeper shade, and a tint. */
+export function chalkLeeColourVariables(color: string): string | null {
+  const palette = chalkLeeCustomPalette(color);
+  return palette ? `--design-primary: ${palette.primary.strong}; --design-secondary: ${palette.secondary.strong}; --design-soft: ${palette.primary.soft};` : null;
+}
+
 /** Whether a look has colours a palette can change: the plain look has none. */
 export const chalkLeeLookHasColours = (look: ChalkLeeColouredLook): boolean => Boolean(look.design?.css.trim()) && coloursOf(look) !== null;
 

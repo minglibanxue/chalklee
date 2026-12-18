@@ -1,15 +1,16 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeDesignHeadingLevelRules, compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { useCallback, useEffect, useId, useMemo, useRef } from "react";
-import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
+import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelColour, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
   type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { useLookHover } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
-import { chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
+import { chalkLeeHeadingLevelColourTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
+import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
@@ -167,7 +168,12 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
     apply(numbered);
     if (changed) stripNotice(stripped, "，编号放进标题的色块");
   };
-  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${chalkLeeHeadingLevelName(level)}的样式`} current={current?.id}>
+  // A look drawn in the layout's colours can take one of its own for this level alone; a plain one has none to change.
+  const own = chalkLeeHeadingLevelColour(css, level);
+  const coloured = own !== null || /var\(--design-(primary|secondary|soft)\b/.test(chalkLeeDesignHeadingLevelRules(css, level));
+  const colour = coloured ? { value: own, shown: chalkLeeLookSwatch({ design: { css: css ?? "" } })?.primary ?? null, reset: "跟随配色",
+    onChange: (color: string | null) => apply(chalkLeeHeadingLevelColourTransaction(editor.state, level, color)) } : null;
+  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${chalkLeeHeadingLevelName(level)}的样式`} current={current?.id} colour={colour}>
       {looks.map(({ look, css: lookCss }) => (
         <button key={look.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === look.id} title={look.name}
           onMouseEnter={() => hover.enter(lookCss)} onMouseLeave={hover.leave}

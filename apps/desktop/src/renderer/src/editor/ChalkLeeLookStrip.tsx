@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 
 /**
  * Looks to choose from in one row that scrolls sideways, as the templates are first in 排版. The one in use (the child
@@ -68,19 +69,31 @@ export function ChalkLeeLookStrip({ label, current, children }: {
   </div>;
 }
 
+/** The colour of one kind alone, under its looks as 配色 is under the templates. */
+export interface ChalkLeeLookColour {
+  /** The colour chosen for it; null where it has none of its own. */
+  value: string | null;
+  /** What it is drawn in, where none is chosen. */
+  shown?: string | null;
+  /** What having none is called (跟随配色, 自动); null offers no such choice. */
+  reset?: string | null;
+  onChange(color: string | null): void;
+}
+
 /**
  * A kind's looks on its page, right under the line to ChalkLee AI and before the settings to change them by hand: one
- * row of them, the one in use among them. Where they come in groups (本文档、我的样式、预设), 全部 lays them all out in
- * their groups in place of the row.
+ * row of them, the one in use among them, as the templates are first in 排版; 全部 lays them all out, in their groups
+ * where they come in groups (本文档、我的样式、预设), and a kind drawn in a colour has the colour under them.
  */
-export function ChalkLeeLookChoices({ title, detail, label, current, all, children }: {
+export function ChalkLeeLookChoices({ title, detail, label, current, all, colour, children }: {
   title: string;
   /** Said beside the title, as 自定义 for a look none of these is. */
   detail?: string | null;
   label: string;
   current?: unknown;
-  /** Every look in its group, shown by 全部. */
+  /** Every look in its group, shown by 全部; the looks of the row side by side, without. */
   all?: () => ReactNode;
+  colour?: ChalkLeeLookColour | null;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -88,12 +101,18 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, childr
     <header>
       <strong>{title}</strong>
       {detail ? <span>{detail}</span> : null}
-      {all ? <button type="button" className="chalklee-property-action chalklee-look-choices-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <button type="button" className="chalklee-property-action chalklee-look-choices-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         {open ? <>收起<ChevronUp size={13} aria-hidden="true" /></> : <>全部<ChevronRight size={13} aria-hidden="true" /></>}
-      </button> : null}
+      </button>
     </header>
-    {open && all ? all() : <div className="chalklee-property-card chalklee-look-strip-card">
-      <ChalkLeeLookStrip label={label} current={current}>{children}</ChalkLeeLookStrip>
+    {open ? all?.() ?? <div className="chalklee-box-style-thumbs chalklee-look-choices-grid" role="group" aria-label={label}>{children}</div> : null}
+    {open && !colour ? null : <div className="chalklee-property-card chalklee-look-strip-card">
+      {open ? null : <ChalkLeeLookStrip label={label} current={current}>{children}</ChalkLeeLookStrip>}
+      {colour ? <div className="chalklee-property-row chalklee-look-colour">
+        <span>颜色</span>
+        <ChalkLeeStyleColor label={`${title === "样式" ? label.replace(/的样式$/, "") : title}的颜色`} value={colour.value} shown={colour.shown ?? null}
+          auto={colour.reset ?? undefined} reset={colour.reset ?? null} onChange={colour.onChange} />
+      </div> : null}
     </div>}
   </section>;
 }

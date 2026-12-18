@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeLookHasColours, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
+import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeInColour, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 const layout = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === name)!;
@@ -92,6 +92,21 @@ describe("palettes", () => {
     expect(painted.design!.css).toContain(two.secondary.strong);
     expect(chalkLeePaletteNamed("#8a1538 和 #e8a317")?.id).toBe(two.id);
     expect(chalkLeePaletteNamed("#8a1538-#e8a317-#000000")).toBeNull();
+  });
+
+  it("draws one kind's look in a colour of its own, leaving black, greys and other hues", () => {
+    const style = { border: { color: "#1f2d5c", widthPt: 1, style: "solid" }, background: "#eef1f8", frame: { label: "例", accentColor: "#1f2d5c", textColor: "#111111", warnColor: "#cc4e00" } };
+    expect(chalkLeeMainColour(style)).toBe("#1f2d5c");
+    const red = chalkLeeInColour(style, "#ce2c31");
+    expect(red.border.color).toBe("#ce2c31");
+    expect(red.frame.accentColor).toBe("#ce2c31");
+    // Its tint becomes the new colour's, and what is not of its colour stays.
+    expect(Math.abs(chalkLeeColorOf(red.background).hue - chalkLeeColorOf("#ce2c31").hue)).toBeLessThan(12);
+    expect(chalkLeeColorOf(red.background).light).toBeGreaterThan(.9);
+    expect(red.frame.textColor).toBe("#111111");
+    expect(red.frame.warnColor).toBe("#cc4e00");
+    expect(red.frame.label).toBe("例");
+    expect(chalkLeeMainColour({ color: "#60646c", rule: { color: "#111111" } })).toBeNull();
   });
 
   it("recolours a look ChalkLee AI wrote without naming its colours", () => {

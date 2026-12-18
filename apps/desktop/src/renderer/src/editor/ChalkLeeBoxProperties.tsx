@@ -18,6 +18,7 @@ import { chalkLeeRenameBoxKindTransaction, findChalkLeeBox } from "./extensions/
 import { chalkLeeBoxKindReader, chalkLeeBoxStyleTitle, chalkLeeQuestionFrameStyles } from "./boxKinds";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
+import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
 import { chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn } from "./questionCategories";
 import { chalkLeeBoxLabel, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -277,6 +278,13 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
     { title: "预设样式", groups: groups.filter(group => group.kind === "preset") }
   ];
 
+  // The look in use in a colour of the teacher's own, as a new look of the document's beside the one it came from.
+  const boxMain = currentStyle ? chalkLeeMainColour(currentStyle) : null;
+  const boxColour = currentName && currentStyle && boxMain ? { value: null, shown: boxMain, onChange: (color: string | null) => {
+    if (!color) return;
+    const choice = { name: currentName, style: chalkLeeInColour(currentStyle, color) };
+    apply(kind ? chalkLeeApplyBoxStyleToKindTransaction(editor.state, boxId, choice) : chalkLeeApplyBoxStyleTransaction(editor.state, boxId, choice));
+  } } : null;
   const thumbOf = (thumb: Thumb) => <BoxStyleThumb key={thumb.key} thumb={thumb} onPreview={onPreview}
     renaming={Boolean(thumb.saved) && renaming === thumb.saved!.id}
     onPick={() => apply(kind ? chalkLeeApplyBoxStyleToKindTransaction(editor.state, boxId, thumb.choice)
@@ -308,7 +316,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
       {/* The looks first, in a row under the line to ChalkLee AI as every kind's are; 全部 shows them in their groups. */}
       <div className={`${GALLERY} chalklee-look-choices-host`}>
         {galleryCss ? <style>{galleryCss}</style> : null}
-        <ChalkLeeLookChoices title="样式" label={`${kindName || "框"}的样式`} current={currentName ?? ""} all={() => <div className="chalklee-look-choices-all">
+        <ChalkLeeLookChoices title="样式" label={`${kindName || "框"}的样式`} current={currentName ?? ""} colour={boxColour} all={() => <div className="chalklee-look-choices-all">
           {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
           {sections.map(section => (
             <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
@@ -431,10 +439,14 @@ export function ChalkLeeFrameGallery({ editor, current, sample, onPick }: {
       <small>{item.title}</small>
     </button>
   );
+  // The look in use in a colour of the teacher's own, kept in the document beside the one it came from.
+  const currentStyle = current ? ownStyles?.[current] : undefined;
+  const main = currentStyle ? chalkLeeMainColour(currentStyle) : null;
+  const colour = currentStyle && main ? { value: null, shown: main, onChange: (color: string | null) => color && onPick({ name: current!, style: chalkLeeInColour(currentStyle, color) }) } : null;
   // In a row under the line to ChalkLee AI, as every kind's looks are; 全部 shows them in their groups.
   return <div className={`${GALLERY} chalklee-look-choices-host`}>
     {css ? <style>{css}</style> : null}
-    <ChalkLeeLookChoices title="样式" label="题目的样式" current={current ?? ""} all={() => <div className="chalklee-look-choices-all">
+    <ChalkLeeLookChoices title="样式" label="题目的样式" current={current ?? ""} colour={colour} all={() => <div className="chalklee-look-choices-all">
       <div className="chalklee-box-style-thumbs">{none}</div>
       {sections.map(section => (
         <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>

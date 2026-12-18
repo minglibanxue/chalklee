@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId } from "@chalklee/format";
 import {
   CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelLook,
-  chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, chalkLeeHeadingLevelPresets
+  chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, chalkLeeHeadingLevelColour,
+  chalkLeeHeadingLevelPresets
 } from "./headingPresets";
+import { chalkLeeColourVariables } from "./palettes";
 
 const preset = (id: string) => CHALKLEE_HEADING_PRESETS.find(item => item.id === id)!;
 const look = (level: number, name: string) => chalkLeeHeadingLevelPresets(level).find(item => item.name === name)!;
@@ -45,5 +47,27 @@ describe("a look for one level of headings", () => {
     expect(look(2, "箭头")).toMatchObject({ numbered: true, needsBackground: true });
     expect(look(1, "圆框")).toMatchObject({ numbered: false, needsBackground: false });
     expect(look(1, "胶囊").needsBackground).toBe(true);
+  });
+
+  it("gives a level a colour of its own that stays through other looks, and is no part of the look", () => {
+    let css = chalkLeeDesignWithHeadingPreset("", preset("band"));
+    css = chalkLeeDesignWithHeadingLevelColour(css, 2, chalkLeeColourVariables("#ce2c31"));
+    expect(chalkLeeHeadingLevelColour(css, 2)).toBe("#ce2c31");
+    expect(chalkLeeHeadingLevelColour(css, 3)).toBeNull();
+    // Still the look it was, for the level and for the whole set.
+    expect(chalkLeeCurrentHeadingLevelPreset(css, 2)?.name).toBe("色带");
+    expect(chalkLeeCurrentHeadingPreset(css)?.id).toBe("band");
+    // Another look for the level, or for every heading, keeps it.
+    css = chalkLeeDesignWithHeadingLevelPreset(css, look(2, "胶囊"));
+    expect(chalkLeeCurrentHeadingLevelPreset(css, 2)?.name).toBe("胶囊");
+    expect(chalkLeeHeadingLevelColour(css, 2)).toBe("#ce2c31");
+    css = chalkLeeDesignWithHeadingPreset(css, preset("tag"));
+    expect(chalkLeeHeadingLevelColour(css, 2)).toBe("#ce2c31");
+    // The layout's colour again.
+    css = chalkLeeDesignWithHeadingLevelColour(css, 2, null);
+    expect(chalkLeeHeadingLevelColour(css, 2)).toBeNull();
+    expect(css.trimEnd()).toBe(chalkLeeDesignWithHeadingPreset("", preset("tag")).trimEnd());
+    // Nothing but colours goes into the block.
+    expect(chalkLeeDesignWithHeadingLevelColour("", 2, "color: red } body { display: none")).toBe("");
   });
 });

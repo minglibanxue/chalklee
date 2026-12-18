@@ -4,7 +4,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef } from "react";
 import { EyeOff, ListTree } from "lucide-react";
 import {
-  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
+  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
   type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
@@ -13,7 +13,8 @@ import {
 import { AppSelect } from "../ui/AppSelect";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
-import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
+import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
+import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
@@ -68,6 +69,28 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         pick: () => apply(chalkLeeRunningStyleTransaction(editor.state, element, preset.style))
       }));
 
+  // Its colour alone, whichever look it is in: the header's words and line, the contents' title, the cover's colour.
+  const colour = ((): ChalkLeeLookColour | null => {
+    if (element === "header" || element === "footer") {
+      const line = headerFooter[element];
+      if (!chalkLeeRunningLineVisible(line)) return null;
+      const style = line?.style ?? {};
+      return { value: style.color ?? null, shown: chalkLeeRunningLook(headerFooter, line).color, onChange: color => color && apply(chalkLeeRunningStyleTransaction(editor.state, element,
+        { ...style, color, ...(style.rule ? { rule: { ...style.rule, color } } : {}) })) };
+    }
+    if (element === "toc") {
+      if (!layout.tableOfContents) return null;
+      const style = layout.tableOfContents.style ?? {};
+      return { value: style.accentColor ?? null, shown: chalkLeeTocLook(style).accentColor,
+        onChange: color => color && apply(chalkLeeTocStyleTransaction(editor.state, { ...style, accentColor: color })) };
+    }
+    if (!layout.cover) return null;
+    const style = layout.cover.style ?? {}, main = chalkLeeMainColour(style);
+    // A cover drawn in a colour takes the new one throughout; a plain one, on its title.
+    return { value: main ?? style.titleColor ?? null, shown: chalkLeeCoverLook(style).titleColor,
+      onChange: color => color && apply(chalkLeeCoverStyleTransaction(editor.state, main ? chalkLeeInColour(style, color) : { ...style, titleColor: color })) };
+  })();
+
   return (
     <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label={`${NAMES[element]}样式`}
       onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
@@ -75,7 +98,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
       <div className="chalklee-box-style-gallery">
         {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
         <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
-          current={thumbs.find(thumb => thumb.current)?.id ?? ""}>
+          current={thumbs.find(thumb => thumb.current)?.id ?? ""} colour={colour}>
           {thumbs.map(thumb => (
             <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
               onMouseEnter={() => onPreview(thumb.preview)} onMouseLeave={() => onPreview(null)}

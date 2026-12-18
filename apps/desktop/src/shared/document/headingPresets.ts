@@ -134,7 +134,7 @@ export function chalkLeeCurrentHeadingPreset(css: string | undefined): ChalkLeeH
 
 /** The document CSS with a heading preset in place of the headings' look, including looks given to one level. */
 export function chalkLeeDesignWithHeadingPreset(css: string | undefined, preset: ChalkLeeHeadingPreset): string {
-  return chalkLeeDesignWithHeadings(withoutLevelLooks(css), preset.css ? { id: preset.id, css: preset.css } : null);
+  return keepingColours(css, rest => chalkLeeDesignWithHeadings(withoutLevelLooks(rest), preset.css ? { id: preset.id, css: preset.css } : null));
 }
 
 /**
@@ -181,7 +181,7 @@ export function chalkLeeHeadingLevelPresets(level: number): readonly ChalkLeeHea
 
 /** The look of one level a document is in; null when the level is drawn some other way, by hand or by ChalkLee AI. */
 export function chalkLeeCurrentHeadingLevelPreset(css: string | undefined, level: number): ChalkLeeHeadingLevelPreset | null {
-  const drawn = chalkLeeDesignHeadingLevelRules(css, level);
+  const drawn = chalkLeeDesignHeadingLevelRules((css ?? "").replace(COLOUR_BLOCKS, ""), level);
   return chalkLeeHeadingLevelPresets(level).find(look => [look.id, ...look.alike].some(id =>
     chalkLeeDesignHeadingLevelRules(levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level), level) === drawn)) ?? null;
 }
@@ -191,8 +191,41 @@ export function chalkLeeCurrentHeadingLevelPreset(css: string | undefined, level
  * given to the level's headings by hand gives way to it. Every level in one preset's look is that preset again.
  */
 export function chalkLeeDesignWithHeadingLevelPreset(css: string | undefined, look: ChalkLeeHeadingLevelPreset): string {
-  const rest = (css ?? "").replace(levelBlock(look.level), "");
-  return chalkLeeDesignWithHeadingLevel(rest, look.level, look.css, CHALKLEE_HEADING_PRESETS);
+  return keepingColours(css, rest => chalkLeeDesignWithHeadingLevel(rest.replace(levelBlock(look.level), ""), look.level, look.css, CHALKLEE_HEADING_PRESETS));
+}
+
+/*
+ * A level's headings in a colour of their own (标题 1 in red while the rest keep the layout's): the layout's colour
+ * variables set again on the level, so whatever look it takes draws in it. A marked block of its own, kept when the
+ * level or the whole set takes another look, and no part of the look itself.
+ */
+const COLOUR_OPEN = "chalklee-heading-colour:";
+const COLOUR_CLOSE = "end chalklee-heading-colour";
+const COLOUR_BLOCKS = new RegExp(`/\\* ${COLOUR_OPEN} \\d \\*/[\\s\\S]*?/\\* ${COLOUR_CLOSE} \\*/\\n?`, "g");
+const colourBlock = (level: number) => new RegExp(`/\\* ${COLOUR_OPEN} ${level} \\*/\\n?([\\s\\S]*?)/\\* ${COLOUR_CLOSE} \\*/\\n?`);
+
+/** A change to the headings' look that leaves each level's own colour as it was. */
+function keepingColours(css: string | undefined, change: (rest: string) => string): string {
+  const text = css ?? "";
+  const kept = (text.match(COLOUR_BLOCKS) ?? []).map(block => block.endsWith("\n") ? block : `${block}\n`);
+  const next = change(text.replace(COLOUR_BLOCKS, ""));
+  if (!kept.length) return next;
+  const body = next.trimEnd();
+  return `${body ? `${body}\n` : ""}${kept.join("")}`;
+}
+
+/** The colour a level's headings are given of their own; null where they take the layout's. */
+export function chalkLeeHeadingLevelColour(css: string | undefined, level: number): string | null {
+  const body = colourBlock(level).exec(css ?? "")?.[1] ?? "";
+  return /--design-primary:\s*(#[0-9a-f]{6})\b/i.exec(body)?.[1]?.toLowerCase() ?? null;
+}
+
+/** The document CSS with a level's headings in a colour of their own, given as its variables; null takes the layout's again. */
+export function chalkLeeDesignWithHeadingLevelColour(css: string | undefined, level: number, variables: string | null): string {
+  const rest = (css ?? "").replace(colourBlock(level), "").trimEnd();
+  // Declarations of colours alone: nothing that could close the rule or the block.
+  if (!variables || !/^[\w\s:;#.,()%-]*$/.test(variables)) return rest ? `${rest}\n` : "";
+  return `${rest ? `${rest}\n` : ""}/* ${COLOUR_OPEN} ${level} */\nh${level} { ${variables} }\n/* ${COLOUR_CLOSE} */\n`;
 }
 
 /**
