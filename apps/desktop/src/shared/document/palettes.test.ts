@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeLookHasColours, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
+import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeLookHasColours, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 const layout = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === name)!;
@@ -75,6 +75,23 @@ describe("palettes", () => {
     const yellow = chalkLeePaletteById("#ffe629")!;
     expect(chalkLeeColorOf(yellow.primary.strong).light).toBeLessThan(.67);
     expect(chalkLeeColorOf(yellow.primary.soft).light).toBeGreaterThan(.93);
+  });
+
+  it("makes a palette of two colours of the teacher's own, and reads it back from the look", () => {
+    const two = chalkLeeCustomPalette("#8A1538-#e8a317")!;
+    expect(two.id).toBe("#8a1538-#e8a317");
+    expect(two.primary.strong).toBe("#8a1538");
+    // White words go on the second too, so a pale one is deepened like the first.
+    expect(chalkLeeColorOf(two.secondary.strong).light).toBeLessThan(.67);
+    expect(chalkLeeColorOf(two.secondary.strong).hue).toBeCloseTo(chalkLeeColorOf("#e8a317").hue, -1);
+    expect(chalkLeeCustomPaletteColours(two.id)).toEqual({ primary: "#8a1538", secondary: "#e8a317" });
+    expect(chalkLeeCustomPaletteColours("#8a1538")).toEqual({ primary: "#8a1538", secondary: null });
+    const own = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!;
+    const painted = chalkLeeTemplateInPalette(own, two);
+    expect(chalkLeePaletteOf(painted.design!.css)?.id).toBe(two.id);
+    expect(painted.design!.css).toContain(two.secondary.strong);
+    expect(chalkLeePaletteNamed("#8a1538 和 #e8a317")?.id).toBe(two.id);
+    expect(chalkLeePaletteNamed("#8a1538-#e8a317-#000000")).toBeNull();
   });
 
   it("recolours a look ChalkLee AI wrote without naming its colours", () => {

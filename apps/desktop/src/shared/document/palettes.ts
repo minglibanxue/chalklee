@@ -67,21 +67,40 @@ const apart = (left: number, right: number) => Math.min(Math.abs(left - right), 
 /** Hues this near are one colour to the eye: navy and sky, not sky and teal. */
 const SAME_HUE = 35;
 
-/** A palette made from one colour, such as a school's own, the second a deeper shade of it. Read back from its id. */
-export function chalkLeeCustomPalette(color: string): ChalkLeePalette | null {
-  if (!/^#[0-9a-f]{6}$/i.test(color)) return null;
-  let strong = full(color);
-  // White words are written on it, so a pale one is deepened until they can be read.
-  for (let step = 0; step < 12 && chalkLeeColorOf(strong).light > .66; step++) strong = mixed(strong, "#000000", .93);
-  const deep = mixed(strong, "#000000", .7);
+const CUSTOM = /^(#[0-9a-f]{6})(?:-(#[0-9a-f]{6}))?$/i;
+
+/** The colours a teacher chose for a palette of their own, read from its id: the second null where it follows the first. */
+export function chalkLeeCustomPaletteColours(id: string | null | undefined): { primary: string; secondary: string | null } | null {
+  const match = CUSTOM.exec(id ?? "");
+  return match ? { primary: full(match[1]), secondary: match[2] ? full(match[2]) : null } : null;
+}
+
+/**
+ * A palette of the teacher's own, such as a school's colours: one colour, the second a deeper shade of it, or two
+ * (`#8a1538-#cc4e00`) for the looks drawn in two. Read back from its id.
+ */
+export function chalkLeeCustomPalette(colors: string): ChalkLeePalette | null {
+  const chosen = chalkLeeCustomPaletteColours(colors);
+  if (!chosen) return null;
+  // White words are written on both, so a pale one is deepened until they can be read.
+  const readable = (color: string) => {
+    let strong = color;
+    for (let step = 0; step < 12 && chalkLeeColorOf(strong).light > .66; step++) strong = mixed(strong, "#000000", .93);
+    return strong;
+  };
+  const strong = readable(chosen.primary);
+  const second = chosen.secondary ? readable(chosen.secondary) : mixed(strong, "#000000", .7);
   const shades = (base: string, offset: number): ChalkLeeColorRole => role(base, mixed(base, "#ffffff", .5 - offset), mixed(base, "#ffffff", .12 - offset / 4), mixed(base, "#ffffff", .05 - offset / 4));
-  return { id: full(color), name: "自选", primary: shades(strong, 0), secondary: shades(deep, .04) };
+  return { id: chosen.secondary ? `${chosen.primary}-${chosen.secondary}` : chosen.primary, name: "自选", primary: shades(strong, 0), secondary: shades(second, chosen.secondary ? 0 : .04) };
 }
 
 /** A palette by the name a teacher says ("藏青", "藏青色") or a colour of their own ("#8a1538"). */
 export function chalkLeePaletteNamed(name: string): ChalkLeePalette | null {
   const said = name.trim();
-  return CHALKLEE_PALETTES.find(palette => palette.name === said || palette.name === said.replace(/色$/, "")) ?? (/^#[0-9a-f]{6}$/i.test(said) ? chalkLeeCustomPalette(said) : null);
+  const colours = said.match(/#[0-9a-f]{6}(?![0-9a-f])/gi) ?? [];
+  // One colour of their own, or two: "#8a1538 和 #cc4e00".
+  const own = colours.length && colours.length <= 2 && !said.replace(/#[0-9a-f]{6}/gi, "").replace(/[\s,，、和与\-]/g, "") ? chalkLeeCustomPalette(colours.join("-")) : null;
+  return CHALKLEE_PALETTES.find(palette => palette.name === said || palette.name === said.replace(/色$/, "")) ?? own;
 }
 
 export const chalkLeePaletteById = (id: string | null | undefined): ChalkLeePalette | null =>

@@ -511,7 +511,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、密封线、侧栏、水印等），完整替换现有装饰，null 删除全部" })),
       sealLine: Type.Optional(Type.Boolean({ description: "首页左页边的密封线，带学校、班级、姓名、考号；true 加上，false 去掉" })),
       watermark: Type.Optional(Type.String({ maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "每页正文下方的浅色斜字水印，如学校名；\"\" 去掉" })),
-      palette: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "整套外观换一种颜色，版面不变：document_style_read 的 palettes 中的名称，或 #RRGGBB 自选；null 恢复模板原色。老师说“换成绿色”“颜色和上次一样”时用它，不要逐处改 CSS 里的颜色" })),
+      palette: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "整套外观换一种颜色，版面不变：document_style_read 的 palettes 中的名称，或 #RRGGBB 自选，要两种颜色写 #RRGGBB-#RRGGBB（前主色、后辅色）；null 恢复模板原色。老师说“换成绿色”“颜色和上次一样”时用它，不要逐处改 CSS 里的颜色" })),
       saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
       layout: Type.Optional(Type.Union([
         Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),

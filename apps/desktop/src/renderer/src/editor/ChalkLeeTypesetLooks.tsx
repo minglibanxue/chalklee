@@ -64,6 +64,7 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
     row.scrollBy({ left: direction * Math.max(row.clientWidth - (tile?.offsetWidth ?? 0), 80), behavior: "smooth" });
   };
   const native = useMemo(() => template ? chalkLeeLookSwatch(template) : null, [template]);
+  const current = useMemo(() => chalkLeeLookSwatch(looks.own), [looks.own]);
   return <section className="chalklee-property-group chalklee-typeset-looks" aria-label="模板">
     <header>
       <span>模板</span>
@@ -90,10 +91,10 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
       {more.right ? <button type="button" className="chalklee-look-strip-arrow" data-side="right" aria-label="向右滚动模板"
         onMouseDown={event => event.preventDefault()} onClick={() => page(1)}><ChevronRight size={14} aria-hidden="true" /></button> : null}
       </div>
-      {looks.coloured ? <ChalkLeePalettes palette={palette} native={native}
+      {looks.coloured ? <ChalkLeePalettes palette={palette} native={native} current={current}
         onPreview={chosen => previewPalette(chosen, template)} onPick={chosen => applyPalette(chosen, template)} /> : null}
       {canSave ? <div className="chalklee-property-row chalklee-typeset-look-keep">
-        <span>{template && changed ? `${template.name}已修改` : "当前样子"}</span>
+        <span>{template && (changed || palette) ? `${template.name}已修改` : "当前样子"}</span>
         {updatable ? <button type="button" className="chalklee-property-action" title={`把“${template!.name}”更新为现在的样子`} onClick={() => void update(template!)}>更新模板</button> : null}
         <button type="button" className="chalklee-property-action" title="把现在的样子存为我的模板，任何文档都能用" onClick={save}>{updatable ? "存为新模板" : "存为模板"}</button>
       </div> : null}

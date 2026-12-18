@@ -250,12 +250,13 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   };
   const mine = [...(saved ?? [])].reverse();
   const native = useMemo(() => template ? chalkLeeLookSwatch(template) : null, [template]);
+  const current = useMemo(() => chalkLeeLookSwatch(looks.own), [looks.own]);
   return (
     <div className="chalklee-layout-gallery">
       {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套模板：${wish}`)} /> : null}
       {/* The colours, as on 排版's first page: every template below shows in them. */}
       {looks.coloured ? <div className="chalklee-property-card chalklee-layout-gallery-palettes">
-        <ChalkLeePalettes palette={palette} native={native}
+        <ChalkLeePalettes palette={palette} native={native} current={current}
           onPreview={chosen => looks.previewPalette(chosen, template)} onPick={chosen => looks.applyPalette(chosen, template)} />
       </div> : null}
       <div className="chalklee-box-style-gallery">
