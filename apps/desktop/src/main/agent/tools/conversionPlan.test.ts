@@ -145,7 +145,7 @@ describe("converting several originals from the assistant", () => {
   });
 
   it("refuses non-originals and reports the reason once when nothing can start", async () => {
-    await expect(tool.execute(toolArguments(tool, { path: "高一/期中/数学.chalklee" }), host)).rejects.toThrow("只能转换 PDF、DOC、DOCX、LaTeX 或 Markdown");
+    await expect(tool.execute(toolArguments(tool, { path: "高一/期中/数学.chalklee" }), host)).rejects.toThrow("只能转换 PDF、DOC、DOCX、EE、LaTeX 或 Markdown");
     await expect(tool.execute(toolArguments(tool, {}), host)).rejects.toThrow("请提供要转换的原稿");
     host.app!.startConversion = async () => { throw new Error("请先在设置的“ChalkLee AI”中配置模型。"); };
     await expect(tool.execute(toolArguments(tool, { path: "." }), host)).rejects.toThrow("请先在设置的“ChalkLee AI”中配置模型。");
