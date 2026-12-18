@@ -1123,8 +1123,14 @@
 /* Beside a badge that hangs left of the first line, the title is that line, and the words start below it. */
 .chalklee-question-frame-caption[data-hangs="true"] { position: absolute; top: 0; left: 100%; margin-left: .5em; font-weight: 700; }
 .chalklee-question-object[data-frame-title-line="true"] > .chalklee-question-object-content > div > [data-chalklee-region="stem"] { padding-top: 1.5em; }
-.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-question-frame-caption { pointer-events: none; }
-.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]) .chalklee-question-frame-caption[data-empty="true"] { display: none; }
+.chalklee-paper[data-layout-sample="true"] .chalklee-question-frame-caption { pointer-events: none; }
+.chalklee-paper[data-layout-sample="true"] .chalklee-question-frame-caption[data-empty="true"] { display: none; }
+/* 排版: a framed question pointed at offers its 小标题 where it prints, faint and in the title's own colours, until it
+   is typed into. */
+.chalklee-paper[data-typesetting="true"] .chalklee-question-object:hover > .chalklee-question-frame-label > .chalklee-question-frame-caption[data-empty="true"] { display: inline-block; }
+.chalklee-paper[data-typesetting="true"] .chalklee-question-object:hover > .chalklee-question-frame-label[data-label-empty="true"]:not(:focus-within) { opacity: .45; }
+.chalklee-paper[data-typesetting="true"] .chalklee-question-frame-caption[data-empty="true"] { color: inherit; font-weight: inherit; }
+.chalklee-paper[data-typesetting="true"] .chalklee-question-frame-label:has(> .chalklee-question-frame-caption) { cursor: text; }
 
 /* 答案解析样式的缩略图：一道题的答案和解析，标签与纸面上同样取 --design-solution-* 变量，正文画成灰线。 */
 .chalklee-solution-thumb { display: grid; gap: 3px; width: 100%; padding: 6px 7px; font-size: 7px; }

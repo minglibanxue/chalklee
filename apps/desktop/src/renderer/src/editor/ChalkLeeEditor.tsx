@@ -71,6 +71,7 @@ import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
+import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT } from "./ChalkLeeFrameLabel";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
 import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
@@ -5500,6 +5501,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               // 排版 takes a click on the paper before anything on it does (an image's drag, a formula): it picks a kind.
               onPointerDownCapture={typesetting && !isSample ? (event) => {
                   if (event.button !== 0 || !editor) return;
+                  // A framed question's 小标题 is typed where it prints: the click picks its class and goes on to the
+                  // title, an empty one opening as it does from 添加 › 小标题.
+                  const caption = event.target instanceof Element
+                    ? event.target.closest(".chalklee-question-frame-label")?.querySelector<HTMLElement>(":scope > [data-chalklee-frame-caption]") : null;
+                  if (caption) {
+                    const owner = chalkLeeTypesetTarget(caption.closest(".chalklee-question-object"), editor.view.dom, (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, null);
+                    if (owner && typesetKindRef.current?.kind !== owner.kind) pickTypesetKind({ kind: owner.kind, label: owner.label, at: chalkLeeTypesetPickAt(editor, owner.element) });
+                    event.preventDefault();
+                    event.stopPropagation();
+                    // The caret goes where the title was clicked; an empty one, or one clicked beside, opens at its end.
+                    const point = document.caretRangeFromPoint(event.clientX, event.clientY);
+                    if (caption.dataset.empty || !point || !caption.contains(point.startContainer)) caption.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
+                    else {
+                      caption.focus();
+                      document.getSelection()?.removeAllRanges();
+                      document.getSelection()?.addRange(point);
+                    }
+                    return;
+                  }
                   // A mark 整理 left on the paper is the place to look at, not the kind to restyle.
                   const tidy = chalkLeeTidyKey.getState(editor.state);
                   if (tidy?.items.length && event.target instanceof Element && event.target.closest(".chalklee-tidy-hit, .chalklee-tidy-question")) {

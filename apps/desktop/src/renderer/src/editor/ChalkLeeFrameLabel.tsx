@@ -204,7 +204,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
  * The words after a question's number on its frame, typed in place: Enter or leaving them keeps them, Esc too; an empty
  * one prints nothing and offers 添加标题 only while the question is being written.
  */
-/** Sent to a question's title on its frame to show it and put the caret in it. */
+/** Sent to a question's title on its frame to show it and put the caret at its end. */
 export const CHALKLEE_FRAME_CAPTION_OPEN_EVENT = "chalklee-frame-caption-open";
 
 function FrameCaption({ editor, caption, focusTransaction }: {
@@ -225,7 +225,18 @@ function FrameCaption({ editor, caption, focusTransaction }: {
   useEffect(() => {
     const element = textRef.current;
     if (!element) return;
-    const show = () => { setOpen(true); requestAnimationFrame(() => element.focus()); };
+    // The caret goes after what is there, to add to it.
+    const show = () => {
+      setOpen(true);
+      requestAnimationFrame(() => {
+        element.focus();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        range.collapse(false);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+      });
+    };
     element.addEventListener(CHALKLEE_FRAME_CAPTION_OPEN_EVENT, show);
     return () => element.removeEventListener(CHALKLEE_FRAME_CAPTION_OPEN_EVENT, show);
   }, []);
