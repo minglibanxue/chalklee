@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeQuestionCategoryOf, chalkLeeStyleKeyFor } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
@@ -236,6 +237,9 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const boxRef = useRef<HTMLDivElement>(null);
   const pieceRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState<Shown | null>(null);
+  /** Where the caret is drawn while the type menu has it. */
+  const [caretMark, setCaretMark] = useState<{ left: number; top: number; height: number; color: string } | null>(null);
+  const caretAtRef = useRef<number | null>(null);
   const quietRef = useRef(false);
   const spansRef = useRef(spans);
   spansRef.current = spans;
@@ -505,12 +509,37 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     if (editor.isDestroyed) return;
     const split = block?.type === "paragraph" ? block.offers.split : null;
     const heading = open && split && block ? editor.state.doc.nodeAt(block.at) : null;
-    if (!block || heading?.type.name !== "heading") { chalkLeeShowHeadingSplit(editor.view, null); return; }
+    if (!block || heading?.type.name !== "heading") {
+      chalkLeeShowHeadingSplit(editor.view, null);
+      caretAtRef.current = null;
+      setCaretMark(null);
+      return;
+    }
     const caret = editor.state.selection.from;
     const length = highlighted === CHALKLEE_TYPE_SPLIT ? chalkLeeHeadingTextOffset(heading, caret - block.at - 1)
-      : highlighted === CHALKLEE_TYPE_UNSPLIT ? 0 : undefined;
-    chalkLeeShowHeadingSplit(editor.view, { at: block.at, caret, ...length === undefined ? {} : { length } });
+      : highlighted === CHALKLEE_TYPE_UNSPLIT ? 0 : null;
+    chalkLeeShowHeadingSplit(editor.view, length === null ? null : { at: block.at, length });
+    caretAtRef.current = caret;
+    placeCaret();
   };
+  /** The caret as the paper draws it, over the paper: inserted among the words, it would change their spacing. */
+  const placeCaret = () => {
+    const at = caretAtRef.current;
+    if (at === null || editor.isDestroyed || at > editor.state.doc.content.size) { setCaretMark(null); return; }
+    const view = editor.view, coords = view.coordsAtPos(at);
+    const { node } = view.domAtPos(at);
+    const element = node instanceof Element ? node : node.parentElement;
+    const style = element ? getComputedStyle(element) : null;
+    const color = style && style.caretColor !== "auto" ? style.caretColor : style?.color ?? "currentColor";
+    setCaretMark({ left: coords.left, top: coords.top, height: coords.bottom - coords.top, color });
+  };
+  useEffect(() => {
+    if (!caretMark) return;
+    const place = () => placeCaret();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
+  });
 
   /** 正文 for a framed block: its frame goes, what it held stays where it was, one place up. */
   const unwrapBox = (boxAt: number, innerAt: number | null) => {
@@ -590,6 +619,8 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   const box = shown?.box ?? null;
   const piece = shown?.piece ?? null;
   return <>
+    {caretMark ? createPortal(<span className="chalklee-split-caret" aria-hidden="true"
+      style={{ left: caretMark.left, top: caretMark.top, height: caretMark.height, background: caretMark.color }} />, document.body) : null}
     <div ref={blockRef} className="chalklee-block-type-tag" style={shown ? undefined : hidden}
       data-value={shown ? shown.value : undefined} aria-hidden={shown ? undefined : true}>
       {shown && block ? <AppSelect className="chalklee-type-tag" label="段落类型" menuHeight={TYPE_MENU_HEIGHT} onOpen={showLess} title="段落类型" menuWidth="fit"

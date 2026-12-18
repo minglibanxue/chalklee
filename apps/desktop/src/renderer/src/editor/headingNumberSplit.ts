@@ -19,11 +19,8 @@ export function chalkLeeHeadingNumberPart(heading: ProseMirrorNode, set: unknown
   return chalkLeeHeadingTypedNumber(text);
 }
 
-/**
- * While a heading's type menu is open the caret is hidden: the paper shows where it was (`caret`), and, with a split
- * highlighted in the menu, the heading drawn as it would be (`length`, as `numberLength`).
- */
-export type ChalkLeeHeadingSplitPreview = { at: number; caret: number; length?: number };
+/** A split highlighted in a heading's type menu: the heading at `at` drawn as it would be (`length`, as `numberLength`). */
+export type ChalkLeeHeadingSplitPreview = { at: number; length: number };
 export const CHALKLEE_HEADING_NUMBERS = new PluginKey<{ preview: ChalkLeeHeadingSplitPreview | null }>("chalkleeHeadingNumbers");
 
 export function chalkLeeShowHeadingSplit(view: EditorView, preview: ChalkLeeHeadingSplitPreview | null) {

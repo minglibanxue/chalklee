@@ -152,15 +152,8 @@ const HEADING_NUMBERS = CHALKLEE_HEADING_NUMBERS as unknown as PluginKey<{ previ
 
 function headingNumbers(doc: ProseMirrorNode, preview: ChalkLeeHeadingSplitPreview | null): DecorationSet {
   const found: Decoration[] = [];
-  if (preview && preview.caret >= 0 && preview.caret <= doc.content.size) {
-    found.push(PaperDecoration.widget(preview.caret, view => {
-      const caret = view.dom.ownerDocument.createElement("span");
-      caret.className = "chalklee-split-caret";
-      return caret;
-    }, { side: -1, key: "split-caret", ignoreSelection: true }));
-  }
   doc.forEach((node, offset) => {
-    const length = preview?.at === offset && preview.length !== undefined ? preview.length : node.attrs.numberLength;
+    const length = preview?.at === offset ? preview.length : node.attrs.numberLength;
     const part = node.type.name === "heading" ? chalkLeeHeadingNumberPart(node, length) : null;
     const from = part ? chalkLeeHeadingTextPosition(node, part.from) : null, to = part ? chalkLeeHeadingTextPosition(node, part.to) : null;
     if (from !== null && to !== null && to > from) found.push(PaperDecoration.inline(offset + 1 + from, offset + 1 + to, { class: "chalklee-heading-number", "data-chalklee-heading-number": "" }));

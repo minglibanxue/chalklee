@@ -30,14 +30,10 @@
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2) "." counter(chalklee-heading-3); margin-right: .6em; }
 .chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-3) "."; margin-right: .25em; }
 
-/* Where the caret was while a heading's type menu has it, so a split made there can be seen before it is made. */
+/* Where the caret was while a heading's type menu has it, drawn over the paper so the words keep their spacing. */
 .chalklee-split-caret {
-  display: inline-block;
-  width: 0;
-  height: 1.15em;
-  margin: 0 -.75px;
-  vertical-align: text-bottom;
-  border-left: 1.5px solid currentColor;
+  position: fixed;
+  z-index: 40;
+  width: 1px;
   pointer-events: none;
 }
-@media print { .chalklee-split-caret { display: none; } }
