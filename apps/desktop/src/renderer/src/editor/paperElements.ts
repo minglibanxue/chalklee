@@ -9,6 +9,8 @@ import {
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
 import { chalkLeeWithPageDecoration, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
+import { chalkLeeWithDecorationPreset } from "../../../shared/document/decorationPresets";
+import { chalkLeeLookPalette } from "../../../shared/document/palettes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -159,10 +161,28 @@ export function chalkLeeWatermarkTransaction(state: EditorState, change: Partial
  * index set as asked, or, with nothing asked, the drawing at the index taken off.
  */
 export function chalkLeePageDecorationTransaction(state: EditorState, index: number | null, change: Partial<ChalkLeePagePicture> | null) {
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  return page ? withPageDecorations(state, decorations => chalkLeeWithPageDecoration(decorations, page, index, change)) : null;
+}
+
+/** The page's drawings with a built-in decoration added in the document's colours, or taken off; for a preview. */
+export function chalkLeeDecorationPresetDecorations(state: EditorState, id: string): ChalkLeePageDecoration[] | null {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (!layout || !page) return null;
-  const decorations = chalkLeeWithPageDecoration(layout.pageDecorations, page, index, change);
+  return chalkLeeWithDecorationPreset(layout.pageDecorations, page, id, chalkLeeLookPalette((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css));
+}
+
+/** One undoable step that adds a built-in decoration, or takes it off where it is drawn. */
+export function chalkLeeDecorationPresetTransaction(state: EditorState, id: string) {
+  const decorations = chalkLeeDecorationPresetDecorations(state, id);
+  return decorations ? withPageDecorations(state, () => decorations) : null;
+}
+
+function withPageDecorations(state: EditorState, change: (decorations: readonly ChalkLeePageDecoration[] | undefined) => ChalkLeePageDecoration[]) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return null;
+  const decorations = change(layout.pageDecorations);
   if (JSON.stringify(decorations) === JSON.stringify(layout.pageDecorations ?? [])) return null;
   const next = { ...layout };
   if (decorations.length) next.pageDecorations = decorations;

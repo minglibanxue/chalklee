@@ -732,5 +732,9 @@
 .chalklee-decoration-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .chalklee-decoration-thumb-paper { height: auto; box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }
 .chalklee-decoration-thumb-paper > img { position: absolute; display: block; }
+.chalklee-decoration-thumb-paper > img:only-child:not([style]) { inset: 0; width: 100%; height: 100%; }
 .chalklee-decoration-add .chalklee-decoration-thumb-paper { display: grid; place-items: center; color: var(--cm-ui-muted); background: var(--cm-ui-surface); }
 .chalklee-decoration-actions { justify-content: flex-end; gap: 6px; }
+/* In the row of built-in ones a page stands at the row's height, its width from the paper's shape. */
+:is(.chalklee-look-strip, .chalklee-look-choices-grid) .chalklee-decoration-thumb-paper { align-self: center; width: auto; height: 72px; }
+.chalklee-box-style-thumb:disabled { opacity: .45; cursor: default; }

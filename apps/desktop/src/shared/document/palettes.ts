@@ -262,6 +262,17 @@ export function chalkLeeLookSwatch(look: ChalkLeeColouredLook): { primary: strin
   return colours ? { primary: colours.primary, secondary: colours.secondary ?? colours.primary } : null;
 }
 
+/**
+ * The palette a look is drawn in, for something new drawn in it: the one it was given, or one made of its own two
+ * colours. A look without colours takes the first palette.
+ */
+export function chalkLeeLookPalette(css: string | undefined): ChalkLeePalette {
+  const given = chalkLeePaletteOf(css);
+  if (given) return given;
+  const swatch = chalkLeeLookSwatch({ design: { css: css ?? "" } });
+  return (swatch && chalkLeeCustomPalette(swatch.secondary === swatch.primary ? swatch.primary : `${swatch.primary}-${swatch.secondary}`)) || CHALKLEE_PALETTES[0];
+}
+
 /** A look drawn in a palette; its own shapes, words and sizes stay. */
 export function chalkLeeLookInPalette(look: ChalkLeeColouredLook, palette: ChalkLeePalette): ChalkLeeColouredLook {
   const colours = coloursOf(look);

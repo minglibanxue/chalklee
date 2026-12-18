@@ -14,7 +14,8 @@ import { AppSelect } from "../ui/AppSelect";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
-import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
+import { chalkLeeInColour, chalkLeeLookPalette, chalkLeeMainColour } from "../../../shared/document/palettes";
+import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf } from "../../../shared/document/decorationPresets";
 import {
   CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark,
   type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
@@ -27,7 +28,7 @@ import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
-  chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
+  chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
@@ -154,7 +155,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
               </button>
             ))}
           </ChalkLeeLookChoices> : null}
-          {element === "decoration" ? <DecorationSettings editor={editor} layout={layout} chosen={picture} onChoose={index => onPicture?.(index)}
+          {element === "decoration" ? <DecorationSettings editor={editor} layout={layout} chosen={picture} onChoose={index => onPicture?.(index)} onPreview={onPreview}
+            onPreset={id => apply(chalkLeeDecorationPresetTransaction(editor.state, id))}
             onChange={(index, change) => apply(chalkLeePageDecorationTransaction(editor.state, index, change))} /> : null}
           {element === "watermark" ? <WatermarkSettings editor={editor} layout={layout} onChange={change => apply(chalkLeeWatermarkTransaction(editor.state, change))} /> : null}
           {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
@@ -310,11 +312,14 @@ const DRAWN_PLACES = { left: "左页边", right: "右页边", content: "正文�
  * What is drawn on the page besides the seal and watermark: a template's or ChalkLee AI's drawings, and pictures the
  * teacher adds. Each shows on a small page; a picture chosen is framed on the paper, where it is dragged into place.
  */
-function DecorationSettings({ editor, layout, chosen, onChoose, onChange }: {
+function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPreset, onChange }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
   chosen: number | null;
   onChoose(index: number | null): void;
+  onPreview(preview: ChalkLeePaperStylePreview | null): void;
+  /** A built-in decoration added, or taken off where it is drawn. */
+  onPreset(id: string): void;
   onChange(index: number | null, change: Partial<ChalkLeePagePicture> | null): void;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -325,7 +330,15 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onChange }: {
     .filter(({ decoration }) => !isChalkLeeSeal(decoration) && !isChalkLeeWatermark(decoration));
   const current = items.find(item => item.index === chosen) ?? null;
   const full = chalkLeePageDecorationsFull(decorations);
-  const name = (item: typeof items[number]) => item.picture ? `图片 ${items.filter(other => other.picture).indexOf(item) + 1}` : DRAWN_PLACES[item.decoration.place];
+  const name = (item: typeof items[number]) => item.picture ? `图片 ${items.filter(other => other.picture).indexOf(item) + 1}`
+    : CHALKLEE_DECORATION_PRESETS.find(preset => preset.id === chalkLeeDecorationPresetOf(item.decoration))?.name ?? DRAWN_PLACES[item.decoration.place];
+  const shown = new Set(decorations.map(chalkLeeDecorationPresetOf));
+  // The built-in ones in the document's colours, each on a small page: pressed where it is drawn, and a click adds or takes it off.
+  const presets = useMemo(() => {
+    const palette = chalkLeeLookPalette((editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css), { width, height } = chalkLeePageSize(page);
+    return CHALKLEE_DECORATION_PRESETS.map(preset => ({ ...preset, sample: chalkLeeDecorationPresetSample(preset.id, palette, height / width) }));
+  }, [page, editor.state.doc.attrs.runtimeDesign]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ratio = `${chalkLeePageSize(page).width} / ${chalkLeePageSize(page).height}`;
   // A new picture, or another in place of the one chosen; it keeps its place and size.
   const choosePicture = async (replacing: number | null) => {
     if (choosing) return;
@@ -344,21 +357,37 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onChange }: {
     }
   };
   const depth = current?.picture ? choices(PICTURE_DEPTHS, current.picture.opacity) : null;
+  const previewOf = (id: string): ChalkLeePaperStylePreview | null => { const next = chalkLeeDecorationPresetDecorations(editor.state, id); return next ? { element: "decoration", decorations: next } : null; };
   return <>
-    <section className="chalklee-inspector-section" aria-label="装饰">
+    <ChalkLeeLookChoices title="内置" label="内置装饰" current={presets.find(preset => shown.has(preset.id))?.id ?? ""}>
+      {presets.map(preset => {
+        const on = shown.has(preset.id), blocked = !on && full;
+        return <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={on} disabled={blocked}
+          title={blocked ? "页面上的装饰已经很多，先删掉一些" : on ? `去掉${preset.name}` : preset.name}
+          onMouseEnter={() => onPreview(previewOf(preset.id))} onMouseLeave={() => onPreview(null)} onFocus={() => onPreview(previewOf(preset.id))} onBlur={() => onPreview(null)}
+          onClick={() => { onPreview(null); onPreset(preset.id); }}>
+          <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: ratio }}>
+            {preset.sample ? <img src={preset.sample} alt="" /> : null}
+          </span>
+          <small>{preset.name}</small>
+        </button>;
+      })}
+    </ChalkLeeLookChoices>
+    <section className="chalklee-inspector-section" aria-label="本文档">
+      <header><strong>本文档</strong></header>
       <div className="chalklee-decoration-grid">
         {items.map(item => (
           <button key={item.index} type="button" className="chalklee-box-style-thumb" aria-pressed={item.index === chosen} title={name(item)}
             onClick={() => onChoose(item.index === chosen ? null : item.index)}>
-            <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: `${chalkLeePageSize(page).width} / ${chalkLeePageSize(page).height}` }}>
-              <DecorationThumb page={page} decoration={item.decoration} />
+            <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: ratio }}>
+              {((sample) => sample ? <img src={sample} alt="" /> : <DecorationThumb page={page} decoration={item.decoration} />)(chalkLeeDecorationPresetSampleOf(item.decoration, chalkLeePageSize(page).height / chalkLeePageSize(page).width))}
             </span>
             <small>{name(item)}</small>
           </button>
         ))}
         <button type="button" className="chalklee-box-style-thumb chalklee-decoration-add" disabled={full || choosing} title={full ? "页面上的装饰已经很多，先删掉一些" : "添加图片"}
           onClick={() => void choosePicture(null)}>
-          <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: `${chalkLeePageSize(page).width} / ${chalkLeePageSize(page).height}` }}>
+          <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: ratio }}>
             <ImagePlus size={18} strokeWidth={1.5} />
           </span>
           <small>添加图片</small>
