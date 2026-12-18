@@ -99,6 +99,31 @@ describe("title bar icon tooltips", () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("第 1、2、3、4、5 题请检查");
   });
 
+  it("opens a tooltip below a control when above it would reach into the title bar", () => {
+    const titlebar = document.querySelector<HTMLElement>(".app-titlebar")!;
+    titlebar.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 40, width: 800, height: 40 }) as DOMRect;
+    const save = document.createElement("button");
+    save.title = "保存（⌘/Ctrl+S）";
+    save.getBoundingClientRect = () => ({ left: 20, right: 52, top: 52, bottom: 84, width: 32, height: 32 }) as DOMRect;
+    document.body.append(save);
+    window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return (this.dataset.placement === "top" ? { left: 0, right: 72, top: 18, bottom: 44, width: 72, height: 26 } : { left: 0, right: 72, top: 92, bottom: 118, width: 72, height: 26 }) as DOMRect;
+    };
+    act(() => { save.dispatchEvent(new window.Event("pointerover", { bubbles: true })); vi.advanceTimersByTime(320); });
+    const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(tooltip.dataset.placement).toBe("bottom");
+    expect(Number.parseFloat(tooltip.style.top)).toBe(92);
+    act(() => { save.dispatchEvent(new window.Event("pointerout", { bubbles: true })); });
+
+    const lower = document.createElement("button");
+    lower.title = "插入题目";
+    lower.getBoundingClientRect = () => ({ left: 200, right: 232, top: 300, bottom: 332, width: 32, height: 32 }) as DOMRect;
+    document.body.append(lower);
+    window.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 180, right: 252, top: 266, bottom: 292, width: 72, height: 26 }) as DOMRect;
+    act(() => { lower.dispatchEvent(new window.Event("pointerover", { bubbles: true })); vi.advanceTimersByTime(320); });
+    expect(document.querySelector<HTMLElement>('[role="tooltip"]')!.dataset.placement).toBe("top");
+  });
+
   it("places dropdown option tooltips beside the menu and promotes them to the top layer", () => {
     const showPopover = vi.fn();
     const hidePopover = vi.fn();

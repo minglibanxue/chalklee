@@ -37,6 +37,14 @@ export function IconTooltipLayer() {
     element.style.marginLeft = "0px";
     element.style.marginTop = "0px";
     const rect = element.getBoundingClientRect();
+    // macOS draws its window buttons over the title bar, above anything the page shows there, so a tooltip that
+    // would rise into the title bar opens below its control instead.
+    const target = activeTargetRef.current;
+    const titlebar = document.querySelector(".app-titlebar");
+    if (tooltip.placement === "top" && target && titlebar && rect.top < titlebar.getBoundingClientRect().bottom) {
+      setTooltip({ ...tooltip, top: target.getBoundingClientRect().bottom + 8, placement: "bottom" });
+      return;
+    }
     const viewportInset = 8;
     const horizontalNudge = rect.left < viewportInset
       ? viewportInset - rect.left
