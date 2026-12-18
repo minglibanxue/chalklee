@@ -9,6 +9,14 @@
   margin: 0 auto;
 }
 
+/* Bold and italic in a Chinese face that has neither (宋体) are drawn slanted and thickened, as a printed paper and
+   Word draw them; the application's own type turns this off. */
+.chalklee-paper,
+#chalklee-print-root,
+#chalklee-paginated-print-root {
+  font-synthesis: weight style;
+}
+
 .chalklee-paper {
   --chalklee-placeholder-color: #9a9a9a;
   position: relative;

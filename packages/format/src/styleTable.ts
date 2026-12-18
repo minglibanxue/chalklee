@@ -498,6 +498,12 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
       declarations.push(`margin-left: ${look.textAlign === "center" || look.textAlign === "right" ? "auto" : "0"}`, `margin-right: ${look.textAlign === "center" ? "auto" : "0"}`);
     }
     if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`);
+    // An option's letter is part of the option to a teacher: it is set in the option's face, size, weight and colour.
+    if (key === "q.option" || chalkLeeCategoryStyleKey(key)?.region === "option") {
+      const letter = declarations.filter(declaration => /^(font-family|font-size|font-weight|font-style|color):/.test(declaration));
+      const letters = selector.split(", ").map(part => part.replace(/ p$/, " > .chalklee-option-marker")).join(", ");
+      if (letter.length) rules.push(`${letters} { ${letter.join("; ")}; }`);
+    }
     // A template may draw a heading's words on a tag of their own (胶囊): its fill is the heading's to a teacher, as
     // its words' colour is, so the tag takes both.
     const tag = [look.color ? "color: inherit;" : "", look.background ? `background-color: ${look.background};` : ""].filter(Boolean).join(" ");

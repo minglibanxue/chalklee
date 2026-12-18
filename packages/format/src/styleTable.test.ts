@@ -53,6 +53,17 @@ describe("ChalkLee style table", () => {
     expect(chalkLeeStyleTableCss(table({ h2: style("h2", {}) }))).toBe("");
   });
 
+  it("sets an option's letter in the option's face, size, weight and colour, of its class as well", () => {
+    const css = chalkLeeStyleTableCss(table({
+      "q.option": style("q.option", { fontFamilies: ["KaiTi"], fontSizePt: 12, fontWeight: "bold", color: "#c00000", spaceBeforePt: 6 }),
+      "q.2.option": style("q.2.option", { italic: true })
+    }));
+    expect(css).toContain("[data-chalklee-option] > .chalklee-option-marker { font-family: KaiTi; font-size: 12pt; font-weight: 700; color: #c00000; }");
+    expect(css).toContain('[data-chalklee-category="2"] [data-chalklee-option] > .chalklee-option-marker { font-style: italic; }');
+    // Nothing of the option's paragraphs: its spacing stays with its words.
+    expect(css).not.toMatch(/chalklee-option-marker \{[^}]*margin/);
+  });
+
   it("draws the words of a question in parts before its parts as its stem, of its class as well", () => {
     const part = (mode: string) => `.group[data-question-number-mode="${mode}"] [data-chalklee-region="material"] p`;
     expect(chalkLeeStyleSelector("q.stem")!.split(", ")).toEqual(['[data-chalklee-region="stem"] p', part("auto"), part("fixed")]);
