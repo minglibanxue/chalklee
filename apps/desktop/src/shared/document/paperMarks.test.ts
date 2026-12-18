@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationIssues, type ChalkLeePageDecoration } from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "./paperMarks";
+import { chalkLeePaperDecorationShows, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "./paperMarks";
 
 const page = CHALKLEE_STANDARD_APPEARANCE.page;
 const strip: ChalkLeePageDecoration = { place: "right", svg: "<svg viewBox=\"0 0 54 700\"><rect width=\"8\" height=\"700\"/></svg>" };
@@ -15,6 +15,15 @@ describe("密封线 and 水印", () => {
     expect(chalkLeePaperMarks(marked)).toEqual({ seal: true, watermark: "育才中学 <初二>" });
     expect(marked.find(item => item.place === "left")).toMatchObject({ pages: "first" });
     expect(chalkLeeWithPaperMarks(marked, page, { seal: false, watermark: "" })).toEqual([strip]);
+  });
+
+  it("shows the seal once after the cover and contents without shifting odd and even decorations", () => {
+    const [seal] = chalkLeeWithPaperMarks(undefined, page, { seal: true });
+    for (const front of [0, 1, 2]) {
+      const sheets = [1, 2, 3, 4];
+      expect(sheets.filter(n => chalkLeePaperDecorationShows(seal, n, front))).toEqual([front + 1]);
+      expect(sheets.filter(n => chalkLeePaperDecorationShows({ ...strip, pages: "odd" }, n, front))).toEqual(front ? [3] : [1, 3]);
+    }
   });
 
   it("stay inside a narrow margin", () => {

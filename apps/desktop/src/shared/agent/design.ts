@@ -7,7 +7,7 @@ import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookHasColours, chalkLeePaletteNamed } from "../document/palettes";
-import { chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "../document/paperMarks";
+import { chalkLeePageWithSealRoom, isChalkLeeSeal, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "../document/paperMarks";
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
@@ -238,6 +238,11 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     next.appearance.page = page;
   }
   if (patch.sealLine !== undefined || patch.watermark !== undefined || patch.page && next.appearance.pageDecorations) {
+    if (patch.sealLine ?? next.appearance.pageDecorations?.some(isChalkLeeSeal)) {
+      const page = chalkLeePageWithSealRoom(next.appearance.page);
+      if (!page) throw new Error("左侧没有空间放密封线，请先调整页边距或栏数。");
+      next.appearance.page = page;
+    }
     const decorations = chalkLeeWithPaperMarks(chalkLeePaperMarksRedrawn(next.appearance.pageDecorations, next.appearance.page), next.appearance.page,
       { ...(patch.sealLine !== undefined ? { seal: patch.sealLine } : {}), ...(patch.watermark !== undefined ? { watermark: patch.watermark } : {}) });
     if (decorations.length) next.appearance.pageDecorations = decorations;

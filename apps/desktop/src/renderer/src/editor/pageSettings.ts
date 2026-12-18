@@ -43,5 +43,6 @@ export function chalkLeePageSettingsTransaction(state: EditorState, patch: Chalk
   // 密封线 and 水印 are drawn to the page's size and margins.
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const marks = chalkLeePaperMarks(layout?.pageDecorations);
+  if (marks.seal && !margins.left && current.marginsPt.left) return null;
   return layout && (marks.seal || marks.watermark) ? transaction.setDocAttribute("runtimeLayout", { ...layout, pageDecorations: chalkLeePaperMarksRedrawn(layout.pageDecorations, page) }) : transaction;
 }

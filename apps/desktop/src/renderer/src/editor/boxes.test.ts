@@ -7,6 +7,7 @@ import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocumen
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction, chalkLeeFrameAsTypeTransaction, chalkLeeInsertBoxTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
+import { chalkLeePageSettingsTransaction } from "./pageSettings";
 import { chalkLeeRunningSlotTransaction } from "./ChalkLeeRunningLines";
 import { chalkLeeCoverFieldTransaction, chalkLeeCoverStyleTransaction, chalkLeePaperElements, chalkLeePaperElementsTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction } from "./paperElements";
 import { chalkLeeEditorFrontPages, chalkLeeEditorTocEntries } from "./tableOfContents";
@@ -105,6 +106,22 @@ describe("header and footer", () => {
     });
     const cleared = written.apply(chalkLeeRunningSlotTransaction(written, "footer", "center", "")!);
     expect(cleared.doc.attrs.runtimeLayout.headerFooter).toEqual({ header: { left: "初中数学讲义　第{page}页" } });
+  });
+
+  it("reserves room for a seal and restores a zero margin with one undo", () => {
+    const page = createEmptyChalkLeeDocument("试卷").appearance.page;
+    page.marginsPt.left = 0;
+    const original = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: { boxStyles: {} }, runtimePage: page });
+    const marked = original.apply(chalkLeePaperElementsTransaction(original, { seal: true, watermark: "校内" })!);
+    expect(marked.doc.attrs.runtimePage.marginsPt.left).toBe(36);
+    const drawings = marked.doc.attrs.runtimeLayout.pageDecorations;
+    expect(chalkLeePageDecorationIssues(drawings)).toEqual([]);
+    expect(JSON.stringify(drawings)).not.toMatch(/NaN|Infinity/);
+    expect(chalkLeePaperElements(marked.doc.attrs.runtimeLayout)).toMatchObject({ seal: true, watermark: "校内" });
+    expect(chalkLeePageSettingsTransaction(marked, { marginsPt: { left: 0 } })).toBeNull();
+    let restored = marked;
+    expect(undo(marked, tr => { restored = marked.apply(tr); })).toBe(true);
+    expect(restored.doc.eq(original.doc)).toBe(true);
   });
 
   it("turns the header and footer on and off in their standard look", () => {

@@ -87,7 +87,7 @@ function PageMarginInput({ label, ariaLabel, value, max, onChange }: { label?: s
       const entered = event.currentTarget.value;
       const number = Number(entered);
       if (!cancel.current && entered.trim() && Number.isFinite(number) && number >= 0 && number <= max && Math.abs(number - mm(value)) > .001) onChange(number * 72 / 25.4);
-      else setDraft(String(mm(value)));
+      setDraft(String(mm(value)));
     }}
     onKeyDown={event => {
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel.current = true; event.currentTarget.blur(); }

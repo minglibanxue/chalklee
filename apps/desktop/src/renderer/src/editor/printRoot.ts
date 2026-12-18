@@ -1,3 +1,4 @@
+import { isChalkLeeSeal } from "../../../shared/document/paperMarks";
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
@@ -29,7 +30,7 @@ export function createChalkLeePrintRoot(paper: HTMLElement, page: ChalkLeePageAp
   printStyle.textContent = `@page { size: ${size.width}pt ${size.height}pt; margin: ${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt;${content ? chalkLeeRunningPageCss(content, bodyPages) : ""} }
 ${content ? chalkLeeRunningFirstPageCss(content) : ""}
 ${front ? chalkLeeFrontPageCss() : ""}
-${content ? chalkLeePageDecorationCss(content) : ""}
+${content ? chalkLeePageDecorationCss(content, front) : ""}
 #chalklee-print-root :is(h1, h2, h3, h4, h5, h6) { break-after: avoid-page; }`;
   root.append(printStyle);
   const clone = paper.cloneNode(true) as HTMLElement;
@@ -168,6 +169,18 @@ ${content ? chalkLeePageDecorationCss(content) : ""}
   clone.querySelector("[data-chalklee-front-spacer]")?.remove();
   const surface = clone.querySelector<HTMLElement>(".chalklee-editor-surface");
   surface?.style.removeProperty("clip-path");
+  // @page :first refers to the cover or contents. Anchor the seal to the start of the body instead.
+  if (front && surface && content) {
+    const area = chalkLeePageDecorationArea(page, "left");
+    const picture = chalkLeePageDecorationPicture(content.appearance.pageDecorations?.filter(isChalkLeeSeal) ?? [], area, content.metadata.title);
+    if (picture) {
+      const seal = document.createElement("img");
+      seal.src = picture;
+      seal.alt = "";
+      seal.style.cssText = `position:absolute;top:0;left:-${area.width}pt;width:${area.width}pt;height:${area.height}pt`;
+      surface.prepend(seal);
+    }
+  }
   for (const sheet of clone.querySelectorAll<HTMLElement>(CHALKLEE_FRONT_PAGES)) {
     sheet.removeAttribute("data-selected");
     sheet.style.removeProperty("top");
@@ -383,8 +396,8 @@ export function chalkLeeFrontPageCss(): string {
  * Side-margin drawings as page-margin pictures, which print whether or not backgrounds do. The first page and
  * the odd and even pages after it each get the drawings meant for them.
  */
-export function chalkLeePageDecorationCss(document: ChalkLeeDocument): string {
-  const decorations = document.appearance.pageDecorations ?? [];
+export function chalkLeePageDecorationCss(document: ChalkLeeDocument, front = 0): string {
+  const decorations = (document.appearance.pageDecorations ?? []).filter(item => !front || !isChalkLeeSeal(item));
   const rules: string[] = [];
   for (const [selector, sample] of [[":first", 1], [":right", 3], [":left", 2]] as const) {
     const boxes: string[] = [];

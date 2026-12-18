@@ -5,7 +5,7 @@ import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumbering, chalkLeeStyleTa
 import { chalkLeeTakeStyles, type ChalkLeeStylesTaken } from "./styleApply";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";
-import { chalkLeeDecorationsKeepingMarks, chalkLeePaperMarksRedrawn } from "./paperMarks";
+import { chalkLeeDecorationsKeepingMarks, chalkLeePageWithSealRoom, isChalkLeeSeal, chalkLeePaperMarksRedrawn } from "./paperMarks";
 import { chalkLeeDocumentChineseFont, documentFontParts } from "./bodyFonts";
 
 /** A plain frame that stays clear on a black-and-white printer, for documents without box styles. */
@@ -408,7 +408,10 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   if (layout.questionNumbering) appearance.questionNumbering = { ...layout.questionNumbering };
   else delete appearance.questionNumbering;
   // 密封线 and 水印 are the paper's own and stay; every other drawing on the page is the look's.
-  const decorations = chalkLeePaperMarksRedrawn(chalkLeeDecorationsKeepingMarks(before.pageDecorations, layout.pageDecorations), appearance.page);
+  const keptDecorations = chalkLeeDecorationsKeepingMarks(before.pageDecorations, layout.pageDecorations);
+  // A template may leave no room beside its columns. In that case retain the existing paper geometry.
+  if (keptDecorations.some(isChalkLeeSeal)) appearance.page = chalkLeePageWithSealRoom(appearance.page) ?? structuredClone(before.page);
+  const decorations = chalkLeePaperMarksRedrawn(keptDecorations, appearance.page);
   if (decorations.length) appearance.pageDecorations = structuredClone(decorations);
   else delete appearance.pageDecorations;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,

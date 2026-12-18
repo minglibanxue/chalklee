@@ -1,4 +1,5 @@
-import { chalkLeePageDecorationArea, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
+import { chalkLeeColumnLayout } from "./columnLayout";
+import { chalkLeePageDecorationArea, chalkLeePageDecorationShows, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
 
 /**
  * 密封线 and 水印: drawings on the page a teacher turns on for a paper, kept among its page decorations under an id of
@@ -9,13 +10,30 @@ export const CHALKLEE_WATERMARK_MAX_LENGTH = 20;
 
 const SEAL = "chalklee-seal", WATERMARK = "chalklee-watermark";
 const markOf = (decoration: ChalkLeePageDecoration) => /^\s*<svg\b[^>]*\sid="(chalklee-(?:seal|watermark))"/.exec(decoration.svg)?.[1] ?? null;
+export const isChalkLeeSeal = (decoration: ChalkLeePageDecoration) => markOf(decoration) === SEAL;
+
+/** A seal belongs to the first sheet of questions. Other decorations count the cover and contents. */
+export function chalkLeePaperDecorationShows(item: ChalkLeePageDecoration, page: number, front: number) {
+  return page > front && chalkLeePageDecorationShows(item, isChalkLeeSeal(item) ? page - front : page);
+}
+
+const SEAL_MARGIN_PT = 36;
+/** A zero margin has no drawing area. Make room in the same edit that adds the seal, without losing a column. */
+export function chalkLeePageWithSealRoom(page: ChalkLeePageAppearance): ChalkLeePageAppearance | null {
+  if (page.marginsPt.left > 0) return page;
+  const next = { ...page, marginsPt: { ...page.marginsPt, left: SEAL_MARGIN_PT } };
+  const columns = chalkLeeColumnLayout(next);
+  if (columns.count !== (page.columnCount ?? 1) || columns.widthPt < 36) return null;
+  return next;
+}
+
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 const unescapeXml = (value: string) => value.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
 const round = (value: number) => Math.round(value * 10) / 10;
 
 export function chalkLeePaperMarks(decorations: readonly ChalkLeePageDecoration[] | undefined): ChalkLeePaperMarks {
   const watermark = decorations?.find(item => markOf(item) === WATERMARK);
-  return { seal: Boolean(decorations?.some(item => markOf(item) === SEAL)), watermark: watermark ? unescapeXml(/<text\b[^>]*>([^<]*)<\/text>/.exec(watermark.svg)?.[1] ?? "") : "" };
+  return { seal: Boolean(decorations?.some(isChalkLeeSeal)), watermark: watermark ? unescapeXml(/<text\b[^>]*>([^<]*)<\/text>/.exec(watermark.svg)?.[1] ?? "") : "" };
 }
 
 /** The decorations with the marks set as asked; what else is drawn on the page stays. */
@@ -51,8 +69,10 @@ export function chalkLeeDecorationsKeepingMarks(own: readonly ChalkLeePageDecora
 /** First page's left margin, read from the bottom up: what each student fills in, outside a dotted line saying 密封线. */
 function sealLine(page: ChalkLeePageAppearance): ChalkLeePageDecoration {
   const area = chalkLeePageDecorationArea(page, "left");
+  // Older papers can contain a seal even with a zero margin.
+  const margin = area.width || SEAL_MARGIN_PT;
   // A narrow margin draws it smaller rather than over the text.
-  const scale = Math.min(1, area.width / 46), width = area.width / scale, length = area.height / scale;
+  const scale = Math.min(1, margin / 46), width = margin / scale, length = area.height / scale;
   const line = width - 11, words = width - 29;
   const fields = ["学校", "班级", "姓名", "考号"], label = 24, gap = 16;
   const blank = Math.min(120, (length - fields.length * label - (fields.length - 1) * gap) / fields.length);

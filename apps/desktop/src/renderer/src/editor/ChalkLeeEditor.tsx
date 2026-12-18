@@ -1113,7 +1113,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!transaction) {
       const current = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance;
       const proposed = { ...current, ...patch, marginsPt: { ...current.marginsPt, ...patch.marginsPt } };
-      if ((proposed.columnCount ?? 1) > chalkLeeColumnLayout(proposed).maxCount) setEditorNotice("栏宽不足，请先减少栏数、缩小栏间距或页边距。");
+      if (patch.marginsPt?.left === 0 && chalkLeePaperElements(editor.state.doc.attrs.runtimeLayout).seal) setEditorNotice("密封线需要左页边距，请先关闭密封线。");
+      else if ((proposed.columnCount ?? 1) > chalkLeeColumnLayout(proposed).maxCount) setEditorNotice("栏宽不足，请先减少栏数、缩小栏间距或页边距。");
       return;
     }
     editor.view.dispatch(closeHistory(transaction));
@@ -1126,8 +1127,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
   const changePaperElements = useCallback((patch: ChalkLeePaperElementsPatch) => {
-    const transaction = editor ? chalkLeePaperElementsTransaction(editor.state, patch) : null;
-    if (!editor || !transaction) return;
+    if (!editor) return;
+    const transaction = chalkLeePaperElementsTransaction(editor.state, patch);
+    if (!transaction) {
+      if (patch.seal) setEditorNotice("左侧没有空间放密封线，请先调整页边距或栏数。");
+      return;
+    }
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);

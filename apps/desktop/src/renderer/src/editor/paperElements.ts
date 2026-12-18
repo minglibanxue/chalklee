@@ -4,7 +4,7 @@ import {
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
-import { chalkLeePaperMarks, chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
+import { chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -79,15 +79,20 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
     changed = true;
   }
   const marks = { ...(patch.seal !== undefined && patch.seal !== current.seal ? { seal: patch.seal } : {}), ...(patch.watermark !== undefined && patch.watermark.trim() !== current.watermark ? { watermark: patch.watermark } : {}) };
+  const transaction = state.tr;
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (Object.keys(marks).length && page) {
-    const decorations = chalkLeeWithPaperMarks(layout.pageDecorations, page, marks);
+    const target = marks.seal ? chalkLeePageWithSealRoom(page) : page;
+    if (!target) return null;
+    if (target !== page) transaction.setDocAttribute("runtimePage", target);
+    const before = target === page ? layout.pageDecorations : chalkLeePaperMarksRedrawn(layout.pageDecorations, target);
+    const decorations = chalkLeeWithPaperMarks(before, target, marks);
     if (decorations.length) next.pageDecorations = decorations;
     else delete next.pageDecorations;
     changed = true;
   }
   if (!changed) return null;
-  return state.tr.setDocAttribute("runtimeLayout", next);
+  return transaction.setDocAttribute("runtimeLayout", next);
 }
 
 /** A cover, contents, header or footer, selected on the paper to show its own style panel. */

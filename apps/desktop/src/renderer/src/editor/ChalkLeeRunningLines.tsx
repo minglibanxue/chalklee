@@ -2,10 +2,11 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState } from "@tiptap/pm/state";
 import {
-  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
+  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { chalkLeePaperDecorationShows } from "../../../shared/document/paperMarks";
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
@@ -193,7 +194,7 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
     const items: Array<{ key: string; page: number; place: string; picture: string; x: number; y: number; width: number; height: number }> = [];
     for (let index = front; index < pageCount; index++) {
       for (const place of placeKey.split(",") as DecorationPlace[]) {
-        const shown = decorations.filter(decoration => decoration.place === place && chalkLeePageDecorationShows(decoration, index + 1));
+        const shown = decorations.filter(decoration => decoration.place === place && chalkLeePaperDecorationShows(decoration, index + 1, front));
         if (!shown.length) continue;
         const area = chalkLeePageDecorationArea(page, place);
         const key = `${place}:${shown.map(decoration => decorations.indexOf(decoration)).join(",")}`;
