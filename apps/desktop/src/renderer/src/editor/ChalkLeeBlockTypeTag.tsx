@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
   chalkLeeKnowledgeTypeOptions, chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
   type ChalkLeeKindLookChoice, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
@@ -77,6 +77,14 @@ export function chalkLeeTypesetPickAt(editor: Editor, element: HTMLElement): num
 }
 
 /** What 排版 shows picked on a block once its type changed: 标题 2, 正文, a question's class, a kind of box. */
+/** What 排版 picks for the block the caret is in: its question's class, or the paragraph's kind. */
+export function chalkLeeCaretTypesetPick(state: EditorState): ChalkLeeTypesetPick | null {
+  const { $from, from } = state.selection;
+  const question = chalkLeeOutermostQuestionAt(state.doc, from);
+  if (question !== null) return pickOf(state.doc, question);
+  return $from.parent.isTextblock && $from.depth >= 1 ? pickOf(state.doc, $from.before($from.depth)) : null;
+}
+
 function pickOf(doc: ProseMirrorNode, at: number): ChalkLeeTypesetPick | null {
   const node = doc.nodeAt(at);
   if (!node) return null;
@@ -190,7 +198,7 @@ type Shown = {
  * 并入 the question before them or 知识 from the paragraph's tag. They step aside while the teacher types or drags, and
  * come back when the pointer moves.
  */
-export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans, shortcut, onMarkKnowledge, onUnmarkKnowledge, onRepick, onNotice }: {
+export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans, shortcut, typesetKey, onTypeset, onMarkKnowledge, onUnmarkKnowledge, onRepick, onNotice }: {
   editor: Editor;
   active: boolean;
   typesetting: boolean;
@@ -198,6 +206,10 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   pick: ChalkLeeTypesetPick | null;
   spans: readonly ChalkLeeKnowledgePiece[];
   shortcut(level: number): string;
+  /** How the key into 排版 is written. */
+  typesetKey?: string;
+  /** While writing, 调整样式: 排版 with the block's kind picked. */
+  onTypeset?(pick: ChalkLeeTypesetPick): void;
   onMarkKnowledge(range: { firstId: string; lastId: string }): void;
   onUnmarkKnowledge(piece: ChalkLeeKnowledgePiece): void;
   /** In 排版, the kind the block is once its type changed, so what is picked follows it. */
@@ -215,6 +227,9 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   pickRef.current = pick;
   const shortcutRef = useRef(shortcut);
   shortcutRef.current = shortcut;
+  // 调整样式 is offered while writing; in 排版 the block's kind is picked already.
+  const typesetOfferRef = useRef<{ shortcut?: string } | null>(null);
+  typesetOfferRef.current = !typesetting && onTypeset ? { shortcut: typesetKey } : null;
   // 更多, chosen in a menu: every type is listed until a type is chosen or the tag moves to another block.
   const moreRef = useRef(false);
   const remeasureRef = useRef<() => void>(() => undefined);
@@ -367,9 +382,9 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         value: block.type === "question" ? chalkLeeQuestionTypeValue(node.attrs.category) : block.type === "box" ? chalkLeeBoxKindReader(editor.state.doc)(node.attrs).key
           : block.whole ? "" : chalkLeeParagraphTypeValue(read),
         options: block.type === "question"
-          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), look: block.look })
+          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), look: block.look, typeset: typesetOfferRef.current })
           : block.type === "box" ? chalkLeeFramedTypeOptions(editor.state, block.at, { knowledge: block.knowledge, more: moreRef.current, shortcut: shortcutRef.current })
-          : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current }),
+          : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current, typeset: block.whole ? null : typesetOfferRef.current }),
         middle,
         right: Math.round(textLeft - GAP + offsetLeft),
         ...line.column.side === "right" ? { left: Math.round(textRight + GAP + offsetLeft) } : {},
@@ -549,6 +564,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         value={shown.value} valueLabel={block.type === "paragraph" && block.whole ? "选中的内容" : undefined} options={shown.options}
         onChange={choice => {
           if (choice === CHALKLEE_TYPE_MORE) { showMore(); return; }
+          if (choice === CHALKLEE_TYPE_TYPESET) { const picked = pickOf(editor.state.doc, block.at); if (picked) onTypeset?.(picked); return; }
           if (block.type === "question") chooseQuestion(block.at, choice);
           else if (block.type === "box") chooseBox(block.at, null, choice);
           else chooseParagraph(block.at, choice);

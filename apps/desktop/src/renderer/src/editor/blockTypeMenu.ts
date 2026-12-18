@@ -23,6 +23,14 @@ export const CHALKLEE_TYPE_MORE = "more";
 /** 所有标题 2 都改成这样: the paragraph's hand formatting becomes its kind's look; and back to the kind's look. */
 export const CHALKLEE_TYPE_LOOK_SPREAD = "look-everywhere";
 export const CHALKLEE_TYPE_LOOK_RESTORE = "look-restore";
+/** 调整样式: 排版, with the block's kind picked, its look beside the paper. */
+export const CHALKLEE_TYPE_TYPESET = "typeset";
+
+/** The last choice while writing: this kind's look, in 排版. `shortcut` is how its key is written. */
+export type ChalkLeeTypesetOffer = { shortcut?: string };
+const typesetOption = (offer: ChalkLeeTypesetOffer | null | undefined): AppSelectOption[] => offer ? [{
+  value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: "      ", action: true, title: "进入排版，改全文这一类的样子"
+}] : [];
 
 /** The framed types a block can be made, with whether the menu lists each without 更多. */
 export type ChalkLeeFrameChoices = Array<ChalkLeeBoxKind & { common: boolean }>;
@@ -38,6 +46,8 @@ export type ChalkLeeTypeOffers = {
   look?: ChalkLeeKindLookChoice | null;
   /** 更多 was chosen: every type is listed. */
   more?: boolean;
+  /** While writing: 调整样式 at the end. */
+  typeset?: ChalkLeeTypesetOffer | null;
   /** How the menu writes a shortcut, as ⌥⌘2. */
   shortcut?(level: number): string;
 };
@@ -118,7 +128,8 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "知识", group: "  ", title: "设为一段知识，可在题库中搜到" }] : [],
     ...frameOptions(frames, more, "  "),
     ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),
-    ...moreOption(more, hidden)
+    ...moreOption(more, hidden),
+    ...typesetOption(offers.typeset)
   ];
 }
 
@@ -143,7 +154,9 @@ export function chalkLeeQuestionTypeValue(category: unknown): string {
  * The choices for a whole question: each class of the document, and 正文 when the question can go back to the words
  * it was read from. `group` names the section when the tag says something else, as 题干 does in 排版.
  */
-export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, group = " ", look = null }: { unmarkable: boolean; group?: string; look?: ChalkLeeKindLookChoice | null }): AppSelectOption[] {
+export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, group = " ", look = null, typeset = null }: {
+  unmarkable: boolean; group?: string; look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null;
+}): AppSelectOption[] {
   return [
     // The paragraph of the question the caret is in, formatted by hand: its part (题干, 答案…) can take its look.
     ...lookOptions(look),
@@ -151,7 +164,8 @@ export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, gr
       value: chalkLeeQuestionTypeValue(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group
     })),
     // A section of its own after the question's, whatever that is called.
-    { value: "paragraph", label: "正文", group: "\t", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" }
+    { value: "paragraph", label: "正文", group: "\t", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" },
+    ...typesetOption(typeset)
   ];
 }
 

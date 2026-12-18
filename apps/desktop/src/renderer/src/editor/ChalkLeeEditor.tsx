@@ -70,7 +70,7 @@ import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
-import { ChalkLeeBlockTypeTag, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
+import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
 import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
@@ -287,6 +287,8 @@ const LAYOUT_ASSETS_WAIT_MS = 1500;
 
 /** How the paragraph type keys are written: ⌥⌘1 on a Mac, Ctrl+Alt+1 elsewhere, as in Google Docs. */
 const blockStyleKey = (key: number) => `${window.chalkLee.platform === "darwin" ? "⌥⌘" : "Ctrl+Alt+"}${key}`;
+/** The key into 排版 and out, on the kind the caret is in, written the same way. */
+const typesetKey = () => `${window.chalkLee.platform === "darwin" ? "⌥⌘" : "Ctrl+Alt+"}L`;
 
 /** The parts of questions a selection is in, innermost first, as `questionParts` gives them. */
 function selectionQuestionParts(selection: EditorState["selection"]): QuestionPart[] {
@@ -1773,6 +1775,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // 正文 has a page of its own already, with the looks to choose from.
     setOpenDocumentStyles(found.kind === "body" ? "body" : null);
   }, []);
+  /** 排版 opened on a kind from the paper while writing: its look beside the paper, every place of it shown. */
+  const typesetPick = useCallback((pick: ChalkLeeTypesetPick) => {
+    changeTypesetting(true);
+    pickTypesetKind(pick);
+  }, [changeTypesetting, pickTypesetKind]);
+  // The key into 排版 opens it on the kind the caret is in, and leaves it again.
+  useEffect(() => {
+    if (!active || !editor || isSample) return;
+    const toggle = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.shiftKey || event.code !== "KeyL" || event.isComposing) return;
+      event.preventDefault();
+      if (typesettingRef.current) { changeTypesetting(false); return; }
+      const pick = chalkLeeCaretTypesetPick(editor.state);
+      changeTypesetting(true);
+      if (pick) pickTypesetKind(pick);
+    };
+    window.addEventListener("keydown", toggle);
+    return () => window.removeEventListener("keydown", toggle);
+  }, [active, editor, isSample, changeTypesetting, pickTypesetKind]);
   typesetBoxRef.current = (position: number) => {
     const pick = editor && !editor.isDestroyed ? chalkLeeBoxPick(editor.state.doc, position) : null;
     if (!pick) return;
@@ -5333,7 +5354,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 className={`chalklee-toolbar-source-trigger${typesetting ? " active" : ""}`}
                 aria-label={typesetting ? "结束排版" : "排版"}
                 aria-pressed={typesetting}
-                title={typesetting ? "结束排版（Esc）" : "排版"}
+                title={typesetting ? `结束排版（Esc 或 ${typesetKey()}）` : `排版（${typesetKey()}）`}
                 disabled={!editor}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => changeTypesetting(!typesetting)}
@@ -5586,7 +5607,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             </article>
           </div>
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
-            spans={knowledgeSpans} shortcut={blockStyleKey}
+            spans={knowledgeSpans} shortcut={blockStyleKey} typesetKey={typesetKey()} onTypeset={typesetPick}
             onMarkKnowledge={markKnowledge} onUnmarkKnowledge={dismissKnowledge}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}
         </div>
