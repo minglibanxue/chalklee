@@ -250,8 +250,6 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
       {askAssistant ? <div className="chalklee-style-detail-ask">
         <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${partName}设计样式：${wish}`)} />
       </div> : null}
-      {/* 答案 and 解析 are marked by a label (标签, 红字): 一类题's are the document's, the rest may have their own. */}
-      {part === "answer" || part === "analysis" ? <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} row /> : null}
       <ChalkLeeStyleDetail key={key} editor={editor} body={body} css={css} styleKey={key} ask={false} />
     </>;
   }
@@ -291,7 +289,9 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, part = "",
         <ColorRow label="前缀颜色" value={numbering.labelColor ?? null} auto={numbering.badge === "slash" ? "主色" : "随数字"} onChange={color => number({ labelColor: color })} />
       </div>
     </section> : null}
-    <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} row title="答案解析" />
+    {/* 答案 and 解析 are marked by a label (标签, 红字), chosen with the class's look, not on their own pages: 一类题's
+        are the document's, the rest may have their own. */}
+    <ChalkLeeSolutionStyles editor={editor} category={numbered ? category : undefined} row />
     <section className="chalklee-inspector-section" aria-label="各部分">
       <header><strong>各部分</strong></header>
       <div className="chalklee-property-card">

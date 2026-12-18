@@ -147,7 +147,7 @@ describe("paragraph types under a look", () => {
     expect(part("答案").textContent).toBe("答案跟一类题");
     press(part("答案"));
     expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("三类题的答案");
-    expect(groups()).toEqual(["标签", "文字", "段落", "边框与底色", "分页"]);
+    expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs["q.3.answer"]?.look).toEqual({ fontWeight: "bold" });
     press(page.querySelector<HTMLButtonElement>(".inspector-subpage-back")!);
