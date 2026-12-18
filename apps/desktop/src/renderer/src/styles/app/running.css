@@ -35,6 +35,8 @@
   position: absolute; box-sizing: border-box; pointer-events: auto; cursor: move;
   border: 1px solid rgb(var(--cm-theme-accent-rgb) / .7);
 }
+/* On the 装饰 page every picture is framed; the one chosen is sized by its corners. */
+.chalklee-watermark-frame:not([data-current]) { border-style: dashed; border-color: rgb(var(--cm-theme-accent-rgb) / .45); }
 .chalklee-watermark-handle {
   position: absolute; width: 8px; height: 8px; box-sizing: border-box;
   border: 1px solid rgb(var(--cm-theme-accent-rgb)); border-radius: 2px; background: var(--cm-ui-surface-raised);

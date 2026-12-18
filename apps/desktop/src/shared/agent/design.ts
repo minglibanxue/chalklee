@@ -1,4 +1,4 @@
-import { CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, isChineseFontFamily, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
+import { CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, isChineseFontFamily, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
 import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
@@ -6,9 +6,10 @@ import { questionCitation } from "../document/citation";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
+import { isChalkLeePagePicture } from "../document/pagePictures";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookHasColours, chalkLeePaletteNamed } from "../document/palettes";
 import {
-  chalkLeePageWithSealRoom, isChalkLeeSeal, chalkLeePaperMarksRedrawn, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
+  chalkLeePageWithSealRoom, isChalkLeeSeal, isChalkLeeWatermark, chalkLeePaperMarksRedrawn, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../document/paperMarks";
 /** What ChalkLee AI may change of a watermark: a picture is chosen by the teacher. */
@@ -130,7 +131,7 @@ export const AGENT_DESIGN_GUIDE = {
   },
   /** Class names that are not part of the promise above; CSS written with them may stop matching after an update. */
   internalSelector: "只用上面这些选择器：它们是稳定的约定，应用升级后照常有效。以 .chalklee- 开头的类名是内部结构，升级后可能失效。",
-  pageDecorations: "页面装饰画在纸张本身上，不是正文，用 pageDecorations 设置（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd、even（content 和 page 只能 all 或 first）。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
+  pageDecorations: "页面装饰画在纸张本身上，不是正文，用 pageDecorations 设置（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd、even（content 和 page 只能 all 或 first）。pageDecorations 不含密封线、水印和老师在“装饰”中贴的图片，写入时它们原样保留；老师贴的图片只能由老师在“装饰”中增删。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
   boxStyle: `设计框样式（老师在框属性点“用 ChalkLee AI 设计”，或说“给这个框换个样式”）：消息附带的框就是要换样式的那个。先 document_style_read 看现有 boxStyles，再用 document_style_update 的 boxStyles 新增一个样式（键名用 box. 开头的英文，如 box.leaf；name 写老师看到的中文名，如“树叶便签”），然后用 content_update 的 {id:框id, style:键名} 只给这个框换上；老师说“全部框”时再设 boxStyleRef 并给其他框换上。样式分两部分。字段：border、backgroundColor、borderRadiusPt、paddingPt、spaceBeforePt、spaceAfterPt 和标题 frame（label 写 "" 让框保留自己的标题；design、labelPosition、labelStyle、accentColor）。装饰写在 css，每个选择器以 [data-chalklee-box] 开头：[data-chalklee-box] 是框本身（背景图案、阴影、文字颜色）；[data-chalklee-box] > [data-chalklee-frame-label] 是标题（位置、字体、边框，::before 放小图标）；[data-chalklee-box] > [data-chalklee-frame-decoration] 是覆盖整个框的装饰层，用它的 background 和 ::before、::after 画胶带、角饰、斜纹、对话尾巴等；[data-chalklee-box] p 是框里的段落。字段生成的边框、底色、内边距和圆角写在框元素上，CSS 要改它们时加 !important。标题默认跨在上边线上，放进框内时设 top、left、transform:none、padding:0、background:transparent。图案和图标用 url("data:image/svg+xml,…")（encodeURIComponent 编码，SVG 属性用单引号）。规则同文档 CSS：不能有网址、动画、转义和 :root。黑白打印要清楚：浅底配深色边线，图案要淡；大面积深色只适合投屏，完成后提醒老师。预设样式可以直接用名称作为样式值，如 boxStyles:{"box.preset-grid":"方格纸"}；可用的预设：${CHALKLEE_BOX_PRESETS.map(preset => `${preset.name}（${preset.group}）`).join("、")}。完成后用 document_preview 看效果，告诉老师样式名，并提示可以在框样式中“保存当前”，以后在其他文档里也能用。`,
   paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（一类题，也是各类的默认）、q.2 二类题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 二类题的各部分（三类 q.3…）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentPt、indentLeftPt、indentRightPt、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext；字段说不了的装饰写在 css（CSS 声明，不带选择器）。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。消息说“给二类题的答案设计样式：……”时就写 q.2.answer。",
   classes: "一类、二类、三类……题用 classes，按第几类写（\"2\"）：label 题号前缀（默认二类“例”、三类“练习”），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这一类每道题外面的框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的类不写时跟它。老师要给每道普通题加框时写 classes.1.frame。消息说“给二类题的框设计样式：……”时写 classes.2.frame。",
@@ -449,8 +450,14 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     const resolved = typeof style === "string" ? agentTocPreset(style) : style;
     appearance.tableOfContents = resolved && Object.keys(resolved).length ? { ...toc, style: resolved } : toc;
   }
-  if (patch.pageDecorations === null || patch.pageDecorations?.length === 0) delete appearance.pageDecorations;
-  else if (patch.pageDecorations) appearance.pageDecorations = structuredClone(patch.pageDecorations);
+  if (patch.pageDecorations !== undefined) {
+    // The seal and watermark have settings of their own, and the 装饰 pictures are the teacher's: they stay.
+    const own = (item: ChalkLeePageDecoration) => isChalkLeeSeal(item) || isChalkLeeWatermark(item) || isChalkLeePagePicture(item);
+    const decorations = [...structuredClone(patch.pageDecorations ?? []).filter(item => !own(item)), ...(appearance.pageDecorations ?? []).filter(own)];
+    if (decorations.length > CHALKLEE_PAGE_DECORATION_LIMIT) throw new Error(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个，密封线、水印和老师贴的装饰图片也算在内：请少画几个。`);
+    if (decorations.length) appearance.pageDecorations = decorations;
+    else delete appearance.pageDecorations;
+  }
   if (patch.headingNumbering === null) delete appearance.headingNumbering;
   else if (patch.headingNumbering !== undefined) appearance.headingNumbering = { ...patch.headingNumbering };
   if (patch.hideCitations === true) appearance.hideCitations = true;

@@ -171,7 +171,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | `headerFooter` | 页眉页脚，页眉、页脚可各带 `style`，也可以写预设名，如“双线” |
 | `cover` | 封面：`{}` 为标准样子，`null` 去掉；`style` 可以写预设名，如“深色” |
 | `tableOfContents` | 目录：`{}` 为标准样子，`null` 去掉；`style` 可以写预设名，如“细线” |
-| `pageDecorations` | 页面装饰，如左页边的卷头、正文下方的水印 |
+| `pageDecorations` | 页面装饰，如左页边的卷头、四角的花边、正文下方的底纹；写入时只替换外部 AI 画的这些，密封线、水印和老师在“装饰”中贴的图片原样保留 |
 | `headingNumbering` | 标题编号 |
 | `questionNumbering` | 全卷题号的写法和样子，也可以写预设名，如“圆圈” |
 | `metadata` | 文档属性中的年份 `year`、年级 `grade` 和备注 `note`；年份和年级写 `null` 恢复自动识别，备注写 `null` 删除。`workspace_search` 也按备注找文档 |

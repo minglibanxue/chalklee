@@ -728,3 +728,9 @@
 .chalklee-question-settings .chalklee-property-row > .chalklee-watermark-field { flex: none; width: 132px; min-width: 0; height: 24px; border-width: .5px; }
 .chalklee-watermark-image { flex: none; width: 40px; height: 24px; object-fit: contain; border: .5px solid var(--cm-ui-border); border-radius: 4px; background: var(--cm-ui-surface); }
 .chalklee-watermark-problem > span { white-space: normal; color: var(--cm-ui-danger); }
+/* 装饰: each drawing on a small page of the paper's shape, then a page to add a picture. */
+.chalklee-decoration-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.chalklee-decoration-thumb-paper { height: auto; box-shadow: inset 0 0 0 .5px var(--cm-ui-border); }
+.chalklee-decoration-thumb-paper > img { position: absolute; display: block; }
+.chalklee-decoration-add .chalklee-decoration-thumb-paper { display: grid; place-items: center; color: var(--cm-ui-muted); background: var(--cm-ui-surface); }
+.chalklee-decoration-actions { justify-content: flex-end; gap: 6px; }

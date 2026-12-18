@@ -8,6 +8,7 @@ import {
   chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
+import { chalkLeeWithPageDecoration, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -100,15 +101,15 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   return transaction.setDocAttribute("runtimeLayout", next);
 }
 
-/** A cover, contents, header, footer, seal or watermark, selected on the paper to show its own style panel. */
-export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal" | "watermark";
+/** A cover, contents, header, footer, seal, watermark or the page's 装饰, selected to show its own panel. */
+export type ChalkLeePaperElement = "cover" | "toc" | "header" | "footer" | "seal" | "watermark" | "decoration";
 
 /** A look shown on the paper while its thumbnail is pointed at; never written to the document. */
 export type ChalkLeePaperStylePreview =
   | { element: "header" | "footer"; style: ChalkLeeRunningLineStyle }
   | { element: "cover"; style: ChalkLeeCoverStyle }
   | { element: "toc"; style: ChalkLeeTableOfContentsStyle }
-  | { element: "seal" | "watermark"; decorations: ChalkLeePageDecoration[] }
+  | { element: "seal" | "watermark" | "decoration"; decorations: ChalkLeePageDecoration[] }
   | { element: "questionNumbering"; style: ChalkLeeQuestionNumbering };
 
 /** The layout as the paper shows it, with a previewed look in place of the element's own. */
@@ -146,6 +147,22 @@ export function chalkLeeWatermarkTransaction(state: EditorState, change: Partial
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (!layout || !page || !chalkLeeWatermarkOf(layout.pageDecorations) && change.kind !== "image") return null;
   const decorations = chalkLeeWithWatermark(layout.pageDecorations, page, change);
+  if (JSON.stringify(decorations) === JSON.stringify(layout.pageDecorations ?? [])) return null;
+  const next = { ...layout };
+  if (decorations.length) next.pageDecorations = decorations;
+  else delete next.pageDecorations;
+  return state.tr.setDocAttribute("runtimeLayout", next);
+}
+
+/**
+ * One undoable step on what is drawn on the page: a new 装饰 picture added at the end (no index), the picture at the
+ * index set as asked, or, with nothing asked, the drawing at the index taken off.
+ */
+export function chalkLeePageDecorationTransaction(state: EditorState, index: number | null, change: Partial<ChalkLeePagePicture> | null) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
+  if (!layout || !page) return null;
+  const decorations = chalkLeeWithPageDecoration(layout.pageDecorations, page, index, change);
   if (JSON.stringify(decorations) === JSON.stringify(layout.pageDecorations ?? [])) return null;
   const next = { ...layout };
   if (decorations.length) next.pageDecorations = decorations;

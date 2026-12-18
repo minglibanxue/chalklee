@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, EyeOff, Files, ImageIcon, ListTree, Type } from "lucide-react";
+import { Check, EyeOff, Files, ImageIcon, ImagePlus, ListTree, Type } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
   type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
@@ -16,21 +16,23 @@ import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
 import {
-  CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf,
+  CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark,
   type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
-import { chalkLeePageDecorationArea } from "@chalklee/format";
+import { chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeePageDecoration } from "@chalklee/format";
+import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
-  chalkLeeWatermarkTransaction,
+  chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
-const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印" };
+const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰" };
+const DECORATION_ASKS = ["四角加淡雅的花边", "页面顶部加一条波浪装饰带", "左右页边画细竖条纹"] as const;
 
 const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
 
@@ -40,10 +42,13 @@ const TOC_LEVELS = [{ value: "1", label: "只列一级标题" }, { value: "2", l
  * The style of a cover, contents, header, footer or seal selected on the paper: described to ChalkLee AI or chosen
  * from the presets, which change its look and keep its words.
  */
-export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview, on = true, onSwitch }: {
+export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview, on = true, onSwitch, picture = null, onPicture }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
   element: ChalkLeePaperElement;
+  /** On the 装饰 page: the drawing chosen, by its place among the page's drawings, framed on the paper if a picture. */
+  picture?: number | null;
+  onPicture?(index: number | null): void;
   onPreview(preview: ChalkLeePaperStylePreview | null): void;
   /** Whether it is on the paper; off, its page offers only to turn it on. */
   on?: boolean;
@@ -68,7 +73,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
   };
 
   // A watermark is its words or picture: what it shows is chosen first, then how it is drawn.
-  const thumbs = element === "watermark" ? []
+  const thumbs = element === "watermark" || element === "decoration" ? []
     : element === "seal"
     ? CHALKLEE_SEAL_LOOKS.map(look => ({
         id: look.id, name: look.name, current: seal?.look === look.id,
@@ -132,7 +137,9 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         </div>
       </section> : null}
       {on ? <>
-        {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
+        {inspector.askAssistant ? element === "decoration"
+          ? <ChalkLeeStyleAsk label="描述想要的装饰，由 ChalkLee AI 画" placeholders={DECORATION_ASKS} onAsk={wish => inspector.askAssistant?.(`给页面画装饰：${wish}`)} />
+          : <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
         <div className="chalklee-box-style-gallery">
           {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
           {thumbs.length ? <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
@@ -147,6 +154,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
               </button>
             ))}
           </ChalkLeeLookChoices> : null}
+          {element === "decoration" ? <DecorationSettings editor={editor} layout={layout} chosen={picture} onChoose={index => onPicture?.(index)}
+            onChange={(index, change) => apply(chalkLeePageDecorationTransaction(editor.state, index, change))} /> : null}
           {element === "watermark" ? <WatermarkSettings editor={editor} layout={layout} onChange={change => apply(chalkLeeWatermarkTransaction(editor.state, change))} /> : null}
           {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
             <div className="chalklee-property-card">
@@ -292,6 +301,101 @@ function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layou
       </div>
     </section>
   </>;
+}
+
+const PICTURE_DEPTHS = [[1, "原样"], [.6, "较淡"], [.3, "很淡"]] as const;
+const DRAWN_PLACES = { left: "左页边", right: "右页边", content: "正文区域", page: "整页" } as const;
+
+/**
+ * What is drawn on the page besides the seal and watermark: a template's or ChalkLee AI's drawings, and pictures the
+ * teacher adds. Each shows on a small page; a picture chosen is framed on the paper, where it is dragged into place.
+ */
+function DecorationSettings({ editor, layout, chosen, onChoose, onChange }: {
+  editor: Editor;
+  layout: ChalkLeeEditorLayout;
+  chosen: number | null;
+  onChoose(index: number | null): void;
+  onChange(index: number | null, change: Partial<ChalkLeePagePicture> | null): void;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const page = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance;
+  const decorations = layout.pageDecorations ?? [];
+  const items = decorations.map((decoration, index) => ({ decoration, index, picture: chalkLeePagePictureOf(decoration) }))
+    .filter(({ decoration }) => !isChalkLeeSeal(decoration) && !isChalkLeeWatermark(decoration));
+  const current = items.find(item => item.index === chosen) ?? null;
+  const full = chalkLeePageDecorationsFull(decorations);
+  const name = (item: typeof items[number]) => item.picture ? `图片 ${items.filter(other => other.picture).indexOf(item) + 1}` : DRAWN_PLACES[item.decoration.place];
+  // A new picture, or another in place of the one chosen; it keeps its place and size.
+  const choosePicture = async (replacing: number | null) => {
+    if (choosing) return;
+    setChoosing(true);
+    setProblem(null);
+    try {
+      const result = await window.chalkLee.chooseChalkLeeImage();
+      if (result.canceled) return;
+      const { image, ratio } = await chalkLeeWatermarkImage(new Uint8Array(result.data), result.mediaType);
+      onChange(replacing, { image, ratio });
+      if (replacing === null) onChoose(((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations?.length ?? 1) - 1);
+    } catch (error) {
+      setProblem(`这张图片用不了：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setChoosing(false);
+    }
+  };
+  const depth = current?.picture ? choices(PICTURE_DEPTHS, current.picture.opacity) : null;
+  return <>
+    <section className="chalklee-inspector-section" aria-label="装饰">
+      <div className="chalklee-decoration-grid">
+        {items.map(item => (
+          <button key={item.index} type="button" className="chalklee-box-style-thumb" aria-pressed={item.index === chosen} title={name(item)}
+            onClick={() => onChoose(item.index === chosen ? null : item.index)}>
+            <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: `${chalkLeePageSize(page).width} / ${chalkLeePageSize(page).height}` }}>
+              <DecorationThumb page={page} decoration={item.decoration} />
+            </span>
+            <small>{name(item)}</small>
+          </button>
+        ))}
+        <button type="button" className="chalklee-box-style-thumb chalklee-decoration-add" disabled={full || choosing} title={full ? "页面上的装饰已经很多，先删掉一些" : "添加图片"}
+          onClick={() => void choosePicture(null)}>
+          <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: `${chalkLeePageSize(page).width} / ${chalkLeePageSize(page).height}` }}>
+            <ImagePlus size={18} strokeWidth={1.5} />
+          </span>
+          <small>添加图片</small>
+        </button>
+      </div>
+      {problem ? <div className="chalklee-property-card"><div className="chalklee-property-row chalklee-watermark-problem" role="alert"><span>{problem}</span></div></div> : null}
+    </section>
+    {current ? <section className="chalklee-inspector-section" aria-label={name(current)}>
+      <header><strong>{name(current)}</strong></header>
+      <div className="chalklee-property-card">
+        {current.picture && depth ? <>
+          <div className="chalklee-property-row">
+            <span>深浅</span>
+            <AppSelect className="chalklee-property-select" label="装饰图片的深浅" menuWidth="fit" menuAlign="end" value={depth.value} options={depth.options}
+              onChange={value => onChange(current.index, { opacity: Number(value) })} />
+          </div>
+          <div className="chalklee-property-row">
+            <span>出现在</span>
+            <AppSelect className="chalklee-property-select" label="装饰图片出现在" menuWidth="fit" menuAlign="end" value={current.picture.pages} options={WATERMARK_PAGES}
+              onChange={value => onChange(current.index, { pages: value as ChalkLeePagePicture["pages"] })} />
+          </div>
+        </> : null}
+        <div className="chalklee-property-row chalklee-decoration-actions">
+          {current.picture ? <button type="button" className="chalklee-property-action" disabled={choosing} onClick={() => void choosePicture(current.index)}>换一张</button> : null}
+          <button type="button" className="chalklee-property-action danger" onClick={() => { onChoose(null); onChange(current.index, null); }}>删除</button>
+        </div>
+      </div>
+    </section> : null}
+  </>;
+}
+
+/** A drawing on a small page, where it is on the sheet. */
+function DecorationThumb({ page, decoration }: { page: ChalkLeePageAppearance; decoration: ChalkLeePageDecoration }) {
+  const sheet = chalkLeePageSize(page), area = chalkLeePageDecorationArea(page, decoration.place);
+  const picture = useMemo(() => chalkLeePageDecorationPicture([decoration], area, ""), [decoration, area.width, area.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!picture) return null;
+  return <img src={picture} alt="" style={{ left: `${area.x / sheet.width * 100}%`, top: `${area.y / sheet.height * 100}%`, width: `${area.width / sheet.width * 100}%`, height: `${area.height / sheet.height * 100}%` }} />;
 }
 
 /** What a student fills in, ticked in the order offered, and the pages the seal is on. */

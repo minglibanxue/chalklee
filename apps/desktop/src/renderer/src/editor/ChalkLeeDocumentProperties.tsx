@@ -1,4 +1,4 @@
-import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, RectangleVertical, Stamp, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, BookMarked, Calendar, ChevronDown, ChevronRight, CircleCheck, Flower2, Gauge, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, RectangleVertical, Stamp, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -227,6 +227,14 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, pa
     {openPaperElement ? openRow("watermark", "水印", Stamp, Boolean(elements.watermark || elements.watermarkImage), on => ({ watermark: on ? "内部资料" : "" }))
       : elements.watermarkImage ? row("水印", Stamp, true, () => ({ watermark: "" }))
       : <WatermarkRow value={elements.watermark} onChange={onChange ? watermark => onChange({ watermark }) : undefined} />}
+    {/* 装饰 has nothing to turn on: its page lists what is drawn and adds pictures. */}
+    {openPaperElement ? <button type="button" className="chalklee-property-row chalklee-property-link chalklee-paper-element-row"
+      data-on={paperLabels?.decoration ? "true" : undefined} title="调整装饰" onClick={() => openPaperElement("decoration")}>
+      <Flower2 size={16} strokeWidth={1.75} aria-hidden="true" />
+      <span>装饰</span>
+      <small>{paperLabels?.decoration ?? "无"}</small>
+      <ChevronRight size={14} aria-hidden="true" />
+    </button> : null}
     {elements.citations !== null ? row("题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
     {elements.difficulty !== null ? row("题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
   </>;

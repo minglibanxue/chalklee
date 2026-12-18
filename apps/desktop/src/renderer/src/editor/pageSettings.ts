@@ -40,9 +40,9 @@ export function chalkLeePageSettingsTransaction(state: EditorState, patch: Chalk
     || (page.columnCount ?? 1) > chalkLeeColumnLayout(page).maxCount
     || JSON.stringify(current) === JSON.stringify(page)) return null;
   const transaction = state.tr.setDocAttribute("runtimePage", page);
-  // 密封线 and 水印 are drawn to the page's size and margins.
+  // 密封线, 水印 and the 装饰 pictures are drawn to the page's size and margins.
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const marks = chalkLeePaperMarks(layout?.pageDecorations);
   if (marks.seal && !margins.left && current.marginsPt.left) return null;
-  return layout && (marks.seal || marks.watermark) ? transaction.setDocAttribute("runtimeLayout", { ...layout, pageDecorations: chalkLeePaperMarksRedrawn(layout.pageDecorations, page) }) : transaction;
+  return layout?.pageDecorations?.length ? transaction.setDocAttribute("runtimeLayout", { ...layout, pageDecorations: chalkLeePaperMarksRedrawn(layout.pageDecorations, page) }) : transaction;
 }

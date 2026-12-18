@@ -17,7 +17,8 @@ import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName, type Questi
 import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy";
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { CHALKLEE_PALETTES, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "../../shared/document/palettes";
-import { chalkLeePaperMarks } from "../../shared/document/paperMarks";
+import { chalkLeePaperMarks, isChalkLeeSeal, isChalkLeeWatermark } from "../../shared/document/paperMarks";
+import { chalkLeePagePictureOf, isChalkLeePagePicture } from "../../shared/document/pagePictures";
 import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
@@ -997,7 +998,10 @@ export class AgentWorkspaceService {
         boxStyles: appearance.boxStyles ?? {}, boxStyleRef: appearance.defaults.boxStyleRef ?? null,
         questionStyles: appearance.questionStyles, questionStyleRef: appearance.defaults.questionStyleRef,
         headerFooter: appearance.headerFooter ?? null, headingNumbering: appearance.headingNumbering ?? null, questionNumbering: appearance.questionNumbering ?? null,
-        cover: appearance.cover ?? null, tableOfContents: appearance.tableOfContents ?? null, pageDecorations: appearance.pageDecorations ?? [],
+        cover: appearance.cover ?? null, tableOfContents: appearance.tableOfContents ?? null,
+        // The seal and watermark are read as their settings below; the teacher's pictures by where they are, not their data.
+        pageDecorations: (appearance.pageDecorations ?? []).filter(item => !isChalkLeeSeal(item) && !isChalkLeeWatermark(item) && !isChalkLeePagePicture(item)),
+        pagePictures: (appearance.pageDecorations ?? []).flatMap(item => { const picture = chalkLeePagePictureOf(item); return picture ? [{ x: picture.x, y: picture.y, size: picture.size, pages: picture.pages }] : []; }),
         coverArea: (({ width, height }) => ({ widthPt: Math.round(width * 10) / 10, heightPt: Math.round(height * 10) / 10 }))(chalkLeePageSize(appearance.page)),
         decorationAreas: Object.fromEntries((["left", "right", "content", "page"] as const).map(place => {
           const area = chalkLeePageDecorationArea(appearance.page, place);

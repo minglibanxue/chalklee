@@ -510,7 +510,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
         pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 和 page 只能 all 或 first" })),
         svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；{title} 替换为文档标题" })
-      }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、密封线、侧栏、水印等），完整替换现有装饰，null 删除全部" })),
+      }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、侧栏、花边、底纹等），完整替换你画的装饰，null 删除它们；密封线、水印和老师在“装饰”中贴的图片不在其中，原样保留" })),
       sealLine: Type.Optional(Type.Union([Type.Boolean(), Type.Object({
         look: Type.Optional(Type.Union(["standard", "notice", "dashed", "solid", "binding"].map(value => Type.Literal(value)), { description: "standard 点线上写“密封线”，notice 写“密封线内不要答题”，dashed 虚线，solid 实线，binding 写“装订线”" })),
         fields: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 6 }), { maxItems: 8, description: "线外让学生填的项目，按顺序，如 [\"学校\",\"班级\",\"姓名\",\"考号\"]；[] 只画线" })),

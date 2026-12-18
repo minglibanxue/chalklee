@@ -1,4 +1,5 @@
 import { chalkLeeColumnLayout } from "./columnLayout";
+import { chalkLeePagePicturesRedrawn } from "./pagePictures";
 import { chalkLeePageDecorationArea, chalkLeePageDecorationShows, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
 
 /**
@@ -221,10 +222,10 @@ export function chalkLeeWithPaperMarks(decorations: readonly ChalkLeePageDecorat
   return next;
 }
 
-/** The marks drawn again for the page as it now is, after its size or margins changed. */
+/** The marks and the 装饰 pictures drawn again for the page as it now is, after its size or margins changed. */
 export function chalkLeePaperMarksRedrawn(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance): ChalkLeePageDecoration[] {
   const { seal } = chalkLeePaperMarks(decorations);
-  const next = chalkLeeWithPaperMarks(decorations, page, seal ? { seal } : {});
+  const next = chalkLeePagePicturesRedrawn(chalkLeeWithPaperMarks(decorations, page, seal ? { seal } : {}), page);
   return chalkLeeWatermarkOf(next) ? chalkLeeWithWatermark(next, page, {}) : next;
 }
 
