@@ -297,6 +297,8 @@ function FrameCaption({ editor, caption, focusTransaction }: {
     onCut={event => event.stopPropagation()}
     onDropCapture={event => { event.preventDefault(); event.stopPropagation(); }}
     onFocus={() => {
+      // Clicked into as it is offered, an empty title stays while it is being typed, the pointer gone or not.
+      setOpen(true);
       const transaction = focusTransaction(editor.state);
       editor.view.dispatch(closeHistory(transaction ?? editor.state.tr));
     }}

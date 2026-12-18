@@ -1118,18 +1118,19 @@
 }
 /* Empty, it is not there until 添加 › 小标题 asks for it, and gone again when left empty. */
 .chalklee-question-frame-caption[data-empty="true"]:not([data-open="true"]) { display: none; }
-.chalklee-question-frame-caption[data-empty="true"] { min-width: 4em; color: var(--cm-ui-subtle, #8b8d98); font-weight: 400; }
+/* Empty, it is offered in the title's own colours, so it shows what it will be. */
+.chalklee-question-frame-caption[data-empty="true"] { min-width: 4em; color: inherit; font-weight: inherit; }
 .chalklee-question-frame-caption[data-empty="true"]:empty::before { content: attr(aria-placeholder); }
+.chalklee-question-frame-caption[data-empty="true"]:focus:empty::before { opacity: .65; }
 /* Beside a badge that hangs left of the first line, the title is that line, and the words start below it. */
 .chalklee-question-frame-caption[data-hangs="true"] { position: absolute; top: 0; left: 100%; margin-left: .5em; font-weight: 700; }
 .chalklee-question-object[data-frame-title-line="true"] > .chalklee-question-object-content > div > [data-chalklee-region="stem"] { padding-top: 1.5em; }
 .chalklee-paper[data-layout-sample="true"] .chalklee-question-frame-caption { pointer-events: none; }
 .chalklee-paper[data-layout-sample="true"] .chalklee-question-frame-caption[data-empty="true"] { display: none; }
-/* 排版: a framed question pointed at offers its 小标题 where it prints, faint and in the title's own colours, until it
-   is typed into. */
-.chalklee-paper[data-typesetting="true"] .chalklee-question-object:hover > .chalklee-question-frame-label > .chalklee-question-frame-caption[data-empty="true"] { display: inline-block; }
-.chalklee-paper[data-typesetting="true"] .chalklee-question-object:hover > .chalklee-question-frame-label[data-label-empty="true"]:not(:focus-within) { opacity: .45; }
-.chalklee-paper[data-typesetting="true"] .chalklee-question-frame-caption[data-empty="true"] { color: inherit; font-weight: inherit; }
+/* A framed question pointed at, or being written in, offers its 小标题 where it prints, faint, until it is typed into:
+   in 排版 on the paper's click, in writing as any text is; not while its words are being typed. */
+.chalklee-paper:not([data-layout-sample="true"]) .chalklee-question-object:is(:hover, .is-editing):not([data-typing="true"]) > .chalklee-question-frame-label > .chalklee-question-frame-caption[data-empty="true"] { display: inline-block; }
+.chalklee-paper:not([data-layout-sample="true"]) .chalklee-question-object:is(:hover, .is-editing):not([data-typing="true"]) > .chalklee-question-frame-label[data-label-empty="true"]:not(:focus-within) { opacity: .45; }
 .chalklee-paper[data-typesetting="true"] .chalklee-question-frame-label:has(> .chalklee-question-frame-caption) { cursor: text; }
 
 /* 答案解析样式的缩略图：一道题的答案和解析，标签与纸面上同样取 --design-solution-* 变量，正文画成灰线。 */
