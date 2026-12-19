@@ -102,7 +102,7 @@ questionGroup                   题组
 
 `appearance.showDifficulty: true` 时，题号后面印出这道题的难度（`attrs.difficulty`），易一颗★到难五颗★，在出处前面，写作“1.★★★（2018 蛟川二模）”；只有文档中的大题和题组印，没有难度的题不印。省略时不印。ChalkLee 0.3 及更早版本保存文件时会去掉这一项。
 
-`appearance.tableStyle` 是表格的样子，单独设过的表格用自己的 `table.attrs.style`（写法相同，整个取代全文的），不画线的表格（`borderless`）不受影响：`look` 为 `grid`（网格，省略时）、`threeLine`（三线表：上下粗线、表头下细线，没有竖线）、`header`（表头印在它颜色的浅底上）、`stripes`（只有横线，隔行浅底）或 `frame`（粗外框、细内线）；`header` 是表头在哪：`row` 首行（省略时）、`column` 首列、`both` 首行和首列或 `none` 没有；`color` 是颜色，省略时网格、三线和外框为近黑色，其余用模板的主色。不认识这一项的版本照网格画。
+`appearance.tableStyle` 是表格的样子，单独设过的表格用自己的 `table.attrs.style`（写法相同，整个取代全文的），不画线的表格（`borderless`）不受影响：`look` 为 `grid`（网格，省略时）、`threeLine`（三线表：上下粗线、表头下细线，没有竖线）、`header`（表头印在它颜色的浅底上）、`stripes`（只有横线，隔行浅底）或 `frame`（粗外框、细内线）；`filled` 为 `true` 时 `header` 和 `stripes` 的表头改为白字印在颜色本身上，`ruled` 为 `true` 时 `threeLine` 的各行之间加细线；`header` 是表头在哪：`row` 首行（省略时）、`column` 首列、`both` 首行和首列或 `none` 没有；`color` 是颜色，省略时网格、三线和外框为近黑色，其余用模板的主色。不认识这一项的版本照网格画。
 
 `appearance.citationStyle` 是题号后出处的样子：`look` 为 `paren`（（2018 蛟川二模），省略时）、`bracket`（【2018 蛟川二模】）、`small`（括号里的小一号灰字）、`tag`（字印在它颜色的浅色小块上）或 `outline`（细线圆角框）；`color` 是颜色，省略时括号跟正文同色，小字为灰色，小块和细框用模板的主色。不认识这一项的版本照圆括号印。
 

@@ -143,7 +143,7 @@ import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurre
 import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
-import { chalkLeeTableStyleSettled } from "../../../shared/document/tableLooks";
+import { chalkLeeTableStyleAttributes } from "../../../shared/document/tableLooks";
 import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeFollowsLayout, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeRestoresLayout, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeTakenTemplate, useChalkLeeSavedLayouts } from "./savedLayouts";
@@ -5694,8 +5694,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
               data-difficulty-color-by={shownLayout.difficultyStyle?.colorBy}
               data-citation-look={shownLayout.citationStyle?.look && shownLayout.citationStyle.look !== "paren" ? shownLayout.citationStyle.look : undefined}
-              data-table-look={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.look ?? "grid"}
-              data-table-header={chalkLeeTableStyleSettled(shownLayout.tableStyle)?.header ?? "row"}
+              {...chalkLeeTableStyleAttributes(shownLayout.tableStyle)}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
               style={{
                 ...page,

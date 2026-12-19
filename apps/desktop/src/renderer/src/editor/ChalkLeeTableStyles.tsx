@@ -10,8 +10,8 @@ import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStri
 import { chalkLeeTableStyleTransaction } from "./paperElements";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LOOKS, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleSettled, chalkLeeTableStyleShown,
-  type ChalkLeeTableHeader, type ChalkLeeTableLook
+  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleAttributes, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled,
+  chalkLeeTableStyleShown, chalkLeeTableStyleWith, type ChalkLeeTableHeader
 } from "../../../shared/document/tableLooks";
 
 const HEADERS = CHALKLEE_TABLE_HEADERS.map(item => ({ value: item.id, label: item.name }));
@@ -68,12 +68,11 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }:
     const target = editor.view.dom.querySelector<HTMLElement>(`[data-chalklee-table][data-table-id="${CSS.escape(tableId)}"]`);
     if (!target) return;
     const shown = next === null ? own : next ?? {};
-    if (!shown) {
-      target.removeAttribute("data-table-look"); target.removeAttribute("data-table-header"); target.style.removeProperty("--chalklee-table-color");
-      return;
+    for (const [name, value] of Object.entries(chalkLeeTableStyleAttributes(shown))) {
+      if (shown && value) target.setAttribute(name, value);
+      else target.removeAttribute(name);
     }
-    target.setAttribute("data-table-look", shown.look ?? "grid");
-    target.setAttribute("data-table-header", shown.header ?? "row");
+    if (!shown) { target.style.removeProperty("--chalklee-table-color"); return; }
     target.style.setProperty("--chalklee-table-color", shown.color ?? "initial");
   };
   // Nothing stays previewed once this page is gone.
@@ -82,7 +81,7 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }:
   useEffect(() => () => previewRef.current(null), [tableId]);
   const declared = chalkLeeCssDeclarations(css, [":root"]).get("--design-primary")?.trim();
   const main = /^#[0-9a-f]{6}$/i.test(declared ?? "") ? declared! : "#113264";
-  const look = style.look ?? "grid";
+  const look = style.look ?? "grid", chosen = chalkLeeTableStyleChoice(style);
   const dispatch = (transaction: Transaction | null) => {
     if (!transaction) return;
     editor.view.dispatch(closeHistory(transaction));
@@ -96,13 +95,13 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }:
   // Every table alike, offered where some table is drawn otherwise than this.
   const unlike = tables.some(item => settled(chalkLeeTableStyleShown(item.node.attrs.style, layout.tableStyle)) !== settled(style));
   return <>
-    <ChalkLeeLookChoices title="样式" label="表格的样式" current={look} colour={colour}>
-      {CHALKLEE_TABLE_LOOKS.map(item => {
-        const next = chalkLeeTableStyleSettled({ ...style, look: item.id }) ?? {};
-        return <button key={item.id} type="button" className="chalklee-box-style-thumb" aria-pressed={look === item.id} title={item.name}
+    <ChalkLeeLookChoices title="样式" label="表格的样式" current={chosen.id} colour={colour}>
+      {CHALKLEE_TABLE_STYLES.map(item => {
+        const taken = chalkLeeTableStyleWith(style, item), next = chalkLeeTableStyleSettled(taken) ?? {};
+        return <button key={item.id} type="button" className="chalklee-box-style-thumb" aria-pressed={chosen === item} title={item.name}
           onMouseEnter={() => preview(next)} onMouseLeave={() => preview(null)} onFocus={() => preview(next)} onBlur={() => preview(null)}
-          onClick={() => { preview(null); apply({ ...style, look: item.id }); }}>
-          <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true"><TableThumb style={{ ...style, look: item.id }} main={main} /></span>
+          onClick={() => { preview(null); apply(taken); }}>
+          <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true"><TableThumb style={taken} main={main} /></span>
           <small>{item.name}</small>
         </button>;
       })}
@@ -131,7 +130,7 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }:
 }
 
 /** A table of four rows and three columns in miniature, drawn as tables.css draws it, grey bars for its words. */
-function TableThumb({ style, main }: { style: ChalkLeeTableStyle & { look: ChalkLeeTableLook }; main: string }) {
+function TableThumb({ style, main }: { style: ChalkLeeTableStyle; main: string }) {
   const drawn = chalkLeeTableLook(style, main);
   const left = 14, top = 12, rowHeight = 13, rows = 4, columns = [26, 28, 28];
   const right = left + columns.reduce((sum, width) => sum + width, 0), bottom = top + rowHeight * rows;
@@ -155,6 +154,7 @@ function TableThumb({ style, main }: { style: ChalkLeeTableStyle & { look: Chalk
     line("bottom", left, bottom, right, bottom, 1.4);
     if (drawn.headerRow) line("head", left, ys[1], right, ys[1], .6);
     if (drawn.headerColumn) line("side", xs[1], top, xs[1], bottom, .6);
+    if (drawn.rowLine) for (let row = drawn.headerRow ? 2 : 1; row < rows; row++) line(`row${row}`, left, ys[row], right, ys[row], .6, drawn.rowLine);
   } else {
     ys.forEach((y, index) => line(`h${index}`, left, y, right, y, drawn.look === "frame" && (index === 0 || index === rows) ? 1.6 : .6));
     if (drawn.look !== "stripes") xs.forEach((x, index) => line(`v${index}`, x, top, x, bottom, drawn.look === "frame" && (index === 0 || index === columns.length) ? 1.6 : .6));
@@ -164,7 +164,7 @@ function TableThumb({ style, main }: { style: ChalkLeeTableStyle & { look: Chalk
     columns.forEach((width, column) => {
       const head = (headRow && row === 0) || (headColumn && column === 0);
       words.push(<rect key={`w${row}-${column}`} x={xs[column] + 5} y={ys[row] + rowHeight / 2 - 1.3} width={width - 12 - (row + column) % 2 * 4} height={2.6} rx={1.1}
-        fill={head && drawn.bold ? "#80838d" : "#d9d9e0"} />);
+        fill={head && drawn.filled ? "#ffffff" : head && drawn.bold ? "#80838d" : "#d9d9e0"} />);
     });
   }
   return <svg viewBox="0 0 110 76">{fills}{words}{lines}</svg>;

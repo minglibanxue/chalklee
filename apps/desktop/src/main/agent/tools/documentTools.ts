@@ -160,7 +160,9 @@ const StyleUpdate = Type.Object({
   tableStyle: Type.Optional(Type.Union([Type.Object({
     look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
     color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),
-    header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)), { description: "表头在哪：row 首行（默认）、column 首列、both 首行和首列、none 没有；网格和外框不区分表头" }))
+    header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)), { description: "表头在哪：row 首行（默认）、column 首列、both 首行和首列、none 没有；网格和外框不区分表头" })),
+    filled: Type.Optional(Type.Boolean({ description: "true：表头和斑马的表头改成颜色本身作底、白字" })),
+    ruled: Type.Optional(Type.Boolean({ description: "true：三线表的各行之间加细线" }))
   }, strict), Type.Null()], { description: "全文表格的样子（没写的不变），单独设过样子的表格和不画线的表格不受影响；null 恢复细线网格" })),
   showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
   difficultyStyle: Type.Optional(Type.Union([Type.Object({
@@ -533,7 +535,9 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           tableStyle: Type.Optional(Type.Union([Type.Object({
             look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)))),
             color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })),
-            header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value))))
+            header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)))),
+            filled: Type.Optional(Type.Boolean()),
+            ruled: Type.Optional(Type.Boolean())
           }, strict), Type.Null()], { description: "只改这一张表格的样子，写法同 document_style_update 的 tableStyle（没写的不变）；null 改回全文的样子。改全部表格用 document_style_update" })) }, strict),
         Type.Object({ knowledge: Type.Array(Type.Object({
           start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的框" }),

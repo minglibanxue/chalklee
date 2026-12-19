@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleSettled, chalkLeeTableStyleShown } from "./tableLooks";
+import { CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled, chalkLeeTableStyleShown, chalkLeeTableStyleWith } from "./tableLooks";
 
 describe("table looks", () => {
   it("keeps only what can be drawn and nothing for the standard grid headed by its first row", () => {
@@ -16,6 +16,20 @@ describe("table looks", () => {
     expect(chalkLeeTableLook({ look: "stripes", color: "#e5484d", header: "none" })).toMatchObject({ accent: "#e5484d", headerRow: false, headerColumn: false });
   });
 
+  it("has a header in white on its colour, and lines between a three-line table's rows, where a look has them", () => {
+    expect(chalkLeeTableStyleSettled({ look: "header", filled: true, ruled: true })).toEqual({ look: "header", filled: true });
+    expect(chalkLeeTableStyleSettled({ look: "threeLine", filled: true, ruled: true })).toEqual({ look: "threeLine", ruled: true });
+    expect(chalkLeeTableStyleSettled({ look: "frame", filled: true, ruled: true })).toEqual({ look: "frame" });
+    expect(chalkLeeTableLook({ look: "stripes", color: "#e5484d", filled: true })).toMatchObject({ filled: true, headerFill: "#e5484d", bold: true });
+    expect(chalkLeeTableOwnStyle({ look: "header", filled: true }, { look: "header" })).toEqual({ look: "header", header: "row", filled: true });
+    // Every look to choose from is told from the others, keeps the colour and the header's place, and drops what was the last one's.
+    for (const item of CHALKLEE_TABLE_STYLES) {
+      const style = chalkLeeTableStyleWith({ look: "header", filled: true, color: "#113264", header: "both" }, item);
+      expect([chalkLeeTableStyleChoice(style), style.color, style.header]).toEqual([item, "#113264", "both"]);
+    }
+    expect(chalkLeeTableStyleChoice(undefined).id).toBe("grid");
+  });
+
   it("keeps a table's own look whole, and none where it is the document's", () => {
     expect(chalkLeeTableOwnStyle({ look: "stripes" }, { look: "stripes" })).toBeUndefined();
     expect(chalkLeeTableOwnStyle({}, undefined)).toBeUndefined();
@@ -27,7 +41,7 @@ describe("table looks", () => {
 
   it("is a valid part of a document and of its schema", () => {
     const document = createEmptyChalkLeeDocument("表格");
-    document.appearance.tableStyle = { look: "frame", color: "#113264", header: "column" };
+    document.appearance.tableStyle = { look: "header", color: "#113264", header: "column", filled: true };
     document.content.content.push({ type: "table", attrs: { id: "t", style: { look: "threeLine", header: "both" } }, content: [{ type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [{ type: "paragraph", attrs: { id: "p" } }] }] }] });
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     document.appearance.tableStyle = { look: "dotted" } as never;

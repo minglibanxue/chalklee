@@ -534,7 +534,8 @@ export type ChalkLeeSubQuestionListNode = {
  * those drawn without lines (`borderless`): `grid` thin lines everywhere,
  * `threeLine` a heavy rule above and below and a thin one under the header with no lines down, `header` lines with the
  * header on a pale ground of the colour, `stripes` rules across only with every other row on a pale ground, `frame` a
- * heavy outer frame round thin inner lines. `header` says which cells head the table: the first `row` (absent), the
+ * heavy outer frame round thin inner lines. `filled` sets the header of `header` and `stripes` in white on the colour
+ * itself; `ruled` adds a fine line between the rows of `threeLine`. `header` says which cells head the table: the first `row` (absent), the
  * first `column`, `both`, or `none`. Absent `look` is `grid`; absent `color`, grid, three-line and frame lines are
  * near-black and the others take the template's main colour.
  */
@@ -542,6 +543,8 @@ export interface ChalkLeeTableStyle {
   look?: "grid" | "threeLine" | "header" | "stripes" | "frame";
   color?: string;
   header?: "row" | "column" | "both" | "none";
+  filled?: boolean;
+  ruled?: boolean;
 }
 
 /**

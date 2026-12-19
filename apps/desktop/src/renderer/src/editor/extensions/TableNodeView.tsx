@@ -11,6 +11,7 @@ import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
+import { chalkLeeTableStyleAttributes } from "../../../../shared/document/tableLooks";
 
 export function TableNodeView({ editor, node, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -678,7 +679,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
         <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" data-table-id={node.attrs.id ?? undefined}
           data-borderless={node.attrs.borderless === true ? "true" : undefined}
           // Drawn its own way, every part of it: none of the paper's look or colour shows through.
-          data-table-look={node.attrs.style ? node.attrs.style.look ?? "grid" : undefined} data-table-header={node.attrs.style ? node.attrs.style.header ?? "row" : undefined}
+          {...node.attrs.style ? chalkLeeTableStyleAttributes(node.attrs.style) : {}}
           style={node.attrs.style ? { "--chalklee-table-color": node.attrs.style.color ?? "initial" } as CSSProperties : undefined} />
         <button
           type="button"

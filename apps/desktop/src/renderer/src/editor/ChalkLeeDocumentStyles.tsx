@@ -27,7 +27,7 @@ import { ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLe
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { ChalkLeeNoneInDocument } from "./ChalkLeeTypesetPlaces";
-import { CHALKLEE_TABLE_LOOKS } from "../../../shared/document/tableLooks";
+import { chalkLeeTableStyleChoice } from "../../../shared/document/tableLooks";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -150,7 +150,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         <ChalkLeeBodyStyles body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
         <ChalkLeeBodyParagraph editor={editor} />
       </>) },
-    tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? CHALKLEE_TABLE_LOOKS.find(item => item.id === (layout.tableStyle?.look ?? "grid"))?.name : "暂无",
+    tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? chalkLeeTableStyleChoice(layout.tableStyle).name : "暂无",
       choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} onPreview={onTablePreview} />) },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,

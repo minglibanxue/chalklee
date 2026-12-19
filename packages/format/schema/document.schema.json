@@ -326,7 +326,9 @@
       "properties": {
         "look": { "enum": ["grid", "threeLine", "header", "stripes", "frame"] },
         "color": { "$ref": "#/$defs/color" },
-        "header": { "enum": ["row", "column", "both", "none"] }
+        "header": { "enum": ["row", "column", "both", "none"] },
+        "filled": { "type": "boolean" },
+        "ruled": { "type": "boolean" }
       }
     },
     "table": {

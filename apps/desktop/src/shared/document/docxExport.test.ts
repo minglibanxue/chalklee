@@ -81,6 +81,16 @@ describe("editable Word export", () => {
     expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/></w:rPr></w:tblStylePr>');
     expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1] ?? null)).toEqual(["fadedf", null, "fdf2f3", null]);
     expect(plain).not.toContain("<w:shd");
+    // The header filled: white bold words on the colour itself. Three lines with fine ones between the rows.
+    document.appearance.tableStyle = { look: "header", color: "#e5484d", filled: true };
+    ({ drawn, rows, styles } = await files());
+    expect(drawn).toContain('<w:tblStyle w:val="ChalkLeeTableFilledHeader"/>');
+    expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF"/></w:rPr></w:tblStylePr>');
+    expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1].toLowerCase() ?? null)).toEqual(["e5484d", null, null, null]);
+    expect(rows[0]).not.toContain("<w:color");
+    document.appearance.tableStyle = { look: "threeLine", ruled: true };
+    ({ drawn } = await files());
+    expect(drawn).toMatch(/<w:insideH w:val="single" w:sz="4"/);
     // Headed by the first column instead; a heavy frame round thin lines.
     document.appearance.tableStyle = { look: "header", header: "column" };
     ({ rows } = await files());
@@ -588,7 +598,10 @@ describe("editable Word export", () => {
       for (const file of ["word/document.xml", "word/styles.xml"]) {
         const written = await zip.file(file)!.async("string");
         expect(XMLValidator.validate(written)).toBe(true);
-        for (const [properties] of written.matchAll(/<w:rPr>.*?<\/w:rPr>/gs)) {
+        // A filled table header is white by its table style, over the ground its first row's cells have of their own.
+        for (const [drawn] of written.matchAll(/<w:tbl>(?:(?!<w:tbl>).)*?<\/w:tr>/gs)) if (drawn.includes('"ChalkLeeTableFilledHeader"'))
+          for (const [cell] of drawn.matchAll(/<w:tc>.*?<\/w:tc>/gs)) expect(cell).toMatch(/<w:shd [^>]*w:fill="[\dA-F]{6}"/i);
+        for (const [properties] of written.replace(/<w:style w:type="table" w:styleId="ChalkLeeTableFilledHeader">.*?<\/w:style>/s, "").matchAll(/<w:rPr>.*?<\/w:rPr>/gs)) {
           const ink = /<w:color w:val="(\w+)"/.exec(properties)?.[1], fill = /<w:shd [^>]*w:fill="(\w+)"/.exec(properties)?.[1];
           if (fill) expect(`${layout.name} ${ink} on ${fill}`).not.toBe(`${layout.name} ${fill} on ${fill}`);
           // White words need something dark behind them.
