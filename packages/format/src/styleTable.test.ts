@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeFreeCategory,
   CHALKLEE_CATEGORY_NUMBER_BADGES, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryBadgeSplit, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumberText,
-  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategorySpacePt, chalkLeeParagraphLook,
+  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategorySpacePt, chalkLeeOwnLookCss, chalkLeeParagraphLook, chalkLeeQuestionNumbering,
   chalkLeeStyleTableCategories, chalkLeeStyleTableWithoutCategory, isChalkLeeCategoryName,
   chalkLeeParagraphLookDeclarations, chalkLeeParagraphLooks, chalkLeeQuestionStyleKey, chalkLeeQuestionStyleKeys, chalkLeeStyleKeyFor,
   chalkLeeStyleSelector, chalkLeeStyleTableCss, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
@@ -76,7 +76,7 @@ describe("ChalkLee style table", () => {
     // The sheet compiles under a document's scope, :root included.
     expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
     expect(chalkLeeCategorySpacePt(styles, 3)).toBeNull();
-    expect(chalkLeeStyleTableIssues({ version: 1, paragraphs: {}, categories: { 2: { spaceBeforePt: 400 } } })).toEqual(["二类题的题间距须在 0 至 144 磅之间"]);
+    expect(chalkLeeStyleTableIssues({ version: 1, paragraphs: {}, categories: { 2: { spaceBeforePt: 400 } } })).toEqual(["例题的题间距须在 0 至 144 磅之间"]);
     // Cleared, 二类 follows 一类 again.
     expect(chalkLeeCategoryNumberingWith(styles, 2, { spaceBeforePt: null })?.categories?.["2"]).toBeUndefined();
   });
@@ -140,9 +140,16 @@ describe("ChalkLee style table", () => {
     expect(isChalkLeeStyleKey("q.2.stem")).toBe(true);
   });
 
-  it("names a class by its place, and finds it by its name or the prefix it prints", () => {
+  it("calls a class by its name, else by the prefix it prints, and finds it by either or its place", () => {
     const sheet: ChalkLeeStyleTable = { version: 1, paragraphs: {}, categories: { 3: { label: "巩固" }, 4: { label: "辨" } } };
-    expect([1, 2, 3, 4, 11, 20].map(kind => chalkLeeCategoryName(sheet, kind))).toEqual(["一类题", "二类题", "三类题", "四类题", "十一类题", "二十类题"]);
+    expect([1, 2, 3, 4, 11, 20].map(kind => chalkLeeCategoryName(sheet, kind))).toEqual(["普通题", "例题", "巩固", "辨", "十一类题", "二十类题"]);
+    // 例题 printing nothing, or another word, is 例题 still; one never named goes by what it prints.
+    expect(chalkLeeCategoryName(chalkLeeCategoryRelabeled(sheet, 2, ""), 2)).toBe("例题");
+    expect(chalkLeeCategoryRelabeled(sheet, 2, "典例")?.categories?.["2"]).toEqual({ kind: "例题", label: "典例" });
+    expect(chalkLeeCategoryName({ ...sheet, categories: { 2: { label: "典例" } } }, 2)).toBe("典例");
+    // Back to its own prefix, the name says itself and is not written.
+    expect(chalkLeeCategoryRelabeled(chalkLeeCategoryRelabeled(undefined, 2, "典例"), 2, "例")?.categories?.["2"]).toBeUndefined();
+    expect(chalkLeeCategoryNamed({ ...sheet, categories: { 5: { kind: "跟踪训练", label: "训练" } } }, "跟踪训练")).toBe(5);
     expect(chalkLeeCategoryNamed(sheet, "巩固")).toBe(3);
     expect(chalkLeeCategoryNamed(sheet, "例")).toBe(2);
     expect(chalkLeeCategoryNamed(sheet, "【例】")).toBe(2);
@@ -235,7 +242,7 @@ describe("ChalkLee style table", () => {
       const sheet = chalkLeeStyleTableCss({ ...table({}), categories: { 2: { numberLook, labelColor: "#3b5b92" } } });
       expect(() => compileChalkLeeDesignStyles(sheet, "doc-one", { ownSheet: true }), numberLook).not.toThrow();
       // Numbers typed by the teacher are drawn in the piece as well, written as the class writes its own.
-      expect(sheet, numberLook).toContain('[data-chalklee-category="2"] .chalklee-question-number::before');
+      expect(sheet, numberLook).toContain('[data-chalklee-category="2"]:where(:not([data-own-number])) .chalklee-question-number::before');
     }
     // A piece sets the number apart: no 【】. 双色 leaves a gap after 例 where its colours meet.
     const duo = chalkLeeCategoryNumbering({ ...table({}), categories: { 2: { numberLook: "duo", brackets: true } } }, 2)!;
@@ -245,7 +252,33 @@ describe("ChalkLee style table", () => {
     expect(chalkLeeCategoryBadgeSplit(duo)).toBe("calc(.3em + 1.25em)");
     // One colour throughout: nothing to split.
     expect(chalkLeeCategoryBadgeSplit({ ...duo, badge: "filled" })).toBe("0px");
-    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { numberLook: "stamp" as never } } })).toEqual(["二类题的题号样子不认识"]);
+    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { numberLook: "stamp" as never } } })).toEqual(["例题的题号样子不认识"]);
+  });
+
+  it("draws one question's number its own way over its class's, and leaves the rest of the class alone", () => {
+    const sheet = { ...table({}), categories: { 2: { label: "例", numberLook: "filled" as const, color: "#3b5b92" } } };
+    const css = chalkLeeOwnLookCss(sheet, 2, { numberLook: "duo", color: "#aa0000", spaceBeforePt: 20 }, "q_7");
+    expect(css).toContain('[data-node-id="q_7"]');
+    expect(css).toContain("--chalklee-number-color: #aa0000");
+    expect(css).toContain("--chalklee-question-spacing: 20pt");
+    expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
+    // As words again though its class is drawn as a piece.
+    expect(chalkLeeQuestionNumbering(sheet, { category: 2, ownLook: { numberLook: "none" } })?.badge ?? null).toBeNull();
+    expect(chalkLeeQuestionNumbering(sheet, { category: 2 })?.badge).toBe("filled");
+    // A frame is drawn on the question itself; a name that is no id draws nothing.
+    expect(chalkLeeOwnLookCss(sheet, 2, { boxStyleRef: "box.note" }, "q_7")).toBe("");
+    expect(chalkLeeOwnLookCss(sheet, 2, { color: "#aa0000" }, '"] *')).toBe("");
+  });
+
+  it("calls a class by the name it was given, whatever it prints, and says what is wrong with one", () => {
+    const named = chalkLeeCategoryRelabeled(undefined, 2, "典例");
+    expect([chalkLeeCategoryName(named, 2), chalkLeeCategoryNumbering(named, 2)?.label]).toEqual(["例题", "典例"]);
+    const bare = chalkLeeCategoryRelabeled(named, 2, "");
+    expect([chalkLeeCategoryName(bare, 2), chalkLeeCategoryNumbering(bare, 2)?.label ?? ""]).toEqual(["例题", ""]);
+    // Written before classes had names, what it prints says the name.
+    expect(chalkLeeCategoryName({ ...table({}), categories: { 2: { label: "典例" } } }, 2)).toBe("典例");
+    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 4: { kind: " ", label: "变式", appliesTo: [""] } } })).toHaveLength(2);
+    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 4: { kind: "变式", appliesTo: ["变式", "跟踪"] } } })).toEqual([]);
   });
 
   it("reads the document's CSS and the style sheet as one sheet, in that order", () => {

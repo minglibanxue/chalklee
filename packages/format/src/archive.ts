@@ -25,7 +25,7 @@ function validateBoxStyles(document: ChalkLeeDocument) {
   for (const [name, style] of Object.entries(document.appearance.boxStyles ?? {})) {
     if (!style.css) continue;
     try { validateChalkLeeBoxStyleCss(style.css); }
-    catch (error) { throw new Error(`盒子样式 ${name}：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { throw new Error(`框样式 ${name}：${error instanceof Error ? error.message : String(error)}`); }
   }
 }
 

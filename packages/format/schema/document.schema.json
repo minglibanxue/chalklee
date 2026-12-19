@@ -45,7 +45,8 @@
       "properties": {
         "title": { "type": "string", "minLength": 1, "maxLength": 40 },
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "maxItems": 6 },
-        "lastBlockId": { "$ref": "#/$defs/id" }
+        "lastBlockId": { "$ref": "#/$defs/id" },
+        "removed": { "const": true }
       }
     },
     "rootNode": {
@@ -509,6 +510,8 @@
             "id": { "$ref": "#/$defs/id" },
             "styleRef": { "$ref": "#/$defs/id" },
             "label": { "type": "string", "maxLength": 120 },
+            "kind": { "description": "What kind of block it is (知识要点, 方法), whatever title it prints; absent, its title says.", "$ref": "#/$defs/kindName" },
+            "ownStyle": { "description": "Its style is this block's alone; the others of its kind have another.", "const": true },
             "knowledge": { "$ref": "#/$defs/knowledgeMark" }
           }
         },
@@ -568,7 +571,22 @@
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
         "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
         "title": { "description": "A heading of the question's own, printed after its number on the frame its class draws, as 整体代入求值 in 例1 整体代入求值.", "type": "string", "minLength": 1, "maxLength": 40 },
-        "answerSpace": { "enum": ["none"] }
+        "answerSpace": { "enum": ["none"] },
+        "ownLook": { "$ref": "#/$defs/questionOwnLook" }
+      }
+    },
+    "questionOwnLook": {
+      "description": "What this question alone looks like, over its class's: its frame (\"\" for none), its number and the space before it.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "boxStyleRef": { "type": "string", "pattern": "^[A-Za-z0-9._-]{0,80}$" },
+        "numberLook": { "enum": ["none", "filled", "duo", "slash", "pill", "outline"] },
+        "color": { "$ref": "#/$defs/color" },
+        "labelColor": { "$ref": "#/$defs/color" },
+        "brackets": { "type": "boolean" },
+        "spaceBeforePt": { "type": "number", "minimum": 0, "maximum": 144 }
       }
     },
     "regionAttrs": {
@@ -796,11 +814,19 @@
       "type": "string",
       "pattern": "^[^\\s\"'\\\\<>]{1,8}$"
     },
+    "kindName": { "type": "string", "pattern": "^\\S(.{0,18}\\S)?$" },
+    "appliesTo": {
+      "description": "Words a kind's name may hold for this style to be the one it takes, as 方法 and 技巧; empty, only a kind of the style's own name does.",
+      "type": "array", "maxItems": 40, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 20 }
+    },
     "categoryNumbering": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "name": { "$ref": "#/$defs/categoryName" },
+        "name": { "description": "Written by development builds before 0.6; read as the class it names and never written.", "$ref": "#/$defs/categoryName" },
+        "kind": { "description": "What this class of question is called, as 例题 or 跟踪训练; absent, it goes by its label.", "$ref": "#/$defs/kindName" },
+        "appliesTo": { "$ref": "#/$defs/appliesTo" },
         "label": { "type": "string", "maxLength": 8 },
         "numberStyle": { "enum": ["dot", "comma", "paren", "circle", "plain", "chinese", "sub"] },
         "color": { "$ref": "#/$defs/color" },
@@ -951,6 +977,20 @@
         "breakBefore": { "enum": ["auto", "page"] }
       }
     },
+    "blockText": {
+      "description": "How the words in a block are written; what it leaves out follows the body text.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } },
+        "fontSizePt": { "type": "number", "minimum": 5, "maximum": 72 },
+        "fontWeight": { "enum": ["normal", "bold"] },
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "color": { "$ref": "#/$defs/color" },
+        "lineHeight": { "type": "number", "minimum": 0.8, "maximum": 4 }
+      }
+    },
     "boxStyle": {
       "type": "object",
       "additionalProperties": false,
@@ -965,6 +1005,9 @@
         "frame": { "$ref": "#/$defs/boxFrame" },
         "breakInside": { "enum": ["auto", "avoid"] },
         "breakBefore": { "enum": ["auto", "page"] },
+        "text": { "$ref": "#/$defs/blockText" },
+        "appliesTo": { "$ref": "#/$defs/appliesTo" },
+        "basedOn": { "description": "The style it was changed from, when it is one kind's own look in this document.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 40 },
         "css": { "type": "string", "maxLength": 20000 }
       }

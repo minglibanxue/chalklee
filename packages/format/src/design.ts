@@ -201,15 +201,15 @@ const boxProtectedSelector = ':not(:where(.chalklee-box-head, .chalklee-box-head
  * without any, which may sit inside the application's own panels.
  */
 export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root: string, { keepControls = true }: { keepControls?: boolean } = {}): string {
-  if (typeof css !== "string" || css.length > CHALKLEE_BOX_STYLE_CSS_MAX_LENGTH) throw new Error("盒子样式的 CSS 不能超过 20000 字符。");
-  if (!CHALKLEE_BOX_STYLE_NAME.test(styleName)) throw new Error("无效的盒子样式名。");
-  if (css.includes("\\") || css.includes("\0")) throw new Error("盒子样式的 CSS 暂不支持转义字符。");
+  if (typeof css !== "string" || css.length > CHALKLEE_BOX_STYLE_CSS_MAX_LENGTH) throw new Error("框样式的 CSS 不能超过 20000 字符。");
+  if (!CHALKLEE_BOX_STYLE_NAME.test(styleName)) throw new Error("无效的框样式名。");
+  if (css.includes("\\") || css.includes("\0")) throw new Error("框样式的 CSS 暂不支持转义字符。");
   const box = `${root} [data-chalklee-box][data-box-style="${styleName}"]`;
   const sheet = postcss.parse(css);
   const variables = chalkLeeCssVariables(sheet);
   sheet.walkAtRules(rule => {
     if (rule.name.toLowerCase() !== "media" || !/^(all|print|screen)$/i.test(rule.params.trim())) {
-      throw new Error("盒子样式的 CSS 只支持 @media all、screen 或 print；不支持导入、字体下载和动画。");
+      throw new Error("框样式的 CSS 只支持 @media all、screen 或 print；不支持导入、字体下载和动画。");
     }
   });
   sheet.walkRules(rule => {
@@ -219,10 +219,10 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
     let decorationOnly = true;
     selectorParser(selectorRoot => {
       selectorRoot.each(selector => {
-        if (selector.nodes.some(node => node.type === "nesting")) throw new Error("盒子样式的 CSS 不支持 & 嵌套选择器。");
+        if (selector.nodes.some(node => node.type === "nesting")) throw new Error("框样式的 CSS 不支持 & 嵌套选择器。");
         const first = selector.first;
         if (first?.type !== "attribute" || first.attribute !== "data-chalklee-box" || first.value !== undefined) {
-          throw new Error("盒子样式的选择器须以 [data-chalklee-box] 开头，表示盒子本身。");
+          throw new Error("框样式的选择器须以 [data-chalklee-box] 开头，表示框本身。");
         }
         let pseudoElement = "";
         const last = selector.last;
@@ -232,23 +232,23 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
         }
         if (!decorationPseudoElements.includes(pseudoElement.trim())) decorationOnly = false;
         selector.walkPseudos(pseudo => {
-          if ([":root", ":scope", ":host", ":host-context", "::slotted"].includes(pseudo.value.toLowerCase())) throw new Error("盒子样式的选择器不能使用 :root。");
+          if ([":root", ":scope", ":host", ":host-context", "::slotted"].includes(pseudo.value.toLowerCase())) throw new Error("框样式的选择器不能使用 :root。");
         });
         first.remove();
         selectors.push(`${box}${selector.toString()}${keepControls ? boxProtectedSelector : ""}${pseudoElement}`);
       });
     }).processSync(rule.selector);
     rule.each(node => {
-      if (node.type !== "decl" && node.type !== "comment") throw new Error("盒子样式的 CSS 不支持嵌套规则。");
+      if (node.type !== "decl" && node.type !== "comment") throw new Error("框样式的 CSS 不支持嵌套规则。");
       if (node.type !== "decl") return;
-      checkDeclaration(node, { isRoot: false, decorationOnly, subject: "盒子样式的 CSS " });
+      checkDeclaration(node, { isRoot: false, decorationOnly, subject: "框样式的 CSS " });
       faces.push([node, chalkLeeFaceVariableDeclarations(node.prop, node.value, variables, node.important)]);
       node.value = chalkLeeDeclarationWithLatin(node.prop, node.value, variables);
     });
     for (const [node, declarations] of faces) for (const declaration of declarations.reverse()) node.after(postcss.decl(declaration));
     rule.selector = selectors.flatMap(selector => [selector, `#chalklee-print-root ${selector}`]).join(",\n");
   });
-  sheet.each(node => { if (!["rule", "atrule", "comment"].includes(node.type)) throw new Error("盒子样式的 CSS 必须使用选择器规则。"); });
+  sheet.each(node => { if (!["rule", "atrule", "comment"].includes(node.type)) throw new Error("框样式的 CSS 必须使用选择器规则。"); });
   return sheet.toString();
 }
 

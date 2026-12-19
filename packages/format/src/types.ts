@@ -70,6 +70,8 @@ export type ChalkLeeKnowledgeMark = {
   tags?: string[];
   /** The id of the last top-level block it takes. */
   lastBlockId?: ChalkLeeId;
+  /** On a framed block of a kind of knowledge (`kind`), which is in the question bank by itself: taken out of it. */
+  removed?: true;
 };
 
 export type ChalkLeeRootNode = {
@@ -104,6 +106,13 @@ export type ChalkLeeBoxNode = {
     styleRef?: string;
     /** This box's title; omit to use the style's label, "" hides it. */
     label?: string;
+    /**
+     * What kind of block it is (知识要点, 方法, 注意), whatever title it prints, so one whose title was cleared or changed
+     * is still its kind. Absent in documents before 0.7, where its title says.
+     */
+    kind?: string;
+    /** Its `styleRef` is this block's alone: the others of its kind have another, and it keeps its own when theirs changes. */
+    ownStyle?: true;
     knowledge?: ChalkLeeKnowledgeMark;
   };
   content: ChalkLeeBoxContentBlock[];
@@ -419,6 +428,18 @@ export type ChalkLeeQuestionAttrs = {
    * Omitted, a worked question with no room of its own gets blank rows when a paper is shown or put out without answers.
    */
   answerSpace?: "none";
+  /** What this question alone looks like, over its class's; what it leaves out follows the class. */
+  ownLook?: ChalkLeeQuestionOwnLook;
+};
+
+/** One question's own look: its frame ("" for none), how its number is drawn ("none" as words) and the space before it. */
+export type ChalkLeeQuestionOwnLook = {
+  boxStyleRef?: string;
+  numberLook?: "none" | "filled" | "duo" | "slash" | "pill" | "outline";
+  color?: string;
+  labelColor?: string;
+  brackets?: boolean;
+  spaceBeforePt?: number;
 };
 
 /**
@@ -769,9 +790,30 @@ export type ChalkLeeBoxStyle = ChalkLeeQuestionStyle & {
   borderRadiusPt?: number;
   paddingPt?: ChalkLeeSpacing;
   frame?: ChalkLeeBoxFrame;
+  /** How the words in it are written; what it leaves out follows the body text. */
+  text?: ChalkLeeBlockText;
+  /**
+   * Which kinds take it when a template is applied or a kind is added, as ["方法", "技巧"]: a kind whose name holds one
+   * of the words, one named as the style itself before any. Absent, the common words for its own title; empty, only a
+   * kind of its own name.
+   */
+  appliesTo?: string[];
+  /** The template's style it was changed from, when it is one kind's own look in this document. */
+  basedOn?: string;
   /** What teachers call it, such as 方格纸; the map key stays the style's reference. */
   name?: string;
   css?: string;
+};
+
+/** How the words in a block are written, over the body text. */
+export type ChalkLeeBlockText = {
+  fontFamilies?: string[];
+  fontSizePt?: number;
+  fontWeight?: "normal" | "bold";
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+  lineHeight?: number;
 };
 
 /** A box's printed title on its border and how the border is drawn; the content stays editable. */
