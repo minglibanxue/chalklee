@@ -528,4 +528,7 @@ function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | un
 }
 
 /** Shipped with the app and named by how they look, so any paper can take any of them. Teachers' own layouts follow. */
+/** A template by its name where nothing beside it says it is one: 斜标模板; 我的模板 says so itself. */
+export const chalkLeeTemplateCalled = (name: string) => /模板\s*$/.test(name) ? name : `${name}模板`;
+
 export { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_FORMER_LAYOUT_NAMES, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";

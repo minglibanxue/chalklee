@@ -6,7 +6,7 @@ import type { Editor } from "@tiptap/core";
 import { useMemo, type CSSProperties } from "react";
 import { chalkLeeClassStyles, chalkLeeClassWords } from "../../../shared/document/blockKinds";
 import { chalkLeeWithClassLook } from "../../../shared/document/classLooks";
-import type { ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeTemplateCalled, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { BoxStylePaper } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
@@ -77,7 +77,7 @@ export function chalkLeeClassFrames({ styles, boxStyles }: Pick<ChalkLeeLayout, 
 }
 
 /**
- * 线框的样式: the looks the document's template has for questions, the one this kind is drawn in among them. Taking one changes
+ * 线框模板的样式: the looks the document's template has for questions, the one this kind is drawn in among them. Taking one changes
  * all of the kind's look at once: its frame, number, words and answers; with a `question`, that one's alone.
  */
 export function ChalkLeeQuestionKindStyles({ editor, category, name, template, question }: {
@@ -98,7 +98,7 @@ export function ChalkLeeQuestionKindStyles({ editor, category, name, template, q
   const changed = question ? alike === null : kind.changed;
   return <div className={`${scope} chalklee-box-style-gallery chalklee-look-choices-host`}>
     <style>{css}</style>
-    <ChalkLeeLookChoices title={`${template.name}的样式`} detail={changed ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
+    <ChalkLeeLookChoices title={`${chalkLeeTemplateCalled(template.name)}的样式`} detail={changed ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
       {looks.map(look => <button key={look.from} type="button" className="chalklee-box-style-thumb" aria-pressed={current === look.from}
         title={look.fits ? `${look.name}，适用于${look.fits}` : look.name}
         onClick={() => chalkLeeApplyStyle(editor, question ? chalkLeeOneQuestionLookTransaction(editor.state, question.id, template, look.from)

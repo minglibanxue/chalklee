@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeTemplateCalled, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
 import { ChalkLeeLookSheet, useChalkLeeTemplateLibrary, useLookHover, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeLookStrip } from "./ChalkLeeLookStrip";
@@ -48,7 +48,7 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
       {looks.coloured ? <ChalkLeePalettes palette={palette} native={native} current={current}
         onPreview={chosen => previewPalette(chosen, template)} onPick={chosen => applyPalette(chosen, template)} /> : null}
       {canSave ? <div className="chalklee-property-row chalklee-typeset-look-keep">
-        <span>{template && (changed || palette) ? `${template.name}已修改` : "当前样子"}</span>
+        <span>{template && template.name !== CHALKLEE_NO_LAYOUT && (changed || palette) ? `${chalkLeeTemplateCalled(template.name)}已修改` : "当前样子"}</span>
         {updatable ? <button type="button" className="chalklee-property-action" title={`把“${template!.name}”更新为现在的样子`} onClick={() => void update(template!)}>更新模板</button> : null}
         <button type="button" className="chalklee-property-action" title="把现在的样子存为我的模板，任何文档都能用" onClick={save}>{updatable ? "存为新模板" : "存为模板"}</button>
       </div> : null}

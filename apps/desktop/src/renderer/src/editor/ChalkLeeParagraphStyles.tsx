@@ -21,7 +21,7 @@ import { ChalkLeeQuestionKindRow } from "./ChalkLeeKindRow";
 import { chalkLeeClassFrames, ChalkLeeQuestionKindStyles } from "./ChalkLeeQuestionKindStyles";
 import { ChalkLeeStyleParts, type ChalkLeeStylePart } from "./ChalkLeeStyleParts";
 import { chalkLeeClassWords } from "../../../shared/document/blockKinds";
-import type { ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeTemplateCalled, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeRememberKind } from "./kindMemory";
 import { CHALKLEE_QUESTION_SPACE_PT, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction, type ChalkLeeQuestionOwnLookPatch } from "./questionOwnLook";
 import { chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction } from "./kindLook";
@@ -146,7 +146,7 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
     moved.current = "in"; setOpenPart(""); setOpen(item.key);
   };
   return <section className="chalklee-inspector-section" aria-label={title}>
-    <header><strong>{title}</strong>{addCategory && look && onPick && !template ? <span>{look.name}的样式</span> : null}</header>
+    <header><strong>{title}</strong>{addCategory && look && onPick && !template ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
     <div className="chalklee-property-card">
       {lead}
       {items.map(item => look && !template && onPick && classOfRow(item.key) !== null

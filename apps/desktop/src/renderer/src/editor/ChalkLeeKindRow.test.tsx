@@ -167,7 +167,7 @@ describe("a kind's row", () => {
     const section = (name: string) => container.querySelector(`.chalklee-inspector-section[aria-label="${name}"]`);
     const header = (name: string) => section(name)?.querySelector("header")?.textContent;
     show(template);
-    expect(header("线框的样式")).toContain("已改");
+    expect(header("线框模板的样式")).toContain("已改");
     const rows = (name: string) => [...section(name)!.querySelectorAll(".chalklee-property-link")].map(item => item.textContent);
     expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", "文字", "答案解析同普通题"]);
     act(() => { section("分项调整")!.querySelector<HTMLButtonElement>("header > button")!.click(); });

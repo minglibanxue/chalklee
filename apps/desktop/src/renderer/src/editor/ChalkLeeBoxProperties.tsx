@@ -7,6 +7,7 @@ import { CHALKLEE_BOX_PRESET_GROUPS, CHALKLEE_BOX_PRESETS, CHALKLEE_FRAMELESS_ST
 import { chalkLeeBoxStyleShows } from "../../../shared/document/blockKinds";
 import { CHALKLEE_BOX_STYLE_NAME_LIMIT } from "../../../shared/document/boxStyleCheck";
 import { chalkLeeSavedBoxStyleName, type SavedBoxStyle } from "../../../shared/document/savedBoxStyle";
+import { chalkLeeTemplateCalled } from "../../../shared/document/layouts";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeBoxSolutionPreset } from "../../../shared/document/solutionPresets";
 import { AppContextMenu, type AppContextMenuItem } from "../ui/AppContextMenu";
 import { AppSelect } from "../ui/AppSelect";
@@ -427,7 +428,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       {galleryCss ? <style>{galleryCss}</style> : null}
       {/* The template's styles first, each the whole of a look, then what one is made of; what the kind is called is no part of it. */}
       {looks.length ? <div className={`${GALLERY} chalklee-look-choices-host`}>
-        <ChalkLeeLookChoices title={`${templateName ?? "模板"}的样式`} detail={currentLook ? styleChanged ? "已改" : null : "自定义"} label={`${name}的样式`} current={currentLook?.key ?? ""}>
+        <ChalkLeeLookChoices title={`${chalkLeeTemplateCalled(templateName ?? "")}的样式`} detail={currentLook ? styleChanged ? "已改" : null : "自定义"} label={`${name}的样式`} current={currentLook?.key ?? ""}>
           {looks.map(thumb => thumbOf(thumb, pick))}
         </ChalkLeeLookChoices>
       </div> : null}

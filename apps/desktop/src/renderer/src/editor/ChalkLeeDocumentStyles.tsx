@@ -3,7 +3,7 @@ import { type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeQuestionNumber
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, Pilcrow, Plus, Table2, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
-import { chalkLeeLabelKind, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeLabelKind, chalkLeeTemplateCalled, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { CHALKLEE_STANDARD_SAMPLE_BOXES } from "../../../shared/document/layoutSample";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
@@ -225,7 +225,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // analyses; 普通题's are the paper's own, which the others start from.
   const questionRows = styleRows("题目", categories, undefined, true);
   const knowledge = <section className="chalklee-inspector-section" aria-label="知识">
-    <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{look.name}的样式</span> : null}</header>
+    <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
     <div className="chalklee-property-card">
       {knowledgeRows}
       {/* A document names its own kinds of knowledge, so with none there is nothing to list by name. */}
