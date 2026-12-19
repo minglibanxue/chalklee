@@ -5,6 +5,8 @@ export interface PageRange { from: number; to: number }
 
 /** A PDF longer than this is offered a few pages first. A whole paper is usually shorter. */
 export const LONG_ORIGINAL_PAGES = 20;
+/** Up to this many pages convert well enough with any model, the slow ones too. */
+export const SHORT_ORIGINAL_PAGES = 3;
 /** The pages suggested to see how a long original converts. */
 export const FIRST_PART_PAGES = 10;
 /** The pages of the next part when the teacher goes on a few pages at a time. */

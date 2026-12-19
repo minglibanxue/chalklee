@@ -12,7 +12,7 @@ const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fil
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
 const handlers = () => ({ onPreviewRules: vi.fn<(useAi: () => void) => void>(), onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
-const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string }; fallback?: { name: string; continue(id: string): Promise<void> } } = {}) => {
+const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; caution?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string }; fallback?: { name: string; continue(id: string): Promise<void> } } = {}) => {
   act(() => root.render(<SourceConversionBanner key={shown.path} file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
 };
@@ -149,6 +149,29 @@ describe("source conversion banner", () => {
       await submit();
       expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: file.path, expectedModifiedAt: 1, priority: true, part: { from: 1, to: 10 } });
       expect(prompt()).toBeNull();
+    });
+
+    it("says beforehand that the model is slow or its allowance small, unless the PDF is short", async () => {
+      const caution = "豆包 CLI 转换较慢，适合几页的短文档", usual = "转换为 ChalkLee 后可编辑题目、公式和排版，原稿保留";
+      const model = { conversionModel: "豆包", caution };
+      const callbacks = render(undefined, handlers(), file, { ...model, pageCount: 8 });
+      expect(detail()).toBe(caution);
+      expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
+      render(undefined, callbacks, file, { ...model, pageCount: 60 });
+      expect(detail()).toBe(caution);
+      expect(labels()).toEqual(["先转一部分"]);
+      // Short, or its pages not counted yet.
+      for (const pageCount of [3, 0]) { render(undefined, callbacks, file, { ...model, pageCount }); expect(detail()).toBe(usual); }
+      // A Word original's pages are not known. Once it is converting, how far it got is what is said.
+      const word = { ...file, path: "/w/期中卷.docx", extension: "docx" as const };
+      render(undefined, callbacks, word, model);
+      expect(detail()).toBe(caution);
+      render(task({ status: "queued" }), callbacks, word, model);
+      expect(detail()).not.toContain(caution);
+      // The rules and an outside app do not use the model.
+      const note = { ...file, path: "/w/期中卷.md", extension: "md" as const };
+      render(undefined, callbacks, note, model);
+      expect(detail()).not.toContain(caution);
     });
 
     it("can be converted whole from the same place, part by part", async () => {

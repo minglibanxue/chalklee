@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type MutableRefO
 import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
-  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelId, aiModelLabel, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
+  AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelId, aiModelLabel, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, conversionCaution, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
   type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
@@ -348,8 +348,7 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
     { value: ADD_CHOICE, label: "添加 AI 大模型…", group: "", action: true }
   ];
   const providerOf = (value: string) => services.services.find(item => item.id === value.split("\u0000")[0])?.provider;
-  // Doubao takes many times as long as a model service on each request of a conversion.
-  const slow = purpose === "conversion" && chosen && providerOf(chosen.serviceId) === "doubao-cli" ? "豆包 CLI 转换较慢，适合几页的短文档" : undefined;
+  const caution = purpose === "conversion" && chosen ? conversionCaution(providerOf(chosen.serviceId)) : undefined;
   const choose = (value: string) => {
     if (value === ADD_CHOICE) { onAdd(); return; }
     setError("");
@@ -357,7 +356,7 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
     (purpose === "chat" ? window.chalkLee.selectAiModel(serviceId, model) : window.chalkLee.selectConversionModel(serviceId, model))
       .then(onServices, cause => setError(settingsErrorMessage(cause)));
   };
-  return <SettingsRow id={id} label={name} description={slow} error={error || undefined}>
+  return <SettingsRow id={id} label={name} description={caution} error={error || undefined}>
     <AppSelect className="settings-select compact" label={name} placeholder="请选择模型" value={chosen ? modelValue(chosen.serviceId, chosen.model) : ""}
       options={options} menuWidth="fit" menuAlign="end" onChange={choose}
       renderOptionIcon={option => { if (option.value === ADD_CHOICE) return <Plus size={14} />; const provider = providerOf(option.value); return provider ? <AiProviderLogo provider={provider} /> : null; }} />

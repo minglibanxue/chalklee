@@ -58,7 +58,7 @@ import { SettingsDialog } from "../settings/SettingsDialog";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE, ocrSwitchedText } from "../../../shared/settings/ocr";
-import { aiModelMeta, balanceFallback, type AiServicesView } from "../../../shared/settings/aiProviders";
+import { aiModelMeta, balanceFallback, conversionCaution, type AiServicesView } from "../../../shared/settings/aiProviders";
 import { topUpPlace, type TopUpPlace } from "../conversion/topUp";
 import { sourceFocus, type SourceBox } from "../editor/sourceLinks";
 import { attachSourceScrollSync } from "./sourceScrollSync";
@@ -396,7 +396,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => { if (settingsPage) setThemeMenuOpen(false); }, [settingsPage]);
   const [answerSelection, setAnswerSelection] = useState<AnswerSelection | null>(null);
   // The originals a folder or the task list offers to convert together, with the model they will use.
-  const [batchConversion, setBatchConversion] = useState<{ targets: ConversionTargets; model?: string } | null>(null);
+  const [batchConversion, setBatchConversion] = useState<{ targets: ConversionTargets; model?: string; caution?: string } | null>(null);
   // The latest organisation in this workspace, by the assistant or an external agent, until undone, dismissed or a file is handled by hand.
   const [organizeNotice, setOrganizeNotice] = useState<OrganizeRecord | null>(null);
   const conversionTasks = useConversionTasks(workspace?.root.path, message => notify(message), (finished, all) => {
@@ -576,6 +576,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // Named on the built-in conversion button's tooltip; re-read when an original is shown or settings close.
   const [conversionModel, setConversionModel] = useState<string>();
   const [conversionModelId, setConversionModelId] = useState<string>();
+  /** What to know before converting with that model, where it is slow or its allowance small. */
+  const [conversionModelCaution, setConversionModelCaution] = useState<string>();
   /** Where the conversion model's balance is topped up, when the model stops for want of it. */
   const [conversionTopUp, setConversionTopUp] = useState<TopUpPlace>();
   /** The models added in settings, for another to go on with in one click when the conversion model's balance runs out. */
@@ -586,7 +588,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (!usesConversionModel) return;
     let current = true;
-    window.chalkLee.getAiSettings().then(({ ready, model, serviceName, provider }) => { if (current) { setConversionModel(ready ? serviceName || model : undefined); setConversionModelId(ready ? model : undefined); setConversionTopUp(topUpPlace(provider)); } }).catch(() => undefined);
+    window.chalkLee.getAiSettings().then(({ ready, model, serviceName, provider }) => { if (current) { setConversionModel(ready ? serviceName || model : undefined); setConversionModelId(ready ? model : undefined); setConversionModelCaution(conversionCaution(provider)); setConversionTopUp(topUpPlace(provider)); } }).catch(() => undefined);
     window.chalkLee.getOcrSettings().then(({ choice }) => { if (current) setOcrMissing(choice === OCR_NONE); }).catch(() => undefined);
     window.chalkLee.listAiServices().then(view => { if (current) setConversionServices(view); }).catch(() => undefined);
     return () => { current = false; };
@@ -3890,8 +3892,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /** One original starts at once, as from its banner; several are confirmed first. */
   function convertTargets(targets: ConversionTargets) {
     if (targets.start.length === 1) {
-      const [file] = targets.start;
-      void startSavedConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(file.extension === "wsd" ? { method: "rules" } : {}) }).catch(error => notify(errorMessage(error)));
+      const [file] = targets.start, byRules = file.extension === "wsd";
+      void startSavedConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(byRules ? { method: "rules" } : {}) }).then(async () => {
+        // Its banner, which says this beforehand, may not have been on show.
+        const { ready, provider } = byRules ? { ready: false, provider: undefined } : await window.chalkLee.getAiSettings();
+        const caution = ready ? conversionCaution(provider) : undefined;
+        if (caution) notify(`已开始转换，${caution}`);
+      }).catch(error => notify(errorMessage(error)));
     } else if (targets.start.length > 1) void openBatchConversion(targets);
   }
 
@@ -3902,7 +3909,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (!settings.ready) { setUpModel(() => void openBatchConversion(targets), true, handOffItems(conversionItems(targets.start, workspaceIndex.files, convertingPaths(conversionTasks)))); return; }
       // A command-line tool's own default model, or one the configuration's name already says, is not repeated.
       const meta = settings.serviceName ? aiModelMeta(settings.serviceName, settings.model) : settings.model;
-      setBatchConversion({ targets, model: settings.serviceName ? meta ? `${settings.serviceName} · ${meta}` : settings.serviceName : settings.model });
+      setBatchConversion({ targets, model: settings.serviceName ? meta ? `${settings.serviceName} · ${meta}` : settings.serviceName : settings.model, caution: conversionCaution(settings.provider) });
     } catch (error) { notify(errorMessage(error)); }
   }
 
@@ -4903,7 +4910,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}
                   resultAvailable={!currentSourceConversion?.result || !workspace || workspace.scannedAt < (currentSourceConversion.finishedAt ?? 0)
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
-                  disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
+                  disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId} caution={conversionModelCaution}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
                   onStart={startSavedConversion} onPreviewRules={useAi => openRulesPanel(activeTab.file.path, useAi)}
                   onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
@@ -5311,7 +5318,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {unsavedCloseDialog}
       {answerSelection && workspace ? <AnswerLinkDialog selection={answerSelection} files={workspaceIndex.files} busy={convertingPaths(conversionTasks)}
         onClose={() => setAnswerSelection(null)} onSave={saveAnswerLinks} /> : null}
-      {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} converting={convertingPaths(conversionTasks)} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
+      {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} converting={convertingPaths(conversionTasks)} model={batchConversion.model} caution={batchConversion.caution} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
       {!documentOnly && workspace && activeTab && !activeTab.layoutSample && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={versionsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
         paperId={historyPaper?.id} relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}

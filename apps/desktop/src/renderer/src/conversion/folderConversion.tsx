@@ -69,8 +69,10 @@ export function importedConversionTargets(root: WorkspaceDirectoryNode, paths: r
 }
 
 /** Several conversions spend the teacher's model quota and time, so they are confirmed once, with the originals to pick. */
-export function BatchConversionDialog({ root, targets, converting, model, onConfirm, onClose }: {
+export function BatchConversionDialog({ root, targets, converting, model, caution, onConfirm, onClose }: {
   root: WorkspaceDirectoryNode; targets: ConversionTargets; converting?: ReadonlySet<string>; model?: string;
+  /** What to know before converting with that model, where it is slow or its allowance small. */
+  caution?: string;
   onConfirm(items: ConversionItem[]): Promise<void>; onClose(): void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -112,6 +114,7 @@ export function BatchConversionDialog({ root, targets, converting, model, onConf
     </div>
     <ul className="conversion-batch-notes">
       <li>使用{model ? `「${model}」` : "当前所选模型"}转换。一次转换多份会消耗较多 tokens（模型额度），份数和页数越多用量越大，可以先挑几份试试。</li>
+      {caution ? <li>{caution}。</li> : null}
       <li>同时转换 2 份，其余排队；可以继续编辑其他文档，也可以关闭转换任务。</li>
       <li>转换任务中可随时“全部停止”，已整理的部分会保存，之后“继续”接着转换，不从头开始。</li>
       <li>每份转换完成后可在转换任务中逐份打开查看，不自动打开。</li>

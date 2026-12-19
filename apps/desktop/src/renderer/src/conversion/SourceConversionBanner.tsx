@@ -5,7 +5,7 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isKeptOriginal, sameWorkspaceDirectory } from "../../../shared/workspace/paths";
 import { conversionActivity, conversionIdleText, conversionIsActive, conversionIsRunning, conversionNextStep, conversionPages, conversionPagesText, conversionStatusText, conversionUnfinished, proofreadPending, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, conversionFollowUp, conversionServiceText, conversionStoppedByService } from "../../../shared/conversion/tasks";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
-import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages } from "../../../shared/conversion/parts";
+import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages, SHORT_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
 import { ServiceSteps, type ConversionFallback } from "./ServiceSteps";
 import { outOfBalance, type TopUpPlace } from "./topUp";
@@ -24,7 +24,7 @@ const CONVERSION_METHOD_LABELS = {
 };
 type ConversionMethodChoice = keyof typeof CONVERSION_METHOD_LABELS;
 
-export function SourceConversionBanner({ file, answerItem, onAnswers, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, topUp, fallback, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onPreviewRules }: {
+export function SourceConversionBanner({ file, answerItem, onAnswers, task, pageCount = 0, scanned = false, ocrMissing = false, askPart = false, onPartAsked, resultAvailable = true, disabled, conversionModel, conversionModelId, caution, topUp, fallback, onSetUpOcr, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded, onPreviewRules }: {
   answerItem?: ConversionItem; onAnswers?(selection: AnswerSelection): void;
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
   /** How many pages the PDF on show has; 0 until it is known. */
@@ -48,6 +48,8 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
   conversionModel?: string;
   /** That model's id, to tell whether a conversion that keeps stopping would now run on another one. */
   conversionModelId?: string;
+  /** What to know before converting with that model, where it is slow or its allowance small. */
+  caution?: string;
   onStart(request: StartConversionRequest): Promise<void>;
   onResume(id: string): Promise<void>;
   onStop(id: string): Promise<void>;
@@ -125,6 +127,12 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
   const partsFirst = isPdf && (askPart || !answerItem?.joined && pageCount > LONG_ORIGINAL_PAGES);
   // A long scan read page by page by the model takes several times as long as with OCR: suggested where its pages are chosen.
   const suggestOcr = isPdf && scanned && ocrMissing && !!conversionModel && pageCount > LONG_ORIGINAL_PAGES;
+  // An outside app can't continue a document begun in parts. If that result is gone, it can start over with the whole PDF.
+  const externalPossible = !tooLong && (!task?.part || unavailableResult);
+  const rulesPossible = !tooLong && !(isPdf && scanned);
+  const offered = askPart ? "ai" : method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
+  // Said before converting with ChalkLee AI, except for a PDF known to be short. A Word original's pages are not known.
+  const warned = offered === "ai" && conversionModel && (isPdf ? pageCount > SHORT_ORIGINAL_PAGES : true) ? caution : undefined;
   const status = error ? "暂时无法转换"
     : unavailableResult ? existing ? "已转换为 ChalkLee" : "转换结果不可用"
     : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : task.method === "rules" ? "正在按规则转换" : agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换" : conversionStatusText(task)
@@ -145,6 +153,7 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
     : earlier ? "ChalkLee 按改动前的内容转换；重新转换会更新它，你改过的内容保留"
     : kept ? "原文件已更改或移出工作区，这是转换时保存的副本，仅供对照"
     : notNeeded ? "不需要转换，只用来阅读"
+    : warned ? warned
     : partsFirst && pageCount ? `共 ${pageCount} 页，可以先转几页看看效果`
     : file.extension === "wsd" ? "按内容重新排版，转换后请核对公式和插图"
     : note ? "转换为 ChalkLee 后可排版、打印，这份 Markdown 保留"
@@ -170,10 +179,6 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
     try { await onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, part, ...(!task && partly ? { into: partly.path } : {}) }); }
     finally { pending.current = false; if (mounted.current) setSubmitting(false); }
   };
-  // An outside app can't continue a document begun in parts. If that result is gone, it can start over with the whole PDF.
-  const externalPossible = !tooLong && (!task?.part || unavailableResult);
-  const rulesPossible = !tooLong && !(isPdf && scanned);
-  const offered = askPart ? "ai" : method === "rules" && rulesPossible ? "rules" : method === "external" && externalPossible ? "external" : "ai";
   const startAi = () => void run(() => onStart({
     sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true,
     ...(task || unavailableResult ? { force: true } : {})
