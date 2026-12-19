@@ -138,6 +138,8 @@ export type ChalkLeeParagraphNode = {
 
 export type ChalkLeeParagraphAttrs = {
   id: ChalkLeeId;
+  /** Ordinary body text, excluded from automatic grouping with a following question. */
+  separateFromQuestion?: boolean;
   textAlign?: ChalkLeeTextAlign;
   indentLeftPt?: number;
   indentRightPt?: number;

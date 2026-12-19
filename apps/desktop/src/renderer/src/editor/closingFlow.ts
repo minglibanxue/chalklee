@@ -52,6 +52,7 @@ export function chalkLeeSharedChoiceLeadIns(content: HTMLElement): HTMLElement[]
   });
 }
 const QUESTION_BLOCK = ".chalklee-question-object, :has(> .chalklee-question-object)";
+const LEAD_IN_PARAGRAPH = "p:not([data-separate-from-question])";
 
 const LEAD_IN_LINES = 6, LEAD_IN_WRITTEN = 3, LEAD_IN_CHARACTERS = 200;
 const written = (paragraph: Element) => Boolean(paragraph.textContent?.trim());
@@ -77,7 +78,7 @@ export function chalkLeeQuestionLeadIns(content: HTMLElement): HTMLElement[] {
   for (const element of Array.from(flow?.children ?? []) as HTMLElement[]) {
     if (element.matches(".chalklee-page-gap")) continue;
     if (element.matches(QUESTION_BLOCK)) result.push(...questionLeadIn(paragraphs));
-    paragraphs = element.matches("p") ? [...paragraphs, element] : [];
+    paragraphs = element.matches(LEAD_IN_PARAGRAPH) ? [...paragraphs, element] : [];
   }
   return result;
 }
@@ -85,18 +86,18 @@ export function chalkLeeQuestionLeadIns(content: HTMLElement): HTMLElement[] {
 /** The paragraphs around a paper paragraph that run up to the next question;
  * nothing when another kind of block comes before that question. */
 export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs: HTMLElement[]; question: HTMLElement } | undefined {
-  if (!paragraph.matches("p")) return;
+  if (!paragraph.matches(LEAD_IN_PARAGRAPH)) return;
   const paragraphs = [paragraph];
   let next = paragraph.nextElementSibling;
   for (; next; next = next.nextElementSibling) {
     if (next.matches(".chalklee-page-gap")) continue;
-    if (!next.matches("p")) break;
+    if (!next.matches(LEAD_IN_PARAGRAPH)) break;
     paragraphs.push(next as HTMLElement);
   }
   if (!next?.matches(QUESTION_BLOCK)) return;
   for (let previous = paragraph.previousElementSibling; previous; previous = previous.previousElementSibling) {
     if (previous.matches(".chalklee-page-gap")) continue;
-    if (!previous.matches("p")) break;
+    if (!previous.matches(LEAD_IN_PARAGRAPH)) break;
     paragraphs.unshift(previous as HTMLElement);
   }
   return { paragraphs, question: next as HTMLElement };
@@ -106,8 +107,8 @@ export function chalkLeeQuestionLeadInRun(paragraph: HTMLElement): { paragraphs:
 export type ChalkLeeLeadInHold = { question: HTMLElement; first: HTMLElement | null };
 
 /**
- * Question introductions while a paragraph before the question is being typed in. A line written there goes
- * with the question from its first character, so the foot of a page that the question left stays empty.
+ * Question introductions while a paragraph before the question is being typed in. A paragraph written
+ * on the preceding page is independent and ends the run just like any other body block.
  * While the caret stays in these paragraphs, what went with the question stays with it: deleting the last
  * character or starting a new line does not send the text back to the previous page. When the caret leaves
  * them, the usual rule applies again.

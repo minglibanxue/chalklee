@@ -61,6 +61,11 @@ export const ChalkLeeParagraphNode = Node.create({
     firstLineIndentPt: { default: null },
     listType: { default: null, rendered: false },
     listStart: { default: null, rendered: false, keepOnSplit: false },
+    separateFromQuestion: {
+      default: null,
+      parseHTML: element => element.hasAttribute("data-separate-from-question") || null,
+      renderHTML: attrs => attrs.separateFromQuestion ? { "data-separate-from-question": "true" } : {}
+    },
     role: { default: null, keepOnSplit: false, parseHTML: element => element.getAttribute("data-role"), renderHTML: attrs => attrs.role ? { "data-role": attrs.role } : {} },
     runtimeAuthoringSource: { default: null, rendered: false, keepOnSplit: false },
     lineHeight: { default: null },

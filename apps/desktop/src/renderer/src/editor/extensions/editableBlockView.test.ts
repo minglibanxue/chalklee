@@ -17,6 +17,16 @@ function mount(node: ProseMirrorNode) {
 }
 
 describe("editable paragraph and question region views", () => {
+  it("preserves the paragraph holding an IME composition when typing starts above a page break", () => {
+    const blank = schema.nodes.paragraph.create({ id: "p" });
+    const { element, accepts } = mount(blank);
+    const composing = schema.nodes.paragraph.create({ id: "p", separateFromQuestion: true }, schema.text("shu"));
+    expect(accepts(composing)).toBe(true);
+    expect(element.dataset.separateFromQuestion).toBe("true");
+    expect(accepts(blank)).toBe(true);
+    expect(element.hasAttribute("data-separate-from-question")).toBe(false);
+  });
+
   it("updates both paragraph identifiers without losing formatting or decorations", () => {
     const { element, accepts } = mount(paragraph(null));
     const style = element.getAttribute("style");

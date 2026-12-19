@@ -17,11 +17,19 @@ export function editableBlockView({ node, view }: Pick<NodeViewRendererProps, "n
     update(next) {
       if (next.type !== previous.type) return false;
       if (!next.sameMarkup(previous)) {
-        const id = next.attrs.id;
-        if (id === previous.attrs.id || !next.hasMarkup(previous.type, { ...previous.attrs, id }, previous.marks)) return false;
-        for (const name of paragraph ? paragraphIds : regionIds) {
-          if (id == null) dom.removeAttribute(name);
-          else dom.setAttribute(name, String(id));
+        const { id, separateFromQuestion } = next.attrs;
+        const attrs = paragraph ? { ...previous.attrs, id, separateFromQuestion } : { ...previous.attrs, id };
+        if (!next.hasMarkup(previous.type, attrs, previous.marks)) return false;
+        if (id !== previous.attrs.id) {
+          for (const name of paragraph ? paragraphIds : regionIds) {
+            if (id == null) dom.removeAttribute(name);
+            else dom.setAttribute(name, String(id));
+          }
+        }
+        // Replacing the paragraph on the first keystroke would interrupt an IME composition.
+        if (paragraph && separateFromQuestion !== previous.attrs.separateFromQuestion) {
+          if (separateFromQuestion) dom.setAttribute("data-separate-from-question", "true");
+          else dom.removeAttribute("data-separate-from-question");
         }
       }
       if (!paragraph && (previous.childCount === 0) !== (next.childCount === 0)) {

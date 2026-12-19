@@ -131,6 +131,7 @@
             "firstLineIndentPt": { "type": "number" },
             "listType": { "enum": ["bullet", "ordered"] },
             "listStart": { "type": "integer", "minimum": 1 },
+            "separateFromQuestion": { "type": "boolean" },
             "role": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
             "lineHeight": { "$ref": "#/$defs/positive" },
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },

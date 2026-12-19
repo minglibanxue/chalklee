@@ -1,5 +1,7 @@
 import { Extension, type Editor } from "@tiptap/core";
-import { Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state";
+import { GapCursor } from "@tiptap/pm/gapcursor";
+import { isHistoryTransaction } from "@tiptap/pm/history";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { blockDecorationSet, blockDecorationView } from "../blockDecorations";
 import type { ChalkLeeRepeatedTableHeader } from "../pagination";
@@ -51,6 +53,10 @@ export const ChalkLeePaginationGapsExtension = Extension.create({
   addProseMirrorPlugins() {
     return [new Plugin<ChalkLeePaginationGapsState>({
       key: chalkLeePaginationGapsKey,
+      appendTransaction(transactions, previous, state) {
+        if (!transactions.some(tr => tr.docChanged && tr.getMeta("addToHistory") !== false) || transactions.some(isHistoryTransaction)) return null;
+        return keepWritingBeforeQuestion(previous, state);
+      },
       state: {
         init: () => ({ decorations: DecorationSet.empty, signature: "" }),
         apply(transaction, value) {
@@ -73,6 +79,32 @@ export const ChalkLeePaginationGapsExtension = Extension.create({
     })];
   }
 });
+
+/** Typing in room already available above a page break is ordinary body text. Remember that
+ * choice with the edit, so printing and reopening don't infer a new question introduction. */
+function keepWritingBeforeQuestion(previous: EditorState, state: EditorState) {
+  const before = previous.selection.$from, after = state.selection.$from;
+  if (!previous.selection.empty || after.depth !== 1 || after.parent.type.name !== "paragraph"
+    || after.parent.attrs.separateFromQuestion || !after.parent.content.size) return null;
+  const gapCursor = previous.selection instanceof GapCursor && before.depth === 0;
+  if (!gapCursor && (before.depth !== 1 || before.parent.type.name !== "paragraph" || before.parent.content.size
+    || before.parent.attrs.id !== after.parent.attrs.id)) return null;
+  if (after.before() !== (gapCursor ? before.pos : before.before())) return null;
+
+  const start = gapCursor ? before.pos : before.after();
+  let end = start;
+  for (let index = before.index(0) + (gapCursor ? 0 : 1); index < previous.doc.childCount; index++) {
+    const block = previous.doc.child(index);
+    if (block.type.name === "question" || block.type.name === "questionGroup") {
+      const gaps = chalkLeePaginationGapsKey.getState(previous)?.decorations;
+      if (!gaps?.find(start, end, spec => !!spec.geometry).length) return null;
+      return state.tr.setNodeAttribute(after.before(), "separateFromQuestion", true);
+    }
+    if (block.type.name !== "paragraph" || block.attrs.separateFromQuestion) break;
+    end += block.nodeSize;
+  }
+  return null;
+}
 
 /** A page spacer inside a paragraph is a box of its own above or below the caret's line. The editor takes it for more
  * of the paragraph and leaves ↑ and ↓ to the browser, which cannot place the caret in it: the caret stayed on the
