@@ -114,9 +114,9 @@ describe("paragraph types under a look", () => {
     // The row says how the kind numbers.
     expect(row("练习").textContent).toBe("练习练习1");
     press(row("练习"));
-    // What its look is made of, each a row saying what it is now, in one list: the whole question, then its parts.
+    // What its look is made of, each a row saying what it is now.
     expect(groups()).toEqual([]);
-    expect(partRows()).toEqual(["外框无", "题号练习1", "整题文字和段落", "题干同普通题", "选项同普通题", "答案同普通题", "解析同普通题", "答案解析标签同普通题"]);
+    expect(partRows()).toEqual(["外框无", "题号练习1", "文字", "答案解析同普通题"]);
     // What it prints before its numbers is changed on the paper, where it is read.
     expect(page.querySelector("input[aria-label='题号前缀']")).toBeNull();
     // A row opens its choices on a page of their own, laid out in their groups.
@@ -159,24 +159,31 @@ describe("paragraph types under a look", () => {
     expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
     back();
     // The whole question first; its look is the class's own.
-    openPart("整题文字和段落");
-    expect(groups()).toEqual(["文字", "段落", "分页"]);
+    openPart("文字");
+    expect(groups()).toEqual(["整道题", "单独设置"]);
     toggle("加粗");
-    back();
     expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "练习", look: { fontWeight: "bold" } });
     // 例题 and 练习 are in every document: there is nothing to take off.
     expect([...page.querySelectorAll("button")].some(item => item.textContent?.startsWith("删除"))).toBe(false);
-    // Each part is a page of its own, one step down, saying whether it takes 普通题's look; back goes to the class.
-    const part = (name: string) => parts().find(item => item.textContent?.startsWith(name))!;
-    expect(part("答案").textContent).toBe("答案同普通题");
+    // Under it the parts drawn as the whole until set apart, each a page of its own; back goes to the words.
+    const part = (name: string) => [...page.querySelectorAll("[aria-label='单独设置'] button")].find(item => item.textContent?.startsWith(name))!;
+    expect(part("答案").textContent).toBe("答案同整道题");
     press(part("答案"));
     expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("练习的答案");
     expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs["q.3.answer"]?.look).toEqual({ fontWeight: "bold" });
     press(page.querySelector<HTMLButtonElement>(".inspector-subpage-back")!);
-    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("练习");
+    expect(title()).toBe("练习的文字");
     expect(part("答案").textContent).toBe("答案已改");
+    back();
+    expect(partRows()[2]).toBe("文字已改");
+    toggle("每道另起一页");
+    expect(layoutOf(editor)?.paragraphs["q.3"]?.look).toEqual({ fontWeight: "bold", pageBreakBefore: true });
+    // Taking the words off leaves that as it is.
+    openPart("文字");
+    press([...page.querySelectorAll("button")].find(item => item.textContent === "恢复默认")!);
+    expect(layoutOf(editor)?.paragraphs["q.3"]?.look).toEqual({ pageBreakBefore: true });
   });
 
   it("draws every 普通题 in a frame of its own when one is picked, its number staying before the stem", () => {

@@ -81,7 +81,7 @@ describe("the parts of a style changed since", () => {
     expect(parts()).toEqual(["题号"]);
     dispatch(editor, chalkLeeStyleTransaction(editor.state, "q.2.stem", { fontSizePt: 14 }));
     dispatch(editor, chalkLeeStyleTransaction(editor.state, "q.2", { lineHeight: 2, fontWeight: "bold", pageBreakBefore: true }));
-    expect(new Set(parts())).toEqual(new Set(["题号", "题干", "段落", "文字", "分页"]));
+    expect(new Set(parts())).toEqual(new Set(["题号", "题干", "文字", "每道另起一页"]));
   });
 });
 
@@ -169,13 +169,13 @@ describe("a kind's row", () => {
     show(template);
     expect(header("线框的样式")).toContain("已改");
     const rows = (name: string) => [...section(name)!.querySelectorAll(".chalklee-property-link")].map(item => item.textContent);
-    expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", "整题文字和段落", "题干同普通题", "选项同普通题", "答案同普通题", "解析同普通题", "答案解析标签同普通题"]);
+    expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", "文字", "答案解析同普通题"]);
     act(() => { section("分项调整")!.querySelector<HTMLButtonElement>("header > button")!.click(); });
     expect(styleOf(editor, EXAMPLE)).toEqual({ from: 2, changed: false });
     expect(header("分项调整")).toBe("分项调整");
     // Without a template its settings are no parts of anything.
     show();
-    expect([section("分项调整"), rows("样式").length]).toEqual([null, 8]);
+    expect([section("分项调整"), rows("样式").length]).toEqual([null, 4]);
   });
 
   it("says the style, and that it was changed", () => {

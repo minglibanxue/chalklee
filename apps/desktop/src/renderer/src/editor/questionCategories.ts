@@ -281,8 +281,8 @@ export function chalkLeeQuestionKindChangedParts(doc: ProseMirrorNode, category:
 
 type KindTemplate = Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">;
 const PART_OF_SETTING: Record<string, string> = {
-  frame: "外框", numberLook: "题号", color: "题号", numberStyle: "编号", brackets: "编号", labelColor: "编号", solutions: "答案解析",
-  stem: "题干", option: "选项", answer: "答案", analysis: "解析", spaceBeforePt: "段落", ".lineHeight": "段落", ".pageBreakBefore": "分页"
+  frame: "外框", numberLook: "题号", color: "题号", numberStyle: "题号", brackets: "题号", labelColor: "题号", solutions: "答案解析",
+  stem: "题干", option: "选项", answer: "答案", analysis: "解析", spaceBeforePt: "题间距", ".pageBreakBefore": "每道另起一页"
 };
 
 function kindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: KindTemplate): { from: ChalkLeeQuestionCategory; changes: string[] } {
