@@ -121,6 +121,23 @@ img.ProseMirror-separator {
 .ProseMirror-selectednode,
 .ProseMirror-gapcursor { caret-color: transparent; }
 
+/* A dragged selection is painted only behind words. The formulas, pictures and blanks it runs over (selectedObjects.ts)
+   take the same system color, as one block each, while the paper has the focus. The paper stays white in the dark
+   appearance, so its words are not left to the darker selection of the windows around it. */
+@media screen {
+  .chalklee-editor-content::selection { background: Highlight; }
+  .chalklee-editor-content :is(input, textarea)::selection { background: var(--cm-theme-step-4); color: var(--cm-ui-text); }
+  .chalklee-editor-content.ProseMirror-focused .chalklee-in-selection > .chalklee-math-node,
+  .chalklee-editor-content.ProseMirror-focused :is([data-chalklee-blank], [data-chalklee-divider]).chalklee-in-selection { background: Highlight; }
+  .chalklee-editor-content.ProseMirror-focused .chalklee-in-selection :is(.chalklee-image-surface, .chalklee-graphic-surface)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: Highlight;
+    pointer-events: none;
+  }
+}
+
 .chalklee-editor-content {
   min-height: 100%;
   outline: none;

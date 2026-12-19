@@ -18,7 +18,9 @@ import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
 import { enterAdjacentChalkLeeInlineMath, requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
 import { chalkLeeMathNodeView } from "../mathNodeView";
+import { formulaPlainText } from "../../../../shared/document/mathLatex";
 import { chalkLeeBlankNodeView } from "../blankTyping";
+import { chalkLeeIsInSelection } from "../selectedObjects";
 import { CHALKLEE_MAX_ANSWER_LINES, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesRemoveTransaction } from "../answerLineKeys";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
@@ -170,7 +172,6 @@ export const ChalkLeeImageNode = Node.create({
   name: "image",
   group: "block questionBlock cellBlock",
   atom: true,
-  draggable: true,
   addAttributes: () => ({
     ...commonIdAttribute,
     id: { default: null, parseHTML: element => element.getAttribute("data-node-id") },
@@ -194,7 +195,14 @@ export const ChalkLeeImageNode = Node.create({
     ["img", { src: node.attrs.src, alt: node.attrs.alt ?? "", style: imageStyle(node.attrs) }],
     ...(node.attrs.caption ? [["figcaption", {}, node.attrs.caption]] : [])
   ],
-  addNodeView: () => ReactNodeViewRenderer(ChalkLeeImageView)
+  addNodeView: () => ReactNodeViewRenderer(ChalkLeeImageView, {
+    // The renderer leaves out a change of decorations alone. A picture shown beside another one is drawn away from its
+    // place in the text, so it has to be told that it is selected.
+    update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
+      if (oldNode !== newNode || newNode.attrs.imagePairId && chalkLeeIsInSelection(oldDecorations) !== chalkLeeIsInSelection(newDecorations)) updateProps();
+      return true;
+    }
+  })
 });
 
 export const ChalkLeeInlineImageNode = ChalkLeeImageNode.extend({
@@ -252,6 +260,7 @@ export const ChalkLeeBlockMathNode = Node.create({
     title: "双击编辑公式",
     style: `text-align:${node.attrs.textAlign ?? "center"}`
   }, node.attrs.latex],
+  renderText: ({ node }) => formulaPlainText(String(node.attrs.latex ?? "")),
   addNodeView: () => chalkLeeMathNodeView,
   addKeyboardShortcuts() {
     return {
@@ -275,6 +284,7 @@ export const ChalkLeeInlineMathNode = Node.create({
     "aria-label": `公式：${String(node.attrs.latex ?? "") || "空公式"}`,
     title: "双击编辑公式"
   }, node.attrs.latex],
+  renderText: ({ node }) => formulaPlainText(String(node.attrs.latex ?? "")),
   addNodeView: () => chalkLeeMathNodeView,
   addKeyboardShortcuts() {
     return {
@@ -309,6 +319,7 @@ export const ChalkLeeBlankNode = Node.create({
     "aria-label": blankAriaLabel(node.attrs),
     ...(node.attrs.shape ? {} : { style: `width:${node.attrs.widthPt ?? 72}pt` })
   }, node.attrs.label ?? ""],
+  renderText: ({ node }) => node.attrs.shape === "box" ? "□" : node.attrs.shape === "circle" ? "○" : node.attrs.label ? `____${node.attrs.label}____` : "____",
   addNodeView: () => ({ node, decorations }) => chalkLeeBlankNodeView(node, decorations)
 });
 

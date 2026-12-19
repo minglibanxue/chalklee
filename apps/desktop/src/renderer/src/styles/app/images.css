@@ -9,6 +9,8 @@
   line-height: 0;
 }
 
+/* Inside a dragged selection the picture is tinted as one block (selectedObjects.ts), not also by the browser. */
+.chalklee-image-node { user-select: none; }
 /* The outline sits outside the image; lift it above a following image that starts flush below. */
 .chalklee-image-node.selected { z-index: 12; }
 /* The editing question is its own stacking context. Its picture's toolbar can reach over the questions around it,

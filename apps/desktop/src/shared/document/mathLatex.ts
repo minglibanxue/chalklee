@@ -100,6 +100,15 @@ export function shownMathLatex(latex: string): string {
   return chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
 }
 
+/**
+ * A formula in copied plain text, for a chat or another app that takes only words. One with nothing of LaTeX in it,
+ * such as AB or x+1=2, reads right as written; any other keeps its LaTeX between dollar signs, as in exported Markdown.
+ */
+export function formulaPlainText(latex: string): string {
+  const text = latex.trim();
+  return /[\\{}^_$&#~%]/.test(text) ? `$${text}$` : text;
+}
+
 /** Commands whose argument is text already, or is read by its own rules (chemistry), where Chinese stays as written. */
 const TEXT_ARGUMENT = /^(?:text(?:rm|normal|up|md|bf|it|sl|sf|tt)?|mbox|hbox|emph|tag\*?|operatorname\*?|ce|pu)$/;
 const BOLD_ARGUMENT = /^(?:mathbf|boldsymbol|bm)$/;

@@ -23,6 +23,7 @@ import { ChalkLeeAnswerLineKeysExtension } from "./answerLineKeys";
 import { ChalkLeeQuestionFieldKeyboardExtension, ChalkLeeQuestionFieldSelectAllExtension } from "./questionFieldKeyboard";
 import { ChalkLeeFindReplaceExtension } from "./findReplace";
 import { ChalkLeeSearchHighlightExtension } from "./searchHighlight";
+import { ChalkLeeSelectedObjectsExtension } from "./selectedObjects";
 import { ChalkLeeReviewMarkerExtension } from "./reviewMarkers";
 import { ChalkLeeTidyExtension } from "./tidyMode";
 import { ChalkLeeAutoNumberExtension } from "./autoNumbers";
@@ -155,6 +156,7 @@ export const chalkLeeExtensions = [
   ChalkLeePaginationGapsExtension,
   ChalkLeeFrontSpacerExtension,
   ChalkLeeSearchHighlightExtension,
+  ChalkLeeSelectedObjectsExtension,
   ChalkLeeReviewMarkerExtension,
   ChalkLeeTidyExtension,
   ChalkLeeAutoNumberExtension,

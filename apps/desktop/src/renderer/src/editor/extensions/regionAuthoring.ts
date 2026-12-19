@@ -54,6 +54,8 @@ export const ChalkLeeQuestionRegionAuthoringExtension = Extension.create({
         // Typed `答案：` / `解析：` stay literal; only a pasted marker line becomes a region.
         handlePaste(view, event) {
           if (view.composing) return false;
+          // A line copied from a paper with a formula, picture or blank in it is pasted as copied; its plain text cannot hold them.
+          if (/data-chalklee-(?:inline-math|image|blank)/.test(event.clipboardData?.getData("text/html") ?? "")) return false;
           const text = event.clipboardData?.getData("text/plain") ?? "";
           const pasted = splitChalkLeeQuestionRegionMarkerPaste(text);
           if (!pasted) return false;

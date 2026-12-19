@@ -1,6 +1,6 @@
 import { convertLatexToMarkup } from "mathlive";
 import { describe, expect, it } from "vitest";
-import { chineseAsText, editableChemistryLatex, mathLiveLatex, shownMathLatex } from "./mathLatex";
+import { chineseAsText, editableChemistryLatex, formulaPlainText, mathLiveLatex, shownMathLatex } from "./mathLatex";
 
 const shown = (latex: string) => convertLatexToMarkup(mathLiveLatex(latex)).replace(/<[^>]+>/g, "");
 
@@ -71,5 +71,13 @@ describe("formulas handed to MathLive", () => {
     expect(editableChemistryLatex(String.raw`\frac{a}{b}`)).toBe(String.raw`\frac{a}{b}`);
     expect(mathLiveLatex(String.raw`a \cdot b`)).toBe(String.raw`a \cdot b`);
     expect(mathLiveLatex(String.raw`\ce{A \cdot B} \cdot c + \ce{\{x\} \cdot y}`)).toBe(String.raw`\ce{A \cdot{}B} \cdot c + \ce{\{x\} \cdot{}y}`);
+  });
+});
+
+describe("formulas in plain text", () => {
+  it("writes a plain one as it reads and any other between dollar signs", () => {
+    expect(["AB", "x+1=2", "90"].map(formulaPlainText)).toEqual(["AB", "x+1=2", "90"]);
+    expect(formulaPlainText(String.raw`\frac{1}{2}`)).toBe(String.raw`$\frac{1}{2}$`);
+    expect(formulaPlainText("x^2")).toBe("$x^2$");
   });
 });

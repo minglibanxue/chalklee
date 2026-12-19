@@ -509,6 +509,14 @@ describe("ChalkLee answer and analysis region autoformat", () => {
     expect(selectedRegion(harness.state())).toBe("questionAnswer");
   });
 
+  it("leaves a pasted `答案：` line with a formula to the ordinary paste, which keeps the formula", () => {
+    const answer = region("questionAnswer", "paste_formula", [paragraph("paste_formula_body")]);
+    const harness = answerEnterHarness(questionDocument([answer]), "paste_formula_body");
+    const before = harness.state().doc;
+    expect(pastePlainText(harness, "答案：$x^2$", '<p data-pm-slice="1 1 []">答案：<span data-chalklee-inline-math="">x^2</span></p>')).toBe(false);
+    expect(harness.state().doc.eq(before)).toBe(true);
+  });
+
   it("creates and enters analysis from an exact pasted `解析：` at the answer tail", () => {
     const answerBody = paragraph("paste_analysis_answer_body", "42");
     const answer = region("questionAnswer", "paste_analysis_answer", [
@@ -831,7 +839,7 @@ function textInput(harness: RegionHarness, from: number, to: number, text: strin
   ) ?? false;
 }
 
-function pastePlainText(harness: RegionHarness, text: string) {
+function pastePlainText(harness: RegionHarness, text: string, html = "") {
   const handlePaste = harness.plugin.props.handlePaste as unknown as (
     view: EditorView,
     event: ClipboardEvent,
@@ -839,7 +847,7 @@ function pastePlainText(harness: RegionHarness, text: string) {
   ) => boolean;
   const event = {
     clipboardData: {
-      getData: (type: string) => type === "text/plain" ? text : ""
+      getData: (type: string) => type === "text/plain" ? text : type === "text/html" ? html : ""
     }
   } as unknown as ClipboardEvent;
   return handlePaste.call(harness.plugin, harness.view, event, Slice.empty);

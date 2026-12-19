@@ -11,6 +11,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
+import { CHALKLEE_IN_SELECTION, chalkLeeIsInSelection } from "./selectedObjects";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeeClearOfLinesShift, chalkLeeTextLinesWithin } from "./floatingBarPlacement";
 import { chalkLeeImageWidthPreset } from "./editing";
@@ -45,7 +46,7 @@ function imageLayoutPreview({ value }: { value: string }) {
   </svg>;
 }
 
-export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttributes, deleteNode }: NodeViewProps) {
+export function ChalkLeeImageView({ editor, node, selected, decorations, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const inline = node.type.name === "imageInline";
   const layout: ChalkLeeImageLayout = inline ? "inline" : node.attrs.layout ?? "auto";
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -476,7 +477,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />
-    {createPortal(<figure className={className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined}
+    {createPortal(<figure className={chalkLeeIsInSelection(decorations) ? `${className} ${CHALKLEE_IN_SELECTION}` : className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined}
       data-image-layout="block" contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
