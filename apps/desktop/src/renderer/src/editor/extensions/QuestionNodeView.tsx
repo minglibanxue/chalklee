@@ -105,7 +105,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
   const root = indexedRootQuestion(editor.state.doc, publishedNode);
   const resolvedPosition = root?.position ?? (typeof getPos === "function" ? getPos() : undefined);
-  const position = typeof resolvedPosition === "number" ? resolvedPosition : false;
+  const foundNode = root?.node ?? (typeof resolvedPosition === "number" && resolvedPosition < editor.state.doc.content.size ? editor.state.doc.nodeAt(resolvedPosition) : null);
+  const liveNode = foundNode?.type === publishedNode.type && foundNode.attrs.id === publishedNode.attrs.id ? foundNode : null;
+  // A question an edit has just taken out may render once more before it goes, as when what it shows of the window
+  // changes along with the edit: it has no place in the paper any more.
+  const position = typeof resolvedPosition === "number" && liveNode ? resolvedPosition : false;
   // Plain text changes do not rebuild the React wrapper. Always resolve
   // actions against the current model rather than a previously rendered size
   // or position, particularly after a question above this one was edited.
@@ -126,8 +130,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     }
     return true;
   };
-  const liveNode = root?.node ?? (position === false ? null : editor.state.doc.nodeAt(position));
-  const node = liveNode?.type === publishedNode.type && liveNode.attrs.id === publishedNode.attrs.id ? liveNode : publishedNode;
+  const node = liveNode ?? publishedNode;
   const wholeQuestion = !!root || position !== false && !isNestedQuestion(editor, position);
   const takenAlone = !wholeQuestion && position !== false && Boolean(basket) && subquestionStandsAloneAt(editor, position, node);
   const basketAvailable = Boolean(basket) && (wholeQuestion || takenAlone);
