@@ -13,7 +13,7 @@ import { ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle, normalizeChalkLeeFram
 import { chalkLeeBoxAppearance, chalkLeeBoxLabel, chalkLeeBoxStyle, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, chalkLeeClassFrame, type ChalkLeeClassFrame, type ChalkLeeEditorLayout } from "../layoutAppearance";
 import { useChalkLeeBoxStylePreview } from "../boxStyles";
 import { commonIdAttribute, knowledgeAttribute } from "./nodes";
-import { chalkLeeFrameWrapperAttrs } from "../questionAppearance";
+import { chalkLeeFrameWrapperAttrs, chalkLeeUntitledFrameStyle } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
 import { chalkLeeBoxStyleShows, chalkLeeBoxTitleWord, chalkLeeKindName, CHALKLEE_KNOWLEDGE_KIND } from "../../../../shared/document/blockKinds";
@@ -93,6 +93,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     : boxNumber?.title ? chalkLeeFrameNumberTitle(frame.label, boxNumber.number, runtimeFrame?.numberStyle).slice(frame.label.trim().length) : "";
   // 【例1】: the brackets go around the title as written and its number.
   const brackets = Boolean(boxNumber?.title && boxNumber.brackets);
+  const untitled = !frame.label.trim() && !count && frame.labelPosition !== "left";
   const styleName = previewed ? preview!.name
     : chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? (typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined);
   const inspector = useChalkLeeInspector();
@@ -157,7 +158,8 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
       data-box-style={styleName}
       data-question-frame={frame.labelPosition ?? "top-left"}
       data-frame-design={frame.design}
-      style={{ ...(previewed?.runtimeStyle ?? node.attrs.runtimeStyle), ...chalkLeeFrameLabelWidthStyle(labelWidth) }}
+      data-untitled={untitled ? "true" : undefined}
+      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) : previewed?.runtimeStyle ?? node.attrs.runtimeStyle), ...chalkLeeFrameLabelWidthStyle(labelWidth) }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         // A click on the frame or padding, outside the text and the title, selects the whole box. The editor
         // leaves clicks on this element to the node view, so the caret would otherwise land in the nearest text.

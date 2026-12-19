@@ -169,6 +169,10 @@
   white-space: pre-wrap;
 }
 
+/* A formula closing a frame leaves the space under it to the frame, as a line of words does. */
+.chalklee-box [data-chalklee-block-math]:last-child,
+.chalklee-box .react-renderer:last-child > [data-chalklee-block-math] { margin-bottom: 0; }
+
 /* Ruled answer lines: drawn by the paper at one spacing, so every paper's writing area looks the same. */
 [data-chalklee-answer-lines] { position: relative; display: block; padding-block: 2pt; break-inside: auto; }
 /* Printed words sit just above the rule, as handwriting does; a line that wraps keeps its rule under the last row. */

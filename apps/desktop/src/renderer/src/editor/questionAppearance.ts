@@ -51,6 +51,18 @@ export function chalkLeeFrameAppearance(style: ChalkLeeBoxStyle) {
 }
 
 /**
+ * The style of a frame that prints no title, whose room above the words is for one: the words start a little lower
+ * than they end, whatever the style keeps for a title inside it.
+ */
+export function chalkLeeUntitledFrameStyle<T extends object | null | undefined>(style: T): T {
+  const value = style as Record<string, string | number> | null | undefined;
+  const at = (side: string) => Number.parseFloat(String(value?.[`--chalklee-question-padding-${side}`]));
+  const top = Math.min(at("top"), at("bottom") + 2);
+  if (!value || !(top < at("top"))) return style;
+  return { ...value, padding: `${top}pt ${at("right")}pt ${at("bottom")}pt ${at("left")}pt`, "--chalklee-question-padding-top": `${top}pt` } as T;
+}
+
+/**
  * A title straddling a box's top edge needs room above the box that a page break cannot take away:
  * the node view's wrapper keeps it as padding, and the frame's own space above shrinks by the same amount.
  * Every key is always written, as the wrapper only ever sets attributes.

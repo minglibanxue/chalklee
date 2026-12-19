@@ -25,6 +25,7 @@ import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
+import { chalkLeeUntitledFrameStyle } from "../questionAppearance";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -164,6 +165,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const frameNumber = chalkLeeFrameNumberOf(decorations);
   const classFrame = node.attrs.runtimeClassFrame as ChalkLeeClassFrame | null;
   const frame = classFrame ? { ...classFrame.frame, label: frameNumber?.title ? frameNumber.label ?? "" : "" } : null;
+  // The number is printed before the stem: the frame has a title only where the question has one of its own.
+  const untitled = Boolean(frame) && !frame!.label.trim() && !(frameNumber?.title && frameNumber.number) && !(typeof node.attrs.title === "string" && node.attrs.title.trim()) && frame!.labelPosition !== "left";
   const typeMark = chalkLeeQuestionTypeMarkOf(decorations);
   const numberMode = frameNumber ? "none" : questionNumberMode(node.attrs.number, node.type.name === "questionGroup");
   const questionLabel = frameNumber ? frameNumber.name : formatQuestionLabel(node.attrs.number, isGroup);
@@ -445,7 +448,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
       data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
       data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || isChalkLeeNumberedCategory(node.attrs.category) ? "true" : undefined}
-      style={{ ...classFrame?.style, ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined }}
+      data-untitled={untitled ? "true" : undefined}
+      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
         if (event.target !== event.currentTarget) return;
