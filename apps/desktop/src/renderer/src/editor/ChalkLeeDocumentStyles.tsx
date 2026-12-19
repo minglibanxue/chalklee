@@ -20,7 +20,7 @@ import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLay
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
 import type { ChalkLeePalette } from "../../../shared/document/palettes";
 import { ChalkLeeBodyParagraph, ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
-import { chalkLeeHeadingLevelsIn, chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
+import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
@@ -116,12 +116,11 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // (导语, 注释) once the paper has one.
   // 副标题 is listed with the headings, under 大标题.
   const roles = [...new Set([...COMMON_ROLE_KEYS, ...chalkLeeRoleKeys(editor.state.doc)])].filter(key => key !== SUBTITLE);
-  // A paper lists the heading levels it uses, each a thing to click on it; a template sets them all. Every paper has
-  // 普通题、例题、练习, and any kind it added after them.
+  // Every paper has 普通题、例题、练习, and any kind it added after them.
   const doc = editor.state.doc;
   const categories = useMemo(() => chalkLeeDocumentCategories(doc).map(category => chalkLeeClassKey(category)), [doc]);
-  // 大标题, 标题 1 and 标题 2 (h1 to h3) are always there to set, level by level, and any deeper level the paper uses.
-  const headingLevels = template ? [1, 2, 3, 4, 5, 6] : [...new Set([1, 2, 3, ...chalkLeeHeadingLevelsIn(doc)])].sort((a, b) => a - b);
+  // 大标题 and 标题 1 to 标题 5, each there to set whether or not the paper has any yet.
+  const headingLevels = [1, 2, 3, 4, 5, 6];
   const boxKinds = useMemo(() => template ? [] : chalkLeeBoxKinds(doc), [doc, template]);
   // The kinds always listed are there before the paper has any, and say so; a template is for papers that have them all.
   const present = useMemo(() => template ? null : new Set([...chalkLeeParagraphKeysIn(doc), ...[...chalkLeeCategoryCounts(doc).keys()].map(chalkLeeClassKey)]), [doc, template]);

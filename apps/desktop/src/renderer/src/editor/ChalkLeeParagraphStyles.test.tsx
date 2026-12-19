@@ -9,7 +9,6 @@ import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeStyleTable } from "@chalklee
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
-import { chalkLeeHeadingLevelsIn } from "./paragraphStyleEdits";
 import { ChalkLeeInspectorContext } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -208,11 +207,5 @@ describe("paragraph types under a look", () => {
     press(row("变式"));
     press([...page.querySelectorAll("button")].find(item => item.textContent === "删除变式")!);
     expect(layoutOf(editor)?.categories).toBeUndefined();
-  });
-
-  it("offers the heading levels a document uses, or the first three", () => {
-    expect(chalkLeeHeadingLevelsIn(fakeEditor({ boxStyles: {} }).state.doc)).toEqual([2]);
-    const empty = schema.nodes.doc.create(null, [paragraph("p", "正文")]);
-    expect(chalkLeeHeadingLevelsIn(empty)).toEqual([1, 2, 3]);
   });
 });

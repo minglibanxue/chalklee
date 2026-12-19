@@ -34,17 +34,6 @@ export function chalkLeeStyleKeyLabel(key: string, styles?: ChalkLeeStyleTable):
   return ({ body: "正文", "q.stem": "题干", "q.option": "选项", "q.answer": "答案", "q.analysis": "解析" } as Record<string, string>)[key] ?? key;
 }
 
-/** The heading levels the document uses, for 标题's rows; a document without headings yet is offered the first three. */
-export function chalkLeeHeadingLevelsIn(doc: EditorState["doc"]): number[] {
-  const levels = new Set<number>();
-  doc.descendants(node => {
-    if (node.type.name === "heading") levels.add(Number(node.attrs.level) || 1);
-    // Headings sit at the top of the paper or in a box, never inside a question.
-    return node.type.name !== "question" && node.type.name !== "questionGroup";
-  });
-  return levels.size ? [...levels].sort((left, right) => left - right) : [1, 2, 3];
-}
-
 /** The look a key shows now: what its style sets, over whatever it is based on. */
 export function chalkLeeStyleLookIn(state: EditorState, key: string): ChalkLeeParagraphLook {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;

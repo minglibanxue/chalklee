@@ -113,8 +113,8 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
   const more = Boolean(offers.more);
   const used = usedOnPaper(state.doc);
   const deepest = Math.max(0, ...used.levels);
-  // 大标题 and 标题 1, the levels the paper has, the next one down, and the one the paragraph is.
-  const level = (value: number) => more || value <= 2 || used.levels.has(value) || value === Math.max(deepest, 1) + 1 || current === `heading-${value}`;
+  // 大标题 and 标题 1 to 标题 3, the levels the paper has, the next one down, and the one the paragraph is.
+  const level = (value: number) => more || value <= 4 || used.levels.has(value) || value === Math.max(deepest, 1) + 1 || current === `heading-${value}`;
   const role = (name: string) => more || COMMON_ROLES.has(name) || used.roles.has(name) || current === `${CHALKLEE_ROLE_VALUE}${name}`;
   const frames = offers.frames ?? [];
   // Lists have their buttons on the toolbar: the menu has them under 更多, and the one the paragraph is.

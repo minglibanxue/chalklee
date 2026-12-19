@@ -42,11 +42,12 @@ describe("the type tag's menu for a paragraph", () => {
     expect(chalkLeeParagraphTypeValue(state)).toBe("heading-2");
     const frames = chalkLeeBoxKindChoices(state.doc);
     const options = chalkLeeParagraphTypeOptions(state, { frames, shortcut: level => `⌥⌘${level}` });
-    // The levels the paper has and the next one down; the rest under 更多. 学习目标 is 正文's, not 知识.
+    // 大标题 and 标题 1 to 标题 3, and any deeper level the paper has; the rest under 更多. 学习目标 is 正文's, not 知识.
     expect(menuOf(options)).toEqual({
-      "标题": ["大标题", "副标题", "标题 1", "标题 2"], "正文": ["正文", "学习目标"],
+      "标题": ["大标题", "副标题", "标题 1", "标题 2", "标题 3"], "正文": ["正文", "学习目标"],
       "题目": ["普通题", "例题", "练习", "变式", "新种类"], "知识": ["知识要点", "方法", "注意", "新种类"], "": ["更多"]
     });
+    expect(menuOf(chalkLeeParagraphTypeOptions(state, { frames, more: true }))["标题"]).toEqual(["大标题", "副标题", "标题 1", "标题 2", "标题 3", "标题 4", "标题 5"]);
     expect(menuOf(chalkLeeParagraphTypeOptions(state, { frames, more: true }))["正文"]).toEqual(["正文", "学习目标", "作者与日期", "导语", "重点句", "引文", "说明", "有序列表", "无序列表"]);
     // 标题 2 (h3) is ⌥⌘2; 大标题 has no key.
     expect(options.find(option => option.value === "heading-3")?.meta).toBe("⌥⌘2");
