@@ -15,7 +15,7 @@ import { recordFixedBlankLabel } from "./editing";
  * chalkLeeFixedNumberRunChanges. The paper's questions and each group's
  * subquestions are numbered separately. Returns whether any number changed.
  */
-export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set(), rootDeletion = false) {
+export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set(), rootDeletion = false, pasted = false) {
   const before = questionLists(previousDoc, rootDeletion);
   const changes: QuestionNumberChange[] = [];
   let continuing: Set<string> | null = null;
@@ -23,7 +23,7 @@ export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousD
     const previous = before.get(container) ?? [];
     if (!moved.size && previous.length === questions.length && previous.every((question, index) => question.id === questions[index].id)) continue;
     continuing ??= rootDeletion ? new Set() : continuingQuestionIds(transaction.doc);
-    for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved, continuing)) {
+    for (const { index, label } of chalkLeeFixedNumberRunChanges(previous, questions, moved, continuing, pasted)) {
       const { node, position } = questions[index];
       changes.push({ pos: position, number: { ...node.attrs.number, mode: "fixed", label } });
     }
@@ -138,7 +138,8 @@ export function chalkLeeFixedNumberRunsPlugin() {
       const changes = transactions.filter(tr => tr.docChanged);
       if (changes.length === 1 && numberedDeletions.get(changes[0]) === state.doc) return null;
       const rootDeletion = changes.length === 1 && Boolean(removedPaperQuestions(changes[0]));
-      if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc, undefined, rootDeletion)) return null;
+      const pasted = transactions.some(tr => tr.getMeta("paste"));
+      if (!applyChalkLeeFixedNumberRuns(transaction, oldState.doc, undefined, rootDeletion, pasted)) return null;
       if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);
       return transaction;
     }

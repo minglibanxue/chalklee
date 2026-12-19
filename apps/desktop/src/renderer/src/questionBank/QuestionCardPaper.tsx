@@ -24,7 +24,7 @@ import { FigureRedrawPanel } from "../editor/FigureRedrawPanel";
 import { ChalkLeeFigureRedrawsContext, figureInSight, figurePictures, FigureRedraws } from "../editor/figureRedraws";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT } from "../editor/imagePairs";
 import { chalkLeeImageFiles, readChalkLeeImageFile, type ChalkLeeImageData } from "../editor/imageFiles";
-import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, chalkLeeImageClipboardExtension, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
+import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
 import { flushChalkLeePendingEditorDrafts } from "../editor/mathEditing";
 import { chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "../editor/searchHighlight";
@@ -165,7 +165,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
   const redrawsBehindRef = useRef(false);
-  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readAsset), cardGuard(questionId, assets)], [assets, questionId, readAsset]);
+  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readAsset), cardGuard(questionId, assets)], [assets, questionId, readAsset]);
   const content = useMemo(() => cardContent(snapshot.document, questionId, item.number), [snapshot, questionId, item.number]);
   const addPicture = useCallback((image: ChalkLeeImageData) => {
     const id = `asset_${crypto.randomUUID()}`;

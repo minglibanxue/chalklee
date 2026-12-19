@@ -2,6 +2,7 @@ import { createContext } from "react";
 import { Extension, type Editor } from "@tiptap/core";
 import { DOMSerializer, type Fragment, type Schema } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
+import { chalkLeeClipboardAttributes } from "./clipboardAttributes";
 
 const imageDataPrefix = /^data:(image\/[\w.+-]+);base64,/i;
 const fromBase64 = (Uint8Array as typeof Uint8Array & { fromBase64?(value: string): Uint8Array<ArrayBuffer> }).fromBase64;
@@ -92,8 +93,7 @@ export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
 }
 
 /** Embed actual image bytes when copying or dragging content out of the editor. */
-export function createChalkLeeImageClipboardSerializer(schema: Schema, readAsset: ReadImageAsset): DOMSerializer {
-  const serializer = DOMSerializer.fromSchema(schema);
+export function createChalkLeeImageClipboardSerializer(schema: Schema, readAsset: ReadImageAsset, serializer = DOMSerializer.fromSchema(schema)): DOMSerializer {
   return new class extends DOMSerializer {
     serializeFragment(fragment: Fragment, options?: { document?: Document }, target?: HTMLElement | DocumentFragment) {
       const result = serializer.serializeFragment(fragment, options, target);
@@ -114,11 +114,15 @@ export function createChalkLeeImageClipboardSerializer(schema: Schema, readAsset
   }(serializer.nodes, serializer.marks);
 }
 
-export function chalkLeeImageClipboardExtension(readAsset: ReadImageAsset) {
+/** What copying takes along that the HTML of the paper does not show: the pictures' bytes, and all a question holds. */
+export function chalkLeeClipboardExtension(readAsset: ReadImageAsset) {
   return Extension.create({
-    name: "chalkLeeImageClipboard",
+    name: "chalkLeeClipboard",
+    // Ahead of the tables, which write the clipboard themselves when cells are cut.
+    priority: 2_000,
     addProseMirrorPlugins() {
-      return [new Plugin({ props: { clipboardSerializer: createChalkLeeImageClipboardSerializer(this.editor.schema, readAsset) } })];
+      const { schema } = this.editor, { serializer, ...props } = chalkLeeClipboardAttributes(this.editor, schema);
+      return [new Plugin({ props: { ...props, clipboardSerializer: createChalkLeeImageClipboardSerializer(schema, readAsset, serializer) } })];
     }
   });
 }

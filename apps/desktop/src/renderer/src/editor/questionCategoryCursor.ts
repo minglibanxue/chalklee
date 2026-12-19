@@ -5,6 +5,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumbering, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { CHALKLEE_BOX_ROLE_KEYWORDS } from "../../../shared/document/layouts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeePastedWhereItWas } from "./clipboardAttributes";
 import { chalkLeeDocumentCategories } from "./questionCategories";
 
 /**
@@ -108,7 +109,7 @@ function questionIds(doc: ProseMirrorNode): Set<string> {
 
 /**
  * 一次改动里新写下的题，按游标补上题类：新插的一道题、自动成题的一段、粘贴进来的一批题都一样，因为它们都经过这里。
- * 已经写了题类的题不动，老题也不动；这一步跟着造出题的那一步一起撤销。
+ * 已经写了题类的题不动，老题也不动，在本文档里剪切、复制再粘贴的题照原来的样子；这一步跟着造出题的那一步一起撤销。
  */
 export function chalkLeeCategoryStampTransaction(oldState: EditorState, newState: EditorState): Transaction | null {
   if (oldState.doc.eq(newState.doc) || !usesCategories(oldState.doc)) return null;
@@ -119,7 +120,7 @@ export function chalkLeeCategoryStampTransaction(oldState: EditorState, newState
     if (child.type.name === "box") { visit(child, position + 1); return; }
     if (!isQuestion(child) || categoryOf(child)) return;
     const id = String(child.attrs.id ?? "");
-    if (id && known.has(id)) return;
+    if (id && (known.has(id) || chalkLeePastedWhereItWas(id))) return;
     fresh.push(position);
   });
   visit(newState.doc, 0);

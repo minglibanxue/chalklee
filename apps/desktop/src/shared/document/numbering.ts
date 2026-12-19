@@ -170,7 +170,9 @@ export function chalkLeeFixedNumberRunChanges(
    * Questions in a group that continues the paper's numbers: one put into such a group (合成一道题) still takes the
    * paper's number it had, so it has not left its run.
    */
-  continuing: ReadonlySet<string> = new Set()
+  continuing: ReadonlySet<string> = new Set(),
+  /** The new questions were cut and pasted with their numbers: beside a run numbered alike, they join it too. */
+  pasted = false
 ): Array<{ index: number; label: string }> {
   // A library replacement has a fresh id but takes the old question's
   // number. Treating it as a deletion would close a gap that isn't there.
@@ -202,7 +204,12 @@ export function chalkLeeFixedNumberRunChanges(
   const member = after.map(question => moved.has(question.id) ? undefined : runOf.get(question.id));
   const joins = (index: number) => {
     const { id, number } = after[index];
-    return moved.has(id) ? runOf.has(id) : !beforeIds.has(id) && isAutomatic(number);
+    return moved.has(id) ? runOf.has(id) : !beforeIds.has(id) && (isAutomatic(number) || pasted && fixedRunNumber(number) !== null);
+  };
+  // 例3 put beside 例1 and 例2 counts on from them; beside 4 and 5 it is still 例3.
+  const takes = (index: number, run: Run) => {
+    const own = moved.has(after[index].id) ? null : fixedRunNumber(after[index].number);
+    return !own || own.before === run.before && own.after === run.after;
   };
   for (let start = 0; start < after.length; start += 1) {
     if (!joins(start)) continue;
@@ -215,7 +222,7 @@ export function chalkLeeFixedNumberRunChanges(
       : above >= 0 ? above : below;
     const joined = anchor >= 0 ? member[anchor] : undefined;
     if (joined) {
-      for (let index = start; index <= end; index += 1) member[index] = joined;
+      for (let index = start; index <= end; index += 1) if (takes(index, joined)) member[index] = joined;
       affected.add(joined);
     }
     start = end;

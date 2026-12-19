@@ -559,6 +559,10 @@ describe("ChalkLee pasted question numbers", () => {
     expect(shown()).toBe("2:1 1:2 3:3 4:1 5:2");
     duplicateQuestion(editor, 0);
     expect(shown()).toBe("2:1 2:2 1:3 3:4 4:1 5:2");
+    // A copy of 例1 is 例2, not another 例1.
+    state = EditorState.create({ doc: numberedPaper(fixed("例1"), fixed("例2")) });
+    duplicateQuestion(editor, 0);
+    expect(shown()).toBe("1:例1 1:例2 2:例3");
   });
 
   it("keeps the caret and intervening text edits when undoing a long run of fixed numbers", () => {

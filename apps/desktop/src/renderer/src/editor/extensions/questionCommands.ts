@@ -273,8 +273,8 @@ export function duplicateQuestion(editor: Editor, position: number) {
   const mappedPosition = transaction.mapping.map(position);
   const mappedCurrent = transaction.doc.nodeAt(mappedPosition);
   if (!mappedCurrent) return;
-  // A copy of a fixed-number question takes the next number of its run, like any new question.
-  if (json.attrs?.number?.mode === "fixed" && /^\d+$/.test(String(json.attrs.number.label ?? "").trim())) json.attrs = { ...json.attrs, number: { mode: "auto" } };
+  // A copy of a question with its own number (4, 例1) takes the next number of its run, like any new question.
+  if (json.attrs?.number?.mode === "fixed") json.attrs = { ...json.attrs, number: { mode: "auto" } };
   const duplicate = editor.state.schema.nodeFromJSON(json);
   const duplicatePosition = mappedPosition + mappedCurrent.nodeSize;
   transaction.insert(duplicatePosition, duplicate);

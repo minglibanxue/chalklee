@@ -157,7 +157,7 @@ import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/number
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
 import { prepareEditorContent, prepareInsertedEditorContent } from "./editorContent";
-import { base64, ChalkLeeImageDisplayContext, chalkLeeImageClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
+import { base64, ChalkLeeImageDisplayContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
@@ -672,7 +672,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
   const redrawsBehindRef = useRef(false);
-  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeImageClipboardExtension(readImageAsset)], [readImageAsset]);
+  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readImageAsset)], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
   // A template pointed at in the gallery shows its body text on the paper too.
