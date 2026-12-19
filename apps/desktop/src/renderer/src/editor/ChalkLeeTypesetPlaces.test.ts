@@ -18,17 +18,17 @@ const question = (stem: string[], answer = "A") => `<div class="chalklee-questio
 describe("排版时一类的几处", () => {
   it("counts a question's part once, however many paragraphs it has", () => {
     const root = paper(question(["已知函数", "求它的最小值"]) + question(["计算"]) + `<h2 data-pstyle="h2">一、选择题</h2>`);
-    expect(chalkLeeTypesetPlaces(root, "q.stem", {} as never)).toHaveLength(2);
-    expect(chalkLeeTypesetPlaces(root, "q.option", {} as never)).toHaveLength(2);
+    expect(chalkLeeTypesetPlaces(root, "q.stem", { attrs: {} } as never)).toHaveLength(2);
+    expect(chalkLeeTypesetPlaces(root, "q.option", { attrs: {} } as never)).toHaveLength(2);
   });
 
   it("leaves out a part left empty", () => {
     const root = paper(question(["计算"], "") + question(["化简"]));
-    expect(chalkLeeTypesetPlaces(root, "q.answer", {} as never)).toHaveLength(1);
+    expect(chalkLeeTypesetPlaces(root, "q.answer", { attrs: {} } as never)).toHaveLength(1);
   });
 
   it("counts each paragraph of a kind that is paragraphs", () => {
     const root = paper(`<h2 data-pstyle="h2">一、选择题</h2><p data-pstyle="body">说明</p><h2 data-pstyle="h2">二、填空题</h2>`);
-    expect(chalkLeeTypesetPlaces(root, "h2", {} as never)).toHaveLength(2);
+    expect(chalkLeeTypesetPlaces(root, "h2", { attrs: {} } as never)).toHaveLength(2);
   });
 });

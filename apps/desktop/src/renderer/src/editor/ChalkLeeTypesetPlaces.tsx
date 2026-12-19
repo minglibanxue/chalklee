@@ -52,11 +52,10 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
         const picked = editor.isDestroyed ? null : editor.view.nodeDOM(at);
         index = picked instanceof HTMLElement ? places.findIndex(place => place === picked || picked.contains(place) || place.contains(picked)) : -1;
       }
-      setShown({ index, count: places.length });
-      return index >= 0 || typeof at !== "number" && places.length > 0;
+      setShown(before => before.index === index && before.count === places.length ? before : { index, count: places.length });
     };
-    if (show()) return;
-    // A block drawn anew by the step that changed it is on the paper a moment later.
+    show();
+    // Blocks drawn anew by the step that changed them are still empty here, and on the paper a moment later.
     const timer = window.setTimeout(show, 60);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
