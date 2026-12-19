@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -17,6 +17,7 @@ import { isPickModifier, pickModifierLabel, useChalkLeeQuestionPicks } from "../
 import { useChalkLeeQuestionRemoval } from "../../questionBank/questionRemoval";
 import { chalkLeeQuestionReplaceRequest, useChalkLeeQuestionReplace } from "../questionReplace";
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
+import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
@@ -103,6 +104,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const { replace, replaceTarget } = useChalkLeeQuestionReplace(String(publishedNode.attrs.id));
   const askAssistant = useChalkLeeQuestionAssistant();
   const openWhiteboard = useChalkLeeQuestionWhiteboard();
+  const originals = useChalkLeePictureOriginals();
+  const original = originals?.of(String(publishedNode.attrs.id));
   const root = indexedRootQuestion(editor.state.doc, publishedNode);
   const resolvedPosition = root?.position ?? (typeof getPos === "function" ? getPos() : undefined);
   const foundNode = root?.node ?? (typeof resolvedPosition === "number" && resolvedPosition < editor.state.doc.content.size ? editor.state.doc.nodeAt(resolvedPosition) : null);
@@ -194,7 +197,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     : questionMoveAvailability(editor, position);
   const properties = useChalkLeePropertiesToggle();
   // The icon tools come first, the basket leading: it is the one used most, and it keeps its place whether replace shows or not.
-  const leadingTools = replaceable || (basketAvailable && !picks?.picking) || properties.propertiesAvailable !== false;
+  const leadingTools = replaceable || (basketAvailable && !picks?.picking) || properties.propertiesAvailable !== false || Boolean(original);
   // A question on the page itself can go into a box; one in a box can come out. Subquestions stay in their group.
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
@@ -563,6 +566,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => properties.showProperties("question"), true)}
           ><SlidersHorizontal size={15} strokeWidth={1.9} /></button> : null}
+          {original ? <button
+            type="button"
+            className={originals!.shown === original.id ? "selected" : undefined}
+            title="对照原图：查看识别这道题的图片" aria-label="对照原图" aria-pressed={originals!.shown === original.id}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => originals!.toggle(original), true)}
+          ><ImageIcon size={15} strokeWidth={1.9} /></button> : null}
           {editor.isEditable ? <>
             {leadingTools ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
             <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}

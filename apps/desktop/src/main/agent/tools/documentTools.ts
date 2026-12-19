@@ -439,14 +439,14 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_questions", label: "读取题目", surfaces: WITH_PLUGINS, kind: "read",
-    description: "读取 ChalkLee 的题目列表和 revision：稳定 id、显示题号、parentId、章节、属性和正文摘要（公式为 $LaTeX$）。题号可能重复，修改必须用 id。query 搜索本文档题目的正文、题号和标签，questionIds 指定题目；includeContent:true 返回原生区域内容，修改含图片、表格或格式的区域时用它原样保留。images:true 同时返回这些题目中的图片（题图、图片选项等，小题连同题组材料中的图），每题的 images 写明第几张图在题干、哪个选项或答案中；题目带图时用它看清图再解题，一次最多 12 张，其余用 questionIds 分批读取。转换得到的文档中，有疑点的题目带 toCheck（转换时记录的待核对说明，含原稿页码），可用 document_preview 查看 original 原稿对应页核对后用 question_update 修正。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
+    description: "读取 ChalkLee 的题目列表和 revision：稳定 id、显示题号、parentId、章节、属性和正文摘要（公式为 $LaTeX$）。题号可能重复，修改必须用 id。query 搜索本文档题目的正文、题号和标签，questionIds 指定题目；includeContent:true 返回原生区域内容，修改含图片、表格或格式的区域时用它原样保留。images:true 同时返回这些题目中的图片（题图、图片选项等，小题连同题组材料中的图），每题的 images 写明第几张图在题干、哪个选项或答案中；题目带图时用它看清图再解题，一次最多 12 张，其余用 questionIds 分批读取。带 fromPicture:true 的题是从图片识别来的，老师说识别错了、要对照原图时，用 questionIds 传其中一道并加 original:true：同一张图识别出的题连同正文和识别前的原图一起返回（长图从上到下切成几张，originals 写明第几张图是哪些题的原图），逐题逐字对照后用 question_update 只改不一致的区域，改答案、解析时加 given:true。转换得到的文档中，有疑点的题目带 toCheck（转换时记录的待核对说明，含原稿页码），可用 document_preview 查看 original 原稿对应页核对后用 question_update 修正。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
     notes: {
       mcp: `无需转换会话或转换指南。出相似题、变式题时：${NEW_QUESTION_READ}${NEW_QUESTION_APPROACHES}${NEW_QUESTION_CHECKS}${NEW_QUESTION_FIGURES}，插入后用 document_preview 看这一页核对；照片、实物图等画不准的才出不依赖图的题。老师没说放到哪里时，先在对话中给出供老师挑选，不要默认插在原题后（老师出相似题多是为了充实题库或布置作业），选定后用 content_insert 的 collect:true 存进题库，或插到老师说的文档。`
     },
     parameters: Type.Object({
       path: PathParam, questionIds: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100 })),
       query: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })), includeContent: Type.Optional(Type.Boolean({ default: false })),
-      images: Type.Optional(Type.Boolean({ default: false })),
+      images: Type.Optional(Type.Boolean({ default: false })), original: Type.Optional(Type.Boolean({ default: false, description: "返回识别前的原图" })),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })), offset: Type.Optional(Type.Integer({ minimum: 0, default: 0 }))
     }, strict),
     execute: async ({ path: candidate, ...options }, host) => {

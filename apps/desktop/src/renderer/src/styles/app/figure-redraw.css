@@ -279,3 +279,13 @@
 .figure-batch button:disabled { opacity: .45; cursor: default; }
 
 @media print { .figure-redraw-panel, .figure-redraw-backdrop { display: none !important; } }
+
+/* The picture questions were recognized from, moved by its head beside the paper. */
+.picture-original-panel { width: 440px; min-width: 280px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); gap: 8px; overflow: hidden; resize: both; }
+.picture-original-panel > header { flex: none; cursor: grab; touch-action: none; user-select: none; }
+.picture-original-panel > header:active { cursor: grabbing; }
+.picture-original-view { flex: 1 1 auto; min-height: 0; max-height: 56vh; overflow: auto; background: #fff; border-radius: 4px; box-shadow: 0 0 0 0.5px var(--cm-ui-border); outline: 0; }
+.picture-original-panel[style*="height"] > .picture-original-view { max-height: none; }
+.picture-original-view:focus-visible { box-shadow: 0 0 0 2px var(--cm-theme-accent); }
+.picture-original-view > img { display: block; max-width: none; height: auto; }
+@media print { .picture-original-panel { display: none !important; } }

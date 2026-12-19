@@ -29,7 +29,7 @@ import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimila
 import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { knowledgeGrades, knowledgeTitleWords, knowledgeTopicName, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
-import { IMAGE_ASSISTANT_PROMPT, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
+import { IMAGE_ASSISTANT_PROMPT, pictureCheckPrompt, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
 import { QuestionWhiteboardContext, type OpenWhiteboardSession } from "../editor/questionWhiteboard";
 import type { WhiteboardSession } from "../whiteboard/WhiteboardOverlay";
 import { Inspector } from "../inspector/Inspector";
@@ -3085,7 +3085,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setRightPanel("assistant");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
-    if (!("image" in request) && !("sourceFrames" in request) && request.action === "similar") {
+    if ("action" in request && request.action === "similar") {
       const fileName = request.filePath.split(/[\\/]/).pop() ?? request.filePath;
       setAssistantRequest(current => ({
         id: (current?.id ?? 0) + 1,
@@ -3106,6 +3106,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ...(request.follow && workspaceRootRef.current ? { follow: { ...request.follow, document: workspaceRelativePath(workspaceRootRef.current, request.filePath) } } : {}) }
       : "image" in request
         ? { text: IMAGE_ASSISTANT_PROMPT, images: [request.image], selection: request.selection }
+      : "check" in request
+        ? { text: pictureCheckPrompt(request), question: request.question }
         : { text: QUESTION_ASSISTANT_PROMPTS[request.action], question: request.question, draft: questionAssistantUsesDraft(request.action) }) }));
   }, []);
 

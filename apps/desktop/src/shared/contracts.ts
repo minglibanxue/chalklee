@@ -12,7 +12,7 @@ import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { TagBackfillResult, TaggingChange, TaggingPreferences } from "./questionBank/taggingScope";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
-import type { PictureQuestionsRequest, PictureQuestionsResult } from "./recognize/pictureQuestions";
+import type { PictureOriginal, PictureQuestionsRequest, PictureQuestionsResult } from "./recognize/pictureQuestions";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
@@ -529,6 +529,10 @@ export interface ChalkLeeDesktopApi {
   /** Turns the questions in a picture of a document into editable ones in its place. Only in the desktop window. */
   recognizePictureQuestions?(request: PictureQuestionsRequest): Promise<PictureQuestionsResult>;
   cancelPictureQuestions?(imageId: string): Promise<void>;
+  /** The pictures a document's questions were recognized from that can still be shown, the latest last. */
+  listPictureOriginals?(documentId: string): Promise<PictureOriginal[]>;
+  /** One of them as a data URL; null when it has been cleared away. */
+  readPictureOriginal?(documentId: string, id: string): Promise<string | null>;
   /** Copies what to tell an AI app outside ChalkLee to draw these pictures of a document, or change one as `said`. */
   copyFigureInstruction?(path: string, figures: FigureHandOffItem[], said?: string): Promise<void>;
   /** Copies what to tell an AI app outside ChalkLee to put right the places framed beside a document, against its original. */

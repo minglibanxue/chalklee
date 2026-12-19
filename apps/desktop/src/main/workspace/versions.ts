@@ -6,6 +6,7 @@ import { createChalkLeeArchive, openChalkLeeArchiveForReading, readChalkLeeArchi
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import type { DocumentVersion, DocumentVersionReason, DocumentVersions } from "../../shared/document/versions";
 import type { WorkspaceArchiveValidationCache } from "./archiveValidationCache";
+import { pictureOriginalBlobs } from "./pictureOriginals";
 import { workspaceStorageDirectory } from "./storage";
 
 /**
@@ -200,7 +201,7 @@ export async function recordDocumentVersion(root: string, filePath: string, read
     const kept = thinVersions([...versions, version], now);
     await writeVersions(directory, kept);
     lastVersionAt.set(filePath, now);
-    if (kept.length < versions.length + 1) await removeUnusedBlobs(blobs, kept);
+    if (kept.length < versions.length + 1) await removeUnusedBlobs(blobs, kept, await pictureOriginalBlobs(directory, now));
     return view(version);
   } catch (error) {
     console.error("[versions] 未能保存文档版本", error);
@@ -208,8 +209,8 @@ export async function recordDocumentVersion(root: string, filePath: string, read
   }
 }
 
-async function removeUnusedBlobs(blobs: string, versions: StoredVersion[]) {
-  const used = new Set(versions.flatMap(version => [version.document, ...version.assets.map(asset => asset.blob)]));
+async function removeUnusedBlobs(blobs: string, versions: StoredVersion[], pictures: string[]) {
+  const used = new Set([...pictures, ...versions.flatMap(version => [version.document, ...version.assets.map(asset => asset.blob)])]);
   for (const name of await readdir(blobs).catch(() => [] as string[])) if (/^[\da-f]{64}$/.test(name) && !used.has(name)) await rm(path.join(blobs, name), { force: true });
 }
 

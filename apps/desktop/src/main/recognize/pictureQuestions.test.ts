@@ -42,7 +42,7 @@ const reply = JSON.stringify({
 describe("recognizing the questions in a picture", () => {
   it("puts them where the picture was in one edit, as printed there", async () => {
     const { result, asked } = run([reply]);
-    expect(await result).toEqual({ status: "done", questions: 1, unsure: [] });
+    expect(await result).toEqual({ status: "done", questions: 1, unsure: [], original: { id: expect.any(String), blocks: [expect.any(String)] } });
     expect(asked).toHaveLength(1);
     const { document, manifest } = await paper(), [title, question, after] = document.content.content as any[];
     expect([title.type, question.type, after.attrs.id]).toEqual(["heading", "question", "after"]);
@@ -52,6 +52,27 @@ describe("recognizing the questions in a picture", () => {
     expect(JSON.stringify(question)).not.toContain('"origin":"ai"');
     // The screenshot goes; the figure cut from it stays.
     expect(manifest.assets.map(asset => asset.id)).toEqual([expect.stringMatching(/^agent_image_/)]);
+  });
+
+  it("keeps the picture for checking the questions against", async () => {
+    const { result } = run([reply]), done = await result;
+    const [, question] = (await paper()).document.content.content as any[];
+    expect(done).toMatchObject({ original: { blocks: [question.attrs.id] } });
+    const read = await documents().readQuestions(file, { original: true });
+    expect(read.questions[0]).toMatchObject({ id: question.attrs.id, fromPicture: true });
+    expect(read.originals).toEqual([{ questionIds: [question.attrs.id], images: [1] }]);
+    expect(read.pictures).toEqual([`data:image/png;base64,${Buffer.alloc(64, 1).toString("base64")}`]);
+    expect(await documents().readQuestions(file)).not.toHaveProperty("pictures");
+  });
+
+  it("checks a picture's questions together", async () => {
+    const two = JSON.stringify({ blocks: [{ type: "question", number: "1", stem: ["甲"] }, { type: "question", number: "2", stem: ["乙"] }] });
+    await run([two]).result;
+    const [first, second] = (await documents().readQuestions(file)).questions.map(({ id }) => id);
+    expect((await documents().readQuestions(file, { questionIds: [first] })).questions).toHaveLength(1);
+    const read = await documents().readQuestions(file, { questionIds: [first], original: true });
+    expect(read.questions.map(({ id }) => id)).toEqual([first, second]);
+    expect(read.originals).toEqual([{ questionIds: [first, second], images: [1] }]);
   });
 
   it("asks again once with what was wrong, and leaves the paper alone when that fails too", async () => {

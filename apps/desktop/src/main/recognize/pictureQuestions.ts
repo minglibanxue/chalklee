@@ -1,5 +1,5 @@
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
-import type { PictureQuestionsResult } from "../../shared/recognize/pictureQuestions";
+import type { PictureOriginal, PictureQuestionsResult } from "../../shared/recognize/pictureQuestions";
 import { firstJsonObject } from "../conversion/jsonReply";
 import { agentContentBlocks } from "../agent/content";
 import { latexJson } from "./latexJson";
@@ -58,6 +58,8 @@ export function pictureQuestionBlocks(reply: string): { blocks: Blocks; unsure: 
 export interface PictureDocuments {
   readCurrent(path: string): Promise<{ path: string; document: ChalkLeeDocument; picture(id: string): string | undefined }>;
   withPictures(blocks: unknown[], source: { data: string; mimeType: string }): Promise<{ value: unknown; assets: ChalkLeeArchiveAssetInput[] }>;
+  /** Remembers the picture as where `blocks` came from. */
+  keepPicture(path: string, documentId: string, picture: { data: string; mimeType: string }, blocks: string[]): Promise<PictureOriginal>;
   replacePicture(path: string, picture: { id: string; assetId: string }, nodes: ChalkLeeBlockNode[], assets: ChalkLeeArchiveAssetInput[]): Promise<boolean>;
 }
 
@@ -131,7 +133,11 @@ export async function recognizePictureQuestions(
   });
   signal.throwIfAborted();
   if (!await documents.replacePicture(request.path, { id: request.imageId, assetId }, nodes, assets)) return { status: "changed" };
-  return { status: "done", questions: nodes.filter(node => node.type === "question" || node.type === "questionGroup").length, unsure: read.flatMap(part => part.unsure).slice(0, 5) };
+  const original = await documents.keepPicture(request.path, current.document.id, { data, mimeType }, recognizedIds(nodes)).catch(error => {
+    console.warn("[recognize] 没有记下原图", error instanceof Error ? error.message : error);
+    return undefined;
+  });
+  return { status: "done", questions: nodes.filter(node => node.type === "question" || node.type === "questionGroup").length, unsure: read.flatMap(part => part.unsure).slice(0, 5), ...(original ? { original } : {}) };
 }
 
 const hasWords = (block: Record<string, unknown>) => block.type !== "image";
@@ -149,4 +155,15 @@ function wholeCrops(value: unknown, rect: PicturePart["rect"], size: { width: nu
     return { ...block, crop: [left, top, Math.min(1000 - left, width * rect.width / size.width), Math.min(1000 - top, height * rect.height / size.height)] };
   }
   return Object.fromEntries(Object.entries(block).map(([key, child]) => [key, wholeCrops(child, rect, size)]));
+}
+
+/** What went into the paper, with the questions inside groups: those stay known when a group is taken apart. */
+function recognizedIds(nodes: readonly ChalkLeeBlockNode[]): string[] {
+  const ids: string[] = [];
+  const visit = (node: { type: string; attrs?: Record<string, unknown>; content?: unknown[] }, top: boolean) => {
+    if ((top || node.type === "question") && typeof node.attrs?.id === "string") ids.push(node.attrs.id);
+    (node.content as typeof node[] | undefined)?.forEach(child => visit(child, false));
+  };
+  nodes.forEach(node => visit(node as never, true));
+  return ids;
 }

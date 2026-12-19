@@ -54,6 +54,18 @@ export function sourceFrameAssistantPrompt(frames: readonly Pick<AssistantSource
   return [asked, ...(said ? [said] : []), ...(notes[0] ? [notes[0]] : [])].join("\n");
 }
 
+/** Checking questions against the picture they were recognized from, which ChalkLee AI reads with its tools. */
+export interface PictureCheckRequest {
+  filePath: string;
+  /** The first of them, attached to the message. */
+  question: { id: string; label: string | null };
+  /** How many more came from the same picture. */
+  others: number;
+  check: "picture";
+}
+export const pictureCheckPrompt = ({ question, others }: Pick<PictureCheckRequest, "question" | "others">) =>
+  `对照识别前的原图核对${others ? `从同一张图片识别出的 ${others + 1} 道题` : question.label ?? "这道题"}，和原图不一致的地方直接改正`;
+
 export interface SourceFrameAssistantRequest {
   filePath: string;
   /** Each place framed, sent along as the message's pictures; its screenshot stands on the paper where what is read goes. */
@@ -69,7 +81,7 @@ export interface SourceFrameAssistantRequest {
   follow?: SourceFrameFollow;
 }
 
-export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceFrameAssistantRequest;
+export type PaperAssistantRequest = QuestionAssistantRequest | ImageAssistantRequest | SourceFrameAssistantRequest | PictureCheckRequest;
 
 /** Sends a request to ChalkLee AI about a question or picture (absent where the assistant is unavailable). */
 export const QuestionAssistantContext = createContext<((request: PaperAssistantRequest) => void) | null>(null);

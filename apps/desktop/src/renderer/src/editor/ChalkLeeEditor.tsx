@@ -105,6 +105,8 @@ import { FigureBatch, FigureBatchList } from "./FigureBatch";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
 import { ChalkLeeImageRecognitionContext, type ImageRecognition, imageRecognitionNotice, ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
+import { ChalkLeePictureOriginalsContext, PictureOriginalPanel, type PictureOriginals } from "./PictureOriginal";
+import type { PictureOriginal } from "../../../shared/recognize/pictureQuestions";
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
 import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, usePaperQuestionReplace, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
@@ -2384,6 +2386,26 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     });
   } : null, [askAssistant, editor, filePath]);
   const [recognizing, setRecognizing] = useState<ReadonlySet<string>>(() => new Set());
+  // The pictures questions here were recognized from, to check them against while they are still kept.
+  const [pictureOriginals, setPictureOriginals] = useState<PictureOriginal[]>([]), [shownOriginal, setShownOriginal] = useState<PictureOriginal | null>(null);
+  const [noticeOriginal, setNoticeOriginal] = useState<{ notice: string; original: PictureOriginal } | null>(null);
+  const documentId = archive.document.id;
+  useEffect(() => {
+    let stale = false;
+    setPictureOriginals([]); setShownOriginal(null);
+    void window.chalkLee.listPictureOriginals?.(documentId).then(found => { if (!stale) setPictureOriginals(found); }, () => undefined);
+    return () => { stale = true; };
+  }, [documentId]);
+  const pictureOriginalsApi = useMemo<PictureOriginals>(() => ({
+    shown: shownOriginal?.id ?? null, of: questionId => pictureOriginals.findLast(({ blocks }) => blocks.includes(questionId)),
+    toggle: original => setShownOriginal(current => current?.id === original.id ? null : original)
+  }), [pictureOriginals, shownOriginal]);
+  const readShownOriginal = useCallback(async () => shownOriginal ? await window.chalkLee.readPictureOriginal?.(documentId, shownOriginal.id) ?? null : null, [documentId, shownOriginal]);
+  const checkShownOriginal = useMemo(() => askAssistant && editor && shownOriginal ? () => {
+    const questions = shownOriginal.blocks.flatMap(id => { const found = findChalkLeeWholeQuestionContext(editor.state.doc, id); return found?.id === id ? [found] : []; });
+    if (!questions.length) { setEditorNotice("这张图识别出的题目已不在文档中"); return; }
+    askAssistant({ filePath, question: { id: questions[0].id, label: questions[0].label }, others: questions.length - 1, check: "picture" });
+  } : null, [askAssistant, editor, filePath, shownOriginal]);
   const imageRecognition = useMemo<ImageRecognition>(() => ({
     running: recognizing, stop: imageId => { void window.chalkLee.cancelPictureQuestions?.(imageId); }
   }), [recognizing]);
@@ -2394,7 +2416,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setRecognizing(current => new Set(current).add(imageId));
     void recognize({ path: filePath, imageId }).then(result => {
       if (result.status === "ask-assistant") { askImageInPanel(imageId); return; }
-      setEditorNotice(imageRecognitionNotice(result));
+      const notice = imageRecognitionNotice(result);
+      setEditorNotice(notice);
+      if (result.status === "done" && result.original) {
+        const original = result.original;
+        setPictureOriginals(current => [...current, original]);
+        setNoticeOriginal(notice ? { notice, original } : null);
+      }
       // The button pressed went away with the picture: with nothing focused, the undo shortcut would do nothing.
       if (editor && !editor.isDestroyed && document.activeElement === document.body && editor.view.dom.getClientRects().length) editor.view.focus();
     }, error => setEditorNotice(`识别失败：${errorText(error)}`)).finally(() => setRecognizing(current => { const next = new Set(current); next.delete(imageId); return next; }));
@@ -5479,8 +5507,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {saveFailed || editorNotice ? <div className="chalklee-editor-status" data-state={saveFailed || noticeHasError ? "error" : "notice"} role="status" aria-live={saveFailed || noticeHasError ? "assertive" : "polite"} aria-atomic="true">
         <span className="chalklee-editor-status-dot" aria-hidden="true" />
         <span>{saveFailed ? saveMessage : noticeUndo ? editorNotice?.replace(NOTICE_UNDO, "") : editorNotice}</span>
+        {!saveFailed && noticeOriginal && editorNotice === noticeOriginal.notice ? <button type="button" className="chalklee-status-retry"
+          onClick={() => setShownOriginal(noticeOriginal.original)}>对照原图</button> : null}
         {!saveFailed && noticeUndo ? <button type="button" className="chalklee-status-retry"
-          onClick={() => { setEditorNotice(null); editor?.commands.undo(); }}>撤销</button> : null}
+          onClick={() => { setEditorNotice(null); if (editorNotice === noticeOriginal?.notice) setShownOriginal(null); editor?.commands.undo(); }}>撤销</button> : null}
         {!saveFailed && onOpenAiSettings && editorNotice?.includes("设置的“ChalkLee AI”") ? <button type="button" className="chalklee-status-retry"
           onClick={() => { setEditorNotice(null); onOpenAiSettings(); }}>打开设置</button> : null}
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
@@ -5488,6 +5518,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       </div> : null}
       {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
       </div>
+      {shownOriginal && active ? <PictureOriginalPanel key={shownOriginal.id} read={readShownOriginal} area={scrollerRef} onAsk={checkShownOriginal} onClose={() => setShownOriginal(null)} /> : null}
       {editor && figureRedraws && active ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
       {recognitionSuggestion ? (
         <div className="chalklee-recognition-prompt" role="status">
@@ -5661,6 +5692,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
                   <ChalkLeeImageAssistantBindingContext.Provider value={imageAssistantBinding}>
                   <ChalkLeeImageRecognitionContext.Provider value={imageRecognition}>
+                  <ChalkLeePictureOriginalsContext.Provider value={pictureOriginalsApi}>
                     <ChalkLeeBoxStylePreviewContext.Provider value={boxPreviews}>
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
@@ -5671,6 +5703,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                         </FigureHandOffContext.Provider> : null}
                       </ChalkLeeImageDisplayContext.Provider>
                     </ChalkLeeBoxStylePreviewContext.Provider>
+                  </ChalkLeePictureOriginalsContext.Provider>
                   </ChalkLeeImageRecognitionContext.Provider>
                   </ChalkLeeImageAssistantBindingContext.Provider>
                 </ChalkLeeQuestionAssistantBindingContext.Provider>

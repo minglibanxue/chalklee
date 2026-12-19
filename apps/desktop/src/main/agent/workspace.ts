@@ -1,6 +1,8 @@
 import { documentKindFamily, isHtmlKind, isLatexKind, isMarkdownKind, type DocumentKind } from "../../shared/document/kinds";
 import { decodeLatexSource } from "../../shared/latex/source";
 import { pictureAsset } from "../recognize/pictureQuestions";
+import { readablePicture } from "../recognize/pictureParts";
+import { keepPictureOriginal, listPictureOriginals, readPictureOriginal } from "../workspace/pictureOriginals";
 import { readMarkdownSource, decodeMarkdownFile, encodeMarkdownFile, markdownRevision } from "../../shared/markdown/source";
 import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -399,24 +401,51 @@ export class AgentWorkspaceService {
    * `images` also returns the listed questions' pictures as data URLs, numbered in `pictures` order, so the model can
    * look at figures and picture options; a sub-question read without its group brings the group's material along.
    */
-  readQuestions(candidate: string, options: { questionIds?: string[]; query?: string; includeContent?: boolean; images?: boolean; limit?: number; offset?: number } = {}) {
+  readQuestions(candidate: string, options: { questionIds?: string[]; query?: string; includeContent?: boolean; images?: boolean; original?: boolean; limit?: number; offset?: number } = {}) {
     return this.run(async () => {
       const current = await this.currentDocument(candidate, undefined, options.images === true);
       const review = await this.review(current.info.path);
       const inventory = agentQuestionInventory(current.document);
       if (options.questionIds?.some(id => !inventory.some(question => question.id === id))) throw new Error("题目 ID 不存在，请重新读取题目列表。");
-      const matched = inventory.filter(question => (!options.questionIds || options.questionIds.includes(question.id))
+      const recognized = await listPictureOriginals(await this.root(), current.document.id).catch(() => []);
+      // Read twice from the same picture, a question is checked against the latest.
+      const originalOf = (question: { id: string; parentId?: string | null }) => recognized.findLast(({ blocks }) => blocks.includes(question.id) || Boolean(question.parentId && blocks.includes(question.parentId)));
+      // A picture is checked as a whole: one of its questions brings the others along.
+      const checked = options.original && options.questionIds ? new Set(inventory.filter(({ id }) => options.questionIds!.includes(id)).map(originalOf)) : undefined;
+      checked?.delete(undefined);
+      const matched = inventory.filter(question => (!options.questionIds || options.questionIds.includes(question.id) || Boolean(checked?.has(originalOf(question))))
         && (!options.query || `${question.number} ${question.section} ${question.text} ${question.node.attrs.tags?.join(" ") ?? ""} ${question.node.attrs.note ?? ""} ${question.node.attrs.citation ?? ""}`.toLocaleLowerCase().includes(options.query.toLocaleLowerCase())));
       const listed = matched.slice(options.offset ?? 0, (options.offset ?? 0) + (options.limit ?? 100));
       const figures = options.images ? this.questionPictures(current, inventory, listed) : undefined;
+      const originals = options.original ? await this.originalPictures(current.document.id, listed, originalOf, figures?.pictures.length ?? 0) : undefined;
       return { path: current.info.path, revision: current.revision, source: current.source,
         ...(review ? { original: review.source, toCheck: review.notes.size } : {}),
         total: matched.length, offset: options.offset ?? 0, truncated: matched.length > (options.offset ?? 0) + (options.limit ?? 100),
         questions: listed.map(({ text, node, ...question }) => ({
-          ...question, text: text.slice(0, 500), attrs: node.attrs, ...(review?.notes.get(question.id) ? { toCheck: review.notes.get(question.id) } : {}), ...(options.includeContent ? { content: agentReadableContent(node.content) } : {}),
+          ...question, text: text.slice(0, options.original ? 4000 : 500), attrs: node.attrs, ...(review?.notes.get(question.id) ? { toCheck: review.notes.get(question.id) } : {}), ...(options.includeContent ? { content: agentReadableContent(node.content) } : {}),
+          ...(originalOf(question) ? { fromPicture: true } : {}),
           ...(figures?.places.get(question.id)?.length ? { images: figures.places.get(question.id) } : {}) })),
-        ...(figures ? { pictures: figures.pictures, ...(figures.omitted ? { imagesOmitted: figures.omitted } : {}) } : {}) };
+        ...(originals ? { originals: originals.places, ...(originals.omitted ? { originalsOmitted: originals.omitted } : {}) } : {}),
+        ...(figures || originals ? { pictures: [...figures?.pictures ?? [], ...originals?.pictures ?? []] } : {}), ...(figures?.omitted ? { imagesOmitted: figures.omitted } : {}) };
     });
+  }
+  /** The pictures the listed questions were recognized from, each in the parts it is best read in, as "images n to m are where these came from". */
+  private async originalPictures<Q extends { id: string }>(documentId: string, listed: readonly Q[], originalOf: (question: Q) => { id: string } | undefined, before: number) {
+    const root = await this.root(), from = new Map<string, string[]>();
+    for (const question of listed) {
+      const id = originalOf(question)?.id;
+      if (id) from.set(id, [...from.get(id) ?? [], question.id]);
+    }
+    const pictures: string[] = [], places: Array<{ questionIds: string[]; images: number[] }> = [];
+    let omitted = 0;
+    for (const [id, questionIds] of from) {
+      const picture = await readPictureOriginal(root, documentId, id);
+      if (!picture) continue;
+      const { parts } = readablePicture(picture);
+      if (before + pictures.length + parts.length > MAX_QUESTION_PICTURES && pictures.length) { omitted++; continue; }
+      places.push({ questionIds, images: parts.slice(0, MAX_QUESTION_PICTURES).map(part => before + pictures.push(part.dataUrl)) });
+    }
+    return { pictures, places, omitted };
   }
   /** Each listed question's pictures as "image n is in 题干 / 选项B", with the pictures themselves, unsaved ones included. */
   private questionPictures(current: Awaited<ReturnType<AgentWorkspaceService["currentDocument"]>>, inventory: ReturnType<typeof agentQuestionInventory>, listed: ReturnType<typeof agentQuestionInventory>) {
@@ -503,6 +532,9 @@ export class AgentWorkspaceService {
       return there ? removeAgentNodes(insertAgentBlocks(document, nodes, { before: picture.id }), [picture.id]) : document;
     }, [], "content", assets);
     return there;
+  }
+  async keepPicture(_candidate: string, documentId: string, { data, mimeType }: { data: string; mimeType: string }, blocks: string[]) {
+    return keepPictureOriginal(await this.root(), documentId, { data: new Uint8Array(Buffer.from(data, "base64")), mediaType: mimeType === "image/jpeg" ? "image/jpeg" : "image/png", blocks });
   }
   async insertContent(candidate: string, blocks: unknown[], position: AgentContentPosition, expectedRevision?: string, pictures?: ImagePictures) {
     const { value, assets } = await this.withImages(blocks, pictures);

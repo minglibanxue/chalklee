@@ -123,6 +123,7 @@ import { createPluginServer, PLUGIN_SCHEME, PLUGIN_SCHEME_PRIVILEGES, type Plugi
 import { PluginStore } from "./plugins/store";
 import { assistantPluginId, PLUGIN_API_VERSION, PLUGIN_LOCAL_PUBLISHER } from "../shared/plugins/manifest";
 import { organizeEvents, organizeRecords, undoOrganize } from "./agent/tools/workspaceOrganize";
+import { listPictureOriginals, readPictureOriginal } from "./workspace/pictureOriginals";
 import { copyDocumentVersion, listDocumentVersions, listPaperVersions, readDocumentVersion } from "./workspace/versions";
 import type { OpenPaperHistory } from "../shared/document/versions";
 import { readChalkLeeArchive, readChalkLeeArchiveMetadata } from "@chalklee/format";
@@ -1726,6 +1727,8 @@ function registerIpc(): void {
       throw error;
     } finally { picturesRead.delete(imageId); }
   });
+  handleDesktop("picture:originals", (_event, documentId: unknown) => workspaceRoot ? listPictureOriginals(workspaceRoot, String(documentId)) : []);
+  handleDesktop("picture:original", (_event, documentId: unknown, id: unknown) => workspaceRoot ? readPictureOriginal(workspaceRoot, String(documentId), String(id)) : null);
   handleDesktop("picture:cancel-recognize", (_event, imageId: unknown) => { picturesRead.get(String(imageId))?.abort(); });
   handleDesktop("figure:copy-instruction", (_event, filePath: string, figures: unknown, said: unknown) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
