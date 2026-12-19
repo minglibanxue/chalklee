@@ -1138,7 +1138,7 @@
 .chalklee-paper:not([data-layout-sample="true"]) .chalklee-question-object:is(:hover, .is-editing):not([data-typing="true"]) > .chalklee-question-frame-label[data-label-empty="true"]:not(:focus-within) { opacity: .45; }
 .chalklee-paper[data-typesetting="true"] .chalklee-question-frame-label:has(> .chalklee-question-frame-caption) { cursor: text; }
 
-/* 答案解析样式的缩略图：一道题的答案和解析，标签与纸面上同样取 --design-solution-* 变量，正文画成灰线。 */
+/* 答案解析样式的缩略图：一道题的答案和解析，标签与纸面上同样取 --design-solution-* 变量，正文画成线，带上文字的颜色。 */
 .chalklee-solution-thumb { display: grid; gap: 3px; width: 100%; padding: 6px 7px; font-size: 7px; }
 .chalklee-solution-thumb > span {
   display: flex; align-items: center; gap: 4px; padding: 3px 4px;
@@ -1155,4 +1155,5 @@
   color: var(--design-solution-label-text, var(--chalklee-solution-accent));
   font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 600; line-height: 1.4; letter-spacing: .06em;
 }
-.chalklee-solution-thumb i { flex: 1; height: 2px; border-radius: 1px; background: #cdced6; }
+.chalklee-solution-thumb i { flex: 1; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--design-solution-text, #8b8d98) 45%, #fff); }
+.chalklee-solution-thumb > span:first-child i { background: color-mix(in srgb, var(--design-solution-text, var(--design-primary, #1f5f98)) 45%, #fff); }

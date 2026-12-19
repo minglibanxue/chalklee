@@ -4,7 +4,8 @@ import type { ChalkLeeColorRole, ChalkLeePalette } from "./palettes";
 /**
  * 内置装饰: patterns ChalkLee draws along the page's edges and in its corners, in the document's two colours. Each is a
  * drawing over the whole sheet, under the text, header and footer; several go together. Like the teacher's pictures
- * they belong to the look, and a palette changes their colours with the rest.
+ * they belong to the look, and a palette changes their colours with the rest. Those in the corners keep to the margins,
+ * clear of a header's words.
  */
 type Colours = { p: ChalkLeeColorRole; s: ChalkLeeColorRole };
 type Draw = (width: number, height: number, colours: Colours) => string;
@@ -30,7 +31,7 @@ const flowers: Draw = (W, H, { p, s }) => {
   }).join("");
   const sprig = `<path d="M0 74C8 42 42 8 74 0" fill="none" stroke="${p.line}" stroke-width="1.2"/>${leaves}${petals}`
     + `<circle cx="14" cy="14" r="3" fill="${s.strong}"/><circle cx="74" cy="0" r="2.2" fill="${p.strong}"/><circle cx="0" cy="74" r="2.2" fill="${p.strong}"/>`;
-  return `<g transform="translate(18 18)">${sprig}</g><g transform="translate(${r(W - 18)} ${r(H - 18)}) rotate(180)">${sprig}</g>`;
+  return `<g transform="translate(7 7) scale(.7)">${sprig}</g><g transform="translate(${r(W - 18)} ${r(H - 18)}) rotate(180)">${sprig}</g>`;
 };
 
 /** Two waves along the top edge and two along the bottom. */
@@ -60,8 +61,8 @@ const side: Draw = (W, H, { p, s }) => {
 const dots: Draw = (W, H, { p, s }) => {
   const out: string[] = [];
   for (let row = 0; row < 6; row++) for (let col = 0; col + row < 6; col++) {
-    const size = r(3.4 * (1 - (row + col) / 6) + .6), fill = (row + col) % 2 ? s.line : p.line;
-    out.push(`<circle cx="${r(W - 16 - col * 12)}" cy="${r(16 + row * 12)}" r="${size}" fill="${fill}"/>`, `<circle cx="${r(16 + col * 12)}" cy="${r(H - 16 - row * 12)}" r="${size}" fill="${fill}"/>`);
+    const size = r(3.4 * (1 - (row + col) / 6) + .6), fill = (row + col) % 2 ? s.line : p.line, near = size * .75;
+    out.push(`<circle cx="${r(W - 11 - col * 8.5)}" cy="${r(11 + row * 8.5)}" r="${r(near)}" fill="${fill}"/>`, `<circle cx="${r(16 + col * 12)}" cy="${r(H - 16 - row * 12)}" r="${size}" fill="${fill}"/>`);
   }
   return out.join("");
 };
@@ -75,6 +76,70 @@ const frame: Draw = (W, H, { p }) =>
 const folds: Draw = (W, H, { p, s }) => [[96, p.soft], [60, p.line], [28, p.strong]].map(([size, fill]) =>
   `<path d="M${r(W - (size as number))} 0H${r(W)}V${size}Z" fill="${fill}"/>`).join("")
   + [[72, s.soft], [40, s.line]].map(([size, fill]) => `<path d="M0 ${r(H - (size as number))}V${r(H)}H${size}Z" fill="${fill}"/>`).join("");
+
+/** A branch of leaves hanging in the top right corner, a smaller one rising in the bottom left. */
+const sprigs: Draw = (W, H, { p, s }) => {
+  // Leaves in pairs along a bending stem, smaller towards its tip.
+  const leaf = (x: number, y: number, turn: number, size: number, fill: string) =>
+    `<path d="M0 0C${r(size * .3)} ${r(-size * .34)} ${r(size * .8)} ${r(-size * .3)} ${size} 0C${r(size * .8)} ${r(size * .3)} ${r(size * .3)} ${r(size * .34)} 0 0Z" fill="${fill}" transform="translate(${x} ${y}) rotate(${turn})"/>`;
+  const stem = [[8, 10, 20], [19, 23, 19], [29, 38, 17], [37, 55, 15], [43, 73, 12]] as const;
+  const branch = `<path d="M0 0C18 18 40 48 46 92" fill="none" stroke="${p.strong}" stroke-width=".9"/>`
+    + stem.map(([x, y, size], index) => leaf(x, y, 8 + index * 8, size, index % 2 ? s.line : p.line) + leaf(x, y, 98 + index * 8, size, index % 2 ? p.line : p.soft)).join("")
+    + leaf(46, 90, 82, 13, p.strong);
+  return `<g transform="translate(${r(W - 2)} -4) scale(-1 1)">${branch}</g><g transform="translate(0 ${r(H + 4)}) scale(.85 -.85)">${branch}</g>`;
+};
+
+/** Figures from a geometry lesson in fine lines: a circle and its radius, a triangle and its height, a cube, an angle. */
+const geometry: Draw = (W, H, { p, s }) => {
+  const line = (d: string, colour: string, width = .9, dash = "") => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
+  const circle = `<circle cx="0" cy="0" r="24" fill="${p.soft}" stroke="${p.strong}" stroke-width=".9"/>${line("M0 0L17 -17", p.strong)}<circle cx="0" cy="0" r="1.6" fill="${s.strong}"/>`;
+  const triangle = `<path d="M0 34L16 0L46 34Z" fill="${s.soft}" stroke="${s.strong}" stroke-width=".9" stroke-linejoin="round"/>${line("M16 0V34", s.strong, .7, "2 2")}${line("M16 30H20V34", s.strong, .6)}`;
+  const cube = line("M0 12H26V38H0ZM0 12L10 2H36L26 12M36 2V28L26 38", p.strong) + line("M10 2V28H36M10 28L0 38", p.line, .7, "2 2");
+  const angle = line("M30 0L0 20H34", s.strong) + line("M12 12A14 14 0 0 1 14 20", s.line);
+  return `<g transform="translate(${r(W - 27)} 30) scale(.85)">${circle}</g><g transform="translate(${r(W - 44)} 62) rotate(8) scale(.8)">${triangle}</g><g transform="translate(${r(W - 42)} 106)">${angle}</g>`
+    + `<g transform="translate(14 ${r(H - 54)})">${cube}</g><g transform="translate(64 ${r(H - 46)}) rotate(-6)">${triangle}</g><g transform="translate(16 ${r(H - 88)})">${angle}</g>`;
+};
+
+/** A ruler down the left edge, its marks finer between every tenth. */
+const ruler: Draw = (_W, H, { p, s }) => {
+  const step = 72 / 25.4 * 2, count = Math.floor((H - 24) / step);
+  const marks = Array.from({ length: count + 1 }, (_, index) => `M0 ${r(12 + index * step)}H${index % 10 === 0 ? 13 : index % 5 === 0 ? 9 : 5}`).join("");
+  return `<rect x="0" y="0" width="18" height="${r(H)}" fill="${p.soft}"/><path d="M18 0V${r(H)}" stroke="${p.strong}" stroke-width=".8"/><path d="${marks}" stroke="${p.strong}" stroke-width=".6"/>`
+    + Array.from({ length: Math.floor(count / 10) + 1 }, (_, index) => `<circle cx="22.5" cy="${r(12 + index * 10 * step)}" r="1.3" fill="${s.strong}"/>`).join("");
+};
+
+/** Four-pointed stars of several sizes gathered in two opposite corners, small dots among them. */
+const stars: Draw = (W, H, { p, s }) => {
+  const star = (x: number, y: number, size: number, fill: string) => {
+    const n = r(size * .22);
+    return `<path d="M${r(x)} ${r(y - size)}L${r(x + n)} ${r(y - n)}L${r(x + size)} ${r(y)}L${r(x + n)} ${r(y + n)}L${r(x)} ${r(y + size)}L${r(x - n)} ${r(y + n)}L${r(x - size)} ${r(y)}L${r(x - n)} ${r(y - n)}Z" fill="${fill}"/>`;
+  };
+  const set = ([[22, 24, 11, p.strong], [50, 16, 6, s.strong], [18, 56, 6, s.line], [74, 12, 4.5, p.line], [40, 44, 4, p.line], [30, 84, 3.5, p.strong], [100, 10, 3.5, s.line]] as const);
+  const points = [[62, 8], [12, 78], [88, 16], [46, 30], [30, 62]] as const;
+  return [1, -1].map(side => set.map(([x, y, size, fill]) => star(side > 0 ? W - x : x, side > 0 ? y : H - y, size, fill)).join("")
+    + points.map(([x, y]) => `<circle cx="${r(side > 0 ? W - x : x)}" cy="${r(side > 0 ? y : H - y)}" r="1.2" fill="${p.line}"/>`).join("")).join("");
+};
+
+/** A bookmark hanging from the top edge at the right, and a fine line along the foot that ends in a square. */
+const bookmark: Draw = (W, H, { p, s }) =>
+  `<path d="M${r(W - 44)} 0H${r(W - 20)}V58L${r(W - 32)} 48L${r(W - 44)} 58Z" fill="${p.strong}"/><path d="M${r(W - 40.5)} 0V50M${r(W - 23.5)} 0V50" stroke="${p.line}" stroke-width=".6"/>`
+  + `<path d="M28 ${r(H - 18)}H${r(W - 40)}" stroke="${p.line}" stroke-width=".8"/><rect x="${r(W - 38)}" y="${r(H - 23)}" width="10" height="10" fill="${s.strong}"/>`;
+
+/** Clouds along the top and one at the foot, in outline and in a pale shade. */
+const clouds: Draw = (W, H, { p, s }) => {
+  const cloud = (x: number, y: number, scale: number, fill: string, line: string) =>
+    `<path d="M10 30A10 10 0 0 1 11 10A15 15 0 0 1 39 7A12 12 0 0 1 59 15A8 8 0 0 1 58 30Z" fill="${fill}" stroke="${line}" stroke-width="${r(1 / scale)}" transform="translate(${r(x)} ${r(y)}) scale(${scale})"/>`;
+  return cloud(W - 49, 10, .68, p.soft, p.strong) + cloud(W - 82, 4, .4, "#ffffff", p.line) + cloud(6, 12, .62, s.soft, s.line) + cloud(50, 4, .4, "#ffffff", p.line)
+    + cloud(W * .36, 4, .36, p.soft, p.line) + cloud(W * .66, 5, .34, s.soft, s.line)
+    + cloud(16, H - 48, .85, p.soft, p.line) + cloud(W - 66, H - 40, .65, s.soft, s.line);
+};
+
+/** Slanting stripes in the two colours along the top and bottom edges. */
+const stripes: Draw = (W, H, { p, s }) => {
+  const run = (y: number) => Array.from({ length: Math.ceil(W / 18) + 1 }, (_, index) =>
+    `<path d="M${r(index * 18)} ${y}H${r(index * 18 + 9)}L${r(index * 18 + 3)} ${y + 8}H${r(index * 18 - 6)}Z" fill="${index % 2 ? s.strong : p.strong}"/>`).join("");
+  return run(0) + run(r(H - 8));
+};
 
 /*
  * The ones below lie in the body, under the words: drawn in the palette's tints, so the words over them stay easy to
@@ -108,6 +173,14 @@ const bubbles: Draw = (W, H, { p, s }) => ([
 ] as const).map(([x, y, size, ring], index) => `<circle cx="${r(W * x)}" cy="${r(H * y)}" r="${size}" fill="${index % 3 === 1 ? s.soft : p.soft}"`
   + `${ring ? ` stroke="${p.line}" stroke-width=".8"` : ""}/>`).join("");
 
+/** Dots evenly over the whole page, like the paper of a dotted notebook. */
+const dotGrid: Draw = (W, H, { p }) => {
+  // On a thumbnail's small page the dots are fewer and larger, so they show at all.
+  const small = W < 300, step = small ? 18 : 14.2, rows = Array.from({ length: Math.floor((H - 20) / step) }, (_, index) => `M${r((W % step) / 2 + step / 2)} ${r(14 + index * step)}H${r(W - 8)}`).join("");
+  // Each row is one line of dashes with no length, which its round ends draw as dots.
+  return `<path d="${rows}" fill="none" stroke="${p.line}" stroke-opacity=".75" stroke-width="${small ? 3.2 : 1.1}" stroke-linecap="round" stroke-dasharray="0 ${step}"/><path d="M0 0H${r(W)}" stroke="${p.strong}" stroke-width="4"/>`;
+};
+
 export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; draw: Draw }[] = [
   { id: "corners", name: "角线", draw: corners },
   { id: "flowers", name: "花角", draw: flowers },
@@ -117,9 +190,17 @@ export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; d
   { id: "dots", name: "圆点", draw: dots },
   { id: "frame", name: "页框", draw: frame },
   { id: "folds", name: "折角", draw: folds },
+  { id: "stripes", name: "斜纹", draw: stripes },
+  { id: "bookmark", name: "书签", draw: bookmark },
+  { id: "ruler", name: "直尺", draw: ruler },
+  { id: "geometry", name: "几何", draw: geometry },
+  { id: "sprigs", name: "叶枝", draw: sprigs },
+  { id: "stars", name: "星星", draw: stars },
+  { id: "clouds", name: "云朵", draw: clouds },
   { id: "flows", name: "流线", draw: flows },
   { id: "rings", name: "圆环", draw: rings },
-  { id: "bubbles", name: "气泡", draw: bubbles }
+  { id: "bubbles", name: "气泡", draw: bubbles },
+  { id: "dot-grid", name: "点阵", draw: dotGrid }
 ];
 
 const PRESET = "chalklee-decoration";

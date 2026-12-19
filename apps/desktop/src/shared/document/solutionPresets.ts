@@ -33,11 +33,16 @@ export const CHALKLEE_SOLUTION_PRESETS: readonly ChalkLeeSolutionPreset[] = [
   { id: "tag", name: "标签", needsBackground: true, variables: TAG },
   { id: "tint", name: "底色", needsBackground: true, variables: { "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
   { id: "card", name: "卡片", needsBackground: true, variables: { ...TAG, "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
+  { id: "pill", name: "胶囊", needsBackground: true, variables: { ...TAG, "--design-solution-label-radius": "999pt", "--design-solution-label-padding": "0 .65em", "--design-solution-border": "transparent" } },
+  // Grey behind black, which copies cleanly in black and white.
+  { id: "grey", name: "灰底", needsBackground: true, variables: { "--design-solution-color": "#1c2024", "--design-solution-text": "#1c2024", "--design-solution-divider": "#8b8d98", "--design-solution-background": "#f0f0f3", "--design-solution-border": "transparent" } },
   // Bare labels, their text where an outlined label's frame would start.
   { id: "plain", name: "简洁", variables: { ...BARE, "--design-solution-border": "transparent" } },
   // Labels and text in red, as answers are marked by hand: no frame, no outline.
   { id: "red", name: "红字", variables: { "--design-solution-color": RED, "--design-solution-text": RED, ...BARE, "--design-solution-border": "transparent" } },
-  { id: "mono", name: "黑白", variables: { "--design-solution-color": "#1c2024", "--design-solution-divider": "#b9bbc6", "--design-solution-border": "#b9bbc6" } }
+  // The same in the template's colour.
+  { id: "coloured", name: "彩字", variables: { "--design-solution-text": PRIMARY, ...BARE, "--design-solution-border": "transparent" } },
+  { id: "mono", name: "黑白", variables: { "--design-solution-color": "#1c2024", "--design-solution-text": "#1c2024", "--design-solution-divider": "#b9bbc6", "--design-solution-border": "#b9bbc6" } }
 ];
 
 const OPEN = /\/\* chalklee-solutions: ([a-z-]+) \*\/\n?[\s\S]*?\/\* end chalklee-solutions \*\/\n?/g;
