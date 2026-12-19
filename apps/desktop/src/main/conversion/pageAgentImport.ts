@@ -9,7 +9,7 @@ import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { printedDocumentBodySize } from "../../shared/conversion/printedText";
 import { textWithName } from "../../shared/settings/aiProviders";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
-import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, conversionServiceReason, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
 import { unsavedFragments } from "./referenceDraft";
@@ -323,7 +323,7 @@ export async function importIllustratedPages(options: {
   // As the usual conversion does, pages left over make an unfinished draft the conversion continues by itself. It is
   // delivered with those pages listed when it is the last run, when only settings can help, or when a run that
   // continued moved no page forward and would only repeat itself.
-  const service = [...failed.values()].map(conversionServiceProblem).find(Boolean);
+  const service = [...failed.values()].map(conversionServiceReason).find(Boolean);
   const stalled = cachedUnits > 0 && ![...done].some(id => records.has(id));
   const unfinished = keptPages.length > 0 && !input.deliverUnfinished && !service && !stalled;
   if (unfinished) compiled.notices.push(...[...notes.values()].map(message => ({ message })));

@@ -38,12 +38,31 @@ const withoutPages = (message: string) => message.replace(/第\s*\d+\s*页/g, ""
 /** What only the teacher can put right, in settings or by choosing to go on, so running again by itself changes nothing. */
 export const conversionServiceProblem = (message: string) => SERVICE_PROBLEMS.find(([pattern, codes]) => pattern.test(withoutPages(message)) || !!codes && answered(withoutPages(message), codes))?.[2];
 
+/**
+ * A command-line tool's plan used up, as the tool's failure is worded (cliErrorMessage) or as said below: which tool, and
+ * when it is back where that is known.
+ */
+const ALLOWANCE = /([^，。；：（）\s]+(?: Code)? CLI) ?(这一小时)?的(?:使用)?额度已用完(?:，预计 ([^，。；（）]+) 恢复)?/;
+/** Whether what ran out is a plan's allowance, which comes back by itself and is not topped up. */
+export const allowanceSpent = (service: string) => ALLOWANCE.test(service);
+
+/**
+ * Why the model stopped a conversion, as the teacher is told and as it is kept with the conversion. Its kind is
+ * `conversionServiceProblem` of it, as of the message itself.
+ */
+export function conversionServiceReason(message: string): string | undefined {
+  const problem = conversionServiceProblem(message), spent = problem === BALANCE_PROBLEM && ALLOWANCE.exec(message);
+  if (!spent) return problem;
+  const [, tool, hour, back] = spent;
+  return `${tool} ${hour ?? ""}的额度已用完${back ? `，预计 ${back} 恢复` : ""}`;
+}
+
 /** Whether a service answered with one of these status codes, as "401 Unauthorized". */
 export const serviceAnswered = (message: string, codes: string) => answered(withoutPages(message), codes);
 
 /** A failure in the teacher's words; what services and programs report is not meant to be read. */
 export function conversionFailureText(message: string): string {
-  const problem = conversionServiceProblem(message);
+  const problem = conversionServiceReason(message);
   if (problem) return `${problem}，进度已保存`;
   if (isRateLimitFailure(message)) return "模型服务限制了请求速度，进度已保存";
   if (isTransientImportFailure(withoutPages(message))) return "连不上模型服务，进度已保存";

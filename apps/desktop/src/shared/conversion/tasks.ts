@@ -1,7 +1,7 @@
 import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportRecord, ImportResult, PreparedImport } from "./types";
 import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
-import { conversionFailureText, conversionServiceProblem, USAGE_PROBLEM } from "./failure";
+import { allowanceSpent, conversionFailureText, conversionServiceProblem, USAGE_PROBLEM } from "./failure";
 import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
 import { textWithName } from "../settings/aiProviders";
 
@@ -202,7 +202,7 @@ export function conversionServiceText(followUp: Pick<ImportFollowUp, "service" |
 }
 /** A conversion that waited behind one the model stopped, and was not started: it would only have stopped the same way. */
 export const conversionHeldText = (service: string) => `${service}，还没开始转换；${serviceFix(service)}继续`;
-const serviceFix = (service: string) => service === USAGE_PROBLEM ? "需要时" : /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
+const serviceFix = (service: string) => service === USAGE_PROBLEM ? "需要时" : allowanceSpent(service) ? "额度恢复后" : /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
 
 export function conversionFollowUpText(followUp: ImportFollowUp): string {
   if (followUp.service) return conversionServiceText(followUp);

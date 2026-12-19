@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { resetTimeText } from "./allowance";
 
 /**
  * Doubao turns an account away for hours once it has been asked about a hundred and fifty times in a few minutes
@@ -28,9 +29,9 @@ export function keepDoubaoQuestions(at: string) {
 export function askDoubao(now = Date.now()): string | undefined {
   asked = asked.filter(time => time <= now && now - time < HOUR_MS);
   if (asked.length >= DOUBAO_QUESTIONS_PER_HOUR) {
-    const minutes = Math.max(1, Math.ceil((asked[0] + HOUR_MS - now) / 60_000));
-    // A spent allowance, in the words a conversion knows one by: it pauses, and offers another model.
-    return `${PACED}，ChalkLee 每小时最多向豆包 CLI 提问 ${DOUBAO_QUESTIONS_PER_HOUR} 次，这一小时的额度已用完，约 ${minutes} 分钟后恢复。`;
+    // A spent allowance, in the words a conversion knows one by: it pauses, and offers another model. The time of day
+    // stays true in a conversion's record, read long after this was said.
+    return `${PACED}，ChalkLee 每小时最多提问 ${DOUBAO_QUESTIONS_PER_HOUR} 次；豆包 CLI 这一小时的额度已用完，预计 ${resetTimeText(asked[0] + HOUR_MS, now)} 恢复。`;
   }
   asked.push(now);
   const at = file, list = JSON.stringify(asked);

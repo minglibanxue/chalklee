@@ -4,7 +4,7 @@ import path from "node:path";
 import type { ConvertedPageCount, ImportProgress, ImportResult, PreparedImport } from "../../shared/conversion/types";
 import { AUTO_CONTINUE_LIMIT, conversionDeletable, conversionHeldText, conversionNoticeDismissed, conversionPages, conversionPartTrouble, conversionFollowUp, conversionFollowUpItems, conversionIsActive, conversionStoppedByService, followUpItemKey, followUpItemReviewed, followUpPlacesLeft, EXTERNAL_CONNECTION_TIMEOUT_MS, EXTERNAL_CONVERSION_IDLE_MS, EXTERNAL_OWN_DOCUMENT_IDLE_MS, proofreadPending, type ConversionBatchAction, type ConversionStatus, type ConversionPartRequest, type ConversionTask, type ConversionModelUse } from "../../shared/conversion/tasks";
 import { MAX_PART_PAGES, neighbouringPages, nextPart, pageRangeProblem, pageRangesInclude, PART_PAGES } from "../../shared/conversion/parts";
-import { BALANCE_PROBLEM, conversionServiceProblem, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, conversionServiceReason, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
 import { UsageMeter, usageBudget, withUsageMeter } from "./usageBudget";
 import { conversionReviewFromRecord, pendingConversionNotices } from "../../shared/conversion/review";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
@@ -67,8 +67,8 @@ interface QueueOptions {
 /** Why the model could not be used for this run (the balance, the Key or the model itself); none when it could. */
 function serviceStop(task: ConversionTask): string | undefined {
   return conversionStoppedByService(task) ? conversionFollowUp(task)!.service
-    : task.status === "draft" ? conversionServiceProblem(task.result?.record.conversion?.units?.find(unit => unit.reason && conversionServiceProblem(unit.reason))?.reason ?? "")
-    : task.status === "failed" ? conversionServiceProblem(task.error ?? "") : undefined;
+    : task.status === "draft" ? conversionServiceReason(task.result?.record.conversion?.units?.find(unit => unit.reason && conversionServiceProblem(unit.reason))?.reason ?? "")
+    : task.status === "failed" ? conversionServiceReason(task.error ?? "") : undefined;
 }
 
 /** How soon progress is told again after it was told. */
@@ -664,7 +664,7 @@ export class ConversionTaskQueue {
    */
   private async goesOnWithAnotherModel(task: ConversionTask) {
     const from = task.models?.at(-1);
-    if (this.closing || task.agent || task.method === "rules" || !from || serviceStop(task) !== BALANCE_PROBLEM || !this.options.balanceFallback) return false;
+    if (this.closing || task.agent || task.method === "rules" || !from || conversionServiceProblem(serviceStop(task) ?? "") !== BALANCE_PROBLEM || !this.options.balanceFallback) return false;
     const next = await this.options.balanceFallback(from, task.balanceTried ?? []).catch(() => undefined);
     if (!next || this.closing) return false;
     task.balanceTried = [...new Set([...task.balanceTried ?? [], from.serviceId])];

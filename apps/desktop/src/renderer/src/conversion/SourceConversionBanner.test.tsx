@@ -551,6 +551,15 @@ describe("source conversion banner", () => {
       render(task({ status: "failed", error: "401 Unauthorized" }), callbacks);
       expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "打开模型设置"]);
     });
+    it("says when a command-line tool's allowance is back rather than to top it up", () => {
+      const error = "豆包 CLI 的使用额度已用完，预计 12月22日 15:54 恢复。（近 7 天免费额度已用完，预计12月22日 15:54 恢复。）";
+      render(task({ status: "failed", error }));
+      expect(detail()).toBe("豆包 CLI 的额度已用完，预计 12月22日 15:54 恢复，进度已保存");
+      expect(labels()).toEqual(["交给外部 AI 应用", "打开模型设置", "继续转换"]);
+      const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "auto", conversion: { followUp: { service: "豆包 CLI 这一小时的额度已用完，预计 15:40 恢复", questions: [], pages: [5, 8] } } } } as unknown as ConversionTask["result"];
+      render(task({ status: "completed", result }));
+      expect(detail()).toBe("豆包 CLI 这一小时的额度已用完，预计 15:40 恢复，第 5、8 页还没转好；额度恢复后继续转换，已转好的部分不重做");
+    });
     it("does not call a document handed over after the balance ran out done, and offers topping up and continuing", async () => {
       const result = { file: { ...file, path: "/w/期中卷.chalklee", extension: "chalklee" }, record: { questionCount: 17, model: "flash", conversion: { followUp: { service: "模型余额或额度不足", questions: ["1", "2"], pages: [5, 8] } } } } as unknown as ConversionTask["result"];
       const callbacks = render(task({ status: "completed", result }), handlers(), file, { topUp: { label: "去 DeepSeek 充值", url: "https://platform.deepseek.com/" } });

@@ -813,14 +813,15 @@ describe("conversions driven by external agents", () => {
     await queue.enqueue(source("first", root), false, false, "batch");
     await vi.waitFor(() => expect(jobs.get("first")?.task.attempt).toBe(1));
     await queue.enqueue(source("second", root), false, false, "batch");
-    const outOfBalance = async () => {
+    const outOfBalance = async (service = "模型余额或额度不足") => {
       const job = jobs.get("first")!, handed = result(job.task);
-      handed.record.conversion!.followUp = { questions: [], pages: [3], service: "模型余额或额度不足" };
+      handed.record.conversion!.followUp = { questions: [], pages: [3], service };
       await saveResult(handed, job.task);
       job.resolve(handed);
       return handed;
     };
-    const handed = await outOfBalance();
+    // A command-line tool's allowance counts as a balance, with when it is back said.
+    const handed = await outOfBalance("豆包 CLI 的额度已用完，预计 15:00 恢复");
     // It goes on at once with the other model, from the document it left and the progress the first model made.
     await vi.waitFor(() => expect(jobs.get("first")?.task.attempt).toBe(2));
     expect(options.convert.mock.calls.at(-1)![1]).toMatchObject({ cacheFrom: { baseUrl: deepseek.baseUrl, model: deepseek.model }, earlierModels: ["deepseek-flash"] });

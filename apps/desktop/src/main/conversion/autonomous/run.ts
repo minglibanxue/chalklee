@@ -20,7 +20,7 @@ import { cropContextBitmap, cutCropEdges, importCropRect, pixelCropBox, type Pix
 import { ImportPreviewHost, type AutonomousPreview } from "../previewHost";
 import { startEarlyTagging, type EarlyTagging } from "../tagging";
 import { AUTONOMOUS_IMPORT_VERSION, assessAutonomousDraft, autonomousRevision, autonomousFigureImage, compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFragment } from "./state";
-import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure } from "../../../shared/conversion/failure";
+import { conversionFailureText, conversionServiceReason, isRateLimitFailure, isTransientImportFailure } from "../../../shared/conversion/failure";
 import { draftParagraph, preserveImportPage, takeInvalidApart } from "../draft";
 import { wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLayout } from "./layout";
@@ -476,7 +476,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const failure = run.failure || pdfReferences?.failure || "";
     // What only settings can change ends the run at once; a dropped connection may come back, so it waits for the last run.
     // Either way the top of the document says why. The program's questions are not saved as progress: continuing redoes them.
-    const account = conversionServiceProblem(failure);
+    const account = conversionServiceReason(failure);
     const service = account ?? (isRateLimitFailure(failure) ? "模型服务限制了请求速度" : isTransientImportFailure(failure) ? "连不上模型服务" : undefined);
     // A run that placed nothing new would only repeat itself; a dropped connection may well go through next time.
     const stalled = !!run.failure && !isTransientImportFailure(run.failure) && collectSourceRefs(run.draft.fragments).length <= placedBefore;
