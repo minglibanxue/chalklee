@@ -1,5 +1,5 @@
 import { chalkLeeChineseNumber, chalkLeeQuestionNumberText, type ChalkLeeQuestionNumberStyle } from "./questionNumbering";
-import type { ChalkLeeBorder, ChalkLeeQuestionOwnLook, ChalkLeeSpacing } from "./types";
+import type { ChalkLeeBlockText, ChalkLeeBorder, ChalkLeeQuestionOwnLook, ChalkLeeSpacing } from "./types";
 
 /**
  * A paragraph's look, as a style holds it. Every field is optional: a style sets what it changes, and what it leaves
@@ -670,15 +670,41 @@ function categoryNumberDrawing(look: ChalkLeeCategoryNumberLook, question: strin
 export const chalkLeeOwnLookHasNumber = (own: ChalkLeeQuestionOwnLook | null | undefined) =>
   Boolean(own && (own.numberLook || own.color || own.labelColor || own.brackets !== undefined));
 
+const QUESTION_PARTS = ["stem", "option", "answer", "analysis"] as const;
+const isSolution = (part: typeof QUESTION_PARTS[number]) => part === "answer" || part === "analysis";
+
+/**
+ * A class with its questions' words written as `text` says, over what it and its parts set. Answers and analyses with a
+ * colour of their own keep it; `colouredAnswers` when the document's CSS gives them one, which no table says.
+ */
+function withQuestionWords(table: ChalkLeeStyleTable | undefined, kind: ChalkLeeQuestionCategory, text: ChalkLeeBlockText, colouredAnswers: boolean): ChalkLeeStyleTable {
+  const paragraphs = { ...table?.paragraphs };
+  const numbered = isChalkLeeNumberedCategory(kind), called = numbered ? chalkLeeCategoryName(table, kind) : "";
+  const write = (key: string, name: string, patch: ChalkLeeBlockText) => {
+    if (Object.keys(patch).length) paragraphs[key] = { ...(paragraphs[key] ?? { id: key, name }), look: { ...paragraphs[key]?.look, ...patch } };
+  };
+  if (numbered) write(chalkLeeQuestionStyleKey(kind), called, text);
+  for (const part of QUESTION_PARTS) {
+    const keys = chalkLeeQuestionStyleKeys(kind, part), said = chalkLeeParagraphLooks(table, keys);
+    const name = CHALKLEE_QUESTION_REGIONS.find(region => region.id === part)!.name;
+    // A class's parts follow the whole question except in what they or every question's set; 普通题 has only its parts.
+    write(keys[keys.length - 1], called ? `${called}的${name}` : name, Object.fromEntries(Object.entries(text).filter(([field]) =>
+      field === "color" && isSolution(part) ? !numbered && !said.color && !colouredAnswers : !numbered || field in said)) as ChalkLeeBlockText);
+  }
+  return { ...(table ?? { version: 1 }), paragraphs };
+}
+
 /**
  * The table as one question with a look of its own reads it: its class drawn as the question is — 例3 alone in a frame,
- * its number in another colour — and everything it leaves unsaid as the class has it.
+ * its number in another colour, its words larger — and everything it leaves unsaid as the class has it.
  */
-export function chalkLeeStyleTableForOwnLook(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory | null | undefined, own: ChalkLeeQuestionOwnLook | null | undefined): ChalkLeeStyleTable | undefined {
+export function chalkLeeStyleTableForOwnLook(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory | null | undefined, own: ChalkLeeQuestionOwnLook | null | undefined,
+  { colouredAnswers = false }: { colouredAnswers?: boolean } = {}): ChalkLeeStyleTable | undefined {
   if (!own) return table;
   const kind = chalkLeeQuestionCategoryOf(category);
-  const { boxStyleRef, numberLook, color, labelColor, brackets, spaceBeforePt } = own;
-  return chalkLeeCategoryNumberingWith(table, kind, {
+  const { boxStyleRef, numberLook, color, labelColor, brackets, spaceBeforePt, text } = own;
+  const written = text && Object.keys(text).length ? withQuestionWords(table, kind, text, colouredAnswers) : table;
+  return chalkLeeCategoryNumberingWith(written, kind, {
     ...boxStyleRef !== undefined ? { boxStyleRef: boxStyleRef || null } : {},
     ...numberLook !== undefined ? { numberLook: numberLook === "none" ? null : numberLook } : {},
     ...color !== undefined ? { color } : {}, ...labelColor !== undefined ? { labelColor } : {},
@@ -692,7 +718,7 @@ export const chalkLeeQuestionNumbering = (table: ChalkLeeStyleTable | undefined,
   return chalkLeeCategoryNumbering(own ? chalkLeeStyleTableForOwnLook(table, category, own) : table, category);
 };
 
-/** The rules for one question's own number and space, by its id, over its class's; its frame is drawn on the question. */
+/** The rules for one question's own number, space and words, by its id, over its class's; its frame is drawn on the question. */
 export function chalkLeeOwnLookCss(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory | null | undefined, own: ChalkLeeQuestionOwnLook | null | undefined, id: string): string {
   if (!own || !/^[\w-]+$/.test(id)) return "";
   const kind = chalkLeeQuestionCategoryOf(category);
@@ -709,6 +735,16 @@ export function chalkLeeOwnLookCss(table: ChalkLeeStyleTable | undefined, catego
   }
   // The space itself is kept by what stands before the question.
   if (own.spaceBeforePt !== undefined) rules.push(`${question} { --chalklee-question-spacing: ${trimNumber(own.spaceBeforePt)}pt; }`);
+  const words = chalkLeeParagraphLookDeclarations({ ...own.text });
+  if (words.length) {
+    const write = (where: string, declarations: string[]) => { if (declarations.length) rules.push(`${where} { ${declarations.join("; ")}; }`); };
+    // A line under the words is the paragraphs' own: from the question round them, no word could be without it.
+    write(question, words.filter(declaration => !declaration.startsWith("text-decoration")));
+    write(`${question} :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-option]) p`, words);
+    // Answers marked in a colour (红字) keep it; those with none take the question's from round them.
+    write(`${question} :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) p`, words.filter(declaration => !declaration.startsWith("color")));
+    write(`${question} ${LETTERED_OPTION} > .chalklee-option-marker`, words.filter(isLetterLook));
+  }
   return rules.join("\n");
 }
 

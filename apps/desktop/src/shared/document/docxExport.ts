@@ -18,7 +18,9 @@ import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
-import { CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeStyleTableForOwnLook, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
+import {
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeParagraphLooks, chalkLeeQuestionStyleKeys, chalkLeeStyleTableForOwnLook, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
+} from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
 
 export type DocxExportOptions = DocumentOutputOptions;
@@ -297,9 +299,24 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return key ? styleOf(`ChalkLeeRole-${key.replace(/[^\w-]/g, "")}`, styleTable?.paragraphs?.[`role.${key}`]?.name ?? CHALKLEE_ROLE_NAMES[key] ?? key, undefined, look) : styleOf("ChalkLeeBody", "正文文字", undefined, look);
   };
   const PARTS = { stem: ["Stem", DOCX_STYLES.question, "题干"], option: ["Choice", DOCX_STYLES.option, "选项"], answer: ["Answer", DOCX_STYLES.solution, "答案"], analysis: ["Analysis", DOCX_STYLES.solution, "解析"] } as const;
-  const partStyle = (category: unknown, part: keyof typeof PARTS) => {
+  /** The words of questions written their own way, each a style of its own by how it looks. */
+  const aloneStyles = new Map<string, number>();
+  const partStyle = (category: unknown, part: keyof typeof PARTS, alone?: ChalkLeeQuestionOwnLook) => {
     const [id, base, name] = PARTS[part], kind = chalkLeeQuestionCategoryOf(category);
-    const look = docxQuestionLook(styleTable, kind, part), own = JSON.stringify(look) !== JSON.stringify(docxQuestionLook(styleTable, 1, part));
+    // Answers the document marks in a colour (红字) keep it, whatever colour the question's words are in.
+    const colouredAnswers = Boolean(solutionLook.text);
+    const lookIn = (table: ChalkLeeStyleTable | undefined) => {
+      const look = docxQuestionLook(table, kind, part);
+      if (colouredAnswers && (part === "answer" || part === "analysis") && !chalkLeeParagraphLooks(table, chalkLeeQuestionStyleKeys(kind, part)).color) delete look.color;
+      return look;
+    };
+    const look = lookIn(styleTable), own = JSON.stringify(look) !== JSON.stringify(docxQuestionLook(styleTable, 1, part));
+    const words = alone?.text ? lookIn(chalkLeeStyleTableForOwnLook(styleTable, kind, alone, { colouredAnswers })) : look;
+    if (JSON.stringify(words) !== JSON.stringify(look)) {
+      const key = JSON.stringify([part, words]);
+      if (!aloneStyles.has(key)) aloneStyles.set(key, [...aloneStyles.keys()].filter(other => other.startsWith(`["${part}"`)).length + 1);
+      return styleOf(`ChalkLee${id}One${aloneStyles.get(key)}`, `${name}（单独 ${aloneStyles.get(key)}）`, base, words)!;
+    }
     return styleOf(`ChalkLee${id}${own ? kind : ""}`, own ? `${chalkLeeCategoryName(styleTable, kind)}${name}` : name, base, look)!;
   };
   const slotPt = chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering);
@@ -741,7 +758,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
    * column. A group's follow it, under one label, each after its subquestion's number: on one line when they are
    * short, as 【答案】(1) A　(2) C, a paragraph each when not.
    */
-  const solutions = async (node: Question, leftPt: number, width: number, number?: Lead, category: unknown = node.attrs.category): Promise<string> => {
+  const solutions = async (node: Question, leftPt: number, width: number, number?: Lead, category: unknown = node.attrs.category, ownLook: ChalkLeeQuestionOwnLook | undefined = node.attrs.ownLook): Promise<string> => {
     const parts: string[] = [];
     const children = node.type === "questionGroup" ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
     const continued = chalkLeeGroupContinuesNumbers(node);
@@ -749,7 +766,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     let pending = number;
     const lead = (words: string): Lead => { const result = pending ? { ...pending, words: (pending.words ?? "") + words } : { words, slot: 0 }; pending = undefined; return result; };
     for (const type of ["questionAnswer", "questionAnalysis"] as const) {
-      const at: Place = { leftPt, width, style: partStyle(category, type === "questionAnswer" ? "answer" : "analysis"), inQuestion: true };
+      const at: Place = { leftPt, width, style: partStyle(category, type === "questionAnswer" ? "answer" : "analysis", ownLook), inQuestion: true };
       if (type === "questionAnswer" ? options.answers === false : options.analysis === false) continue;
       const shown = [node, ...children].flatMap((owner, index) => {
         const region = owner.content.find(part => part.type === type);
@@ -855,12 +872,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       + (named ? p(pair.labels.map(label => TAB + run(label, [], ['<w:sz w:val="18"/>', '<w:szCs w:val="18"/>'])).join(""), { tabs, afterPt: 6 }) : "");
   };
   const solutionsAfter = options.solutionPlacement !== "end";
-  const question = async (node: Question, width: number, context: { inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown } = {}): Promise<string> => {
+  const question = async (node: Question, width: number, context: { inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
     const { inGroup = false, continued = false } = context;
     const parts: string[] = [];
     const slot = inGroup && !continued ? subSlotPt : slotPt;
     // The parts of a question in a class look as the class says, a group's subquestions with it.
-    const category = context.category ?? node.attrs.category;
+    const category = context.category ?? node.attrs.category, ownLook = context.ownLook ?? node.attrs.ownLook;
     const look = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
     const keepTogether = look?.breakInside === "avoid" || undefined;
     // The gap the paper leaves before each question, and a question that starts a new page, open its first paragraph.
@@ -889,21 +906,21 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const keep: [number, number] | undefined = keepTogether ? [0, part.content.length] : !material && choiceGroups.length ? [Math.max(0, part.content.length - 3), part.content.length] : undefined;
         const next = node.content[index + 1];
         const wrapChoices = !material && next?.type === "optionGroup" && next.content.every(option => oneLine(option.content));
-        parts.push(await blocks(part.content, { leftPt: material ? 0 : leftPt, width, style: partStyle(category, "stem"), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type },
+        parts.push(await blocks(part.content, { leftPt: material ? 0 : leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type },
           wrapChoices ? picture => { choicePicture = picture; } : undefined));
         lead = undefined;
       } else if (part.type === "optionGroup") {
-        parts.push(await choices(part, { leftPt, width, optionStyle: partStyle(category, "option"), keepLines: keepTogether }, lead, part !== choiceGroups.at(-1) || Boolean(keepTogether), choicePicture));
+        parts.push(await choices(part, { leftPt, width, optionStyle: partStyle(category, "option", ownLook), keepLines: keepTogether }, lead, part !== choiceGroups.at(-1) || Boolean(keepTogether), choicePicture));
         choicePicture = undefined;
         lead = undefined;
       } else if (part.type === "subQuestionList") {
-        for (const child of part.content) parts.push(await question(child, width, { inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category }));
+        for (const child of part.content) parts.push(await question(child, width, { inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook }));
       }
     }
     // A question with nothing printed of its own still shows its number.
     if (lead) {
       const opened = opening(lead, { leftPt, width });
-      if (opened.runs) parts.push(p(opened.runs, { style: partStyle(category, "stem"), ...opened.props }));
+      if (opened.runs) parts.push(p(opened.runs, { style: partStyle(category, "stem", ownLook), ...opened.props }));
     }
     const pair = pairRows.get(node.attrs.id);
     if (pair) parts.push(await pairRow(pair, width));
@@ -927,7 +944,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         // A group numbered with the paper lists its subquestions by their own numbers, as 33. 【答案】….
         for (const child of node.content.flatMap(part => part.type === "subQuestionList" ? part.content : [])) {
           const lead = questionLead(child, true, true, slotPt);
-          content += await solutions(child, Math.max(slotPt, lead?.number ? lead.slot : 0), contentWidth, lead?.number ? { number: lead.number, slot: lead.slot } : undefined, node.attrs.category);
+          content += await solutions(child, Math.max(slotPt, lead?.number ? lead.slot : 0), contentWidth, lead?.number ? { number: lead.number, slot: lead.slot } : undefined, node.attrs.category, node.attrs.ownLook);
         }
         continue;
       }

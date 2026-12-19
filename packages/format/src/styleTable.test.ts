@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeFreeCategory,
   CHALKLEE_CATEGORY_NUMBER_BADGES, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryBadgeSplit, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumberText,
-  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategorySpacePt, chalkLeeOwnLookCss, chalkLeeParagraphLook, chalkLeeQuestionNumbering,
+  chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategorySpacePt, chalkLeeOwnLookCss, chalkLeeStyleTableForOwnLook, chalkLeeParagraphLook, chalkLeeQuestionNumbering,
   chalkLeeStyleTableCategories, chalkLeeStyleTableWithoutCategory, isChalkLeeCategoryName,
   chalkLeeParagraphLookDeclarations, chalkLeeParagraphLooks, chalkLeeQuestionStyleKey, chalkLeeQuestionStyleKeys, chalkLeeStyleKeyFor,
   chalkLeeStyleSelector, chalkLeeStyleTableCss, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
@@ -270,6 +270,25 @@ describe("ChalkLee style table", () => {
     // A frame is drawn on the question itself; a name that is no id draws nothing.
     expect(chalkLeeOwnLookCss(sheet, 2, { boxStyleRef: "box.note" }, "q_7")).toBe("");
     expect(chalkLeeOwnLookCss(sheet, 2, { color: "#aa0000" }, '"] *')).toBe("");
+  });
+
+  it("writes one question's words its own way over its class's, and answers keep a colour of their own", () => {
+    const sheet = table({ "q.stem": { id: "q.stem", name: "题干", look: { fontSizePt: 12 } }, "q.2": { id: "q.2", name: "例题", look: { italic: true } },
+      "q.2.answer": { id: "q.2.answer", name: "例题的答案", look: { color: "#00aa00" } } });
+    const own = { text: { fontSizePt: 14, color: "#aa0000", underline: true } };
+    const css = chalkLeeOwnLookCss(sheet, 2, own, "q_7"), rule = (part: string) => css.split("\n").find(line => line.includes(part))!;
+    expect(rule("stem")).toMatch(/font-size: 14pt.*text-decoration: underline.*color: #aa0000/);
+    expect(rule("answer")).toContain("font-size: 14pt");
+    expect(rule("answer")).not.toContain("color: #aa0000");
+    expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
+    // As a whole class's: under its parts, save where those or every question's say otherwise.
+    const all = chalkLeeStyleTableForOwnLook(sheet, 2, own)!;
+    const looks = (key: string) => all.paragraphs[key]?.look;
+    expect([looks("q.2"), looks("q.2.stem"), looks("q.2.option"), looks("q.2.answer")]).toEqual([{ italic: true, ...own.text }, { fontSizePt: 14 }, undefined, { color: "#00aa00" }]);
+    expect(chalkLeeStyleTableIssues(all)).toEqual([]);
+    // 普通题 has only its parts to say it in.
+    const plain = chalkLeeStyleTableForOwnLook(undefined, 1, own, { colouredAnswers: true })!;
+    expect([plain.paragraphs["q.stem"].look, plain.paragraphs["q.answer"].look]).toEqual([own.text, { fontSizePt: 14, underline: true }]);
   });
 
   it("calls a class by the name it was given, whatever it prints, and says what is wrong with one", () => {

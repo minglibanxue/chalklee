@@ -1,5 +1,6 @@
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryBadgeDeclarations, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumbering, chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeQuestionCategory
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryBadgeDeclarations, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumbering, chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeQuestionCategory,
+  type ChalkLeeQuestionOwnLook
 } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { useMemo } from "react";
@@ -11,21 +12,24 @@ import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeBoxStylesCss } from "./boxStyles";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeClassStyleName, chalkLeeQuestionKindLookOf, chalkLeeQuestionKindLookTransaction } from "./questionCategories";
+import { chalkLeeOneQuestionLookOf, chalkLeeOneQuestionLookTransaction } from "./questionOwnLook";
 import { chalkLeeApplyStyle } from "./styleSteps";
 
 const GALLERY = "chalklee-question-kind-styles";
 
 /**
  * 样式: the looks the document's template has for questions — 一类, 二类, 三类 — the one this kind is drawn in among
- * them. Taking one changes all of the kind's look at once: its frame, number, words and answers.
+ * them. Taking one changes all of the kind's look at once: its frame, number, words and answers; with a `question`, that
+ * one's alone.
  */
-export function ChalkLeeQuestionKindStyles({ editor, category, name, template }: {
+export function ChalkLeeQuestionKindStyles({ editor, category, name, template, question }: {
   editor: Editor;
   category: ChalkLeeQuestionCategory;
   /** The kind: 例题. */
   name: string;
   /** The template the document is in, in the document's colours. */
   template: ChalkLeeLayout;
+  question?: { id: string; ownLook: ChalkLeeQuestionOwnLook | null };
 }) {
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const design = editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
@@ -48,17 +52,18 @@ export function ChalkLeeQuestionKindStyles({ editor, category, name, template }:
       ] : [])
     ].join("\n");
   }, [looks, design?.css, layout?.questionNumbering]);
-  const current = chalkLeeQuestionKindLookOf(editor.state.doc, category, template);
+  const current = question ? chalkLeeOneQuestionLookOf(editor.state.doc, category, question.ownLook, template, name) : chalkLeeQuestionKindLookOf(editor.state.doc, category, template);
   return <div className={`${GALLERY} chalklee-box-style-gallery chalklee-look-choices-host`}>
     <style>{css}</style>
-    <ChalkLeeLookChoices title="样式" detail={current === null ? "已改" : null} label={`${name}的样式`} current={current ?? ""}>
+    <ChalkLeeLookChoices title="样式" detail={current === null ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
       {looks.map(look => {
         const words = <span className="chalklee-number-thumb" data-look={look.from}>
           <span className="chalklee-number-thumb-line" style={{ "--chalklee-number-value": 1 } as React.CSSProperties}><span className="chalklee-question-number" /><i /></span>
           <i />
         </span>;
         return <button key={look.from} type="button" className="chalklee-box-style-thumb" aria-pressed={current === look.from} title={look.name}
-          onClick={() => chalkLeeApplyStyle(editor, chalkLeeQuestionKindLookTransaction(editor.state, category, template, look.from))}>
+          onClick={() => chalkLeeApplyStyle(editor, question ? chalkLeeOneQuestionLookTransaction(editor.state, question.id, template, look.from)
+            : chalkLeeQuestionKindLookTransaction(editor.state, category, template, look.from))}>
           {look.frame ? <BoxStylePaper styleKey={`kind-${look.from}`} title="" style={look.frame}>{words}</BoxStylePaper>
             : <span className="chalklee-box-style-thumb-paper" aria-hidden="true">{words}</span>}
           <small>{look.name}</small>

@@ -1,8 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeQuestionNumbering, chalkLeeStyleSelector, chalkLeeCategoryNumberText,
-  isChalkLeeNumberedCategory, type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeTextAppearance
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeParagraphLooks, chalkLeeQuestionNumbering, chalkLeeStyleSelector, chalkLeeCategoryNumberText,
+  isChalkLeeNumberedCategory, type ChalkLeeBlockText, type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { ChevronRight, Plus } from "lucide-react";
 import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf } from "@chalklee/format";
@@ -11,7 +11,8 @@ import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeHeadingLevelStyles } from "./ChalkLeeHeadingStyles";
 import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeApplyStyle, useChalkLeeStyleRevision } from "./styleSteps";
-import { ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow } from "./ChalkLeeWordRows";
+import { ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
+import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
 import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { chalkLeeTypesetSelector } from "./typesetTargets";
@@ -20,7 +21,7 @@ import { ChalkLeeQuestionKindStyles } from "./ChalkLeeQuestionKindStyles";
 import { chalkLeeClassWords } from "../../../shared/document/blockKinds";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeRememberKind } from "./kindMemory";
-import { chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction, type ChalkLeeQuestionOwnLookPatch } from "./questionOwnLook";
+import { CHALKLEE_QUESTION_SPACE_PT, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction, type ChalkLeeQuestionOwnLookPatch } from "./questionOwnLook";
 import { chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction } from "./kindLook";
 import { chalkLeeClassFrameName, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
@@ -262,7 +263,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
   const scope = question ? <ChalkLeeKindScope name={name} one="只这一道" alone={question.alone} changed={Boolean(question.ownLook)} onAlone={question.onAlone}
     onRestore={() => chalkLeeApplyStyle(editor, chalkLeeRestoreQuestionLookTransaction(editor.state, question.id))}
     onForAll={() => { chalkLeeApplyStyle(editor, chalkLeeQuestionLookForKindTransaction(editor.state, question.id)); question.onAlone(false); }} /> : null;
-  if (question?.alone) return <>{scope}<OneQuestionLook editor={editor} css={css} category={category} question={question} /></>;
+  if (question?.alone) return <>{scope}<OneQuestionLook editor={editor} body={body} css={css} category={category} name={name} look={template ? undefined : templateLook} question={question} /></>;
   const numbering = chalkLeeCategoryNumberIn(editor.state, category);
   const number = (patch: ChalkLeeCategoryNumberPatch) => chalkLeeApplyStyle(editor, chalkLeeCategoryNumberTransaction(editor.state, category, patch));
   const paperSpace = chalkLeeCategorySpacePt(stylesIn(editor), CHALKLEE_ORDINARY_CATEGORY) ?? CHALKLEE_QUESTION_SPACE_PT;
@@ -348,14 +349,25 @@ function NumberPieceRows({ look, onPatch }: { look: ChalkLeeCategoryNumberLook; 
   </>;
 }
 
-/** 只这一道: the frame, number and space of one question alone; what it does not set follows its kind. */
-function OneQuestionLook({ editor, css, category, question }: { editor: Editor; css?: string; category: ChalkLeeQuestionCategory; question: ChalkLeeOneQuestion }) {
+/**
+ * 只这一道: the look, frame, number, words and space of one question alone, in the order its kind's page has them; what it
+ * does not set follows its kind.
+ */
+function OneQuestionLook({ editor, body, css, category, name, look: templateLook, question }: {
+  editor: Editor; body: ChalkLeeTextAppearance; css?: string; category: ChalkLeeQuestionCategory; name: string; look?: ChalkLeeLayout; question: ChalkLeeOneQuestion;
+}) {
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const own = question.ownLook;
   const look = chalkLeeQuestionNumbering(layout?.styles, { category, ownLook: own });
   const patch = (next: ChalkLeeQuestionOwnLookPatch) => chalkLeeApplyStyle(editor, chalkLeeQuestionOwnLookTransaction(editor.state, question.id, next));
   const kindSpace = chalkLeeCategorySpacePt(stylesIn(editor), category) ?? chalkLeeCategorySpacePt(stylesIn(editor), CHALKLEE_ORDINARY_CATEGORY) ?? CHALKLEE_QUESTION_SPACE_PT;
+  // As the paper draws its stem: the kind's words, then what its stems are set to, then this question's own.
+  const words: ChalkLeeBlockText = { ...chalkLeeParagraphLooks(layout?.styles, isChalkLeeNumberedCategory(category)
+    ? [chalkLeeQuestionStyleKeyOf(category), "q.stem", chalkLeeQuestionStyleKeyOf(category, "stem")] : ["q.stem"]), ...own?.text };
+  const shown = useChalkLeeShownLook(editor, `.chalklee-question-object[data-node-id="${question.id.replace(/["\\]/g, "\\$&")}"] :is([data-chalklee-region="stem"], [data-chalklee-region="material"]) p`);
+  const write = (next: ChalkLeeWordsPatch) => { if (!chalkLeeStylePatchProblem(next)) patch({ text: chalkLeeBlockTextWith(own?.text, next) ?? null }); };
   return <>
+    {isChalkLeeNumberedCategory(category) && templateLook ? <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} question={question} /> : null}
     <ChalkLeeFrameGallery editor={editor} current={chalkLeeQuestionFrameName(layout, category, own)}
       onPick={choice => chalkLeeApplyStyle(editor, chalkLeeQuestionOwnLookTransaction(editor.state, question.id, {}, choice))} />
     {look ? <ChalkLeeCategoryNumberLooks look={look} css={css} ordinary={layout?.questionNumbering} onPick={badge => patch({ numberLook: badge ?? "none" })} onColour={color => patch({ color })} /> : null}
@@ -366,9 +378,21 @@ function OneQuestionLook({ editor, css, category, question }: { editor: Editor; 
           : <ColorRow label="颜色" value={own?.color ?? null} auto="自动" onChange={color => patch({ color })} />}
       </div>
     </section>
+    <section className="chalklee-inspector-section" aria-label="文字">
+      <header>
+        <strong>文字</strong>
+        {own?.text ? <button type="button" className="chalklee-property-action" title={`这道题的文字和行距恢复成${name}的样子`} onClick={() => patch({ text: null })}>恢复默认</button> : null}
+      </header>
+      <div className="chalklee-property-card">
+        <ChalkLeeWordRows name="这道题" look={words} shown={shown} body={body} css={css} onPatch={write} />
+      </div>
+    </section>
     <section className="chalklee-inspector-section" aria-label="段落">
       <header><strong>段落</strong></header>
-      <div className="chalklee-property-card">{spacingRow({ value: own?.spaceBeforePt ?? null, shown: kindSpace, onValue: value => patch({ spaceBeforePt: value }) }, `class.${category}`)}</div>
+      <div className="chalklee-property-card">
+        <ChalkLeeLineHeightRow name="这道题" look={words} shown={shown} onPatch={write} />
+        {spacingRow({ value: own?.spaceBeforePt ?? null, shown: kindSpace, onValue: value => patch({ spaceBeforePt: value }) }, `class.${category}`)}
+      </div>
     </section>
   </>;
 }
@@ -581,9 +605,6 @@ function TextRow({ label, styleKey, value, placeholder, onChange }: {
  * A number in points, written by hand. What is typed is kept until it is a number the style sheet allows, so a value
  * half typed (“1” of “12”) never reaches the file; an empty field takes the setting off.
  */
-/** The paper's own space before a question, in points, when no class sets one. */
-const CHALKLEE_QUESTION_SPACE_PT = 6;
-
 /** A class's 题间距: its own, or empty showing the one it follows. */
 type ClassSpacing = { value: number | null; shown: number; onValue(value: number | null): void };
 

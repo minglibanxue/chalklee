@@ -213,6 +213,19 @@ describe("editable Word export", () => {
     expect(xml.match(/w:fill="fde68a"/g)).toHaveLength(1);
   });
 
+  it("writes one question's words its own way in a style of their own", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const own = question("a"), plain = question("b");
+    own.attrs.ownLook = { text: { fontSizePt: 15, color: "#aa0000" } };
+    document.content.content.push(own, plain);
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
+    const styles = await zip.file("word/styles.xml")!.async("string"), body = await zip.file("word/document.xml")!.async("string");
+    const style = new RegExp('<w:style [^>]*w:styleId="ChalkLeeStemOne1".*?</w:style>').exec(styles)?.[0];
+    expect(style).toContain('<w:sz w:val="30"/>');
+    expect(style).toContain('<w:color w:val="AA0000"/>');
+    expect(body.match(/<w:pStyle w:val="ChalkLeeStemOne1"\/>/g)).toHaveLength(1);
+  });
+
   it("writes a question's note under it after 【备注】 unless it is left out", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     const noted = question("q1");

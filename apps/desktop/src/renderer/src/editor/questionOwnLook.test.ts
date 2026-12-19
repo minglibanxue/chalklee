@@ -9,12 +9,12 @@ import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeSetQuestionsCategoryTransaction } from "./questionCategories";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
-import { chalkLeeOwnLooksIn, chalkLeeQuestionAt, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction } from "./questionOwnLook";
+import { chalkLeeOneQuestionLookOf, chalkLeeOneQuestionLookTransaction, chalkLeeOwnLooksIn, chalkLeeOwnLookOf, chalkLeeQuestionAt, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction } from "./questionOwnLook";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false, heading: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
 const question = (id: string, category: number | null = 2) => schema.nodes.question.create({ id, number: { mode: "auto" }, category },
   schema.nodes.questionStem.create({ id: `${id}_stem` }, schema.nodes.paragraph.create({ id: `${id}_p` }, schema.text(`第 ${id} 题`))));
-const state = (content: ReturnType<typeof question>[], layout = { boxStyles: {} } as ChalkLeeEditorLayout) => EditorState.create({ doc: schema.nodes.doc.create({ runtimeLayout: layout }, content), plugins: [history()] });
+const state = (content: ReturnType<typeof question>[], layout = { boxStyles: {} } as ChalkLeeEditorLayout) => EditorState.create({ doc: schema.nodes.doc.create({ runtimeLayout: layout, runtimeBody: { fontFamilies: ["KaTeX_Main"], fontSizePt: 11, lineHeight: 1.5, color: "#111111" } }, content), plugins: [history()] });
 const layoutOf = (current: EditorState) => current.doc.attrs.runtimeLayout as ChalkLeeEditorLayout;
 const looks = (current: EditorState) => current.doc.content.content.map(node => node.attrs.ownLook);
 const preset = (id: string) => { const found = CHALKLEE_BOX_PRESETS.find(item => item.id === id)!; return { name: chalkLeeBoxPresetStyleName(found.id), style: found.style }; };
@@ -59,6 +59,34 @@ describe("只这一道", () => {
     let back = single.apply(chalkLeeQuestionLookForKindTransaction(single, "a")!);
     undo(back, tr => { back = back.apply(tr); });
     expect(back.doc.eq(practice.doc)).toBe(true);
+  });
+
+  it("takes a look of the template for itself, whatever its kind had, and its kind's again", () => {
+    const grid = preset("grid"), sticky = preset("sticky"), style = (key: string, fontSizePt: number) => ({ id: key, name: key, look: { fontSizePt } });
+    const template = {
+      boxStyles: { [grid.name]: grid.style, [sticky.name]: sticky.style },
+      styles: { version: 1 as const, paragraphs: { "q.2": style("q.2", 14) }, categories: { "2": { numberLook: "duo" as const, color: "#aa0000", boxStyleRef: grid.name, spaceBeforePt: 20 }, "3": { boxStyleRef: sticky.name } } }
+    };
+    const before = state([question("a"), question("b")], { boxStyles: { [grid.name]: grid.style }, styles: structuredClone(template.styles) } as ChalkLeeEditorLayout);
+    const look = (current: EditorState) => chalkLeeOneQuestionLookOf(current.doc, 2, chalkLeeOwnLookOf(current.doc.firstChild), template, "例题");
+    expect(look(before)).toBe(2);
+    expect(chalkLeeOneQuestionLookTransaction(before, "a", template, 2)).toBeNull();
+    const third = before.apply(chalkLeeOneQuestionLookTransaction(before, "a", template, 3)!);
+    // What 例题 says and the taken look does not is said too: words in the number's place, in the paper's colour and size.
+    expect(looks(third)).toEqual([{ boxStyleRef: sticky.name, numberLook: "none", color: "#113264", spaceBeforePt: 6, text: { fontSizePt: expect.any(Number) } }, null]);
+    expect([look(third), layoutOf(third).styles]).toEqual([3, template.styles]);
+    const plain = third.apply(chalkLeeOneQuestionLookTransaction(third, "a", template, 1)!);
+    expect([looks(plain)[0]!.boxStyleRef, look(plain)]).toEqual(["", 1]);
+    const changed = plain.apply(chalkLeeQuestionOwnLookTransaction(plain, "a", { color: "#0000aa" })!);
+    expect(look(changed)).toBeNull();
+    expect(looks(changed.apply(chalkLeeOneQuestionLookTransaction(changed, "a", template, 2)!))).toEqual([null, null]);
+  });
+
+  it("gives its words to every question of its kind too", () => {
+    const before = state([question("a"), question("b")]);
+    const own = before.apply(chalkLeeQuestionOwnLookTransaction(before, "a", { text: { fontSizePt: 14, fontWeight: "bold" } })!);
+    const all = own.apply(chalkLeeQuestionLookForKindTransaction(own, "a")!);
+    expect([looks(all), layoutOf(all).styles?.paragraphs["q.2"].look]).toEqual([[null, null], { fontSizePt: 14, fontWeight: "bold" }]);
   });
 
   it("goes when the question is given another kind, and a place in a question finds the question", () => {

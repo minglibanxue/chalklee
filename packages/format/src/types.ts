@@ -432,7 +432,10 @@ export type ChalkLeeQuestionAttrs = {
   ownLook?: ChalkLeeQuestionOwnLook;
 };
 
-/** One question's own look: its frame ("" for none), how its number is drawn ("none" as words) and the space before it. */
+/**
+ * One question's own look: its frame ("" for none), how its number is drawn ("none" as words), the space before it and
+ * how its words are written.
+ */
 export type ChalkLeeQuestionOwnLook = {
   boxStyleRef?: string;
   numberLook?: "none" | "filled" | "duo" | "slash" | "pill" | "outline";
@@ -440,6 +443,8 @@ export type ChalkLeeQuestionOwnLook = {
   labelColor?: string;
   brackets?: boolean;
   spaceBeforePt?: number;
+  /** Over what its class sets for the question and for its parts; answers with a colour of their own keep it. */
+  text?: ChalkLeeBlockText;
 };
 
 /**

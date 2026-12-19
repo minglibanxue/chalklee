@@ -576,7 +576,7 @@
       }
     },
     "questionOwnLook": {
-      "description": "What this question alone looks like, over its class's: its frame (\"\" for none), its number and the space before it.",
+      "description": "What this question alone looks like, over its class's: its frame (\"\" for none), its number, the space before it and how its words are written.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -586,7 +586,8 @@
         "color": { "$ref": "#/$defs/color" },
         "labelColor": { "$ref": "#/$defs/color" },
         "brackets": { "type": "boolean" },
-        "spaceBeforePt": { "type": "number", "minimum": 0, "maximum": 144 }
+        "spaceBeforePt": { "type": "number", "minimum": 0, "maximum": 144 },
+        "text": { "$ref": "#/$defs/blockText" }
       }
     },
     "regionAttrs": {
