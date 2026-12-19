@@ -433,9 +433,9 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       </div> : null}
       <ChalkLeeStyleParts label={looks.length ? "分项调整" : null} page={kind || template ? "document" : "selection"} ask={!alone} onLeave={() => onPreview(null)}
         restore={currentLook && styleChanged && !alone ? { name: currentLook.title, onRestore: () => pick(currentLook.choice) } : null} parts={[
-          { key: "frame", name: "外框", title: `${partOf}的外框`, value: groups.flatMap(item => item.thumbs).find(thumb => thumb.current)?.shown ?? currentLook?.shown ?? "自定义",
-            changed: changedParts.has("外框"), content: framePart },
-          { key: "words", name: "文字", title: `${partOf}的文字`, changed: changedParts.has("文字"), content: wordPart }
+          { key: "frame", name: "外框", value: groups.flatMap(item => item.thumbs).find(thumb => thumb.current)?.shown ?? currentLook?.shown ?? "自定义",
+            changed: changedParts.has("外框"), page: { title: `${partOf}的外框`, content: framePart } },
+          { key: "words", name: "文字", changed: changedParts.has("文字"), page: { title: `${partOf}的文字`, content: wordPart } }
         ]} />
       {namePart}
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.thumb.shown}的操作`} items={menuItems(menu.thumb)} onClose={() => setMenu(null)} /> : null}

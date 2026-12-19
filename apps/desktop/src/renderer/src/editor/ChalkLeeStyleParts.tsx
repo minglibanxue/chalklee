@@ -13,9 +13,8 @@ export interface ChalkLeeStylePart {
   value?: ReactNode;
   /** Not as the template's style has it. */
   changed?: boolean;
-  /** Its choices, on a page of their own. */
-  title: string;
-  content(): ReactNode;
+  /** Its choices, on a page of their own; one the paper opens too, as 题干, has its page elsewhere and opens that. */
+  page: { title: string; content(): ReactNode } | (() => void);
 }
 
 /**
@@ -48,7 +47,7 @@ export function ChalkLeeStyleParts({ parts, label, page = "document", restore, a
     if (to === "in") arriveAtSubpage(subpage.current);
     else if (to) rows.current[to]?.focus({ preventScroll: true });
   }, [open]);
-  const shown = parts.find(part => part.key === open) ?? null;
+  const shown = parts.find(part => part.key === open)?.page;
   return <section className="chalklee-inspector-section" aria-label={label ?? "样式"}>
     {label ? <header>
       <strong>{label}</strong>
@@ -56,15 +55,15 @@ export function ChalkLeeStyleParts({ parts, label, page = "document", restore, a
     </header> : null}
     <div className="chalklee-property-card">
       {parts.map(part => <button key={part.key} ref={element => { rows.current[part.key] = element; }} type="button" className="chalklee-property-row chalklee-property-link"
-        onClick={() => { moved.current = "in"; setOpen(part.key); }}>
+        onClick={() => { if (typeof part.page === "function") { part.page(); return; } moved.current = "in"; setOpen(part.key); }}>
         <span>{part.name}</span>
         {part.value || part.changed ? <small>{part.value}{part.changed ? part.value ? "，已改" : "已改" : null}</small> : null}
         <ChevronRight size={14} aria-hidden="true" />
       </button>)}
       {children}
     </div>
-    {shown ? <InspectorSubpage ref={subpage} page={page} title={shown.title}
-      onBack={() => { if (subpage.current?.contains(document.activeElement)) moved.current = shown.key; onLeave?.(); setOpen(null); }}>
+    {shown && typeof shown !== "function" ? <InspectorSubpage ref={subpage} page={page} title={shown.title}
+      onBack={() => { if (subpage.current?.contains(document.activeElement)) moved.current = open; onLeave?.(); setOpen(null); }}>
       {ask && askAssistant ? <div className="chalklee-style-detail-ask">
         <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${shown.title}设计样式：${wish}`)} />
       </div> : null}

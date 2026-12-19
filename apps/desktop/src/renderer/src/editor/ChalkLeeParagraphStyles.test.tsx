@@ -114,9 +114,9 @@ describe("paragraph types under a look", () => {
     // The row says how the kind numbers.
     expect(row("练习").textContent).toBe("练习练习1");
     press(row("练习"));
-    // What its look is made of, each a row saying what it is now; its stem, options and answers after them.
-    expect(groups()).toEqual(["各部分"]);
-    expect(partRows()).toEqual(["外框无", "题号练习1", "答案解析标签同普通题", "文字和段落"]);
+    // What its look is made of, each a row saying what it is now, in one list: the whole question, then its parts.
+    expect(groups()).toEqual([]);
+    expect(partRows()).toEqual(["外框无", "题号练习1", "整题文字和段落", "题干同普通题", "选项同普通题", "答案同普通题", "解析同普通题", "答案解析标签同普通题"]);
     // What it prints before its numbers is changed on the paper, where it is read.
     expect(page.querySelector("input[aria-label='题号前缀']")).toBeNull();
     // A row opens its choices on a page of their own, laid out in their groups.
@@ -159,15 +159,15 @@ describe("paragraph types under a look", () => {
     expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
     back();
     // The whole question first; its look is the class's own.
-    openPart("文字和段落");
-    expect(groups()).toEqual(["各部分", "文字", "段落", "分页"]);
+    openPart("整题文字和段落");
+    expect(groups()).toEqual(["文字", "段落", "分页"]);
     toggle("加粗");
     back();
     expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "练习", look: { fontWeight: "bold" } });
     // 例题 and 练习 are in every document: there is nothing to take off.
     expect([...page.querySelectorAll("button")].some(item => item.textContent?.startsWith("删除"))).toBe(false);
     // Each part is a page of its own, one step down, saying whether it takes 普通题's look; back goes to the class.
-    const part = (name: string) => [...page.querySelectorAll<HTMLButtonElement>("[aria-label='各部分'] button")].find(item => item.textContent?.startsWith(name))!;
+    const part = (name: string) => parts().find(item => item.textContent?.startsWith(name))!;
     expect(part("答案").textContent).toBe("答案同普通题");
     press(part("答案"));
     expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("练习的答案");

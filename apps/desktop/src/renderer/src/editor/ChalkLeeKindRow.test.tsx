@@ -169,13 +169,13 @@ describe("a kind's row", () => {
     show(template);
     expect(header("线框的样式")).toContain("已改");
     const rows = (name: string) => [...section(name)!.querySelectorAll(".chalklee-property-link")].map(item => item.textContent);
-    expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", expect.stringMatching(/^答案解析标签/), "文字和段落"]);
+    expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", "整题文字和段落", "题干同普通题", "选项同普通题", "答案同普通题", "解析同普通题", "答案解析标签同普通题"]);
     act(() => { section("分项调整")!.querySelector<HTMLButtonElement>("header > button")!.click(); });
     expect(styleOf(editor, EXAMPLE)).toEqual({ from: 2, changed: false });
     expect(header("分项调整")).toBe("分项调整");
     // Without a template its settings are no parts of anything.
     show();
-    expect([section("分项调整"), rows("样式").length]).toEqual([null, 4]);
+    expect([section("分项调整"), rows("样式").length]).toEqual([null, 8]);
   });
 
   it("says the style, and that it was changed", () => {
