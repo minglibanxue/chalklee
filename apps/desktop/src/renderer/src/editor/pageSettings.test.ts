@@ -7,7 +7,7 @@ import { CHALKLEE_STANDARD_APPEARANCE, createChalkLeeArchive, readChalkLeeArchiv
 import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeMarginPreset, chalkLeePageSettingsTransaction } from "./pageSettings";
+import { CHALKLEE_PAPERS, chalkLeeMarginPreset, chalkLeePageSettingsTransaction, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch } from "./pageSettings";
 import { chalkLeeBodySettingsTransaction, chalkLeeShownBody } from "./bodySettings";
 import { chalkLeeDocumentFontFamilies } from "./latinFont";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
@@ -46,6 +46,39 @@ describe("editable paper properties", () => {
     expect(state.doc.eq(original)).toBe(true);
     expect(redo(state, tr => { state = state.apply(tr); })).toBe(true);
     expect(state.doc.attrs.runtimePage).toEqual(page);
+  });
+
+  it("takes each paper, saves it by its size and knows it again when reopened", async () => {
+    for (const paper of CHALKLEE_PAPERS) {
+      const { document, state } = setup();
+      const before = state.doc.attrs.runtimePage as ChalkLeePageAppearance, transaction = chalkLeePageSettingsTransaction(state, chalkLeePaperPatch(before, paper.id)!);
+      const page = (transaction ? state.apply(transaction) : state).doc.attrs.runtimePage as ChalkLeePageAppearance;
+      const archive = await readChalkLeeArchive(await createChalkLeeArchive({ ...document, appearance: { ...document.appearance, page } }, []));
+      expect(validateChalkLeeSemantics(archive.document, archive.manifest), paper.label).toEqual([]);
+      expect(chalkLeePaperOf(archive.document.appearance.page)?.id, paper.label).toBe(paper.id);
+    }
+  });
+
+  it("turns a page lying down with the paper changed, and leaves no size behind a named one", () => {
+    const { state } = setup();
+    const wide = state.apply(chalkLeePageSettingsTransaction(state, { orientation: "landscape" })!);
+    const eight = wide.apply(chalkLeePageSettingsTransaction(wide, chalkLeePaperPatch(wide.doc.attrs.runtimePage, "8k")!)!);
+    const size = chalkLeePageSizePt(eight.doc.attrs.runtimePage);
+    expect([size.width, size.height].map(value => Math.round(value * 25.4 / 72))).toEqual([368, 260]);
+    const named = eight.apply(chalkLeePageSettingsTransaction(eight, chalkLeePaperPatch(eight.doc.attrs.runtimePage, "A4")!)!);
+    expect(named.doc.attrs.runtimePage).toEqual(wide.doc.attrs.runtimePage);
+  });
+
+  it("takes a size typed in, standing or lying by its sides, and keeps the columns that fit", () => {
+    const { state } = setup();
+    const a3 = state.apply(chalkLeePageSettingsTransaction(state, { size: "A3", orientation: "landscape", columnCount: 4 })!);
+    const page = a3.doc.attrs.runtimePage as ChalkLeePageAppearance;
+    expect(chalkLeePaperSidePatch(page, "width", 20)).toBeNull();
+    const narrow = a3.apply(chalkLeePageSettingsTransaction(a3, chalkLeePaperSidePatch(page, "width", 150)!)!).doc.attrs.runtimePage as ChalkLeePageAppearance;
+    expect(narrow).toMatchObject({ size: "custom", orientation: "portrait" });
+    expect(Math.round(chalkLeePageSizePt(narrow).width * 25.4 / 72)).toBe(150);
+    expect(narrow.columnCount).toBeLessThan(4);
+    expect(narrow.columnCount).toBe(chalkLeeColumnLayout(narrow).maxCount);
   });
 
   it("rejects invalid counts, gaps and layouts too narrow to edit", () => {

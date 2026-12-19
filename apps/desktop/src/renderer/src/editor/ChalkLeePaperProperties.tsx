@@ -1,30 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
-import { chalkLeeMarginPreset, chalkLeeMarginPresets, chalkLeePaperSizePatch, type ChalkLeePagePatch } from "./pageSettings";
+import { CHALKLEE_CUSTOM_PAPER, CHALKLEE_PAPERS, CHALKLEE_PAPER_SIDE_MM, chalkLeeMarginPreset, chalkLeeMarginPresets, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch, type ChalkLeePagePatch } from "./pageSettings";
 import { AppSelect } from "../ui/AppSelect";
 
 const mm = (pt: number) => Math.round(pt * 254 / 72) / 10;
 const columnLabels = ["单栏", "双栏", "三栏", "四栏", "五栏", "六栏", "七栏", "八栏", "九栏", "十栏", "十一栏", "十二栏"];
-const sizeLabels: Record<ChalkLeePageAppearance["size"], string> = { A4: "A4", A3: "A3", Letter: "Letter", slide: "课件 16:9", custom: "自定义" };
 
 /** The paper in a few words for its row, as “A4 纵向” or “A3 横向 双栏”: its size, orientation, and columns when more than one. */
 export function chalkLeePaperSummary(page: ChalkLeePageAppearance) {
   const columns = chalkLeeColumnLayout(page).count;
-  return [sizeLabels[page.size] ?? page.size, page.orientation === "landscape" ? "横向" : "纵向", columns > 1 ? columnLabels[columns - 1] : ""].filter(Boolean).join(" ");
+  return [chalkLeePaperOf(page)?.label ?? "自定义", page.orientation === "landscape" ? "横向" : "纵向", columns > 1 ? columnLabels[columns - 1] : ""].filter(Boolean).join(" ");
 }
 export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePageAppearance; onChange?(patch: ChalkLeePagePatch): void }) {
   const [customMargins, setCustomMargins] = useState(false);
-  const marginInputsRef = useRef<HTMLDivElement>(null);
+  // A paper with a name shows no sizes to type until 自定义 is chosen.
+  const [customPaper, setCustomPaper] = useState(false);
+  const marginInputsRef = useRef<HTMLDivElement>(null), paperInputsRef = useRef<HTMLDivElement>(null);
+  const paper = customPaper ? null : chalkLeePaperOf(page);
   const { width, height } = chalkLeePageSizePt(page);
   const columns = chalkLeeColumnLayout(page);
   const preset = chalkLeeMarginPreset(page);
   const showCustomMargins = customMargins || preset === "custom";
   const color = page.background.type === "solid" ? page.background.color : page.background.fallbackColor;
-  function editCustomMargins() {
-    setCustomMargins(true);
+  function editInputs(ref: React.RefObject<HTMLDivElement | null>) {
     requestAnimationFrame(() => {
-      const inputs = marginInputsRef.current;
+      const inputs = ref.current;
       inputs?.scrollIntoView({ block: "nearest" });
       inputs?.querySelector("input")?.focus({ preventScroll: true });
     });
@@ -37,8 +38,13 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
         </span>
       </div>
       <div className="chalklee-paper-size-details">
-        <AppSelect className="chalklee-property-select" label="纸张大小" menuWidth="fit" value={page.size} disabled={!onChange} onChange={value => onChange?.(chalkLeePaperSizePatch(page, value as ChalkLeePageAppearance["size"]))}
-          options={[{ value: "A4", label: "A4" }, { value: "A3", label: "A3" }, { value: "Letter", label: "Letter" }, { value: "slide", label: "课件 16:9" }, ...(page.size === "custom" ? [{ value: "custom", label: "自定义" }] : [])]} />
+        <AppSelect className="chalklee-property-select" label="纸张大小" menuWidth="fit" value={paper?.id ?? CHALKLEE_CUSTOM_PAPER} disabled={!onChange}
+          options={[...CHALKLEE_PAPERS.map(({ id, label, mm: sides }) => ({ value: id, label, ...(sides ? { meta: `${sides[0]} × ${sides[1]} mm` } : {}) })), { value: CHALKLEE_CUSTOM_PAPER, label: "自定义" }]}
+          onChange={value => {
+            setCustomPaper(value === CHALKLEE_CUSTOM_PAPER);
+            const patch = chalkLeePaperPatch(page, value);
+            if (patch) onChange?.(patch); else editInputs(paperInputsRef);
+          }} />
         <small title={`${mm(width)} × ${mm(height)} mm`}>{mm(width)} × {mm(height)} mm</small>
       </div>
       <div className="chalklee-paper-layout-controls">
@@ -50,9 +56,13 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
           onChange={value => onChange?.({ columnCount: Number(value) })} />
       </div>
     </div>
+    {paper ? null : <div ref={paperInputsRef} className="chalklee-margin-inputs">
+      {([["width", "宽", width], ["height", "高", height]] as const).map(([side, label, value]) => <PageMillimetreInput key={side} label={label} ariaLabel={`纸张${label}（毫米）`} value={value}
+        min={CHALKLEE_PAPER_SIDE_MM[0]} max={CHALKLEE_PAPER_SIDE_MM[1]} onChange={value => { const patch = chalkLeePaperSidePatch(page, side, mm(value)); if (patch) onChange?.(patch); }} />)}
+    </div>}
     {columns.count > 1 ? <div className="chalklee-property-row" title={`每栏 ${mm(columns.widthPt)} mm`}>
       <span>栏间距</span>
-      <PageMarginInput ariaLabel="栏间距（毫米）" value={columns.gapPt} max={Math.floor(columns.maxGapPt * 25.4 / 72 * 10) / 10} onChange={value => onChange?.({ columnGapPt: value })} />
+      <PageMillimetreInput ariaLabel="栏间距（毫米）" value={columns.gapPt} max={Math.floor(columns.maxGapPt * 25.4 / 72 * 10) / 10} onChange={value => onChange?.({ columnGapPt: value })} />
     </div> : null}
     <div className="chalklee-margin-settings">
       <div className="chalklee-property-row">
@@ -62,13 +72,13 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
           options={[...chalkLeeMarginPresets.map(item => ({ value: item.id, label: item.label, meta: `${mm(item.pt)} mm` })), { value: "custom", label: "自定义" }]}
           onChange={value => {
             const item = chalkLeeMarginPresets.find(candidate => candidate.id === value);
-            if (!item) return editCustomMargins();
+            if (!item) { setCustomMargins(true); return editInputs(marginInputsRef); }
             onChange?.({ marginsPt: { top: item.pt, right: item.pt, bottom: item.pt, left: item.pt } });
             setCustomMargins(false);
           }} />
       </div>
       {showCustomMargins ? <div ref={marginInputsRef} className="chalklee-margin-inputs">
-        {([['top', '上'], ['bottom', '下'], ['left', '左'], ['right', '右']] as const).map(([side, label]) => <PageMarginInput key={side} label={label} value={page.marginsPt[side]}
+        {([['top', '上'], ['bottom', '下'], ['left', '左'], ['right', '右']] as const).map(([side, label]) => <PageMillimetreInput key={side} label={label} value={page.marginsPt[side]}
           max={mm((side === "top" || side === "bottom" ? height - page.marginsPt[side === "top" ? "bottom" : "top"] : width - page.marginsPt[side === "left" ? "right" : "left"]) - 36)}
           onChange={value => onChange?.({ marginsPt: { [side]: value } })} />)}
       </div> : null}
@@ -76,17 +86,17 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
   </fieldset>;
 }
 
-function PageMarginInput({ label, ariaLabel, value, max, onChange }: { label?: string; ariaLabel?: string; value: number; max: number; onChange(value: number): void }) {
+function PageMillimetreInput({ label, ariaLabel, value, min = 0, max, onChange }: { label?: string; ariaLabel?: string; value: number; min?: number; max: number; onChange(value: number): void }) {
   const [draft, setDraft] = useState(String(mm(value)));
   const cancel = useRef(false);
   useEffect(() => setDraft(String(mm(value))), [value]);
-  return <label>{label ? <span>{label}</span> : null}<span className="chalklee-paper-number-input" data-unit="mm"><input data-chalklee-page-draft="" aria-label={ariaLabel ?? `${label}页边距（毫米）`} type="number" min="0" max={max} step="0.1" value={draft}
+  return <label>{label ? <span>{label}</span> : null}<span className="chalklee-paper-number-input" data-unit="mm"><input data-chalklee-page-draft="" aria-label={ariaLabel ?? `${label}页边距（毫米）`} type="number" min={min} max={max} step="0.1" value={draft}
     onFocus={() => { cancel.current = false; }} onChange={event => setDraft(event.target.value)}
     onBlur={event => {
       // Enter and manual save commit exactly the value visible in the input.
       const entered = event.currentTarget.value;
       const number = Number(entered);
-      if (!cancel.current && entered.trim() && Number.isFinite(number) && number >= 0 && number <= max && Math.abs(number - mm(value)) > .001) onChange(number * 72 / 25.4);
+      if (!cancel.current && entered.trim() && Number.isFinite(number) && number >= min && number <= max && Math.abs(number - mm(value)) > .001) onChange(number * 72 / 25.4);
       setDraft(String(mm(value)));
     }}
     onKeyDown={event => {
