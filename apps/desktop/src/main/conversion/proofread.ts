@@ -11,6 +11,7 @@ import { dedupeImportNotices } from "./documentImport";
 import { composeConvertedPart, keepConvertedParts, mergePartRecord, renameFollowUp, separatePartAssets, type ComposedPages } from "./partMerge";
 import { pageRangesText, partlyConverted } from "../../shared/conversion/parts";
 import { chalkLeeFixedNumbersFollowSequence } from "../../shared/document/numbering";
+import { withKnowledgeBlocksOf } from "../../shared/questionBank/knowledgeBlocks";
 import { readWorkspaceDocument, writeWorkspaceDocument } from "../workspace/files";
 import { workspaceStorageDirectory } from "../workspace/storage";
 
@@ -139,6 +140,8 @@ function withAddedSolutions(drafted: Node, revised: Node, teacher: Node, bytes: 
  * question the part completes (`extended`) is added whole after one the teacher changed, so its rest isn't lost.
  */
 export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { assets: ChalkLeeArchiveAssetInput[] }, ours: ProofreadSide, part?: { extended: ReadonlySet<string> }): ProofreadMerge {
+  // A proofread reads the words alone: what the first copy has as blocks of knowledge is set so in it too.
+  theirs = { ...theirs, document: withKnowledgeBlocksOf(theirs.document, base.document) };
   const drafted = base.document.content.content as Node[], proofread = theirs.document.content.content as Node[], current = ours.document.content.content as Node[];
   // The editor and every edit save a paper numbered 1, 2, 3… with automatic numbers, which print the same. Where the teacher's
   // question is numbered automatically, a 1, 2, 3… of the draft or the revision counts as that, not as the teacher's change.
@@ -497,7 +500,7 @@ function convertedPaper(merge: ProofreadMerge, ours: ChalkLeeDocument, theirs: C
     .filter((anchor, index, all) => resultIds.has(anchor.nodeId) && sources.has(anchor.sourceId) && all.findIndex(other => other.nodeId === anchor.nodeId) === index);
   // Older drafts carried their state in the title; a finished paper drops it unless the teacher renamed it.
   const title = ours.metadata.title === `${theirs.metadata.title}（待核对草稿）` ? theirs.metadata.title : ours.metadata.title;
-  return { ...merge.document, metadata: { ...ours.metadata, title, updatedAt: new Date().toISOString() },
+  return { ...merge.document, metadata: { ...ours.metadata, title, updatedAt: new Date().toISOString(), ...(theirs.metadata.knowledgeMarked ? { knowledgeMarked: true } : {}) },
     ...(theirs.provenance ? { provenance: { ...theirs.provenance, anchors } } : {}) };
 }
 

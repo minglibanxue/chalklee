@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { chalkLeePageSize, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeePageSize, sameChalkLeeValue, type ChalkLeeBoxStyle, type ChalkLeeDocument } from "@chalklee/format";
+import { framedWordsKey } from "../../shared/conversion/framedRuns";
+import type { ImportFrameLook } from "../../shared/conversion/types";
 import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
 import { dropLeadingText, leadingText } from "./importNumbers";
 
@@ -62,14 +64,29 @@ function framesQuestionMaterial(content: readonly Node[], before: Node | undefin
   return before?.type === "paragraph" && POINTS_BELOW.test(plainText(before));
 }
 
+/** The paper's style for frames drawn like this one, added to it the first time: 原稿外框, 原稿外框 2. */
+function frameStyleRef(document: ChalkLeeDocument, look: ImportFrameLook): string {
+  const style: ChalkLeeBoxStyle = {
+    ...(look.color ? { border: { color: look.color, style: look.dashed ? "dashed" : "solid", widthPt: Math.min(3, Math.max(.5, look.widthPt ?? .75)) } } : {}),
+    ...(look.fill ? { backgroundColor: look.fill } : {}), ...(look.rounded ? { borderRadiusPt: 6 } : {}),
+    paddingPt: { top: 8, right: 10, bottom: 8, left: 10 }, spaceBeforePt: 6, spaceAfterPt: 8
+  };
+  const styles = document.appearance.boxStyles ??= {};
+  for (let number = 1; ; number++) {
+    const ref = number === 1 ? "box.original" : `box.original-${number}`, named = { name: number === 1 ? "原稿外框" : `原稿外框 ${number}`, ...style };
+    if (!styles[ref]) styles[ref] = named;
+    if (sameChalkLeeValue(styles[ref], named)) return ref;
+  }
+}
+
 /**
  * A frame round some words in the body, as Word handouts draw a knowledge box with a table of one cell and a reading of
  * a page writes a framed passage, becomes a box: its words go in unchanged, a title printed at its top becomes the
  * box's. A table without lines, of more than one cell, holding no words, or much narrower than the column (a framed
  * word list) stays a table, as do tables in questions, where boxes cannot go, and frames round what a question works
- * on.
+ * on. A frame the original draws in colour (`looks`) is drawn so.
  */
-export function boxImportFramedTables(document: ChalkLeeDocument) {
+export function boxImportFramedTables(document: ChalkLeeDocument, looks: Record<string, ImportFrameLook> = {}) {
   const page = document.appearance.page;
   const column = chalkLeePageSize(page).width - page.marginsPt.left - page.marginsPt.right;
   document.content.content = (document.content.content as Node[]).map((block, index, blocks) => {
@@ -82,11 +99,12 @@ export function boxImportFramedTables(document: ChalkLeeDocument) {
     const width = block.attrs?.widthPt ?? (widths?.length ? widths.reduce((sum, value) => sum + value, 0) : undefined);
     if (typeof width === "number" && width < column * .7) return block;
     if (framesQuestionMaterial(content, blocks[index - 1])) return block;
+    const look = looks[framedWordsKey(block)];
     const title = framedTitle(content[0], content.length > 1);
     if (title?.whole) content.shift();
     else if (title) dropLeadingText(content[0], title.length);
     // A title the line before prints already, as a heading over its box, is not printed again.
     const repeated = title && index > 0 && plainText(blocks[index - 1]).replace(/\s/g, "") === title.title.replace(/\s/g, "");
-    return { type: "box", attrs: { id: block.attrs?.id ?? `node_${randomUUID()}`, ...(title && !repeated ? { label: title.title } : {}) }, content };
+    return { type: "box", attrs: { id: block.attrs?.id ?? `node_${randomUUID()}`, ...(title && !repeated ? { label: title.title } : {}), ...(look ? { styleRef: frameStyleRef(document, look) } : {}) }, content };
   }) as ChalkLeeDocument["content"]["content"];
 }

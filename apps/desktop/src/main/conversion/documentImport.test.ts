@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, write
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeBoxNode, type ChalkLeeDocument } from "@chalklee/format";
 import { appendImportBlocks, importAppearance, importText } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
 
@@ -108,20 +108,50 @@ describe("single-document import", () => {
       const end = lines.find(line => line.includes(" P 分母中"))!.split(" ")[0];
       return JSON.stringify({ knowledge: [{ start, end, title: "分式方程的概念", points: [] }] });
     });
+    const shape = (document: ChalkLeeDocument) => document.content.content.map(node => node.type === "box" ? `box:${node.attrs.kind}:${node.attrs.label}:${node.content.map(child => child.type)}` : node.type);
+    const readHistory = async (id: string) => (await readChalkLeeArchive(await readFile(path.join(root, ".chalklee", "history", id, "initial.chalklee")))).document;
     const marked = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
     expect(asked).toHaveLength(1);
     let saved = (await readChalkLeeArchive(await readFile(marked.file.path))).document;
     expect(saved.metadata.knowledgeMarked).toBe(true);
-    const heading = saved.content.content.find(node => node.type === "heading")!;
-    const body = saved.content.content.find(node => node.type === "paragraph" && importText(node).includes("分母中"))!;
-    expect(heading.attrs).toMatchObject({ knowledge: { title: "分式方程的概念", lastBlockId: body.attrs.id } });
+    // Its words are a block seen on the paper, with a light fill and no printed name; the heading leads into it.
+    expect(shape(saved)).toEqual(["heading", "box:知识要点::paragraph", "question"]);
+    const box = saved.content.content[1] as ChalkLeeBoxNode;
+    expect(box.attrs).toMatchObject({ styleRef: "box.preset-shade", knowledge: { title: "分式方程的概念" } });
+    expect(saved.appearance.boxStyles?.["box.preset-shade"]?.backgroundColor).toBeTruthy();
+    expect(saved.content.content[0].attrs).not.toHaveProperty("knowledge");
+    // The first version has the same block, without its name: a later conversion compares with it.
+    const first = await readHistory(saved.id);
+    expect(shape(first)).toEqual(shape(saved));
+    expect(first.content.content[1].attrs).toEqual({ id: box.attrs.id, kind: "知识要点", label: "", styleRef: "box.preset-shade" });
 
+    // Without a reply that can be read, its headings tell what explains.
     complete.mockReset().mockImplementation(async (_credentials, _prompt, _images, _signal, _instructions, _observe, stage) => stage === "knowledge" ? "看不懂" : reply(blocks));
-    const unmarked = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    const unnamed = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
     expect(complete.mock.calls.filter(call => call[6] === "knowledge")).toHaveLength(2);
-    saved = (await readChalkLeeArchive(await readFile(unmarked.file.path))).document;
-    expect(saved.metadata).not.toHaveProperty("knowledgeMarked");
-    expect(importText(saved.content)).toContain("分母中");
+    saved = (await readChalkLeeArchive(await readFile(unnamed.file.path))).document;
+    expect(shape(saved)).toEqual(["heading", "box:知识要点::paragraph", "question"]);
+    expect(saved.content.content[1].attrs).not.toHaveProperty("knowledge");
+  });
+
+  it("converted again, takes new explanations in place of those the teacher left and keeps the ones changed", async () => {
+    const text = (words: string) => `${words}，这一段是讲解，足够长，所以会被认作知识，放在标题下面，后面跟着例题，老师以后还会用到它。`;
+    const blocks = (first: string) => [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "知识点1 分式方程" }] }, paragraph(text(first)), question("1", "下列方程中是分式方程的是……"),
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "知识点2 增根" }] }, paragraph(text("增根要舍去")), question("2", "解方程……")];
+    const words = (document: ChalkLeeDocument) => document.content.content.map(node => node.type === "box" ? `box:${importText(node).slice(0, 8)}` : node.type);
+    complete.mockImplementation(async (_credentials, _prompt, _images, _signal, _instructions, _observe, stage) => stage === "knowledge" ? "看不懂" : reply(blocks("分母含有未知数")));
+    const { file } = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    const archive = await readChalkLeeArchive(await readFile(file.path));
+    expect(words(archive.document)).toEqual(["heading", "box:分母含有未知数，", "question", "heading", "box:增根要舍去，这一", "question"]);
+    const own = archive.document.content.content[4] as any;
+    own.content[0].content = [{ type: "text", text: "老师改过的增根" }];
+    await writeFile(file.path, await createChalkLeeArchive(archive.document, archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] }))));
+
+    await rm(path.join(root, ".chalklee", "import-cache"), { recursive: true, force: true });
+    complete.mockImplementation(async (_credentials, _prompt, _images, _signal, _instructions, _observe, stage) => stage === "knowledge" ? "看不懂" : reply(blocks("分母里有未知数")));
+    await importSingleDocument(root, { ...input, into: file.path }, new AbortController().signal, vi.fn());
+    const again = (await readChalkLeeArchive(await readFile(file.path))).document;
+    expect(words(again)).toEqual(["heading", "box:分母里有未知数，", "question", "heading", "box:老师改过的增根", "question"]);
   });
 
   it("persists distinct question review owners and reads them back when reopened", async () => {

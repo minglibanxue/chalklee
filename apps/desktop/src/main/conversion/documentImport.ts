@@ -18,8 +18,10 @@ import { modelPdfText } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
+import { readTitlePictures } from "./titlePictures";
 import { findDocumentKnowledge, mayHoldKnowledge } from "../questionBank/knowledgeAi";
-import { knowledgeMarksFor, withKnowledgeMarks, type KnowledgeMarkItem } from "../../shared/questionBank/knowledgeMarks";
+import { knowledgeItemsByHeadings, withKnowledgeBlocks } from "../../shared/questionBank/knowledgeBlocks";
+import type { KnowledgeMarkItem } from "../../shared/questionBank/knowledgeMarks";
 import { expandPdfImportBlocks } from "./pdfReply";
 import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
@@ -1024,7 +1026,7 @@ export async function importStagedSingleDocument(rootPath: string, input: Prepar
 }
 
 export function normalizeImportLayout(document: ChalkLeeDocument, input: PreparedImport) {
-  applyImportLayoutRules(document);
+  applyImportLayoutRules(document, input.frameLooks);
   // A collection's “（2018 蛟川二模）” before a question becomes its citation, still printed after the number.
   liftLeadingCitations(document);
   const ids = new Set<string>();
@@ -1142,6 +1144,9 @@ async function importOutputDirectory(root: string, input: PreparedImport): Promi
   return original ? path.dirname(original) : previousDirectory;
 }
 
+/** A few small pictures take a model seconds; the paper does not wait longer for its titles. */
+const TITLE_PICTURES_MS = 60_000;
+
 export async function saveImportDocument(
   session: Pick<Awaited<ReturnType<typeof prepareImportSession>>, "root" | "input" | "credentials" | "title" | "sourceName">,
   document: ChalkLeeDocument, assetInputs: ChalkLeeArchiveAssetInput[], notices: ImportNotice[], conversion: NonNullable<ImportRecord["conversion"]>,
@@ -1150,6 +1155,14 @@ export async function saveImportDocument(
   const { root, input, title, credentials } = session;
   const saving = Date.now();
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在校验并保存可编辑文档" });
+  if (conversion.status !== "draft" && !conversion.followUp?.service && !externalTags && credentials.apiKey) {
+    const calls: ImportModelCall[] = [], patience = AbortSignal.any([signal, AbortSignal.timeout(TITLE_PICTURES_MS)]);
+    // Left as pictures when the model cannot see or does not answer: nothing of the original is lost.
+    await readTitlePictures(document, assetInputs, (instructions, prompt, images, abort) =>
+      runImportAgent({ ...credentials, reasoningEffort: undefined, serviceThinking: false }, prompt, images, abort, instructions, call => calls.push(call), "title-pictures", "json"), patience)
+      .catch((error: unknown) => { signal.throwIfAborted(); console.warn("[import] 读取图片标题失败", error instanceof Error ? error.message : error); });
+    if (calls.length) conversion = { ...conversion, calls: [...conversion.calls, ...calls] };
+  }
   const finalized = finalizeImportDocument(session, document, assetInputs, notices, conversion);
   // Types, difficulty and knowledge-point tags go on the delivered copy only. The initial version stays without
   // them, so a later proofread sees them as added after the draft and keeps them, as it keeps the teacher's.
@@ -1195,6 +1208,9 @@ export async function saveImportDocument(
   // Scans and photographs, drawn again where they can be, are kept as JPEG from here on: the first version, the
   // delivered paper and any later merge all see the same pictures.
   finalized.assets = await compactConvertedPictures(finalized.assets, signal);
+  // What explains in it is set as knowledge below, so nothing else in it is taken for that later.
+  const finished = conversion.status !== "draft" && !conversion.followUp?.service;
+  if (finished) finalized.document.metadata = { ...finalized.document.metadata, knowledgeMarked: true };
   const bytes = await validatedImportArchive(finalized.document, finalized.assets);
   const taggingResult = await taggingRun;
   const tidyResult = await tidyRun;
@@ -1244,26 +1260,32 @@ export async function saveImportDocument(
       }
     }
   }
-  let knowledgeMarked = false;
+  // What explains becomes blocks of knowledge a teacher sees on the paper: as ChalkLee AI read the outline, or, where no
+  // model was asked or its reply could not be used, as the headings and frames tell. The first version has the same
+  // blocks, without their names and knowledge points, so a later conversion compares like with like.
+  let initial = bytes, knowledgeMarked = false;
   let knowledgeTags: { subject: { course: string | null; points: string[] }; tags: string[] } | null = null;
   const knowledgeResult = await knowledgeRun;
   signal.throwIfAborted();
-  if ("error" in knowledgeResult) {
-    // The library still finds the paper's knowledge by its headings, and ChalkLee AI can go through it later.
-    console.warn("[import] 标出知识失败", knowledgeResult.error instanceof Error ? knowledgeResult.error.message : knowledgeResult.error);
-  } else if (knowledgeResult.value) {
+  if ("error" in knowledgeResult) console.warn("[import] 标出知识失败", knowledgeResult.error instanceof Error ? knowledgeResult.error.message : knowledgeResult.error);
+  if (finished) {
+    const found = "error" in knowledgeResult ? null : knowledgeResult.value;
+    const items = found ?? knowledgeItemsByHeadings(tagged, path.relative(root, input.sourcePath).split(path.sep).join("/"));
     const before = structuredClone(tagged);
-    // Blocks tidied away since are left out.
-    const present = new Set(tagged.content.content.map(node => node.attrs.id));
-    Object.assign(tagged, withKnowledgeMarks(tagged, knowledgeMarksFor(knowledgeResult.value.filter(item => present.has(item.id) && present.has(item.lastBlockId)))));
+    Object.assign(tagged, withKnowledgeBlocks(tagged, items));
     try {
       delivered = await validatedImportArchive(tagged, finalized.assets);
+      const first = withKnowledgeBlocks(finalized.document, items, { marks: false });
+      if (first.content.content.some(block => block.type === "box")) initial = await validatedImportArchive(first, finalized.assets);
       knowledgeMarked = true;
-      if (knowledgeResult.subject) knowledgeTags = { subject: knowledgeResult.subject, tags: knowledgeResult.value.flatMap(item => item.tags ?? []) };
-      finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...knowledgeCalls] };
+      if (found && !("error" in knowledgeResult)) {
+        if (knowledgeResult.subject) knowledgeTags = { subject: knowledgeResult.subject, tags: found.flatMap(item => item.tags ?? []) };
+        finalized.record.conversion = { ...finalized.record.conversion!, calls: [...finalized.record.conversion!.calls, ...knowledgeCalls] };
+      }
     } catch (error) {
       console.warn("[import] 标出知识后的文档未通过校验", error instanceof Error ? error.message : error);
       Object.assign(tagged, before);
+      delivered = await validatedImportArchive(tagged, finalized.assets);
     }
   }
   if (!plainMath && !knowledgeMarked && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await validatedImportArchive(tagged, finalized.assets);
@@ -1280,14 +1302,14 @@ export async function saveImportDocument(
   if (input.into) {
     const { applyConversion } = await import("./proofread");
     const part = input.part && input.pageCount ? { range: input.part, pageCount: input.pageCount } : undefined;
-    const updated = await applyConversion(root, input.into, directory, { initial: bytes, delivered, notices: finalized.notices, record: finalized.record, ...(part ? { part } : {}) });
+    const updated = await applyConversion(root, input.into, directory, { initial, delivered, notices: finalized.notices, record: finalized.record, ...(part ? { part } : {}) });
     // What tidying changed in a part is in the version kept before the part was added.
     if (updated) { if (!part) await keepBeforeTidy(updated.file.path); await placeTags(); return updated; }
     // On its own it would be a document with pages missing. Its pages stay recognized, so converting them again is quick.
     if (part) throw new Error(PART_TARGET_MISSING);
   }
   const historyDirectory = await importStorageDirectory(root, "history", finalized.document.id);
-  await writeAtomic(path.join(historyDirectory, "initial.chalklee"), bytes);
+  await writeAtomic(path.join(historyDirectory, "initial.chalklee"), initial);
   await writeAtomic(path.join(historyDirectory, "import.json"), JSON.stringify(finalized.record, null, 2));
   signal.throwIfAborted();
   // The state of a conversion shows in its banner and task, not in the file name.

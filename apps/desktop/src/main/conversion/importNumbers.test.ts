@@ -50,9 +50,9 @@ describe("printed labels as question numbers", () => {
       ["", "none", "例1的方法也行。"], ["", "none", "练习4 计算 5+5。"]
     ]);
     // Each class prints as the original does: 辨1, 练1, 【变式1-1】 after the example it follows. 例 is 二类 and
-    // 练 三类, as every document has them; a word of no class yet takes the next free one, in the order it is met.
+    // 练 is of 练习, as every document has it; a word of no class yet takes the next free one, in the order it is met.
     expect(document.appearance.styles?.categories).toEqual({
-      3: { label: "练" }, 4: { label: "辨" }, 5: { label: "拓" }, 6: { label: "变式", brackets: true, numberStyle: "sub" }
+      3: { label: "练", kind: "练习" }, 4: { label: "辨", kind: "辨析" }, 5: { label: "拓", kind: "拓展" }, 6: { label: "变式", brackets: true, numberStyle: "sub" }
     });
     // The formula after the label is kept as it was.
     const first = (document.content.content as Node[]).filter(node => node.type === "question")[1];
@@ -95,7 +95,7 @@ describe("printed labels as question numbers", () => {
     numberImportPrintedLabels(document);
     // 【典例4】 is the first of its 题类 here, which would count 【典例1】: it keeps its own label.
     expect(numbered(document)).toEqual([["典例", "【典例4】", "如图，直线相交。"]]);
-    expect(document.appearance.styles?.categories).toEqual({ 2: { label: "典例", brackets: true } });
+    expect(document.appearance.styles?.categories).toEqual({ 2: { label: "典例", kind: "例题", brackets: true } });
   });
 
   it("numbers by the printed label a question given a counted number", () => {

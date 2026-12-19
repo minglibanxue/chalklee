@@ -1,34 +1,9 @@
-import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
+import type { ChalkLeeBlockNode } from "@chalklee/format";
+import { framedRunTable } from "../../shared/conversion/framedRuns";
 import type { ImportPageFrame } from "../../shared/conversion/types";
-import { importOptionAnchors, importQuestionLabel } from "../../shared/conversion/questionAnchors";
-import { wordSourceText } from "../../shared/conversion/wordSource";
 
 type PageBox = [number, number, number, number];
 type Block = ChalkLeeBlockNode;
-
-const QUESTION_NUMBER = /^\s*(?:\d{1,3}\s*[.．、](?!\d)|[（(]\s*\d{1,2}\s*[)）])/;
-const SOLUTION = /^\s*(?:[【[]\s*(?:答案|解析|分析|详解|解答|点拨|点睛|点评|证明|思路|解)|(?:答案|解析|分析|详解|解答|点拨|证明|解)\s*(?:[:：]|$)|分析与解|略解)/;
-const BLANK = /[（(][\s　]{2,}[)）]|_{3,}|＿{2,}/;
-const ASKS = /[？?]/;
-const KEPT = new Set(["paragraph", "image", "blockMath"]);
-
-/**
- * Whether framed words are, or are part of, a question: a worked example's or practice label, an answer or a solution,
- * lettered choices, or a numbered line with a blank or a question in it. Read as one table, a question's number would be
- * lost in it, so a frame round a question is left to be read as it was; numbered points of a knowledge box are not.
- */
-function holdsQuestion(blocks: readonly Block[]) {
-  const texts = blocks.map(wordSourceText);
-  if (texts.some(text => importQuestionLabel(text) || SOLUTION.test(text))) return true;
-  if (importOptionAnchors(texts.join("\n")).length >= 2) return true;
-  return texts.some(text => QUESTION_NUMBER.test(text) && (BLANK.test(text) || ASKS.test(text)));
-}
-
-/** A heading set in a frame is its title, in bold: a cell holds paragraphs, pictures and formulas. */
-const inCell = (block: Block): Block => block.type !== "heading" ? block : {
-  type: "paragraph", attrs: { id: block.attrs.id },
-  content: (block.content ?? []).map((inline: ChalkLeeInlineNode) => inline.type === "text" && !inline.marks?.some(mark => mark.type === "bold") ? { ...inline, marks: [...inline.marks ?? [], { type: "bold" as const }] } : inline)
-} as Block;
 
 /**
  * The words a page frames, read as a table of one cell, as a Word original draws a knowledge box: the conversion then
@@ -65,11 +40,10 @@ export function framedImportBlocks(blocks: readonly Block[], frames: readonly Im
     while (frame !== undefined && end < blocks.length && owners[end].frame === frame) end++;
     const run = blocks.slice(index, end);
     const single = run.length === 1 && run[0].type === "table" && run[0].content.length === 1 && run[0].content[0].content.length === 1;
-    const fits = run.every((block, at) => KEPT.has(block.type) || block.type === "heading" && at === 0) && run.some(block => wordSourceText(block).trim());
-    if (frame === undefined || single || !fits || holdsQuestion(run)) { result.push(...run); index = end; continue; }
-    const id = `${String(run[0].attrs.id)}_frame`;
-    result.push({ type: "table", attrs: { id }, content: [{ type: "tableRow", attrs: { id: `${id}_row` }, content: [{ type: "tableCell", attrs: { id: `${id}_cell` }, content: run.map(inCell) as never }] }] });
-    places[id] = frames[frame].box;
+    const framed = frame === undefined || single ? null : framedRunTable(run);
+    if (!framed) { result.push(...run); index = end; continue; }
+    result.push(framed);
+    places[framed.attrs.id] = frames[frame!].box;
     index = end;
   }
   return { blocks: result, places };

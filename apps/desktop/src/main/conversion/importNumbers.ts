@@ -1,4 +1,4 @@
-import { chalkLeeCategoryEnsured, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, type ChalkLeeDocument } from "@chalklee/format";
 import { importLetteredLabel, importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../shared/conversion/questionAnchors";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 
@@ -149,6 +149,9 @@ export function numberImportPrintedLabels(document: ChalkLeeDocument) {
       ...(way.brackets * 2 > way.count ? { brackets: true } : {}),
       ...([...ways.values()].some(item => item.sub) ? { numberStyle: "sub" as const } : {})
     });
+    // 练1 is of 练习 and 典例1 of 例题, whatever they print.
+    const name = named.get(category);
+    if (name && name !== chalkLeeCategoryName(styles, category)) styles = chalkLeeCategoryNumberingWith(styles, category, { kind: name });
   }
   document.appearance = { ...document.appearance, ...(styles ? { styles } : {}) };
   // A question its 题类 numbers as printed leaves the number to it; the others keep the label they print.

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { chalkLeeMergeQuestions, type ChalkLeeGroupingBlock } from "../../shared/document/questionGrouping";
+import type { ImportFrameLook } from "../../shared/conversion/types";
 import { boxImportFramedTables } from "./importBoxes";
 import { numberImportPrintedLabels } from "./importNumbers";
 import { arrangeItemRows } from "./itemRows";
@@ -213,12 +214,12 @@ function placeGroup(anchors: ChalkLeeSourceAnchor[], group: Node, scene: Node[])
 }
 
 /** Structure the printed paper shows but a recognizer can lose; applied to every converted document. */
-export function applyImportLayoutRules(document: ChalkLeeDocument) {
+export function applyImportLayoutRules(document: ChalkLeeDocument, frameLooks?: Record<string, ImportFrameLook>) {
   groupImportThemedSections(document);
   continueImportPaperNumbers(document.content.content);
   gatherImportGroupLeadIns(document.content.content);
   joinImportRouteLines(document.content.content);
-  boxImportFramedTables(document);
+  boxImportFramedTables(document, frameLooks);
   numberImportPrintedLabels(document);
   arrangeItemRows(document);
 }

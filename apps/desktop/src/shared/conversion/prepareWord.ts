@@ -1,8 +1,9 @@
 import { isPlausibleImportFormula } from "./importDocument";
 import { importPdfPageSize } from "./pdfPage";
 import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode } from "@chalklee/format";
-import type { ImportImage, PreparedImport } from "./types";
-import { chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
+import { framedRunTable, framedWordsKey } from "./framedRuns";
+import type { ImportFrameLook, ImportImage, PreparedImport } from "./types";
+import { wordSourceText, chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
 import { expandWordAnswerSources } from "./answerText";
 import { compileOptionalSplitRules } from "./splitRules";
 import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
@@ -157,6 +158,9 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   }
   const prose = new Set<string>();
   const eeStyles = new Map<string, string>();
+  // The frame each paragraph of an EE original is drawn in, the same for those in one frame.
+  const eeFrames = new Map<string, { frame: string; look: ImportFrameLook }>();
+  const frameLooks: Record<string, ImportFrameLook> = {};
   const paragraphAttrs = (paragraph: WordParagraph): ChalkLeeParagraphAttrs => ({
     id: id(),
     ...(paragraph.style.align ? { textAlign: paragraph.style.align }
@@ -278,6 +282,12 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       if (document.format === "wsd") {
         if (block.styleId === "ee-prose") prose.add(attrs.id);
         if (block.styleId) eeStyles.set(attrs.id, block.styleId);
+        const { box, frame, blankLines } = block.print ?? {};
+        if (box && (box.color || box.fill)) {
+          const before = eeFrames.get(output.at(-1)?.attrs.id ?? "");
+          eeFrames.set(attrs.id, { frame: before && !blankLines && !block.pageBreakBefore && before.frame.startsWith(`${frame}:`) ? before.frame : `${frame}:${attrs.id}`,
+            look: { ...(box.color ? { color: box.color, widthPt: Math.round(box.width * 75) / 100, ...(box.dash ? { dashed: true } : {}) } : {}), ...(box.fill ? { fill: box.fill } : {}), ...(box.rounded ? { rounded: true } : {}) } });
+        }
       }
       if (content.length === 1 && content[0]?.type === "mathInline" && !block.marker && !block.heading)
         output.push({ type: "blockMath", attrs: { id: attrs.id, latex: content[0].attrs.latex } });
@@ -295,7 +305,26 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     }
     return output;
   }
-  const content = await blocks(document.sections.flatMap(section => section.blocks));
+  /** An EE frame round prose, kept as one framed passage in its colours; a line framed on its own is a title drawn so. */
+  function frameEeProse(input: ChalkLeeBlockNode[]): ChalkLeeBlockNode[] {
+    const output: ChalkLeeBlockNode[] = [];
+    for (let index = 0; index < input.length;) {
+      const own = eeFrames.get(input[index].attrs.id);
+      let end = index + 1;
+      while (own && end < input.length && eeFrames.get(input[end].attrs.id)?.frame === own.frame) end++;
+      const run = input.slice(index, end);
+      const words = run.map(wordSourceText).join("").trim();
+      const framed = own && run.every(block => prose.has(block.attrs.id)) && (run.length > 1 || words.length > 20) ? framedRunTable(run) : null;
+      if (framed) {
+        prose.add(framed.attrs.id);
+        frameLooks[framedWordsKey(framed)] = own!.look;
+        output.push(framed);
+      } else output.push(...run);
+      index = end;
+    }
+    return output;
+  }
+  const content = frameEeProse(await blocks(document.sections.flatMap(section => section.blocks)));
   if (!content.length) throw new Error("没有提取到可转换的正文，请检查原文件。");
   if (document.sections.some(section => section.paperArt?.odd || section.paperArt?.even || section.paperArt?.first))
     warnings.add("母版底图、页眉和页脚保留在 EE 原稿预览中，转换后可编辑正文和题图。");
@@ -364,6 +393,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       images: images.filter(image => serialized.includes('"' + image.id + '"')) });
   }
   if (result.units.length > 150) throw new Error("这份原稿需要 " + result.units.length + " 个转换部分，超过单篇 150 部分的上限，请按章节拆分后转换。");
+  if (Object.keys(frameLooks).length) result.frameLooks = frameLooks;
   if (nativeMathType || formulaPreviews) result.mathType = { total: nativeMathType + formulaPreviews, native: nativeMathType };
   result.warnings = [...warnings];
   return result;

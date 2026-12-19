@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readChalkLeeArchive } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
-import { defaultPage, paragraph } from "@chalklee/word";
+import { defaultPage, paragraph, type WordBlock, type WordParagraph } from "@chalklee/word";
 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: vi.fn() } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(async () => { throw new Error("converting by rules asks no model"); }) }));
@@ -21,6 +21,24 @@ let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
 
 describe("EE native paragraph roles", () => {
+  it("keeps an EE frame round explanations as a block of knowledge in its colours, headings and framed titles outside", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
+    const signal = new AbortController().signal;
+    const sourcePath = path.join(root, "讲义.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const box = { color: "#69a1d9", fill: "#cddff2", width: .94, dash: 0, rounded: true, withIndent: true };
+    const line = (text: string, frame?: number): WordParagraph => ({ ...paragraph(""), styleId: "ee-prose", inlines: [{ kind: "text", text, style: {} }],
+      print: { blankLines: 0, role: frame ? 61 : 0, ...(frame ? { frame, box } : {}) } });
+    const blocks: WordBlock[] = [{ ...line("三角形的性质"), styleId: undefined, heading: 1 }, line("考点一", 2), line("1. 三角形的内角和为 180°.", 1), line("2. 外角等于不相邻的两个内角的和.", 1), line("下面看例题.")];
+    const prepared = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [], warnings: [] }, signal, async () => null);
+    const result = await importDocumentByRules(root, prepared, signal, () => undefined);
+    const { document } = await readChalkLeeArchive(await readFile(result.file.path));
+    const nodes = document.content.content as any[];
+    expect(nodes.map(node => node.type === "box" ? [node.attrs.kind, node.attrs.label, node.content.length] : node.type)).toEqual(["heading", "paragraph", ["知识要点", "", 2], "paragraph"]);
+    expect(document.appearance.boxStyles?.[nodes[2].attrs.styleRef]).toMatchObject({ border: { color: "#69a1d9" }, backgroundColor: "#cddff2", borderRadiusPt: 6 });
+  });
+
   it("keeps numbered notes outside exercises and attaches the analysis to its example", async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
     const sourcePath = path.join(root, "讲义.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");

@@ -143,6 +143,8 @@ export interface PreparedImport {
    * all the pages of a file, found over them. Figures are drawn in proportion with the converted text by it.
    */
   printedBodyPt?: Record<string, number>;
+  /** The looks of the original's frames in colour, by the words in each (`framedWordsKey`). */
+  frameLooks?: Record<string, ImportFrameLook>;
 }
 
 export interface ImportProgress {
@@ -351,6 +353,8 @@ export interface ImportHistory {
 }
 
 /** Where a page frames some words, and the lines it frames. */
+/** How an original draws a frame round words, where it is more than a plain black line. */
+export interface ImportFrameLook { color?: string; fill?: string; widthPt?: number; dashed?: boolean; rounded?: boolean }
 export interface ImportPageFrame { box: [number, number, number, number]; refs: string[] }
 
 /** A page's text layer as a conversion with a model reads it: without the reading converting by rules keeps apart and
