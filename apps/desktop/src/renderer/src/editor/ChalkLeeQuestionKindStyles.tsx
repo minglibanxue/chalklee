@@ -37,6 +37,9 @@ export function ChalkLeeQuestionKindStyles({ editor, category, name, template }:
   const css = useMemo(() => {
     const root = chalkLeeCssDeclarations(design?.css, [":root"]);
     const palette = ["--design-primary", "--design-secondary"].filter(key => root.get(key)).map(key => `${key}: ${root.get(key)}`);
+    // A number with no colour of its own is in the paper's.
+    const paper = layout?.questionNumbering?.color;
+    if (paper) palette.push(`--chalklee-number-color-setting: ${paper}`);
     return [
       chalkLeeBoxStylesCss(Object.fromEntries(looks.flatMap(look => look.frame ? [[`kind-${look.from}`, look.frame]] : [])), `.${GALLERY}`, { keepControls: false }),
       ...looks.flatMap(({ from, number }) => number ? [
@@ -44,7 +47,7 @@ export function ChalkLeeQuestionKindStyles({ editor, category, name, template }:
         ...number.badge ? [`.${GALLERY} [data-look="${from}"] .chalklee-question-number::before { ${chalkLeeCategoryBadgeDeclarations(number).join("; ")}; }`] : []
       ] : [])
     ].join("\n");
-  }, [looks, design?.css]);
+  }, [looks, design?.css, layout?.questionNumbering]);
   const current = chalkLeeQuestionKindLookOf(editor.state.doc, category, template);
   return <div className={`${GALLERY} chalklee-box-style-gallery chalklee-look-choices-host`}>
     <style>{css}</style>

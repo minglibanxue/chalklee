@@ -589,6 +589,10 @@ export function chalkLeeCategoryNumberDeclarations(look: ChalkLeeCategoryNumberL
   return out;
 }
 
+/** An option whose letter is printed: those to tick (○, □) draw the place to tick where it would be, and no letter. */
+const LETTERED_OPTION = '[data-chalklee-option]:where(:not([data-marker="circle"], [data-marker="square"], [data-marker="square-after"]))';
+const isLetterLook = (declaration: string) => /^(font-family|font-size|font-weight|font-style|color):/.test(declaration);
+
 /**
  * The style sheet as document CSS, ready to compile beside a template's own. Rules are written after the rest of
  * the sheet by the caller, so a teacher's hand-written rule can still win.
@@ -610,9 +614,13 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`);
     // An option's letter is part of the option to a teacher: it is set in the option's face, size, weight and colour.
     if (key === "q.option" || chalkLeeCategoryStyleKey(key)?.region === "option") {
-      const letter = declarations.filter(declaration => /^(font-family|font-size|font-weight|font-style|color):/.test(declaration));
-      const letters = selector.split(", ").map(part => part.replace(/ p$/, " > .chalklee-option-marker")).join(", ");
+      const letter = declarations.filter(isLetterLook);
+      const letters = selector.replace("[data-chalklee-option] p", `${LETTERED_OPTION} > .chalklee-option-marker`);
       if (letter.length) rules.push(`${letters} { ${letter.join("; ")}; }`);
+    }
+    // A whole class's weight reaches its options' letters too, which the paper sets apart from what is round them.
+    if (look.fontWeight && chalkLeeCategoryStyleKey(key)?.region === "") {
+      rules.push(`:where(${selector} ${LETTERED_OPTION}) > .chalklee-option-marker { font-weight: ${look.fontWeight === "bold" ? 700 : 400}; }`);
     }
     // A template may draw a heading's words on a tag of their own (胶囊): its fill is the heading's to a teacher, as
     // its words' colour is, so the tag takes both.

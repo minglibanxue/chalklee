@@ -59,8 +59,10 @@ describe("ChalkLee style table", () => {
       "q.option": style("q.option", { fontFamilies: ["KaiTi"], fontSizePt: 12, fontWeight: "bold", color: "#c00000", spaceBeforePt: 6 }),
       "q.2.option": style("q.2.option", { italic: true })
     }));
-    expect(css).toContain("[data-chalklee-option] > .chalklee-option-marker { font-family: KaiTi; font-size: 12pt; font-weight: 700; color: #c00000; }");
-    expect(css).toContain('[data-chalklee-category="2"] [data-chalklee-option] > .chalklee-option-marker { font-style: italic; }');
+    expect(css).toMatch(/^\[data-chalklee-option\]\S*:not\(.*\) > \.chalklee-option-marker \{ font-family: KaiTi; font-size: 12pt; font-weight: 700; color: #c00000; \}$/m);
+    expect(css).toMatch(/^\[data-chalklee-category="2"\] \[data-chalklee-option\].* > \.chalklee-option-marker \{ font-style: italic; \}$/m);
+    // A class bold as a whole has bold letters too, and an option to tick keeps its letter out of sight.
+    expect(chalkLeeStyleTableCss(table({ "q.2": style("q.2", { fontWeight: "bold" }) }))).toMatch(/^:where\(.*:not\(\[data-marker="circle"\].*\) > \.chalklee-option-marker \{ font-weight: 700; \}$/m);
     // Nothing of the option's paragraphs: its spacing stays with its words.
     expect(css).not.toMatch(/chalklee-option-marker \{[^}]*margin/);
   });
