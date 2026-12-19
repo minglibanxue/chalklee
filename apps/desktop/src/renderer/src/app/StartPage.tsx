@@ -60,7 +60,7 @@ function FileRow({ file, openedAt, rootPath, onOpen }: { file: WorkspaceFileNode
 }
 
 /** The document area with nothing open, shared by the window's first view and a "+" tab: the ways to start, then the documents opened lately. */
-export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = false, error = null, canCreate, onCreate, onOpen, onOpenWorkspace, onConnectRemote }: {
+export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = false, error = null, canCreate, onCreate, onOpen, onSearch, onOpenWorkspace, onConnectRemote }: {
   overview: ReactNode;
   recent: RecentFile[];
   rootPath: string;
@@ -70,6 +70,7 @@ export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = 
   canCreate: boolean;
   onCreate(): void;
   onOpen(file: WorkspaceFileNode): void;
+  onSearch(): void;
   onOpenWorkspace(): void;
   /** Without a workspace on this computer: another computer's ChalkLee can be opened instead. */
   onConnectRemote?(): void;
@@ -99,6 +100,7 @@ export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = 
               <FolderOpen size={16} aria-hidden="true" /><span>打开文件夹</span>
             </button>
           )}
+          {hasWorkspace ? <button type="button" className="start-page-secondary" onClick={onSearch}><DatabaseSearch size={16} aria-hidden="true" /><span>搜题</span></button> : null}
           {!hasWorkspace && onConnectRemote ? <button type="button" className="start-page-secondary" onClick={onConnectRemote}>连接到其他电脑</button> : null}
           {error ? <p className="start-page-error" role="alert">{error}</p> : null}
           {shownRecent.length ? (

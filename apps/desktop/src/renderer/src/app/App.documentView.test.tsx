@@ -347,7 +347,7 @@ describe("independent browser document view", () => {
     await click(rail("本地搜索")!);
     expect([shown("[data-testid=library]"), shown("[data-testid=tag-tree]"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, true, false]);
     // The library has no floating view controls; each card opens its own answers and analysis.
-    expect(document.querySelector(".question-library-frame .workspace-view-controls")).toBeNull();
+    expect(document.querySelector(".question-library-side .workspace-view-controls")).toBeNull();
     // The task list stays open in the library too; there the inspector holds only the question's properties.
     expect([rail("章节目录"), rail("题目属性") !== null]).toEqual([null, true]);
     expect([shown("[data-testid=library-inspector]"), shown("[data-testid=conversion-tasks]")]).toEqual([false, true]);
@@ -375,16 +375,32 @@ describe("independent browser document view", () => {
     await click(button("在题库中查看"));
     expect([shown("[data-testid=assistant]"), shown("[data-testid=library]")]).toEqual([true, true]);
     expect(document.querySelector("[data-testid=library]")?.getAttribute("data-query")).toBe("函数");
-    // The library's strip holds its searches: the untouched tab took the search; a new one lists every question,
-    // and the same search again goes back to its tab.
-    const searchTabs = () => Array.from(document.querySelectorAll("[aria-label='打开的搜题'] [role=tab]")).map(tab => [tab.textContent, tab.getAttribute("aria-selected")]);
-    expect([searchTabs(), document.querySelector("[aria-label='打开的文档']")]).toEqual([[["函数", "true"]], null]);
-    await click(rail("新建搜题")!);
-    expect([searchTabs(), document.querySelector("[data-testid=library]")?.getAttribute("data-query")]).toEqual([[["函数", "false"], ["全部题目", "true"]], ""]);
+    // One strip holds the document and the searches: the untouched search took these conditions, another comes from an
+    // empty tab, and the same search again goes back to its tab.
+    const tabs = () => Array.from(document.querySelectorAll("[aria-label='打开的标签页'] [role=tab]")).map(tab => [tab.textContent, tab.getAttribute("aria-selected")]);
+    const listed = () => [tabs(), document.querySelector("[data-testid=library]")?.getAttribute("data-query")];
+    expect(listed()).toEqual([[["另一个", "false"], ["目标 文档", "false"], ["函数", "true"]], "函数"]);
+    await click(rail("新标签页")!);
+    expect([shown("[data-testid=library]"), shown("[data-testid=tree]")]).toEqual([false, true]);
+    await click(button("搜题"));
+    expect(listed()).toEqual([[["另一个", "false"], ["目标 文档", "false"], ["函数", "false"], ["全部题目", "true"]], ""]);
     await click(button("在题库中查看"));
-    expect([searchTabs(), document.querySelector("[data-testid=library]")?.getAttribute("data-query")]).toEqual([[["函数", "true"], ["全部题目", "false"]], "函数"]);
+    expect(listed()).toEqual([[["另一个", "false"], ["目标 文档", "false"], ["函数", "true"], ["全部题目", "false"]], "函数"]);
+
+    // The left pane follows the tab in front, and the document stays mounted behind a search.
+    const editor = document.querySelector("[data-editor-path]");
+    const tabNamed = (name: string) => Array.from(document.querySelectorAll("[aria-label='打开的标签页'] [role=tab]")).find(tab => tab.textContent === name)!;
+    await click(tabNamed("目标 文档").querySelector(".unified-tab-target")!);
+    expect([shown("[data-testid=tree]"), shown("[data-testid=tag-tree]"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, false, true]);
+    await click(rail("本地搜索")!);
+    expect([shown("[data-testid=tree]"), shown("[data-testid=tag-tree]"), tabs().length]).toEqual([false, true, 4]);
+    expect(document.querySelector("[data-testid=library]")?.getAttribute("data-query")).toBe("函数");
+    expect(document.querySelector("[data-editor-path]") === editor).toBe(true);
     await click(document.querySelector("[aria-label='关闭 函数']")!);
-    expect([searchTabs(), document.querySelector("[data-testid=library]")?.getAttribute("data-query")]).toEqual([[["全部题目", "true"]], ""]);
+    // Closed, it gives way to what was in front before it.
+    expect([tabs().length, shown("[data-testid=library]"), shown("[data-testid=tree]")]).toEqual([3, false, true]);
+    await click(rail("本地搜索")!);
+    expect([tabs().length, shown("[data-testid=library]")]).toEqual([3, true]);
 
     // A second click closes the right pane; the properties icon brings the cards back in place of the conversation.
     await click(rail("ChalkLee AI")!);
@@ -397,14 +413,13 @@ describe("independent browser document view", () => {
 
     // The plugin center takes the left pane and the middle; it has no outline or properties of its own.
     await click(rail("插件中心")!);
-    expect([shown(".plugin-center-sidebar"), shown(".plugin-center-frame"), shown("[data-testid=library]"), shown("[data-testid=library-inspector]"), document.querySelector("[aria-label='打开的搜题']")])
+    expect([shown(".plugin-center-sidebar"), shown(".plugin-center-frame"), shown("[data-testid=library]"), shown("[data-testid=library-inspector]"), document.querySelector("[aria-label='打开的标签页']")])
       .toEqual([true, true, false, false, null]);
     expect(Array.from(document.querySelectorAll(".titlebar-panels > button")).map(item => item.getAttribute("aria-label"))).toEqual(["选题篮", "转换任务", "ChalkLee AI"]);
     expect(document.querySelector(".plugin-center-empty")?.textContent).toBe("尚未安装插件");
 
     await click(rail("文档目录")!);
     expect([shown("[data-testid=tree]"), shown("[data-testid=library]"), shown(".plugin-center-frame"), shown("[aria-label='ChalkLee 编辑工具栏']")]).toEqual([true, false, false, true]);
-    expect([document.querySelector("[aria-label='打开的文档']") !== null, document.querySelector("[aria-label='打开的搜题']")]).toEqual([true, null]);
     // Clicking the current place hides and shows its tree.
     await click(rail("文档目录")!);
     expect(shown("[data-testid=tree]")).toBe(false);
@@ -670,6 +685,7 @@ describe("independent browser document view", () => {
       expect(saved).toEqual([true]);
       return destination;
     });
+    storage.set("chalklee.question-library.searches:/other", JSON.stringify({ tabs: true, searches: [{ query: "函数", side: "main", at: 0, shown: true, pressed: true }] }));
     try {
       await act(async () => { desktopOpenListener!({ requestId: "system-open", workspaceRoot: "/other", file: foreignFile, source: "system" }); });
       expect(activateDocumentWorkspace).toHaveBeenCalledWith("system-open");
@@ -677,6 +693,8 @@ describe("independent browser document view", () => {
       expect(document.querySelectorAll(".cached-document-viewer")).toHaveLength(1);
       expect(release).toHaveBeenCalledOnce();
       expect(reportDocumentOpened).toHaveBeenCalledWith("system-open");
+      // Its searches come too, behind the document asked for.
+      expect(Array.from(document.querySelectorAll(".unified-document-tab"), tab => [tab.querySelector(".unified-tab-target span")!.textContent, tab.getAttribute("aria-selected")])).toEqual([["讲义", "true"], ["函数", "false"]]);
     } finally { remove(); }
   });
 
@@ -707,6 +725,9 @@ describe("independent browser document view", () => {
     const handout = { ...target, path: "/other/讲义.chalklee", fileId: "/other/讲义.chalklee", name: "讲义.chalklee" };
     const destination = { ...snapshot, root: { ...snapshot.root, name: "其他资料", path: "/other", children: [handout] } };
     storage.set(`${sessionKey}:/other`, JSON.stringify({ paths: [handout.path], activePath: handout.path }));
+    const searches = (root: string, query: string, at: number) => storage.set(`chalklee.question-library.searches:${root}`, JSON.stringify({ tabs: true, searches: [{ query, side: "main", at, shown: false, pressed: false }] }));
+    searches("/workspace", "圆", 1);
+    searches("/other", "函数", 0);
     await mount(false);
     expect(document.querySelectorAll(".app-select-menu .app-select-option")).toHaveLength(0);
     const release = vi.fn(), saved: boolean[] = [];
@@ -719,15 +740,13 @@ describe("independent browser document view", () => {
       await pickWorkspace("其他资料");
       expect(openWorkspaceFolder).toHaveBeenCalledWith("/other");
       expect(release).toHaveBeenCalledOnce();
-      expect(tabNames()).toHaveLength(1);
+      expect(tabNames()).toEqual(["函数", "讲义"]);
       expect(document.querySelector('[data-editor-path]')?.getAttribute("data-editor-path")).toBe(handout.path);
       expect(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace-select")?.textContent).toBe("其他资料");
     } finally { remove(); }
     await pickWorkspace("workspace");
     expect(openWorkspaceFolder).toHaveBeenLastCalledWith("/workspace");
-    expect(tabNames()).toHaveLength(2);
-    expect(tabNames().join()).toContain("另一个");
-    expect(tabNames().join()).toContain("目标 文档");
+    expect(tabNames()).toEqual(["另一个", "圆", "目标 文档"]);
   });
 
   it("takes a folder off the recent list without opening it, and keeps the menu open", async () => {
@@ -815,6 +834,50 @@ describe("independent browser document view", () => {
       expect(JSON.parse(storage.get(sessionKey)!).activePath).toBe(target.path);
       for (let left = 2; left > 0; left -= 1) await click(document.querySelectorAll(".titlebar-side-tabs")[1].querySelector(".unified-tab-close"));
       expect(strips()).toEqual([["另一个", "目标 文档"]]);
+    });
+
+    it("leaves the left pane as chosen while the teacher goes between a document and a search", async () => {
+      await mount(false);
+      const visible = (selector: string) => {
+        for (let node = document.querySelector<HTMLElement>(selector); node; node = node.parentElement) if (node.style?.display === "none") return false;
+        return document.querySelector(selector) !== null;
+      };
+      const press = async (selector: string) => { await act(async () => { document.querySelector(selector)!.dispatchEvent(new window.Event("pointerdown", { bubbles: true })); }); };
+      await click(inEditor(target.path, "分屏搜索"));
+      await click(document.querySelector('.app-titlebar [aria-label="文档目录"]'));
+      await press("[data-testid=library]");
+      expect([visible("[data-testid=tree]"), visible("[data-testid=tag-tree]")]).toEqual([true, false]);
+      await click(document.querySelector('.app-titlebar [aria-label="本地搜索"]'));
+      await press("[data-editor-path]");
+      expect([visible("[data-testid=tree]"), visible("[data-testid=tag-tree]"), strips()[1].length]).toEqual([false, true, 1]);
+    });
+
+    it("keeps the teacher's own search in the tabs once the split ends, and closes one opened for it", async () => {
+      await mount(false);
+      await click(inEditor(target.path, "分屏搜索"));
+      expect(strips()).toEqual([["另一个", "目标 文档"], ["全部题目"]]);
+      await click(inEditor(target.path, "关闭分屏"));
+      expect(strips()).toEqual([["另一个", "目标 文档"]]);
+
+      await click(document.querySelector('.app-titlebar [aria-label="本地搜索"]'));
+      await click(tabNamed("目标 文档").querySelector(".unified-tab-target"));
+      expect(strips()).toEqual([["另一个", "目标 文档", "全部题目"]]);
+      await click(inEditor(target.path, "分屏搜索"));
+      expect(strips()).toEqual([["另一个", "目标 文档"], ["全部题目"]]);
+      await click(inEditor(target.path, "分屏搜索"));
+      expect([strips(), shown()]).toEqual([[["另一个", "目标 文档", "全部题目"]], [target.path]]);
+    });
+
+    it("brings searches back among the documents", async () => {
+      const search = (query: string, at: number) => ({ query, at, side: "main", shown: query === "函数", pressed: query === "函数" });
+      storage.set(`${sessionKey}:/workspace`, JSON.stringify({ paths: [target.path, other.path], activePath: target.path, besidePaths: [], mainActivePath: target.path, besideActivePath: null }));
+      storage.set("chalklee.question-library.searches:/workspace", JSON.stringify({ tabs: true, searches: [search("函数", 1), search("圆", 3)] }));
+      window.location.search = "";
+      await mount(false);
+      await act(async () => { await vi.dynamicImportSettled(); });
+      expect(strips()).toEqual([["目标 文档", "函数", "另一个", "圆"]]);
+      expect(document.querySelector("[data-testid=library]")?.getAttribute("data-query")).toBe("函数");
+      expect(document.querySelector(`[data-editor-path="${target.path}"]`)).not.toBeNull();
     });
 
     it("restores both sides as they were left", async () => {

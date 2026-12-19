@@ -96,7 +96,7 @@
 }
 .unified-document-content > .question-pick-bar { bottom: 58px; }
 /* The last card scrolls clear of the bar. */
-.question-library-frame:has(> .question-pick-bar) .question-library-list-content { padding-bottom: 72px; }
+.question-library-side:has(> .question-pick-bar) .question-library-list-content { padding-bottom: 72px; }
 @keyframes question-pick-bar-in {
   from { opacity: 0; transform: translate(-50%, 6px); }
 }

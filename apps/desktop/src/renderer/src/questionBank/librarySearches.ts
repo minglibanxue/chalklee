@@ -54,10 +54,9 @@ export interface LibrarySearch extends LibrarySearchConditions {
 }
 
 export interface LibrarySearchState {
-  /** The workspace these tabs belong to. */
+  /** The workspace these searches belong to. */
   root: string | null;
   searches: LibrarySearch[];
-  activeId: string;
 }
 
 export const MAX_SAVED_SEARCHES = 20;
@@ -98,74 +97,56 @@ export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchCondi
 }
 
 /**
- * Lists a search in a tab of its own: a tab with the same conditions is reused, and so is
- * the current tab while it still lists every question; otherwise a new tab opens at the end.
+ * The tab to list a search in: one with the same conditions, or the one in front while it still lists every question,
+ * which takes the conditions; null when it needs a new one.
  */
-export function showLibrarySearch(state: LibrarySearchState, conditions: LibrarySearchConditions): LibrarySearchState {
-  const same = state.searches.find(search => sameConditions(search, conditions));
-  if (same) return { ...state, activeId: same.id };
-  const current = state.searches.find(search => search.id === state.activeId);
-  const search = createLibrarySearch(conditions);
-  if (current && !hasConditions(current)) {
-    return { ...state, searches: state.searches.map(item => item === current ? search : item), activeId: search.id };
-  }
-  return { ...state, searches: [...state.searches, search], activeId: search.id };
-}
-
-/** Closes tabs; the current one gives way to its right neighbour, and closing them all leaves one listing every question. */
-export function closeLibrarySearches(state: LibrarySearchState, shouldClose: (search: LibrarySearch) => boolean, fresh: () => LibrarySearch): LibrarySearchState {
-  const remaining = state.searches.filter(search => !shouldClose(search));
-  if (remaining.length === state.searches.length) return state;
-  if (!remaining.length) {
-    const search = fresh();
-    return { ...state, searches: [search], activeId: search.id };
-  }
-  if (remaining.some(search => search.id === state.activeId)) return { ...state, searches: remaining };
-  const index = state.searches.findIndex(search => search.id === state.activeId);
-  const next = state.searches.slice(index + 1).find(search => remaining.includes(search)) ?? remaining.at(-1)!;
-  return { ...state, searches: remaining, activeId: next.id };
-}
-
-export function reorderLibrarySearch(state: LibrarySearchState, id: string, beforeId: string | null): LibrarySearchState {
-  const moving = state.searches.find(search => search.id === id);
-  if (!moving || (beforeId !== null && !state.searches.some(search => search.id === beforeId))) return state;
-  const next = state.searches.filter(search => search.id !== id);
-  next.splice(beforeId === null ? next.length : next.findIndex(search => search.id === beforeId), 0, moving);
-  return next.every((search, index) => search === state.searches[index]) ? state : { ...state, searches: next };
+export function tabForSearch(searches: readonly LibrarySearch[], frontId: string | null, conditions: LibrarySearchConditions): LibrarySearch | null {
+  return searches.find(search => sameConditions(search, conditions)) ?? searches.find(search => search.id === frontId && !hasConditions(search)) ?? null;
 }
 
 const storageKey = (root: string) => `chalklee.question-library.searches:${root}`;
 
-/** The workspace's search tabs as last left; a missing or damaged record starts with one tab listing every question. */
-export function loadLibrarySearches(root: string | null, matchAll: boolean): LibrarySearchState {
-  const fallback = () => { const search = createLibrarySearch({ matchAll }); return { root, searches: [search], activeId: search.id }; };
-  if (!root) return fallback();
+/** Where a search's tab is among the open ones. */
+export interface LibrarySearchPlace {
+  side: "main" | "beside";
+  /** Its place among the tabs of both sides. */
+  at: number | null;
+  /** In front on its side; `pressed` on the one last pressed of all. */
+  shown: boolean;
+  pressed: boolean;
+}
+export interface SavedLibrarySearch extends LibrarySearchPlace { search: LibrarySearch }
+
+/**
+ * The workspace's searches as last left. Records from before searches shared the documents' tabs always held one, so
+ * their plain 全部题目 is dropped and the rest stay behind the documents.
+ */
+export function loadLibrarySearches(root: string | null): SavedLibrarySearch[] {
+  if (!root) return [];
   try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey(root)) ?? "null") as { searches?: unknown; active?: unknown } | null;
-    const searches = (Array.isArray(parsed?.searches) ? parsed.searches : []).flatMap(item => {
+    const parsed = JSON.parse(localStorage.getItem(storageKey(root)) ?? "null") as { searches?: unknown; tabs?: unknown } | null;
+    return (Array.isArray(parsed?.searches) ? parsed.searches : []).flatMap((item): SavedLibrarySearch[] => {
       const conditions = parseConditions(item);
-      return conditions ? [createLibrarySearch(conditions)] : [];
+      if (!conditions || parsed!.tabs !== true && !hasConditions(conditions)) return [];
+      const { side, at, shown, pressed } = parsed!.tabs === true ? item as Record<string, unknown> : {} as Record<string, unknown>;
+      return [{ search: createLibrarySearch(conditions), side: side === "beside" ? "beside" : "main", at: typeof at === "number" && at >= 0 ? at : null, shown: shown === true, pressed: pressed === true }];
     }).slice(0, MAX_SAVED_SEARCHES);
-    if (!searches.length) return fallback();
-    const active = typeof parsed?.active === "number" ? searches[Math.min(Math.max(0, Math.floor(parsed.active)), searches.length - 1)] : searches[0];
-    return { root, searches, activeId: active.id };
   } catch {
-    return fallback();
+    return [];
   }
 }
 
-/** Keeps only the conditions; lists are searched again when the tabs come back. */
-export function saveLibrarySearches(state: LibrarySearchState) {
-  if (!state.root) return;
-  const searches = state.searches.slice(0, MAX_SAVED_SEARCHES);
+/** Keeps only the conditions and places; lists are searched again when the tabs come back. */
+export function saveLibrarySearches(root: string, searches: readonly SavedLibrarySearch[]) {
   const record = {
-    searches: searches.map(({ query, filters, selection, matchAll, sort, document, folders, kind }) => ({
+    tabs: true,
+    searches: searches.slice(0, MAX_SAVED_SEARCHES).map(({ search: { query, filters, selection, matchAll, sort, document, folders, kind }, side, at, shown, pressed }) => ({
       query, filters, selection, matchAll, ...(sort !== "default" ? { sort } : {}), ...(document ? { document } : {}), ...(folders.length ? { folders } : {}),
-      ...(kind === "knowledge" ? { kind } : {})
-    })),
-    active: Math.max(0, searches.findIndex(search => search.id === state.activeId))
+      ...(kind === "knowledge" ? { kind } : {}),
+      ...(side === "beside" ? { side } : {}), ...(at !== null ? { at } : {}), ...(shown ? { shown } : {}), ...(pressed ? { pressed } : {})
+    }))
   };
-  try { localStorage.setItem(storageKey(state.root), JSON.stringify(record)); } catch { /* Tabs come back only when storage is available. */ }
+  try { localStorage.setItem(storageKey(root), JSON.stringify(record)); } catch { /* Tabs come back only when storage is available. */ }
 }
 
 function parseConditions(value: unknown): LibrarySearchConditions | null {

@@ -469,7 +469,7 @@
 
 /* Page, solutions and zoom float over the bottom-right of the middle, like a status line that only covers its corner. */
 .app-shell .unified-document-content,
-.app-shell .question-library-frame {
+.app-shell .question-library-side {
   position: relative;
 }
 

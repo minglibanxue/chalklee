@@ -32,7 +32,7 @@ import { KnowledgeList } from "./KnowledgeList";
 import { KNOWLEDGE_SORTS, isKnowledgeSort, type KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
-import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionListPosition, type QuestionPaperQueue } from "./questionCardViewport";
+import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, readCardSnapshot, type OpenPaper, type QuestionSnapshotLoader } from "./questionSnapshotCache";
 import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
 import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
@@ -51,6 +51,8 @@ export interface QuestionLibraryViewProps {
   /** Whether the left tag sidebar is currently visible. */
   tagSidebarVisible?: boolean;
   /** Toggles the left tag sidebar so the teacher can filter by tags. */
+  /** In a split, where the left pane need not be its tags: they are picked from a list by the search box. */
+  inlineTags?: boolean;
   onToggleTagSidebar?(): void;
   onToggleBasket(location: QuestionBankLocation, copies: readonly QuestionBankLocation[]): void;
   /** Opens the paper in 文档, selects the question and marks the matched words. */
@@ -158,7 +160,7 @@ const ROOM_UPDATE_DELAY_MS = 160;
 const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, inlineTags = false, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders, kind, setKind, knowledge } = library;
   // Beside a paper knowledge is listed where the paper can take it.
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
@@ -202,12 +204,13 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const searchId = library.currentSearchId;
   const currentSearchRef = useRef(searchId);
   currentSearchRef.current = searchId;
-  const scrollPositions = useRef(new Map<string, QuestionListPosition>());
-  const shownSearchRef = useRef(searchId);
+  // Kept with the searches, so one comes back where it was on either side; a list just mounted has yet to go there.
+  const scrollPositions = library.scrollPositions;
+  const shownSearchRef = useRef(scrollPositions.has(searchId) ? null : searchId);
   // The saved offset may be inside a tall rich card, so give it its full height before restoring.
   // The scroll and resize listeners already track this position. Reading
   // scrollTop during render would also flush layout of the paper beside it.
-  const listPosition = scrollPositions.current.get(searchId);
+  const listPosition = scrollPositions.get(searchId);
   const restoringCard = shownSearchRef.current === searchId ? undefined : listPosition?.key;
   const selectedKey = selected ? questionKey(selected) : undefined;
   // One card is edited at a time; what its last edit did stays on it, with the undo.
@@ -302,16 +305,16 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   useLayoutEffect(() => {
     if (shownSearchRef.current === searchId) return;
     shownSearchRef.current = searchId;
-    if (listRef.current) restoreQuestionListPosition(listRef.current, listContentRef.current, scrollPositions.current.get(searchId));
+    if (listRef.current) restoreQuestionListPosition(listRef.current, listContentRef.current, scrollPositions.get(searchId));
   }, [searchId]);
-  const shownPlace = useRef({ active, searchId });
+  const shownPlace = useRef({ active: active && shownSearchRef.current === searchId, searchId });
   // A paper can finish rendering without a scroll event. Keep the anchor in
   // sync with that new geometry, not just the last wheel position.
   useLayoutEffect(() => {
     const list = listRef.current, content = listContentRef.current;
     if (!active || !list || !content) return;
     const remember = () => {
-      if (currentSearchRef.current === searchId && list.clientHeight) scrollPositions.current.set(searchId, readQuestionListPosition(list, content));
+      if (currentSearchRef.current === searchId && list.clientHeight) scrollPositions.set(searchId, readQuestionListPosition(list, content));
     };
     const observer = new ResizeObserver(remember);
     observer.observe(content);
@@ -321,7 +324,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
     const returning = active && (!shownPlace.current.active || shownPlace.current.searchId !== searchId);
     shownPlace.current = { active, searchId };
     const list = listRef.current, content = listContentRef.current;
-    const position = scrollPositions.current.get(searchId);
+    const position = scrollPositions.get(searchId);
     if (!returning || !list || !content || !position) return;
     // Replacing the hidden placeholders with real cards can adjust Chromium's
     // automatic scroll anchor. Restore the saved question and offset as their
@@ -589,7 +592,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
               {input ? <button type="button" className="question-bank-icon-button" title="清空关键词" aria-label="清空关键词" onClick={clearQuery}><X size={13} /></button> : null}
             </label>
             <div className="question-library-search-actions">
-              {beside ? (
+              {beside || inlineTags ? (
                 <BesideTagPicker library={library} active={active} count={tagConditionCount} />
               ) : onToggleTagSidebar ? (
                 <button
@@ -630,7 +633,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                 onChange={value => {
                   const picked = sortOptions.find(option => option.value === value);
                   if (!picked) return;
-                  scrollPositions.current.delete(searchId);
+                  scrollPositions.delete(searchId);
                   if (listRef.current) listRef.current.scrollTop = 0;
                   setSort(picked.value);
                 }}
@@ -711,7 +714,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
         <div className="question-library-list sidebar-overlay-scroll-area" ref={listRef} role="listbox" aria-label={knowledgeMode ? "知识" : "题目"} aria-busy={pending}
           onScroll={event => {
             papers.noteScroll(event.currentTarget.scrollTop);
-            if (active && shownSearchRef.current === searchId && event.currentTarget.clientHeight && listContentRef.current) scrollPositions.current.set(searchId, readQuestionListPosition(event.currentTarget, listContentRef.current));
+            if (active && shownSearchRef.current === searchId && event.currentTarget.clientHeight && listContentRef.current) scrollPositions.set(searchId, readQuestionListPosition(event.currentTarget, listContentRef.current));
           }}>
           <div className="question-library-list-content sidebar-overlay-scroll-content" ref={listContentRef}>
             {!library.workspaceRoot ? <div className="question-bank-empty"><SquareLibrary size={26} /><span>打开工作区后，即可在这里浏览其中所有 ChalkLee 的题目</span></div>

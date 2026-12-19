@@ -322,4 +322,4 @@
 
 /* The empty side of a split: its lists start at the top, next to the document. */
 .split-start-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.split-start-actions .start-page-secondary { display: inline-flex; align-items: center; gap: 6px; }
+.start-page-secondary:has(> svg) { display: inline-flex; align-items: center; gap: 6px; }

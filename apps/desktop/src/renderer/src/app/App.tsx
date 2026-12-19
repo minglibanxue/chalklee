@@ -9,8 +9,8 @@ import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
 import { DatabaseSearch, ListChevronsDownUp, ListChevronsUpDown } from "../ui/lucideBackports";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
-import { EMPTY_LIBRARY_FILTERS, knowledgeItemKey, libraryConditionLabels, questionKey as questionKeyOf, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
-import type { LibrarySearchConditions } from "../questionBank/librarySearches";
+import { assistantSearchConditions, EMPTY_LIBRARY_FILTERS, knowledgeItemKey, libraryConditionLabels, questionKey as questionKeyOf, useLibrarySearches, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
+import { hasConditions, loadLibrarySearches, saveLibrarySearches, type LibrarySearchConditions } from "../questionBank/librarySearches";
 import { ALL_QUESTIONS } from "../questionBank/tagSelection";
 import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
@@ -104,7 +104,7 @@ import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, 
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
-import { areaTabs, besideOpen, canWriteIn, currentTabId, useDocumentArea } from "./documentArea";
+import { areaTabs, besideOpen, canWriteIn, currentTabId, lastDocumentOn, restoreArea, useDocumentArea, type AreaRecord } from "./documentArea";
 import { otherSide, type SplitSide } from "./splitView";
 import { PaneHost } from "./PaneHost";
 import { documentStripTab, TabStrip, type StripTab } from "./TabStrip";
@@ -120,8 +120,7 @@ import { SourceChangeBanner, LoadingState, ErrorState } from "./viewStates";
 import { PluginRemoveDialog, PluginReviewDialog } from "../plugins/PluginDialogs";
 import { usePluginCenter } from "../plugins/usePluginCenter";
 import { PluginCenterSidebar, PluginCenterView } from "../plugins/PluginCenter";
-import { SearchTabMenu } from "./SearchTabMenu";
-import { TabManagerMenu } from "./TabManagerMenu";
+import { TabManagerMenu, type MenuTab } from "./TabManagerMenu";
 import { GlobalStatusBar, DocumentViewControls } from "./DocumentViewControls";
 import { SplitStartPage, StartPage } from "./StartPage";
 import { FirstRunTip } from "./FirstRunTip";
@@ -193,7 +192,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   /** The tree's context menu opens the header's workspace menu. */
   const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState<number | null>(null);
-  const { area, areaRef, setTabs, setActiveTabId, setBlankTabOpen, showSearch, closeSearch, joinSides, pressSide, moveTab } = useDocumentArea();
+  const { area, areaRef, restore: restoreAreaTabs, setTabs, setSearches, setActiveTabId, setBlankTabOpen, showDocument, showSearch, showSearchBeside, tuckSearch, closeSearches, claimSearches, joinSides, pressSide, moveTab, reorderTab } = useDocumentArea();
   const tabs = area.tabs;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -232,11 +231,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const treeFilterShown = treeFilterOpen || query !== "";
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  // 文档 and 题库 are places: they fill the left pane, the middle and the inspector. The assistant, the basket and the
-  // conversion tasks are switches that take the whole right pane in either place.
-  const [place, setPlace] = useState<WorkspacePlace>("documents");
-  const placeRef = useRef(place);
-  placeRef.current = place;
+  // The plugin center covers the middle while open; otherwise the tab in front says whether the teacher is at a document
+  // or searching. The assistant, the basket and the conversion tasks are switches that take the whole right pane.
+  const [pluginsOpen, setPluginsOpen] = useState(false);
+  // The left pane follows the tab in front; split, it stays as the teacher chose while they go between the two sides.
+  const [chosenPane, setChosenPane] = useState<"documents" | "library">("documents");
   const [rightPanel, setRightPanel] = useState<RightPanel>("inspector");
   const [inspectorExplicitOpen, setInspectorExplicitOpen] = useState(false);
   const [inspectorNarrow, setInspectorNarrow] = useState(() => window.matchMedia(INSPECTOR_COLLAPSE_MEDIA).matches);
@@ -255,6 +254,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // teacher selects on. From the question's or box's page, selecting the other kind turns to its page, and a cover,
   // contents, header or footer to the document's, where it opens over it.
   const [inspectorPage, setInspectorPage] = useState<ChalkLeeInspectorTab>("document");
+  // Each place remembers whether its inspector is open; the document's chosen section survives visits to the library.
+  const inspectorByPlaceRef = useRef<Partial<Record<WorkspacePlace, { open: boolean; explicit: boolean }>>>({});
   const inspectorPageRef = useRef(inspectorPage);
   inspectorPageRef.current = inspectorPage;
   const documentPageKept = useRef(false);
@@ -289,6 +290,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setRightPanel("inspector");
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
+    inspectorByPlaceRef.current.documents = { open: true, explicit: true };
   }, [chooseInspectorPage]);
   useEffect(() => {
     const media = window.matchMedia(INSPECTOR_COLLAPSE_MEDIA);
@@ -529,14 +531,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const insertBasketQuestionsRef = useRef(insertBasketQuestions);
   insertBasketQuestionsRef.current = insertBasketQuestions;
   const basketDropAcceptsRef = useRef<(filePath: string) => boolean>(() => false);
-  const [questionBankFocus, setQuestionBankFocus] = useState(0);
+  // The search whose box was last asked to take the caret.
+  const [searchFocus, setSearchFocus] = useState<{ id: string; seq: number } | null>(null);
   const [expandSourcesRequest, setExpandSourcesRequest] = useState(0);
   const [insertingQuestions, setInsertingQuestions] = useState(false);
   const treeFilterInputRef = useRef<HTMLInputElement>(null);
   const treeFilterToggleRef = useRef<HTMLButtonElement>(null);
   const appShellRef = useRef<HTMLElement>(null);
   const productBodyRef = useRef<HTMLElement>(null);
-  const tabStripRef = useRef<HTMLDivElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const tabMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -645,10 +647,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     : inspectorExplicitOpen;
   // Each side has one width, shared by all of its content.
   const assistantSection = !documentOnly && rightPanel === "assistant";
-  // The library list replaces the paper in the middle, with its tag tree on the left.
-  const libraryPlace = !documentOnly && place === "library";
   // The plugin center fills the left pane and the middle; it has no outline or properties of its own.
-  const pluginsPlace = !documentOnly && place === "plugins";
+  const pluginsPlace = !documentOnly && pluginsOpen;
   const rightPaneAvailable = !pluginsPlace || rightPanel !== "inspector";
   const [pluginCenterVisited, setPluginCenterVisited] = useState(false);
   if (pluginsPlace && !pluginCenterVisited) setPluginCenterVisited(true);
@@ -664,46 +664,69 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const assistantShown = assistantSection && inspectorVisible;
   const basketShown = !documentOnly && rightPanel === "basket" && inspectorVisible;
   const tasksShown = !documentOnly && rightPanel === "tasks" && inspectorVisible;
-  const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const inspectorShown = rightPanel === "inspector" && inspectorVisible;
   const inspectorTarget = activeChalkLeeInspectorTarget(publishedInspectorTarget, activeTab?.file.path, activeTab?.file.extension);
   // 排版 opens its panel beside the paper, so the split waits meanwhile; the right pane stays the teacher's.
-  const typesetOn = Boolean(inspectorTarget?.typeset?.on) && place === "documents";
+  const typesetOn = Boolean(inspectorTarget?.typeset?.on) && !pluginsPlace && Object.values(area.view.shown).includes(activeTabId);
   const splitOpen = !documentOnly && besideOpen(area);
   // Both sides show while they have room; otherwise one of them does, with the tabs of both, until there is room again.
   const splitRoom = !bodyWidth || bodyWidth - FIXED_LAYOUT_WIDTH - (sidebarVisible ? SIDEBAR_LIMITS.left.min : 0) - (inspectorVisible ? SIDEBAR_LIMITS.right.min : 0) >= SOURCE_BESIDE_MIN_TOTAL;
   const sidesShown = splitOpen && !typesetOn && !phone && splitRoom;
   const soloSide: SplitSide = !splitOpen ? "main" : typesetOn ? currentSide : area.view.focus;
   const sideVisible = (side: SplitSide) => sidesShown || side === soloSide;
-  const pairShown = sidesShown && place === "documents";
+  const pairShown = sidesShown && !pluginsPlace;
+  // Next to a document that takes questions a search puts them in it; anywhere else it is the whole library.
+  const searchOn = (side: SplitSide) => !pluginsPlace && sideVisible(side) && area.searches.some(search => search.id === area.view.shown[side]) ? area.view.shown[side] : null;
+  const takesQuestions = (side: SplitSide) => tabs.some(tab => tab.file.fileId === area.view.shown[side] && tab.file.extension === "chalklee" && !tab.layoutSample);
+  const bankSide: SplitSide | null = !pairShown ? null : searchOn("main") && takesQuestions("beside") ? "main" : searchOn("beside") && takesQuestions("main") ? "beside" : null;
+  const bankShown = bankSide !== null;
+  const shownSearchId = bankSide && searchOn(bankSide);
+  const pressedSide = pairShown ? area.view.focus : soloSide;
+  // At a search: its list, its question's properties and what is ticked in it stand in for the document's.
+  const libraryPlace = !documentOnly && bankSide !== pressedSide && searchOn(pressedSide) !== null;
+  const place: WorkspacePlace = pluginsPlace ? "plugins" : libraryPlace ? "library" : "documents";
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const librarySide = libraryPlace ? pressedSide : searchOn("beside") ? "beside" : "main";
+  // Beside a PDF the whole library keeps what is ticked in it, also while the teacher is at the PDF.
+  const libraryInSight = libraryPlace || pairShown && !bankShown && searchOn(librarySide) !== null;
+  const leftPane: WorkspacePlace = place === "plugins" || !pairShown ? place : chosenPane === "library" && searchOn(librarySide) ? "library" : "documents";
+  if (!pairShown && place !== "plugins" && chosenPane !== place) setChosenPane(place);
+  const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const besideTab = pairShown ? tabs.find(tab => tab.file.fileId === area.view.shown[otherSide(currentSide)]) ?? null : null;
-  const shownSearchId = area.searches.find(id => id === area.view.shown[area.searchSide]) ?? null;
-  const bankShown = place === "documents" && shownSearchId !== null && sideVisible(area.searchSide);
   const minCenterWidth = pairShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
   if (assistantSection && !assistantMounted) setAssistantMounted(true);
-  // The library takes the middle and right panes too; the papers stay open behind it.
-  const library = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: libraryPlace, notify });
-  // Beside a paper the library lists passing searches of its own; the library's tabs stay as they are.
-  const bankLibrary = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: bankShown, notify, persist: false });
-  useLayoutEffect(() => { if (shownSearchId && shownSearchId !== bankLibrary.currentSearchId) bankLibrary.activateSearch(shownSearchId); }, [shownSearchId, bankLibrary.currentSearchId]);
-  const [libraryMounted, setLibraryMounted] = useState(false);
-  if (libraryPlace && !libraryMounted) setLibraryMounted(true);
-  // The strips hold the papers in 文档, one for each side of the split, and the searches in 本地搜索.
+  const searches = useLibrarySearches({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: searchOn("main") !== null || searchOn("beside") !== null, notify });
+  const sideLibraries: Record<SplitSide, ReturnType<typeof useQuestionLibrary>> = {
+    main: useQuestionLibrary(searches, { searchId: searchOn("main"), active: searchOn("main") !== null, beside: bankSide === "main" }),
+    beside: useQuestionLibrary(searches, { searchId: searchOn("beside"), active: searchOn("beside") !== null, beside: bankSide === "beside" })
+  };
+  const library = sideLibraries[librarySide], bankLibrary = sideLibraries[bankSide ?? "beside"];
+  // A search closed, or gone with the split, is forgotten with what was set up for it.
+  useEffect(() => {
+    const open = new Set(area.searches.map(search => search.id)), beside = splitOpen ? open : new Set<string>();
+    searches.keepSearches(open);
+    setReplacingSearches(current => [...current].every(id => beside.has(id)) ? current : new Set([...current].filter(id => beside.has(id))));
+    setBankPinned(current => current && !beside.has(current.searchId) ? null : current);
+    setKnowledgeBeside(current => current && !beside.has(current.searchId) ? null : current);
+  }, [area.searches, splitOpen]);
+  // One opened beside a document and then narrowed by the teacher is theirs, and stays in the tabs once the split ends.
+  useEffect(() => {
+    claimSearches(searches.searches.filter(search => hasConditions(search) && !replacingSearches.has(search.id) && knowledgeBeside?.searchId !== search.id).map(search => search.id));
+  }, [area.searches, searches.searches, replacingSearches, knowledgeBeside]);
+  // Each side's list is mounted once it shows a search, then kept, so going to a document and back does not draw it again.
+  const [librariesMounted, setLibrariesMounted] = useState<Record<SplitSide, boolean>>({ main: false, beside: false });
+  for (const side of ["main", "beside"] as const) if (searchOn(side) && !librariesMounted[side]) setLibrariesMounted({ ...librariesMounted, [side]: true });
+  const libraryMounted = librariesMounted.main || librariesMounted.beside;
+  // One strip of tabs, or one for each side of the split.
   const stripSides: readonly SplitSide[] = pairShown ? ["main", "beside"] : ["main"];
-  const tabReorder = useTabReorder(libraryPlace ? [tabStripRef] : stripSides.map(side => sideStripRefs[side]), libraryPlace ? library.searches.map(search => search.id) : tabs.map(tab => tab.viewId), (id, beforeId, strip) => {
-    if (libraryPlace) { library.reorderSearch(id, beforeId); return; }
-    const tab = tabs.find(item => item.viewId === id), before = tabs.find(item => item.viewId === beforeId);
-    if (tab && pairShown && tab.side !== stripSides[strip]) { moveTab(tab.file.fileId, stripSides[strip], before?.file.fileId ?? null); return; }
-    setTabs(current => {
-      const tab = current.find(tab => tab.viewId === id);
-      if (!tab || (beforeId !== null && !current.some(tab => tab.viewId === beforeId))) return current;
-      const next = current.filter(tab => tab.viewId !== id);
-      const index = beforeId === null ? next.length : next.findIndex(tab => tab.viewId === beforeId);
-      next.splice(index, 0, tab);
-      return next.every((tab, index) => tab === current[index]) ? current : next;
-    });
+  const tabReorder = useTabReorder(stripSides.map(side => sideStripRefs[side]), [...area.order], (id, beforeId, strip) => {
+    const tabIdOf = (key: string | null) => tabs.find(item => item.viewId === key)?.file.fileId ?? key;
+    const moving = areaTabs(area).find(item => item.id === tabIdOf(id));
+    if (pairShown && moving && moving.side !== stripSides[strip]) moveTab(moving.id, stripSides[strip], tabIdOf(beforeId));
+    else reorderTab(id, beforeId);
   }, () => pairShown);
   const assistantActivity = useAssistantActivity(documentOnly ? null : workspace?.root.path ?? null);
   /**
@@ -790,8 +813,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   } : null, [basketWorkspaceRoot, pickedKeys, pickedIdsByPath]);
   // 移出题库: questions the teacher took out of the library. Open papers are saved first, as for the basket, so every
   // copy of each question is known; the library reports what happened above its list, elsewhere a toast does.
-  const libraryPlaceRef = useRef(libraryPlace);
-  libraryPlaceRef.current = libraryPlace;
+  const libraryInSightRef = useRef(libraryInSight);
+  libraryInSightRef.current = libraryInSight;
   const questionRemovals = useQuestionRemovals(basketWorkspaceRoot, async paths => {
     const releases: Array<() => void> = [];
     try {
@@ -801,7 +824,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       throw error;
     }
     return () => releases.reverse().forEach(release => release());
-  }, change => { if (!libraryPlaceRef.current) notify(removalChangeText(change), Boolean(change.error)); });
+  }, change => { if (!libraryInSightRef.current) notify(removalChangeText(change), Boolean(change.error)); });
   const workspaceIndex = workspaceEntries(workspace?.root);
   const skillFolders = useMemo(() => workspace ? skillFoldersOf(workspaceIndex.files
     .filter(file => /[/\\]skill\.md$/i.test(file.path))
@@ -815,9 +838,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return file && !openPaths.has(file.path) ? [{ file, openedAt: recent.openedAt }] : [];
     });
   }, [workspaceIndex, tabs, recentDocuments]);
-  const startPage = <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
+  const startPage = (side: SplitSide) => <StartPage overview={overview} recent={recentFiles} rootPath={workspace?.root.path ?? ""} hasWorkspace={Boolean(workspace)}
     loading={workspaceLoading} error={workspaceError} canCreate={Boolean(workspace) && !creatingEntry}
-    onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onOpenWorkspace={() => void chooseWorkspaceFolder()}
+    onCreate={() => startTreeCreation("chalklee")} onOpen={openFile} onSearch={() => searchFromBlankTab(side)} onOpenWorkspace={() => void chooseWorkspaceFolder()}
     onConnectRemote={window.chalkLee.browser || documentOnly ? undefined : () => setConnectRemoteOpen(true)} />;
   const treeDirectoryPaths = workspaceIndex.directoryPaths;
   const anyTreeExpanded = useMemo(() => treeDirectoryPaths.some(path => expanded.has(path)), [treeDirectoryPaths, expanded]);
@@ -860,9 +883,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }, []);
 
-  // What either side comes to show is read then, as after its neighbour closes or a workspace is restored.
+  // What either side comes to show is read then, as after its neighbour closes or a workspace is restored; so is the
+  // document behind a search, which questions found there go into.
   useEffect(() => {
-    for (const id of new Set(Object.values(area.view.shown))) {
+    for (const id of new Set([...Object.values(area.view.shown), currentTabId(area)])) {
       const tab = area.tabs.find(item => item.file.fileId === id);
       if (tab && !tab.content && !tab.loading && !tab.error) void readTab(tab.file);
     }
@@ -882,7 +906,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const tab = tabsRef.current.find(item => item.file.fileId === fileId), before = tab?.figures;
     // Done while the teacher is in another document or place, it is told as a finished conversion is; the tab and the
     // document's own notice tell the rest.
-    if (tab && before?.running && !figures.running && !(activeTabIdRef.current === fileId && placeRef.current === "documents")) {
+    if (tab && before?.running && !figures.running && !(Object.values(areaRef.current.view.shown).includes(fileId) && placeRef.current !== "plugins")) {
       const name = withoutDocumentExtension(tab.file.name), drawn = figures.pending > before.pending;
       notify(drawn ? `《${name}》有 ${figures.pending} 张重画图待核对` : `《${name}》的题图没有画成，仍是原图`, !drawn);
     }
@@ -945,6 +969,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!automatic) notify("已保存");
   }, []);
 
+  const { restoreSearches } = searches;
   const restoreTabs = useCallback((snapshot: WorkspaceSnapshot) => {
     const { byPath } = workspaceEntries(snapshot.root);
     const requestedPath = new URLSearchParams(window.location.search).get("file");
@@ -971,23 +996,36 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (requestedFile && !restoredFiles.some(file => file.fileId === requestedFile.fileId)) restoredFiles.push(requestedFile);
     const beside = new Set(saved.besidePaths), originals = new Set(saved.originalPaths);
     const initialTabs: OpenTab[] = restoredFiles.map(file => ({ ...createTab(file), side: beside.has(file.path) ? "beside" : "main", ...(originals.has(file.path) ? { original: true } : {}) }));
-    setTabs(initialTabs);
-    const besideFiles = restoredFiles.filter(file => beside.has(file.path));
-    if (besideFiles.length && besideFiles.length < restoredFiles.length) {
-      const besideFile = besideFiles.find(file => file.path === saved.besideActivePath) ?? besideFiles[0];
-      const mainFile = restoredFiles.find(file => file.path === saved.mainActivePath && !beside.has(file.path)) ?? restoredFiles.find(file => !beside.has(file.path))!;
-      setActiveTabId(mainFile.fileId);
-      setActiveTabId(besideFile.fileId);
+    const restoredSearches = loadLibrarySearches(snapshot.root.path);
+    const order = initialTabs.map(tab => tab.viewId);
+    for (const { search, at } of restoredSearches) order.splice(at ?? order.length, 0, search.id);
+    const tabAt = (path: string | null) => initialTabs.find(tab => tab.file.path === path)?.file.fileId;
+    const activeFile = requestedFile ?? restoredFiles.find((file) => file.path === saved.activePath) ?? restoredFiles[0];
+    const searchesShown = requestedFile ? [] : restoredSearches.filter(item => item.shown);
+    const record: AreaRecord = {
+      tabs: initialTabs, order, searches: restoredSearches.map(({ search, side }) => ({ id: search.id, side })),
+      shown: [tabAt(saved.mainActivePath), tabAt(saved.besideActivePath), activeFile?.fileId,
+        ...searchesShown.filter(item => !item.pressed).map(item => item.search.id), ...(searchesShown.some(item => item.pressed) ? [] : [activeFile?.fileId]), ...searchesShown.filter(item => item.pressed).map(item => item.search.id)]
+    };
+    restoreSearches(snapshot.root.path, restoredSearches.map(item => item.search));
+    restoreAreaTabs(record);
+    if (besideOpen(restoreArea(record))) {
       // Split again as it was left, with the room for it.
       splitRestoreRef.current = { restoreLeft: true, restoreRight: { explicit: false } };
       prevBesideSidebarsRef.current = { left: false, right: false };
       setSidebarOpen(false);
       setInspectorOpen(false);
     }
-    const activeFile = requestedFile ?? restoredFiles.find((file) => file.path === saved.activePath) ?? restoredFiles[0];
-    setActiveTabId(activeFile?.fileId ?? null);
     if (activeFile) void readTab(activeFile);
-  }, [documentOnly, readTab]);
+  }, [documentOnly, readTab, restoreSearches]);
+  // A workspace come to by opening one of its files keeps its searches, behind that file.
+  useEffect(() => {
+    const root = workspace?.root.path ?? null;
+    if (documentOnly || searches.root === root) return;
+    const saved = loadLibrarySearches(root);
+    restoreSearches(root, saved.map(item => item.search));
+    setSearches(saved.map(item => ({ id: item.search.id, side: "main" })));
+  }, [documentOnly, workspace?.root.path, searches.root]);
 
   useEffect(() => {
     let disposed = false;
@@ -1029,7 +1067,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       paths: kept.map(tab => tab.file.path), activePath,
       ...(splitOpen ? {
         besidePaths: kept.filter(tab => tab.side === "beside").map(tab => tab.file.path),
-        mainActivePath: pathOf(area.view.shown.main), besideActivePath: pathOf(area.view.shown.beside),
+        mainActivePath: pathOf(lastDocumentOn(area, "main")), besideActivePath: pathOf(lastDocumentOn(area, "beside")),
         originalPaths: kept.filter(tab => tab.original).map(tab => tab.file.path)
       } : {})
     };
@@ -1037,6 +1075,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (sessionRoot) localStorage.setItem(`${SESSION_KEY}:${sessionRoot}`, JSON.stringify(session));
     // Also once the first restore finishes, so the workspace has its own record before the teacher switches away.
   }, [documentOnly, activeTabId, tabs, area.view, splitOpen, sessionRoot, workspaceLoading]);
+  // The searches come back with the tabs, in their places among them. They carry their own workspace, so a switch never
+  // saves one workspace's under another.
+  useEffect(() => {
+    if (documentOnly || !sessionRoot || searches.root !== sessionRoot || !initializedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const { shown, focus } = area.view;
+      const kept = areaTabs(area).filter(tab => tab.kind === "search" ? !area.searches.some(search => search.id === tab.id && search.passing)
+        : !tab.kind && !tabs.some(item => item.file.fileId === tab.id && item.layoutSample));
+      saveLibrarySearches(sessionRoot, kept.flatMap(({ id, side }, at) => {
+        const search = searches.searches.find(item => item.id === id);
+        return search ? [{ search, side, at, shown: shown[side] === id, pressed: shown[focus] === id }] : [];
+      }));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [documentOnly, area, searches.searches, searches.root, sessionRoot, workspaceLoading]);
 
   useEffect(() => {
     if (documentOnly) document.title = activeTab ? `${activeTab.dirty ? "• " : ""}${activeTab.file.name} · ChalkLee` : "文档预览 · ChalkLee";
@@ -1282,8 +1335,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   // Hiding the file sidebar unmounts a focused filter without a blur event.
   useEffect(() => {
-    if (place !== "documents" || !sidebarVisible) setTreeFilterOpen(false);
-  }, [place, sidebarVisible]);
+    if (leftPane !== "documents" || !sidebarVisible) setTreeFilterOpen(false);
+  }, [leftPane, sidebarVisible]);
 
   const handleActivePreviewRuntime = useCallback((runtime: ActivePreviewRuntime) => {
     if (sidebarResizeActiveRef.current) {
@@ -1853,7 +1906,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           setTreeSelectedPath(file.path);
           rememberRecentFiles([file]);
           setExpanded(current => new Set([...current, snapshot.root.path, ...(findWorkspaceDirectoryTrail(snapshot.root, file.path) ?? [])]));
-          setActiveTabId(file.fileId);
+          // In the background it takes the original's place, also out of sight behind a search.
+          if (!background) setActiveTabId(file.fileId);
         }
         void readTab(file);
         return;
@@ -2271,14 +2325,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   /** 分屏 on the toolbar: an empty side to choose from, or both sides' documents back in one. */
   function toggleSplit() {
-    if (pairShown) { closeSplit(); return; }
+    if (pairShown) { joinSides(); return; }
     if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) { notify("窗口太窄，放不下分屏，把窗口拉宽一些再试"); return; }
     if (!splitOpen) showBlankTab("beside");
     makeRoomBeside({ keepLeft: true });
-  }
-  function closeSplit() {
-    for (const id of area.searches) forgetSearch(id);
-    joinSides();
   }
   const toggleSplitRef = useRef(toggleSplit);
   toggleSplitRef.current = toggleSplit;
@@ -2289,16 +2339,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /**
    * 替换 on a question: the library opens beside its paper, listing questions with the same topics and of the same type,
    * any of which takes its place. Asked again from another question, the list starts over from that one.
-   * From a card in 本地搜索 it opens beside the paper open in 文档 with that search, the card pinned at the top and selected.
+   * From a card in a search that search itself comes over beside the document, the card pinned at the top and selected.
    */
   function openBankBeside(
     path: string,
     start: { request: QuestionReplaceRequest } | { knowledge: { id: string; title: string; tags: readonly string[] } }
-      | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars; mode?: "search" | "replace"; /** An open search to list over again. */ over?: string }
+      | { conditions: LibrarySearchConditions; sidebars?: BesideSidebars; /** An open search to list over again. */ over?: string }
+      | { searchId: string; chosen: QuestionBankResult; sidebars: BesideSidebars }
   ): string | undefined {
     const owner = activeTab;
     if (documentOnly || !owner || owner.file.path !== path || (("request" in start || "knowledge" in start) && place !== "documents")) return;
-    const mode: "search" | "replace" = "request" in start || "knowledge" in start ? "replace" : (start.mode ?? "replace");
+    const mode: "search" | "replace" = "conditions" in start ? "search" : "replace";
     if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
       notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
       return;
@@ -2307,22 +2358,25 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if ("request" in start) searchId = listLike(path, start.request);
     else if ("knowledge" in start) searchId = listLikeKnowledge(path, start.knowledge);
     else {
-      searchId = bankLibrary.startSearch(start.conditions, mode === "replace" ? replacingSearch() : start.over);
       bankAutoRef.current = null;
       bankAutoKnowledgeRef.current = null;
-      if (start.chosen) {
-        bankLibrary.select(start.chosen);
-        setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
-      } else setBankPinned(null);
+      searchId = "searchId" in start ? start.searchId : searches.startSearch(start.conditions, { over: start.over });
+      setBankPinned("searchId" in start ? { searchId, conditionsKey: librarySearchConditionsKey(library), item: start.chosen } : null);
     }
     setReplacingSearches(current => new Set([...current].filter(id => id !== searchId).concat(mode === "replace" ? [searchId] : [])));
-    showSearch(searchId);
+    setSearchFocus(null);
+    showSearchBeside(searchId);
     if (!splitOpen || !pairShown) makeRoomBeside("sidebars" in start ? { sidebars: start.sidebars } : {});
     return searchId;
   }
-  /** The one search that replaces, listed over again for each question asked about. */
+  /** The one search opened to replace, listed over again for each question asked about; never one of the teacher's own. */
   function replacingSearch() {
-    return areaRef.current.searches.find(id => replacingSearches.has(id));
+    return areaRef.current.searches.find(search => search.passing && replacingSearches.has(search.id))?.id;
+  }
+  /** The teacher's search last looked at, with one beside the document first. */
+  function lastSearch(side?: SplitSide) {
+    const among = area.searches.filter(search => !replacingSearches.has(search.id) && (!side || search.side === side)).map(search => search.id);
+    return area.view.recent.findLast(id => among.includes(id)) ?? among.at(-1);
   }
   const openBankBesideRef = useRef(openBankBeside);
   openBankBesideRef.current = openBankBeside;
@@ -2334,15 +2388,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const tab = activeTab;
     if (bankShown) { closeBankBeside(); return; }
     if (!tab) return;
-    // One opened before comes back as it was left; more are started from an empty tab beside.
-    const open = area.searches.at(-1);
-    if (open) { showSearch(open); makeRoomBeside(); return; }
-    startSearchBeside(tab);
+    // One opened before comes over as it was left; more are started from an empty tab.
+    const open = lastSearch(otherSide(currentSide)) ?? lastSearch();
+    if (!open) { startSearchBeside(tab); return; }
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) { notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试"); return; }
+    showSearchBeside(open);
+    makeRoomBeside();
   }
   function startSearchBeside(tab: OpenTab) {
     openBankBeside(tab.file.path, {
-      mode: "search",
-      conditions: { kind: bankLibrary.kind, query: "", selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, matchAll: false }
+      conditions: { query: "", selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, matchAll: false }
     });
   }
   const toggleLibraryBesideRef = useRef(toggleLibraryBeside);
@@ -2364,13 +2419,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /** Knowledge with the piece's knowledge points, any of them; without any, the words of its name. */
   function listLikeKnowledge(path: string, piece: { id: string; title: string; tags: readonly string[] }) {
     const words = piece.tags.length ? "" : knowledgeTitleWords(piece.title);
-    const over = replacingSearch(), searchId = bankLibrary.startSearch({
+    const over = replacingSearch(), searchId = searches.startSearch({
       kind: "knowledge",
       query: words,
       selection: piece.tags.length ? { scope: "tags", nodes: piece.tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
       filters: EMPTY_LIBRARY_FILTERS,
       matchAll: false
-    }, over);
+    }, { over });
     setBankPinned(null);
     bankAutoRef.current = null;
     bankAutoKnowledgeRef.current = { searchId, id: piece.id, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
@@ -2380,7 +2435,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // rather than showing the piece alone; the condition bar shows what is left.
   useEffect(() => {
     const auto = bankAutoKnowledgeRef.current, response = bankLibrary.knowledge;
-    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.includes(auto.searchId)) bankAutoKnowledgeRef.current = null; return; }
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.some(search => search.id === auto.searchId)) bankAutoKnowledgeRef.current = null; return; }
     if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
     auto.seen = response;
     auto.conditions.add(bankConditionsKey);
@@ -2398,12 +2453,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [bankShown, bankLibrary.knowledge, bankLibrary.pending, bankLibrary.currentSearchId]);
   /** Questions with the same topics, any one of them, and of the same type. */
   function listLike(path: string, request: QuestionReplaceRequest) {
-    const searchId = bankLibrary.startSearch({
+    const searchId = searches.startSearch({
       selection: request.tags.length ? { scope: "tags", nodes: request.tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
       filters: { ...EMPTY_LIBRARY_FILTERS, type: request.type },
       // Any one of its topics is enough to be worth a look; the teacher can ask for all of them.
       matchAll: false
-    }, replacingSearch());
+    }, { over: replacingSearch() });
     setBankPinned(null);
     bankAutoKnowledgeRef.current = null;
     bankAutoRef.current = { searchId, request, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
@@ -2413,7 +2468,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // drop the remaining condition) rather than opening with only the unclickable question itself; the condition bar shows what is left.
   useEffect(() => {
     const auto = bankAutoRef.current, response = bankLibrary.response;
-    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.includes(auto.searchId)) bankAutoRef.current = null; return; }
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.some(search => search.id === auto.searchId)) bankAutoRef.current = null; return; }
     if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
     auto.seen = response;
     auto.conditions.add(bankConditionsKey);
@@ -2427,7 +2482,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     else auto.widening = false;
   }, [bankShown, bankLibrary.response, bankLibrary.pending, bankLibrary.currentSearchId]);
 
-  /** 本地搜索's card for the paper open in 文档: back to the paper, with the same search beside it and the card pinned at top. */
+  /** 替换 on a search's card: back to the document, with that search beside it and the card pinned at the top. */
   function replaceFromLibrary(item: QuestionBankResult) {
     const paper = activeTab;
     if (!paper || !questionInsertTarget.title) return;
@@ -2440,13 +2495,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const docRestoreRight = rightPanel === "inspector"
       ? (rememberedDocInspector.open && !inspectorNarrow ? { explicit: rememberedDocInspector.explicit } : null)
       : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null);
-    const sidebars: BesideSidebars = { restoreLeft: sidebarVisible, restoreRight: docRestoreRight };
-    showPlace("documents");
-    openBankBeside(paper.file.path, {
-      conditions: { query: library.query, filters: library.filters, selection: library.selection, matchAll: library.matchAll, sort: library.sort, document: library.document, folders: library.folders },
-      chosen: item,
-      sidebars
-    });
+    library.select(item);
+    openBankBeside(paper.file.path, { searchId: library.currentSearchId, chosen: item, sidebars: { restoreLeft: sidebarVisible, restoreRight: docRestoreRight } });
     // Bring the paper's current target question into view once the paper becomes visible and settles into split width.
     const targetId = inspectorTarget?.caretQuestion?.id;
     if (targetId) {
@@ -2503,7 +2553,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const tagged = own.length ? await window.chalkLee.searchQuestionBank({ query: "", tagUnits: own.map(tag => [tag]), tagMatch: "any", limit: 1 }).then(found => found.total > 0, () => true) : false;
     const tags = tagged ? own : [];
     const searchId = (options.opener ?? openBankBesideRef.current)(path, {
-      mode: "search",
       conditions: {
         query: tags.length ? "" : knowledgeTitleWords(title),
         selection: tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
@@ -2511,7 +2560,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         matchAll: false
       },
       ...(options.sidebars ? { sidebars: options.sidebars } : {}),
-      over: areaRef.current.searches.find(id => id === knowledgeBeside?.searchId)
+      over: areaRef.current.searches.find(search => search.id === knowledgeBeside?.searchId)?.id
     });
     if (searchId) setKnowledgeBeside({ searchId, title, placed: [...(options.placed ?? [])] });
   }
@@ -2560,24 +2609,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showPlace("documents");
   }
 
-  /** A paper's piece of knowledge in 本地搜索: the knowledge with its name, in a tab of its own. */
+  /** A paper's piece of knowledge in the library: the knowledge with its name, in a search of its own. */
   showKnowledgeInBankRef.current = title => {
-    library.showConditions({ query: title, filters: EMPTY_LIBRARY_FILTERS, selection: ALL_QUESTIONS, matchAll: false, kind: "knowledge" });
-    showPlace("library");
+    listInLibrary({ query: title, filters: EMPTY_LIBRARY_FILTERS, selection: ALL_QUESTIONS, matchAll: false, kind: "knowledge" });
   };
 
-  /** What was set up for a search beside a paper goes with it. */
-  function forgetSearch(id: string) {
-    bankLibrary.closeSearches(search => search.id === id);
-    if (bankPinned?.searchId === id) setBankPinned(null);
-    if (knowledgeBeside?.searchId === id) setKnowledgeBeside(null);
-  }
   function closeSearchTab(id: string) {
-    forgetSearch(id);
-    closeSearch(id);
+    closeSearches(search => search.id === id);
   }
+  /** Puts away the search beside the document: one opened for it closes, the teacher's own stays in the tabs. */
   function closeBankBeside() {
-    if (shownSearchId) closeSearchTab(shownSearchId);
+    const open = area.searches.find(search => search.id === shownSearchId);
+    if (!open) return;
+    if (open.passing) { closeSearchTab(open.id); return; }
+    tuckSearch(open.id);
+    setReplacingSearches(current => new Set([...current].filter(id => id !== open.id)));
+    setBankPinned(null);
   }
   const closeBankBesideRef = useRef(closeBankBeside);
   closeBankBesideRef.current = closeBankBeside;
@@ -2897,21 +2944,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     closeTabs((tab) => tab.file.fileId === fileId);
   }
 
-  function closeTabs(shouldClose: (tab: OpenTab) => boolean) {
+  /** Whether they closed: not when the teacher keeps their unsaved changes. */
+  function closeTabs(shouldClose: (tab: OpenTab) => boolean): boolean {
     const closing = tabs.filter(shouldClose);
-    if (!closing.length) return;
+    if (!closing.length) return true;
     const dirty = closing.filter((tab) => tab.dirty);
     // A template's sample has unsaved changes only to its template.
     const question = dirty.length === 1 && dirty[0].layoutSample
       ? dirty[0].layoutSample.isNew ? "新建的模板还没有保存，确定放弃并关闭吗？" : `对模板“${dirty[0].layoutSample.name}”的修改还没有保存，确定放弃并关闭吗？`
       : `有 ${dirty.length} 份文档尚未保存，确定放弃更改并关闭吗？`;
-    if (dirty.length && !window.confirm(question)) return;
+    if (dirty.length && !window.confirm(question)) return false;
 
     rememberRecentFiles(closing.map((tab) => tab.file));
     // Release the document and its editor commands in the same render that removes the tab.
     setPublishedInspectorTarget(current => current && closing.some(tab => tab.file.path === current.filePath) ? null : current);
     // Each side that loses its tab shows the neighbour.
     setTabs(current => current.filter(tab => !closing.some(item => item.viewId === tab.viewId)));
+    return true;
+  }
+  function closeTabsAndSearches(shouldClose: (id: string) => boolean) {
+    if (closeTabs(tab => shouldClose(tab.file.fileId))) closeSearches(search => shouldClose(search.id));
   }
 
   function reloadTab(tab: OpenTab) {
@@ -3045,19 +3097,40 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     resizeSidebar(side, DEFAULT_SIDEBAR_WIDTHS[side]);
   }
 
-  // Each place remembers whether its inspector is open; the document's chosen section survives visits to the library.
-  const inspectorByPlaceRef = useRef<Partial<Record<WorkspacePlace, { open: boolean; explicit: boolean }>>>({});
-  /** Brings a place into the left pane and the middle; an open conversation, basket or task list stays on the right. */
+  const shownPlaceRef = useRef({ place, split: pairShown, open: inspectorOpen, explicit: inspectorExplicitOpen });
+  useLayoutEffect(() => {
+    const from = shownPlaceRef.current;
+    shownPlaceRef.current = { place, split: pairShown, open: inspectorOpen, explicit: inspectorExplicitOpen };
+    // Split, the right pane stays as it is while the teacher goes between the two sides.
+    if (from.place === place || from.split || pairShown || rightPanel !== "inspector") return;
+    inspectorByPlaceRef.current[from.place] = { open: from.open, explicit: from.explicit };
+    const remembered = inspectorByPlaceRef.current[place] ?? { open: true, explicit: false };
+    // Narrow windows show one side pane at a time: the place just chosen.
+    setInspectorOpen(remembered.open && !inspectorNarrow);
+    setInspectorExplicitOpen(remembered.explicit);
+  });
+  /** Goes to the documents, a search or the plugin center; an open conversation, basket or task list stays on the right. */
   function showPlace(next: WorkspacePlace) {
-    if (next === place) return;
-    if (rightPanel === "inspector") {
-      inspectorByPlaceRef.current[place] = { open: inspectorOpen, explicit: inspectorExplicitOpen };
-      const remembered = inspectorByPlaceRef.current[next] ?? { open: true, explicit: false };
-      // Narrow windows show one side pane at a time: the place just chosen.
-      setInspectorOpen(remembered.open && !inspectorNarrow);
-      setInspectorExplicitOpen(remembered.explicit);
-    }
-    setPlace(next);
+    setPluginsOpen(next === "plugins");
+    if (next === "documents") showDocument();
+    else if (next === "library") showLibrary();
+  }
+  /** The search in sight, else the one last looked at, or a new one with none open: in front, or across from the document once split. */
+  function showLibrary() {
+    setPluginsOpen(false);
+    const { shown, focus } = area.view;
+    const sides: SplitSide[] = sidesShown ? [focus, otherSide(focus)] : [soloSide];
+    const inSight = sides.map(side => area.searches.find(search => search.id === shown[side])?.id).find(Boolean);
+    const id = inSight ?? lastSearch() ?? searches.startSearch();
+    if (!inSight) (sidesShown ? showSearchBeside : showSearch)(id);
+    focusSearch(id);
+  }
+  /** Lists these conditions in the library, in a search with the same ones or one of their own. */
+  function listInLibrary(conditions: LibrarySearchConditions) {
+    const among = area.searches.filter(search => !replacingSearches.has(search.id) && knowledgeBeside?.searchId !== search.id).map(search => search.id);
+    const id = searches.showConditions(conditions, among, searchOn(librarySide) ?? lastSearch() ?? null);
+    setPluginsOpen(false);
+    (sidesShown ? showSearchBeside : showSearch)(id);
   }
   // Callers that waited on a file read act on the panes as they are now.
   const showPlaceRef = useRef(showPlace);
@@ -3065,13 +3138,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** The left rail: another place switches to it, the current one shows or hides the left pane. */
   function selectPlace(next: WorkspacePlace) {
-    if (next === place && sidebarVisible) { setSidebarOpen(false); return; }
+    if (next === leftPane && sidebarVisible) { setSidebarOpen(false); return; }
     // On a phone the search results come first; their tag tree opens from the list.
     if (phone && next === "library") { setSidebarOpen(false); setInspectorOpen(false); showPlace(next); return; }
+    showLeftPane();
+    if (next !== "plugins") setChosenPane(next);
+    // Split, both the document and the search are in sight: only the left pane changes.
+    if (pairShown && (next === "documents" || next === "library" && (searchOn("main") || searchOn("beside")))) return;
+    showPlace(next);
+  }
+  function showLeftPane() {
     setSidebarOpen(true);
     if (inspectorNarrow) setInspectorOpen(false);
-    if (next === "library") setQuestionBankFocus(value => value + 1);
-    showPlace(next);
   }
 
   /** On a phone a tab is how to get back to the paper or the results from the file list or a side panel. */
@@ -3166,28 +3244,27 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }));
   }, [library]);
 
-  /** A new search tab listing every question, with the search box ready. */
-  function openLibrarySearch() {
-    library.openSearch();
-    setQuestionBankFocus(value => value + 1);
+  function focusSearch(id: string) {
+    setSearchFocus(current => ({ id, seq: (current?.seq ?? 0) + 1 }));
   }
-  function activateLibrarySearch(id: string) {
-    library.activateSearch(id);
-    setQuestionBankFocus(value => value + 1);
+  /** 搜题 on an empty tab: a new search takes its place, with the search box ready. */
+  function searchFromBlankTab(side: SplitSide) {
+    const id = searches.startSearch();
+    if (pairShown) showSearchBeside(id); else showSearch(id, side);
+    setBlankTabOpen(false, side);
+    focusSearch(id);
   }
 
   function searchLibrary() {
-    setSidebarOpen(true);
-    setQuestionBankFocus(value => value + 1);
-    showPlace("library");
+    if (!pairShown) setSidebarOpen(true);
+    showLibrary();
   }
   const searchLibraryRef = useRef(searchLibrary);
   searchLibraryRef.current = searchLibrary;
 
   /** The assistant's search, listed in the library under the same conditions; the conversation stays open. */
   function showAssistantSearch(search: AssistantQuestionSearch) {
-    library.showSearch(search);
-    showPlace("library");
+    listInLibrary(assistantSearchConditions(search));
   }
 
   function openTreeFilter() {
@@ -3203,6 +3280,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   function showTreeFilter() {
     showPlace("documents");
+    setChosenPane("documents");
     setSidebarOpen(true);
     if (inspectorNarrow) setInspectorOpen(false);
     if (workspace) openTreeFilter();
@@ -3300,14 +3378,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return;
     }
     // Question properties shown in the library stay on the right for the revealed question.
-    const keepProperties = libraryPlace && inspectorShown;
+    if (libraryPlace && inspectorShown) inspectorByPlaceRef.current.documents = { open: true, explicit: inspectorExplicitOpen };
     openFile(file);
     setQuestionRevealRequest({ fileId: file.fileId, questionId: location.questionId, terms });
     showPlace("documents");
-    if (keepProperties) {
-      setInspectorOpen(true);
-      setInspectorExplicitOpen(inspectorExplicitOpen);
-    }
   }
 
   async function saveQuestionAttributes(question: QuestionBankResult, attrs: QuestionAttributePatch) {
@@ -4118,7 +4192,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // The outline changes whenever questions are added, removed or renumbered.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [picksShown, documentsSection, activeTab?.file.fileId, viewerOwnerId, viewerController, outline]);
-  const pickAll = !picksShown ? null : libraryPlace
+  const pickAll = !picksShown ? null : libraryInSight
     ? library.kind === "knowledge"
       ? (() => {
         const rest = (libraryKnowledgeItems ?? []).filter(item => !isKnowledgePicked(item));
@@ -4133,13 +4207,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       return rest.length ? { count: rest.length, title: `选择本文档的全部 ${paperPickable.length} 题` } : null;
     })();
   // 反选: the questions listed in the library, or the open paper's, trade places with the ticks.
-  const invertible = libraryPlace ? libraryItems?.length ?? 0 : paperPickable.length;
+  const invertible = libraryInSight ? libraryItems?.length ?? 0 : paperPickable.length;
   const pickInsertInto = questionInsertTarget.title && activeTab
     && (!pickedKnowledgeCount || Boolean(viewerController?.insertBasket))
     && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
   // Where the questions taken out are listed, the bar puts them back; everywhere else it takes them out.
   // Knowledge is taken out by a change of its own, so mixed picks leave that action out.
-  const pickRestores = libraryPlace && library.selection.scope === "removed";
+  const pickRestores = libraryInSight && library.selection.scope === "removed";
   const pickRemoval: "remove" | "restore" | "dismiss-knowledge" | null = pickedKnowledgeCount === 0
     ? (questionRemovals ? pickRestores ? "restore" : "remove" : null)
     : pickedKnowledgeCount === questionPicks.length && window.chalkLee.dismissKnowledge ? "dismiss-knowledge" : null;
@@ -4154,7 +4228,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         setQuestionPicks([]);
         const count = picks.length;
         const text = count === 1 && picks[0].label ? `“${picks[0].label}”已移出题库` : `已把 ${count} 条知识移出题库`;
-        if (libraryPlaceRef.current) {
+        if (libraryInSightRef.current) {
           setLibraryNotice(current => ({
             id: (current?.id ?? 0) + 1,
             text,
@@ -4176,7 +4250,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         }
       } catch (error) {
         const text = `未能去掉：${errorMessage(error)}`;
-        if (libraryPlaceRef.current) setLibraryNotice(current => ({ id: (current?.id ?? 0) + 1, text, error: true }));
+        if (libraryInSightRef.current) setLibraryNotice(current => ({ id: (current?.id ?? 0) + 1, text, error: true }));
         else notify(text, true);
       } finally { setPickBusy(false); }
       return;
@@ -4189,7 +4263,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   /** 反选 in the library works per card: the copies of a question tick and untick together, as its tick box does. */
   function invertPicks() {
-    if (libraryPlace) {
+    if (libraryInSight) {
       const items = libraryItems ?? [];
       setQuestionPicks(current => {
         const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
@@ -4210,7 +4284,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (!picks.length || pickBusy) return;
     const shown = choice?.name ?? "普通题";
     // Questions of the open document change in it, as one step to undo, numbered and styled by their 题类 at once.
-    if (!libraryPlace && activeTab && viewerController?.setQuestionCategory && picks.every(pick => pick.path === activeTab.file.path)
+    if (!libraryInSight && activeTab && viewerController?.setQuestionCategory && picks.every(pick => pick.path === activeTab.file.path)
       && (choice === null || choice.category !== null)) {
       const done = viewerController.setQuestionCategory(picks.map(pick => pick.questionId), choice?.category ?? null);
       notify(done ? `已把 ${done} 题设为${shown}，可撤销` : `这 ${picks.length} 题已经是${shown}`);
@@ -4238,15 +4312,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       documents={pickedDocumentCount}
       pickAll={pickAll}
       invertible={invertible}
-      pickScope={libraryPlace ? "library" : "paper"}
+      pickScope={libraryInSight ? "library" : "paper"}
       insertInto={pickInsertInto}
       removal={pickRemoval}
       busy={pickBusy || insertingQuestions}
       onInvert={invertPicks}
       onCategory={category => void setPickedCategory(category)}
-      categories={!libraryPlace && viewerController?.questionCategories ? viewerController.questionCategories() : undefined}
+      categories={!libraryInSight && viewerController?.questionCategories ? viewerController.questionCategories() : undefined}
       onPickAll={() => {
-        if (libraryPlace) {
+        if (libraryInSight) {
           if (library.kind === "knowledge") pickLibraryKnowledge(libraryKnowledgeItems ?? []);
           else pickLibraryQuestions(libraryItems ?? []);
         } else if (activeTab) {
@@ -4570,14 +4644,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </> : undefined;
   }
 
+  function searchShownOver(side: SplitSide) {
+    return area.searches.some(search => search.id === area.view.shown[side]);
+  }
+
+  function searchTitle(id: string) {
+    const search = searches.searches.find(search => search.id === id);
+    return search ? searches.titleOf(search) : "";
+  }
+
   function sideStripTabs(side: SplitSide): StripTab[] {
     const shown = area.view.shown[side], inFront = sideVisible(side);
     return areaTabs(area).filter(item => item.side === side).map((item): StripTab => {
       const active = inFront && item.id === shown, tab = tabs.find(tab => tab.file.fileId === item.id);
       if (tab) return documentStripTab(tab, active, () => activateTab(item.id), () => closeTab(item.id));
-      const search = bankLibrary.searches.find(search => search.id === item.id);
-      if (search) return {
-        key: item.id, title: bankLibrary.titleOf(search), icon: <Search size={16} strokeWidth={1.8} aria-hidden="true" />, className: " search-tab", active,
+      if (item.kind === "search") return {
+        dragId: item.id, key: item.id, title: searchTitle(item.id), icon: <Search size={16} strokeWidth={1.8} aria-hidden="true" />, active,
         onActivate: () => showSearch(item.id), onClose: () => closeSearchTab(item.id)
       };
       return { key: item.id, title: "新标签页", icon: <FileText size={16} strokeWidth={1.8} aria-hidden="true" />, className: " blank-document-tab", active,
@@ -4585,26 +4667,75 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
   }
 
+  /** The search a side shows: next to a document it puts questions in, for choosing them; anywhere else the whole library. */
+  function renderLibrary(side: SplitSide) {
+    const listed = sideLibraries[side], id = searchOn(side);
+    const shared = {
+      openPaper: openPaperForPreview, library: listed, active: id !== null, focusRequest: searchFocus && searchFocus.id === id ? searchFocus.seq : 0,
+      basket: questionBasket, onToggleBasket: toggleQuestionInBasket, onOpenPaper: locateQuestion
+    };
+    if (side === bankSide) return (
+      <QuestionLibraryView {...shared}
+        beside={{
+          documentPath: activeTab?.file.path ?? "",
+          documentQuestionIds: besideQuestionIds,
+          placedByCard: besidePlacedByCard,
+          target: bankReplacing ? questionReplaceTarget : null,
+          busy: insertingQuestions || !questionInsertTarget.title,
+          onReplace: item => void putBesideQuestion(item, "replace"),
+          onInsert: item => void putBesideQuestion(item, "insert"),
+          pinned: activeBankPinned,
+          pairing: Boolean(knowledgeBesideTitle),
+          insertOnly: !bankReplacing || Boolean(knowledgeBesideTitle),
+          knowledge: {
+            target: bankReplacing ? knowledgeReplaceTarget : null,
+            busy: insertingKnowledge || !questionInsertTarget.title,
+            placedByCard: besidePlacedKnowledge,
+            onReplace: item => void putBesideKnowledge(item, "replace"),
+            onInsert: item => void putBesideKnowledge(item, "insert"),
+            onOpen: openKnowledge,
+            onToggleBasket: toggleKnowledgeInBasket,
+            insertOnly: !bankReplacing
+          }
+        }} />
+    );
+    const tagsShown = sidebarVisible && leftPane === "library";
+    return (
+      <QuestionLibraryView {...shared} tagSidebarVisible={tagsShown} inlineTags={pairShown}
+        onToggleTagSidebar={() => { if (tagsShown) setSidebarOpen(false); else { setChosenPane("library"); showLeftPane(); } }}
+        onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
+        pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
+        isKnowledgePicked={isKnowledgePicked} onToggleKnowledgePick={toggleLibraryKnowledgePick} onPickManyKnowledge={pickLibraryKnowledge} externalNotice={libraryNotice}
+        onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
+        replaceInPaper={questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
+        knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item),
+          // Only with no ChalkLee in front: one still opening is waited for, not replaced.
+          onStart: activeTab?.file.extension === "chalklee" && !activeTab.layoutSample ? undefined : item => void startDocumentFromKnowledge(item), onOpen: openKnowledge,
+          onToggleBasket: toggleKnowledgeInBasket }}
+        onShowSources={item => { listed.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
+    );
+  }
+
   function renderSide(side: SplitSide) {
     const tab = tabs.find(item => item.file.fileId === area.view.shown[side]) ?? null, current = tab !== null && tab === activeTab;
-    const search = shownSearchId !== null && area.searchSide === side;
+    const searchShown = searchShownOver(side), inBank = side === bankSide;
     const runtime = current ? { state: previewState, controller: viewerController, outline } : tab && besideRuntime?.fileId === tab.file.fileId ? besideRuntime : null;
     const tools = tab !== null && tab === besideTab && !canWriteIn(tab) && !isLatexKind(tab.file.extension) && !isHtmlKind(tab.file.extension) && Boolean(viewerController?.applyCapturedImage);
     const across = area.view.shown[otherSide(side)];
     return (
       <section
         ref={side === "main" ? mainFrameRef : besideFrameRef}
-        className={`unified-document-frame${sourceCaptureActive ? " is-source-framing" : ""}${tools ? " source-beside-frame" : ""}${search ? " source-beside-frame question-bank-beside-frame" : ""}`}
+        className={`unified-document-frame${sourceCaptureActive ? " is-source-framing" : ""}${tools ? " source-beside-frame" : ""}${inBank ? " source-beside-frame question-bank-beside-frame" : ""}`}
         style={!sideVisible(side) ? { display: "none" } : pairShown ? { flexGrow: side === "main" ? activeSplitRatio : 1 - activeSplitRatio, flexBasis: 0 } : undefined}
-        aria-label={search ? "题库" : tab !== null && tab === compareTab ? "原稿" : undefined}
-        onKeyDown={search ? event => {
-          // Esc steps back: out of a card to the search box, clears the words there, and then closes the search.
+        aria-label={searchShown ? "题库" : tab !== null && tab === compareTab ? "原稿" : undefined}
+        onKeyDown={inBank ? event => {
+          // Esc steps back: out of a card to the search box, clears the words there, and then puts the search away.
           if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
           event.preventDefault();
           closeBankBeside();
         } : undefined}
       >
-        {search && bankShown ? <>
+        {inBank ? (
             <header className="sidebar-pane-header source-beside-header question-bank-beside-header">
               {knowledgeBesideTitle ? <>
                 <ListPlus size={15} aria-hidden="true" />
@@ -4635,40 +4766,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   </button>
                 ) : null}
               </>}
-              <span className="sidebar-pane-actions">
-                <button type="button" title="在本地搜索中打开" aria-label="在本地搜索中打开" onClick={() => {
-                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
-                  selectPlace("library");
-                }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
-              </span>
             </header>
-            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
-              <QuestionLibraryView openPaper={openPaperForPreview} library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
-                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
-                beside={{
-                  documentPath: activeTab?.file.path ?? "",
-                  documentQuestionIds: besideQuestionIds,
-                  placedByCard: besidePlacedByCard,
-                  target: bankReplacing ? questionReplaceTarget : null,
-                  busy: insertingQuestions || !questionInsertTarget.title,
-                  onReplace: item => void putBesideQuestion(item, "replace"),
-                  onInsert: item => void putBesideQuestion(item, "insert"),
-                  pinned: activeBankPinned,
-                  pairing: Boolean(knowledgeBesideTitle),
-                  insertOnly: !bankReplacing || Boolean(knowledgeBesideTitle),
-                  knowledge: {
-                    target: bankReplacing ? knowledgeReplaceTarget : null,
-                    busy: insertingKnowledge || !questionInsertTarget.title,
-                    placedByCard: besidePlacedKnowledge,
-                    onReplace: item => void putBesideKnowledge(item, "replace"),
-                    onInsert: item => void putBesideKnowledge(item, "insert"),
-                    onOpen: openKnowledge,
-                    onToggleBasket: toggleKnowledgeInBasket,
-                    insertOnly: !bankReplacing
-                  }
-                }} />
-            </Suspense>
-        </> : null}
+        ) : null}
+        {librariesMounted[side] ? (
+          <section className="question-library-side" style={searchShown ? undefined : { display: "none" }}>
+            <Suspense fallback={<LoadingState label="正在打开题库…" />}>{renderLibrary(side)}</Suspense>
+            {libraryInSight && side === librarySide ? pickBar : null}
+          </section>
+        ) : null}
         {tools ? (
           <header className="sidebar-pane-header source-beside-header">
             {tab === compareTab && activeSourceOriginalOptions?.files.has(tab.file.fileId) && activeTab ? (
@@ -4717,14 +4822,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </header>
         ) : null}
         {/* Out of sight behind a search, the viewers stay mounted, with their unsaved edits and undo history. */}
-        <section className="unified-document-content" style={search ? { display: "none" } : undefined}>
+        <section className="unified-document-content" style={searchShown ? { display: "none" } : undefined}>
           <section className="document-workspace-shell unified-source-workspace">
-            {tab ? null : documentOnly && !tabs.length ? (workspaceLoading ? <LoadingState label="正在打开文档…" /> : <ErrorState message={workspaceError ?? "尚未打开工作区，请先在 ChalkLee 中打开文档所在的文件夹。"} onRetry={() => window.location.reload()} />)
+            {tab || searchShown ? null : documentOnly && !tabs.length ? (workspaceLoading ? <LoadingState label="正在打开文档…" /> : <ErrorState message={workspaceError ?? "尚未打开工作区，请先在 ChalkLee 中打开文档所在的文件夹。"} onRetry={() => window.location.reload()} />)
               : splitOpen && across !== null && !isBlankTabId(across) ? <SplitStartPage rootPath={workspace?.root.path ?? ""} canCreate={Boolean(workspace) && !creatingEntry}
                 originals={[...activeSourceOriginals.values()]} recent={recentFiles.filter(({ file }) => ![...activeSourceOriginals.values()].some(original => original.fileId === file.fileId))}
                 open={tabs.filter(item => item.side !== side && item.file.fileId !== across && !item.layoutSample).map(item => item.file)}
                 onOpenOriginal={compareOriginal} onOpen={openFile} onCreate={() => startTreeCreation("chalklee")}
-                onSearch={activeTab && (activeTab?.file.extension === "chalklee" && !activeTab.layoutSample) ? () => { startSearchBeside(activeTab); setBlankTabOpen(false, side); } : undefined} /> : startPage}
+                onSearch={workspace ? () => searchFromBlankTab(side) : undefined} /> : startPage(side)}
             {/* A note saves as the teacher types, which is no reason to start the banner over. */}
             {current && activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
                   noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
@@ -4758,7 +4863,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             </div>
           </section>
           {!documentOnly && tab ? <DocumentViewControls file={tab.file} state={runtime?.state ?? DEFAULT_PREVIEW_STATE} controller={runtime?.controller ?? null} original={tab.original} /> : null}
-          {documentsSection && side === (pairShown ? currentSide : soloSide) ? pickBar : null}
+          {documentsSection && !libraryInSight && side === (pairShown ? currentSide : soloSide) ? pickBar : null}
           {!documentOnly && tab && (tab.file.extension === "chalklee" || isMarkdownKind(tab.file.extension) && !tab.original) ? <QuestionRail scroller={runtime?.controller?.scrollElement?.() ?? null} outline={runtime?.outline ?? []}
             basketQuestionIds={current ? basketQuestionIds : NO_QUESTIONS} currentQuestionId={current ? inspectorTarget?.questionId ?? null : null}
             onOutline={item => runtime?.controller?.goToOutline(item.target)} /> : null}
@@ -4821,9 +4926,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {!documentOnly ? <header className="app-titlebar">
         <div className={`app-titlebar-left${sidebarVisible ? " is-open" : ""}`} style={sidebarVisible ? { width: sidebarWidths.left } : undefined}>
           <nav className="titlebar-places" aria-label="主要区域">
-            <button type="button" className={`workspace-pane-toggle${place === "documents" ? " active" : ""}`} title="文档目录" aria-label="文档目录" aria-current={place === "documents" ? "page" : undefined} onClick={() => selectPlace("documents")}><RailSectionIcon section="documents" size={17} /></button>
-            <button type="button" className={`workspace-pane-toggle${place === "library" ? " active" : ""}`} title="本地搜索" aria-label="本地搜索" aria-current={place === "library" ? "page" : undefined} onClick={() => selectPlace("library")}><RailSectionIcon section="library" size={17} /></button>
-            <button type="button" className={`workspace-pane-toggle titlebar-plugins${place === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={place === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
+            <button type="button" className={`workspace-pane-toggle${leftPane === "documents" ? " active" : ""}`} title="文档目录" aria-label="文档目录" aria-current={leftPane === "documents" ? "page" : undefined} onClick={() => selectPlace("documents")}><RailSectionIcon section="documents" size={17} /></button>
+            <button type="button" className={`workspace-pane-toggle${leftPane === "library" ? " active" : ""}`} title="本地搜索" aria-label="本地搜索" aria-current={leftPane === "library" ? "page" : undefined} onClick={() => selectPlace("library")}><RailSectionIcon section="library" size={17} /></button>
+            <button type="button" className={`workspace-pane-toggle titlebar-plugins${leftPane === "plugins" ? " active" : ""}`} title="插件中心" aria-label="插件中心" aria-current={leftPane === "plugins" ? "page" : undefined} onClick={() => selectPlace("plugins")}><RailSectionIcon section="plugins" size={17} /></button>
           </nav>
           {/* The sidebar footer hides with the sidebar, so settings stays reachable up here. */}
           {!sidebarVisible ? <button type="button" className="workspace-pane-toggle titlebar-settings" title={settingsButtonTitle} aria-label={settingsButtonTitle} aria-keyshortcuts="Meta+Comma" onClick={() => setSettingsPage("general")}>
@@ -4831,23 +4936,16 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             {updateNoticeVersion ? <span className="activity-rail-dot" aria-hidden="true" /> : null}
           </button> : null}
           <button type="button" className="workspace-pane-toggle sidebar-visibility-toggle" title={sidebarVisible ? "收起左侧栏" : "展开左侧栏"} aria-label={sidebarVisible ? "收起左侧栏" : "展开左侧栏"} aria-expanded={sidebarVisible}
-            onClick={() => sidebarVisible ? setSidebarOpen(false) : selectPlace(place)}>
+            onClick={() => sidebarVisible ? setSidebarOpen(false) : showLeftPane()}>
             <PanelLeft size={17} aria-hidden="true">{sidebarVisible ? <path d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="currentColor" stroke="none" /> : null}</PanelLeft>
           </button>
         </div>
         <div className="app-titlebar-tabs">
-          {remoteTitle ? <span className="workspace-remote-label" data-sidebar={sidebarVisible ? place : undefined} title={remoteTitle}>远程</span> : null}
-          {pluginsPlace ? null : libraryPlace ? <>
-            <TabStrip label="打开的搜题" stripRef={tabStripRef} index={0} reorder={tabReorder} onTabPressed={phone ? showPhoneMiddle : undefined}
-              tabs={library.searches.map(search => ({
-                dragId: search.id, key: search.id, title: library.titleOf(search), icon: <Search size={16} strokeWidth={1.8} aria-hidden="true" />, className: " search-tab",
-                active: search.id === library.currentSearchId, onActivate: () => activateLibrarySearch(search.id), onClose: () => library.closeSearches(other => other.id === search.id)
-              }))} />
-            <button type="button" className="unified-add-tab unified-new-tab" title="新建搜题" aria-label="新建搜题" onClick={openLibrarySearch}><Plus size={17} /></button>
-          </> : <div className={`titlebar-sides${pairShown && splitSwapped ? " is-swapped" : ""}`}>
+          {remoteTitle ? <span className="workspace-remote-label" data-sidebar={sidebarVisible ? leftPane : undefined} title={remoteTitle}>远程</span> : null}
+          {pluginsPlace ? null : <div className={`titlebar-sides${pairShown && splitSwapped ? " is-swapped" : ""}`}>
             {stripSides.map((side, index) => (
               <div key={side} className="titlebar-side-tabs" data-taken={!pairShown || area.view.focus === side ? "true" : undefined}>
-                <TabStrip label={!pairShown ? "打开的文档" : (side === "main") !== splitSwapped ? "左边打开的文档" : "右边打开的文档"} stripRef={sideStripRefs[side]} index={index} reorder={tabReorder}
+                <TabStrip label={!pairShown ? "打开的标签页" : (side === "main") !== splitSwapped ? "左边打开的标签页" : "右边打开的标签页"} stripRef={sideStripRefs[side]} index={index} reorder={tabReorder}
                   onTabPressed={phone ? showPhoneMiddle : undefined} tabs={pairShown ? sideStripTabs(side) : [...sideStripTabs("main"), ...sideStripTabs("beside")]} />
                 <button type="button" className="unified-add-tab unified-new-tab" title="新标签页" aria-label="新标签页" onClick={() => showBlankTab(pairShown ? side : soloSide)}><Plus size={17} /></button>
               </div>
@@ -4855,7 +4953,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </div>}
           {tabReorder.preview && tabReorder.preview.strip !== tabReorder.preview.from ? (
             <span className="unified-tab-ghost" style={{ left: tabReorder.preview.clientX, top: tabReorder.preview.clientY }} aria-hidden="true">
-              {withoutDocumentExtension(tabs.find(tab => tab.viewId === tabReorder.preview?.id)?.file.name ?? "")}
+              {withoutDocumentExtension(tabs.find(tab => tab.viewId === tabReorder.preview?.id)?.file.name ?? "") || searchTitle(tabReorder.preview.id)}
             </span>
           ) : null}
           {pairShown ? <button type="button" className="unified-add-tab split-swap-button" title="左右交换" aria-label="左右交换" onClick={() => setSplitSwapped(swapped => !swapped)}><ArrowLeftRight size={15} aria-hidden="true" /></button> : null}
@@ -4872,30 +4970,23 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             >
               <ChevronDown size={17} />
             </button>
-            {tabMenuOpen && libraryPlace ? (
-              <SearchTabMenu
-                searches={library.searches}
-                currentId={library.currentSearchId}
-                titleOf={library.titleOf}
-                onActivate={(id) => { activateLibrarySearch(id); setTabMenuOpen(false); }}
-                onClose={(id) => library.closeSearches(search => search.id === id)}
-                onCloseOthers={() => library.closeSearches(search => search.id !== library.currentSearchId)}
-                onCloseAll={() => { library.closeSearches(() => true); setTabMenuOpen(false); }}
-              />
-            ) : tabMenuOpen ? (
+            {tabMenuOpen ? (
               <TabManagerMenu
-                tabs={tabs}
-                activeTabId={activeTabId}
+                tabs={areaTabs(area).flatMap((item): MenuTab[] => {
+                  const tab = tabs.find(tab => tab.file.fileId === item.id);
+                  return tab ? [{ id: item.id, document: tab }]
+                    : item.kind === "search" ? [{ id: item.id, search: searchTitle(item.id), total: searches.searches.find(search => search.id === item.id)?.response?.total }] : [];
+                })}
+                frontId={area.view.shown[pressedSide]}
                 recentFiles={recentFiles}
-                onActivate={(fileId) => {
-                  activateTab(fileId);
-                  showPlace("documents");
+                onActivate={id => {
+                  if (area.searches.some(search => search.id === id)) showSearch(id); else activateTab(id);
                   setTabMenuOpen(false);
                 }}
-                onClose={closeTab}
-                onCloseOthers={() => closeTabs((tab) => tab.file.fileId !== activeTabId)}
+                onClose={id => { if (area.searches.some(search => search.id === id)) closeSearchTab(id); else closeTab(id); }}
+                onCloseOthers={() => closeTabsAndSearches(id => id !== area.view.shown[pressedSide])}
                 onCloseSaved={() => closeTabs((tab) => isSavedTab(tab))}
-                onCloseAll={() => closeTabs(() => true)}
+                onCloseAll={() => closeTabsAndSearches(() => true)}
                 onOpenRecent={(file) => {
                   openFile(file);
                   showPlace("documents");
@@ -4935,7 +5026,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
       <section ref={productBodyRef} className="app-body">
         {!documentOnly ? <div className="workspace-left-column" style={{ width: sidebarWidths.left, display: sidebarVisible ? undefined : "none" }}>
-          {documentsSection && (sidebarOpen || resizingSidebar === "left") ? (
+          {leftPane === "documents" && (sidebarOpen || resizingSidebar === "left") ? (
             <aside className="complete-sidebar document-sidebar">
               {treeFilterShown && workspace ? <div className="document-sidebar-toolbar sidebar-pane-header is-filtering" role="search">
                 <label className="workspace-tree-filter">
@@ -4988,7 +5079,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             </aside>
           ) : null}
           {libraryMounted ? (
-            <aside className="complete-sidebar question-library-sidebar" style={{ display: libraryPlace && (sidebarOpen || resizingSidebar === "left") ? undefined : "none" }}>
+            <aside className="complete-sidebar question-library-sidebar" style={{ display: leftPane === "library" && (sidebarOpen || resizingSidebar === "left") ? undefined : "none" }}>
               <Suspense fallback={<LoadingState label="正在打开标签…" />}>
                 <QuestionTagTreePanel library={library} notify={notify} workspaceSwitcher={renderWorkspaceSwitcher(false)}
                   onAskAssistant={documentOnly ? undefined : askAssistant} />
@@ -5051,26 +5142,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onResizeEnd={endSidebarResize}
         /> : null}
 
-        {libraryMounted ? (
-          <section className="unified-document-frame question-library-frame" style={{ display: libraryPlace ? undefined : "none" }}>
-            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
-              <QuestionLibraryView openPaper={openPaperForPreview} library={library} active={libraryPlace} focusRequest={questionBankFocus} basket={questionBasket}
-                tagSidebarVisible={sidebarVisible}
-                onToggleTagSidebar={() => { if (sidebarVisible) setSidebarOpen(false); else { setSidebarOpen(true); if (inspectorNarrow) setInspectorOpen(false); } }}
-                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion} onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
-                pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
-                isKnowledgePicked={isKnowledgePicked} onToggleKnowledgePick={toggleLibraryKnowledgePick} onPickManyKnowledge={pickLibraryKnowledge} externalNotice={libraryNotice}
-                onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
-                replaceInPaper={!documentOnly && questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
-                knowledge={{ insertInto: viewerController?.insertKnowledge ? questionInsertTarget.title : null, busy: insertingKnowledge, onInsert: item => void insertKnowledgeFromLibrary(item),
-                  // Only with no ChalkLee in front: one still opening is waited for, not replaced.
-                  onStart: documentOnly || (activeTab?.file.extension === "chalklee" && !activeTab.layoutSample) ? undefined : item => void startDocumentFromKnowledge(item), onOpen: openKnowledge,
-                  onToggleBasket: documentOnly ? undefined : toggleKnowledgeInBasket }}
-                onShowSources={item => { library.select(item); setRightPanel("inspector"); showRightPane(); setExpandSourcesRequest(value => value + 1); }} />
-            </Suspense>
-            {libraryPlace ? pickBar : null}
-          </section>
-        ) : null}
         {pluginsPlace || pluginCenterVisited ? (
           /* Stays mounted once opened, so a timer or a half-done task in a plugin survives a look at the paper. */
           <section className="unified-document-frame plugin-center-frame" style={pluginsPlace ? undefined : { display: "none" }}>
@@ -5080,7 +5151,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {pluginCenter.review ? <PluginReviewDialog review={pluginCenter.review.review} onConfirm={() => pluginCenter.answerReview(true)} onCancel={() => pluginCenter.answerReview(false)} /> : null}
         {pluginCenter.removing ? <PluginRemoveDialog plugin={pluginCenter.removing} onConfirm={pluginCenter.confirmRemove} onCancel={() => pluginCenter.setRemoving(null)} /> : null}
-        <div className={`document-split${pairShown && splitSwapped ? " is-swapped" : ""}`} style={libraryPlace || pluginsPlace ? { display: "none" } : undefined}>
+        <div className={`document-split${pairShown && splitSwapped ? " is-swapped" : ""}`} style={pluginsPlace ? { display: "none" } : undefined}>
           {renderSide("main")}
           {pairShown ? <SplitPaneResizer
             label="调整左右两边的宽度"
@@ -5103,7 +5174,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           {/* Every viewer is mounted here and hung in the side that shows it, so changing sides keeps it as it is. */}
           {tabs.map(tab => {
             const side = tab.side ?? "main", current = tab === activeTab;
-            const visible = sideVisible(side) && tab.file.fileId === area.view.shown[side];
+            // The document behind a search is kept as it is in sight, so questions found there still go into it.
+            const visible = sideVisible(side) && tab.file.fileId === area.view.shown[side] || current && searchShownOver(side);
             return (
               <PaneHost key={`${tab.viewId}:${tab.loadRevision}`} parent={viewerHosts[side]}>
                 <DocumentPreviewPane

@@ -5,9 +5,18 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { type OpenTab, isSavedTab, withoutDocumentExtension, formatRelativeOpenedAt } from "./tabs";
 
+/** An open document, or a search by its title. */
+export type MenuTab = { id: string; document: OpenTab; search?: undefined } | { id: string; document?: undefined; search: string; total?: number };
+
+const titleOf = (tab: MenuTab) => tab.document ? withoutDocumentExtension(tab.document.file.name) : tab.search;
+
+function tabState({ document: tab }: MenuTab & { document: OpenTab }) {
+  return `${tab.file.extension === "chalklee" ? "ChalkLee" : documentKindLabel(tab.file.extension)} · ${tab.missing ? "源文件不可用" : tab.stale ? "源文件有更新" : tab.dirty ? "未保存" : tab.file.extension === "chalklee" ? "可编辑" : "只读"}`;
+}
+
 export function TabManagerMenu({
   tabs,
-  activeTabId,
+  frontId,
   recentFiles,
   onActivate,
   onClose,
@@ -16,21 +25,21 @@ export function TabManagerMenu({
   onCloseAll,
   onOpenRecent
 }: {
-  tabs: OpenTab[];
-  activeTabId: string | null;
+  tabs: MenuTab[];
+  frontId: string | null;
   recentFiles: { file: WorkspaceFileNode; openedAt: number }[];
-  onActivate(fileId: string): void;
-  onClose(fileId: string): void;
+  onActivate(id: string): void;
+  onClose(id: string): void;
   onCloseOthers(): void;
   onCloseSaved(): void;
   onCloseAll(): void;
   onOpenRecent(file: WorkspaceFileNode): void;
 }) {
   const [menuQuery, setMenuQuery] = useState("");
-  const savedTabCount = tabs.filter(isSavedTab).length;
+  const savedTabCount = tabs.filter(tab => tab.document && isSavedTab(tab.document)).length;
   const normalizedQuery = menuQuery.trim().toLocaleLowerCase();
   const filteredTabs = normalizedQuery
-    ? tabs.filter((tab) => withoutDocumentExtension(tab.file.name).toLocaleLowerCase().includes(normalizedQuery))
+    ? tabs.filter((tab) => titleOf(tab).toLocaleLowerCase().includes(normalizedQuery))
     : tabs;
   const filteredRecentFiles = normalizedQuery
     ? recentFiles.filter(({ file }) => withoutDocumentExtension(file.name).toLocaleLowerCase().includes(normalizedQuery))
@@ -39,7 +48,7 @@ export function TabManagerMenu({
   return (
     <div className="unified-tab-menu" role="menu" aria-label="标签页操作菜单">
       <div className="unified-tab-menu-actions" role="group" aria-label="批量关闭标签页">
-        <button type="button" role="menuitem" disabled={!activeTabId || tabs.length < 2} onClick={onCloseOthers}>
+        <button type="button" role="menuitem" disabled={!tabs.some(tab => tab.id === frontId) || tabs.length < 2} onClick={onCloseOthers}>
           <PanelTopClose size={17} />
           <span>关闭其他</span>
         </button>
@@ -77,15 +86,14 @@ export function TabManagerMenu({
         </header>
         <div className="unified-tab-menu-list">
           {filteredTabs.length ? filteredTabs.map((tab) => {
-            const active = tab.file.fileId === activeTabId;
-            const displayName = withoutDocumentExtension(tab.file.name);
+            const displayName = titleOf(tab), detail = tab.document ? tabState(tab) : tab.total === undefined ? "搜题" : `搜题，${tab.total} 题`;
             return (
-              <div key={tab.file.fileId} className={`unified-tab-menu-row${active ? " active" : ""}`}>
-                <button type="button" role="menuitem" className="unified-tab-menu-row-target" onClick={() => onActivate(tab.file.fileId)}>
-                  <span className="unified-tab-menu-file-icon"><DocumentFileIcon kind={tab.file.extension} /></span>
+              <div key={tab.id} className={`unified-tab-menu-row${tab.id === frontId ? " active" : ""}`}>
+                <button type="button" role="menuitem" className="unified-tab-menu-row-target" onClick={() => onActivate(tab.id)}>
+                  <span className="unified-tab-menu-file-icon">{tab.document ? <DocumentFileIcon kind={tab.document.file.extension} /> : <Search size={15} />}</span>
                   <span className="unified-tab-menu-file-copy">
                     <strong data-overflow-tooltip={displayName}>{displayName}</strong>
-                    <small>{tab.file.extension === "chalklee" ? "ChalkLee" : documentKindLabel(tab.file.extension)} · {tab.missing ? "源文件不可用" : tab.stale ? "源文件有更新" : tab.dirty ? "未保存" : tab.file.extension === "chalklee" ? "可编辑" : "只读"}</small>
+                    <small>{detail}</small>
                   </span>
                 </button>
                 <button
@@ -93,7 +101,7 @@ export function TabManagerMenu({
                   className="unified-tab-menu-row-close"
                   title={`关闭 ${displayName}`}
                   aria-label={`关闭 ${displayName}`}
-                  onClick={() => onClose(tab.file.fileId)}
+                  onClick={() => onClose(tab.id)}
                 >
                   <X size={15} />
                 </button>
