@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { createContext, useContext } from "react";
 import type { AssistantSelection, AssistantSourceFrame } from "../../../shared/agent/assistant";
+import type { PictureQuestionsResult } from "../../../shared/recognize/pictureQuestions";
 import type { SourceFrameFollow } from "../viewers/types";
 
 /** One-click ChalkLee AI requests offered on a question of an open paper. */
@@ -80,6 +81,18 @@ export const useChalkLeeQuestionAssistant = () => useContext(ChalkLeeQuestionAss
 /** One paper's binding for its pictures, by image id. */
 export const ChalkLeeImageAssistantBindingContext = createContext<((imageId: string) => void) | null>(null);
 export const useChalkLeeImageAssistant = () => useContext(ChalkLeeImageAssistantBindingContext);
+
+/** The paper's pictures whose questions are being recognized, each of which can be stopped. */
+export interface ImageRecognition { running: ReadonlySet<string>; stop(imageId: string): void }
+export const ChalkLeeImageRecognitionContext = createContext<ImageRecognition>({ running: new Set(), stop: () => undefined });
+
+/** What the teacher is told once a picture has been read. */
+export function imageRecognitionNotice(result: PictureQuestionsResult): string | null {
+  if (result.status === "empty") return "图中没有找到题目文字，图片没有改动";
+  if (result.status === "changed") return "这张图片已改动，没有替换";
+  if (result.status !== "done") return null;
+  return `${result.unsure.length ? `请核对：${result.unsure.join("；")}。` : ""}${result.questions ? `已识别出 ${result.questions} 道题` : "已识别成文字"}并替换图片，可撤销`;
+}
 
 /**
  * A picture whose questions can be recognized: one on its own line in the body or in a box. Pictures in a

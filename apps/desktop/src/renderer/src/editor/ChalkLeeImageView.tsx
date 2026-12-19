@@ -14,7 +14,7 @@ import { ChalkLeeCaption } from "./ChalkLeeCaption";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeeClearOfLinesShift, chalkLeeTextLinesWithin } from "./floatingBarPlacement";
 import { chalkLeeImageWidthPreset } from "./editing";
-import { chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
+import { ChalkLeeImageRecognitionContext, chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
 import { chalkLeeImageSizeTransaction, constrainChalkLeeImageSize, resizeChalkLeeImage, type ChalkLeeImageResizeGeometry, type ChalkLeeImageResizeHandle, type ChalkLeeImageSize } from "./imageResize";
 import { figureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
 import { ChalkLeeFigureRedrawsContext } from "./figureRedraws";
@@ -135,7 +135,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const declined = useSyncExternalStore(redraws?.subscribe ?? noSubscription, () => redraws?.state(imageId).declined ?? null) === assetId;
   const drawnStatus = useMemo(() => figureStatus(steps.filter(step => step.assetId === assetId), redraw, working !== null), [steps, assetId, redraw, working]);
   useEffect(() => { if (editable && assetId) void redraws?.load(imageId); }, [editable, assetId, redraws, imageId]);
-  const askImageAssistant = useChalkLeeImageAssistant();
+  const askImageAssistant = useChalkLeeImageAssistant(), recognition = useContext(ChalkLeeImageRecognitionContext), recognizing = recognition.running.has(imageId);
   const recognizable = Boolean(askImageAssistant && editable && !inline && chalkLeeRecognizableImage(editor.state.doc, String(node.attrs.id)));
   const [crop, setCrop] = useState<ChalkLeeCropRect | null>(null);
   useEffect(() => { if (!editable) setCrop(null); }, [editable]);
@@ -394,7 +394,11 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           }} onError={() => { if (editable) setLoaded(false); }}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
-        {working ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">
+        {recognizing ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">
+          <LoaderCircle size={13} className="figure-redraw-spinner" />
+          <span className="figure-redraw-status-text">正在识别题目</span>
+          <button type="button" onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); recognition.stop(imageId); }}>停止</button>
+        </span> : working ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">
           <LoaderCircle size={13} className="figure-redraw-spinner" />
           <span className="figure-redraw-status-text">{working === "redraw" ? "正在重画" : "正在修改"}</span>
           <button type="button" onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); redraws?.stop(imageId); }}>停止</button>
@@ -455,7 +459,11 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             void redraws.redraw(imageId);
           }}><Sparkles size={15} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
-        {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={15} strokeWidth={1.9} />识别题目</button> : null}
+        {recognizable ? <button type="button" disabled={recognizing || working !== null || waiting} title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => {
+          // As with redrawing, the paper keeps the focus while the button is disabled.
+          editor.view.focus();
+          askImageAssistant?.(imageId);
+        }}><Sparkles size={15} strokeWidth={1.9} />识别题目</button> : null}
         <i className="chalklee-image-tools-divider" aria-hidden="true" />
         <button type="button" className="icon danger" title="删除图片（可撤销）" aria-label="删除图片"
           onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}

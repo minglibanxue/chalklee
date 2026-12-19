@@ -1001,7 +1001,7 @@ export class FigureRedraws {
 }
 
 const shownWidth = (node: ProseMirrorNode, width: number) => Math.max(1, Number(node.attrs.widthPt) || Math.min(width * 0.75, 430));
-const errorText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason)).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, "");
+export const errorText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason)).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, "");
 
 const load = (source: string) => new Promise<HTMLImageElement>((resolve, reject) => {
   const image = new Image();

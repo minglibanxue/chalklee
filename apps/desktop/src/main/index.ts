@@ -91,6 +91,9 @@ import { backfillTags } from "./questionBank/tagBackfill";
 import { undoTagEdit } from "./agent/tools/questionTags";
 import { setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
+import { recognizePictureQuestions } from "./recognize/pictureQuestions";
+import { settleRecognizedQuestions } from "./recognize/settleQuestions";
+import type { PictureQuestionsResult } from "../shared/recognize/pictureQuestions";
 import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } from "./redraw/figureRedraw";
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
@@ -1700,6 +1703,30 @@ function registerIpc(): void {
     throw error;
   }
   handleDesktop("figure:cancel-redraw", (_event, id: unknown) => { figureRedraws.get(String(id))?.abort(); });
+  const picturesRead = new Map<string, AbortController>();
+  handleDesktop("picture:recognize", async (_event, value: unknown): Promise<PictureQuestionsResult> => {
+    const { path: filePath, imageId } = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    if (typeof filePath !== "string" || typeof imageId !== "string" || !imageId || imageId.length > 200) throw new Error("请重新选择图片后再试。");
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (picturesRead.has(imageId)) throw new Error("这张图正在识别。");
+    const file = assertWorkspaceChalkLeePath(root, filePath), controller = new AbortController();
+    picturesRead.set(imageId, controller);
+    try {
+      // Without a model that reads pictures here, the panel says what to do, as with any request it is sent.
+      const credentials = await getAiCredentials("conversion").catch(() => null);
+      if (!credentials) return { status: "ask-assistant" };
+      return await recognizePictureQuestions({ path: file, imageId }, windowToolContext(root).documents,
+        picture => (system, prompt, signal) => runImportAgent(credentials, prompt, [{ id: "图片 1", dataUrl: picture }] as ImportImage[], signal, system, undefined, "recognize", "json"),
+        (nodes, paper) => settleRecognizedQuestions(root, nodes, paper, path.relative(root, file).split(path.sep).join("/"), credentials, controller.signal), controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return { status: "cancelled" };
+      // Its balance ran out: the panel offers another model or an app outside ChalkLee.
+      if (conversionServiceProblem(error instanceof Error ? error.message : String(error)) === BALANCE_PROBLEM) return { status: "ask-assistant" };
+      throw error;
+    } finally { picturesRead.delete(imageId); }
+  });
+  handleDesktop("picture:cancel-recognize", (_event, imageId: unknown) => { picturesRead.get(String(imageId))?.abort(); });
   handleDesktop("figure:copy-instruction", (_event, filePath: string, figures: unknown, said: unknown) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const file = assertWorkspaceChalkLeePath(workspaceRoot, filePath);

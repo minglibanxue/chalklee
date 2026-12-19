@@ -12,6 +12,7 @@ import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { TagBackfillResult, TaggingChange, TaggingPreferences } from "./questionBank/taggingScope";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult, QuestionForEdit } from "./questionBank/contentEdit";
 import type { FigureStep } from "./redraw/figureHistory";
+import type { PictureQuestionsRequest, PictureQuestionsResult } from "./recognize/pictureQuestions";
 import type { FigureHandOffItem, FigureRedrawRequest, FigureRedrawResult } from "./redraw/figureRedraw";
 import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
@@ -525,6 +526,9 @@ export interface ChalkLeeDesktopApi {
   /** Redraws a picture, or changes its redrawing, with the model that converts documents. Only in the desktop window. */
   redrawFigure?(request: FigureRedrawRequest): Promise<FigureRedrawResult>;
   cancelFigureRedraw?(id: string): Promise<void>;
+  /** Turns the questions in a picture of a document into editable ones in its place. Only in the desktop window. */
+  recognizePictureQuestions?(request: PictureQuestionsRequest): Promise<PictureQuestionsResult>;
+  cancelPictureQuestions?(imageId: string): Promise<void>;
   /** Copies what to tell an AI app outside ChalkLee to draw these pictures of a document, or change one as `said`. */
   copyFigureInstruction?(path: string, figures: FigureHandOffItem[], said?: string): Promise<void>;
   /** Copies what to tell an AI app outside ChalkLee to put right the places framed beside a document, against its original. */

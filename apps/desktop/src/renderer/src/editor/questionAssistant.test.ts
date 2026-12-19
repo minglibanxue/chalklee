@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
-import { chalkLeeRecognizableImage, QUESTION_ASSISTANT_PROMPTS, questionAssistantUsesDraft } from "./questionAssistant";
+import { chalkLeeRecognizableImage, imageRecognitionNotice, QUESTION_ASSISTANT_PROMPTS, questionAssistantUsesDraft } from "./questionAssistant";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -28,6 +28,16 @@ describe("pictures whose questions ChalkLee AI can recognize", () => {
   it("leaves a question's own figures alone", () => {
     expect(chalkLeeRecognizableImage(doc, "figure")).toBeNull();
     expect(chalkLeeRecognizableImage(doc, "missing")).toBeNull();
+  });
+});
+
+describe("what the teacher is told once a picture is read", () => {
+  it("says what it became, with the undo at the end, and what to check first", () => {
+    expect(imageRecognitionNotice({ status: "done", questions: 2, unsure: [] })).toBe("已识别出 2 道题并替换图片，可撤销");
+    expect(imageRecognitionNotice({ status: "done", questions: 0, unsure: [] })).toBe("已识别成文字并替换图片，可撤销");
+    expect(imageRecognitionNotice({ status: "done", questions: 1, unsure: ["第 3 题的选项 B"] })).toBe("请核对：第 3 题的选项 B。已识别出 1 道题并替换图片，可撤销");
+    expect(imageRecognitionNotice({ status: "empty" })).toContain("没有改动");
+    expect(imageRecognitionNotice({ status: "cancelled" })).toBeNull();
   });
 });
 

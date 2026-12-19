@@ -1,5 +1,6 @@
 import { documentKindFamily, isHtmlKind, isLatexKind, isMarkdownKind, type DocumentKind } from "../../shared/document/kinds";
 import { decodeLatexSource } from "../../shared/latex/source";
+import { pictureAsset } from "../recognize/pictureQuestions";
 import { readMarkdownSource, decodeMarkdownFile, encodeMarkdownFile, markdownRevision } from "../../shared/markdown/source";
 import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -489,6 +490,19 @@ export class AgentWorkspaceService {
       if (stats.size > MAX_PICTURE_FILE_BYTES) throw new Error("图片文件超过 20 MB。");
       return `data:image/${/\.png$/i.test(file) ? "png" : "jpeg"};base64,${(await readFile(file)).toString("base64")}`;
     } });
+  }
+  /** Content whose pictures are parts of one picture, each cut out as an image of its own. */
+  withPictures(blocks: unknown[], source: { data: string; mimeType: string }): Promise<{ value: unknown; assets: ChalkLeeArchiveAssetInput[] }> {
+    return this.withImages<unknown>(blocks, { attachment: () => source });
+  }
+  /** Puts content where a picture is, in one undoable edit. False, with nothing written, when that picture is gone or is another one by now. */
+  async replacePicture(candidate: string, picture: { id: string; assetId: string }, nodes: ChalkLeeBlockNode[], assets: ChalkLeeArchiveAssetInput[]) {
+    let there = true;
+    await this.updateDocument(candidate, undefined, document => {
+      there = pictureAsset(document, picture.id) === picture.assetId;
+      return there ? removeAgentNodes(insertAgentBlocks(document, nodes, { before: picture.id }), [picture.id]) : document;
+    }, [], "content", assets);
+    return there;
   }
   async insertContent(candidate: string, blocks: unknown[], position: AgentContentPosition, expectedRevision?: string, pictures?: ImagePictures) {
     const { value, assets } = await this.withImages(blocks, pictures);

@@ -100,11 +100,11 @@ import { ChalkLeeQuestionRemovalBindingContext, QuestionRemovalContext, type Cha
 import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
-import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
+import { answerFigures, ChalkLeeFigureRedrawsContext, errorText, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
 import { FigureBatch, FigureBatchList } from "./FigureBatch";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
-import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
+import { ChalkLeeImageRecognitionContext, type ImageRecognition, imageRecognitionNotice, ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
 import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, usePaperQuestionReplace, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
@@ -2358,8 +2358,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const assistantBinding = useMemo(() => askAssistant
     ? (question: { id: string; label: string | null }, action: QuestionAssistantAction) => askAssistant({ filePath, question, action })
     : null, [askAssistant, filePath]);
-  /** A picture's "识别题目": the picture goes along as it is on the paper, pointed at so the reply replaces it. */
-  const imageAssistantBinding = useMemo(() => askAssistant && editor ? (imageId: string) => {
+  /**
+   * A picture's "识别题目" in ChalkLee AI's panel: the picture goes along as it is on the paper, pointed at so the reply
+   * replaces it. Used where the picture cannot be read in one request here, as in a browser or without a model service.
+   */
+  const askImageInPanel = useMemo(() => askAssistant && editor ? (imageId: string) => {
     const target = chalkLeeRecognizableImage(editor.state.doc, imageId);
     const assetId = target ? String(target.node.attrs.assetId ?? "") : "";
     const bytes = archiveRef.current.assets[assetId];
@@ -2380,6 +2383,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
     });
   } : null, [askAssistant, editor, filePath]);
+  const [recognizing, setRecognizing] = useState<ReadonlySet<string>>(() => new Set());
+  const imageRecognition = useMemo<ImageRecognition>(() => ({
+    running: recognizing, stop: imageId => { void window.chalkLee.cancelPictureQuestions?.(imageId); }
+  }), [recognizing]);
+  const imageAssistantBinding = useMemo(() => askImageInPanel ? (imageId: string) => {
+    const recognize = window.chalkLee.recognizePictureQuestions;
+    if (!recognize) { askImageInPanel(imageId); return; }
+    setEditorNotice(null);
+    setRecognizing(current => new Set(current).add(imageId));
+    void recognize({ path: filePath, imageId }).then(result => {
+      if (result.status === "ask-assistant") { askImageInPanel(imageId); return; }
+      setEditorNotice(imageRecognitionNotice(result));
+      // The button pressed went away with the picture: with nothing focused, the undo shortcut would do nothing.
+      if (editor && !editor.isDestroyed && document.activeElement === document.body && editor.view.dom.getClientRects().length) editor.view.focus();
+    }, error => setEditorNotice(`识别失败：${errorText(error)}`)).finally(() => setRecognizing(current => { const next = new Set(current); next.delete(imageId); return next; }));
+  } : null, [askImageInPanel, editor, filePath]);
 
   // Redrawing calls the model from the desktop window; a document open in the browser has no such way.
   const [figureRedraws, setFigureRedraws] = useState<FigureRedraws | null>(null);
@@ -5641,6 +5660,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 <ChalkLeeQuestionWhiteboardBindingContext.Provider value={whiteboardBinding}>
                 <ChalkLeeQuestionAssistantBindingContext.Provider value={assistantBinding}>
                   <ChalkLeeImageAssistantBindingContext.Provider value={imageAssistantBinding}>
+                  <ChalkLeeImageRecognitionContext.Provider value={imageRecognition}>
                     <ChalkLeeBoxStylePreviewContext.Provider value={boxPreviews}>
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
@@ -5651,6 +5671,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                         </FigureHandOffContext.Provider> : null}
                       </ChalkLeeImageDisplayContext.Provider>
                     </ChalkLeeBoxStylePreviewContext.Provider>
+                  </ChalkLeeImageRecognitionContext.Provider>
                   </ChalkLeeImageAssistantBindingContext.Provider>
                 </ChalkLeeQuestionAssistantBindingContext.Provider>
                 </ChalkLeeQuestionWhiteboardBindingContext.Provider>
