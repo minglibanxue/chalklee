@@ -95,7 +95,11 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   const decorations = Array.from(copy.querySelectorAll(DESIGN_STYLES));
   root.append(...decorations);
   const sheetRange = sheets.map(sheet => sheet.getBoundingClientRect());
-  const canTrim = !decorations.length && sheetRange.length >= 3 && sheetRange.every(sheet => sheet.height > 0);
+  const measured = sheetRange.length > 1 && sheetRange.every(sheet => sheet.height > 0);
+  const singleColumn = Number(paper.dataset.columnCount || page.columnCount || 1) === 1;
+  const startParagraphs = measured && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
+  const finishBlocks = measured ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density) : undefined;
+  const canTrim = !decorations.length && measured && sheetRange.length >= 3;
   const prepareFormulas = canTrim && trimColumnFlow ? prepareOffSheetFormulas(paper, copy, sheetRange) : undefined;
   const hiddenRegions = [];
   if (trimColumnFlow && !decorations.length) {
@@ -111,8 +115,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   }
   const semanticSelector = ".chalklee-editor-content :is(h1, h2, h3, h4, h5, h6, a)";
   const semantics = Array.from(copy.querySelectorAll(semanticSelector));
-  const includeFlowThrough = canTrim && (trimColumnFlow || Number(paper.dataset.columnCount || 1) === 1)
-    ? preparePrintFlow(paper, copy, sheetRange) : undefined;
+  const includeFlowThrough = measured && (singleColumn || canTrim && trimColumnFlow)
+    ? preparePrintFlow(paper, copy, sheetRange, !canTrim) : undefined;
   // A clipped heading or link must also be outside the PDF's structure and outline.
   // Visibility preserves its original layout and the numbering of later blocks.
   const semanticRects = Array.from(paper.querySelectorAll(semanticSelector))
@@ -122,6 +126,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   semantics.forEach((node, item) => node.setAttribute(PRINT_ITEM, String(item)));
   for (let index = 0; index <= lastSheetIndex; index += 1) {
     const sheet = sheets[index];
+    finishBlocks?.(index);
+    startParagraphs?.(index);
     prepareFormulas?.(index);
     includeFlowThrough?.(index);
     if (selected && !selected.has(index + 1)) continue;
@@ -143,6 +149,55 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     root.append(container);
   }
   return root;
+}
+
+/**
+ * A sheet is a window on the whole flow. Once a block is entirely above that
+ * window, its measured advance can stand in for its printed contents. Keep
+ * the DOM for counters, sibling selectors, floats and column breaks. Never
+ * constrain a visible block, or turn several column fragments into one box.
+ */
+function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], density: number) {
+  const view = paper.ownerDocument.defaultView;
+  if (!view?.getComputedStyle) return;
+  const selector = ".chalklee-editor-content :is(p, h1, h2, h3, h4, h5, h6, .node-question, .node-questionGroup, .node-box, [data-chalklee-region], .chalklee-group-solution)";
+  const targets = copy.querySelectorAll<HTMLElement>(selector);
+  const changes = sheets.map(() => [] as { block: HTMLElement; height: number }[]);
+  const scale = chalkLeeElementScale(paper);
+  const finished = new Map<Element, number>();
+  paper.querySelectorAll<HTMLElement>(selector).forEach((block, index) => {
+    const rects = block.getClientRects?.();
+    if (rects?.length !== 1 || !rects[0].height) return;
+    const rect = rects[0];
+    let lo = 1, hi = sheets.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sheets[mid].top >= rect.bottom) hi = mid;
+      else lo = mid + 1;
+    }
+    if (lo === sheets.length) return;
+    // Only descendants ending earlier than their parent need a separate
+    // height, e.g. finished paragraphs in an analysis spanning several pages.
+    const ancestor = block.parentElement?.closest(selector);
+    if (ancestor && finished.get(ancestor) === lo) {
+      finished.set(block, lo);
+      return;
+    }
+    const style = view.getComputedStyle(block);
+    if (!["block", "flow-root"].includes(style.display) || style.transform !== "none"
+      || !["static", "relative"].includes(style.position) || style.float !== "none") return;
+    const height = layoutUnits(rect.height / scale * density) / density;
+    if (height > 0) {
+      finished.set(block, lo);
+      changes[lo].push({ block: targets[index], height });
+    }
+  });
+  return (index: number) => {
+    for (const { block, height } of changes[index]) {
+      block.style.setProperty("box-sizing", "border-box", "important");
+      block.style.setProperty("height", `${height}px`, "important");
+    }
+  };
 }
 
 /** A printer's font metrics can change the leading around inline formulas. Keep
@@ -210,31 +265,81 @@ function prepareOffSheetFormulas(paper: HTMLElement, copy: HTMLElement, sheets: 
   };
 }
 
+/** A long answer may contain every page break in the document. Preserve the
+ * opening of the frame, but start its text at the paragraph carrying this gap.
+ * Keep all sibling nodes so list counters and authored selectors still match. */
+function prepareParagraphStarts(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[]) {
+  const view = paper.ownerDocument.defaultView;
+  if (!view?.getComputedStyle) return;
+  const selector = ".chalklee-editor-content [data-chalklee-region] > p:has(> span.chalklee-page-gap)";
+  const targets = copy.querySelectorAll<HTMLElement>(selector);
+  const scale = chalkLeeElementScale(paper);
+  const starts = sheets.map(() => [] as { paragraph: HTMLElement; padding: number }[]);
+  paper.querySelectorAll<HTMLElement>(selector).forEach((paragraph, index) => {
+    const parent = paragraph.parentElement!;
+    if (!paragraph.previousElementSibling || parent.querySelector("[data-image-layout^='wrap-']")) return;
+    const gap = paragraph.querySelector<HTMLElement>(":scope > span.chalklee-page-gap")!;
+    const page = Number(gap.dataset.page) - 1;
+    if (!sheets[page] || gap.getBoundingClientRect().top >= sheets[page].top) return;
+    const style = view.getComputedStyle(parent), text = view.getComputedStyle(paragraph);
+    if (!["block", "flow-root"].includes(style.display) || text.display !== "block" || parseFloat(text.marginTop) !== 0) return;
+    const padding = layoutUnits((paragraph.getBoundingClientRect().top - parent.getBoundingClientRect().top) / scale - parseFloat(style.borderTopWidth));
+    if (padding > 0) starts[page].push({ paragraph: targets[index], padding });
+  });
+  const moved = new Set<Element>();
+  return (index: number) => {
+    for (const { paragraph, padding } of starts[index]) {
+      const parent = paragraph.parentElement;
+      if (!parent) continue; // A hidden solution may have been emptied in the copy.
+      for (let block = paragraph.previousElementSibling; block && !moved.has(block); block = block.previousElementSibling) {
+        moveBeforeSheet(block as HTMLElement);
+        moved.add(block);
+      }
+      parent.style.setProperty("padding-top", `${padding}px`, "important");
+    }
+  };
+}
+
+function moveBeforeSheet(block: HTMLElement) {
+  block.style.setProperty("position", "absolute", "important");
+  block.style.setProperty("visibility", "hidden", "important");
+}
+
 /**
- * Keep the flow around the sheet: the full sheets before and after it, and nearby siblings for spacing rules. Copying
- * everything before each sheet as well takes minutes and then more memory than there is in a book, so in a single
- * column that is replaced by its height where the position that follows is known exactly.
+ * Restart from the closest measured top-level gap. Authored styles can depend on
+ * children, sibling indices and the end of the flow. Keep that tree intact and
+ * move the prefix out of flow. Plain documents can discard distant content too.
  */
-function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[]) {
+function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], preserveTree: boolean) {
   const original = paper.querySelector<HTMLElement>(".chalklee-editor-content");
-  const flow = copy.querySelector(".chalklee-editor-content");
+  const flow = copy.querySelector<HTMLElement>(".chalklee-editor-content");
   if (!original || !flow || original.childElementCount !== flow.childNodes.length) return;
   const tops = Array.from(original.children, block => block.getBoundingClientRect().top);
   const starts = printFlowStarts(paper, original, tops);
+  if (preserveTree && !starts.length) return;
   const blocks = Array.from(flow.childNodes) as HTMLElement[];
-  flow.replaceChildren();
+  if (!preserveTree) flow.replaceChildren();
   const before = paper.ownerDocument.createElement("div");
   let included = 0, replaced = 0;
   return (sheetIndex: number) => {
-    const next = sheets[sheetIndex + 1];
-    // The question spacing rules can look past two pagination widgets.
-    const end = next ? Math.min(blocks.length, tops.findLastIndex(top => top < next.bottom) + 4) : blocks.length;
-    while (included < end) flow.append(blocks[included++]);
-    const previous = sheets[sheetIndex - 1];
-    const start = previous && starts.findLast(index => tops[index] < previous.top);
+    if (!preserveTree) {
+      const next = sheets[sheetIndex + 1];
+      // The question spacing rules can look past two pagination widgets.
+      const end = next ? Math.min(blocks.length, tops.findLastIndex(top => top < next.bottom) + 4) : blocks.length;
+      while (included < end) flow.append(blocks[included++]);
+    }
+    const start = sheetIndex && starts.findLast(index => tops[index] < sheets[sheetIndex].top);
     if (!start || start <= replaced) return;
-    for (; replaced < start; replaced += 1) blocks[replaced].replaceWith(printFlowOutline(blocks[replaced]));
+    for (; replaced < start; replaced += 1) {
+      const block = blocks[replaced];
+      if (preserveTree) moveBeforeSheet(block);
+      else block.replaceWith(printFlowOutline(block));
+    }
     const height = layoutUnits((tops[start] - original.getBoundingClientRect().top) / chalkLeeElementScale(paper));
+    if (preserveTree) {
+      flow.style.setProperty("padding-top", `${height}px`, "important");
+      return;
+    }
     before.style.cssText = `height:${height}px;margin:0;padding:0;border:0`;
     if (before.parentNode !== flow) flow.prepend(before);
   };
@@ -244,12 +349,22 @@ function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonl
 function printFlowStarts(paper: HTMLElement, content: HTMLElement, tops: readonly number[]): number[] {
   const surface = content.parentElement, view = paper.ownerDocument.defaultView;
   const style = surface && view?.getComputedStyle?.(surface);
-  if (!style || Number(paper.dataset.columnCount || 1) !== 1 || content.querySelector("[data-image-layout^='wrap-']")) return [];
+  if (!view || !style || Number(paper.dataset.columnCount || 1) !== 1) return [];
   // The first block's margin can move the whole flow down. Without the block there would be no such margin.
   const surfaceTop = surface.getBoundingClientRect().top
     + (parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)) * chalkLeeElementScale(paper);
   if (!(Math.abs(content.getBoundingClientRect().top - surfaceTop) < .02)) return [];
-  return tops.flatMap((_, index) => index && content.children[index].matches("span.chalklee-page-gap") ? [index] : []);
+  // A float can change the available line width only while it crosses the cut.
+  const floats = Array.from(content.querySelectorAll<HTMLElement>("[data-image-layout^='wrap-']"), image => {
+    const rect = image.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom + (parseFloat(view.getComputedStyle(image).marginBottom) || 0) * chalkLeeElementScale(paper) };
+  });
+  return tops.flatMap((top, index) => {
+    const block = content.children[index];
+    if (!index || !block.matches("span.chalklee-page-gap, p:has(> span.chalklee-page-gap)")) return [];
+    if (block.matches("p") && parseFloat(view.getComputedStyle(block).marginTop) !== 0) return [];
+    return floats.some(float => !Number.isFinite(float.bottom) || float.top < top && float.bottom > top) ? [] : [index];
+  });
 }
 
 /** The block without its contents or size: it still counts in heading and list numbers and for the rules on siblings. */

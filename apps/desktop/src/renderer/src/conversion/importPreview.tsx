@@ -106,7 +106,8 @@ export function startImportPreview() {
       // The mounted editor keeps the copied paper's blob URLs alive.
       editorHost.style.display = "none";
       void editorHost.offsetWidth;
-      return { page, ...(paginated || !pages ? {} : { pageRanges: formatElectronPageRanges(pages) }) };
+      return { page, preparedPages: paginated ? pages?.length ?? sheetCount : undefined,
+        ...(!paginated && pages ? { pageRanges: formatElectronPageRanges(pages) } : {}) };
     },
     async load(base64: string, view: DocumentOutputOptions = {}) {
       const { archive, current } = await openPaper(base64);

@@ -196,7 +196,9 @@ export interface ExportChalkLeePdfRequest {
   sourcePath: string;
   suggestedName: string;
   view?: DocumentOutputOptions;
-  /** Current ChalkLee archive, including unsaved edits. Markdown prints from the editor. */
+  /** A matching desktop editor has mounted exactly these sheets, including any page selection. */
+  preparedPages?: number;
+  /** Includes unsaved edits for a separate rendering or a paired student copy. */
   data?: ArrayBuffer;
   page: {
     size: "A4" | "A3" | "Letter" | "slide" | "custom";

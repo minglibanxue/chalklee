@@ -1,5 +1,5 @@
 import { workspaceListing } from "../shared/workspaceListing";
-import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
+import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
 import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
@@ -2215,7 +2215,10 @@ function registerIpc(): void {
       const { kind } = await resolveWorkspaceEntry(root, sourcePath);
       if (kind !== "file") throw new Error("只能从当前文档导出 PDF。");
       const archive = request.data instanceof ArrayBuffer ? new Uint8Array(request.data) : null;
-      if (!markdown && !archive) throw new Error("未收到当前文档内容，请重新打开文档后再导出。");
+      // Browser clients can share the window's save dialog, never its print surface.
+      const preparedPages = !markdown && event.senderFrame === event.sender.mainFrame ? request.preparedPages : undefined;
+      if (preparedPages !== undefined && (!Number.isSafeInteger(preparedPages) || preparedPages < 1)) throw new Error("卷面页数无效，请重新导出。");
+      if (!markdown && !archive && (!preparedPages || request.view?.studentCopy)) throw new Error("未收到当前文档内容，请重新打开文档后再导出。");
       const studentCopy = Boolean(request.view?.studentCopy && archive && !markdown);
       const suggestedPath = await availablePdfExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "pdf", markdown ? undefined : exportSuffix({ ...request.view, studentCopy })));
       const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_PDF_PATH : undefined;
@@ -2232,15 +2235,16 @@ function registerIpc(): void {
 
       const destination = /\.pdf$/i.test(saveResult.filePath) ? saveResult.filePath : `${saveResult.filePath}.pdf`;
       await assertNotChalkLeeOriginal(sourcePath, destination);
-      const pdf = !markdown && archive
+      const pdf = !markdown && !preparedPages && archive
         ? await renderChalkLeePdf(archive, studentCopy ? { ...request.view, pages: undefined } : (request.view ?? {}), assistantPreviews.signal)
         : await event.sender.printToPDF({
-            ...validatedPdfPage(request.page), preferCSSPageSize: false, displayHeaderFooter: false,
+            ...validatedPdfPage(request.page), preferCSSPageSize: !!preparedPages, displayHeaderFooter: false,
             generateDocumentOutline: true, generateTaggedPDF: true
           });
       if (pdf.byteLength < 5 || pdf.subarray(0, 5).toString("ascii") !== "%PDF-") {
         throw new Error("PDF 生成结果无效，请重试。");
       }
+      if (preparedPages) await assertPdfPageCount(pdf, preparedPages);
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
       await assertNotChalkLeeOriginal(sourcePath, destination);
       await writeFileAtomically(destination, pdf);

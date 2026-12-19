@@ -1,8 +1,16 @@
 import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import type { ExportChalkLeePdfRequest } from "../../shared/contracts";
 import type { DocumentOutputOptions } from "../../shared/document/output";
 import { readWorkspaceConversionSources, readWorkspaceSourceHash, wholeSources } from "../conversion/workspaceLinks";
+
+/** Check the generated file before replacing anything at the chosen path. */
+export async function assertPdfPageCount(bytes: Uint8Array, expected: number) {
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+  const count = pdf.getPageCount();
+  if (count !== expected) throw new Error(`卷面选中了 ${expected} 页，PDF 生成了 ${count} 页，请重新检查分页后导出。`);
+}
 
 /** Suggest a name the save dialog will not offer to replace; converted ChalkLee often share the original's name. */
 export async function availablePdfExportPath(directory: string, fileName: string): Promise<string> {

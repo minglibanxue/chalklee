@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createChalkLeeArchive } from "@chalklee/format";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName } from "./pdfExport";
+import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName } from "./pdfExport";
 
 let root: string;
 beforeEach(async () => { root = await realpath(await mkdtemp(path.join(os.tmpdir(), "chalklee-pdf-export-"))); });
@@ -20,6 +21,16 @@ async function converted(name: string, originals: string[], coverage?: "partial"
 }
 
 describe("PDF export destinations", () => {
+  it("checks the selected sheet count in the actual PDF before writing", async () => {
+    const selected = await PDFDocument.create();
+    selected.addPage();
+    selected.addPage();
+    const pdf = await selected.save();
+    await expect(assertPdfPageCount(pdf, 2)).resolves.toBeUndefined();
+    await expect(assertPdfPageCount(pdf, 3)).rejects.toThrow("生成了 2 页");
+    await expect(assertPdfPageCount(pdf, 1)).rejects.toThrow("生成了 2 页");
+  });
+
   it("numbers Word exports and protects renamed Word originals by content", async () => {
     const original = path.join(root, "改名的原稿.docx");
     await writeFile(original, "original Word bytes");

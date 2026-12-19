@@ -159,6 +159,7 @@ import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
+import { withChalkLeePrintRoot } from "./printSnapshot";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
 import { changePaperView, initialPaperView, paperViewFromOptions, paperViewOptions, revealPaperView, type PaperView, type TeacherContentPresent } from "./outputChoice";
@@ -2930,28 +2931,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     };
   }, [cropImage, editor, replaceImageData]);
 
-  const exportPdf = useCallback(async (options: DocumentOutputOptions) => {
-    if (!editor || exportingPdf || exportingDocx || printing) return;
-    setExportingPdf(true);
-    setEditorNotice("正在生成 PDF…");
-    try {
-      flushChalkLeePendingEditorDrafts(editor);
-      const { title, data } = await chalkLeeOutputArchive(editor, archiveRef.current, filePath);
-      const result = await window.chalkLee.exportChalkLeePdf({
-        sourcePath: filePath,
-        suggestedName: `${title}.pdf`,
-        page: archiveRef.current.document.appearance.page,
-        view: options,
-        data
-      });
-      setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
-    } catch (error) {
-      setEditorNotice(`PDF 导出失败：${errorMessage(error)}`);
-    } finally {
-      setExportingPdf(false);
-    }
-  }, [editor, exportingPdf, exportingDocx, printing, filePath]);
-
   const exportDocx = useCallback(async (options: DocumentOutputOptions) => {
     if (!editor || exportingDocx || exportingPdf || printing) return;
     setExportingDocx(true);
@@ -3022,58 +3001,65 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return paper;
   }, [editor, waitForPageBackground, zoomScheduler]);
 
-  const printDocument = useCallback(async (options: DocumentOutputOptions) => {
-    const paper = paperRef.current;
-    if (!editor || !paper || printing || exportingPdf || exportingDocx) return;
-    setPrinting(true);
-    flushChalkLeePendingEditorDrafts(editor);
-    // The room the paper gives is on the sheets printed, once it is in.
-    const roomsMoved = [flushChalkLeeTransientRooms(editor), flushChalkLeeSolutionsAppendix(editor)].some(Boolean);
-    const currentDocument = { ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode };
-    let printRoot: HTMLElement | undefined;
-    const previousTitle = document.title;
-    const printTitle = chalkLeeTitleFromContent(
-      currentDocument.content,
-      currentDocument.metadata.title || fileNameWithoutExtension(filePath)
-    );
+  const outputPaper = useCallback(async (action: "print" | "pdf", options: DocumentOutputOptions) => {
+    if (!editor || printing || exportingPdf || exportingDocx) return;
+    const pdf = action === "pdf";
+    const setBusy = pdf ? setExportingPdf : setPrinting;
+    setBusy(true);
+    if (pdf) setEditorNotice("正在生成 PDF…");
+    const savePdf = async (prepared?: { title: string; pages: number }) => {
+      // Only a different version, an unmounted book or a browser session needs
+      // a separate editor. The paired student copy uses the same edit revision.
+      const archive = archiveRef.current;
+      const { title, data } = prepared && !options.studentCopy
+        ? { title: prepared.title, data: undefined }
+        : await chalkLeeOutputArchive(editor, archive, filePath);
+      const result = await window.chalkLee.exportChalkLeePdf({
+        sourcePath: filePath,
+        suggestedName: `${title}.pdf`,
+        page: archive.document.appearance.page,
+        view: options,
+        preparedPages: prepared?.pages,
+        data
+      });
+      setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
+    };
     try {
-      if (paperViewport(editor) || roomsMoved || paginatedDocRef.current !== editor.state.doc || chalkLeeColumnLayout(currentDocument.appearance.page).count > 1) {
-        await waitForPrintLayout();
-      } else {
-        // The pages on screen are the ones printed, so edits still waiting for a pause are paginated first.
-        if (paginationSchedulerRef.current?.pending()) paginationSchedulerRef.current.schedule();
-        await Promise.all([document.fonts.ready, waitForPageBackground()]);
-        await nextPaint();
+      flushChalkLeePendingEditorDrafts(editor);
+      if (pdf && (window.chalkLee.browser || paperViewport(editor))) {
+        await savePdf();
+        return;
       }
+      const revision = editRevisionRef.current;
+      const paper = await waitForPrintLayout();
+      if (!paper.isConnected || !paper.getBoundingClientRect().height || revision !== editRevisionRef.current) {
+        throw new Error("文档已变化，请重新确认卷面。");
+      }
+      const current = { ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode };
+      const title = chalkLeeTitleFromContent(current.content, current.metadata.title || fileNameWithoutExtension(filePath));
       const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
-      const pages = sheetCount > 0 ? normalizeOutputPages(options.pages, sheetCount) : undefined;
-      const effectiveOptions = pages ? { ...options, pages } : { ...options, pages: undefined };
-      // The sheets on screen are the pages printed, the room the paper gives included.
-      const paginated = createChalkLeePaginatedPrintRoot(paper, currentDocument.appearance.page, effectiveOptions, { trimColumnFlow: true });
-      printRoot = paginated ?? createChalkLeePrintRoot(paper, currentDocument.appearance.page, effectiveOptions, currentDocument);
-      const images = paginated && !paper.querySelector(PRINT_IMAGE_SELECTOR)
-        ? []
-        : Array.from(printRoot.querySelectorAll<HTMLImageElement>(PRINT_IMAGE_SELECTOR));
-      if (!paginated || images.some(image => image.loading === "lazy" || image.srcset || image.parentElement?.tagName === "PICTURE")) {
-        document.body.append(printRoot);
+      const pages = normalizeOutputPages(options.studentCopy ? undefined : options.pages, sheetCount);
+      const effectiveOptions = { ...options, pages };
+      const paginated = createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, { trimColumnFlow: true });
+      if (pdf && !paginated) {
+        await savePdf();
+        return;
       }
-      await decodeChalkLeePrintImages(images);
-      // Keep paginated copies with eager, fixed-source images off the screen until printing.
-      if (printRoot.isConnected) await nextPaint();
-      else document.body.append(printRoot);
-      document.title = printTitle;
-      document.documentElement.classList.add("chalklee-pdf-export");
-      window.print();
-      setEditorNotice("已打开打印窗口");
+      const root = paginated ?? createChalkLeePrintRoot(paper, current.appearance.page, effectiveOptions, current);
+      await withChalkLeePrintRoot(root, title, async () => {
+        if (revision !== editRevisionRef.current) throw new Error("文档已变化，请重新确认卷面。");
+        if (pdf) await savePdf({ title, pages: pages?.length ?? sheetCount });
+        else {
+          window.print();
+          setEditorNotice("已打开打印窗口");
+        }
+      });
     } catch (error) {
-      setEditorNotice(`打印失败：${errorMessage(error)}`);
+      setEditorNotice(`${pdf ? "PDF 导出" : "打印"}失败：${errorMessage(error)}`);
     } finally {
-      printRoot?.remove();
-      document.documentElement.classList.remove("chalklee-pdf-export");
-      document.title = previousTitle;
-      setPrinting(false);
+      setBusy(false);
     }
-  }, [editor, filePath, printing, exportingPdf, exportingDocx, waitForPageBackground, waitForPrintLayout]);
+  }, [editor, filePath, printing, exportingPdf, exportingDocx, waitForPrintLayout]);
 
   useEffect(() => {
     if (!active) return;
@@ -4867,10 +4853,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           outputDialogOpenedRef.current = null;
           if (outputAction === "pdf" || outputAction === "docx") outputPairedRef.current = choice.pair;
           setOutputAction(null);
-          if (outputAction === "print") void printDocument(options);
+          if (outputAction === "print") void outputPaper("print", options);
           else if (outputAction === "docx") void exportDocx(options);
           else if (outputAction === "md") void exportMarkdown(options);
-          else void exportPdf(options);
+          else void outputPaper("pdf", options);
         }} /> : null}
       {active && editor && subjectQuestion && inspector.selectionTab !== "box" && inspector.selectionTab !== "knowledge" && inspector.host && inspector.propertiesVisible ? inspectorPortal(
         <ChalkLeeQuestionProperties

@@ -290,8 +290,7 @@
 }
 
 /* 不带框的题目：显示的答案与解析合在一个浅灰细线框里，不铺底色；框的左边与题干文字对齐，题号一列空出。
-   答案、解析和题组汇总的每一项都是相邻的块，各自画出自己那段框边：不画的边宽度为 0，由内距补足，
-   显隐和分页都不改变高度，转角也不会被透明的边斜切出缺口。打印副本已移除不输出的解答，答案不在时由解析开框。 */
+   每边始终留出半像素，框线画在内侧。细线按设备像素取整时不能改变正文宽度、行数或分页位置。 */
 @property --chalklee-solution-inset-left {
   syntax: "<length>";
   inherits: true;
@@ -314,13 +313,16 @@
   --chalklee-solution-corner-top: 0px;
   --chalklee-solution-corner-bottom: 0px;
   padding:
-    calc(var(--chalklee-solution-pad) + .5px - var(--chalklee-solution-edge-top))
-    calc(var(--chalklee-solution-inset-right) + .5px - var(--chalklee-solution-edge-right))
-    calc(var(--chalklee-solution-pad-bottom) + .5px - var(--chalklee-solution-edge-bottom))
-    calc(var(--chalklee-solution-inset-left) + .5px - var(--chalklee-solution-edge-left));
-  border-style: solid;
-  border-color: var(--chalklee-solution-rule);
-  border-width: var(--chalklee-solution-edge-top) var(--chalklee-solution-edge-right) var(--chalklee-solution-edge-bottom) var(--chalklee-solution-edge-left);
+    calc(var(--chalklee-solution-pad) + .5px)
+    calc(var(--chalklee-solution-inset-right) + .5px)
+    calc(var(--chalklee-solution-pad-bottom) + .5px)
+    calc(var(--chalklee-solution-inset-left) + .5px);
+  border: 0;
+  box-shadow:
+    inset 0 var(--chalklee-solution-edge-top) var(--chalklee-solution-rule),
+    inset calc(-1 * var(--chalklee-solution-edge-right)) 0 var(--chalklee-solution-rule),
+    inset 0 calc(-1 * var(--chalklee-solution-edge-bottom)) var(--chalklee-solution-rule),
+    inset var(--chalklee-solution-edge-left) 0 var(--chalklee-solution-rule);
   border-radius: var(--chalklee-solution-corner-top) var(--chalklee-solution-corner-top) var(--chalklee-solution-corner-bottom) var(--chalklee-solution-corner-bottom);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -337,8 +339,8 @@
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])::before {
-  top: calc(var(--chalklee-solution-pad) + .5px - var(--chalklee-solution-edge-top) + (var(--chalklee-solution-line) - var(--chalklee-solution-label-height)) / 2);
-  left: 8px;
+  top: calc(var(--chalklee-solution-pad) + .5px + (var(--chalklee-solution-line) - var(--chalklee-solution-label-height)) / 2);
+  left: 8.5px;
 }
 
 /* ChalkLee AI 补写、老师还没核对的答案和解析，标签写作“答案（AI）”，更宽；这道题的答案和解析一起让出位置，正文仍然对齐。
@@ -414,7 +416,7 @@
   --chalklee-solution-pad: 2px;
   --chalklee-solution-pad-bottom: 2px;
   --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent));
-  --chalklee-group-solution-label-left: 8px;
+  --chalklee-group-solution-label-left: 8.5px;
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:not([data-heading=""]) {

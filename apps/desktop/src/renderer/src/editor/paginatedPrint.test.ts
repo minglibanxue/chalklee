@@ -100,12 +100,13 @@ describe("printing the editor's sheets", () => {
   describe("a long single-column document", () => {
     // Each page is a heading, a numbered item and the spacer to the next page; the heading also links to another page.
     const pageCount = 8, sheetHeight = 100;
-    const build = ({ wrapped = false, shift = 0, columns = 1 } = {}) => {
+    const build = ({ floatHeight = 0, shift = 0, columns = 1, authored = false } = {}) => {
       const sheets = Array.from({ length: pageCount }, (_, index) => `<div class="chalklee-paper-sheet" style="top:${index * sheetHeight}px"></div>`).join("");
       const blocks = Array.from({ length: pageCount }, (_, index) => `<h2>第${index + 1}讲 <a href="#p">链接${index + 1}</a></h2>`
-        + `<p data-chalklee-list="ordered" style="counter-reset:chalklee-list-item ${index}">第${index + 1}项${wrapped && index === 0 ? '<img data-image-layout="wrap-left">' : ""}</p>`
+        + `<p data-chalklee-list="ordered" style="counter-reset:chalklee-list-item ${index}">第${index + 1}项${floatHeight && index === 0 ? '<img data-image-layout="wrap-left">' : ""}</p>`
         + (index < pageCount - 1 ? `<span class="chalklee-page-gap" data-page="${index + 2}"></span>` : "")).join("");
       const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="${columns}" data-zoom="2">
+        ${authored ? '<style data-chalklee-design-sheet>p:nth-child(2) { color: blue }</style>' : ""}
         <div class="chalklee-paper-sheets">${sheets}</div>
         <div class="chalklee-editor-surface"><div class="chalklee-editor-content">${blocks}</div></div></article>`);
       vi.stubGlobal("getComputedStyle", () => ({ paddingTop: "5px", borderTopWidth: "0px" }));
@@ -114,6 +115,7 @@ describe("printing the editor's sheets", () => {
       paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, index) => { sheet.getBoundingClientRect = () => rect(index * 2 * sheetHeight, 2 * sheetHeight - 10); });
       paper.querySelector(".chalklee-editor-surface")!.getBoundingClientRect = () => rect(0, 1600);
       const content = paper.querySelector(".chalklee-editor-content")!;
+      if (floatHeight) content.querySelector("img")!.getBoundingClientRect = () => rect(60, floatHeight);
       content.getBoundingClientRect = () => rect(10 + shift, 1590);
       // Three blocks a page. A spacer starts before the sheet it leads to, and its position has a remainder from the zoom.
       Array.from(content.children).forEach((block, index) => {
@@ -131,10 +133,10 @@ describe("printing the editor's sheets", () => {
     it("copies only the pages around each sheet and keeps their position and numbering", () => {
       const pages = build();
       const last = pages[pageCount - 1], [before, ...flow] = Array.from(last.children) as HTMLElement[];
-      // The flow resumes at the spacer before the previous sheet, exactly as far down as it is on screen.
+      // Nothing on the previous sheet can push the current sheet down.
       const start = flow.findIndex(block => block.style.position !== "absolute");
-      expect(flow[start].dataset.page).toBe("7");
-      expect(before.style.height).toBe("580px");
+      expect(flow[start].dataset.page).toBe("8");
+      expect(before.style.height).toBe("680px");
       // Earlier blocks stay in order without content, so heading and list numbers go on from them.
       expect(flow.slice(0, start).map(block => block.localName)).toEqual(Array.from({ length: start }, (_, index) => ["h2", "p", "span"][index % 3]));
       expect(flow.slice(0, start).every(block => !block.childNodes.length && block.style.visibility === "hidden")).toBe(true);
@@ -151,14 +153,66 @@ describe("printing the editor's sheets", () => {
       });
     });
 
+    it("resumes after a float ends, retaining template selectors, page numbers and sibling order", () => {
+      const pages = build({ floatHeight: 250, authored: true });
+      expect(pages[1].querySelector("h2")!.style.visibility).toBe("hidden");
+      const last = pages.at(-1)!;
+      expect(last.children.length).toBe(pages[0].children.length);
+      expect(last.querySelector("p:nth-child(2) img")).toBeTruthy();
+      expect(last.querySelector<HTMLElement>("p")!.style.position).toBe("absolute");
+      expect(last.style.paddingTop).toBe("680px");
+      expect(last.lastElementChild!.textContent).toBe("第8项");
+    });
+
     it.each([
-      { why: "a picture has text flowing around it", options: { wrapped: true } },
+      { why: "a picture is still flowing through every gap", options: { floatHeight: 1600 } },
       { why: "the first block's margin moves the flow down", options: { shift: 4 } },
       { why: "the text runs in columns", options: { columns: 2 } }
     ])("copies everything before the sheet when $why", ({ options }) => {
       const pages = build(options);
       expect(pages[pageCount - 1].textContent).toContain("第1项");
     });
+  });
+
+  it("keeps the text of a continuing solution in place when earlier paragraphs grow", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-zoom="1.25">
+      <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>
+      <div class="chalklee-editor-content"><div data-chalklee-region="analysis">
+        <p>开头</p><p>前半段<span class="chalklee-page-gap" data-page="2"></span>续行</p><p>末行</p>
+      </div></div></article>`);
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", marginTop: "0px", borderTopWidth: "0px", paddingTop: "0px" }));
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, i) => { sheet.getBoundingClientRect = () => rect(i * 125, 120); });
+    paper.querySelector("[data-chalklee-region]")!.getBoundingClientRect = () => rect(25, 160);
+    paper.querySelector("p:nth-child(2)")!.getBoundingClientRect = () => rect(75, 90);
+    paper.querySelector("span")!.getBoundingClientRect = () => rect(100, 35);
+    const before = paper.outerHTML;
+    const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("解析").appearance.page)!;
+    const [first, next] = root.querySelectorAll<HTMLElement>('[data-chalklee-region="analysis"]');
+    expect(first.innerHTML).toContain("<p>开头</p>");
+    expect(next.style.paddingTop).toBe("40px");
+    expect(next.querySelector("p")!.style.position).toBe("absolute");
+    expect(next.querySelector("p:nth-child(2)")!.textContent).toBe("前半段续行");
+    expect(next.lastElementChild?.textContent).toBe("末行");
+    expect(paper.outerHTML).toBe(before);
+  });
+
+  it("preserves the size of completed questions without combining column fragments or fixing the current question", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2" data-zoom="1.5">
+      <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>
+      <div class="chalklee-editor-content"><div class="node-question">题一</div><div class="node-question">跨栏题</div><div class="node-question">当前题</div></div>
+    </article>`);
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", transform: "none", float: "none", position: "relative" }));
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, i) => { sheet.getBoundingClientRect = () => rect(i * 150, 145); });
+    const fragments = [[rect(5, 60)], [rect(65, 60), rect(5, 80)], [rect(155, 75)]];
+    paper.querySelectorAll(".node-question").forEach((block, i) => { block.getClientRects = () => fragments[i] as unknown as DOMRectList; });
+    const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("双栏").appearance.page, { pages: [2] }, { trimColumnFlow: true })!;
+    const heights = Array.from(root.querySelectorAll<HTMLElement>(".node-question"), q => q.style.height || "");
+    expect(heights).toEqual(["40px", "", ""]);
+    expect(root.textContent).toContain("跨栏题当前题");
   });
 
   it("preserves the formula and its baseline near the measured page at a non-default zoom", () => {
