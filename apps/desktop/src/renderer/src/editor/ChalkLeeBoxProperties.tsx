@@ -411,7 +411,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
   const wordPart = () => <section className="chalklee-inspector-section" aria-label="文字">
     <div className="chalklee-property-card">
       <ChalkLeeWordRows name={name} look={text} shown={shown} body={body} css={css} onPatch={words} />
-      <ChalkLeeLineHeightRow name={name} look={text} shown={shown} onPatch={words} />
+      <ChalkLeeLineHeightRow name={name} look={text} shown={shown} body={body} onPatch={words} />
       {Object.keys(text).length ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => words(Object.fromEntries(Object.keys(text).map(key => [key, null])))}>
         <span>恢复成正文的文字</span>
       </button> : null}

@@ -140,7 +140,17 @@ export function chalkLeeQuestionNumberingPresetByName(name: string) {
   return CHALKLEE_QUESTION_NUMBERING_PRESETS.find(preset => preset.name === name.trim());
 }
 
-const numberingLook = (numbering: ChalkLeeQuestionNumbering | undefined) => JSON.stringify(chalkLeeQuestionNumberLook(numbering));
+/** How the questions' own numbers are drawn; 小题号 is a choice of its own, whichever preset these are in. */
+const numberingLook = (numbering: ChalkLeeQuestionNumbering | undefined) => JSON.stringify({ ...chalkLeeQuestionNumberLook(numbering), subStyle: undefined });
+
+/**
+ * A preset's numbering for a document numbered as `current`: the subquestions stay as the teacher set them, those the
+ * preset in use brought going with it.
+ */
+export function chalkLeeQuestionNumberingWithPreset(preset: ChalkLeeQuestionNumberingPreset, current: ChalkLeeQuestionNumbering | undefined, css?: string): ChalkLeeQuestionNumbering {
+  const { subStyle } = chalkLeeQuestionNumberLook(current), brought = chalkLeeQuestionNumberLook(chalkLeeCurrentQuestionNumberingPreset(current, css)?.numbering).subStyle;
+  return subStyle === brought ? preset.numbering : { ...preset.numbering, subStyle };
+}
 
 /** The preset the numbers look like, judged by how they are drawn rather than how the setting is written. */
 export function chalkLeeCurrentQuestionNumberingPreset(numbering: ChalkLeeQuestionNumbering | null | undefined, css?: string) {

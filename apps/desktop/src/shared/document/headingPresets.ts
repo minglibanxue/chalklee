@@ -178,12 +178,19 @@ const LEVEL_LOOKS: Record<number, ReadonlyArray<readonly [id: string, name: stri
   2: [["standard", "标准", ["centered"]], ["double", "双线"], ["underline", "下划线"], ["bar", "竖条"], ["band", "色带"], ["soft", "浅底"], ["tag", "标签"],
     ["accent", "短线"], ["capsule", "胶囊"], ["exam", "黑体"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"], ["duo", "居中标签"]],
   3: [["standard", "标准", ["centered", "double"]], ["soft", "彩色", ["underline", "bar", "accent", "round", "duo"]], ["band", "虚线"], ["capsule", "浅底"], ["exam", "黑体"], ["slash", "斜标"]],
-  4: [["standard", "标准"], ["exam", "楷体"], ["slash", "彩色"]]
+  4: [["standard", "标准"], ["exam", "楷体"], ["slash", "彩色"]],
+  5: [["standard", "标准"], ["exam", "楷体"], ["slash", "彩色"]],
+  6: [["standard", "标准"], ["exam", "楷体"], ["slash", "彩色"]]
 };
+/** The two lowest levels, which no preset draws, take 标题 3's looks a little smaller. */
+const LOWER_SIZES: Readonly<Record<number, string>> = { 5: "10.5pt", 6: "10pt" };
 
 /** A preset's rules for one level: each is a line of its own, starting with the level's tag. */
-const levelRulesOf = (preset: ChalkLeeHeadingPreset, level: number) =>
-  preset.css.split("\n").filter(line => new RegExp(`^h${level}(?![0-9])`).test(line.trim())).join("\n");
+function levelRulesOf(preset: ChalkLeeHeadingPreset, level: number): string {
+  const lower = LOWER_SIZES[level];
+  const rules = preset.css.split("\n").filter(line => new RegExp(`^h${lower ? 4 : level}(?![0-9])`).test(line.trim())).join("\n");
+  return lower ? rules.replace(/^h4/gm, `h${level}`).replace(/font-size: [\d.]+pt/g, `font-size: ${lower}`) : rules;
+}
 
 /** The looks one level of headings can take by itself; none for a level the presets leave alone. */
 export function chalkLeeHeadingLevelPresets(level: number): readonly ChalkLeeHeadingLevelPreset[] {

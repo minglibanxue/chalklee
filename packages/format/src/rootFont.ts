@@ -21,14 +21,14 @@ function rootDeclarations(sheet: Root | null): Declaration[] {
   return declarations;
 }
 
-/** What :root sets of font-family, font-size or line-height, read from a `font` shorthand declared after any longhand. */
-export function chalkLeeRootValue(css: string, property: "font-family" | "font-size" | "line-height"): string | null {
+/** What :root sets of font-family, font-size, line-height or color, the first three read from a `font` shorthand declared after any longhand. */
+export function chalkLeeRootValue(css: string, property: "font-family" | "font-size" | "line-height" | "color"): string | null {
   let value: string | null = null;
   for (const declaration of rootDeclarations(parsed(css))) {
     if (!declaration.important) continue;
     const name = declaration.prop.toLowerCase();
     if (name === property) value = declaration.value.trim();
-    else if (name === "font") {
+    else if (name === "font" && property !== "color") {
       const parts = chalkLeeFontShorthandParts(declaration.value.trim());
       if (parts) value = property === "font-size" ? parts.size : property === "line-height" ? parts.lineHeight : declaration.value.trim().slice(parts.familyStart).trim();
     }

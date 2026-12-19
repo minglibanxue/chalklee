@@ -4,6 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeExternalSourceBlankId, chalkLeeQuestionMoveSourceBlankIds, nextOptionLabel, chalkLeeChoiceAnswerLabels, regenerateChalkLeeNodeIds, removeChoiceOption, reorderChoiceOption, toggleChoiceAnswer, writeChoiceAnswer } from "../editing";
+import { CHALKLEE_OPTION_LAYOUTS } from "../optionLayouts";
 import { paperViewport } from "../paperViewport";
 import { setQuestionNumbers, type QuestionNumberChange } from "../questionNumberStep";
 import { applyChalkLeeFixedNumberRuns, finishPaperQuestionDeletion, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
@@ -339,7 +340,7 @@ export function deleteQuestion(editor: Editor, position: number) {
 }
 
 export function setQuestionOptionLayout(editor: Editor, questionPosition: number, layout: string) {
-  if (!["auto", "inline", "one-column", "two-column", "four-column"].includes(layout)) return;
+  if (!CHALKLEE_OPTION_LAYOUTS.some(item => item.value === layout)) return;
   const question = editor.state.doc.nodeAt(questionPosition);
   if (!question || !isQuestionObject(question.type.name)) return;
   const next = question.toJSON() as JSONContent;

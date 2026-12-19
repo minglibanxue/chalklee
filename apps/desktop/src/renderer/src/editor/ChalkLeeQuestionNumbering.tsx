@@ -6,12 +6,14 @@ import {
   type ChalkLeeCategoryNumberLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
 } from "@chalklee/format";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
+import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
+import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
 import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
+import { chalkLeeApplyStyle } from "./styleSteps";
 
 const PAPER_NUMBERS = { numberLook: null, color: null, labelColor: null };
 /** Every question numbered as `numbering` says, 普通题's numbers being drawn so again where they had a look of their own. */
@@ -52,7 +54,7 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPrev
   };
   const pick = (next: ChalkLeeQuestionNumbering) => apply(paperNumbersTransaction(editor.state, next));
   const draw = (patch: Parameters<typeof chalkLeeCategoryNumberTransaction>[2]) => apply(chalkLeeCategoryNumberTransaction(editor.state, CHALKLEE_ORDINARY_CATEGORY, patch));
-  const thumbs = CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => (
+  const thumbs = CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => ({ ...preset, numbering: chalkLeeQuestionNumberingWithPreset(preset, numbering, css) })).map(preset => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={preset.name}
           onMouseEnter={() => onPreview(preset.numbering)} onMouseLeave={() => onPreview(null)}
           onFocus={() => onPreview(preset.numbering)} onBlur={() => onPreview(null)}
@@ -71,6 +73,24 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPrev
     <ClassNumberThumbs look={own ?? PLAIN_NUMBER} category={CHALKLEE_ORDINARY_CATEGORY} ordinary={numbering} css={css} current={own?.badge} pieces onPick={numberLook => draw({ numberLook })} />
   </ChalkLeeLookChoices>
     : <div className="chalklee-box-style-thumbs chalklee-question-numbering-styles" role="group" aria-label="题号样式">{thumbs}</div>;
+}
+
+const SUB_NUMBERS: ReadonlyArray<{ value: NonNullable<ChalkLeeQuestionNumbering["subStyle"]>; label: string }> = [{ value: "paren", label: "(1)" }, { value: "circle", label: "①" }, { value: "dot", label: "1." }];
+
+/** 小题号: how the parts of every question are numbered, whichever way its own number is drawn. */
+export function ChalkLeeSubNumberRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
+  return <div className="chalklee-property-row">
+    <span>小题号</span>
+    <AppSelect className="chalklee-property-select" label="小题号" menuWidth="fit" menuAlign="end" value={numbering?.subStyle ?? "paren"} options={SUB_NUMBERS}
+      onChange={value => {
+        const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+        if (!layout) return;
+        // (1) is what a paper has unless it says otherwise: back to it leaves nothing written.
+        const { questionNumbering, ...rest } = layout, { subStyle: _before, ...own } = questionNumbering ?? {};
+        const next = value === "paren" ? own : { ...own, subStyle: value as typeof SUB_NUMBERS[number]["value"] };
+        chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", Object.keys(next).length ? { ...rest, questionNumbering: next } : rest));
+      }} />
+  </div>;
 }
 
 /** The start of a question drawn with the paper's own number styles: its number, the stem as grey lines, a subquestion. */

@@ -12,14 +12,15 @@ const look = (level: number, name: string) => chalkLeeHeadingLevelPresets(level)
 
 describe("a look for one level of headings", () => {
   it("names a look for every level of every preset, and no two looks of a level alike", () => {
-    for (const level of [1, 2, 3, 4]) {
+    for (const level of [1, 2, 3, 4, 5, 6]) {
       const looks = chalkLeeHeadingLevelPresets(level);
       expect(new Set(looks.map(item => chalkLeeDesignHeadingLevelRules(item.css, level))).size).toBe(looks.length);
       for (const each of CHALKLEE_HEADING_PRESETS) {
         expect(chalkLeeCurrentHeadingLevelPreset(chalkLeeDesignWithHeadingPreset("", each), level), `${each.name} 的标题 ${level}`).not.toBeNull();
       }
     }
-    expect(chalkLeeHeadingLevelPresets(5)).toEqual([]);
+    // No set draws the two lowest levels: theirs are 标题 3's, smaller.
+    expect(chalkLeeDesignHeadingLevelRules(look(6, "楷体").css, 6)).toContain("font-size: 10pt");
   });
 
   it("changes the one level and keeps the set's name only while every level is the set's", () => {

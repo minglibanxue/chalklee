@@ -1,10 +1,9 @@
-import { chalkLeeFamiliesWithLatin, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeFamiliesWithLatin, CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
-import {
-  CHALKLEE_BODY_FONT_SIZES, CHALKLEE_BODY_LINE_HEIGHTS, CHALKLEE_BODY_SPACES_AFTER, chalkLeeBodyFontSizeLabel, chalkLeeBodyLineHeightLabel,
-  chalkLeeBodySpaceLabel, chalkLeeShownBody, type ChalkLeeBodyPatch
-} from "./bodySettings";
+import { CHALKLEE_BODY_SPACES_AFTER, chalkLeeBodySpaceLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
+import { ChalkLeeFontSizeSelect, ChalkLeeLineHeightSelect } from "./ChalkLeeMeasureSelects";
+import { ColorRow } from "./ChalkLeeWordRows";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import {
   chalkLeeChineseFamilies, chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont,
@@ -15,13 +14,14 @@ import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 
 /** The value a face shows by when the document CSS sets the page's faces. */
 const CSS = "css";
+const STANDARD_COLOR = CHALKLEE_STANDARD_APPEARANCE.body.color;
 
 /** A value the presets do not have, as the document has it, after them. */
 const withCurrent = (options: AppSelectOption[], current: string, label: string): AppSelectOption[] =>
   options.some(option => option.value === current) ? options : [...options, { value: current, label }];
 
 /**
- * “正文” in the document properties' “样式”: the Chinese and Latin faces, size, line height and space after of every
+ * “正文” in the document properties' “样式”: the Chinese and Latin faces, size, colour, line height and space after of every
  * paragraph that sets none of its own, as one undoable step each. A template keeps them, so a teacher's own template
  * brings its body text too. Each face offers what 设置's 文档默认字体 does, with 默认 first: that part then follows
  * the face set there for every document; a face chosen here is this document's and wins over it.
@@ -35,7 +35,6 @@ export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
 }) {
   // What the paper shows, the document CSS included; written some other way, it is 自定义 until one is chosen.
   const shown = chalkLeeShownBody(body, css);
-  const size = shown.fontSizePt == null ? "custom" : String(shown.fontSizePt), line = shown.lineHeight == null ? "custom" : String(shown.lineHeight);
   const space = String(shown.paragraphSpaceAfterPt);
   const defaultChinese = useChalkLeeChineseFont();
   // The system lists its fonts only in answer to a click, so they are read when a list is first opened.
@@ -70,15 +69,12 @@ export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
     </div>
     <div className="chalklee-property-row">
       <span>字号</span>
-      <AppSelect className="chalklee-property-select" label="正文字号" menuWidth="fit" menuAlign="end" value={size}
-        options={withCurrent(CHALKLEE_BODY_FONT_SIZES.map(item => ({ value: String(item.pt), label: chalkLeeBodyFontSizeLabel(item.pt), ...(item.name ? { meta: `${item.pt} 磅` } : {}) })), size, shown.fontSizePt == null ? "自定义" : chalkLeeBodyFontSizeLabel(shown.fontSizePt))}
-        onChange={value => onChange({ fontSizePt: Number(value) })} />
+      <ChalkLeeFontSizeSelect label="正文字号" value={shown.fontSizePt} unset="自定义" onChange={fontSizePt => onChange({ fontSizePt })} />
     </div>
+    <ColorRow label="字色" value={shown.color.toLowerCase() === STANDARD_COLOR.toLowerCase() ? null : shown.color} shown={STANDARD_COLOR} auto="自动" onChange={color => onChange({ color: color ?? STANDARD_COLOR })} />
     <div className="chalklee-property-row">
       <span>行距</span>
-      <AppSelect className="chalklee-property-select" label="正文行距" menuWidth="fit" menuAlign="end" value={line}
-        options={withCurrent(CHALKLEE_BODY_LINE_HEIGHTS.map(value => ({ value: String(value), label: chalkLeeBodyLineHeightLabel(value) })), line, shown.lineHeight == null ? "自定义" : chalkLeeBodyLineHeightLabel(shown.lineHeight))}
-        onChange={value => onChange({ lineHeight: Number(value) })} />
+      <ChalkLeeLineHeightSelect label="正文行距" value={shown.lineHeight} unset="自定义" fontSizePt={shown.fontSizePt ?? body.fontSizePt} onChange={lineHeight => onChange({ lineHeight })} />
     </div>
     <div className="chalklee-property-row">
       <span>段后</span>

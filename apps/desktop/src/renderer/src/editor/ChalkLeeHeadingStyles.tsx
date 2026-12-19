@@ -14,6 +14,7 @@ import { chalkLeeHeadingLevelColourTransaction, chalkLeeHeadingLevelPresetTransa
 import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
+import { AppSelect } from "../ui/AppSelect";
 
 /** One level's heading on a thumbnail of its own, by itself over a line of text. */
 /** `typed` is a number written into the words, always shown; `number` stands for the automatic one where numbering is off. */
@@ -83,11 +84,11 @@ function headingNumberingActions(editor: Editor, onNotice: (text: string) => voi
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
   /** Numbering turned on or off in a transaction; numbers written by hand give way to the automatic ones, or each heading would show two. */
-  const withNumbering = (transaction: Transaction, style: ChalkLeeHeadingNumbering["style"] | null) => {
+  const withNumbering = (transaction: Transaction, style: ChalkLeeHeadingNumbering["style"] | null, fromLevel?: ChalkLeeHeadingNumbering["fromLevel"]) => {
     const now = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
     if (!now) return { changed: false, stripped: 0 };
     const { headingNumbering: before, ...rest } = now;
-    const next: ChalkLeeHeadingNumbering | null = style ? { style, fromLevel: before?.fromLevel ?? 2 } : null;
+    const next: ChalkLeeHeadingNumbering | null = style ? { style, fromLevel: fromLevel ?? before?.fromLevel ?? 2 } : null;
     if (JSON.stringify(before ?? null) === JSON.stringify(next)) return { changed: false, stripped: 0 };
     transaction.setDocAttribute("runtimeLayout", next ? { ...rest, headingNumbering: next } : rest);
     return { changed: true, stripped: next ? withoutHandNumbers(transaction, next.fromLevel ?? 2) : 0 };
@@ -97,6 +98,35 @@ function headingNumberingActions(editor: Editor, onNotice: (text: string) => voi
     else if (extra) onNotice(`已打开标题自动编号${extra}，可撤销`);
   };
   return { apply, withNumbering, stripNotice };
+}
+
+const NUMBERING_STYLES: ReadonlyArray<{ value: "none" | ChalkLeeHeadingNumbering["style"]; label: string }> = [
+  { value: "none", label: "无" }, { value: "chinese", label: "一、（一）1." }, { value: "decimal", label: "1　1.1　1.1.1" }
+];
+const NUMBERED_FROM = [1, 2, 3] as const;
+
+/** 标题's automatic numbering: whether there is any and how it is written, then the level it counts from. */
+export function ChalkLeeHeadingNumberingRows({ editor, numbering, onNotice }: { editor: Editor; numbering: ChalkLeeHeadingNumbering | undefined; onNotice(text: string): void }) {
+  const { apply, withNumbering, stripNotice } = headingNumberingActions(editor, onNotice);
+  const set = (style: ChalkLeeHeadingNumbering["style"] | null, fromLevel?: ChalkLeeHeadingNumbering["fromLevel"]) => {
+    const transaction = editor.state.tr, { changed, stripped } = withNumbering(transaction, style, fromLevel);
+    if (!changed) return;
+    apply(transaction);
+    stripNotice(stripped);
+  };
+  return <>
+    <div className="chalklee-property-row">
+      <span>自动编号</span>
+      <AppSelect className="chalklee-property-select" label="标题自动编号" menuWidth="fit" menuAlign="end" value={numbering?.style ?? "none"} options={NUMBERING_STYLES}
+        onChange={value => set(value === "none" ? null : value as ChalkLeeHeadingNumbering["style"])} />
+    </div>
+    {numbering ? <div className="chalklee-property-row">
+      <span>编号起始</span>
+      <AppSelect className="chalklee-property-select" label="从哪一级标题开始编号" menuWidth="fit" menuAlign="end" value={String(numbering.fromLevel ?? 2)}
+        options={NUMBERED_FROM.map(level => ({ value: String(level), label: chalkLeeHeadingLevelName(level) }))}
+        onChange={value => set(numbering.style, Number(value) as ChalkLeeHeadingNumbering["fromLevel"])} />
+    </div> : null}
+  </>;
 }
 
 /**

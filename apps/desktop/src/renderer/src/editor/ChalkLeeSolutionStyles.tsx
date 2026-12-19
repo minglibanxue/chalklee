@@ -19,7 +19,8 @@ export function chalkLeeSolutionStyleName(state: EditorState, category?: number)
   const own = category === undefined ? "document" : chalkLeeClassSolutionPreset(css, category);
   if (own === null) return "自定义";
   if (own !== "document") return own.name;
-  if (category === undefined) return chalkLeeCurrentSolutionPreset(css)?.name ?? "自定义";
+  // 普通题 with no labels of its own has the document's, whatever else of it is set apart.
+  if (category === undefined || !isChalkLeeNumberedCategory(category)) return chalkLeeCurrentSolutionPreset(css)?.name ?? "自定义";
   return isChalkLeeOrdinaryApart((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles) ? "默认" : FOLLOW.name;
 }
 

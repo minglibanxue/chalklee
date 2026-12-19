@@ -5,7 +5,8 @@ import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
-import { CHALKLEE_BODY_FONT_SIZES, CHALKLEE_BODY_LINE_HEIGHTS, chalkLeeBodyFontSizeLabel, chalkLeeBodyLineHeightLabel, chalkLeeShownBody } from "./bodySettings";
+import { chalkLeeBodyFontSizeLabel, chalkLeeBodyLineHeightLabel, chalkLeeShownBody } from "./bodySettings";
+import { ChalkLeeFontSizeSelect, ChalkLeeLineHeightSelect } from "./ChalkLeeMeasureSelects";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import {
   chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, useChalkLeeChineseFont
@@ -59,7 +60,6 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
     if (value === CSS) return;
     onPatch({ fontFamilies: chalkLeeDocumentFontFamilies(families, which === "chinese" ? { chinese: value === "default" ? null : value } : { latin: value === "default" ? null : value }) });
   };
-  const size = look.fontSizePt == null ? "custom" : String(look.fontSizePt);
   return <>
         <div className="chalklee-property-row">
           <span>中文字体</span>
@@ -81,10 +81,7 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
         </div>
         <div className="chalklee-property-row">
           <span>字号</span>
-          <AppSelect className="chalklee-property-select" label={`${name}字号`} menuWidth="fit" menuAlign="end" value={size}
-            options={withCurrent(CHALKLEE_BODY_FONT_SIZES.map(item => ({ value: String(item.pt), label: chalkLeeBodyFontSizeLabel(item.pt), ...(item.name ? { meta: `${item.pt} 磅` } : {}) })), size,
-              look.fontSizePt == null ? shown ? chalkLeeBodyFontSizeLabel(shown.sizePt) : "默认" : chalkLeeBodyFontSizeLabel(look.fontSizePt))}
-            onChange={value => onPatch({ fontSizePt: Number(value) })} />
+          <ChalkLeeFontSizeSelect label={`${name}字号`} value={look.fontSizePt ?? null} unset={shown ? chalkLeeBodyFontSizeLabel(shown.sizePt) : "默认"} onChange={fontSizePt => onPatch({ fontSizePt })} />
         </div>
         {/* Off is written as off, so a kind bold by the template or the application can be made plain. */}
         <ToggleRow label="加粗" checked={look.fontWeight ? look.fontWeight === "bold" : Boolean(shown?.bold)} onChange={on => onPatch({ fontWeight: on ? "bold" : "normal" })} />
@@ -94,13 +91,11 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
   </>;
 }
 
-export function ChalkLeeLineHeightRow({ name, look, shown, onPatch }: Words) {
-  const line = look.lineHeight == null ? "custom" : String(look.lineHeight);
+/** `body` is the body text, whose size words showing none of their own are in. */
+export function ChalkLeeLineHeightRow({ name, look, shown, body, onPatch }: Words & { body: ChalkLeeTextAppearance }) {
   return <div className="chalklee-property-row">
-          <span>行距</span>
-          <AppSelect className="chalklee-property-select" label={`${name}行距`} menuWidth="fit" menuAlign="end" value={line}
-            options={withCurrent(CHALKLEE_BODY_LINE_HEIGHTS.map(value => ({ value: String(value), label: chalkLeeBodyLineHeightLabel(value) })), line,
-              look.lineHeight == null ? shown?.lineHeight ? chalkLeeBodyLineHeightLabel(shown.lineHeight) : "默认" : chalkLeeBodyLineHeightLabel(look.lineHeight))}
-            onChange={value => onPatch({ lineHeight: Number(value) })} />
-        </div>;
+    <span>行距</span>
+    <ChalkLeeLineHeightSelect label={`${name}行距`} value={look.lineHeight ?? null} unset={shown?.lineHeight ? chalkLeeBodyLineHeightLabel(shown.lineHeight) : "默认"}
+      fontSizePt={look.fontSizePt ?? shown?.sizePt ?? body.fontSizePt} onChange={lineHeight => onPatch({ lineHeight })} />
+  </div>;
 }

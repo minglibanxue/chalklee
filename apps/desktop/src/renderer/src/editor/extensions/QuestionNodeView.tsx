@@ -35,6 +35,7 @@ import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
+import { CHALKLEE_OPTION_LAYOUTS } from "../optionLayouts";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
 import { ChalkLeeQuestionContextRows } from "../ChalkLeeQuestionContext";
@@ -1035,7 +1036,7 @@ function QuestionSettings({
           <div className="chalklee-property-row">
             <LayoutGrid size={16} strokeWidth={1.75} aria-hidden="true" /><span>排列</span>
             <AppSelect className="chalklee-property-select" label="选项排列" menuWidth="fit" menuAlign="end" value={optionGroup.attrs.layout ?? "auto"} onChange={onOptionLayoutChange}
-              options={[{ value: "auto", label: "自动排列" }, { value: "inline", label: "行内排列" }, { value: "one-column", label: "一行一项" }, { value: "two-column", label: "一行两项" }, { value: "four-column", label: "一行四项" }]} />
+              options={CHALKLEE_OPTION_LAYOUTS} />
           </div>
           {optionItems.map((option, index) => (
             <div key={`${option.label}-${index}`} className="chalklee-property-row chalklee-option-row" role="group" aria-label={`选项 ${option.label}`}>

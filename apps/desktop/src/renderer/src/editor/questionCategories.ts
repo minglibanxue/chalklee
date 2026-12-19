@@ -52,7 +52,8 @@ function outermostQuestion($position: ResolvedPos): { node: ProseMirrorNode; pos
 }
 
 /** Every question and group that stands on its own: on the paper or in a box, not inside another question. */
-function forEachTopQuestion(doc: ProseMirrorNode, visit: (node: ProseMirrorNode, position: number) => void) {
+/** Every question that is not part of another, in order. */
+export function forEachTopQuestion(doc: ProseMirrorNode, visit: (node: ProseMirrorNode, position: number) => void) {
   doc.descendants((node, position) => {
     if (isQuestion(node)) { visit(node, position); return false; }
     return true;

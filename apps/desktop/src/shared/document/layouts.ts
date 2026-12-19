@@ -48,7 +48,7 @@ export type ChalkLeeLayout = {
   /**
    * The body text's fonts, size, line height and space after paragraphs, all together: no space after when absent,
    * and the computer's default fonts when it has none of its own. A layout without it leaves the document's, as the
-   * built-in ones do.
+   * built-in ones do; one without a colour leaves the document's colour.
    */
   body?: ChalkLeeLayoutBody;
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
@@ -69,13 +69,14 @@ export type ChalkLeeLayout = {
   citationStyle?: ChalkLeeCitationStyle;
 };
 
-export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number };
+export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number; color?: string };
 
 /** The document's body text as a layout keeps it: its fonts only when it chose its own. */
 export function chalkLeeLayoutBodyOf(body: ChalkLeeTextAppearance): ChalkLeeLayoutBody {
   return {
     ...(sameChalkLeeValue(body.fontFamilies, CHALKLEE_STANDARD_APPEARANCE.body.fontFamilies) ? {} : { fontFamilies: [...body.fontFamilies] }),
-    fontSizePt: body.fontSizePt, lineHeight: body.lineHeight, ...(body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: body.paragraphSpaceAfterPt } : {})
+    fontSizePt: body.fontSizePt, lineHeight: body.lineHeight, ...(body.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: body.paragraphSpaceAfterPt } : {}),
+    ...(body.color !== CHALKLEE_STANDARD_APPEARANCE.body.color ? { color: body.color } : {})
   };
 }
 
@@ -93,23 +94,25 @@ export function chalkLeeLayoutAppliedBody(body: ChalkLeeTextAppearance, layout: 
     ({ fontSizePt: from.fontSizePt, lineHeight: from.lineHeight, paragraphSpaceAfterPt: from.paragraphSpaceAfterPt ?? 0 });
   const own = fontChoices(body.fontFamilies);
   let { latin, chinese } = own;
-  let sizes = spacing(body);
+  let sizes = spacing(body), { color } = body;
   if (previous?.body) {
     const was = previous.body.fontFamilies ? fontChoices(previous.body.fontFamilies) : null;
     if (was?.latin && sameChalkLeeValue(latin, was.latin)) latin = null;
     if (was?.chinese && sameChalkLeeValue(chinese, was.chinese)) chinese = null;
     if (sameChalkLeeValue(sizes, spacing(previous.body))) sizes = spacing(standard);
+    if (previous.body.color && color === previous.body.color) ({ color } = standard);
   }
   if (layout.body) {
     const chosen = layout.body.fontFamilies ? fontChoices(layout.body.fontFamilies) : null;
     if (chosen?.latin) latin = chosen.latin;
     if (chosen?.chinese) chinese = chosen.chinese;
     sizes = spacing(layout.body);
+    if (layout.body.color) ({ color } = layout.body);
   }
   const standardParts = documentFontParts(standard.fontFamilies);
   const fontFamilies = sameChalkLeeValue({ latin, chinese }, own) ? body.fontFamilies : [...latin ?? standardParts.latin, ...chinese ?? standardParts.chinese];
   const { paragraphSpaceAfterPt: _space, ...rest } = body;
-  const next = { ...rest, fontFamilies: [...fontFamilies], fontSizePt: sizes.fontSizePt, lineHeight: sizes.lineHeight,
+  const next = { ...rest, fontFamilies: [...fontFamilies], fontSizePt: sizes.fontSizePt, lineHeight: sizes.lineHeight, color,
     ...(sizes.paragraphSpaceAfterPt ? { paragraphSpaceAfterPt: sizes.paragraphSpaceAfterPt } : {}) };
   return sameChalkLeeValue(next, body) ? body : next;
 }

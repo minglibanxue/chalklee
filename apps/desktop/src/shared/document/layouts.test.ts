@@ -108,6 +108,18 @@ describe("ChalkLee layouts", () => {
     expect(back.paragraphSpaceAfterPt).toBeUndefined();
   });
 
+  it("brings a template's body colour, and puts it back unless the document has since chosen its own", () => {
+    const navy = handout();
+    navy.appearance.body.color = "#1f2d5c";
+    const layout = chalkLeeLayoutFromDocument(navy, "藏青讲义"), standard = handout().appearance.body.color;
+    const taken = applyChalkLeeLayout(handout(), layout);
+    expect(taken.appearance.body.color).toBe("#1f2d5c");
+    expect(valid(taken)).toEqual([]);
+    expect(applyChalkLeeLayout(taken, CHALKLEE_BUILTIN_LAYOUTS[0], layout).appearance.body.color).toBe(standard);
+    taken.appearance.body.color = "#aa0000";
+    expect(applyChalkLeeLayout(taken, CHALKLEE_BUILTIN_LAYOUTS[0], layout).appearance.body.color).toBe("#aa0000");
+  });
+
   it("sets and puts back the Chinese and the Latin face of a template each on its own", () => {
     const kaiti = handout();
     kaiti.appearance.body = { ...kaiti.appearance.body, fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"], fontSizePt: 16 };

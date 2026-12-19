@@ -1,8 +1,8 @@
 import type { EditorState } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook,
-  chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, isChalkLeeOrdinaryApart, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
+  CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeClassStyleKey, chalkLeeParagraphLook,
+  chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, isChalkLeeOrdinaryApart, sameChalkLeeValue, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
   type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -90,7 +90,7 @@ export function chalkLeeStyleFieldLabel(field: keyof ChalkLeeParagraphLook): str
   return ({
     fontFamilies: "字体", fontSizePt: "字号", fontWeight: "字重", italic: "斜体", underline: "下划线", color: "字色",
     textAlign: "对齐", lineHeight: "行距", spaceBeforePt: "段前", spaceAfterPt: "段后", firstLineIndentPt: "首行缩进",
-    indentLeftPt: "左缩进", indentRightPt: "右缩进", background: "底色", border: "边框", borderRadiusPt: "圆角",
+    indentLeftPt: "左缩进", indentRightPt: "右缩进", background: "底色", border: "边框", borderSides: "边框位置", borderRadiusPt: "圆角",
     paddingPt: "内边距", pageBreakBefore: "段前分页", keepWithNext: "与下段同页", css: "自定义 CSS"
   } as Record<keyof ChalkLeeParagraphLook, string>)[field];
 }
@@ -121,6 +121,29 @@ export function chalkLeeStyleTransaction(state: EditorState, key: string, patch:
   const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!current || chalkLeeStylePatchProblem(patch)) return null;
   const styles = chalkLeeStyleTableWith(current.styles, key, patch);
+  if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
+  const { styles: _styles, ...rest } = current;
+  return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+}
+
+/**
+ * The words of 普通题 as a whole, and whether each starts a page: its own, the other kinds keeping theirs. What its
+ * stems, options, answers and analyses are set to stays with every kind, and from here on 普通题 has its own copy; with
+ * nothing of its own left it is again what the rest start from.
+ */
+export function chalkLeeOrdinaryWholeTransaction(state: EditorState, patch: ChalkLeeStylePatch): Transaction | null {
+  const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!current || chalkLeeStylePatchProblem(patch)) return null;
+  const whole = chalkLeeClassStyleKey(CHALKLEE_ORDINARY_CATEGORY);
+  const parts = CHALKLEE_QUESTION_REGIONS.filter(item => item.id).map(item => ({ all: `q.${item.id}`, own: chalkLeeClassStyleKey(CHALKLEE_ORDINARY_CATEGORY, item.id) }));
+  let styles = current.styles;
+  if (!isChalkLeeOrdinaryApart(styles)) for (const { all, own } of parts) if (Object.keys(chalkLeeParagraphLook(styles, all)).length) styles = chalkLeeStyleTableWith(styles, own, chalkLeeParagraphLook(styles, all));
+  styles = chalkLeeStyleTableWith(styles, whole, patch);
+  if (styles && !styles.paragraphs[whole] && !styles.categories?.[String(CHALKLEE_ORDINARY_CATEGORY)]?.apart
+    && parts.every(({ all, own }) => sameChalkLeeValue(chalkLeeParagraphLook(styles, own), styles?.paragraphs[own] ? chalkLeeParagraphLook(styles, all) : {}))) {
+    const paragraphs = Object.fromEntries(Object.entries(styles.paragraphs).filter(([key]) => !parts.some(part => part.own === key)));
+    styles = chalkLeeStyleTableIsEmpty({ ...styles, paragraphs }) ? undefined : { ...styles, paragraphs };
+  }
   if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
   const { styles: _styles, ...rest } = current;
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);

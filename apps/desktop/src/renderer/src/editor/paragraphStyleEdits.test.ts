@@ -8,7 +8,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeCategoryNumberIn, chalkLeeCategoryNumberTransaction, chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel,
+  chalkLeeCategoryNumberIn, chalkLeeCategoryNumberTransaction, chalkLeeOrdinaryWholeTransaction, chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel,
   chalkLeeStyleIsOwn, chalkLeeStyleLookIn, chalkLeeStylePatchProblem, chalkLeeStyleRenameTransaction, chalkLeeStyleResetTransaction,
   chalkLeeStyleTableWith, chalkLeeStyleTransaction
 } from "./paragraphStyleEdits";
@@ -50,6 +50,24 @@ describe("paragraph styles in the editor", () => {
     const after = before.apply(chalkLeeStyleTransaction(before, "body", { lineHeight: null })!);
     expect(layoutOf(after)?.styles?.paragraphs.body).toBeUndefined();
     expect(layoutOf(after)?.styles?.paragraphs.h2.look.fontSizePt).toBe(14);
+  });
+
+  it("sets 普通题 as a whole without the other kinds, and is what they start from again once it is taken off", () => {
+    const before = state([paragraph("p", "题干")], { boxStyles: {}, styles: { version: 1, paragraphs: { "q.stem": { id: "q.stem", name: "题干", look: { fontWeight: "bold" } } } } });
+    const set = before.apply(chalkLeeOrdinaryWholeTransaction(before, { color: "#aa0000", pageBreakBefore: true })!);
+    // Its stems were bold with everyone's, and are still.
+    expect(layoutOf(set)?.styles?.paragraphs).toMatchObject({ "q.stem": { look: { fontWeight: "bold" } }, "q.1": { look: { color: "#aa0000", pageBreakBefore: true } }, "q.1.stem": { look: { fontWeight: "bold" } } });
+    const one = set.apply(chalkLeeOrdinaryWholeTransaction(set, { color: null })!);
+    expect(layoutOf(one)?.styles?.paragraphs["q.1"].look).toEqual({ pageBreakBefore: true });
+    const off = one.apply(chalkLeeOrdinaryWholeTransaction(one, { pageBreakBefore: null })!);
+    expect(layoutOf(off)).toEqual(layoutOf(before));
+  });
+
+  it("keeps 普通题's own parts when its whole is taken off", () => {
+    const own: ChalkLeeStyleTable = { version: 1, paragraphs: { "q.1": { id: "q.1", name: "普通题", look: { color: "#aa0000" } }, "q.1.stem": { id: "q.1.stem", name: "普通题的题干", look: { italic: true } } } };
+    const before = state([paragraph("p", "题干")], { boxStyles: {}, styles: own });
+    const after = before.apply(chalkLeeOrdinaryWholeTransaction(before, { color: null })!);
+    expect(Object.keys(layoutOf(after)!.styles!.paragraphs)).toEqual(["q.1.stem"]);
   });
 
   it("leaves the document without a style sheet when the last style goes", () => {

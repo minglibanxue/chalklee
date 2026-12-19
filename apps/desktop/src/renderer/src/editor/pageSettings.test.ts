@@ -8,7 +8,7 @@ import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editi
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { CHALKLEE_PAPERS, chalkLeeMarginPreset, chalkLeePageSettingsTransaction, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch } from "./pageSettings";
-import { chalkLeeBodySettingsTransaction, chalkLeeShownBody } from "./bodySettings";
+import { chalkLeeBodySettingsTransaction, chalkLeeShownBody, chalkLeeTypedFontSize, chalkLeeTypedLineHeight } from "./bodySettings";
 import { chalkLeeDocumentFontFamilies } from "./latinFont";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 
@@ -79,6 +79,13 @@ describe("editable paper properties", () => {
     expect(Math.round(chalkLeePageSizePt(narrow).width * 25.4 / 72)).toBe(150);
     expect(narrow.columnCount).toBeLessThan(4);
     expect(narrow.columnCount).toBe(chalkLeeColumnLayout(narrow).maxCount);
+  });
+
+  it("reads sizes and line heights as teachers write them", () => {
+    expect(["13", "13.5 磅", "小三", "１３", "四号"].map(chalkLeeTypedFontSize)).toEqual([13, 13.5, 15, 13, 14]);
+    expect(["", "大", "100", "3", "12 倍"].map(chalkLeeTypedFontSize)).toEqual([null, null, null, null, null]);
+    expect(["1.8", "1.8 倍", "20", "20 磅", "固定值 20磅"].map(text => chalkLeeTypedLineHeight(text, 10))).toEqual([1.8, 1.8, 2, 2, 2]);
+    expect(["", "宽", "0.5", "5 倍", "60"].map(text => chalkLeeTypedLineHeight(text, 10))).toEqual([null, null, null, null, null]);
   });
 
   it("rejects invalid counts, gaps and layouts too narrow to edit", () => {

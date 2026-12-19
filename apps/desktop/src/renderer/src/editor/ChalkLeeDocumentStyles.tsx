@@ -15,14 +15,15 @@ import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLee
 import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
 import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
 import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel } from "./latinFont";
-import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
+import { ChalkLeeHeadingNumberingRows, ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
 import type { ChalkLeePalette } from "../../../shared/document/palettes";
 import { ChalkLeeBodyParagraph, ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
-import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
+import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
+import { ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { ChalkLeeNoneInDocument } from "./ChalkLeeTypesetPlaces";
@@ -130,9 +131,9 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     doc.descendants(node => { if (found) return false; if (node.type.name === "table") { found = true; return false; } return !node.isTextblock; });
     return found;
   }, [doc, template]);
-  const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
+  const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode, shared?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
     items={keys.map(key => ({ key, name: template && chalkLeeClassOfKind(key) ? chalkLeeClassStyleName(layout?.styles, chalkLeeClassOfKind(key)!.category) : chalkLeeStyleKeyLabel(key, layout?.styles),
-      ...present && !present.has(key) ? { none: true } : {} }))} look={look} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
+      ...present && !present.has(key) ? { none: true } : {} }))} look={look} lead={lead} trail={trail} shared={shared} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
     onLookPreview={onHeadingPreview} onNotice={onNotice}
     numbers={addCategory ? <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} row /> : undefined} />;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
@@ -217,12 +218,19 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     </button>
   ));
   const bodyRows = [...boxRowsOf("body"), ...templateRowsOf("body")], knowledgeRows = [...boxRowsOf("knowledge"), ...templateRowsOf("knowledge")];
-  const headingRows = styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"));
+  const headingRows = styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), <>
+    {row("headings", "整套样式")}
+    <ChalkLeeHeadingNumberingRows editor={editor} numbering={layout.headingNumbering} onNotice={onNotice} />
+  </>);
   // 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last.
   const wordRows = styleRows("正文和其他", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}</>);
   // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
-  // analyses; 普通题's are the paper's own, which the others start from.
-  const questionRows = styleRows("题目", categories, undefined, true);
+  // analyses; 普通题's are the paper's own, which the others start from. How parts are numbered and options laid out is
+  // set for all of them together under these.
+  const questionRows = styleRows("题目", categories, undefined, true, undefined, <>
+    <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
+    {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
+  </>);
   const knowledge = <section className="chalklee-inspector-section" aria-label="知识">
     <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
     <div className="chalklee-property-card">
@@ -287,6 +295,7 @@ function TemplateBoxName({ box, existingLabels, onRename, onDelete }: {
   </section>;
 }
 
+const ALL_OPTIONS = {};
 const SUBTITLE = "role.subtitle";
 const COMMON_ROLE_KEYS = [SUBTITLE, "role.note", "role.quote"];
 
