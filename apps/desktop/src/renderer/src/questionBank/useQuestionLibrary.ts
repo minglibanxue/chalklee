@@ -364,11 +364,15 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   }, []);
   /** Lists these conditions in a tab of their own, as a search carried over from beside a paper. */
   const showConditions = useCallback((conditions: LibrarySearchConditions) => setSearchState(state => showLibrarySearch(state, conditions)), []);
-  /** Starts the passing search over with these conditions, from the top of the list; returns its id. */
-  const startSearch = useCallback((conditions: Partial<LibrarySearchConditions>) => {
-    const started = passingSearches(null, conditions);
-    setSearchState(state => ({ ...started, root: state.root }));
-    return started.activeId;
+  /** Starts a passing search with these conditions in a tab of its own, or over again in one already open; returns its id. */
+  const startSearch = useCallback((conditions: Partial<LibrarySearchConditions>, over?: string) => {
+    const started = passingSearches(null, conditions).searches[0];
+    const search = over ? { ...started, id: over } : started;
+    setSearchState(state => {
+      const index = state.searches.findIndex(item => item.id === search.id);
+      return { ...state, searches: index < 0 ? [...state.searches, search] : state.searches.with(index, search), activeId: search.id };
+    });
+    return search.id;
   }, []);
   const toggleCollapsed = useCallback((id: string, force?: boolean) => setCollapsed(current => {
     const next = new Set(current);

@@ -51,9 +51,12 @@ export function prepareDocumentViewer(kind: DocumentKind, original = false) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, showToolbar, readOnly, original, banner, sourceCompare, libraryBeside, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, visible = active, showToolbar, readOnly, original, banner, split, libraryBeside, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
   tab: OpenTab;
+  /** The document the window's keys, properties and insertions go to. */
   active: boolean;
+  /** On screen: in a split, the document beside the active one is too. */
+  visible?: boolean;
   showToolbar: boolean;
   /** A Markdown converted to ChalkLee as it is now: an original, read but no longer edited. */
   readOnly?: boolean;
@@ -63,7 +66,8 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
    */
   original?: boolean;
   banner?: ReactNode;
-  sourceCompare?: { shown: boolean; onToggle(): void };
+  /** 分屏, from the toolbar. */
+  split?: { shown: boolean; onToggle(): void };
   /** 分屏搜索 beside the paper, from the toolbar. */
   libraryBeside?: { shown: boolean; onToggle(): void };
   markdownConversion?: MarkdownConversion;
@@ -86,7 +90,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [viewerError, setViewerError] = useState<string | null>(null);
   const [docxMounted, setDocxMounted] = useState(
-    () => active && usesPagedTextViewer(tab.file.extension)
+    () => visible && usesPagedTextViewer(tab.file.extension)
   );
   const docxViewAnchorRef = useRef<ChalkWordViewAnchor | null>(null);
 
@@ -125,18 +129,18 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   // earlier update waits, and answering each with an app update re-renders this pane again, without end.
   const publishedRef = useRef<{ runtime: ActivePreviewRuntime; to: typeof onActiveRuntime } | null>(null);
   useLayoutEffect(() => {
-    if (!active) { publishedRef.current = null; return; }
+    if (!visible) { publishedRef.current = null; return; }
     const last = publishedRef.current;
     if (last && last.to === onActiveRuntime && last.runtime.fileId === tab.file.fileId && last.runtime.controller === controller
       && outlinesEqual(last.runtime.outline, outline) && previewStatesEqual(last.runtime.state, state)) return;
     const runtime = { fileId: tab.file.fileId, state, controller, outline };
     publishedRef.current = { runtime, to: onActiveRuntime };
     onActiveRuntime(runtime);
-  }, [active, controller, onActiveRuntime, outline, state, tab.file.fileId]);
+  }, [visible, controller, onActiveRuntime, outline, state, tab.file.fileId]);
 
   useEffect(() => {
-    if (active && usesPagedTextViewer(tab.file.extension)) setDocxMounted(true);
-  }, [active, tab.file.extension]);
+    if (visible && usesPagedTextViewer(tab.file.extension)) setDocxMounted(true);
+  }, [visible, tab.file.extension]);
 
   const error = tab.error ?? viewerError;
   const content = tab.content?.value;
@@ -168,7 +172,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   }, [Boolean(paper), connection, tab.file.path]);
 
   useEffect(() => {
-    if (active) return sleeping ? afterNextPaint(() => setSleeping(false)) : undefined;
+    if (visible) return sleeping ? afterNextPaint(() => setSleeping(false)) : undefined;
     if (!paper || sleeping || tab.dirty || !controller) return;
     // Leave recently visited tabs warm for quick back-and-forth navigation.
     let timer: number;
@@ -179,9 +183,9 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
     };
     timer = window.setTimeout(attempt, 5000);
     return () => window.clearTimeout(timer);
-  }, [active, Boolean(paper), sleeping, tab.dirty, controller, connection]);
+  }, [visible, Boolean(paper), sleeping, tab.dirty, controller, connection]);
   return (
-    <div className={`cached-document-viewer${active ? " active" : ""}`} aria-hidden={!active}
+    <div className={`cached-document-viewer${visible ? " active" : ""}`} aria-hidden={!visible}
       data-paper-ready={tab.file.extension === "chalklee" && state.pageCount > 0 && !dormant ? "true" : undefined}
       data-paper-dormant={dormant ? "true" : undefined}>
       {tab.loading ? <LoadingState label="正在打开文档…" /> : null}
@@ -195,7 +199,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
         />
       ) : null}
       {!tab.loading && !error && content ? <Suspense fallback={<LoadingState label="正在打开文档…" />}>
-        {"archive" in content ? dormant ? active ? <LoadingState label="正在打开文档…" /> : null : (
+        {"archive" in content ? dormant ? visible ? <LoadingState label="正在打开文档…" /> : null : (
           <ChalkLeeEditor
             editableArchive={content.archive}
             initialDormantView={dormantView.current}
@@ -203,10 +207,11 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             filePath={tab.file.path}
             modifiedAt={tab.loadedModifiedAt}
             active={active}
+            visible={visible}
             showToolbar={showToolbar}
             banner={banner}
             layoutSample={tab.layoutSample}
-            sourceCompare={sourceCompare}
+            split={split}
             libraryBeside={libraryBeside}
             onController={handleController}
             onState={handlePreviewState}
@@ -219,11 +224,11 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             onOpenConnectionSettings={onOpenConnectionSettings}
           />
         ) : isMarkdownKind(tab.file.extension) && !original ? (
-          <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}
+          <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} visible={visible} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}
             onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError}
             onDirtyChange={handleDirtyChange} onSaved={handleSaved} />
         ) : usesPagedTextViewer(tab.file.extension) || isMarkdownKind(tab.file.extension) ? (
-          active || docxMounted ? (
+          visible || docxMounted ? (
             <ChalkWordViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} initialView={state} initialAnchor={docxViewAnchorRef.current} onViewAnchor={handleDocxViewAnchor} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
           ) : null
         ) : isLatexKind(tab.file.extension) ? (
@@ -231,7 +236,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
         ) : isHtmlKind(tab.file.extension) ? (
           <HtmlViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         ) : (
-          <PdfViewer data={content.bytes} active={active} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
+          <PdfViewer data={content.bytes} active={visible} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         )}
       </Suspense> : null}
     </div>

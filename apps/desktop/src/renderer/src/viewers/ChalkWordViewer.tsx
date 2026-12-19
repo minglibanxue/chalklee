@@ -250,7 +250,14 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
       else if (pendingPage !== null && (pendingPage <= layout.pages.length || !latest.current.paginating)) goToPage(pendingPage);
       else { restore(anchor); schedule(); }
     };
-    const resize = new ResizeObserver(() => { if (mode === "fit-width") fit(); else commit(zoom); }); resize.observe(viewport);
+    const resize = new ResizeObserver(() => {
+      // Out of sight there is no width to fit; back in sight it is as it was left. At the very top it stays there.
+      if (!viewport.clientWidth) return;
+      const atTop = viewport.scrollTop <= gap;
+      if (mode === "fit-width") fit(); else commit(zoom);
+      if (atTop && mode === "fit-width") viewport.scrollTop = 0;
+    });
+    resize.observe(viewport);
     viewport.addEventListener("scroll", schedule, { passive: true }); viewport.addEventListener("wheel", onWheel, { passive: false });
     viewport.addEventListener("pointerdown", clearFound);
     viewport.addEventListener("pointerdown", onPress); viewport.addEventListener("pointerup", onRelease);

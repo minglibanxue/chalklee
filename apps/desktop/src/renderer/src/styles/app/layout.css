@@ -156,6 +156,46 @@
   background: transparent;
 }
 .app-shell .app-titlebar .unified-tab-menu-anchor { margin-left: auto; }
+/* Split, each side's tabs span the card below them; the buttons for both sides sit over the end of the right one. */
+.titlebar-sides { flex: 1 1 0; min-width: 0; height: 100%; display: flex; gap: 8px; }
+.titlebar-sides.is-swapped { flex-direction: row-reverse; }
+.titlebar-side-tabs { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; }
+.titlebar-sides:has(+ .split-swap-button) { margin-right: -64px; }
+.titlebar-sides:not(.is-swapped):has(+ .split-swap-button) > .titlebar-side-tabs:last-child,
+.titlebar-sides.is-swapped:has(+ .split-swap-button) > .titlebar-side-tabs:first-child { padding-right: 64px; }
+.app-shell .app-titlebar .split-swap-button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  color: var(--cm-ui-muted);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+}
+.app-shell .app-titlebar .split-swap-button + .unified-tab-menu-anchor { margin-left: 0; }
+/* The front tab of the side not taken up keeps its card, without the accent that says where the teacher is. */
+.app-shell .titlebar-side-tabs:not([data-taken]) .unified-document-tab.active,
+.app-shell .titlebar-side-tabs:not([data-taken]) .unified-document-tab.active > svg:first-child { color: var(--cm-ui-muted); }
+.unified-tab-ghost {
+  position: fixed;
+  z-index: 60;
+  max-width: 200px;
+  padding: 5px 10px;
+  overflow: hidden;
+  transform: translate(-50%, 10px);
+  color: var(--cm-ui-heading);
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 8px;
+  background: var(--cm-ui-menu-surface);
+  box-shadow: var(--cm-current-card-shadow);
+  font-size: var(--cm-font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .app-shell .blank-document-tab > svg:first-child { color: var(--cm-ui-muted); }
 
 /* The body under the title bar: cards inset from the window edge, the middle keeps the paper's canvas. */
@@ -167,6 +207,12 @@
   gap: 0;
   padding: 4px 8px 8px;
 }
+
+/* The documents' part of the body: one card, or two with a drag gutter between them, either of them on the left. */
+.document-split { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; }
+.document-split.is-swapped { flex-direction: row-reverse; }
+/* Holds a viewer that moves between the cards; the viewer itself fills the card's viewer area. */
+.document-pane-host { display: contents; }
 
 /* Each pane floats on the canvas as a rounded card. */
 .app-shell.app-shell:not(.document-only-shell) :is(.workspace-left-column, .unified-document-frame, .assistant-sidebar, .right-tool-sidebar) {

@@ -5,10 +5,9 @@ import type { ImageCaptureTarget, PreviewController, SourceCaptureRect, SourceCa
 import { captureBarPosition, captureBoxFromDrag, MIN_CAPTURE_PX, resizeCaptureBox, writePngToClipboard, type CaptureBox, type CaptureHandleEdge } from "./sourceCapture";
 import { captureDocumentBoxes, caretInNoteOf, DocumentFrameLayer, documentBoxAt, FrameTag, noteCaret, stackPictures, type DocumentBox } from "./DocumentFrames";
 import { FrameHint, FrameSendBar, handOffFrames, type FrameDockRefs, type FrameHandOffApi, type FramePlaceItem, type FrameSendBarHandle } from "./FrameSendBar";
-import { CAPTURE_LABELS, type FollowUpFrameRequest } from "./SourceQuestionFrames";
+import { CAPTURE_LABELS, framedCaptureTarget, type FollowUpFrameRequest } from "./SourceQuestionFrames";
 
 const HANDLES: Array<Exclude<CaptureHandleEdge, "move">> = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
-const DEFAULT_TARGET: ImageCaptureTarget = { mode: "copy", label: "复制" };
 
 /**
  * A box drawn on the Word original, where it is down and across the scrolling original (in pixels of the pane, as if it
@@ -64,7 +63,7 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
   const [scroll, setScroll] = useState({ left: 0, top: 0 });
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [barSize, setBarSize] = useState({ width: 260, height: 34 });
-  const [target, setTarget] = useState<ImageCaptureTarget>(() => documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET);
+  const [target, setTarget] = useState<ImageCaptureTarget>(() => framedCaptureTarget(documentController));
   const [tick, setTick] = useState(0);
   // The box drawn last, whose note the teacher can type straight away.
   const freshRef = useRef<string | null>(null);
@@ -112,7 +111,7 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
   // Where a screenshot goes follows what is selected in the document.
   useEffect(() => {
     const refresh = () => {
-      const next = documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET;
+      const next = framedCaptureTarget(documentController);
       setTarget(old => old.mode === next.mode && old.label === next.label ? old : next);
     };
     refresh();
@@ -248,7 +247,7 @@ export function WordSourceFrames({ sourceController, documentController, frameAr
     if (!currentBox || currentBox.doc) return;
     const [captured] = await capture([currentBox]);
     if (!captured) { onNotice("请在原稿页面内框选要截取的区域", true); return; }
-    const mode = copy ? "copy" : (documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET).mode;
+    const mode = copy ? "copy" : framedCaptureTarget(documentController).mode;
     if ((mode === "replace" || mode === "insert") && documentController?.applyCapturedImage?.(captured, mode)) { remove([currentBox.id]); return; }
     await writePngToClipboard(captured.data);
     onNotice("已复制截图，可粘贴到文档中");

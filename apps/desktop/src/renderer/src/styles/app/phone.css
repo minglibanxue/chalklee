@@ -19,7 +19,7 @@
 }
 
 .app-shell.is-phone .app-body > .workspace-pane-resizer { display: none; }
-.app-shell.is-phone .app-body > .unified-document-frame { flex: 1 1 auto; min-width: 0; }
+.app-shell.is-phone .app-body > :is(.unified-document-frame, .document-split) { flex: 1 1 auto; min-width: 0; }
 
 /* Title bar: no window controls to make room for, and no pane widths to follow. */
 .app-shell.is-phone .app-titlebar { padding: 0 4px; }

@@ -43,8 +43,8 @@ function copyWithFormat(event: ClipboardEvent, view: EditorView) {
   if (event.type === "cut" && !state.readOnly && state.facet(EditorView.editable)) view.dispatch({ changes: ranges, scrollIntoView: true, userEvent: "delete.cut" });
   return true;
 }
-export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, showToolbar = true, readOnly = false, conversion, onPaperLike, onController, onState, onOutline, onError, onDirtyChange, onSaved }: ViewerCallbacks & {
-  data: ArrayBuffer; filePath: string; modifiedAt: number | null; active: boolean; banner?: ReactNode; showToolbar?: boolean;
+export function MarkdownEditor({ data, filePath, modifiedAt, active, visible = active, banner, showToolbar = true, readOnly = false, conversion, onPaperLike, onController, onState, onOutline, onError, onDirtyChange, onSaved }: ViewerCallbacks & {
+  data: ArrayBuffer; filePath: string; modifiedAt: number | null; active: boolean; visible?: boolean; banner?: ReactNode; showToolbar?: boolean;
   /** Converted to ChalkLee as it is now: read, searched and copied, but edited in the ChalkLee. */
   readOnly?: boolean;
   /** The way to a printable ChalkLee; absent where the file cannot be converted from here. */
@@ -257,7 +257,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, banner, sho
     window.addEventListener("storage", preferences); window.addEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences);
     return () => { viewPositions.set(filePath, { scroll: view.scrollDOM.scrollTop, anchor: view.state.selection.main.anchor }); view.scrollDOM.removeEventListener("scroll", syncScrolled); pane?.removeAttribute("data-scrolled"); disposed = true; clearTimeout(outlineTimer); clearTimeout(timer); clearInterval(heartbeat); release(); off(); unregister(); window.removeEventListener("storage", preferences); window.removeEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences); void window.chalkLee.unregisterAgentEditor(editorId).catch(() => undefined); runtime.current = null; view.destroy(); images.dispose(); callbacks.current.onController(null); };
   }, [data, filePath]);
-  useEffect(() => { if (active) { const frame = requestAnimationFrame(() => runtime.current?.view.requestMeasure()); return () => cancelAnimationFrame(frame); } }, [active]);
+  useEffect(() => { if (visible) { const frame = requestAnimationFrame(() => runtime.current?.view.requestMeasure()); return () => cancelAnimationFrame(frame); } }, [visible]);
   useEffect(() => {
     if (!notice || NOTICE_ERROR.test(notice)) return;
     const timer = setTimeout(() => setNotice(null), 6000);

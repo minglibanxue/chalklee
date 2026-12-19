@@ -1,10 +1,63 @@
 import { FilePlus2, FolderOpen } from "lucide-react";
+import { DatabaseSearch } from "../ui/lucideBackports";
 import type { ReactNode } from "react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { withoutDocumentExtension, formatRelativeOpenedAt } from "./tabs";
 
 type RecentFile = { file: WorkspaceFileNode; openedAt: number };
+
+/** An empty side of the split: what is worth opening next to the document, its originals first. */
+export function SplitStartPage({ originals, open, recent, rootPath, canCreate, onOpenOriginal, onOpen, onSearch, onCreate }: {
+  originals: readonly WorkspaceFileNode[];
+  /** Documents open in the other side's tabs but not shown there. */
+  open: readonly WorkspaceFileNode[];
+  recent: readonly RecentFile[];
+  rootPath: string;
+  canCreate: boolean;
+  onOpenOriginal(file: WorkspaceFileNode): void;
+  onOpen(file: WorkspaceFileNode): void;
+  onSearch?(): void;
+  onCreate(): void;
+}) {
+  const group = (title: string, files: readonly { file: WorkspaceFileNode; openedAt?: number }[], onPick: (file: WorkspaceFileNode) => void) => files.length ? (
+    <section className="start-page-recent" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="start-page-recent-list">
+        {files.map(({ file, openedAt }) => <FileRow key={file.path} file={file} openedAt={openedAt} rootPath={rootPath} onOpen={onPick} />)}
+      </div>
+    </section>
+  ) : null;
+  return (
+    <div className="start-page split-start-page">
+      <div className="start-page-panel">
+        {group("原稿", originals.map(file => ({ file })), onOpenOriginal)}
+        <div className="split-start-actions">
+          {onSearch ? <button type="button" className="start-page-secondary" onClick={onSearch}><DatabaseSearch size={15} aria-hidden="true" /><span>搜题</span></button> : null}
+          <button type="button" className="start-page-secondary" disabled={!canCreate} onClick={onCreate}><FilePlus2 size={15} aria-hidden="true" /><span>新建 ChalkLee</span></button>
+        </div>
+        {group("已打开", open.map(file => ({ file })), onOpen)}
+        {group("最近打开", recent.slice(0, 6), onOpen)}
+      </div>
+    </div>
+  );
+}
+
+function FileRow({ file, openedAt, rootPath, onOpen }: { file: WorkspaceFileNode; openedAt?: number; rootPath: string; onOpen(file: WorkspaceFileNode): void }) {
+  const displayName = withoutDocumentExtension(file.name);
+  const relative = file.path.startsWith(rootPath) ? file.path.slice(rootPath.length + 1) : file.name;
+  const folder = relative.replaceAll("\\", "/").split("/").slice(0, -1).join(" / ");
+  return (
+    <button type="button" onClick={() => onOpen(file)}>
+      <span className="start-page-recent-icon"><DocumentFileIcon kind={file.extension} size={18} /></span>
+      <span className="start-page-recent-copy">
+        <strong data-overflow-tooltip={displayName}>{displayName}</strong>
+        {folder ? <small>{folder}</small> : null}
+      </span>
+      {openedAt ? <time dateTime={new Date(openedAt).toISOString()}>{formatRelativeOpenedAt(openedAt)}</time> : null}
+    </button>
+  );
+}
 
 /** The document area with nothing open, shared by the window's first view and a "+" tab: the ways to start, then the documents opened lately. */
 export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = false, error = null, canCreate, onCreate, onOpen, onOpenWorkspace, onConnectRemote }: {
@@ -52,21 +105,7 @@ export function StartPage({ overview, recent, rootPath, hasWorkspace, loading = 
             <section className="start-page-recent" aria-labelledby="start-page-recent-heading">
               <h2 id="start-page-recent-heading">最近打开</h2>
               <div className="start-page-recent-list">
-                {shownRecent.map(({ file, openedAt }) => {
-                  const displayName = withoutDocumentExtension(file.name);
-                  const relative = file.path.startsWith(rootPath) ? file.path.slice(rootPath.length + 1) : file.name;
-                  const folder = relative.replaceAll("\\", "/").split("/").slice(0, -1).join(" / ");
-                  return (
-                    <button key={file.path} type="button" onClick={() => onOpen(file)}>
-                      <span className="start-page-recent-icon"><DocumentFileIcon kind={file.extension} size={18} /></span>
-                      <span className="start-page-recent-copy">
-                        <strong data-overflow-tooltip={displayName}>{displayName}</strong>
-                        {folder ? <small>{folder}</small> : null}
-                      </span>
-                      <time dateTime={new Date(openedAt).toISOString()}>{formatRelativeOpenedAt(openedAt)}</time>
-                    </button>
-                  );
-                })}
+                {shownRecent.map(({ file, openedAt }) => <FileRow key={file.path} file={file} openedAt={openedAt} rootPath={rootPath} onOpen={onOpen} />)}
               </div>
             </section>
           ) : null}

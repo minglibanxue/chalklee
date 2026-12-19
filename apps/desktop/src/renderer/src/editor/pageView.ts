@@ -62,6 +62,8 @@ export function pageContentHeightPx(document: ChalkLeeDocument) {
 
 export type ChalkLeeZoomAnchor = {
   point: ZoomPoint;
+  /** The paper is read from its top, which stays in place. */
+  pinTop?: boolean;
   nodeId: string | null;
   node?: WeakRef<HTMLElement>;
   nodeFractionY: number;
@@ -105,7 +107,7 @@ export function restoreChalkLeeZoomAnchor(scroller: HTMLElement, paper: HTMLElem
     - (Number.parseFloat(scrollerStyle.paddingRight) || 0);
   const shownX = paperRect.left + paperRect.width * anchor.paperFractionX;
   scroller.scrollTo({
-    top: scroller.scrollTop + shownY - anchor.point.clientY,
+    top: anchor.pinTop ? 0 : scroller.scrollTop + shownY - anchor.point.clientY,
     left: paperRect.width <= usableWidth + .5 ? 0 : scroller.scrollLeft + shownX - anchor.point.clientX,
     behavior: "instant"
   });

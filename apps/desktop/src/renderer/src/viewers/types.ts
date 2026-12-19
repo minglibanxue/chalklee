@@ -156,7 +156,7 @@ export interface SourceCapturedImage {
 
 export type ImageCaptureTarget =
   | { mode: "replace"; label: string }
-  | { mode: "insert"; label: string }
+  | { mode: "insert"; label: string; /** No caret has been placed: it goes to the end of the document. */ atEnd?: boolean }
   | { mode: "copy"; label: string };
 
 /** A click on a page of a PDF original, in thousandths of the page's width and height. */

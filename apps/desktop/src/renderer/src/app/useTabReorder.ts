@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
-interface DragPreview {
+export interface TabDragPreview {
   id: string;
   offset: number;
   dropLeft: number | null;
+  /** The strip the tab would land in; its own until it is dragged over another. */
+  strip: number;
+  from: number;
+  clientX: number;
+  clientY: number;
 }
 
 interface TabDrag {
@@ -18,29 +23,42 @@ interface TabDrag {
   dragging: boolean;
   beforeId: string | null;
   valid: boolean;
+  from: number;
+  strip: number;
   cleanup(): void;
 }
 
 // Keep the tab and its editor mounted throughout the gesture. Only commit the
-// order on release, so Escape and a release outside the strip can cancel it.
+// order on release, so Escape and a release outside the strips can cancel it.
 export function useTabReorder(
-  stripRef: RefObject<HTMLDivElement>,
+  stripRefs: readonly RefObject<HTMLDivElement>[],
   tabIds: string[],
-  onReorder: (id: string, beforeId: string | null) => void
+  onReorder: (id: string, beforeId: string | null, strip: number) => void,
+  /** Whether a tab may be dropped in another strip than its own. */
+  canCross: (id: string) => boolean = () => false
 ) {
-  const [preview, setPreview] = useState<DragPreview | null>(null);
+  const [preview, setPreview] = useState<TabDragPreview | null>(null);
   const dragRef = useRef<TabDrag | null>(null);
   const frameRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const clickTimerRef = useRef<number | null>(null);
   const onReorderRef = useRef(onReorder);
   onReorderRef.current = onReorder;
+  const canCrossRef = useRef(canCross);
+  canCrossRef.current = canCross;
   const idsKey = JSON.stringify(tabIds);
 
   function updatePreview() {
     const drag = dragRef.current;
-    const strip = stripRef.current;
-    if (!drag?.dragging || !strip) return;
+    const own = drag && stripRefs[drag.from]?.current;
+    if (!drag?.dragging || !own) return;
+    const over = (index: number) => {
+      const bounds = stripRefs[index]?.current?.parentElement?.parentElement?.getBoundingClientRect();
+      return Boolean(bounds) && drag.clientX >= bounds!.left && drag.clientX < bounds!.right;
+    };
+    const across = over(drag.from) || !canCrossRef.current(drag.id) ? -1 : stripRefs.findIndex((_, index) => index !== drag.from && over(index));
+    drag.strip = across < 0 ? drag.from : across;
+    const strip = stripRefs[drag.strip].current!;
     const rect = strip.getBoundingClientRect();
     drag.valid = drag.clientY >= rect.top - 16 && drag.clientY <= rect.bottom + 16;
     const others = Array.from(strip.querySelectorAll<HTMLElement>("[data-tab-id]"))
@@ -53,16 +71,18 @@ export function useTabReorder(
     const boundary = before?.getBoundingClientRect().left ?? others.at(-1)?.getBoundingClientRect().right ?? rect.left;
     const next = {
       id: drag.id,
-      offset: drag.clientX - drag.startX + strip.scrollLeft - drag.startScrollLeft,
-      dropLeft: drag.valid ? Math.max(1, Math.min(rect.width - 2, boundary - rect.left)) : null
+      offset: drag.clientX - drag.startX + own.scrollLeft - drag.startScrollLeft,
+      dropLeft: drag.valid ? Math.max(1, Math.min(rect.width - 2, boundary - rect.left)) : null,
+      strip: drag.strip, from: drag.from, clientX: drag.clientX, clientY: drag.clientY
     };
-    setPreview(current => current?.id === next.id && current.offset === next.offset && current.dropLeft === next.dropLeft ? current : next);
+    setPreview(current => current?.id === next.id && current.offset === next.offset && current.dropLeft === next.dropLeft
+      && current.strip === next.strip && (next.strip === next.from || current.clientY === next.clientY) ? current : next);
   }
 
   function autoScroll() {
     frameRef.current = null;
     const drag = dragRef.current;
-    const strip = stripRef.current;
+    const strip = drag && stripRefs[drag.strip]?.current;
     if (!drag?.dragging || !strip || !drag.valid) return;
     const rect = strip.getBoundingClientRect();
     const edge = Math.min(36, rect.width / 4);
@@ -91,7 +111,7 @@ export function useTabReorder(
     if (drag.dragging) {
       // The click following pointerup must not activate or close a tab.
       clickTimerRef.current = window.setTimeout(() => { suppressClickRef.current = false; clickTimerRef.current = null; }, 0);
-      if (commit && drag.valid) onReorderRef.current(drag.id, drag.beforeId);
+      if (commit && drag.valid) onReorderRef.current(drag.id, drag.beforeId, drag.strip);
     }
   }
 
@@ -113,7 +133,8 @@ export function useTabReorder(
       || (event.target as HTMLElement).closest(".unified-tab-close")) return;
     const element = event.currentTarget;
     const id = element.dataset.tabId;
-    const strip = stripRef.current;
+    const from = stripRefs.findIndex(ref => ref.current?.contains(element));
+    const strip = stripRefs[from]?.current;
     if (!id || !strip) return;
     const move = (event: PointerEvent) => {
       const drag = dragRef.current;
@@ -150,7 +171,7 @@ export function useTabReorder(
     dragRef.current = {
       id, element, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
       clientX: event.clientX, clientY: event.clientY, startScrollLeft: strip.scrollLeft,
-      dragging: false, beforeId: null, valid: false,
+      dragging: false, beforeId: null, valid: false, from, strip: from,
       cleanup() {
         window.removeEventListener("pointermove", move, true);
         window.removeEventListener("pointerup", release, true);

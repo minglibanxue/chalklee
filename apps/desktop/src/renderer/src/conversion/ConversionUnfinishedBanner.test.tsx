@@ -70,7 +70,7 @@ describe("unfinished conversion banner on a document", () => {
     expect(container.querySelector("strong")!.textContent).toBe("转换完成");
     expect(container.querySelector(".source-conversion-detail")!.textContent).toBe("第 18 题：请检查");
     expect(container.querySelector(".has-error")).toBeNull();
-    expect(labels()).toEqual(["第 18 题：请检查", "", "", "没问题", "继续整理", ""]);
+    expect(labels()).toEqual(["第 18 题：请检查", "", "", "对比原稿", "没问题", "继续整理", ""]);
     await click("继续整理");
     expect(handlers.onContinue).toHaveBeenCalledWith("t1");
   });
@@ -109,7 +109,7 @@ describe("unfinished conversion banner on a document", () => {
   it("offers continuing for a page kept as an image, and goes to it in the document", async () => {
     const page = { page: 4, reason: "保留为原图" };
     const handlers = render(task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 3, model: "flash", conversion: { followUp: { questions: [], pages: [4], items: [page], rerun: true } } } } as unknown as ConversionTask["result"] }));
-    expect(labels()).toEqual(["第 4 页：保留为原图", "没问题", "继续整理", ""]);
+    expect(labels()).toEqual(["第 4 页：保留为原图", "对比原稿", "没问题", "继续整理", ""]);
     await click("第 4 页：保留为原图");
     expect(handlers.onReveal).toHaveBeenLastCalledWith(page);
   });

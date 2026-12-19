@@ -21,10 +21,10 @@ export const MAX_RECENT_DOCUMENTS = 8;
  * workspace is known; a workspace without its own record yet takes it only if it was that workspace's or is from
  * before records were kept per workspace.
  */
-export function loadSession(root?: string): { paths: string[]; activePath: string | null } {
+export function loadSession(root?: string): { paths: string[]; activePath: string | null; besidePaths: string[]; mainActivePath: string | null; besideActivePath: string | null; originalPaths: string[] } {
   const read = (key: string) => {
     try {
-      const parsed = JSON.parse(localStorage.getItem(key) ?? "null") as { root?: unknown; paths?: unknown; activePath?: unknown } | null;
+      const parsed = JSON.parse(localStorage.getItem(key) ?? "null") as { root?: unknown; paths?: unknown; activePath?: unknown; besidePaths?: unknown; mainActivePath?: unknown; besideActivePath?: unknown; originalPaths?: unknown } | null;
       return parsed && typeof parsed === "object" ? parsed : null;
     } catch {
       return null;
@@ -33,9 +33,15 @@ export function loadSession(root?: string): { paths: string[]; activePath: strin
   const last = read(SESSION_KEY);
   const parsed = (root ? read(`${SESSION_KEY}:${root}`) : null)
     ?? (!root || last?.root === undefined || last.root === root ? last : null) ?? {};
+  const paths = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   return {
-    paths: Array.isArray(parsed.paths) ? parsed.paths.filter((item): item is string => typeof item === "string") : [],
-    activePath: typeof parsed.activePath === "string" ? parsed.activePath : null
+    paths: paths(parsed.paths),
+    activePath: typeof parsed.activePath === "string" ? parsed.activePath : null,
+    // Split, the tabs on the side beside, the ones shown on each, and the originals opened only to compare with.
+    besidePaths: paths(parsed.besidePaths),
+    mainActivePath: typeof parsed.mainActivePath === "string" ? parsed.mainActivePath : null,
+    besideActivePath: typeof parsed.besideActivePath === "string" ? parsed.besideActivePath : null,
+    originalPaths: paths(parsed.originalPaths)
   };
 }
 

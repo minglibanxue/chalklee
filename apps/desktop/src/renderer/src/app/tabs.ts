@@ -3,6 +3,7 @@ import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WriteDocument
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
 import type { ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import type { FigureActivity } from "../editor/figureRedraws";
+import type { SplitSide } from "./splitView";
 
 /** What fills the middle and right panes. */
 export type WorkspacePlace = "documents" | "library" | "plugins";
@@ -31,6 +32,10 @@ export interface OpenTab {
   loadRevision: number;
   /** A layout's sample paper: in memory only, saved back into the layout. */
   layoutSample?: ChalkLeeLayoutSample;
+  /** The side of the split that holds the tab; given when it joins the open tabs. */
+  side?: SplitSide;
+  /** Opened to compare a document with: a Markdown is laid out in pages and read only, as a Word original is. */
+  original?: boolean;
 }
 
 export interface RecentDocument {
@@ -53,6 +58,16 @@ export const DEFAULT_PREVIEW_STATE: PreviewState = {
 };
 /** The "+" tab waits for a file: activeTabId points at it while no document is shown. */
 export const BLANK_TAB_ID = "chalklee:blank-tab";
+const BESIDE_BLANK_TAB_ID = "chalklee:blank-tab:beside";
+
+/** Each side of the split has its own "+" tab. */
+export function blankTabId(side: SplitSide): string {
+  return side === "main" ? BLANK_TAB_ID : BESIDE_BLANK_TAB_ID;
+}
+
+export function isBlankTabId(id: string | null): boolean {
+  return id === BLANK_TAB_ID || id === BESIDE_BLANK_TAB_ID;
+}
 
 /** Allocate the key before passing the new tab to a replayable React state update. */
 export function createTab(file: WorkspaceFileNode): OpenTab {

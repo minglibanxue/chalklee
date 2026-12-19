@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, Download, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, Upload, X, Link2 } from "lucide-react";
+import { ArrowLeftRight, AlertCircle, ChevronDown, CircleCheck, Download, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, Upload, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
@@ -80,7 +80,7 @@ import { conversionItemFor, conversionItems, type ConversionItem } from "../../.
 import { OrganizeNotice } from "../workspace/OrganizeNotice";
 import { ImportedOriginalsNotice } from "../workspace/ImportedOriginalsNotice";
 import { DocumentVersionsControls } from "../workspace/DocumentVersions";
-import { isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, usesPagedTextViewer } from "../../../shared/document/kinds";
+import { documentKindLabel, isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, usesPagedTextViewer } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
@@ -104,7 +104,11 @@ import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, 
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
-import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
+import { areaTabs, besideOpen, canWriteIn, currentTabId, useDocumentArea } from "./documentArea";
+import { otherSide, type SplitSide } from "./splitView";
+import { PaneHost } from "./PaneHost";
+import { documentStripTab, TabStrip, type StripTab } from "./TabStrip";
+import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, blankTabId, createTab, isBlankTabId, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, clampTypesetWidth, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded, loadTypesetWidth, saveTypesetWidth } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
@@ -119,7 +123,7 @@ import { PluginCenterSidebar, PluginCenterView } from "../plugins/PluginCenter";
 import { SearchTabMenu } from "./SearchTabMenu";
 import { TabManagerMenu } from "./TabManagerMenu";
 import { GlobalStatusBar, DocumentViewControls } from "./DocumentViewControls";
-import { StartPage } from "./StartPage";
+import { SplitStartPage, StartPage } from "./StartPage";
 import { FirstRunTip } from "./FirstRunTip";
 import { readWindowAppearance } from "../../../shared/windowAppearance";
 import { currentTip, useFirstRunTips } from "./firstRunTips";
@@ -189,7 +193,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   /** The tree's context menu opens the header's workspace menu. */
   const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState<number | null>(null);
-  const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const { area, areaRef, setTabs, setActiveTabId, setBlankTabOpen, showSearch, closeSearch, joinSides, pressSide, moveTab } = useDocumentArea();
+  const tabs = area.tabs;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const openPaperForPreview = useCallback(async (path: string) => {
@@ -212,10 +217,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     openTabContents.current = contents;
   }, [tabs]);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const activeTabId = currentTabId(area);
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
-  const [blankTabOpen, setBlankTabOpen] = useState(false);
   const replaceTabRequestRef = useRef(0);
   // The directory click whose file is about to take the current tab's place: its row is current and a spinner covers the paper meanwhile.
   const [replacingTab, setReplacingTab] = useState<{ request: number; path: string } | null>(null);
@@ -326,8 +330,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else notify(`“${name}”已发送，请在浏览器的下载列表中查看`);
     });
   }, []);
-  const [tabScrollMetrics, setTabScrollMetrics] = useState({ scrollLeft: 0, scrollWidth: 0, clientWidth: 0 });
-  const [tabScrollbarDragging, setTabScrollbarDragging] = useState(false);
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [themePreference, setThemePreference] = useState(loadThemePreference);
@@ -461,25 +463,39 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const importedTargets = useMemo(() => workspace && importedEntries?.root === workspace.root.path
     ? importedConversionTargets(workspace.root, importedEntries.paths, conversionTasks) : null, [workspace, importedEntries, conversionTasks]);
   const [sourcePageRequest, setSourcePageRequest] = useState<{ fileId: string; page?: number; text?: string } | null>(null);
-  // The original open beside its document while the teacher checks places against it.
-  const [sourceBeside, setSourceBeside] = useState<SourceBeside | null>(null);
-  // The library beside a paper, opened from a question's 替换 to put another question in its place.
-  const [bankBeside, setBankBeside] = useState<BankBeside | null>(null);
+  // The original last asked for beside its document, and the place in it to turn to.
+  const [sourcePlace, setSourcePlace] = useState<SourcePlace | null>(null);
+  // Searches beside a document that put a question in another's place; the rest only insert.
+  const [replacingSearches, setReplacingSearches] = useState<ReadonlySet<string>>(new Set());
   // The card brought from 本地搜索, pinned at the top of the beside list until the search changes.
   const [bankPinned, setBankPinned] = useState<{ searchId: string; conditionsKey: string; item: QuestionBankResult } | null>(null);
   // Questions placed onto a paper from the beside library in this session (questionId -> source cardKey), so their cards
   // immediately reflect "就是这道题" / "已在本文档" even before the paper is saved and re-indexed.
   const [bankPlacedCards, setBankPlacedCards] = useState<Record<string, Record<string, string>>>({});
   const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
-  const [sourceCaptureActive, setSourceCaptureActive] = useState(false);
+  // The file beside the document being framed or captured from.
+  const [sourceCaptureFor, setSourceCaptureFor] = useState<string | null>(null);
   const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
   const [resizingSourceSplit, setResizingSourceSplit] = useState(false);
   // The 排版 panel beside the paper keeps a width of its own, dragged by its edge like the original and the library.
   const [typesetWidth, setTypesetWidth] = useState(loadTypesetWidth);
   const [resizingTypeset, setResizingTypeset] = useState(false);
-  const documentFrameRef = useRef<HTMLElement>(null);
-  const sourceFrameRef = useRef<HTMLElement>(null);
-  const frameDockRefs = useMemo(() => ({ document: documentFrameRef, source: sourceFrameRef }), []);
+  const mainFrameRef = useRef<HTMLElement>(null);
+  const besideFrameRef = useRef<HTMLElement>(null);
+  const sideStripRefs = { main: useRef<HTMLDivElement>(null), beside: useRef<HTMLDivElement>(null) };
+  // The document being written may be on either side; what is compared with it is on the other.
+  const currentSide = area.view.current;
+  const documentFrameRef = currentSide === "main" ? mainFrameRef : besideFrameRef;
+  const frameDockRefs = useMemo(() => currentSide === "main" ? { document: mainFrameRef, source: besideFrameRef } : { document: besideFrameRef, source: mainFrameRef }, [currentSide]);
+  const [viewerHosts, setViewerHosts] = useState<Record<SplitSide, HTMLElement | null>>({ main: null, beside: null });
+  const viewerHostRefs = useMemo(() => {
+    const hold = (side: SplitSide) => (host: HTMLElement | null) => { if (host) setViewerHosts(current => current[side] === host ? current : { ...current, [side]: host }); };
+    return { main: hold("main"), beside: hold("beside") };
+  }, []);
+  // Which side is on the left, as the teacher last had it on this computer.
+  const [splitSwapped, setSplitSwapped] = useState(() => localStorage.getItem(SPLIT_SWAPPED_KEY) === "true");
+  useEffect(() => { localStorage.setItem(SPLIT_SWAPPED_KEY, String(splitSwapped)); }, [splitSwapped]);
+  const splitRestoreRef = useRef<BesideSidebars | null>(null);
   const prevBesideSidebarsRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
   // Scrolling, or clicking, either side moves the other to the same place, unless the teacher turned that off to look
   // at two places at once; going to a place to check still turns both.
@@ -492,7 +508,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const followUpFrameSeq = useRef(0);
   const [fixingPlaces, setFixingPlaces] = useState<readonly string[]>([]);
   // Framing ended, a place to check framed then is not framed again when it starts anew.
-  useEffect(() => { if (!sourceCaptureActive) setFollowUpFrame(null); }, [sourceCaptureActive]);
+  useEffect(() => { if (!sourceCaptureFor) setFollowUpFrame(null); }, [sourceCaptureFor]);
   const [questionRevealRequest, setQuestionRevealRequest] = useState<{ fileId: string; questionId: string; terms?: QuestionBankHighlight } | null>(null);
   // A heading or box to go to once its document is open, as for a piece of knowledge from 本地搜索.
   const [blockRevealRequest, setBlockRevealRequest] = useState<{ fileId: string; nodeId: string } | null>(null);
@@ -521,12 +537,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const appShellRef = useRef<HTMLElement>(null);
   const productBodyRef = useRef<HTMLElement>(null);
   const tabStripRef = useRef<HTMLDivElement>(null);
-  const activeTabElementRef = useRef<HTMLDivElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const tabMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const themeMenuTriggerRef = useRef<HTMLButtonElement>(null);
-  const tabScrollbarDragRef = useRef<{ startX: number; startScrollLeft: number } | null>(null);
   const initializedRef = useRef(false);
   const desktopOpenHandlerRef = useRef<(request: DesktopDocumentOpenRequest) => void>(() => {});
   desktopOpenHandlerRef.current = openDesktopDocument;
@@ -555,6 +569,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [fileMutationBusy]);
 
   const activeTab = tabs.find((tab) => tab.file.fileId === activeTabId) ?? null;
+  const hasActiveTab = activeTab !== null;
+  // With no document current, the view controls and the outline keep nothing of the last one.
+  useLayoutEffect(() => {
+    if (hasActiveTab) return;
+    setPreviewState(DEFAULT_PREVIEW_STATE);
+    setViewerController(null);
+    setOutline([]);
+  }, [hasActiveTab]);
   /** Open Markdown notes by whether they read like a paper for students (MarkdownEditor), for ChalkLee AI's suggestions. */
   const [paperNotes, setPaperNotes] = useState<Record<string, boolean>>({});
   const handleMarkdownPaper = useCallback((filePath: string, paper: boolean) => {
@@ -644,23 +666,36 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const tasksShown = !documentOnly && rightPanel === "tasks" && inspectorVisible;
   const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const inspectorShown = rightPanel === "inspector" && inspectorVisible;
-  const besideShown = !!sourceBeside && sourceBeside.ownerId === activeTabId && place === "documents";
-  const bankShown = !!bankBeside && bankBeside.ownerId === activeTabId && place === "documents";
-  // The original or the library takes the right half of the middle, one at a time.
-  const pairShown = besideShown || bankShown;
+  const inspectorTarget = activeChalkLeeInspectorTarget(publishedInspectorTarget, activeTab?.file.path, activeTab?.file.extension);
+  // 排版 opens its panel beside the paper, so the split waits meanwhile; the right pane stays the teacher's.
+  const typesetOn = Boolean(inspectorTarget?.typeset?.on) && place === "documents";
+  const splitOpen = !documentOnly && besideOpen(area);
+  // Both sides show while they have room; otherwise one of them does, with the tabs of both, until there is room again.
+  const splitRoom = !bodyWidth || bodyWidth - FIXED_LAYOUT_WIDTH - (sidebarVisible ? SIDEBAR_LIMITS.left.min : 0) - (inspectorVisible ? SIDEBAR_LIMITS.right.min : 0) >= SOURCE_BESIDE_MIN_TOTAL;
+  const sidesShown = splitOpen && !typesetOn && !phone && splitRoom;
+  const soloSide: SplitSide = !splitOpen ? "main" : typesetOn ? currentSide : area.view.focus;
+  const sideVisible = (side: SplitSide) => sidesShown || side === soloSide;
+  const pairShown = sidesShown && place === "documents";
+  const besideTab = pairShown ? tabs.find(tab => tab.file.fileId === area.view.shown[otherSide(currentSide)]) ?? null : null;
+  const shownSearchId = area.searches.find(id => id === area.view.shown[area.searchSide]) ?? null;
+  const bankShown = place === "documents" && shownSearchId !== null && sideVisible(area.searchSide);
   const minCenterWidth = pairShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
   if (assistantSection && !assistantMounted) setAssistantMounted(true);
   // The library takes the middle and right panes too; the papers stay open behind it.
   const library = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: libraryPlace, notify });
-  // Beside a paper the library lists one passing search of its own; the library's tabs stay as they are.
+  // Beside a paper the library lists passing searches of its own; the library's tabs stay as they are.
   const bankLibrary = useQuestionLibrary({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: bankShown, notify, persist: false });
+  useLayoutEffect(() => { if (shownSearchId && shownSearchId !== bankLibrary.currentSearchId) bankLibrary.activateSearch(shownSearchId); }, [shownSearchId, bankLibrary.currentSearchId]);
   const [libraryMounted, setLibraryMounted] = useState(false);
   if (libraryPlace && !libraryMounted) setLibraryMounted(true);
-  // The strip holds the papers in 文档 and the searches in 本地搜索; each place reorders its own tabs.
-  const tabReorder = useTabReorder(tabStripRef, libraryPlace ? library.searches.map(search => search.id) : tabs.map(tab => tab.viewId), (id, beforeId) => {
+  // The strips hold the papers in 文档, one for each side of the split, and the searches in 本地搜索.
+  const stripSides: readonly SplitSide[] = pairShown ? ["main", "beside"] : ["main"];
+  const tabReorder = useTabReorder(libraryPlace ? [tabStripRef] : stripSides.map(side => sideStripRefs[side]), libraryPlace ? library.searches.map(search => search.id) : tabs.map(tab => tab.viewId), (id, beforeId, strip) => {
     if (libraryPlace) { library.reorderSearch(id, beforeId); return; }
+    const tab = tabs.find(item => item.viewId === id), before = tabs.find(item => item.viewId === beforeId);
+    if (tab && pairShown && tab.side !== stripSides[strip]) { moveTab(tab.file.fileId, stripSides[strip], before?.file.fileId ?? null); return; }
     setTabs(current => {
       const tab = current.find(tab => tab.viewId === id);
       if (!tab || (beforeId !== null && !current.some(tab => tab.viewId === beforeId))) return current;
@@ -669,11 +704,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       next.splice(index, 0, tab);
       return next.every((tab, index) => tab === current[index]) ? current : next;
     });
-  });
+  }, () => pairShown);
   const assistantActivity = useAssistantActivity(documentOnly ? null : workspace?.root.path ?? null);
-  const inspectorTarget = activeChalkLeeInspectorTarget(publishedInspectorTarget, activeTab?.file.path, activeTab?.file.extension);
-  // 排版 opens its panel beside the paper, as 分屏搜索 and 对比原稿 open theirs; the right pane stays the teacher's.
-  const typesetOn = Boolean(inspectorTarget?.typeset?.on) && place === "documents";
   /**
    * A request in the teacher's words from elsewhere in the window, sent with the current context; a draft waits
    * in the message box for the teacher to finish.
@@ -796,21 +828,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     [documentOnly, effectiveAppearance, selectedTheme]
   );
 
-  const updateTabScrollMetrics = useCallback(() => {
-    const element = tabStripRef.current;
-    if (!element || sidebarResizeActiveRef.current) return;
-    const next = {
-      scrollLeft: element.scrollLeft,
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth
-    };
-    setTabScrollMetrics((current) => current.scrollLeft === next.scrollLeft
-      && current.scrollWidth === next.scrollWidth
-      && current.clientWidth === next.clientWidth
-      ? current
-      : next);
-  }, []);
-
   const readTab = useCallback(async (file: WorkspaceFileNode) => {
     setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
       ? { ...tab, file, loading: true, error: null, missing: false }
@@ -842,6 +859,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         : tab));
     }
   }, []);
+
+  // What either side comes to show is read then, as after its neighbour closes or a workspace is restored.
+  useEffect(() => {
+    for (const id of new Set(Object.values(area.view.shown))) {
+      const tab = area.tabs.find(item => item.file.fileId === id);
+      if (tab && !tab.content && !tab.loading && !tab.error) void readTab(tab.file);
+    }
+  }, [area, readTab]);
 
   const handleChalkLeeDirtyChange = useCallback((fileId: string, dirty: boolean) => {
     setTabs(current => {
@@ -944,8 +969,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       .map(savedPath => byPath.get(savedPath))
       .filter((file): file is WorkspaceFileNode => Boolean(file));
     if (requestedFile && !restoredFiles.some(file => file.fileId === requestedFile.fileId)) restoredFiles.push(requestedFile);
-    const initialTabs = restoredFiles.map(createTab);
+    const beside = new Set(saved.besidePaths), originals = new Set(saved.originalPaths);
+    const initialTabs: OpenTab[] = restoredFiles.map(file => ({ ...createTab(file), side: beside.has(file.path) ? "beside" : "main", ...(originals.has(file.path) ? { original: true } : {}) }));
     setTabs(initialTabs);
+    const besideFiles = restoredFiles.filter(file => beside.has(file.path));
+    if (besideFiles.length && besideFiles.length < restoredFiles.length) {
+      const besideFile = besideFiles.find(file => file.path === saved.besideActivePath) ?? besideFiles[0];
+      const mainFile = restoredFiles.find(file => file.path === saved.mainActivePath && !beside.has(file.path)) ?? restoredFiles.find(file => !beside.has(file.path))!;
+      setActiveTabId(mainFile.fileId);
+      setActiveTabId(besideFile.fileId);
+      // Split again as it was left, with the room for it.
+      splitRestoreRef.current = { restoreLeft: true, restoreRight: { explicit: false } };
+      prevBesideSidebarsRef.current = { left: false, right: false };
+      setSidebarOpen(false);
+      setInspectorOpen(false);
+    }
     const activeFile = requestedFile ?? restoredFiles.find((file) => file.path === saved.activePath) ?? restoredFiles[0];
     setActiveTabId(activeFile?.fileId ?? null);
     if (activeFile) void readTab(activeFile);
@@ -986,11 +1024,19 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (documentOnly || !initializedRef.current) return;
     const activePath = tabs.find((tab) => tab.file.fileId === activeTabId)?.file.path ?? null;
-    const session = { paths: tabs.filter(tab => !tab.layoutSample).map((tab) => tab.file.path), activePath };
+    const kept = tabs.filter(tab => !tab.layoutSample), pathOf = (id: string | null) => kept.find(tab => tab.file.fileId === id)?.file.path ?? null;
+    const session = {
+      paths: kept.map(tab => tab.file.path), activePath,
+      ...(splitOpen ? {
+        besidePaths: kept.filter(tab => tab.side === "beside").map(tab => tab.file.path),
+        mainActivePath: pathOf(area.view.shown.main), besideActivePath: pathOf(area.view.shown.beside),
+        originalPaths: kept.filter(tab => tab.original).map(tab => tab.file.path)
+      } : {})
+    };
     localStorage.setItem(SESSION_KEY, JSON.stringify({ root: sessionRoot ?? undefined, ...session }));
     if (sessionRoot) localStorage.setItem(`${SESSION_KEY}:${sessionRoot}`, JSON.stringify(session));
     // Also once the first restore finishes, so the workspace has its own record before the teacher switches away.
-  }, [documentOnly, activeTabId, tabs, sessionRoot, workspaceLoading]);
+  }, [documentOnly, activeTabId, tabs, area.view, splitOpen, sessionRoot, workspaceLoading]);
 
   useEffect(() => {
     if (documentOnly) document.title = activeTab ? `${activeTab.dirty ? "• " : ""}${activeTab.file.name} · ChalkLee` : "文档预览 · ChalkLee";
@@ -1083,8 +1129,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useLayoutEffect(() => {
     if (resizingSidebar) return;
     clearSidebarWidthPreview();
-    updateTabScrollMetrics();
-  }, [resizingSidebar, clearSidebarWidthPreview, updateTabScrollMetrics]);
+  }, [resizingSidebar, clearSidebarWidthPreview]);
 
   useEffect(() => {
     if (!tabMenuOpen) return;
@@ -1164,7 +1209,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         // Files moved or renamed outside ChalkLee keep their tab, unsaved changes and undo history, as a move here would.
         const moved = movedWorkspaceFiles(entries, tabsRef.current.map(tab => tab.file));
         if (moved.size) {
-          setActiveTabId(current => (current && moved.get(current)?.fileId) || current);
           setTreeSelectedPath(current => (current && moved.get(current)?.path) || current);
           setRecentDocuments(current => current.map(item => moved.has(item.path) ? { ...item, path: moved.get(item.path)!.path } : item));
         }
@@ -1217,46 +1261,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     for (const tab of tabs) if (tab.stale && !tab.missing && !tab.loading && !tab.error && (isHtmlKind(tab.file.extension) || isMarkdownKind(tab.file.extension) && !tab.dirty)) void readTab(tab.file);
   }, [readTab, tabs]);
-
-  useEffect(() => {
-    activeTabElementRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeTabId, libraryPlace, library.currentSearchId]);
-
-  useEffect(() => {
-    const element = tabStripRef.current;
-    if (!element) return;
-    const resizeObserver = new ResizeObserver(updateTabScrollMetrics);
-    resizeObserver.observe(element);
-    element.addEventListener("scroll", updateTabScrollMetrics, { passive: true });
-    updateTabScrollMetrics();
-    return () => {
-      resizeObserver.disconnect();
-      element.removeEventListener("scroll", updateTabScrollMetrics);
-    };
-  }, [updateTabScrollMetrics]);
-
-  useEffect(() => {
-    updateTabScrollMetrics();
-  }, [tabs.length, libraryPlace, library.searches.length, updateTabScrollMetrics]);
-
-  function moveTabScrollbar(event: React.PointerEvent<HTMLSpanElement>) {
-    const drag = tabScrollbarDragRef.current;
-    const scroller = tabStripRef.current;
-    const track = event.currentTarget.parentElement;
-    if (!drag || !scroller || !track) return;
-    const thumbWidth = track.clientWidth * scroller.clientWidth / scroller.scrollWidth;
-    const thumbTravel = Math.max(1, track.clientWidth - thumbWidth);
-    const scrollTravel = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-    scroller.scrollLeft = drag.startScrollLeft + (event.clientX - drag.startX) * scrollTravel / thumbTravel;
-  }
-
-  function stopTabScrollbarDrag(event: React.PointerEvent<HTMLSpanElement>) {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    tabScrollbarDragRef.current = null;
-    setTabScrollbarDragging(false);
-  }
 
   useEffect(() => {
     if (documentOnly) return;
@@ -1465,14 +1469,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         if (result.kind === "trash") return [];
         return [{ ...tab, file: relocateWorkspaceFile(tab.file, result.sourcePath, result.targetPath!, result.attached), missing: false }];
       });
-      const currentActive = activeTabIdRef.current;
-      const nextActive = currentActive && moving ? relocateAcross(currentActive, moves) : currentActive;
-      const active = currentActive === BLANK_TAB_ID ? null : nextTabs.find(tab => tab.file.fileId === nextActive) ?? nextTabs[Math.min(Math.max(0, tabsRef.current.findIndex(tab => tab.file.fileId === currentActive)), nextTabs.length - 1)];
       // Keep editors mounted, then resume saves only after their new paths are committed.
       flushSync(() => {
         setWorkspace(nextSnapshot);
         setTabs(nextTabs);
-        if (currentActive !== BLANK_TAB_ID) setActiveTabId(active?.file.fileId ?? null);
         setFileClipboard(result.clipboard);
         setTreeRename(null);
         const relocateOpen = (current: Set<string>) => new Set([...current].filter(value => result.kind !== "trash" || !workspacePathContains(result.sourcePath, value)).map(value =>
@@ -1497,8 +1497,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           setTreeRevealRequest(current => ({ id: (current?.id ?? 0) + 1, path: result.targetPath! }));
         } else setTreeSelectedPath(nextSnapshot.root.path);
       });
-      if (active && !active.content && !active.loading) void readTab(active.file);
-      if (!active) { setPreviewState(DEFAULT_PREVIEW_STATE); setViewerController(null); setOutline([]); }
       // Handling a file moves on from the last organisation (an organisation's own moves come before its notice); its undo stays on its card.
       // An import's own offer to convert is set by its message, after this.
       setOrganizeNotice(null); setImportedEntries(null);
@@ -1849,7 +1847,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (original) {
         setWorkspace(snapshot);
         const front = !background || activeTabIdRef.current === original.file.fileId;
-        const replacement = createTab(file);
+        const replacement: OpenTab = { ...createTab(file), side: original.side };
         setTabs(current => current.map(tab => tab.viewId === original.viewId ? replacement : tab));
         if (front) {
           setTreeSelectedPath(file.path);
@@ -1919,8 +1917,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const handleBesideRuntime = useCallback((runtime: ActivePreviewRuntime) => setBesideRuntime(runtime), []);
   // Each place asked for turns the original to it once its pages are laid out.
   useEffect(() => {
-    const request = sourceBeside?.place, controller = besideRuntime?.controller;
-    if (!request || request.seq === besideShownRequestRef.current || !controller || besideRuntime.fileId !== sourceBeside.tab.file.fileId || !besideRuntime.state.pageCount) return;
+    const request = sourcePlace, controller = besideRuntime?.controller;
+    if (!request || request.seq === besideShownRequestRef.current || !controller || besideTab?.file.fileId !== request.fileId || besideRuntime.fileId !== request.fileId || !besideRuntime.state.pageCount) return;
     besideShownRequestRef.current = request.seq;
     const found = !!request.text && !!controller.goToText?.(request.text);
     if (!found && request.page) {
@@ -1930,14 +1928,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     // Opening the original narrows the document and lays it out again, which stops a jump made before; it is made now.
     const reveal = request.reveal;
     if (reveal) requestAnimationFrame(() => viewerControllerRef.current?.revealConversionPlace?.(reveal));
-  }, [sourceBeside, besideRuntime]);
-  // It belongs to the document it was opened from, and restores hidden sidebars when that document is left.
+  }, [sourcePlace, besideRuntime, besideTab?.file.fileId]);
+  // Framing belongs to the file it was started on.
+  useEffect(() => { setSourceCaptureFor(current => current === besideTab?.file.fileId ? current : null); }, [besideTab?.file.fileId]);
+  // The split over, the sidebars that stepped aside for it come back.
   useEffect(() => {
-    if (sourceBeside && !besideShown) closeSourceBeside();
-  }, [besideShown]);
+    if (splitOpen) return;
+    const restore = splitRestoreRef.current;
+    splitRestoreRef.current = null;
+    if (restore?.restoreLeft) setSidebarOpen(true);
+    if (restore?.restoreRight) { setInspectorOpen(true); setInspectorExplicitOpen(restore.restoreRight.explicit); }
+  }, [splitOpen]);
+  // Pressing or typing in a side takes it up before the press reaches the document, so the first one already counts there.
   useEffect(() => {
-    if (bankBeside && !bankShown) closeBankBeside();
-  }, [bankShown]);
+    if (!pairShown) return;
+    const stops = ([["main", mainFrameRef], ["beside", besideFrameRef]] as const).map(([side, frame]) => {
+      const take = () => { if (areaRef.current.view.focus !== side) flushSync(() => pressSide(side)); };
+      const element = frame.current;
+      element?.addEventListener("pointerdown", take, true);
+      element?.addEventListener("keydown", take, true);
+      return () => { element?.removeEventListener("pointerdown", take, true); element?.removeEventListener("keydown", take, true); };
+    });
+    return () => stops.forEach(stop => stop());
+  }, [pairShown, pressSide]);
   // Trying rules belongs to its original: leaving it, or choosing another pane, ends it.
   useEffect(() => {
     if (!rulesFor) return;
@@ -1951,8 +1964,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     controller.setSourcePointListener(point => setRulesPoint({ ...point, seq: ++rulesPointSeq.current }));
     return () => controller.setSourcePointListener?.(null);
   }, [rulesShown, viewerController, viewerOwnerId, activeTab?.file.fileId]);
-  // While comparing, opening a sidebar on demand keeps it open: both stay where all four panes fit, otherwise the
-  // opposite sidebar makes way; only when even one sidebar crowds the pair does the original close.
+  // While split, opening a sidebar on demand keeps it open: both stay where all four panes fit, otherwise the
+  // opposite sidebar makes way.
   useEffect(() => {
     if (!pairShown || resizingSidebar) {
       prevBesideSidebarsRef.current = { left: sidebarVisible, right: inspectorVisible };
@@ -1964,14 +1977,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const leftOpened = sidebarVisible && !prev.left;
     if (!rightOpened && !leftOpened) return;
     const openedSide: SidebarSide = rightOpened ? "right" : "left";
-    // The teacher took over this sidebar during comparison, so closing comparison keeps their choice.
-    const keepChoice = <T extends BesideSidebars>(current: T | null): T | null => current ? {
-      ...current,
-      restoreLeft: leftOpened ? false : current.restoreLeft,
-      restoreRight: rightOpened ? null : current.restoreRight
-    } : current;
-    if (besideShown) setSourceBeside(keepChoice);
-    else setBankBeside(keepChoice);
+    // The teacher took over this sidebar while split, so ending the split keeps their choice.
+    const restore = splitRestoreRef.current;
+    if (restore) splitRestoreRef.current = { restoreLeft: leftOpened ? false : restore.restoreLeft, restoreRight: rightOpened ? null : restore.restoreRight };
     const width = productBodyRef.current?.clientWidth ?? bodyWidth;
     const action = planSourceBesideSidebar({
       bodyWidth: width,
@@ -1984,10 +1992,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (action === "collapse-other") {
       if (openedSide === "right") setSidebarOpen(false);
       else hideRightPane();
-    } else if (action === "close-beside") {
-      if (besideShown) closeSourceBeside(false);
-      else closeBankBeside(false);
     }
+    // With too little room even so, one side shows until the sidebar closes.
   }, [pairShown, sidebarVisible, inspectorVisible, resizingSidebar, bodyWidth, sidebarWidths.left, rightWidth]);
 
   /**
@@ -1997,53 +2003,71 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const openSourceBesideRef = useRef(openSourceBeside);
   openSourceBesideRef.current = openSourceBeside;
   function openSourceBeside(owner: OpenTab, file: WorkspaceFileNode, place: { page?: number; sourceText?: string; box?: SourceBox }, reveal?: ImportFollowUpItem) {
-    const { page, sourceText: text, box } = place, request = { page, text, ...(box ? { box } : {}), seq: ++besideRequestRef.current };
-    // Already open beside this document: only turn it to the place.
-    if (besideShown && sourceBeside.ownerId === owner.file.fileId && sourceBeside.tab.file.fileId === file.fileId) {
-      setSourceBeside({ ...sourceBeside, place: request });
-      return;
-    }
+    const { page, sourceText: text, box } = place;
     // Without room for both, the original opens in its own tab.
     if (!fitsBeside(file)) {
       openFile(file);
       if (page || text) setSourcePageRequest({ fileId: file.fileId, page, text });
       return;
     }
-    const tab: OpenTab = { ...createTab(file), loading: true };
-    const switchingOriginal = besideShown && sourceBeside.ownerId === owner.file.fileId;
-    // The library beside the document gives way to the original, which brings back the sidebars it would have.
-    const fromLibrary = !switchingOriginal && bankShown ? bankBeside : null;
-    setSourceCaptureActive(false);
-    setSourceBeside({
-      ownerId: owner.file.fileId, tab, place: { ...request, ...(reveal ? { reveal } : {}) },
-      restoreLeft: switchingOriginal ? sourceBeside.restoreLeft : fromLibrary ? fromLibrary.restoreLeft : sidebarVisible,
-      restoreRight: switchingOriginal ? sourceBeside.restoreRight : fromLibrary ? fromLibrary.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
-    });
-    if (fromLibrary) setBankBeside(null);
-    setBesideRuntime(null);
-    if (!switchingOriginal && !fromLibrary) {
-      // Give the document and its original the full window first; either sidebar can be opened on demand.
-      prevBesideSidebarsRef.current = { left: false, right: false };
-      if (sidebarVisible) setSidebarOpen(false);
-      if (inspectorVisible) hideRightPane();
+    setSourcePlace({ ownerId: owner.file.fileId, fileId: file.fileId, page, text, ...(box ? { box } : {}), ...(reveal ? { reveal } : {}), seq: ++besideRequestRef.current });
+    showBeside(file, owner, true);
+    makeRoomBeside();
+  }
+
+  /** Shows a file across from a document, which stays the one being written. */
+  function showBeside(file: WorkspaceFileNode, owner: OpenTab, original = false) {
+    const tab: OpenTab = { ...createTab(file), ...(original ? { original } : {}), side: otherSide(owner.side ?? "main") };
+    const side = tab.side!, open = tabsRef.current.find(tab => tab.file.fileId === file.fileId);
+    if (open) {
+      if (original && isMarkdownKind(file.extension) && !open.original && !open.dirty) setTabs(current => current.map(tab => tab.viewId === open.viewId ? { ...tab, original: true } : tab));
+      if (open.side !== side) moveTab(file.fileId, side);
+      activateTab(file.fileId);
+    } else {
+      setTabs(current => [...current, tab]);
+      setActiveTabId(file.fileId);
+      void readTab(file);
     }
-    void loadSourceBeside(tab);
+    setBlankTabOpen(false, side);
+    if (original) setActiveTabId(owner.file.fileId);
+  }
+
+  /** 在旁边打开, from the tree: the file takes the side the current document is not on. */
+  function openFileBeside(file: WorkspaceFileNode) {
+    if (!activeTab || activeTab.file.fileId === file.fileId) { openFile(file); return; }
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) { notify("窗口太窄，放不下分屏，把窗口拉宽一些再试"); return; }
+    setTreeSelectedPath(file.path);
+    rememberRecentFiles([file]);
+    showBeside(file, activeTab);
+    showPlace("documents");
+    makeRoomBeside({ keepLeft: true });
+  }
+
+  /** 排版 ends for what opens beside the document, which takes over the sidebars it is to bring back. */
+  function leaveTypeset(): BesideSidebars | null {
+    if (!typesetOn) return null;
+    const restore = typesetRestoreRef.current;
+    typesetRestoreRef.current = null;
+    inspectorTarget?.typeset?.set(false);
+    return restore;
+  }
+
+  /** Both sides get the window first; either sidebar can be opened on demand, and both come back when the split ends. */
+  function makeRoomBeside({ sidebars, keepLeft = false }: { sidebars?: BesideSidebars; keepLeft?: boolean } = {}) {
+    const lent = leaveTypeset();
+    if (splitOpen && pairShown) return;
+    const before = sidebars ?? lent ?? { restoreLeft: sidebarVisible, restoreRight: inspectorVisible ? { explicit: inspectorExplicitOpen } : null };
+    // To pick a file for the other side the teacher needs the tree, where there is room for it.
+    const left = keepLeft && before.restoreLeft && (productBodyRef.current?.clientWidth ?? bodyWidth) - FIXED_LAYOUT_WIDTH - SIDEBAR_LIMITS.left.min >= SOURCE_BESIDE_MIN_TOTAL;
+    if (!splitOpen) splitRestoreRef.current = left ? { ...before, restoreLeft: false } : before;
+    prevBesideSidebarsRef.current = { left, right: false };
+    setSidebarOpen(left);
+    hideRightPane();
   }
 
   /** Whether an original, or a Markdown converted, can open beside the document once both sidebars step aside. */
   function fitsBeside(file: WorkspaceFileNode) {
     return !documentOnly && isConvertibleKind(file.extension) && canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth);
-  }
-
-  async function loadSourceBeside(tab: OpenTab) {
-    const update = (change: Partial<OpenTab>) => setSourceBeside(current => current?.tab.viewId === tab.viewId ? { ...current, tab: { ...current.tab, ...change } } : current);
-    update({ loading: true, error: null });
-    try {
-      const [{ data, size, modifiedAt }] = await Promise.all([window.chalkLee.readDocument(tab.file.path), prepareDocumentViewer(tab.file.extension, true)]);
-      update({ file: { ...tab.file, size, modifiedAt }, content: { value: { bytes: data } }, loadedModifiedAt: modifiedAt, loading: false, error: null, loadRevision: tab.loadRevision + 1 });
-    } catch (error) {
-      update({ loading: false, error: errorMessage(error) });
-    }
   }
 
   const activeSourceOriginal = useMemo(() => {
@@ -2072,26 +2096,48 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
     return { options, files };
   }, [activeSourceOriginals]);
+  // The original of the document being written, shown across from it: the two scroll together and places go both ways.
+  const compareTab = besideTab && activeTab?.file.extension === "chalklee" && ([...activeSourceOriginals.values()].some(file => file.fileId === besideTab.file.fileId)
+    || sourcePlace?.ownerId === activeTab.file.fileId && sourcePlace.fileId === besideTab.file.fileId) ? besideTab : null;
+  const besideShown = compareTab !== null;
+  const sourceCaptureActive = besideTab !== null && sourceCaptureFor === besideTab.file.fileId;
   const splitAvailableWidth = pairShown
     ? Math.max(0, bodyWidth - FIXED_LAYOUT_WIDTH - SOURCE_BESIDE_GUTTER - (sidebarVisible ? sidebarWidths.left : 0) - (inspectorVisible ? rightWidth : 0))
     : 0;
   const activeSplitRatio = pairShown ? clampSourceSplitRatio(sourceSplitRatio, splitAvailableWidth) : SOURCE_SPLIT_DEFAULT;
   useLayoutEffect(() => {
     if (resizingSourceSplit || !pairShown) return;
-    if (documentFrameRef.current) documentFrameRef.current.style.flexGrow = String(activeSplitRatio);
-    if (sourceFrameRef.current) sourceFrameRef.current.style.flexGrow = String(1 - activeSplitRatio);
+    previewSplitRatio(activeSplitRatio);
   }, [resizingSourceSplit, pairShown, activeSplitRatio]);
+  function previewSplitRatio(ratio: number) {
+    if (mainFrameRef.current) mainFrameRef.current.style.flexGrow = String(ratio);
+    if (besideFrameRef.current) besideFrameRef.current.style.flexGrow = String(1 - ratio);
+  }
+  // The title bar's middle is narrower than the cards below once a sidebar is closed, so the tabs on the right are told
+  // where their card starts.
+  useLayoutEffect(() => {
+    if (!pairShown) return;
+    const [left, right] = splitSwapped ? [besideFrameRef, mainFrameRef] : [mainFrameRef, besideFrameRef];
+    const strip = (splitSwapped ? sideStripRefs.beside : sideStripRefs.main).current?.closest<HTMLElement>(".titlebar-side-tabs");
+    const card = right.current, sides = strip?.parentElement;
+    if (!strip || !card || !sides) return;
+    const align = () => { strip.style.flex = `0 0 ${Math.max(120, card.getBoundingClientRect().left - sides.getBoundingClientRect().left - SOURCE_BESIDE_GUTTER)}px`; };
+    align();
+    const observer = new ResizeObserver(align);
+    for (const element of [left.current, card, sides]) if (element) observer.observe(element);
+    return () => { observer.disconnect(); strip.style.flex = ""; };
+  }, [pairShown, splitSwapped]);
   const originalOf = (sourceId?: string) => (sourceId ? activeSourceOriginals.get(sourceId) : undefined) ?? activeSourceOriginal;
   // A PDF original beside its document goes where the teacher goes: to the block the caret moves into, and the document to
   // the block printed where the teacher clicks the original. Scrolling either one scrolls the other, level by the blocks
   // the conversion knows the place of; answers gathered at the original's back do not pull it there and back.
-  const besidePdf = besideShown && sourceBeside.tab.file.extension === "pdf" && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+  const besidePdf = compareTab?.file.extension === "pdf" && besideRuntime?.fileId === compareTab.file.fileId ? besideRuntime.controller : null;
   useEffect(() => {
     const original = besidePdf;
     const document = viewerController;
     if (!original?.showSourceRegion || !document?.setSourcePlaceListener) return;
     // A paper converted with its answer file has two originals: a place on the other one opens that one beside instead.
-    const shownId = [...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside?.tab.file.fileId)?.[0];
+    const shownId = [...activeSourceOriginals].find(([, file]) => file.fileId === compareTab?.file.fileId)?.[0];
     // Picking out a screenshot holds both still, so the place being picked stays under the box.
     const documentPane = document.scrollElement?.(), originalPane = original.scrollElement?.();
     // Turned off, neither side moves the other: not by scrolling, the caret or a click.
@@ -2118,9 +2164,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (place) original.showSourceRegion!({ page: place.page, box: place.box, region: place.region });
     });
     return () => { document.setSourcePlaceListener?.(null); original.setSourcePointListener?.(null); scrolling?.dispose(); };
-  }, [besidePdf, sourceBeside?.tab.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab, sourceScrollLinked]);
+  }, [besidePdf, compareTab?.file.fileId, viewerController, sourceCaptureActive, activeSourceOriginals, activeTab, sourceScrollLinked]);
   // A Word or Markdown original keeps no places of its blocks: they are found in it by their words, then go and scroll as for a PDF.
-  const besideWord = besideShown && (usesPagedTextViewer(sourceBeside.tab.file.extension) || isMarkdownKind(sourceBeside.tab.file.extension)) && besideRuntime?.fileId === sourceBeside.tab.file.fileId ? besideRuntime.controller : null;
+  const besideWord = compareTab && (usesPagedTextViewer(compareTab.file.extension) || isMarkdownKind(compareTab.file.extension)) && besideRuntime?.fileId === compareTab.file.fileId ? besideRuntime.controller : null;
   /** What of the document a box drawn on the Word original beside it covers, by where its blocks of words are found printed. */
   const wordFrameAreaRef = useRef<((rect: SourceCaptureRect) => WordFrameBox | null) | null>(null);
   const wordFrameArea = useCallback((rect: SourceCaptureRect) => wordFrameAreaRef.current?.(rect) ?? null, []);
@@ -2192,7 +2238,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, []);
   // Places framed are handed to an AI app outside ChalkLee, without a model service, for the document and original shown.
   const framedPathsRef = useRef<{ document: string | null; source: string | null }>({ document: null, source: null });
-  framedPathsRef.current = { document: besideShown ? activeTab?.file.path ?? null : null, source: besideShown ? sourceBeside?.tab.file.path ?? null : null };
+  framedPathsRef.current = { document: besideShown ? activeTab?.file.path ?? null : null, source: compareTab?.file.path ?? null };
   const frameHandOff = useMemo<FrameHandOffApi | null>(() => {
     const copy = window.chalkLee?.copySourceFrameInstruction;
     return copy ? {
@@ -2210,43 +2256,33 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     followUpPlaceRef.current = place;
   }, []);
 
-  // 分屏搜索 on the toolbar of a ChalkLee being edited; not on a template's sample page.
-  const libraryBesideOffered = Boolean(activeTab && !documentOnly && activeTab.file.extension === "chalklee" && !activeTab.layoutSample);
-  const activeLibraryBeside = useMemo(() => libraryBesideOffered ? { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() } : undefined, [libraryBesideOffered, bankShown]);
-  /** 对比原稿 on the toolbar, read when pressed: the library may have opened beside the paper since it was drawn. */
-  function toggleSourceCompare() {
+  // 分屏搜索 and 分屏 stay on the toolbar of either side; pressing one takes its side up first.
+  const libraryBesideControl = useMemo(() => documentOnly ? undefined : { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() }, [documentOnly, bankShown]);
+  /** The original beside the document, at the place being checked or else where the caret is. */
+  function compareOriginal(original?: WorkspaceFileNode) {
     if (!activeTab) return;
-    if (besideShown) {
-      closeSourceBeside();
-      return;
-    }
     const cursorPlace = viewerController?.sourcePlace?.();
     const bannerPlace = followUpPlaceRef.current;
     const onBannerQuestion = Boolean(bannerPlace?.question && inspectorTarget?.questionLabel === chalkLeeQuestionNumberName(String(bannerPlace.question)));
-    if (bannerPlace && (!cursorPlace || onBannerQuestion)) {
-      openSourceBeside(activeTab, originalOf(bannerPlace.sourceId)!, bannerPlace, bannerPlace);
-    } else {
-      openSourceBeside(activeTab, originalOf(cursorPlace?.sourceId)!, cursorPlace ?? {});
-    }
+    const checking = bannerPlace && (!cursorPlace || onBannerQuestion) ? bannerPlace : undefined;
+    const file = originalOf((checking ?? cursorPlace)?.sourceId);
+    if (original && original.fileId !== file?.fileId) openSourceBeside(activeTab, original, {});
+    else if (file) openSourceBeside(activeTab, file, checking ?? cursorPlace ?? {}, checking);
   }
-  const toggleSourceCompareRef = useRef(toggleSourceCompare);
-  toggleSourceCompareRef.current = toggleSourceCompare;
-  const activeSourceCompare = useMemo(() => activeSourceOriginal && activeTab
-    ? { shown: besideShown, onToggle: () => toggleSourceCompareRef.current() } : undefined,
-  [activeSourceOriginal, activeTab, besideShown]);
-
-  function closeSourceBeside(restoreSidebars = true) {
-    if (restoreSidebars) {
-      if (sourceBeside?.restoreLeft) setSidebarOpen(true);
-      if (sourceBeside?.restoreRight) {
-        setInspectorOpen(true);
-        setInspectorExplicitOpen(sourceBeside.restoreRight.explicit);
-      }
-    }
-    setSourceCaptureActive(false);
-    setSourceBeside(null);
-    setBesideRuntime(null);
+  /** 分屏 on the toolbar: an empty side to choose from, or both sides' documents back in one. */
+  function toggleSplit() {
+    if (pairShown) { closeSplit(); return; }
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) { notify("窗口太窄，放不下分屏，把窗口拉宽一些再试"); return; }
+    if (!splitOpen) showBlankTab("beside");
+    makeRoomBeside({ keepLeft: true });
   }
+  function closeSplit() {
+    for (const id of area.searches) forgetSearch(id);
+    joinSides();
+  }
+  const toggleSplitRef = useRef(toggleSplit);
+  toggleSplitRef.current = toggleSplit;
+  const splitControl = useMemo(() => documentOnly || phone ? undefined : { shown: pairShown, onToggle: () => toggleSplitRef.current() }, [documentOnly, phone, pairShown]);
 
   useEffect(() => { setBankPlacedCards({}); setBankPlacedKnowledge({}); }, [workspace?.root.path]);
 
@@ -2258,18 +2294,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function openBankBeside(
     path: string,
     start: { request: QuestionReplaceRequest } | { knowledge: { id: string; title: string; tags: readonly string[] } }
-      | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars; mode?: "search" | "replace" }
+      | { conditions: LibrarySearchConditions; chosen?: QuestionBankResult; sidebars?: BesideSidebars; mode?: "search" | "replace"; /** An open search to list over again. */ over?: string }
   ): string | undefined {
     const owner = activeTab;
     if (documentOnly || !owner || owner.file.path !== path || (("request" in start || "knowledge" in start) && place !== "documents")) return;
     const mode: "search" | "replace" = "request" in start || "knowledge" in start ? "replace" : (start.mode ?? "replace");
-    let searchId: string | undefined;
-    if ("request" in start) {
-      listLike(path, start.request);
-    } else if ("knowledge" in start) {
-      listLikeKnowledge(path, start.knowledge);
-    } else {
-      searchId = bankLibrary.startSearch(start.conditions);
+    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
+      notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
+      return;
+    }
+    let searchId: string;
+    if ("request" in start) searchId = listLike(path, start.request);
+    else if ("knowledge" in start) searchId = listLikeKnowledge(path, start.knowledge);
+    else {
+      searchId = bankLibrary.startSearch(start.conditions, mode === "replace" ? replacingSearch() : start.over);
       bankAutoRef.current = null;
       bankAutoKnowledgeRef.current = null;
       if (start.chosen) {
@@ -2277,31 +2315,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         setBankPinned({ searchId, conditionsKey: librarySearchConditionsKey(start.conditions), item: start.chosen });
       } else setBankPinned(null);
     }
-    if (bankShown) {
-      setBankBeside(current => current && current.mode !== mode ? { ...current, mode } : current);
-      return searchId;
-    }
-    if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) {
-      notify("窗口太窄，放不下文档旁的题库，把窗口拉宽一些再试");
-      return;
-    }
-    // In place of the original beside the paper, bringing back what it would have when closed.
-    const fromOriginal = besideShown ? sourceBeside : null;
-    if (fromOriginal) closeSourceBeside(false);
-    const sidebars = "sidebars" in start ? start.sidebars : undefined;
-    setBankBeside({
-      ownerId: owner.file.fileId,
-      mode,
-      restoreLeft: fromOriginal ? fromOriginal.restoreLeft : sidebars ? sidebars.restoreLeft : sidebarVisible,
-      restoreRight: fromOriginal ? fromOriginal.restoreRight : sidebars ? sidebars.restoreRight : (inspectorVisible ? { explicit: inspectorExplicitOpen } : null)
-    });
-    if (!fromOriginal) {
-      // The paper and the library get the window first, as an original does; either sidebar can be opened on demand.
-      prevBesideSidebarsRef.current = { left: false, right: false };
-      setSidebarOpen(false);
-      hideRightPane();
-    }
+    setReplacingSearches(current => new Set([...current].filter(id => id !== searchId).concat(mode === "replace" ? [searchId] : [])));
+    showSearch(searchId);
+    if (!splitOpen || !pairShown) makeRoomBeside("sidebars" in start ? { sidebars: start.sidebars } : {});
     return searchId;
+  }
+  /** The one search that replaces, listed over again for each question asked about. */
+  function replacingSearch() {
+    return areaRef.current.searches.find(id => replacingSearches.has(id));
   }
   const openBankBesideRef = useRef(openBankBeside);
   openBankBesideRef.current = openBankBeside;
@@ -2313,7 +2334,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const tab = activeTab;
     if (bankShown) { closeBankBeside(); return; }
     if (!tab) return;
-    setKnowledgeBeside(null);
+    // One opened before comes back as it was left; more are started from an empty tab beside.
+    const open = area.searches.at(-1);
+    if (open) { showSearch(open); makeRoomBeside(); return; }
+    startSearchBeside(tab);
+  }
+  function startSearchBeside(tab: OpenTab) {
     openBankBeside(tab.file.path, {
       mode: "search",
       conditions: { kind: bankLibrary.kind, query: "", selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, matchAll: false }
@@ -2338,22 +2364,23 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   /** Knowledge with the piece's knowledge points, any of them; without any, the words of its name. */
   function listLikeKnowledge(path: string, piece: { id: string; title: string; tags: readonly string[] }) {
     const words = piece.tags.length ? "" : knowledgeTitleWords(piece.title);
-    const searchId = bankLibrary.startSearch({
+    const over = replacingSearch(), searchId = bankLibrary.startSearch({
       kind: "knowledge",
       query: words,
       selection: piece.tags.length ? { scope: "tags", nodes: piece.tags.map(name => ({ kind: "tag" as const, name })) } : ALL_QUESTIONS,
       filters: EMPTY_LIBRARY_FILTERS,
       matchAll: false
-    });
+    }, over);
     setBankPinned(null);
     bankAutoRef.current = null;
     bankAutoKnowledgeRef.current = { searchId, id: piece.id, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
+    return searchId;
   }
   // Nothing but the piece itself matching, the list widens to the knowledge of its grade, then to all knowledge,
   // rather than showing the piece alone; the condition bar shows what is left.
   useEffect(() => {
     const auto = bankAutoKnowledgeRef.current, response = bankLibrary.knowledge;
-    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !bankShown) bankAutoKnowledgeRef.current = null; return; }
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.includes(auto.searchId)) bankAutoKnowledgeRef.current = null; return; }
     if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
     auto.seen = response;
     auto.conditions.add(bankConditionsKey);
@@ -2376,16 +2403,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       filters: { ...EMPTY_LIBRARY_FILTERS, type: request.type },
       // Any one of its topics is enough to be worth a look; the teacher can ask for all of them.
       matchAll: false
-    });
+    }, replacingSearch());
     setBankPinned(null);
     bankAutoKnowledgeRef.current = null;
     bankAutoRef.current = { searchId, request, path, seen: null, widening: true, conditions: new Set(), placed: new Set() };
+    return searchId;
   }
   // Nothing but the question itself matching, the list widens step by step (drop type, then swap to type only, then
   // drop the remaining condition) rather than opening with only the unclickable question itself; the condition bar shows what is left.
   useEffect(() => {
     const auto = bankAutoRef.current, response = bankLibrary.response;
-    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !bankShown) bankAutoRef.current = null; return; }
+    if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.includes(auto.searchId)) bankAutoRef.current = null; return; }
     if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
     auto.seen = response;
     auto.conditions.add(bankConditionsKey);
@@ -2482,7 +2510,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         filters: EMPTY_LIBRARY_FILTERS,
         matchAll: false
       },
-      ...(options.sidebars ? { sidebars: options.sidebars } : {})
+      ...(options.sidebars ? { sidebars: options.sidebars } : {}),
+      over: areaRef.current.searches.find(id => id === knowledgeBeside?.searchId)
     });
     if (searchId) setKnowledgeBeside({ searchId, title, placed: [...(options.placed ?? [])] });
   }
@@ -2537,25 +2566,26 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showPlace("library");
   };
 
-  function closeBankBeside(restoreSidebars = true) {
-    if (restoreSidebars) {
-      if (bankBeside?.restoreLeft) setSidebarOpen(true);
-      if (bankBeside?.restoreRight) {
-        setInspectorOpen(true);
-        setInspectorExplicitOpen(bankBeside.restoreRight.explicit);
-      }
-    }
-    setBankPinned(null);
-    setKnowledgeBeside(null);
-    setBankBeside(null);
+  /** What was set up for a search beside a paper goes with it. */
+  function forgetSearch(id: string) {
+    bankLibrary.closeSearches(search => search.id === id);
+    if (bankPinned?.searchId === id) setBankPinned(null);
+    if (knowledgeBeside?.searchId === id) setKnowledgeBeside(null);
+  }
+  function closeSearchTab(id: string) {
+    forgetSearch(id);
+    closeSearch(id);
+  }
+  function closeBankBeside() {
+    if (shownSearchId) closeSearchTab(shownSearchId);
   }
   const closeBankBesideRef = useRef(closeBankBeside);
   closeBankBesideRef.current = closeBankBeside;
 
   /**
-   * 排版 takes the paper's side as 分屏搜索 and 对比原稿 do, one of them at a time: both sidebars step aside for its panel
-   * and come back as they were when it ends. Showing the properties ends it, as they belong to writing; another panel on
-   * the right can open beside it. Opening the library or the original instead hands them what to bring back.
+   * 排版 takes the paper's side: both sidebars and the other side of a split step aside for its panel and come back as
+   * they were when it ends. Showing the properties ends it, as they belong to writing; another panel on the right can
+   * open beside it. Opening something beside the paper instead hands over what to bring back.
    */
   const typesetRestoreRef = useRef<BesideSidebars | null>(null);
   typesetSideRef.current = (on: boolean) => {
@@ -2566,29 +2596,17 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (restore?.restoreRight) { setInspectorOpen(true); setInspectorExplicitOpen(restore.restoreRight.explicit); }
       return;
     }
-    const beside = besideShown ? sourceBeside : bankShown ? bankBeside : null;
-    typesetRestoreRef.current = beside ? { restoreLeft: beside.restoreLeft, restoreRight: beside.restoreRight }
-      : { restoreLeft: sidebarVisible, restoreRight: inspectorVisible ? { explicit: inspectorExplicitOpen } : null };
-    if (besideShown) closeSourceBeside(false);
-    if (bankShown) closeBankBeside(false);
+    typesetRestoreRef.current = { restoreLeft: sidebarVisible, restoreRight: inspectorVisible ? { explicit: inspectorExplicitOpen } : null };
     if (sidebarVisible) setSidebarOpen(false);
     if (inspectorVisible) hideRightPane();
   };
   useEffect(() => {
-    if (!typesetOn || !(besideShown || bankShown || inspectorShown)) return;
+    if (!typesetOn || !inspectorShown) return;
     const restore = typesetRestoreRef.current;
     typesetRestoreRef.current = null;
-    if (restore && (besideShown || bankShown)) {
-      // What the library or original found hidden was hidden for 排版: it brings back what was there before.
-      const handOver = <T extends BesideSidebars>(current: T | null): T | null => current ? {
-        ...current,
-        restoreLeft: current.restoreLeft || restore.restoreLeft,
-        restoreRight: current.restoreRight ?? restore.restoreRight
-      } : current;
-      if (besideShown) setSourceBeside(handOver); else setBankBeside(handOver);
-    } else if (restore?.restoreLeft) setSidebarOpen(true);
+    if (restore?.restoreLeft) setSidebarOpen(true);
     inspectorTarget?.typeset?.set(false);
-  }, [typesetOn, besideShown, bankShown, inspectorShown]);
+  }, [typesetOn, inspectorShown]);
   // After replacing, focus returns to the paper so ⌘Z works at once; pressing Esc from the paper also closes the library
   // as long as no dialog, menu, input or text selection claimed it.
   useEffect(() => {
@@ -2711,11 +2729,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       rememberRecentFiles([file]);
       setTreeSelectedPath(file.path);
       setExpanded(current => new Set([...current, ...(destination ? findWorkspaceDirectoryTrail(destination.root, file.path) ?? [] : [])]));
-      setActiveTabId(file.fileId);
       if (request.source === "system") showPlaceRef.current("documents");
       if (!existing) {
         const tab = createTab(file);
         setTabs(current => [...current, tab]);
+        setActiveTabId(file.fileId);
         void readTab(file);
       } else if (existing.content && existing.loadedModifiedAt !== file.modifiedAt && existing.dirty) {
         setTabs(current => current.map(tab => tab.file.path === file.path ? { ...tab, stale: true } : tab));
@@ -2723,6 +2741,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       } else if (!existing.loading && (!existing.content || existing.loadedModifiedAt !== file.modifiedAt)) {
         void readTab(file);
       }
+      if (existing) setActiveTabId(existing.file.fileId);
       if (request.page) setSourcePageRequest({ fileId: file.fileId, page: request.page });
       window.chalkLee.reportDocumentOpened(request.requestId);
     } catch (error) {
@@ -2760,17 +2779,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (phone) setSidebarOpen(false);
     setTreeSelectedPath(file.path);
     rememberRecentFiles([file]);
-    // A file opened from the blank tab takes its place at the end of the strip.
-    if (!tabsRef.current.some(tab => tab.file.fileId === activeTabIdRef.current)) setBlankTabOpen(false);
+    const { view } = areaRef.current, side: SplitSide = besideOpen(areaRef.current) ? view.focus : "main";
+    const blank = !tabsRef.current.some(tab => tab.file.fileId === view.shown[side]);
     const existing = tabsRef.current.find((tab) => tab.file.fileId === file.fileId);
     if (existing) {
-      activateTab(existing.file.fileId);
-      return;
+      // Out of sight on the other side, it comes over to where it was asked for.
+      if (existing.side !== side && view.shown[existing.side ?? "main"] !== file.fileId) moveTab(file.fileId, side);
+      activateTab(file.fileId);
+    } else {
+      const tab: OpenTab = { ...createTab(file), side };
+      setTabs(current => [...current, tab]);
+      setActiveTabId(file.fileId);
+      void readTab(file);
     }
-    const tab = createTab(file);
-    setTabs(current => [...current, tab]);
-    setActiveTabId(file.fileId);
-    void readTab(file);
+    // A file opened from the blank tab takes its place at the end of the strip.
+    if (blank) setBlankTabOpen(false, side);
   }
 
   /** A layout's sample paper in a tab of its own, in memory only; one open sample per layout (or one unsaved new template). */
@@ -2815,18 +2838,20 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       ? { ...tab, layoutSample: sample, file: { ...tab.file, name: layoutSampleTabName(sample) } } : tab))
   }), []);
 
-  /** Directory clicks show the file in the current tab; only "+" or ⌘-click adds a tab. */
+  /** Directory clicks show the file in the tab of the side last pressed; only "+" or ⌘-click adds a tab. */
   async function openFileInCurrentTab(file: WorkspaceFileNode, newTab = false) {
-    const current = tabsRef.current.find(tab => tab.file.fileId === activeTabIdRef.current);
+    const side = areaRef.current.view.focus;
+    const current = tabsRef.current.find(tab => tab.file.fileId === areaRef.current.view.shown[side]);
     const request = ++replaceTabRequestRef.current;
     setReplacingTab(null);
     // A paper still redrawing pictures stays open beside the new one, where its tab shows how they come on.
-    if (newTab || !current || current.figures?.running || tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
+    // An original opened to compare with stays in its tab too.
+    if (newTab || !current || current.original || current.figures?.running || tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
     if (fileMutationRef.current) { notify("请等待当前文件操作完成"); return; }
     setTreeSelectedPath(file.path);
     // Saving the paper and taking its editor down hold up the window for a long one: the spinner is shown over it first.
     setReplacingTab({ request, path: file.path });
-    const superseded = () => request !== replaceTabRequestRef.current || activeTabIdRef.current !== current.file.fileId;
+    const superseded = () => request !== replaceTabRequestRef.current || areaRef.current.view.shown[side] !== current.file.fileId;
     try {
       await nextPaint();
       if (superseded()) return;
@@ -2843,7 +2868,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (superseded()) return;
       if (tabsRef.current.some(tab => tab.file.fileId === file.fileId)) { openFile(file); return; }
       rememberRecentFiles([current.file, file]);
-      const replacement = createTab(file);
+      const replacement: OpenTab = { ...createTab(file), side: current.side };
       setTabs(tabs => tabs.map(tab => tab.viewId === current.viewId ? replacement : tab));
       setActiveTabId(file.fileId);
       void readTab(file);
@@ -2858,21 +2883,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (tab && !tab.content && !tab.loading) void readTab(tab.file);
   }
 
-  function showBlankTab() {
-    setBlankTabOpen(true);
-    setActiveTabId(BLANK_TAB_ID);
-    setPreviewState(DEFAULT_PREVIEW_STATE);
-    setViewerController(null);
-    setOutline([]);
+  function showBlankTab(side: SplitSide) {
+    setBlankTabOpen(true, side);
+    setActiveTabId(blankTabId(side));
     showPlace("documents");
   }
 
-  function closeBlankTab() {
-    setBlankTabOpen(false);
-    if (activeTab) return;
-    const last = tabs.at(-1);
-    if (last) activateTab(last.file.fileId);
-    else setActiveTabId(null);
+  function closeBlankTab(side: SplitSide) {
+    setBlankTabOpen(false, side);
   }
 
   function closeTab(fileId: string) {
@@ -2889,21 +2907,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       : `有 ${dirty.length} 份文档尚未保存，确定放弃更改并关闭吗？`;
     if (dirty.length && !window.confirm(question)) return;
 
-    const next = tabs.filter((tab) => !shouldClose(tab));
-    const activeIndex = tabs.findIndex((tab) => tab.file.fileId === activeTabId);
     rememberRecentFiles(closing.map((tab) => tab.file));
     // Release the document and its editor commands in the same render that removes the tab.
     setPublishedInspectorTarget(current => current && closing.some(tab => tab.file.path === current.filePath) ? null : current);
-    setTabs(next);
-    if (!activeTabId || activeTabId === BLANK_TAB_ID || next.some((tab) => tab.file.fileId === activeTabId)) return;
-    const nextActiveTab = next[Math.min(Math.max(activeIndex, 0), next.length - 1)] ?? null;
-    setActiveTabId(nextActiveTab?.file.fileId ?? (blankTabOpen ? BLANK_TAB_ID : null));
-    if (nextActiveTab && !nextActiveTab.content && !nextActiveTab.loading) void readTab(nextActiveTab.file);
-    if (!nextActiveTab) {
-      setPreviewState(DEFAULT_PREVIEW_STATE);
-      setViewerController(null);
-      setOutline([]);
-    }
+    // Each side that loses its tab shows the neighbour.
+    setTabs(current => current.filter(tab => !closing.some(item => item.viewId === tab.viewId)));
   }
 
   function reloadTab(tab: OpenTab) {
@@ -3066,6 +3074,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showPlace(next);
   }
 
+  /** On a phone a tab is how to get back to the paper or the results from the file list or a side panel. */
+  function showPhoneMiddle() { setSidebarOpen(false); setInspectorOpen(false); }
   function showRightPane() {
     setInspectorOpen(true);
     setInspectorExplicitOpen(true);
@@ -3831,6 +3841,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
+    onOpenBeside: phone ? undefined : openFileBeside,
     onCreate: startTreeCreation,
     onRefresh: () => { void refreshWorkspace({ announce: true }); },
     // A browser cannot switch ChalkLee's workspace; another device cannot open this computer's folders or use its paths.
@@ -4015,7 +4026,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return map;
   }, [bankShown, activeTab?.file.path, bankPlacedCards, besideQuestionIds]);
   // Only replace-mode split view links to the selected question on the paper; toolbar 分屏搜索 stays independent.
-  const bankReplacing = bankShown && bankBeside?.mode === "replace";
+  const bankReplacing = bankShown && replacingSearches.has(shownSearchId!);
   const replaceTargetPath = bankReplacing ? questionReplaceTarget?.path ?? null : null, replaceTargetId = bankReplacing ? questionReplaceTarget?.id ?? null : null;
   // The caret gone to another question, the list follows it while it is still the one it was opened with; not to a
   // question just put there from the list, so the teacher can try one after another in the same place.
@@ -4509,6 +4520,287 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
   }, []);
 
+
+  /** What waits on a ChalkLee or note shown on either side: a newer file on disk, proofreading, places to check. */
+  function paperBanner(tab: OpenTab, current: boolean) {
+    if (tab.file.extension !== "chalklee" && !isMarkdownKind(tab.file.extension)) return undefined;
+    const paper = tab.file.extension === "chalklee";
+    const proofread = paper ? proofreadTaskFor(conversionTasks, tab.file.path) : undefined, unfinished = paper ? unfinishedConversionFor(conversionTasks, tab.file.path) : undefined;
+    return tab.stale || proofread || unfinished ? <>
+      <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
+                          {proofread ? <ProofreadBanner key={proofread.id} task={proofread} onProofread={proofreadConversion} onSkip={skipProofread} onStop={id => window.chalkLee.stopConversion(id)}
+                            onAcknowledge={id => window.chalkLee.acknowledgeProofread(id)} /> : null}
+                          {unfinished ? <ConversionUnfinishedBanner key={unfinished.id} task={unfinished} model={conversionModelId} topUp={conversionTopUp} fallback={conversionFallback(unfinished)}
+                            handOff={documentOnly ? undefined : {
+                              onCheckConnection: async () => externalConnectionOf(await window.chalkLee.getMcpSettings()),
+                              onCopyInstruction: () => window.chalkLee.copyConversionInstruction(unfinished.source.path, false),
+                              onEnableConnection: async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true)),
+                              onSetUpAgent: () => setSettingsPage("mcp")
+                            }} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
+                            onAcknowledge={id => window.chalkLee.acknowledgeUnfinishedConversion(id)} onChooseModel={() => setSettingsPage("ai")}
+                            onReview={(id, key, checked) => window.chalkLee.reviewConversionFollowUp(id, key, checked)}
+                            onReveal={place => viewerController?.revealConversionPlace?.(place)}
+                            onCurrentPlace={current ? handleFollowUpPlace : undefined}
+                            sourceShown={current && besideShown}
+                            onOpenSource={place => {
+                              // A place on the answer file converted with the paper is shown on that file.
+                              const joined = place.sourceId?.startsWith("joined_") ? unfinished.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
+                              const kept = joined ?? unfinished.source;
+                              const file = workspaceOriginalOf(workspaceIndex.files, tab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
+                              openSourceBeside(tab, file, place, place);
+                            }}
+                            onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
+                            fixing={fixingPlaces}
+                            missing={current ? conversionPlaceMissing : undefined}
+                            onFrame={documentOnly || !workspace ? undefined : (place, key) => {
+                              // Framed on the document beside its original, PDF, Word or Markdown, the teacher sees what goes to ChalkLee AI and can put it right.
+                              const joined = place.sourceId?.startsWith("joined_") ? unfinished.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
+                              const kept = joined ?? unfinished.source;
+                              const file = workspaceOriginalOf(workspaceIndex.files, tab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
+                              if (!isConvertibleKind(file.extension) || isLatexKind(file.extension) || !(compareTab?.file.fileId === file.fileId) && !fitsBeside(file)) return false;
+                              // Framing brings the place into sight on the document itself; going to it there as well would
+                              // take the caret from the box's note.
+                              openSourceBeside(tab, file, place);
+                              setSourceCaptureFor(file.fileId);
+                              // A question not converted is framed on the original alone, so its note says which it is.
+                              const note = place.question && conversionPlaceMissing(place) ? `第 ${place.question} 题没有转换出来，补上这道题` : place.reason;
+                              setFollowUpFrame({ item: place, key, note, seq: ++followUpFrameSeq.current });
+                              return true;
+                            }} /> : null}
+    </> : undefined;
+  }
+
+  function sideStripTabs(side: SplitSide): StripTab[] {
+    const shown = area.view.shown[side], inFront = sideVisible(side);
+    return areaTabs(area).filter(item => item.side === side).map((item): StripTab => {
+      const active = inFront && item.id === shown, tab = tabs.find(tab => tab.file.fileId === item.id);
+      if (tab) return documentStripTab(tab, active, () => activateTab(item.id), () => closeTab(item.id));
+      const search = bankLibrary.searches.find(search => search.id === item.id);
+      if (search) return {
+        key: item.id, title: bankLibrary.titleOf(search), icon: <Search size={16} strokeWidth={1.8} aria-hidden="true" />, className: " search-tab", active,
+        onActivate: () => showSearch(item.id), onClose: () => closeSearchTab(item.id)
+      };
+      return { key: item.id, title: "新标签页", icon: <FileText size={16} strokeWidth={1.8} aria-hidden="true" />, className: " blank-document-tab", active,
+        onActivate: () => showBlankTab(side), onClose: () => closeBlankTab(side) };
+    });
+  }
+
+  function renderSide(side: SplitSide) {
+    const tab = tabs.find(item => item.file.fileId === area.view.shown[side]) ?? null, current = tab !== null && tab === activeTab;
+    const search = shownSearchId !== null && area.searchSide === side;
+    const runtime = current ? { state: previewState, controller: viewerController, outline } : tab && besideRuntime?.fileId === tab.file.fileId ? besideRuntime : null;
+    const tools = tab !== null && tab === besideTab && !canWriteIn(tab) && !isLatexKind(tab.file.extension) && !isHtmlKind(tab.file.extension) && Boolean(viewerController?.applyCapturedImage);
+    const across = area.view.shown[otherSide(side)];
+    return (
+      <section
+        ref={side === "main" ? mainFrameRef : besideFrameRef}
+        className={`unified-document-frame${sourceCaptureActive ? " is-source-framing" : ""}${tools ? " source-beside-frame" : ""}${search ? " source-beside-frame question-bank-beside-frame" : ""}`}
+        style={!sideVisible(side) ? { display: "none" } : pairShown ? { flexGrow: side === "main" ? activeSplitRatio : 1 - activeSplitRatio, flexBasis: 0 } : undefined}
+        aria-label={search ? "题库" : tab !== null && tab === compareTab ? "原稿" : undefined}
+        onKeyDown={search ? event => {
+          // Esc steps back: out of a card to the search box, clears the words there, and then closes the search.
+          if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          closeBankBeside();
+        } : undefined}
+      >
+        {search && bankShown ? <>
+            <header className="sidebar-pane-header source-beside-header question-bank-beside-header">
+              {knowledgeBesideTitle ? <>
+                <ListPlus size={15} aria-hidden="true" />
+                <strong title={`插入的题接在“${knowledgeBesideTitle}”后面`}>为“{knowledgeBesideTitle}”配题</strong>
+              </> : !bankReplacing ? <>
+                <DatabaseSearch size={15} aria-hidden="true" />
+                <strong>分屏搜索</strong>
+              </> : bankLibrary.kind === "knowledge" ? <>
+                <Replace size={15} aria-hidden="true" />
+                <strong title={knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : undefined}>{knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : "替换知识"}</strong>
+                {!knowledgeReplaceTarget ? <small>在文档里点一下要替换的知识</small> : !listingForKnowledge ? (
+                  <button type="button" className="question-bank-beside-match" title="按这条知识的标签筛选"
+                    onClick={() => {
+                      const piece = viewerController?.knowledgeReplaceRequest?.(knowledgeReplaceTarget.id);
+                      if (piece) listLikeKnowledge(knowledgeReplaceTarget.path, piece);
+                    }}>
+                    <ListFilter size={13} aria-hidden="true" /><span>找同类知识</span>
+                  </button>
+                ) : null}
+              </> : <>
+                <Replace size={15} aria-hidden="true" />
+                <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
+                {!questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
+                  <button type="button" className="question-bank-beside-match"
+                    title={`按${questionReplaceTarget.label === "题目" || questionReplaceTarget.label === "题组" ? "这道题" : questionReplaceTarget.label}的标签和题型筛选`}
+                    onClick={() => listLike(questionReplaceTarget.path, targetReplaceRequest!)}>
+                    <ListFilter size={13} aria-hidden="true" /><span>找同类题</span>
+                  </button>
+                ) : null}
+              </>}
+              <span className="sidebar-pane-actions">
+                <button type="button" title="在本地搜索中打开" aria-label="在本地搜索中打开" onClick={() => {
+                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
+                  selectPlace("library");
+                }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
+              </span>
+            </header>
+            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
+              <QuestionLibraryView openPaper={openPaperForPreview} library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
+                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
+                beside={{
+                  documentPath: activeTab?.file.path ?? "",
+                  documentQuestionIds: besideQuestionIds,
+                  placedByCard: besidePlacedByCard,
+                  target: bankReplacing ? questionReplaceTarget : null,
+                  busy: insertingQuestions || !questionInsertTarget.title,
+                  onReplace: item => void putBesideQuestion(item, "replace"),
+                  onInsert: item => void putBesideQuestion(item, "insert"),
+                  pinned: activeBankPinned,
+                  pairing: Boolean(knowledgeBesideTitle),
+                  insertOnly: !bankReplacing || Boolean(knowledgeBesideTitle),
+                  knowledge: {
+                    target: bankReplacing ? knowledgeReplaceTarget : null,
+                    busy: insertingKnowledge || !questionInsertTarget.title,
+                    placedByCard: besidePlacedKnowledge,
+                    onReplace: item => void putBesideKnowledge(item, "replace"),
+                    onInsert: item => void putBesideKnowledge(item, "insert"),
+                    onOpen: openKnowledge,
+                    onToggleBasket: toggleKnowledgeInBasket,
+                    insertOnly: !bankReplacing
+                  }
+                }} />
+            </Suspense>
+        </> : null}
+        {tools ? (
+          <header className="sidebar-pane-header source-beside-header">
+            {tab === compareTab && activeSourceOriginalOptions?.files.has(tab.file.fileId) && activeTab ? (
+              <AppSelect
+                className="source-beside-file-select"
+                label="切换原稿"
+                title={tab.file.name}
+                menuWidth="fit"
+                value={tab.file.fileId}
+                options={activeSourceOriginalOptions.options}
+                renderOptionIcon={option => {
+                  const file = activeSourceOriginalOptions.files.get(option.value);
+                  return file ? <DocumentFileIcon kind={file.extension} /> : null;
+                }}
+                triggerIcon={<>
+                  <DocumentFileIcon kind={tab.file.extension} />
+                  <strong>{tab.file.name}</strong>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </>}
+                onChange={fileId => {
+                  const file = activeSourceOriginalOptions.files.get(fileId);
+                  if (file) openSourceBeside(activeTab, file, {});
+                }}
+              />
+            ) : <>
+              <DocumentFileIcon kind={tab.file.extension} />
+              <strong title={tab.file.name}>{tab === compareTab ? "原稿" : documentKindLabel(tab.file.extension)}</strong>
+            </>}
+            <span className="sidebar-pane-actions">
+              {tab === compareTab ? (
+                <button type="button" className="source-beside-link-trigger" aria-pressed={sourceScrollLinked} aria-label="一起滚动"
+                  title={sourceScrollLinked ? "一起滚动：滚动或点击一边，另一边跟着到同一处" : "一起滚动：已关闭，两边各自滚动"}
+                  onClick={() => setSourceScrollLinked(linked => !linked)}>
+                  <Link2 size={14} aria-hidden="true" />
+                  <span>一起滚动</span>
+                </button>
+              ) : null}
+              <button type="button" className="source-beside-capture-trigger" aria-pressed={sourceCaptureActive}
+                disabled={tab.loading || Boolean(tab.error) || (runtime?.state.pageCount ?? 0) === 0}
+                title={tab === compareTab ? "框选原稿修正识别，或截图插入文档" : "截图插入旁边的文档"}
+                onClick={() => setSourceCaptureFor(current => current === tab.file.fileId ? null : tab.file.fileId)}>
+                <SquareDashedMousePointer size={14} aria-hidden="true" />
+                <span>{tab === compareTab ? "框选" : "截图"}</span>
+              </button>
+            </span>
+          </header>
+        ) : null}
+        {/* Out of sight behind a search, the viewers stay mounted, with their unsaved edits and undo history. */}
+        <section className="unified-document-content" style={search ? { display: "none" } : undefined}>
+          <section className="document-workspace-shell unified-source-workspace">
+            {tab ? null : documentOnly && !tabs.length ? (workspaceLoading ? <LoadingState label="正在打开文档…" /> : <ErrorState message={workspaceError ?? "尚未打开工作区，请先在 ChalkLee 中打开文档所在的文件夹。"} onRetry={() => window.location.reload()} />)
+              : splitOpen && across !== null && !isBlankTabId(across) ? <SplitStartPage rootPath={workspace?.root.path ?? ""} canCreate={Boolean(workspace) && !creatingEntry}
+                originals={[...activeSourceOriginals.values()]} recent={recentFiles.filter(({ file }) => ![...activeSourceOriginals.values()].some(original => original.fileId === file.fileId))}
+                open={tabs.filter(item => item.side !== side && item.file.fileId !== across && !item.layoutSample).map(item => item.file)}
+                onOpenOriginal={compareOriginal} onOpen={openFile} onCreate={() => startTreeCreation("chalklee")}
+                onSearch={activeTab && (activeTab?.file.extension === "chalklee" && !activeTab.layoutSample) ? () => { startSearchBeside(activeTab); setBlankTabOpen(false, side); } : undefined} /> : startPage}
+            {/* A note saves as the teacher types, which is no reason to start the banner over. */}
+            {current && activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
+                  noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
+                  answerItem={answerItem} onAnswers={setAnswerSelection}
+                  pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
+                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp} fallback={conversionFallback(currentSourceConversion)}
+                  onSetUpOcr={() => { ocrReturnRef.current = activeTab.file.path; setSettingsAiSection("ocr"); setSettingsPage("ai"); }}
+                  askPart={partAskedFor === activeTab.file.path} onPartAsked={() => setPartAskedFor(undefined)}
+                  onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}
+                  resultAvailable={!currentSourceConversion?.result || !workspace || workspace.scannedAt < (currentSourceConversion.finishedAt ?? 0)
+                    || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
+                  disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId} caution={conversionModelCaution}
+                  onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
+                  onStart={startSavedConversion} onPreviewRules={useAi => openRulesPanel(activeTab.file.path, useAi)}
+                  onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
+                  onProofread={proofreadConversion} onSkipProofread={skipProofread}
+                  onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
+                  onCheckConnection={async () => externalConnectionOf(await window.chalkLee.getMcpSettings())}
+                  onCopyInstruction={resume => !resume && answerItem?.joined
+                    ? handOffItems([answerItem])!()
+                    : window.chalkLee.copyConversionInstruction(activeTab.file.path, resume)}
+                  onEnableConnection={async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true))} /> : null}
+            {tab && (tab.file.extension !== "chalklee" && !isMarkdownKind(tab.file.extension) || tab.loading || tab.error || !tab.content) ? (
+              <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
+            ) : null}
+            {/* An empty tab keeps the other editors mounted, with their unsaved edits and undo history. */}
+            <div className="document-preview-scroll app-preview-scroll" style={tab ? undefined : { display: "none" }}>
+              <section ref={viewerHostRefs[side]} className="app-viewer-host">
+                {replacingTab && side === area.view.focus ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}
+              </section>
+            </div>
+          </section>
+          {!documentOnly && tab ? <DocumentViewControls file={tab.file} state={runtime?.state ?? DEFAULT_PREVIEW_STATE} controller={runtime?.controller ?? null} original={tab.original} /> : null}
+          {documentsSection && side === (pairShown ? currentSide : soloSide) ? pickBar : null}
+          {!documentOnly && tab && (tab.file.extension === "chalklee" || isMarkdownKind(tab.file.extension) && !tab.original) ? <QuestionRail scroller={runtime?.controller?.scrollElement?.() ?? null} outline={runtime?.outline ?? []}
+            basketQuestionIds={current ? basketQuestionIds : NO_QUESTIONS} currentQuestionId={current ? inspectorTarget?.questionId ?? null : null}
+            onOutline={item => runtime?.controller?.goToOutline(item.target)} /> : null}
+          {tools ? <>
+              {sourceCaptureActive && besidePdf?.sourceFrameLayers ? (
+                <SourceQuestionFrames
+                  sourceController={besidePdf}
+                  documentController={viewerController}
+                  sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === compareTab?.file.fileId)?.[0]}
+                  followUp={followUpFrame}
+                  follow={followFixes}
+                  handOff={frameHandOff}
+                  dockRefs={frameDockRefs}
+                  onClose={() => setSourceCaptureFor(null)}
+                  onNotice={(message, alert) => notify(message, alert)}
+                />
+              ) : sourceCaptureActive && besideWord && viewerController?.recognizeSourceFrame ? (
+                <WordSourceFrames
+                  sourceController={besideWord}
+                  documentController={viewerController}
+                  frameArea={wordFrameArea}
+                  followUp={followUpFrame}
+                  follow={followFixes}
+                  handOff={frameHandOff}
+                  dockRefs={frameDockRefs}
+                  onClose={() => setSourceCaptureFor(null)}
+                  onNotice={(message, alert) => notify(message, alert)}
+                />
+              ) : sourceCaptureActive ? (
+                <SourceCaptureOverlay
+                  sourceController={besideRuntime?.controller ?? null}
+                  documentController={viewerController}
+                  onClose={() => setSourceCaptureFor(null)}
+                  onNotice={(message, alert) => notify(message, alert)}
+                />
+              ) : null}
+          </> : null}
+        </section>
+      </section>
+    );
+  }
+
   return (
     <QuestionBasketContext.Provider value={questionBasketControls}>
     <QuestionPickContext.Provider value={questionPickControls}>
@@ -4545,150 +4837,28 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         </div>
         <div className="app-titlebar-tabs">
           {remoteTitle ? <span className="workspace-remote-label" data-sidebar={sidebarVisible ? place : undefined} title={remoteTitle}>远程</span> : null}
-          <div
-            className={`unified-tabs-region${tabReorder.preview ? " is-reordering" : ""}${tabScrollMetrics.scrollLeft > 0 ? " clip-start" : ""}${tabScrollMetrics.scrollLeft + tabScrollMetrics.clientWidth < tabScrollMetrics.scrollWidth - 1 ? " clip-end" : ""}`}
-            onClickCapture={tabReorder.onClickCapture}
-            onWheel={(event) => {
-              const scroller = tabStripRef.current;
-              if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
-              const dominantDelta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-              if (!dominantDelta) return;
-              const deltaUnit = event.deltaMode === WheelEvent.DOM_DELTA_LINE
-                ? 16
-                : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-                  ? scroller.clientWidth
-                  : 1;
-              event.preventDefault();
-              scroller.scrollLeft += dominantDelta * deltaUnit;
-            }}
-          >
-            <div ref={tabStripRef} className="unified-tabs-scroll" role="tablist" aria-label={libraryPlace ? "打开的搜题" : "打开的文档"}
-              // On a phone a tab is how to get back to the paper or the results from the file list or a side panel.
-              onClickCapture={phone ? event => { if ((event.target as Element).closest(".unified-tab-target")) { setSidebarOpen(false); setInspectorOpen(false); } } : undefined}>
-              {/* In 本地搜索 the strip holds the searches; the papers wait behind the library with their tabs. */}
-              {pluginsPlace ? null : libraryPlace ? library.searches.map(search => {
-                const current = search.id === library.currentSearchId;
-                const title = library.titleOf(search);
-                return (
-                  <div
-                    ref={current ? activeTabElementRef : undefined}
-                    key={search.id}
-                    data-tab-id={search.id}
-                    className={`unified-document-tab search-tab ${current ? "active" : "secondary"}${tabReorder.preview?.id === search.id ? " is-dragging" : ""}`}
-                    style={tabReorder.preview?.id === search.id ? { transform: `translateX(${tabReorder.preview.offset}px)` } : undefined}
-                    role="tab"
-                    aria-selected={current}
-                    onPointerDown={tabReorder.onPointerDown}
-                    onDragStart={event => event.preventDefault()}
-                    onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
-                    onAuxClick={(event) => {
-                      if (event.button !== 1) return;
-                      event.preventDefault();
-                      library.closeSearches(other => other.id === search.id);
-                    }}
-                  >
-                    <Search size={16} strokeWidth={1.8} aria-hidden="true" />
-                    <button type="button" className="unified-tab-target" onClick={() => activateLibrarySearch(search.id)}>
-                      <span data-overflow-tooltip={title}>{title}</span>
-                    </button>
-                    <button type="button" className="unified-tab-close" title={`关闭 ${title}`} aria-label={`关闭 ${title}`} onClick={() => library.closeSearches(other => other.id === search.id)}><X size={12} /></button>
-                  </div>
-                );
-              }) : <>
-              {tabs.map((tab) => {
-                const active = tab.file.fileId === activeTabId;
-                const current = active;
-                const displayName = withoutDocumentExtension(tab.file.name);
-                return (
-                  <div
-                    ref={active ? activeTabElementRef : undefined}
-                    key={tab.viewId}
-                    data-tab-id={tab.viewId}
-                    className={`unified-document-tab ${current ? "active" : "secondary"}${tab.stale ? " stale" : ""}${tab.dirty ? " dirty" : ""}${tab.figures?.pending ? " has-review" : ""}${tabReorder.preview?.id === tab.viewId ? " is-dragging" : ""}`}
-                    style={tabReorder.preview?.id === tab.viewId ? { transform: `translateX(${tabReorder.preview.offset}px)` } : undefined}
-                    role="tab"
-                    aria-selected={current}
-                    onPointerDown={tabReorder.onPointerDown}
-                    onDragStart={event => event.preventDefault()}
-                    onMouseDown={(event) => {
-                      if (event.button === 1) event.preventDefault();
-                    }}
-                    onAuxClick={(event) => {
-                      if (event.button !== 1) return;
-                      event.preventDefault();
-                      closeTab(tab.file.fileId);
-                    }}
-                  >
-                    {/* Wherever the teacher is, the tab tells which document is redrawing pictures and has drawings to check. */}
-                    {tab.figures?.running ? <LoaderCircle size={16} className="unified-tab-working ai-import-spinner" aria-hidden="true" /> : <DocumentFileIcon kind={tab.file.extension} />}
-                    <button type="button" className="unified-tab-target" onClick={() => activateTab(tab.file.fileId)}
-                      title={tab.figures?.running ? `正在重画 ${tab.figures.running} 张题图` : undefined}>
-                      <span data-overflow-tooltip={displayName}>{displayName}</span>
-                      {tab.missing ? <small>不可用</small> : null}
-                      {tab.dirty ? <small>未保存</small> : null}
-                      {tab.figures?.pending ? <small className="is-review" title={`${tab.figures.pending} 张重画图待核对`}>待核对</small> : null}
-                    </button>
-                    <button type="button" className="unified-tab-close" title={`关闭 ${displayName}`} aria-label={`关闭 ${displayName}`} onClick={() => closeTab(tab.file.fileId)}><X size={12} /></button>
-                  </div>
-                );
-              })}
-              {blankTabOpen ? (
-                <div
-                  ref={!activeTab ? activeTabElementRef : undefined}
-                  className={`unified-document-tab blank-document-tab ${!activeTab ? "active" : "secondary"}`}
-                  role="tab"
-                  aria-selected={!activeTab}
-                  onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
-                  onAuxClick={(event) => { if (event.button === 1) closeBlankTab(); }}
-                >
-                  <FileText size={16} strokeWidth={1.8} aria-hidden="true" />
-                  <button type="button" className="unified-tab-target" onClick={showBlankTab}>
-                    <span>新标签页</span>
-                  </button>
-                  <button type="button" className="unified-tab-close" title="关闭 新标签页" aria-label="关闭 新标签页" onClick={closeBlankTab}><X size={12} /></button>
-                </div>
-              ) : null}
-              </>}
-            </div>
-            {tabReorder.preview?.dropLeft != null ? <span className="unified-tab-drop-indicator" style={{ left: tabReorder.preview.dropLeft }} aria-hidden="true" /> : null}
-            {tabScrollMetrics.scrollWidth > tabScrollMetrics.clientWidth ? (
-              <div
-                className={`unified-tabs-scrollbar${tabScrollbarDragging ? " dragging" : ""}`}
-                aria-hidden="true"
-                onPointerDown={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  const scroller = tabStripRef.current;
-                  if (!scroller) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const thumbWidth = rect.width * scroller.clientWidth / scroller.scrollWidth;
-                  const thumbTravel = Math.max(1, rect.width - thumbWidth);
-                  const scrollTravel = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
-                  const targetPosition = event.clientX - rect.left - thumbWidth / 2;
-                  scroller.scrollLeft = Math.max(0, Math.min(thumbTravel, targetPosition)) * scrollTravel / thumbTravel;
-                }}
-              >
-                <span
-                  style={{
-                    width: `${tabScrollMetrics.clientWidth / tabScrollMetrics.scrollWidth * 100}%`,
-                    left: `${tabScrollMetrics.scrollLeft / tabScrollMetrics.scrollWidth * 100}%`
-                  }}
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    tabScrollbarDragRef.current = { startX: event.clientX, startScrollLeft: tabStripRef.current?.scrollLeft ?? 0 };
-                    setTabScrollbarDragging(true);
-                  }}
-                  onPointerMove={moveTabScrollbar}
-                  onPointerUp={stopTabScrollbarDrag}
-                  onPointerCancel={stopTabScrollbarDrag}
-                />
+          {pluginsPlace ? null : libraryPlace ? <>
+            <TabStrip label="打开的搜题" stripRef={tabStripRef} index={0} reorder={tabReorder} onTabPressed={phone ? showPhoneMiddle : undefined}
+              tabs={library.searches.map(search => ({
+                dragId: search.id, key: search.id, title: library.titleOf(search), icon: <Search size={16} strokeWidth={1.8} aria-hidden="true" />, className: " search-tab",
+                active: search.id === library.currentSearchId, onActivate: () => activateLibrarySearch(search.id), onClose: () => library.closeSearches(other => other.id === search.id)
+              }))} />
+            <button type="button" className="unified-add-tab unified-new-tab" title="新建搜题" aria-label="新建搜题" onClick={openLibrarySearch}><Plus size={17} /></button>
+          </> : <div className={`titlebar-sides${pairShown && splitSwapped ? " is-swapped" : ""}`}>
+            {stripSides.map((side, index) => (
+              <div key={side} className="titlebar-side-tabs" data-taken={!pairShown || area.view.focus === side ? "true" : undefined}>
+                <TabStrip label={!pairShown ? "打开的文档" : (side === "main") !== splitSwapped ? "左边打开的文档" : "右边打开的文档"} stripRef={sideStripRefs[side]} index={index} reorder={tabReorder}
+                  onTabPressed={phone ? showPhoneMiddle : undefined} tabs={pairShown ? sideStripTabs(side) : [...sideStripTabs("main"), ...sideStripTabs("beside")]} />
+                <button type="button" className="unified-add-tab unified-new-tab" title="新标签页" aria-label="新标签页" onClick={() => showBlankTab(pairShown ? side : soloSide)}><Plus size={17} /></button>
               </div>
-            ) : null}
-          </div>
-          {pluginsPlace ? null : libraryPlace
-            ? <button type="button" className="unified-add-tab unified-new-tab" title="新建搜题" aria-label="新建搜题" onClick={openLibrarySearch}><Plus size={17} /></button>
-            : <button type="button" className="unified-add-tab unified-new-tab" title="新标签页" aria-label="新标签页" onClick={showBlankTab}><Plus size={17} /></button>}
+            ))}
+          </div>}
+          {tabReorder.preview && tabReorder.preview.strip !== tabReorder.preview.from ? (
+            <span className="unified-tab-ghost" style={{ left: tabReorder.preview.clientX, top: tabReorder.preview.clientY }} aria-hidden="true">
+              {withoutDocumentExtension(tabs.find(tab => tab.viewId === tabReorder.preview?.id)?.file.name ?? "")}
+            </span>
+          ) : null}
+          {pairShown ? <button type="button" className="unified-add-tab split-swap-button" title="左右交换" aria-label="左右交换" onClick={() => setSplitSwapped(swapped => !swapped)}><ArrowLeftRight size={15} aria-hidden="true" /></button> : null}
           <div ref={tabMenuRef} className="unified-tab-menu-anchor" style={pluginsPlace ? { display: "none" } : undefined}>
             <button
               ref={tabMenuTriggerRef}
@@ -4806,7 +4976,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     fileActions={workspaceContextActions.fileActions}
                     onSelectPath={selectTreePath} onToggle={toggleDirectory} onOpen={workspaceContextActions.onOpen}
                     onCreate={workspaceContextActions.onCreate} onRefresh={workspaceContextActions.onRefresh}
-                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onDownload={workspaceContextActions.onDownload} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
+                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onDownload={workspaceContextActions.onDownload} onOpenBeside={workspaceContextActions.onOpenBeside} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
                     favorites={{ has: path => favoriteSet.has(path), onSet: setFavoriteEntries }}
                     favoriteList={{ paths: favorites, open: favoritesOpen, onOpenChange: setFavoritesOpen, expanded: favoriteExpanded, onToggle: toggleFavoriteFolder, onDockedChange: setFavoritesDocked }} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }}
@@ -4910,138 +5080,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {pluginCenter.review ? <PluginReviewDialog review={pluginCenter.review.review} onConfirm={() => pluginCenter.answerReview(true)} onCancel={() => pluginCenter.answerReview(false)} /> : null}
         {pluginCenter.removing ? <PluginRemoveDialog plugin={pluginCenter.removing} onConfirm={pluginCenter.confirmRemove} onCancel={() => pluginCenter.setRemoving(null)} /> : null}
-        <section
-          ref={documentFrameRef}
-          className={`unified-document-frame${besideShown && sourceCaptureActive ? " is-source-framing" : ""}`}
-          style={{ ...(libraryPlace || pluginsPlace ? { display: "none" } : {}), ...(pairShown ? { flexGrow: activeSplitRatio, flexBasis: 0 } : {}) }}
-        >
-          <section className="unified-document-content">
-            {activeTab || tabs.length ? (
-              <section className="document-workspace-shell unified-source-workspace">
-                {!activeTab ? startPage : null}
-                {/* A note saves as the teacher types, which is no reason to start the banner over. */}
-                {activeTab && !documentOnly && (isOriginalKind(activeTab.file.extension) || activeMarkdownOffer) ? <SourceConversionBanner key={activeMarkdownOffer ? activeTab.file.path : `${activeTab.file.path}:${activeTab.loadedModifiedAt}`} file={{ ...activeTab.file, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt,
-                  noConversion: sourceFile?.noConversion, partConversion: sourceFile?.partConversion }} task={currentSourceConversion}
-                  answerItem={answerItem} onAnswers={setAnswerSelection}
-                  pageCount={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId ? previewState.pageCount : 0}
-                  scanned={activeTab.file.extension === "pdf" && viewerOwnerId === activeTab.file.fileId && !!previewState.scanned} ocrMissing={ocrMissing} topUp={conversionTopUp} fallback={conversionFallback(currentSourceConversion)}
-                  onSetUpOcr={() => { ocrReturnRef.current = activeTab.file.path; setSettingsAiSection("ocr"); setSettingsPage("ai"); }}
-                  askPart={partAskedFor === activeTab.file.path} onPartAsked={() => setPartAskedFor(undefined)}
-                  onSetConversionNeeded={needed => setOriginalConversionNeeded(activeTab.file.path, needed)}
-                  resultAvailable={!currentSourceConversion?.result || !workspace || workspace.scannedAt < (currentSourceConversion.finishedAt ?? 0)
-                    || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
-                  disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId} caution={conversionModelCaution}
-                  onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startSavedConversion} onPreviewRules={useAi => openRulesPanel(activeTab.file.path, useAi)}
-                  onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
-                  onProofread={proofreadConversion} onSkipProofread={skipProofread}
-                  onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
-                  onCheckConnection={async () => externalConnectionOf(await window.chalkLee.getMcpSettings())}
-                  onCopyInstruction={resume => !resume && answerItem?.joined
-                    ? handOffItems([answerItem])!()
-                    : window.chalkLee.copyConversionInstruction(activeTab.file.path, resume)}
-                  onEnableConnection={async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true))} /> : null}
-                {activeTab && (activeTab.file.extension !== "chalklee" && !isMarkdownKind(activeTab.file.extension) || activeTab.loading || activeTab.error || !activeTab.content) ? (
-                  <SourceChangeBanner tab={activeTab} onReload={() => reloadTab(activeTab)} />
-                ) : null}
-                {/* The blank tab keeps the other editors mounted, with their unsaved edits and undo history. */}
-                <div className="document-preview-scroll app-preview-scroll" style={activeTab ? undefined : { display: "none" }}>
-                  <section className="app-viewer-host">
-                    {tabs.map((tab) => (
-                      <DocumentPreviewPane
-                        key={`${tab.viewId}:${tab.loadRevision}`}
-                        tab={tab}
-                        active={tab.file.fileId === activeTabId}
-                        showToolbar={!documentOnly && !(tab === activeTab ? activeMarkdownOffer : markdownOffersConversion(tab))}
-                        readOnly={markdownConverted(tab)}
-                        sourceCompare={tab === activeTab ? activeSourceCompare : undefined}
-                        libraryBeside={tab === activeTab ? activeLibraryBeside : undefined}
-                        markdownConversion={tab === activeTab ? activeMarkdownConversion : undefined}
-                        onMarkdownPaper={handleMarkdownPaper}
-                        banner={tab === activeTab && (tab.stale || proofreadTask || unfinishedTask)
-                          && (tab.file.extension === "chalklee" || isMarkdownKind(tab.file.extension)) ? <>
-                          <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
-                          {proofreadTask ? <ProofreadBanner key={proofreadTask.id} task={proofreadTask} onProofread={proofreadConversion} onSkip={skipProofread} onStop={id => window.chalkLee.stopConversion(id)}
-                            onAcknowledge={id => window.chalkLee.acknowledgeProofread(id)} /> : null}
-                          {unfinishedTask ? <ConversionUnfinishedBanner key={unfinishedTask.id} task={unfinishedTask} model={conversionModelId} topUp={conversionTopUp} fallback={conversionFallback(unfinishedTask)}
-                            handOff={documentOnly ? undefined : {
-                              onCheckConnection: async () => externalConnectionOf(await window.chalkLee.getMcpSettings()),
-                              onCopyInstruction: () => window.chalkLee.copyConversionInstruction(unfinishedTask.source.path, false),
-                              onEnableConnection: async () => externalConnectionOf(await window.chalkLee.setMcpEnabled(true)),
-                              onSetUpAgent: () => setSettingsPage("mcp")
-                            }} onContinue={resumeConversion} onConvertPart={convertPart} onStop={id => window.chalkLee.stopConversion(id)}
-                            onAcknowledge={id => window.chalkLee.acknowledgeUnfinishedConversion(id)} onChooseModel={() => setSettingsPage("ai")}
-                            onReview={(id, key, checked) => window.chalkLee.reviewConversionFollowUp(id, key, checked)}
-                            onReveal={place => viewerController?.revealConversionPlace?.(place)}
-                            onCurrentPlace={handleFollowUpPlace}
-                            sourceShown={besideShown}
-                            onOpenSource={place => {
-                              // A place on the answer file converted with the paper is shown on that file.
-                              const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
-                              const kept = joined ?? unfinishedTask.source;
-                              const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-                              openSourceBeside(activeTab, file, place, place);
-                            }}
-                            onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
-                            fixing={fixingPlaces}
-                            missing={conversionPlaceMissing}
-                            onFrame={documentOnly || !workspace ? undefined : (place, key) => {
-                              // Framed on the document beside its original, PDF, Word or Markdown, the teacher sees what goes to ChalkLee AI and can put it right.
-                              const joined = place.sourceId?.startsWith("joined_") ? unfinishedTask.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;
-                              const kept = joined ?? unfinishedTask.source;
-                              const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-                              if (!isConvertibleKind(file.extension) || isLatexKind(file.extension) || !(besideShown && sourceBeside?.tab.file.fileId === file.fileId) && !fitsBeside(file)) return false;
-                              // Framing brings the place into sight on the document itself; going to it there as well would
-                              // take the caret from the box's note.
-                              openSourceBeside(activeTab, file, place);
-                              setSourceCaptureActive(true);
-                              // A question not converted is framed on the original alone, so its note says which it is.
-                              const note = place.question && conversionPlaceMissing(place) ? `第 ${place.question} 题没有转换出来，补上这道题` : place.reason;
-                              setFollowUpFrame({ item: place, key, note, seq: ++followUpFrameSeq.current });
-                              return true;
-                            }} /> : null}
-                        </> : null}
-                        onActiveRuntime={handleActivePreviewRuntime}
-                        onRetry={readTab}
-                        onDirtyChange={handleChalkLeeDirtyChange}
-                        onSaved={handleChalkLeeSaved}
-                        onFigureActivity={handleFigureActivity}
-                        onOpenAiSettings={openAiSettings}
-                        onOpenConnectionSettings={openConnectionSettings}
-                      />
-                    ))}
-                    {replacingTab ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}
-                  </section>
-                </div>
-              </section>
-            ) : (
-              documentOnly ? (workspaceLoading ? <LoadingState label="正在打开文档…" /> : <ErrorState message={workspaceError ?? "尚未打开工作区，请先在 ChalkLee 中打开文档所在的文件夹。"} onRetry={() => window.location.reload()} />)
-                : startPage
-            )}
-            {!documentOnly && activeTab ? <DocumentViewControls file={activeTab.file} state={previewState} controller={viewerController} /> : null}
-            {documentsSection ? pickBar : null}
-            {!documentOnly && (activeTab?.file.extension === "chalklee" || isMarkdownKind(activeTab?.file.extension ?? "")) ? <QuestionRail scroller={viewerController?.scrollElement?.() ?? null} outline={outline}
-              basketQuestionIds={basketQuestionIds} currentQuestionId={inspectorTarget?.questionId ?? null}
-              onOutline={item => viewerController?.goToOutline(item.target)} /> : null}
-          </section>
-        </section>
-        {typesetOn ? <PaneResizer side="right" label="调整排版面板宽度" width={typesetPaneWidth}
-          min={SIDEBAR_LIMITS.right.min} max={SIDEBAR_LIMITS.right.max} collapseThreshold={-Infinity}
-          onResize={commitTypesetWidth} onResizePreview={previewTypesetWidth}
-          onCollapsePreview={() => {}} onCollapse={() => {}} onExpand={() => {}}
-          onReset={() => commitTypesetWidth(SIDEBAR_LIMITS.right.default)}
-          onResizeStart={() => setResizingTypeset(true)} onResizeEnd={() => setResizingTypeset(false)} /> : null}
-        {typesetOn ? <Inspector pane="typeset" width={typesetPaneWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
-          page="document" outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} /> : null}
-        {pairShown ? (
-          <SplitPaneResizer
-            ratio={activeSplitRatio}
-            measureTotalWidth={() => (documentFrameRef.current?.getBoundingClientRect().width ?? 0) + (sourceFrameRef.current?.getBoundingClientRect().width ?? 0)}
-            onPreview={ratio => {
-              if (documentFrameRef.current) documentFrameRef.current.style.flexGrow = String(ratio);
-              if (sourceFrameRef.current) sourceFrameRef.current.style.flexGrow = String(1 - ratio);
-            }}
-            onCommit={ratio => {
+        <div className={`document-split${pairShown && splitSwapped ? " is-swapped" : ""}`} style={libraryPlace || pluginsPlace ? { display: "none" } : undefined}>
+          {renderSide("main")}
+          {pairShown ? <SplitPaneResizer
+            label="调整左右两边的宽度"
+            ratio={splitSwapped ? 1 - activeSplitRatio : activeSplitRatio}
+            measureTotalWidth={() => (mainFrameRef.current?.getBoundingClientRect().width ?? 0) + (besideFrameRef.current?.getBoundingClientRect().width ?? 0)}
+            onPreview={left => previewSplitRatio(splitSwapped ? 1 - left : left)}
+            onCommit={left => {
+              const ratio = splitSwapped ? 1 - left : left;
               setSourceSplitRatio(ratio);
               saveSourceSplitRatio(ratio);
             }}
@@ -5051,198 +5098,46 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             }}
             onResizeStart={() => setResizingSourceSplit(true)}
             onResizeEnd={() => setResizingSourceSplit(false)}
-          />
-        ) : null}
-        {besideShown && sourceBeside ? (
-          <section
-            ref={sourceFrameRef}
-            className={`unified-document-frame source-beside-frame${sourceCaptureActive ? " is-source-framing" : ""}`}
-            style={{ flexGrow: 1 - activeSplitRatio, flexBasis: 0 }}
-            aria-label="原稿"
-          >
-            <header className="sidebar-pane-header source-beside-header">
-              {activeSourceOriginalOptions && activeSourceOriginalOptions.files.has(sourceBeside.tab.file.fileId) && activeTab ? (
-                <AppSelect
-                  className="source-beside-file-select"
-                  label="切换原稿"
-                  title={sourceBeside.tab.file.name}
-                  menuWidth="fit"
-                  value={sourceBeside.tab.file.fileId}
-                  options={activeSourceOriginalOptions.options}
-                  renderOptionIcon={option => {
-                    const file = activeSourceOriginalOptions.files.get(option.value);
-                    return file ? <DocumentFileIcon kind={file.extension} /> : null;
-                  }}
-                  triggerIcon={<>
-                    <DocumentFileIcon kind={sourceBeside.tab.file.extension} />
-                    <strong>{sourceBeside.tab.file.name}</strong>
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </>}
-                  onChange={fileId => {
-                    const file = activeSourceOriginalOptions.files.get(fileId);
-                    if (file) openSourceBeside(activeTab, file, {});
-                  }}
+          /> : null}
+          {documentOnly ? null : renderSide("beside")}
+          {/* Every viewer is mounted here and hung in the side that shows it, so changing sides keeps it as it is. */}
+          {tabs.map(tab => {
+            const side = tab.side ?? "main", current = tab === activeTab;
+            const visible = sideVisible(side) && tab.file.fileId === area.view.shown[side];
+            return (
+              <PaneHost key={`${tab.viewId}:${tab.loadRevision}`} parent={viewerHosts[side]}>
+                <DocumentPreviewPane
+                  tab={tab}
+                  active={current}
+                  visible={visible}
+                  original={tab.original}
+                  showToolbar={!documentOnly && !(current ? activeMarkdownOffer : markdownOffersConversion(tab))}
+                  readOnly={markdownConverted(tab)}
+                  split={visible ? splitControl : undefined}
+                  libraryBeside={visible && tab.file.extension === "chalklee" && !tab.layoutSample ? libraryBesideControl : undefined}
+                  markdownConversion={current ? activeMarkdownConversion : undefined}
+                  onMarkdownPaper={handleMarkdownPaper}
+                  banner={visible ? paperBanner(tab, current) : undefined}
+                  onActiveRuntime={current ? handleActivePreviewRuntime : handleBesideRuntime}
+                  onRetry={readTab}
+                  onDirtyChange={handleChalkLeeDirtyChange}
+                  onSaved={handleChalkLeeSaved}
+                  onFigureActivity={handleFigureActivity}
+                  onOpenAiSettings={openAiSettings}
+                  onOpenConnectionSettings={openConnectionSettings}
                 />
-              ) : <>
-                <DocumentFileIcon kind={sourceBeside.tab.file.extension} />
-                <strong title={sourceBeside.tab.file.name}>{sourceBeside.tab.file.name}</strong>
-              </>}
-              <span className="sidebar-pane-actions">
-                {!isLatexKind(sourceBeside.tab.file.extension) ? (
-                  <button
-                    type="button"
-                    className="source-beside-link-trigger"
-                    aria-pressed={sourceScrollLinked}
-                    aria-label="一起滚动"
-                    title={sourceScrollLinked ? "一起滚动：滚动或点击一边，另一边跟着到同一处" : "一起滚动：已关闭，两边各自滚动"}
-                    onClick={() => setSourceScrollLinked(linked => !linked)}
-                  >
-                    <Link2 size={14} aria-hidden="true" />
-                    <span>一起滚动</span>
-                  </button>
-                ) : null}
-                {!isLatexKind(sourceBeside.tab.file.extension) ? (
-                  <button
-                    type="button"
-                    className="source-beside-capture-trigger"
-                    aria-pressed={sourceCaptureActive}
-                    disabled={sourceBeside.tab.loading || Boolean(sourceBeside.tab.error) || (besideRuntime?.state.pageCount ?? 0) === 0}
-                    title="框选原稿修正识别，或截图插入文档"
-                    onClick={() => setSourceCaptureActive(active => !active)}
-                  >
-                    <SquareDashedMousePointer size={14} aria-hidden="true" />
-                    <span>框选</span>
-                  </button>
-                ) : null}
-                <button type="button" title="关闭原稿" aria-label="关闭原稿" onClick={() => closeSourceBeside()}><X size={15} aria-hidden="true" /></button>
-              </span>
-            </header>
-            <section className="unified-document-content">
-              <section className="document-workspace-shell unified-source-workspace">
-                <div className="document-preview-scroll app-preview-scroll">
-                  <section className="app-viewer-host">
-                    <DocumentPreviewPane key={`${sourceBeside.tab.viewId}:${sourceBeside.tab.loadRevision}`} tab={sourceBeside.tab} active showToolbar={false} original
-                      onActiveRuntime={handleBesideRuntime} onRetry={() => void loadSourceBeside(sourceBeside.tab)} onDirtyChange={ignoreDocumentChange} onSaved={ignoreDocumentChange} />
-                  </section>
-                </div>
-              </section>
-              <DocumentViewControls file={sourceBeside.tab.file} state={besideRuntime?.state ?? DEFAULT_PREVIEW_STATE} controller={besideRuntime?.controller ?? null} original />
-              {sourceCaptureActive && besidePdf?.sourceFrameLayers ? (
-                <SourceQuestionFrames
-                  sourceController={besidePdf}
-                  documentController={viewerController}
-                  sourceId={[...activeSourceOriginals].find(([, file]) => file.fileId === sourceBeside.tab.file.fileId)?.[0]}
-                  followUp={followUpFrame}
-                  follow={followFixes}
-                  handOff={frameHandOff}
-                  dockRefs={frameDockRefs}
-                  onClose={() => setSourceCaptureActive(false)}
-                  onNotice={(message, alert) => notify(message, alert)}
-                />
-              ) : sourceCaptureActive && besideWord && viewerController?.recognizeSourceFrame ? (
-                <WordSourceFrames
-                  sourceController={besideWord}
-                  documentController={viewerController}
-                  frameArea={wordFrameArea}
-                  followUp={followUpFrame}
-                  follow={followFixes}
-                  handOff={frameHandOff}
-                  dockRefs={frameDockRefs}
-                  onClose={() => setSourceCaptureActive(false)}
-                  onNotice={(message, alert) => notify(message, alert)}
-                />
-              ) : sourceCaptureActive ? (
-                <SourceCaptureOverlay
-                  sourceController={besideRuntime?.controller ?? null}
-                  documentController={viewerController}
-                  onClose={() => setSourceCaptureActive(false)}
-                  onNotice={(message, alert) => notify(message, alert)}
-                />
-              ) : null}
-            </section>
-          </section>
-        ) : null}
-
-        {bankShown && activeTab ? (
-          <section
-            ref={sourceFrameRef}
-            className="unified-document-frame source-beside-frame question-bank-beside-frame"
-            style={{ flexGrow: 1 - activeSplitRatio, flexBasis: 0 }}
-            aria-label="题库"
-            onKeyDown={event => {
-              // Esc steps back: out of a card to the search box, clears the words there, and then closes the library.
-              if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              closeBankBeside();
-            }}
-          >
-            <header className="sidebar-pane-header source-beside-header question-bank-beside-header">
-              {knowledgeBesideTitle ? <>
-                <ListPlus size={15} aria-hidden="true" />
-                <strong title={`插入的题接在“${knowledgeBesideTitle}”后面`}>为“{knowledgeBesideTitle}”配题</strong>
-              </> : !bankReplacing ? <>
-                <DatabaseSearch size={15} aria-hidden="true" />
-                <strong>分屏搜索</strong>
-              </> : bankLibrary.kind === "knowledge" ? <>
-                <Replace size={15} aria-hidden="true" />
-                <strong title={knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : undefined}>{knowledgeReplaceTarget ? `替换“${knowledgeReplaceTarget.label}”` : "替换知识"}</strong>
-                {!knowledgeReplaceTarget ? <small>在文档里点一下要替换的知识</small> : !listingForKnowledge ? (
-                  <button type="button" className="question-bank-beside-match" title="按这条知识的标签筛选"
-                    onClick={() => {
-                      const piece = viewerController?.knowledgeReplaceRequest?.(knowledgeReplaceTarget.id);
-                      if (piece) listLikeKnowledge(knowledgeReplaceTarget.path, piece);
-                    }}>
-                    <ListFilter size={13} aria-hidden="true" /><span>找同类知识</span>
-                  </button>
-                ) : null}
-              </> : <>
-                <Replace size={15} aria-hidden="true" />
-                <strong>{questionReplaceTarget ? replaceQuestionLabel(questionReplaceTarget.label) : "替换题目"}</strong>
-                {!questionReplaceTarget ? <small>在文档里点一下要替换的题</small> : canMatchTarget ? (
-                  <button type="button" className="question-bank-beside-match"
-                    title={`按${questionReplaceTarget.label === "题目" || questionReplaceTarget.label === "题组" ? "这道题" : questionReplaceTarget.label}的标签和题型筛选`}
-                    onClick={() => listLike(questionReplaceTarget.path, targetReplaceRequest!)}>
-                    <ListFilter size={13} aria-hidden="true" /><span>找同类题</span>
-                  </button>
-                ) : null}
-              </>}
-              <span className="sidebar-pane-actions">
-                <button type="button" title="在本地搜索中打开" aria-label="在本地搜索中打开" onClick={() => {
-                  library.showConditions({ query: bankLibrary.query, filters: bankLibrary.filters, selection: bankLibrary.selection, matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders });
-                  selectPlace("library");
-                }}><SquareArrowOutUpRight size={14} aria-hidden="true" /></button>
-                <button type="button" title="关闭题库（Esc）" aria-label="关闭题库" onClick={() => closeBankBeside()}><X size={15} aria-hidden="true" /></button>
-              </span>
-            </header>
-            <Suspense fallback={<LoadingState label="正在打开题库…" />}>
-              <QuestionLibraryView openPaper={openPaperForPreview} library={bankLibrary} active={bankShown} focusRequest={0} basket={questionBasket}
-                onToggleBasket={toggleQuestionInBasket} onOpenPaper={locateQuestion}
-                beside={{
-                  documentPath: activeTab.file.path,
-                  documentQuestionIds: besideQuestionIds,
-                  placedByCard: besidePlacedByCard,
-                  target: bankReplacing ? questionReplaceTarget : null,
-                  busy: insertingQuestions || !questionInsertTarget.title,
-                  onReplace: item => void putBesideQuestion(item, "replace"),
-                  onInsert: item => void putBesideQuestion(item, "insert"),
-                  pinned: activeBankPinned,
-                  pairing: Boolean(knowledgeBesideTitle),
-                  insertOnly: !bankReplacing || Boolean(knowledgeBesideTitle),
-                  knowledge: {
-                    target: bankReplacing ? knowledgeReplaceTarget : null,
-                    busy: insertingKnowledge || !questionInsertTarget.title,
-                    placedByCard: besidePlacedKnowledge,
-                    onReplace: item => void putBesideKnowledge(item, "replace"),
-                    onInsert: item => void putBesideKnowledge(item, "insert"),
-                    onOpen: openKnowledge,
-                    onToggleBasket: toggleKnowledgeInBasket,
-                    insertOnly: !bankReplacing
-                  }
-                }} />
-            </Suspense>
-          </section>
-        ) : null}
-
+              </PaneHost>
+            );
+          })}
+        </div>
+        {typesetOn ? <PaneResizer side="right" label="调整排版面板宽度" width={typesetPaneWidth}
+          min={SIDEBAR_LIMITS.right.min} max={SIDEBAR_LIMITS.right.max} collapseThreshold={-Infinity}
+          onResize={commitTypesetWidth} onResizePreview={previewTypesetWidth}
+          onCollapsePreview={() => {}} onCollapse={() => {}} onExpand={() => {}}
+          onReset={() => commitTypesetWidth(SIDEBAR_LIMITS.right.default)}
+          onResizeStart={() => setResizingTypeset(true)} onResizeEnd={() => setResizingTypeset(false)} /> : null}
+        {typesetOn ? <Inspector pane="typeset" width={typesetPaneWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
+          page="document" outline={outline} onOutline={(item) => viewerController?.goToOutline(item.target)} /> : null}
         {!documentOnly ? <PaneResizer
           side="right"
           collapsed={!inspectorVisible}
@@ -5347,7 +5242,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {!documentOnly && activeTab?.file.extension === "chalklee" && !activeTab.layoutSample ? <SingleImportControls key={activeTab.file.path} recordRequests={conversionRecordRequests} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={conversionHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
         // Only the matching file beside this document is its live original; otherwise use the kept copy.
         const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
-        // Beside the document, as the toolbar's 对比原稿 opens it.
+        // Beside the document, as the original on an empty tab there.
         openSourceBeside(activeTab, file, { page });
       }} /> : null}
       {documentOnly ? <GlobalStatusBar
@@ -5417,33 +5312,28 @@ function librarySearchConditionsKey(conditions: LibrarySearchConditions): string
   return JSON.stringify([conditions.kind ?? "questions", conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null, [...(conditions.folders ?? [])].sort()]);
 }
 
-/** The original beside its document is only read, never saved. */
-const ignoreDocumentChange = () => {};
-
 /** Sidebars hidden automatically for what opened beside the document, to come back when it closes. */
 interface BesideSidebars {
   restoreRight: { explicit: boolean } | null;
   restoreLeft: boolean;
 }
 
-interface BankBeside extends BesideSidebars {
-  /** The document it was opened from. */
+/** A place asked for in an original beside the document it was opened from. */
+interface SourcePlace {
   ownerId: string;
-  /** "search" (toolbar 分屏搜索): independent browse & insert; "replace": linked to the paper's target. */
-  mode: "search" | "replace";
+  fileId: string;
+  page?: number;
+  text?: string;
+  /** Where on the page, when the conversion knew. */
+  box?: SourceBox;
+  /** Tells a repeated request for the same place from one already shown. */
+  seq: number;
+  /** The place to show in the document too, once both sides are laid out. */
+  reveal?: ImportFollowUpItem;
 }
 
-interface SourceBeside {
-  /** The document it was opened from. */
-  ownerId: string;
-  tab: OpenTab;
-  /** The latest place asked for; `seq` tells a repeated request for the same place from one already shown. */
-  place: { page?: number; text?: string; /** Where on the page, when the conversion knew. */ box?: SourceBox; seq: number; /** The place to show in the document too, once both sides are laid out. */ reveal?: ImportFollowUpItem } | null;
-  /** The right pane was hidden automatically when comparison opened, to come back when it closes. */
-  restoreRight: { explicit: boolean } | null;
-  /** The left pane was hidden automatically when comparison opened, to come back when it closes. */
-  restoreLeft: boolean;
-}
+const NO_QUESTIONS: ReadonlySet<string> = new Set();
+const SPLIT_SWAPPED_KEY = "chalklee.split-swapped";
 
 function errorMessage(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");

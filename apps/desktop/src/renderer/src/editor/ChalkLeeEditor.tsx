@@ -263,7 +263,10 @@ interface PendingPageLayout {
 interface ChalkLeeEditorProps {
   filePath: string;
   modifiedAt: number | null;
+  /** The document the window's keys, properties and toolbar requests go to. */
   active: boolean;
+  /** Laid out on screen; in a split, a document beside the active one is too. The active one when left out. */
+  visible?: boolean;
   showToolbar?: boolean;
   /** The paper as an output shows it: a PDF exported, a print or ChalkLee AI's page preview. */
   initialSolutionVisibility?: DocumentOutputOptions;
@@ -272,7 +275,7 @@ interface ChalkLeeEditorProps {
   banner?: ReactNode;
   /** A layout's sample paper: saving puts its look back into the layout, and nothing is written to a file. */
   layoutSample?: ChalkLeeLayoutSample;
-  sourceCompare?: { shown: boolean; onToggle(): void };
+  split?: { shown: boolean; onToggle(): void };
   /** 分屏搜索 at the right end of the toolbar, beside the paper: to replace what the caret is in or put things in. */
   libraryBeside?: { shown: boolean; onToggle(): void };
   onController(controller: PreviewController | null): void;
@@ -381,13 +384,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   filePath,
   modifiedAt,
   active,
+  visible = active,
   showToolbar = true,
   initialSolutionVisibility,
   initialDormantView,
   agentConnection,
   banner,
   layoutSample,
-  sourceCompare,
+  split,
   libraryBeside,
   onController,
   onState,
@@ -529,6 +533,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const restoredDormantScroll = useRef(false);
   const zoomGestureAnchorRef = useRef<ChalkLeeZoomAnchor | null>(null);
   const pendingZoomAnchorRef = useRef<ChalkLeeZoomAnchor | null>(null);
+  /** Where the teacher was reading when the paper went out of sight as it was being fitted to a narrower pane. */
+  const hiddenZoomAnchorRef = useRef<ChalkLeeZoomAnchor | null>(null);
   const paginationSchedulerRef = useRef<{ schedule(reason?: "edit"): void; pending(): boolean } | null>(null);
   const paginatedDocRef = useRef<ProseMirrorNode | undefined>(undefined);
   const intactBlocksRef = useRef<IntactBlockMeasurements | undefined>(undefined);
@@ -629,7 +635,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [lastAlignmentAction, setLastAlignmentAction] = useState<"left" | "center" | "right" | "justify">("center");
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const [overflowHost, setOverflowHost] = useState<HTMLDivElement | null>(null);
-  const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen, `${Boolean(sourceCompare)}:${Boolean(libraryBeside)}`);
+  const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen, `${Boolean(split)}:${Boolean(libraryBeside)}`);
   useChalkLeeToolbarPopovers(toolbarRef);
   const overflowFocusRef = useRef<"first" | "last" | null>(null);
   const overflowPanelId = useId();
@@ -1364,10 +1370,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, isSample, knowledgeTitle, knowledgePath]);
   useEffect(() => {
     if (!editor || isSample) { setKnowledgePieces(current => current.length ? [] : current); return; }
-    if (!active) return;
+    if (!visible) return;
     const timer = window.setTimeout(readKnowledge, paperViewport(editor) ? 800 : 300);
     return () => window.clearTimeout(timer);
-  }, [active, editor, editor?.state.doc, isSample, readKnowledge]);
+  }, [visible, editor, editor?.state.doc, isSample, readKnowledge]);
   const knowledgeSpansRef = useRef<ChalkLeeKnowledgePiece[]>([]);
   const knowledgeSpans = useMemo(() => {
     const next = editor ? chalkLeeKnowledgeSpans(editor.state.doc, knowledgePieces) : [];
@@ -2014,10 +2020,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, editorNotice]);
   // A notice that comes while the document is in the background waits until it can be read.
   useEffect(() => {
-    if (!editorNotice || !active || /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice)) return;
+    if (!editorNotice || !visible || /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice)) return;
     const timer = window.setTimeout(() => setEditorNotice(null), 6000);
     return () => window.clearTimeout(timer);
-  }, [editorNotice, active]);
+  }, [editorNotice, visible]);
 
   useLayoutEffect(() => {
     // The paper stays hidden until its first layout, and hidden content cannot take focus.
@@ -2493,8 +2499,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ...(onOpenAiSettings ? { addModel: () => { setFigureHandOff(null); openAiSettingsRef.current?.(); } } : {})
     } : null;
   }, [Boolean(onOpenAiSettings), Boolean(onOpenConnectionSettings)]);
-  const redrawActiveRef = useRef(active);
-  redrawActiveRef.current = active;
+  const redrawActiveRef = useRef(visible);
+  redrawActiveRef.current = visible;
   useEffect(() => {
     // A paper set out for printing or export has no bridge to the app, and nothing to redraw with.
     const bridge: Partial<typeof window.chalkLee> = window.chalkLee ?? {};
@@ -3006,7 +3012,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     } catch (error) {
       setEditorNotice(`图片插入失败：${errorMessage(error)}`);
     }
-  }, [editor, insertImageData, replaceImageData]);
+  }, [addImageAsset, editor, insertImageData, replaceImageData]);
   imageFilesRef.current = files => { void insertImageFiles(files); };
 
   useEffect(() => {
@@ -3292,7 +3298,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       zoomRef.current = nextZoom;
       setZoom(nextZoom);
     } else {
-      applyZoom(nextZoom);
+      // Fitted to a wider or narrower pane, a paper read from its top stays at its top.
+      const atTop = paperRef.current && scroller.scrollTop <= (Number.parseFloat(style.paddingTop) || 0)
+        ? { ...captureChalkLeeZoomAnchor(scroller, paperRef.current), pinTop: true } : null;
+      const reading = hiddenZoomAnchorRef.current ?? atTop;
+      hiddenZoomAnchorRef.current = null;
+      if (reading && paperRef.current && nextZoom === zoomRef.current) restoreChalkLeeZoomAnchor(scroller, paperRef.current, reading);
+      else applyZoom(nextZoom, undefined, reading);
     }
     setFitReady(true);
   }, [applyZoom, layoutDocument]);
@@ -3322,7 +3334,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [fitPageToWidth, zoomMode]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!visible) return;
     const scroller = scrollerRef.current;
     const paper = paperRef.current;
     if (!scroller || !paper) return;
@@ -3355,7 +3367,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     };
     scroller.addEventListener("wheel", handleWheel, { passive: false, capture: true });
     return () => scroller.removeEventListener("wheel", handleWheel, true);
-  }, [active, applyZoom]);
+  }, [visible, applyZoom]);
 
   useEffect(() => {
     if (!layoutVisible) return;
@@ -3512,10 +3524,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [designSource, designStyles, editor, layoutDocument, solutionsAtEnd]);
 
   useLayoutEffect(() => {
-    if (editor) suspendPaperPagination(editor, !active, () =>
+    if (editor) suspendPaperPagination(editor, !visible, () =>
       !pendingEditorDraftsRef.current.size && !fileOperationPausedRef.current && !savingRef.current &&
       !insertingImage && !printing && !exportingPdf && !exportingDocx && !exportingMd);
-  }, [active, editor, insertingImage, printing, exportingPdf, exportingDocx, exportingMd]);
+  }, [visible, editor, insertingImage, printing, exportingPdf, exportingDocx, exportingMd]);
 
   useLayoutEffect(() => {
     if (contentRevision <= paginationReadyRevisionRef.current) return;
@@ -3535,7 +3547,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       // Another wheel frame can arrive before React commits this one.
       // Keep the anchor until we apply the last requested scale.
       if (zoom === zoomRef.current) pendingZoomAnchorRef.current = null;
-      restoreChalkLeeZoomAnchor(scroller, paper, anchor);
+      // Out of sight nothing has a place to go back to; the first of several sizes passed through is where the teacher was.
+      if (scroller.clientWidth) restoreChalkLeeZoomAnchor(scroller, paper, anchor);
+      else hiddenZoomAnchorRef.current ??= anchor;
     }
     paper?.dispatchEvent(new Event("chalklee:viewport-change"));
     updateViewportPage();
@@ -3689,6 +3703,21 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       pane?.removeAttribute("data-scrolled");
     };
   }, [layoutDocument.appearance.page, reflowPagination, updateViewportPage]);
+
+  // Coming back from the paper beside, or from a panel: focusing the page puts the browser's caret at its start, and a
+  // click right on the caret left here changes nothing that would move it back. So the caret goes in first.
+  useEffect(() => {
+    if (!editor) return;
+    const { dom } = editor.view;
+    const comeBack = (event: PointerEvent) => {
+      if (event.button !== 0 || !editor.isEditable || editor.view.hasFocus() || dom.contains(document.activeElement)) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const apart = target?.closest("[contenteditable='false'], button, input, textarea, select, math-field");
+      if (!apart || !dom.contains(apart)) editor.view.focus();
+    };
+    dom.addEventListener("pointerdown", comeBack, true);
+    return () => dom.removeEventListener("pointerdown", comeBack, true);
+  }, [editor]);
 
   // Until the teacher places a caret, question-bank insertions go to the end of the paper.
   const editorFocusedRef = useRef(initialDormantView?.editorFocused ?? false);
@@ -3942,15 +3971,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // Save the reading position while the pane is visible: a hidden pane may
   // temporarily report no layout. Recreate only a pristine, quiescent model.
   useLayoutEffect(() => {
-    if (!active || !scrollerRef.current) return;
+    if (!visible || !scrollerRef.current) return;
     const scroller = scrollerRef.current;
     const remember = () => { lastViewportScroll.current = { top: scroller.scrollTop, left: scroller.scrollLeft }; };
     scroller.addEventListener("scroll", remember, { passive: true });
     if (!initialDormantView || restoredDormantScroll.current) remember();
     return () => scroller.removeEventListener("scroll", remember);
-  }, [active, initialDormantView]);
+  }, [visible, initialDormantView]);
   useLayoutEffect(() => {
-    if (!initialDormantView || restoredDormantScroll.current || !active || !layoutVisible || !paginationReady || partialPages || !scrollerRef.current) return;
+    if (!initialDormantView || restoredDormantScroll.current || !visible || !layoutVisible || !paginationReady || partialPages || !scrollerRef.current) return;
     restoredDormantScroll.current = true;
     const scale = zoomRef.current / initialDormantView.zoom;
     const scroller = scrollerRef.current;
@@ -3958,7 +3987,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     scroller.scrollLeft = initialDormantView.scrollLeft * scale;
     lastViewportScroll.current = { top: scroller.scrollTop, left: scroller.scrollLeft };
     updateViewportPage();
-  }, [active, initialDormantView, layoutVisible, paginationReady, partialPages, updateViewportPage]);
+  }, [visible, initialDormantView, layoutVisible, paginationReady, partialPages, updateViewportPage]);
   const captureDormantView = useRef<() => DormantPaperView | null>(() => null);
   captureDormantView.current = () => {
     if (!editor || editor.isDestroyed || !paginationReadyRef.current || editRevisionRef.current !== 0 || dirtyRef.current || savingRef.current
@@ -3971,12 +4000,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { zoom: zoomRef.current, zoomMode, scrollTop: lastViewportScroll.current.top, scrollLeft: lastViewportScroll.current.left,
       paperView, selection: editor.state.selection.toJSON(), caretPlaced, editorFocused: editorFocusedRef.current };
   };
+  // Screenshots taken one after another line up: the one just put in, left selected, is replaced only once clicked.
+  const lastCaptureRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    const { dom } = editor.view;
+    const picked = () => { lastCaptureRef.current = null; };
+    dom.addEventListener("pointerdown", picked, true);
+    return () => dom.removeEventListener("pointerdown", picked, true);
+  }, [editor]);
   const imageCaptureTarget = useCallback((): ImageCaptureTarget => {
     if (!editor || editor.isDestroyed) return { mode: "copy", label: "复制" };
     const { selection } = editor.state;
     if (selection instanceof NodeSelection && (selection.node.type.name === "image" || selection.node.type.name === "imageInline")) {
-      return { mode: "replace", label: "替换所选图片" };
+      return selection.node.attrs.id === lastCaptureRef.current ? { mode: "insert", label: "插入到上一张后面" } : { mode: "replace", label: "替换所选图片" };
     }
+    if (!editorFocusedRef.current && editor.isEditable) return { mode: "insert", label: "插入到文档末尾", atEnd: true };
     if (editorFocusedRef.current && !(selection instanceof NodeSelection) && editorBlockInsertionDestination(editor).scope !== "unsupported") {
       return { mode: "insert", label: "插入到光标处" };
     }
@@ -3997,7 +4036,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const inOption = Array.from({ length: selection.$from.depth + 1 }, (_, depth) => selection.$from.node(depth).type.name).includes("option");
     const maxWidthPt = inOption ? 100 : 300;
     const widthPt = Math.round(Math.min(maxWidthPt, Math.max(24, image.widthPt || maxWidthPt)) * 10) / 10;
-    return insertImageData({ fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt }, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
+    const picture = { fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt };
+    let inserted: boolean;
+    if (!editorFocusedRef.current) {
+      // Before an empty last line, which stays for typing under the picture.
+      const { doc } = editor.state, last = doc.lastChild, emptyLine = last?.type.name === "paragraph" && last.content.size === 0;
+      inserted = insertContentsAt(editor, emptyLine ? doc.content.size - last.nodeSize : doc.content.size, [newFigure(addImageAsset(picture), picture)], 0);
+      if (inserted) setEditorNotice("已在文档末尾插入图片，并已选中");
+    } else inserted = insertImageData(picture, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
+    const placed = editor.state.selection;
+    if (!inserted || !(placed instanceof NodeSelection)) return inserted;
+    const id = lastCaptureRef.current = String(placed.node.attrs.id ?? "") || null;
+    // Once laid out, the paper shows where the picture went, unless the teacher is already looking there.
+    window.setTimeout(() => {
+      const scroll = scrollerRef.current, target = id && !editor.isDestroyed ? editor.view.dom.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`) ?? editor.view.dom.querySelector<HTMLElement>(".ProseMirror-selectednode") : null;
+      if (!scroll || !target) return;
+      const view = scroll.getBoundingClientRect(), rect = target.getBoundingClientRect();
+      if (rect.top < view.top || rect.bottom > view.bottom) target.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 120);
+    return true;
   }, [editor, insertImageData, replaceImageData]);
 
   // Comparing with the original: told each block of the original the caret moves into, once per block, with the area of
@@ -4476,7 +4533,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       view.dispatch(editor.state.tr.setSelection(selection));
     },
     documentCaretRect: () => {
-      if (!editor || editor.isDestroyed || imageCaptureTarget().mode !== "insert") return null;
+      if (!editor || editor.isDestroyed || imageCaptureTarget().mode !== "insert" || !editorFocusedRef.current || editor.state.selection instanceof NodeSelection) return null;
       const scroller = scrollerRef.current;
       if (!scroller) return null;
       try {
@@ -4805,9 +4862,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [controller, editor, onController]);
 
   useLayoutEffect(() => {
-    if (active) onState({ zoom, zoomMode, partialPages, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
+    if (visible) onState({ zoom, zoomMode, partialPages, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
       paperView, solutionsPresent, notesPresent: hasQuestionNotes, aiMarksPresent: hasAiSolutions, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
-  }, [active, onState, pageMetrics, paginationReady, partialPages, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
+  }, [visible, onState, pageMetrics, paginationReady, partialPages, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -5484,11 +5541,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }}
           ><Ellipsis size={16} /></button>
         </div>
-        {/* The paper's side, one at a time: 排版 with its panel, the library to search, or the original to compare. */}
-        {!isSample || sourceCompare || libraryBeside ? (
+        {/* The paper's side, one at a time: 排版 with its panel, the library to search, or another document. */}
+        {!isSample || split || libraryBeside ? (
         <div className="chalklee-toolbar-group chalklee-toolbar-source-group chalklee-toolbar-mode-group">
           <i className="chalklee-toolbar-separator" aria-hidden="true" />
-          <div className={`chalklee-toolbar-split-tray${[!isSample, libraryBeside, sourceCompare].filter(Boolean).length > 1 ? "" : " is-single"}`}>
+          <div className={`chalklee-toolbar-split-tray${[!isSample, libraryBeside, split].filter(Boolean).length > 1 ? "" : " is-single"}`}>
             {isSample ? null : (
               <button
                 type="button"
@@ -5516,15 +5573,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 <DatabaseSearch size={15} aria-hidden="true" />
               </button>
             ) : null}
-            {sourceCompare ? (
+            {split ? (
               <button
                 type="button"
-                className={`chalklee-toolbar-source-trigger${sourceCompare.shown ? " active" : ""}`}
-                aria-label={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
-                aria-pressed={sourceCompare.shown}
-                title={sourceCompare.shown ? "关闭原稿" : "对比原稿"}
+                className={`chalklee-toolbar-source-trigger${split.shown ? " active" : ""}`}
+                aria-label={split.shown ? "关闭分屏" : "分屏"}
+                aria-pressed={split.shown}
+                title={split.shown ? "关闭分屏" : "分屏"}
                 onMouseDown={event => event.preventDefault()}
-                onClick={sourceCompare.onToggle}
+                onClick={split.onToggle}
               >
                 <Columns2 size={15} aria-hidden="true" />
               </button>
@@ -5565,10 +5622,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
-      {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
+      {editor && figureRedraws && visible ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
       </div>
-      {shownOriginal && active ? <PictureOriginalPanel key={shownOriginal.id} read={readShownOriginal} area={scrollerRef} onAsk={checkShownOriginal} onClose={() => setShownOriginal(null)} /> : null}
-      {editor && figureRedraws && active ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
+      {shownOriginal && visible ? <PictureOriginalPanel key={shownOriginal.id} read={readShownOriginal} area={scrollerRef} onAsk={checkShownOriginal} onClose={() => setShownOriginal(null)} /> : null}
+      {editor && figureRedraws && visible ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
       {recognitionSuggestion ? (
         <div className="chalklee-recognition-prompt" role="status">
           <span className="chalklee-recognition-icon"><ListPlus size={15} /></span>
@@ -5747,7 +5804,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
                           <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
                         </ChalkLeeFigureRedrawsContext.Provider>
-                        {editor && figureRedraws && active ? <FigureHandOffContext.Provider value={figureHandOffApi}>
+                        {editor && figureRedraws && visible ? <FigureHandOffContext.Provider value={figureHandOffApi}>
                           <FigureRedrawPanel editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} />
                         </FigureHandOffContext.Provider> : null}
                       </ChalkLeeImageDisplayContext.Provider>
@@ -5770,7 +5827,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 top: sampleHover.rect.top - 4, left: sampleHover.rect.left - 6,
                 width: sampleHover.rect.width + 12, height: sampleHover.rect.height + 8
               }}><span>{sampleHover.label}</span></div> : null}
-              {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={active}
+              {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={visible}
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
               {/* A watermark over the body or the whole page is printed into the paper: multiplied over the text, the page
                   breaks' blank and the margins, it reads as under them all, and stays under the header and footer. */}

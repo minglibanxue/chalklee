@@ -72,7 +72,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   /** Goes to this place in the open document. */
   onReveal(place: ImportFollowUpItem): void;
   onOpenSource(place: ImportFollowUpItem): void;
-  /** Keeps the toolbar's 对比原稿 button aligned with the place currently shown here. */
+  /** Keeps the original opened beside aligned with the place currently shown here. */
   onCurrentPlace?(place: ImportFollowUpItem | undefined): void;
   /** The original is open beside the document: it follows each place the teacher goes to. */
   sourceShown?: boolean;
@@ -184,6 +184,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
           <span>{at + 1}/{items.length}</span>
           <button type="button" className="is-icon" aria-label="下一处" title="下一处" onClick={() => step(1)}><ChevronRight size={16} aria-hidden="true" /></button>
         </span> : null}
+        {sourceShown ? null : <button type="button" title="在旁边打开原稿，翻到这一处" onClick={() => onOpenSource(current)}>对比原稿</button>}
         <button type="button" disabled={busy || fixing === currentKey} onClick={() => void review()}>没问题</button>
         {canFix ? <button type="button" className="primary" disabled={!!fixing || framedFixing.includes(currentKey!)}
           title={onFrame ? "在文档上框出这一处，核对原因写进它的说明，和其他框出的地方一起交给 ChalkLee AI 修改" : undefined}

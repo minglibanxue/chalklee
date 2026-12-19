@@ -17,11 +17,12 @@ vi.mock("@chalklee/format", async importOriginal => ({
 }));
 
 let reportSaved: Parameters<typeof import("../editor/ChalkLeeEditor").LoadedChalkLeeEditor>[0]["onSaved"];
-vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
+vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, split, libraryBeside, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
   const inspector = useChalkLeeInspector();
   useEffect(() => { if (active) { reportSaved = onSaved; reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
   useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
-  return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button></div>;
+  return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button>
+    {split ? <button aria-label={split.shown ? "关闭分屏" : "分屏"} onClick={split.onToggle} /> : null}{libraryBeside ? <button aria-label="分屏搜索" onClick={libraryBeside.onToggle} /> : null}</div>;
 } }));
 vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
 vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width, page }: any) => <aside data-testid="inspector" data-page={page} style={{ width, display: hidden ? "none" : undefined }} /> }));
@@ -490,7 +491,8 @@ describe("independent browser document view", () => {
     expect(JSON.parse(storage.get(sessionKey)!)).toEqual({ root: "/workspace", paths: [target.path, other.path], activePath: target.path });
     expect(JSON.parse(storage.get(`${sessionKey}:/workspace`)!)).toEqual({ paths: [target.path, other.path], activePath: target.path });
     expect(document.querySelector('[data-editor-path]')).toBe(editor);
-    expect(Array.from(document.querySelectorAll(".cached-document-viewer"))).toEqual([viewers[1], viewers[0]]);
+    // The same viewers, neither mounted again nor moved.
+    expect(Array.from(document.querySelectorAll(".cached-document-viewer")).every((viewer, index) => viewer === viewers[index])).toBe(true);
     expect(tabs[1].classList.contains("dirty")).toBe(true);
     expect(readDocument).not.toHaveBeenCalled();
     expect(document.querySelector(".unified-tab-drop-indicator")).toBeNull();
@@ -772,5 +774,55 @@ describe("independent browser document view", () => {
     expect(goToPage).not.toHaveBeenCalled();
     await act(async () => { reportMockPagination({ pageCount: 11 }); });
     expect(goToPage).toHaveBeenCalledExactlyOnceWith(2);
+  });
+
+  describe("split in two", () => {
+    const click = async (element: Element | null | undefined) => { await act(async () => { element!.dispatchEvent(new window.Event("click", { bubbles: true })); }); };
+    const inEditor = (path: string, label: string) => document.querySelector(`[data-editor-path="${path}"] [aria-label="${label}"]`);
+    const strips = () => Array.from(document.querySelectorAll(".titlebar-side-tabs")).map(strip => Array.from(strip.querySelectorAll(".unified-tab-target > span")).map(name => name.textContent));
+    const shown = () => Array.from(document.querySelectorAll(".cached-document-viewer.active [data-editor-path]")).map(editor => editor.getAttribute("data-editor-path"));
+    const tabNamed = (name: string) => Array.from(document.querySelectorAll(".unified-document-tab")).find(tab => tab.textContent?.includes(name))!;
+
+    it("brings an open document to the empty side and back without mounting or losing either", async () => {
+      await mount(false);
+      await click(document.querySelector(`[data-editor-path="${target.path}"] button`));
+      const editor = document.querySelector(`[data-editor-path="${target.path}"]`);
+      await click(inEditor(target.path, "分屏"));
+      expect(strips()).toEqual([["另一个", "目标 文档"], ["新标签页"]]);
+      await click(Array.from(document.querySelectorAll(".split-start-page .start-page-recent-list button")).find(row => row.textContent?.includes("另一个")));
+      expect(strips()).toEqual([["目标 文档"], ["另一个"]]);
+      expect(shown().sort()).toEqual([target.path, other.path].sort());
+      expect(JSON.parse(storage.get(sessionKey)!)).toMatchObject({ activePath: other.path, besidePaths: [other.path], mainActivePath: target.path, besideActivePath: other.path });
+
+      await click(document.querySelector('[aria-label="左右交换"]'));
+      expect(document.querySelector(".document-split")!.classList.contains("is-swapped")).toBe(true);
+      await click(inEditor(other.path, "关闭分屏"));
+      expect(strips()).toEqual([["目标 文档", "另一个"]]);
+      expect(shown()).toEqual([other.path]);
+      expect(document.querySelector(`[data-editor-path="${target.path}"]`) === editor).toBe(true);
+      expect(tabNamed("目标 文档").classList.contains("dirty")).toBe(true);
+    });
+
+    it("keeps the document current beside several searches, each closed on its own", async () => {
+      await mount(false);
+      await click(inEditor(target.path, "分屏搜索"));
+      expect(strips()[1]).toHaveLength(1);
+      await click(document.querySelectorAll('[aria-label="新标签页"]')[1]);
+      await click(Array.from(document.querySelectorAll(".split-start-actions button")).find(button => button.textContent === "搜题"));
+      expect(strips()[1]).toHaveLength(2);
+      expect(document.querySelector("[data-testid=library]")).not.toBeNull();
+      expect(shown()).toEqual([target.path]);
+      expect(JSON.parse(storage.get(sessionKey)!).activePath).toBe(target.path);
+      for (let left = 2; left > 0; left -= 1) await click(document.querySelectorAll(".titlebar-side-tabs")[1].querySelector(".unified-tab-close"));
+      expect(strips()).toEqual([["另一个", "目标 文档"]]);
+    });
+
+    it("restores both sides as they were left", async () => {
+      storage.set(`${sessionKey}:/workspace`, JSON.stringify({ paths: [target.path, other.path], activePath: target.path, besidePaths: [other.path], mainActivePath: target.path, besideActivePath: other.path }));
+      window.location.search = "";
+      await mount(false);
+      expect(strips()).toEqual([["目标 文档"], ["另一个"]]);
+      expect(shown().sort()).toEqual([target.path, other.path].sort());
+    });
   });
 });

@@ -16,6 +16,11 @@ const DEFAULT_TARGET: ImageCaptureTarget = { mode: "copy", label: "复制" };
 /** What a picture framed for ChalkLee AI to read is drawn at: enough for small print, light to send. */
 const READING_DPI = 200;
 /** What a box's screenshot button says, by where the picture goes. */
+/** Where a screenshot of a framed place goes: copied rather than put at the end of a converted document, far from it. */
+export function framedCaptureTarget(controller: PreviewController | null | undefined): ImageCaptureTarget {
+  const target = controller?.imageCaptureTarget?.();
+  return !target || target.mode === "insert" && target.atEnd ? DEFAULT_TARGET : target;
+}
 export const CAPTURE_LABELS: Record<ImageCaptureTarget["mode"], string> = { insert: "插入截图", replace: "替换所选图片", copy: "复制截图" };
 
 /**
@@ -131,13 +136,13 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
   const [busy, setBusy] = useState(false);
   // Boxes on the document hide while it is pictured.
   const [documentHidden, setDocumentHidden] = useState(false);
-  const [target, setTarget] = useState<ImageCaptureTarget>(() => documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET);
+  const [target, setTarget] = useState<ImageCaptureTarget>(() => framedCaptureTarget(documentController));
   const sendBar = useRef<FrameSendBarHandle>(null);
 
   // Where a screenshot goes follows what is selected in the document.
   useEffect(() => {
     const refresh = () => {
-      const next = documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET;
+      const next = framedCaptureTarget(documentController);
       setTarget(old => old.mode === next.mode && old.label === next.label ? old : next);
     };
     refresh();
@@ -216,7 +221,7 @@ export function SourceQuestionFrames({ sourceController, documentController, sou
     const rect = element?.getBoundingClientRect();
     const captured = rect ? await sourceController.captureRect({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }) : null;
     if (!captured) { onNotice("请在原稿页面内框选要截取的区域", true); return; }
-    const mode = copy ? "copy" : (documentController?.imageCaptureTarget?.() ?? DEFAULT_TARGET).mode;
+    const mode = copy ? "copy" : framedCaptureTarget(documentController).mode;
     if ((mode === "replace" || mode === "insert") && documentController?.applyCapturedImage?.(captured, mode)) { remove([current]); return; }
     await writePngToClipboard(captured.data);
     onNotice("已复制截图，可粘贴到文档中");

@@ -540,7 +540,7 @@
   flex: 0 0 auto;
 }
 
-/* Side-by-side split view toggles (分屏搜索, 对比原稿) at the right end of the document toolbar.
+/* Side-by-side split view toggles (分屏搜索, 分屏) at the right end of the document toolbar.
    Two mutually exclusive views sit in one recessed tray (8px outer = 6px inner + 2px inset) and lift to a
    raised card when open; a single toggle stands on the same soft fill without a nested frame. */
 .chalklee-toolbar-source-group {

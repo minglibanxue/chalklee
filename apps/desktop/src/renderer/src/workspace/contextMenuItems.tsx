@@ -1,5 +1,5 @@
 import { canLinkAnswers } from "../../../shared/conversion/answerFiles";
-import { Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
+import { Columns2, Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
@@ -47,6 +47,8 @@ export interface WorkspaceContextMenuActions {
   fileActions?: WorkspaceTreeFileActions;
   /** `newTab` keeps the current tab and opens the file beside it. */
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
+  /** Opens the file on the other side of the split, next to the current document. */
+  onOpenBeside?(file: WorkspaceFileNode): void;
   onCreate?(kind: WorkspaceCreationKind, targetPath: string, options?: { template: "pick" }): void;
   onRefresh?(): void;
   onReveal?(path: string): void;
@@ -81,7 +83,7 @@ export interface WorkspaceTreeConversion {
   onSetNeeded?(node: WorkspaceFileNode, needed: boolean): void;
 }
 
-export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
+export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onOpenBeside, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
   root: WorkspaceDirectoryNode; node: WorkspaceNode; canManage?: boolean;
 }): AppContextMenuItem[] {
   const contextItems: AppContextMenuItem[] = [];
@@ -91,7 +93,8 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   const manager = window.chalkLee.platform === "darwin" ? "Finder" : window.chalkLee.platform === "win32" ? "文件资源管理器" : "文件管理器";
   if (node.kind === "file") contextItems.push(
     { value: "open", label: "打开", icon: <FileInput size={14} />, onSelect: () => onOpen(node) },
-    { value: "open-new-tab", label: "在新标签页中打开", icon: <Plus size={14} />, onSelect: () => onOpen(node, true) }
+    { value: "open-new-tab", label: "在新标签页中打开", icon: <Plus size={14} />, onSelect: () => onOpen(node, true) },
+    ...(onOpenBeside ? [{ value: "open-beside", label: "在旁边打开", icon: <Columns2 size={14} />, onSelect: () => onOpenBeside(node) }] : [])
   );
   // The originals this ChalkLee hides in the tree, opened beside it like "查看原稿" in its properties.
   const files = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file" ? [item] : item.children.flatMap(files);
