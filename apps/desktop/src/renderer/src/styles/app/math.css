@@ -27,10 +27,6 @@
   transform-origin: right bottom;
   cursor: pointer;
 }
-.ProseMirror .chalklee-math-node > .chalklee-math-edit-trigger:hover {
-  color: var(--cm-theme-hover-fg);
-  background: var(--cm-theme-hover-bg);
-}
 
 .chalklee-math-editor {
   display: none; position: fixed; inset: auto; z-index: 100; margin: 0;
