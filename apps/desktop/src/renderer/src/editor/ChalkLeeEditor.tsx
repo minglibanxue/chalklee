@@ -2423,7 +2423,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useEffect(() => {
     let stale = false;
     setPictureOriginals([]); setShownOriginal(null);
-    void window.chalkLee.listPictureOriginals?.(documentId).then(found => { if (!stale) setPictureOriginals(found); }, () => undefined);
+    void window.chalkLee?.listPictureOriginals?.(documentId).then(found => { if (!stale) setPictureOriginals(found); }, () => undefined);
     return () => { stale = true; };
   }, [documentId]);
   const pictureOriginalsApi = useMemo<PictureOriginals>(() => ({
