@@ -894,7 +894,7 @@ function uploadedFileName(value: unknown) {
  * entries as a ZIP. Nothing inside hidden folders such as `.chalklee/` is offered, and the archive is made when the
  * device opens the link, so it holds the files as they are then.
  */
-async function offerWorkspaceDownload(paths: unknown): Promise<{ url: string; name: string }> {
+async function offerWorkspaceDownload(paths: unknown, page?: string): Promise<{ url: string; name: string }> {
   const root = workspaceRoot;
   const server = localAgentServer;
   if (!root || !server) throw new Error("尚未打开工作区。");
@@ -911,7 +911,7 @@ async function offerWorkspaceDownload(paths: unknown): Promise<{ url: string; na
     return { name, url: server.offerDownload({ name, open: async () => {
       const size = (await stat(file)).size;
       return { size, stream: size ? createReadStream(file, { end: size - 1 }) : Readable.from([]) };
-    } }) };
+    } }, page) };
   }
   // Checked now, so a folder too large to pack is reported here rather than as a failed download.
   await zipEntries(entries.map(entry => entry.path));
@@ -921,7 +921,7 @@ async function offerWorkspaceDownload(paths: unknown): Promise<{ url: string; na
     if (workspaceRoot !== root) throw new Error("工作区已切换，请重新下载。");
     const packed = await zipEntries(entries.map(entry => entry.path));
     return { size: zipSize(packed), stream: zipStream(packed) };
-  } }) };
+  } }, page) };
 }
 
 async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDownloadFile[]> {
@@ -2458,7 +2458,7 @@ async function startLocalAgentServer() {
       if (channel === "chalklee:download") return browserDownload(args[0] as BrowserDownloadRequest);
       if (channel === "workspace:download") {
         if (!caller.remote) throw new Error("请在这台电脑上直接打开文件夹。");
-        return offerWorkspaceDownload(args[0]);
+        return offerWorkspaceDownload(args[0], caller.page);
       }
       if (channel === "chalklee:export-pdf") {
         const request = args[0] as ExportChalkLeePdfRequest;

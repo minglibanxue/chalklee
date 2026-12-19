@@ -596,7 +596,11 @@
 
 .app-shell .complete-toast {
   bottom: 31px;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
 }
+.app-shell .complete-toast > svg { flex: none; }
 
 .pdf-viewer-shell,
 .pdf-viewer-container {

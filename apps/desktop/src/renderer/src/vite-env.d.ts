@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type React from "react";
-import type { ChalkLeeDesktopApi, WindowControlsApi } from "../../shared/contracts";
+import type { ChalkLeeDesktopApi, WindowControlsApi, WorkspaceDownloadNotice } from "../../shared/contracts";
 
 declare global {
   interface Window {
@@ -9,6 +9,7 @@ declare global {
     /** In ChalkLee's window showing another computer: pastes into the focused field as ⌘V does, right after its menu was used. */
     chalkLeeRemoteWindow?: {
       windowControls?: WindowControlsApi;
+      onDownload(listener: (notice: WorkspaceDownloadNotice) => void): () => void;
       paste(): Promise<boolean>;
     };
   }

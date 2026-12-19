@@ -132,7 +132,13 @@ export function installBrowserApi(): BrowserAccess | undefined {
         const link = document.createElement("a");
         link.href = url; link.download = name; link.style.display = "none";
         document.body.append(link); link.click(); link.remove();
-      }
+        return name;
+      },
+      // A desktop save dialog can still be cancelled after the server finishes sending.
+      onDownload: listener => window.chalkLeeRemoteWindow?.onDownload?.(listener)
+        ?? on("workspace:download-status", notice => {
+          if (notice.state === "sent" || notice.state === "interrupted") listener(notice);
+        })
     },
     assistant,
     registerAgentEditor: (id, path) => invoke("agent-editor:register", id, path, editorClientId),

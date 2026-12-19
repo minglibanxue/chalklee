@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, Upload, X, Link2 } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, Download, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, Upload, X, Link2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
@@ -310,7 +310,22 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [viewerController, setViewerController] = useState<PreviewController | null>(null);
   const conversionPlaceMissing = useConversionPlaceMissing(viewerController);
   const [viewerOwnerId, setViewerOwnerId] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ message: string; alert: boolean } | null>(null);
+  const [toast, setToast] = useState<{ message: string; icon: "check" | "alert" | "download" } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.message.length > 24 ? 4000 : 2200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    const browser = window.chalkLee.browser;
+    if (!browser?.remote) return;
+    return browser.onDownload(({ name, state }) => {
+      if (state === "completed") notify(`已下载“${name}”`);
+      else if (state === "cancelled") setToast({ icon: "download", message: "已取消下载" });
+      else if (state === "interrupted") notify(`“${name}”下载中断，请重新下载`, true);
+      else notify(`“${name}”已发送，请在浏览器的下载列表中查看`);
+    });
+  }, []);
   const [tabScrollMetrics, setTabScrollMetrics] = useState({ scrollLeft: 0, scrollWidth: 0, clientWidth: 0 });
   const [tabScrollbarDragging, setTabScrollbarDragging] = useState(false);
   const [tabMenuOpen, setTabMenuOpen] = useState(false);
@@ -2952,8 +2967,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** `alert`: something still needs the teacher, so it does not carry the usual tick. */
   function notify(message: string, alert = false) {
-    setToast({ message, alert });
-    window.setTimeout(() => setToast(null), 2200);
+    setToast({ message, icon: alert ? "alert" : "check" });
   }
 
   function resizeSidebar(side: SidebarSide, requestedWidth: number) {
@@ -3824,10 +3838,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     // Another device saves the files instead; what it saves is what is saved here, open editors' changes first.
     ...(window.chalkLee.browser?.remote ? {
       onDownload: (paths: string[]) => {
+        const preparing = window.setTimeout(() => setToast({ icon: "download", message: "正在准备下载…" }), 300);
         void (async () => {
           for (const path of paths) (await prepareWorkspaceEditors(path, true))();
-          await window.chalkLee.browser!.downloadEntries(paths);
-        })().catch(error => notify(errorMessage(error)));
+          const name = await window.chalkLee.browser!.downloadEntries(paths);
+          setToast({ icon: "download", message: `正在下载“${name}”…` });
+        })().catch(error => notify(errorMessage(error), true)).finally(() => window.clearTimeout(preparing));
       }
     } : {
       onReveal: (path: string) => { void window.chalkLee.revealWorkspaceEntry(path).catch(error => notify(errorMessage(error))); },
@@ -5378,7 +5394,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {newDocumentPick ? <ChalkLeeNewDocumentDialog name={newDocumentPick.name} layouts={newDocumentPick.layouts}
         onPick={settleNewDocumentPick} onClose={() => settleNewDocumentPick("cancel")} /> : null}
       <IconTooltipLayer />
-      {toast ? <div className="complete-toast">{toast.alert ? <AlertCircle size={16} /> : <CircleCheck size={16} />}{toast.message}</div> : null}
+      {toast ? <div className="complete-toast" role="status">
+        {toast.icon === "alert" ? <AlertCircle size={16} /> : toast.icon === "download" ? <Download size={16} /> : <CircleCheck size={16} />}
+        <span>{toast.message}</span>
+      </div> : null}
       <BrowserConnectionNotice />
     </main>
     </ChalkLeePropertiesToggleContext.Provider>

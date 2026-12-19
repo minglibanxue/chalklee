@@ -36,6 +36,10 @@ function remoteSession() {
     });
     item.once("done", (_done, state) => {
       if (window && !window.isDestroyed()) window.setProgressBar(-1);
+      if (!contents.isDestroyed() && state !== "interrupted" && /^https?:\/\/[^/]+\/api\/download\//.test(item.getURL())) {
+        const name = path.basename(item.getSavePath()) || item.getFilename();
+        contents.send("remote-window:download", { name, state });
+      }
       if (state === "completed") { if (process.platform === "darwin") app.dock?.downloadFinished(item.getSavePath()); return; }
       if (state === "interrupted" && window && !window.isDestroyed()) {
         void dialog.showMessageBox(window, { type: "warning", message: `“${item.getFilename()}”没有下载完。`, detail: "可能是网络断开，或那台电脑上的文件正在改动，请重新下载。" });

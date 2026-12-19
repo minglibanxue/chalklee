@@ -162,6 +162,33 @@ describe("the editor page in a development run", () => {
 describe("downloads for a paired device", () => {
   const offer = (text: string, name = "期中 试卷.pdf") => server.offerDownload({ name, open: async () => ({ size: Buffer.byteLength(text), stream: Readable.from([Buffer.from(text)]) }) });
 
+  it("reports a transfer once to its requesting tab, never for a probe or to another tab", async () => {
+    const token = await pair();
+    const page = crypto.randomUUID(), other = crypto.randomUUID();
+    const events = async (id: string) => (await send("/api/events?since=0", {
+      headers: { Authorization: `Bearer ${token}`, "X-ChalkLee-Page": id }
+    })).json.events;
+    const link = server.offerDownload({ name: "讲义.pdf", open: async () => ({
+      size: 3, stream: Readable.from([Buffer.from("pdf")])
+    }) }, page);
+    await send(link, { method: "HEAD" });
+    expect(await events(page)).toEqual([]);
+    await send(link);
+    await send(link);
+    expect(await events(other)).toEqual([]);
+    expect(await events(page)).toEqual([expect.objectContaining({
+      channel: "workspace:download-status", value: { name: "讲义.pdf", state: "sent" }
+    })]);
+  });
+
+  it("reports an interruption when the file is gone before the browser downloads it", async () => {
+    const token = await pair(), page = crypto.randomUUID();
+    const link = server.offerDownload({ name: "资料.zip", open: async () => { throw new Error("文件已移走"); } }, page);
+    expect((await send(link)).status).toBe(409);
+    const reply = await send("/api/events?since=0", { headers: { Authorization: `Bearer ${token}`, "X-ChalkLee-Page": page } });
+    expect(reply.json.events.map((event: any) => event.value)).toEqual([{ name: "资料.zip", state: "interrupted" }]);
+  });
+
   it("sends the file through its link, named for saving, and asks for the link again only within two minutes", async () => {
     const link = offer("%PDF-1.7 content");
     const head = await new Promise<Record<string, unknown>>((resolve, reject) => request(`${base}${link}`, { method: "HEAD" }, response => resolve(response.headers)).on("error", reject).end());

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { APPEARANCE_ARGUMENT, inheritWindowAppearance } from "../shared/windowAppearance";
-import type { WindowControlsApi, WindowControlState } from "../shared/contracts";
+import type { WindowControlsApi, WindowControlState, WorkspaceDownloadNotice } from "../shared/contracts";
 
 // Sandboxed preloads must run independently, without requiring a common script.
 const windowControls: WindowControlsApi = {
@@ -24,7 +24,13 @@ if (process.platform === "darwin" || controls) {
   }, { once: true });
 }
 
+// Only the saved name is reported to the editor. The local path stays in the main process.
 contextBridge.exposeInMainWorld("chalkLeeRemoteWindow", {
   windowControls: controls ? windowControls : undefined,
+  onDownload: (listener: (notice: WorkspaceDownloadNotice) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, notice: WorkspaceDownloadNotice) => listener(notice);
+    ipcRenderer.on("remote-window:download", handler);
+    return () => ipcRenderer.removeListener("remote-window:download", handler);
+  },
   paste: () => ipcRenderer.invoke("remote-window:paste") as Promise<boolean>
 });

@@ -286,6 +286,12 @@ export interface WindowControlsApi {
   onState(listener: (state: WindowControlState) => void): () => void;
 }
 
+/** Only a desktop window can confirm that the file was saved to disk. */
+export interface WorkspaceDownloadNotice {
+  name: string;
+  state: "sent" | "interrupted" | "completed" | "cancelled";
+}
+
 export interface ChalkLeeDesktopApi {
   platform: string;
   /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
@@ -299,7 +305,8 @@ export interface ChalkLeeDesktopApi {
     /** Files from the device showing the page, copied into a workspace folder as files dropped from Finder are. */
     uploadFiles(files: File[], directoryPath: string): Promise<WorkspaceImportResult>;
     /** On another device: saves workspace files there as they are, one file as itself and folders or several as a ZIP. */
-    downloadEntries(paths: string[]): Promise<void>;
+    downloadEntries(paths: string[]): Promise<string>;
+    onDownload(listener: (notice: WorkspaceDownloadNotice) => void): () => void;
   };
   /** Present only on Windows. */
   windowControls?: WindowControlsApi;

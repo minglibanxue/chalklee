@@ -120,12 +120,12 @@ export class LocalAgentServer {
   private externalRequests = new Map<string, AbortController>();
   private runs = new Map<string, { token: string; createMcp(): McpServer | Promise<McpServer>; connections: Set<McpServer>; dispose(): void }>();
   private sequence = 0;
-  private events: { sequence: number; channel: string; json: string; bytes: number; key?: string }[] = [];
+  private events: { sequence: number; channel: string; json: string; bytes: number; key?: string; page?: string }[] = [];
   /** Changes with every start, so a page still open from an earlier run knows to read everything again. */
   private readonly instance = randomBytes(8).toString("hex");
   private eventWaiters = new Set<() => void>();
   private pages = new Map<string, { seen: number; waiting: number }>();
-  private downloads = new Map<string, { download: BrowserDownload; expires: number }>();
+  private downloads = new Map<string, { download: BrowserDownload; expires: number; page?: string }>();
   private mcpEnabled = true;
   private closed = false;
   origin = "";
@@ -150,11 +150,11 @@ export class LocalAgentServer {
    * A link a paired device opens to save a file as it streams, without holding it in the page: the page cannot
    * send its credential with a download, so the link itself is the credential, long, random and short-lived.
    */
-  offerDownload(download: BrowserDownload) {
+  offerDownload(download: BrowserDownload, page?: string) {
     const now = Date.now();
     for (const [id, offered] of this.downloads) if (offered.expires < now) this.downloads.delete(id);
     const id = randomBytes(24).toString("hex");
-    this.downloads.set(id, { download, expires: now + DOWNLOAD_LINK_MS });
+    this.downloads.set(id, { download, page, expires: now + DOWNLOAD_LINK_MS });
     return `/api/download/${id}`;
   }
   get remoteListening() { return Boolean(this.remoteServer?.listening); }
@@ -238,7 +238,7 @@ export class LocalAgentServer {
       }
     };
   }
-  publish(channel: string, value: unknown) {
+  publish(channel: string, value: unknown, page?: string) {
     const sequence = this.sequence + 1;
     const json = JSON.stringify({ sequence, channel, value: encodeBrowserWire(value) });
     // Snapshots replace their earlier copy. Replaying every conversion progress tick
@@ -246,7 +246,7 @@ export class LocalAgentServer {
     // string limit when a browser connects. Commands and file changes keep order.
     const key = snapshotKey(channel, value);
     if (key) this.events = this.events.filter(event => event.key !== key);
-    this.events.push({ sequence, channel, json, bytes: Buffer.byteLength(json), ...(key ? { key } : {}) });
+    this.events.push({ sequence, channel, page, json, bytes: Buffer.byteLength(json), ...(key ? { key } : {}) });
     this.sequence = sequence;
     if (this.events.length > 500) this.events.shift();
     for (const wake of [...this.eventWaiters]) wake();
@@ -406,7 +406,7 @@ export class LocalAgentServer {
           if (response.destroyed || this.closed) return;
         }
       } finally { if (page) this.seePage(page, -1); }
-      const pending = this.events.filter(event => event.sequence > since);
+      const pending = this.events.filter(event => event.sequence > since && (!event.page || event.page === page));
       const batch: typeof pending = []; let bytes = 0;
       for (const event of pending) {
         // An individual document edit remains whole. Subsequent large edits
@@ -447,9 +447,17 @@ export class LocalAgentServer {
       response.end("下载链接已失效，请重新下载。"); return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") { response.writeHead(405, { Allow: "GET, HEAD" }); response.end(); return; }
+    // Only the requesting tab gets feedback. A browser can probe with HEAD or repeat the GET
+    // before saving. Finishing the response confirms transmission, not a save on the device.
+    const report = (state: "sent" | "interrupted") => {
+      if (!offered.page || request.method !== "GET") return;
+      this.publish("workspace:download-status", { state, name: offered.download.name }, offered.page);
+      if (state === "sent") offered.page = undefined;
+    };
     let body: { size: number; stream: Readable };
     try { body = await offered.download.open(); }
     catch (error) {
+      report("interrupted");
       response.writeHead(409, { "Content-Type": "text/plain; charset=utf-8" });
       response.end(error instanceof Error ? error.message : "文件读取失败，请重新下载。"); return;
     }
@@ -457,7 +465,12 @@ export class LocalAgentServer {
     if (request.method === "HEAD") { body.stream.destroy(); response.end(); return; }
     // A file changed or gone partway ends the response short, which the browser reports as a failed download.
     body.stream.on("error", () => response.destroy());
-    response.on("close", () => body.stream.destroy());
+    let bytes = 0;
+    body.stream.on("data", chunk => { bytes += Buffer.byteLength(chunk); });
+    response.once("close", () => {
+      body.stream.destroy();
+      report(response.writableFinished && bytes === body.size ? "sent" : "interrupted");
+    });
     body.stream.pipe(response);
   }
 
