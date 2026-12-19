@@ -6,6 +6,8 @@ export interface TextStyle {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  wavy?: boolean; // The underline is a wavy one.
+  emphasis?: boolean; // Dots (or another mark) set at each character.
   strike?: boolean;
   color?: string;
   background?: string;

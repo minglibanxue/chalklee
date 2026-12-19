@@ -35,6 +35,8 @@ function setTextStyle(el: HTMLElement, style: TextStyle) {
   if (style.bold !== undefined) el.style.fontWeight = style.bold ? "bold" : "normal";
   if (style.italic !== undefined) el.style.fontStyle = style.italic ? "italic" : "normal";
   el.style.textDecoration = [style.underline ? "underline" : "", style.strike ? "line-through" : ""].join(" ").trim();
+  if (style.underline && style.wavy) { el.style.textDecorationStyle = "wavy"; el.style.textDecorationThickness = ".06em"; el.style.textUnderlineOffset = ".16em"; }
+  if (style.emphasis) { el.style.setProperty("text-emphasis", "filled dot"); el.style.setProperty("text-emphasis-position", "under right"); }
   if (style.color) el.style.color = style.color;
   // Highlight belongs to run glyphs, not to the full-width paragraph strut.
   const background = el.tagName !== "P" && style.highlight && style.highlight !== "none" ? style.highlight : style.background;

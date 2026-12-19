@@ -21,10 +21,11 @@ const highlights: Record<string, string> = { black: "#000000", blue: "#0000ff", 
 function defined<T extends object>(value: T): T { return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T; }
 function readRunProperties(n: XmlNode | undefined, theme: WordTheme): TextStyle {
   const font = child(n, "rFonts"), size = number(value(n, "sz"));
+  const line = child(n, "u") ? value(n, "u") ?? "single" : undefined, emphasis = value(n, "em");
   const vertical = value(n, "vertAlign"), highlight = value(n, "highlight");
   return defined({ font: theme.font(font?.attrs.eastAsiaTheme, true, child(n, "lang")?.attrs.eastAsia) ?? font?.attrs.eastAsia,
     latinFont: theme.font(font?.attrs.asciiTheme, false) ?? font?.attrs.ascii ?? theme.font(font?.attrs.hAnsiTheme, false) ?? font?.attrs.hAnsi,
-    size: size === undefined ? undefined : size * 2 / 3, bold: enabled(child(n, "b")), italic: enabled(child(n, "i")), underline: enabled(child(n, "u")), strike: enabled(child(n, "strike")),
+    size: size === undefined ? undefined : size * 2 / 3, bold: enabled(child(n, "b")), italic: enabled(child(n, "i")), underline: enabled(child(n, "u")), wavy: line === undefined ? undefined : /^wav/.test(line), emphasis: emphasis === undefined ? undefined : emphasis !== "none", strike: enabled(child(n, "strike")),
     color: theme.color(child(n, "color")), background: theme.color(child(n, "shd"), true), highlight: highlight !== undefined && Object.hasOwn(highlights, highlight) ? highlights[highlight] : undefined, vertical: vertical === "subscript" ? "sub" : vertical === "superscript" ? "super" : undefined,
     offset: number(value(n, "position")) === undefined ? undefined : Number(value(n, "position")) * 2 / 3, spacing: px(value(n, "spacing")), hidden: enabled(child(n, "vanish")) });
 }

@@ -18,7 +18,8 @@ function applyText(style: TextStyle, props: Property[], fonts: string[]): TextSt
       case 0x0835: result.bold = toggle(result.bold); break;
       case 0x0836: result.italic = toggle(result.italic); break;
       case 0x0837: result.strike = toggle(result.strike); break;
-      case 0x2a3e: result.underline = d.u8(0) > 0; break;
+      case 0x2a3e: result.underline = d.u8(0) > 0; result.wavy = [11, 27, 43].includes(d.u8(0)); break;
+      case 0x2a34: result.emphasis = d.u8(0) > 0; break;
       case 0x4a43: result.size = d.u16(0) * 2 / 3; break;
       case 0x4a4f: case 0x4a50: case 0x4a51: if (fonts[d.u16(0)]) result.font = fonts[d.u16(0)]; break;
       case 0x2a42: result.color = `#${palette[d.u8(0)] ?? "000000"}`; break;
