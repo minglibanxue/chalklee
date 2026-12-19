@@ -187,7 +187,7 @@ export function docxSolutionLook(css: string | undefined): { text?: string; answ
  * A box's title as its style draws it: the words, and the number a badge sets apart. `bare` prints no 【】 round them,
  * and `beside` stands it to the left of the first line, as 例1 before its question.
  */
-export function docxBoxTitleLook(style: ChalkLeeBoxStyle): { label: DocxWords; number: DocxWords; bare: boolean; beside: boolean } {
+export function docxBoxTitleLook(style: ChalkLeeBoxStyle): { label: DocxWords; number: DocxWords; bare: boolean; beside: boolean; hidden: boolean } {
   const title = "[data-chalklee-box] > [data-chalklee-frame-label]";
   const read = (part: string) => wordsOf(chalkLeeCssDeclarations(style.css, [`${title}${part}`]));
   const rule = chalkLeeCssDeclarations(style.css, [title]), whole = wordsOf(rule), accent = docxColor(style.frame?.accentColor ?? style.border?.color) ?? undefined;
@@ -197,6 +197,8 @@ export function docxBoxTitleLook(style: ChalkLeeBoxStyle): { label: DocxWords; n
   return {
     label: legible({ ...base, ...read(" > .chalklee-question-frame-label-text") }), number: legible({ ...base, ...read(" > [data-chalklee-frame-number]") }),
     bare: chalkLeeCssDeclarations(style.css, [`${title} > [data-chalklee-frame-bracket]`]).get("display") === "none",
+    // A look that prints no title (不加框), as the paper shows none.
+    hidden: rule.get("display") === "none",
     beside: style.frame?.labelPosition === "left" || /^calc\(\s*100%/.test(rule.get("right") ?? "")
   };
 }

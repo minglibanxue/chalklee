@@ -8,6 +8,7 @@ import { createChalkLeeDocx, type DocxExportOptions } from "./docxExport";
 import { chalkLeeDesignWithHeadingLevelLook } from "./headingPresets";
 import { chalkLeeLayoutSampleDocument } from "./layoutSample";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
+import { CHALKLEE_BOX_PRESETS, CHALKLEE_KNOWLEDGE_BOX_PRESET, chalkLeeBoxPresetStyleName } from "./boxPresets";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
@@ -173,6 +174,18 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(exported)).split("\n").filter(line => /选择正确的结果|等量关系/.test(line))).toEqual(["例1\t选择正确的结果", "方法 先找等量关系"]);
     // A box with neither frame nor tint adds no table around its content.
     expect(await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string")).not.toContain("<w:tbl>");
+  });
+
+  it("writes words set as knowledge in a 不加框 知识 栏目 as plain paragraphs, its title word left out as on the paper", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const plain = CHALKLEE_BOX_PRESETS.find(preset => preset.id === CHALKLEE_KNOWLEDGE_BOX_PRESET)!;
+    document.appearance.boxStyles = { [chalkLeeBoxPresetStyleName(plain.id)]: plain.style };
+    document.content.content.push({ type: "box", attrs: { id: "box_k", styleRef: chalkLeeBoxPresetStyleName(plain.id), label: "知识" }, content: [paragraph("p", "同旁内角互补，两直线平行。")] } as never);
+    const exported = await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader);
+    expect(text(await parseDocx(exported)).split("\n").filter(Boolean)).toContain("同旁内角互补，两直线平行。");
+    const xml = await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string");
+    expect(xml).not.toContain("<w:tbl>");
+    expect(xml).not.toMatch(/>知识</);
   });
 
   it("writes a question's note under it after 【备注】 unless it is left out", async () => {

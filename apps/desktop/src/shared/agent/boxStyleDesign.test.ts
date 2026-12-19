@@ -19,7 +19,7 @@ describe("box styles written by ChalkLee AI", () => {
 
   it("refuse CSS that breaks the rules, naming the style", () => {
     expect(() => patchAgentDesign(document(), { boxStyles: { "box.web": { css: "[data-chalklee-box] { background: url(https://example.com/a.png); }" } } }))
-      .toThrow("框样式 box.web 的 css");
+      .toThrow("栏目样式 box.web 的 css");
     expect(() => patchAgentDesign(document(), { boxStyles: { "box.loose": { css: "p { color: red; }" } } })).toThrow("[data-chalklee-box]");
   });
 

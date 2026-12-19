@@ -51,6 +51,18 @@ describe("marked knowledge", () => {
     expect(knowledgeBlocks(document, file.relativePath, "k1")!.blocks.map(block => (block.attrs as { id: string }).id)).toEqual(["k1", "m1", "m1p", "big"]);
   });
 
+  it("names words set as knowledge by their own words, not by the 知识 栏目 they are in", () => {
+    const document = documentWith([
+      box("kb", "知识", paragraph("kbp", "同旁内角互补，两直线平行。")),
+      heading("h", 2, "【考点】平行线的判定", { knowledge: { lastBlockId: "hb" } }),
+      box("hb", "知识", paragraph("hbp", LONG))
+    ], true);
+    (document.content.content[0] as { attrs: Record<string, unknown> }).attrs.knowledge = {};
+    const entries = extractKnowledgeEntries(document, file);
+    expect(entries.map(entry => entry.title)).toEqual(["同旁内角互补，两直线平行。", "【考点】平行线的判定"]);
+    expect(entries[1].text).toContain("滑片向右移动");
+  });
+
   it("runs a mark without its last block to the next question, mark or heading at its level, never into a question", () => {
     const document = handout(true, { k1: {}, k2p: { lastBlockId: "ex" } });
     const entries = extractKnowledgeEntries(document, file);

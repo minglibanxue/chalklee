@@ -57,7 +57,7 @@ export function chalkLeeBoxKindOf(layout: ChalkLeeEditorLayout | null, styleRef:
   const style = chalkLeeBoxStyleName(layout, styleRef);
   const shape = chalkLeeBoxStyle(layout, styleRef);
   const look = style && shape ? chalkLeeBoxStyleTitle(style, shape, layout?.boxStyleRef ?? undefined) : "默认";
-  return { key: chalkLeeBoxKindKey(style, word), style, word, name: word || (look === "默认" ? "框" : look), look };
+  return { key: chalkLeeBoxKindKey(style, word), style, word, name: word || (look === "默认" ? "栏目" : look), look };
 }
 
 /** Reads the type of each box of a document. */

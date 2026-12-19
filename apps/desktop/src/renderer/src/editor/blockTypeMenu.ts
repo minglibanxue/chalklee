@@ -1,4 +1,5 @@
 import type { EditorState } from "@tiptap/pm/state";
+import { CHALKLEE_KNOWLEDGE_WORD } from "./knowledgeBoxes";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { CHALKLEE_ROLE_VALUE, chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
@@ -51,6 +52,8 @@ export type ChalkLeeTypeOffers = {
   inKnowledge?: boolean;
   /** The framed types the paragraph, or the paragraphs selected, can be made; none for words in a question. */
   frames?: ChalkLeeFrameChoices | null;
+  /** The 栏目 the menu is for, listed though it is 知识. */
+  frameKept?: string;
   /** A paragraph the teacher formatted by hand: its kind's name, and whether others of the kind can take its look. */
   look?: ChalkLeeKindLookChoice | null;
   /** 更多 was chosen: every type is listed. */
@@ -77,9 +80,15 @@ function usedOnPaper(doc: EditorState["doc"]) {
   return { levels, roles };
 }
 
-/** The framed types as menu choices, under 知识. */
-function frameOptions(frames: ChalkLeeFrameChoices, more: boolean, group: string): AppSelectOption[] {
-  return frames.filter(kind => more || kind.common).map(kind => ({ value: kind.key, label: kind.name, group }));
+/** The 栏目 as menu choices: 知识 first, which also makes the words knowledge, then 方法, 注意 and the paper's own. */
+function frameOptions(frames: ChalkLeeFrameChoices, more: boolean, group: string, knowledge: boolean, kept?: string): AppSelectOption[] {
+  return [
+    ...knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: CHALKLEE_KNOWLEDGE_WORD, group, title: "放进知识栏目，可在题库中搜到" }] : [],
+    // Where 知识 above makes the words knowledge, the paper's own 知识 栏目 is that choice; the one in hand stays listed.
+    ...frames.filter(kind => (more || kind.common) && (!knowledge || kind.word !== CHALKLEE_KNOWLEDGE_WORD || kind.key === kept))
+      .sort((a, b) => Number(b.word === CHALKLEE_KNOWLEDGE_WORD) - Number(a.word === CHALKLEE_KNOWLEDGE_WORD))
+      .map(kind => ({ value: kind.key, label: kind.name, group }))
+  ];
 }
 
 /** 更多, after the rest, where something is left to show. */
@@ -114,8 +123,7 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     // First what can be done to the paragraph here, nearest the tag: where a menu opened on a paragraph formatted by
     // hand is likeliest to be for, and 排版.
     ...lookOptions(offers.look),
-    // Paragraphs selected made one piece of knowledge, each keeping its type; or the piece the caret is in undone.
-    ...offers.knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: "设为知识", group: ACTIONS, action: true, title: "这几段算作一条知识，可在题库中搜到" }] : [],
+    // The piece of knowledge the caret is in undone: its 知识 栏目 go, its words stay.
     ...offers.inKnowledge ? [{ value: CHALKLEE_TYPE_UNKNOWLEDGE, label: "不是知识", group: ACTIONS, action: true, title: "只去掉知识标记，内容留在原处" }] : [],
     ...typesetOption(offers.typeset),
     { value: "paragraph", label: offers.inKnowledge ? "知识" : "正文", meta: key(0), group: "" },
@@ -137,9 +145,9 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
       value: CHALKLEE_TYPE_JOIN, label: `并入${question.name}`, group: " ", action: true,
       title: `把选中的选项、答案和解析放回${question.name}`
     }] : [],
-    // What a paragraph is written for, and what is framed: 导语, 要点, 学习目标, 注意, 方法.
+    // What a paragraph is written for: 注释, 引用; then the 栏目: 知识, 学习目标, 注意, 方法.
     ...roleOptions(ROLES.filter(name => name !== "subtitle"), "  "),
-    ...frameOptions(frames, more, "  "),
+    ...frameOptions(frames, more, "      ", Boolean(offers.knowledge), offers.frameKept),
     ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),
     ...moreOption(more, hidden)
   ];

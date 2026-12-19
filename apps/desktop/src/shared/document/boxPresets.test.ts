@@ -5,9 +5,9 @@ import { createEmptyChalkLeeDocument } from "./newDocument";
 
 describe("box style presets", () => {
   it("cover every group with unique names, and their CSS passes the same checks as any box style", () => {
-    expect(CHALKLEE_BOX_PRESETS).toHaveLength(30);
-    expect(new Set(CHALKLEE_BOX_PRESETS.map(preset => preset.id)).size).toBe(30);
-    expect(new Set(CHALKLEE_BOX_PRESETS.map(preset => preset.name)).size).toBe(30);
+    expect(CHALKLEE_BOX_PRESETS).toHaveLength(31);
+    expect(new Set(CHALKLEE_BOX_PRESETS.map(preset => preset.id)).size).toBe(31);
+    expect(new Set(CHALKLEE_BOX_PRESETS.map(preset => preset.name)).size).toBe(31);
     expect(new Set(CHALKLEE_BOX_PRESETS.map(preset => preset.group))).toEqual(new Set(CHALKLEE_BOX_PRESET_GROUPS));
     for (const preset of CHALKLEE_BOX_PRESETS) {
       if (preset.style.css) expect(() => validateChalkLeeBoxStyleCss(preset.style.css!), preset.name).not.toThrow();

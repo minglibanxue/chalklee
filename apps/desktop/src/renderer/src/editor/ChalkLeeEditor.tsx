@@ -73,7 +73,8 @@ import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT } from "./ChalkLeeFrameLabel";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { chalkLeeUnwrapKnowledge, chalkLeeWrapKnowledge } from "./knowledgeBoxes";
+import { applyChalkLeeKnowledgeMarks, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRange, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
@@ -1618,7 +1619,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const box = paperRef.current.querySelector<HTMLElement>(`.chalklee-box[data-node-id="${CSS.escape(id)}"]`);
     if (!box) { setSampleHover(null); return; }
     const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
-    showSampleHover(box, title || "框");
+    showSampleHover(box, title || "栏目");
   }, [showSampleHover]);
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
   if (paperSubject?.kind === "question" && paperSubject.id !== heldQuestionId) setHeldQuestionId(paperSubject.id);
@@ -1645,7 +1646,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const inspectorBoxes = useMemo(() => {
     const boxes: ChalkLeeInspectorBox[] = [];
     editorDoc?.forEach(node => {
-      if (node.type.name === "box") boxes.push({ id: String(node.attrs.id), label: chalkLeeBoxLabel(layout, node.attrs).trim() || `第 ${boxes.length + 1} 个框` });
+      if (node.type.name === "box") boxes.push({ id: String(node.attrs.id), label: chalkLeeBoxLabel(layout, node.attrs).trim() || `第 ${boxes.length + 1} 个栏目` });
     });
     const previous = boxesRef.current;
     if (previous.length !== boxes.length || previous.some((box, index) => box.id !== boxes[index].id || box.label !== boxes[index].label)) boxesRef.current = boxes;
@@ -1662,7 +1663,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const id = String(node.attrs.id);
       const rawLabel = chalkLeeBoxLabel(layout, node.attrs).trim();
       const isDefault = isDefaultSampleBoxLabel(node.attrs.label);
-      const label = isDefault ? DEFAULT_SAMPLE_BOX_LABEL : rawLabel || `第 ${items.length + 1} 个框`;
+      const label = isDefault ? DEFAULT_SAMPLE_BOX_LABEL : rawLabel || `第 ${items.length + 1} 个栏目`;
       const styleName = chalkLeeBoxStyleName(layout, node.attrs.styleRef);
       const style = styleName ? styles[styleName] : undefined;
       const styleLabel = styleName && style ? chalkLeeBoxStyleTitle(styleName, style, defaultName) : "默认";
@@ -1714,7 +1715,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
     setOpenTemplateBoxId(null);
-    setEditorNotice(label ? `已删除“${label}”，这类标题将改用默认框，可撤销` : "已删除，可撤销");
+    setEditorNotice(label ? `已删除“${label}”，这类标题将改用默认栏目样式，可撤销` : "已删除，可撤销");
   }, [editor, layout]);
   const paperLabels = useMemo(() => {
     if (!isSample && !typesetting) return undefined;
@@ -1757,12 +1758,31 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (notice) setEditorNotice(notice);
     return true;
   }, [editor, knowledgeTitle, readKnowledge]);
+  // Knowledge is a 栏目: set, its words go into a 知识 栏目 as the mark is made; taken back, the 栏目 goes with the
+  // mark. Each is one step to undo.
   const dismissKnowledge = useCallback((span: ChalkLeeKnowledgePiece) => {
-    applyKnowledgeMarks(document => withoutKnowledge(document, knowledgePath, span.id), "已从知识中去掉，内容留在原处，可撤销");
-  }, [applyKnowledgeMarks, knowledgePath]);
-  const markKnowledge = useCallback((range: { firstId: string; lastId: string }) => {
-    applyKnowledgeMarks(document => withKnowledgeRange(document, knowledgePath, range.firstId, range.lastId), "已设为知识，可在题库中搜到，可撤销");
-  }, [applyKnowledgeMarks, knowledgePath]);
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const marks = withoutKnowledge(chalkLeeKnowledgeDocument(editor.state.doc, knowledgeTitle), knowledgePath, span.id);
+    if (!marks) return;
+    const transaction = applyChalkLeeKnowledgeMarks(editor.state.tr, marks);
+    chalkLeeUnwrapKnowledge(transaction, span.id, span.lastId);
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    readKnowledge();
+    setEditorNotice("已从知识中去掉，内容留在原处，可撤销");
+  }, [editor, knowledgePath, knowledgeTitle, readKnowledge]);
+  const markKnowledge = useCallback((range: { firstId: string; lastId: string }, retype = false) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const transaction = editor.state.tr;
+    const wrapped = chalkLeeWrapKnowledge(transaction, range.firstId, range.lastId, retype) ?? range;
+    const marks = withKnowledgeRange(chalkLeeKnowledgeDocument(transaction.doc, knowledgeTitle), knowledgePath, wrapped.firstId, wrapped.lastId);
+    if (!marks) return;
+    applyChalkLeeKnowledgeMarks(transaction, marks);
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    readKnowledge();
+    setEditorNotice("已设为知识，可在题库中搜到，可撤销");
+  }, [editor, knowledgePath, knowledgeTitle, readKnowledge]);
   const changeKnowledge = useCallback((id: string, patch: KnowledgeDetailsPatch) => {
     applyKnowledgeMarks(document => withKnowledgeDetails(document, knowledgePath, id, patch));
   }, [applyKnowledgeMarks, knowledgePath]);
@@ -3117,7 +3137,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       case "box": {
         setInsertMenuOpen(false);
         const transaction = chalkLeeInsertBoxTransaction(editor.state);
-        if (!transaction) { setEditorNotice("框只能加在题目以外的正文上"); return; }
+        if (!transaction) { setEditorNotice("栏目只能加在题目以外的正文上"); return; }
         editor.view.dispatch(closeHistory(transaction).scrollIntoView());
         editor.view.dispatch(closeHistory(editor.state.tr));
         editor.view.focus();

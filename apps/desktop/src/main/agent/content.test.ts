@@ -450,7 +450,7 @@ describe("agent boxes in handouts", () => {
     const wrapped = updateAgentBlocks(notes(), [{ wrap: ["goal_1"], label: "学习目标" }]).document;
     const inserted = insertAgentBlocks(wrapped, [paragraph("goal_3", "体会降次思想")], { after: "goal_1" });
     expect((inserted.content.content[2] as any).content.map((node: any) => node.attrs.id)).toEqual(["goal_1", "goal_3"]);
-    expect(() => insertAgentBlocks(wrapped, [{ type: "heading", attrs: { id: "x", level: 2 } }], { after: "goal_1" })).toThrow(/框里只能放/);
+    expect(() => insertAgentBlocks(wrapped, [{ type: "heading", attrs: { id: "x", level: 2 } }], { after: "goal_1" })).toThrow(/栏目（框）里只能放/);
     const emptied = removeAgentNodes(inserted, ["goal_1", "goal_3"]);
     expect(emptied.content.content.some(node => node.type === "box")).toBe(false);
   });

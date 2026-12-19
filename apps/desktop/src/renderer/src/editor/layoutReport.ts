@@ -8,7 +8,7 @@ import { chalkLeeQuestionNames } from "./questionNames";
 export function chalkLeeLayoutLabels(doc: ProseMirrorNode): Map<string, string> {
   const labels = new Map(chalkLeeQuestionNames(doc));
   doc.descendants(node => {
-    if (node.type.name === "box" && typeof node.attrs.id === "string") labels.set(node.attrs.id, node.attrs.label ? `“${node.attrs.label}”框` : "框");
+    if (node.type.name === "box" && typeof node.attrs.id === "string") labels.set(node.attrs.id, node.attrs.label ? `“${node.attrs.label}”栏目` : "栏目");
   });
   return labels;
 }
@@ -53,7 +53,7 @@ export function chalkLeeLayoutReport(paper: HTMLElement, page: ChalkLeePageAppea
     if (pageAt(rect.bottom - 1) === first) return;
     const heightAbove = gapHeightAbove ??= measureChalkLeeGapHeightAbove(content);
     const height = rect.height - heightAbove(rect.bottom) + heightAbove(rect.top);
-    report.split.push({ page: first + 1, kind, id, label: labels.get(id) ?? (kind === "box" ? "框" : "题目"), fitsOnPage: height <= body });
+    report.split.push({ page: first + 1, kind, id, label: labels.get(id) ?? (kind === "box" ? "栏目" : "题目"), fitsOnPage: height <= body });
   };
   for (const element of content.querySelectorAll<HTMLElement>(".chalklee-question-object[data-node-id], .chalklee-box[data-node-id]")) {
     // A group or box that runs on is named once, not again for each question inside it.

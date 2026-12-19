@@ -11,7 +11,7 @@ import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties
 import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
-const TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { document: "文档", question: "题目", box: "框", knowledge: "知识" };
+const TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { document: "文档", question: "题目", box: "栏目", knowledge: "知识" };
 /** On a template's sample paper the document's page is the template's. */
 const TEMPLATE_TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { ...TAB_NAMES, document: "模板" };
 
@@ -139,7 +139,7 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
     else onSelect?.(shownTab === "knowledge" ? "knowledge" : "box", target.id);
   };
   const steps = questionStepsShown ?? listedSteps;
-  const unit = shownTab === "box" ? "个框" : shownTab === "knowledge" ? "条知识" : "题";
+  const unit = shownTab === "box" ? "个栏目" : shownTab === "knowledge" ? "条知识" : "题";
   const selectionHeld = shownTab === "box" ? heldBox : shownTab === "knowledge" ? heldKnowledge : heldQuestion;
   // None selected yet in this document, the page takes the one in view rather than sending the teacher to the paper;
   // quietly, as the teacher did not ask: selecting a whole question or piece would let a keystroke replace it.
@@ -184,7 +184,7 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
           {paged ? <div className="inspector-page" id={`${id}-selection`} role="tabpanel" aria-labelledby={`${id}-${shownTab === "document" ? "question" : shownTab}-tab`} hidden={shownPage !== "selection"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.selection = element; }} className="chalklee-question-settings-scroll">
               <div ref={questionInspector.setHost} className="inspector-selection-host" />
-              {selectionHeld ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title={shownTab === "box" ? "在纸上选中框" : shownTab === "knowledge" ? "在纸上选中知识" : "在纸上选中题目"} />}
+              {selectionHeld ? null : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title={shownTab === "box" ? "在纸上选中栏目" : shownTab === "knowledge" ? "在纸上选中知识" : "在纸上选中题目"} />}
             </SidebarOverlayScrollArea>
             <div ref={questionInspector.setSubpageHosts?.selection} className="inspector-subpage-host" />
           </div> : null}

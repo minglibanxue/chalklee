@@ -24,7 +24,7 @@ const doc = schema.nodes.doc.create({ runtimeLayout: layout }, [
 describe("带框的类型", () => {
   it("lists each type once, by its style and its title without the number", () => {
     expect(chalkLeeBoxKinds(doc).map(kind => [kind.name, kind.look, kind.count])).toEqual([
-      ["例", "例题框", 2], ["变式", "例题框", 1], ["注意", "注意", 1], ["框", "默认", 1], ["学习目标", "默认", 1], ["归纳", "默认", 2]
+      ["例", "例题框", 2], ["变式", "例题框", 1], ["注意", "注意", 1], ["栏目", "默认", 1], ["学习目标", "默认", 1], ["归纳", "默认", 2]
     ]);
   });
 
@@ -36,7 +36,7 @@ describe("带框的类型", () => {
 
   it("offers the paper's types, its template's, and 学习目标, 注意 and 方法 where it has none like them", () => {
     const choices = chalkLeeBoxKindChoices(doc);
-    expect(choices.filter(kind => kind.common).map(kind => kind.name)).toEqual(["学习目标", "注意", "方法", "例", "变式", "框", "归纳"]);
+    expect(choices.filter(kind => kind.common).map(kind => kind.name)).toEqual(["学习目标", "注意", "方法", "例", "变式", "栏目", "归纳"]);
     // 方法 is offered in the default look. Of the template's own, 例题 is like the paper's 例 and the numbered 实验步骤 is
     // its plain twin: only 实验步骤 waits under 更多.
     expect(choices.find(kind => kind.name === "方法")).toMatchObject({ style: null, word: "方法" });

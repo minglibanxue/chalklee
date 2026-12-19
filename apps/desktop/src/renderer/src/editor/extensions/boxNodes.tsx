@@ -137,7 +137,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     const transaction = at === null ? null : chalkLeeDeleteBoxTransaction(editor.state, at);
     if (transaction) {
       editor.view.dispatch(transaction.scrollIntoView());
-      dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "框");
+      dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "栏目");
     }
   };
   // On a paper a box's look is laid out in 排版, for all boxes of its kind; a template's sample box keeps its own page.
@@ -182,9 +182,9 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
           window.requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus(); });
         }
       }}>
-        <div ref={barRef} className="chalklee-box-bar" role="toolbar" aria-label="框的操作">
+        <div ref={barRef} className="chalklee-box-bar" role="toolbar" aria-label="栏目的操作">
           {showStyleButton ? isTemplate ? <button type="button" className={properties.shownTab === "box" && selected ? "selected" : undefined}
-            title="框的样式" aria-label="框的样式" aria-pressed={properties.shownTab === "box" && selected}
+            title="栏目的样式" aria-label="栏目的样式" aria-pressed={properties.shownTab === "box" && selected}
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => { selectBox(); properties.showProperties("box"); })}><Palette size={15} strokeWidth={1.9} /></button>
             : <button type="button" title="排版这一种" aria-label="排版这一种"
@@ -193,7 +193,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
               <Palette size={15} strokeWidth={1.9} /></button> : null}
           {!isTemplate ? <>
             {showStyleButton ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
-            <button type="button" className="chalklee-box-bar-delete" title="删除框和其中的内容（可撤销）" aria-label="删除框"
+            <button type="button" className="chalklee-box-bar-delete" title="删除栏目和其中的内容（可撤销）" aria-label="删除栏目"
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setDeletePreview(true)}
               onMouseLeave={() => setDeletePreview(false)}
@@ -473,7 +473,7 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
       const transaction = chalkLeeDeleteBoxTransaction(this.editor.state, this.editor.state.selection.from);
       if (!transaction) return false;
       this.editor.view.dispatch(transaction);
-      dispatchChalkLeeFreeAuthoringStatus(this.editor.view, "part-deleted", "框");
+      dispatchChalkLeeFreeAuthoringStatus(this.editor.view, "part-deleted", "栏目");
       return true;
     };
     return {

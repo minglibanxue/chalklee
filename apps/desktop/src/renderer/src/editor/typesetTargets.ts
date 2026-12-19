@@ -49,7 +49,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
   const box = within(root, target.closest<HTMLElement>(".chalklee-box[data-node-id]"));
   if (box && !target.closest(".chalklee-box-content > *")) {
     const word = chalkLeeBoxTitleWord(box.querySelector(".chalklee-question-frame-label-text")?.textContent ?? "");
-    return { kind: CHALKLEE_TYPESET_BOX, label: word || "框", element: box };
+    return { kind: CHALKLEE_TYPESET_BOX, label: word || "栏目", element: box };
   }
   // The class of the question under the pointer: the innermost that has one, a group's subquestions going with it.
   const question = within(root, target.closest<HTMLElement>(".chalklee-question-object"));

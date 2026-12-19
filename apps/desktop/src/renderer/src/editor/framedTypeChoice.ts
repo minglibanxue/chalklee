@@ -1,7 +1,7 @@
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, chalkLeeParagraphTypeOptions
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_KNOWLEDGE, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, chalkLeeParagraphTypeOptions, type ChalkLeeTypesetOffer
 } from "./blockTypeMenu";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindReader } from "./boxKinds";
 import { chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
@@ -11,8 +11,8 @@ import { CHALKLEE_CATEGORY_VALUE, chalkLeeCategoryOfChoice, chalkLeeSetCategoryT
 import { chalkLeeMarkQuestionsTransaction, chalkLeeQuestionMarkOffer } from "./questionMarking";
 
 /**
- * A framed block (注意, 方法) is one of the paragraph types, so its tag lists every type as any paragraph's does. Another
- * framed type changes the frame; 正文 takes the frame off; a list stays in the frame, as lists are ways of writing 正文;
+ * A 栏目 (知识, 注意, 方法) is one of the paragraph types, so its tag lists every type as any paragraph's does. Another
+ * 栏目 changes it, 知识 making it knowledge too; 正文 takes the 栏目 off; a list stays in the frame, as lists are ways of writing 正文;
  * anything else (a 标题, 副标题, a class of question) is what everything in the frame becomes, the frame going.
  */
 const LISTS = new Set(["ordered", "bullet"]);
@@ -38,8 +38,8 @@ export function chalkLeeFramedKnowledgeOffer(state: EditorState, at: number): bo
 }
 
 /** The menu of a framed block's tag: every paragraph type, its own framed type chosen. */
-export function chalkLeeFramedTypeOptions(state: EditorState, at: number, { knowledge = false, more = false, shortcut }: {
-  knowledge?: boolean; more?: boolean; shortcut?(level: number): string;
+export function chalkLeeFramedTypeOptions(state: EditorState, at: number, { knowledge = false, inKnowledge = false, more = false, shortcut, typeset }: {
+  knowledge?: boolean; inKnowledge?: boolean; more?: boolean; shortcut?(level: number): string; typeset?: ChalkLeeTypesetOffer | null;
 } = {}): AppSelectOption[] {
   const box = state.doc.nodeAt(at);
   const probe = unwrapped(state, at);
@@ -49,9 +49,9 @@ export function chalkLeeFramedTypeOptions(state: EditorState, at: number, { know
   const frames = chalkLeeBoxKindChoices(state.doc).map(kind => kind.key === current ? { ...kind, common: true } : kind);
   const offer = chalkLeeQuestionMarkOffer(after);
   return chalkLeeParagraphTypeOptions(after, {
-    question: offer?.kind === "make" ? { kind: "make", name: null } : null, knowledge, frames, more, shortcut
+    question: offer?.kind === "make" ? { kind: "make", name: null } : null, knowledge, inKnowledge, frames, frameKept: current, more, shortcut, typeset
   }).filter(option => ![CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_LOOK_RESTORE].includes(option.value))
-    .map(option => option.value === "paragraph" ? { ...option, title: "去掉框，内容留在原处" } : option);
+    .map(option => option.value === "paragraph" ? { ...option, label: "正文", title: "去掉栏目，内容留在原处" } : option);
 }
 
 /**

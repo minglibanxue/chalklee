@@ -45,7 +45,11 @@ const corner = (path: string) => svg(`<path d='${path}' fill='none' stroke='#111
 const meander = (path: string) => svg(`<path d='${path}' fill='none' stroke='#7a1f1f' stroke-width='1.2'/>`, 18);
 
 export const CHALKLEE_BOX_PRESETS: readonly ChalkLeeBoxPreset[] = [
-  // 简洁：线条为主，黑白打印清楚。
+  // 简洁：线条为主，黑白打印清楚。不加框的栏目看着就是正文，标题也不印：讲解设为知识后默认如此，卷面不变。
+  preset("plain", "不加框", "简洁", ["黑白清楚"], {
+    border: { style: "none", widthPt: 0, color: "#111111" }, paddingPt: pad(0, 0, 0, 0), spaceBeforePt: 0, spaceAfterPt: 0,
+    frame: frame("#111111"), css: `${LABEL} { display: none; }`
+  }),
   preset("line", "素线", "简洁", ["黑白清楚"], {
     border: solid("#111111"), paddingPt: pad(14, 14, 10, 14), frame: frame("#111111")
   }),
@@ -174,3 +178,6 @@ export const CHALKLEE_BOX_PRESETS: readonly ChalkLeeBoxPreset[] = [
 ];
 
 export const chalkLeeBoxPresetStyleName = (id: string) => `box.preset-${id}`;
+
+/** The look a 知识 栏目 starts with: 不加框, so explanations set as knowledge look as they did. */
+export const CHALKLEE_KNOWLEDGE_BOX_PRESET = "plain";

@@ -77,7 +77,7 @@ export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: 
   const box = target.closest<HTMLElement>(".chalklee-box[data-node-id]");
   if (box && contentRoot.contains(box) && box.dataset.nodeId) {
     const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
-    const label = !title ? "框" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : title;
+    const label = !title ? "栏目" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : title;
     return { kind: "box", id: box.dataset.nodeId, label, element: box };
   }
   // An answer or analysis opens its class's page on it, where its looks and labels are.

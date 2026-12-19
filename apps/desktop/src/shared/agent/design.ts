@@ -127,8 +127,8 @@ export const AGENT_DESIGN_GUIDE = {
     "[data-chalklee-option]": "单个选项",
     "[data-chalklee-option-label]": "选项标号（A、B、C…）",
     "[data-chalklee-box]": "框（带标题的框，如学习目标、定义、注意、方法；各类题目的框也是它，由那一类定）；边框、底色、圆角和标题用 boxStyles 设置，只属于某个框样式的装饰写在该样式的 css 里（见 guide.boxStyle），文档 CSS 只调整框里的文字",
-    '[data-box-style="box.note"]': "使用某个框样式的所有框，如给“注意”框里的加粗文字换色",
-    "[data-chalklee-frame-label]": "框的标题（不填色的标题可用 CSS 调整文字）",
+    '[data-box-style="box.note"]': "使用某个栏目样式的所有栏目（box），如给“注意”栏目里的加粗文字换色",
+    "[data-chalklee-frame-label]": "栏目的标题（不填色的标题可用 CSS 调整文字）",
     "[data-chalklee-table]": "表格，可设置 td、tr 的边框、底色和内边距（单元格都是 td，没有 th）",
     "[data-chalklee-table] tr[data-repeat-header]": "表格的列标题行（插入时写了 \"header\":true），跨页时续页重复的那一行也会选中",
     "[data-chalklee-image], [data-chalklee-image-caption]": "配图和图注",
@@ -332,12 +332,12 @@ function agentBoxStyle(name: string, value: ChalkLeeBoxStyle | string): ChalkLee
   if (typeof value === "string") {
     const wanted = value.trim();
     const preset = CHALKLEE_BOX_PRESETS.find(item => item.name === wanted || item.id === wanted);
-    if (!preset) throw new Error(`框样式 ${name}：“${wanted.slice(0, 20)}”不是预设样式名（${CHALKLEE_BOX_PRESETS.map(item => item.name).join("、")}）。`);
+    if (!preset) throw new Error(`栏目样式 ${name}：“${wanted.slice(0, 20)}”不是预设样式名（${CHALKLEE_BOX_PRESETS.map(item => item.name).join("、")}）。`);
     style = structuredClone(preset.style);
   } else style = structuredClone(value);
   if (style.css) {
     try { validateChalkLeeBoxStyleCss(style.css); }
-    catch (error) { throw new Error(`框样式 ${name} 的 css：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { throw new Error(`栏目样式 ${name} 的 css：${error instanceof Error ? error.message : String(error)}`); }
   }
   return style;
 }
@@ -405,7 +405,7 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     const defaultRef = patch.boxStyleRef === undefined ? appearance.defaults.boxStyleRef : patch.boxStyleRef ?? undefined;
     if (defaultRef) used.add(defaultRef);
     for (const [name, style] of Object.entries(patch.boxStyles)) {
-      if (!/^[A-Za-z0-9._-]{1,80}$/.test(name)) throw new Error(`框样式名“${name}”只能使用字母、数字、点、短横和下划线。`);
+      if (!/^[A-Za-z0-9._-]{1,80}$/.test(name)) throw new Error(`栏目样式名“${name}”只能使用字母、数字、点、短横和下划线。`);
       if (style === null) {
         if (used.has(name)) throw new Error(`框样式 ${name} 仍在使用，请先给这些框换样式。`);
         delete styles[name];

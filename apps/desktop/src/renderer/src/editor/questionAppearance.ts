@@ -57,8 +57,11 @@ export function chalkLeeFrameAppearance(style: ChalkLeeBoxStyle) {
  */
 export function chalkLeeFrameWrapperAttrs(attrs: { runtimeFrame?: unknown; runtimeStyle?: unknown }, defaultSpaceBefore = "0pt"): Record<string, string> {
   const frame = attrs.runtimeFrame as ChalkLeeBoxFrame | null | undefined;
-  const room = Boolean(frame) && frame!.labelPosition !== "left" && !["fold", "band", "rail"].includes(frame!.design ?? "");
-  const spaceBefore = (attrs.runtimeStyle as Record<string, unknown> | null | undefined)?.marginTop;
+  const style = attrs.runtimeStyle as Record<string, unknown> | null | undefined;
+  // A frame drawn with no line and no fill (不加框) has no edge for a title to sit on, and keeps no room for one.
+  const edgeless = style?.["--chalklee-frame-line"] === "none" && String(style?.["--chalklee-frame-surface"] ?? "").startsWith("var(");
+  const room = Boolean(frame) && !edgeless && frame!.labelPosition !== "left" && !["fold", "band", "rail"].includes(frame!.design ?? "");
+  const spaceBefore = style?.marginTop;
   return {
     "data-frame-room": room ? "true" : "false",
     style: room ? `--chalklee-frame-space-before: ${typeof spaceBefore === "string" ? spaceBefore : defaultSpaceBefore}` : ""

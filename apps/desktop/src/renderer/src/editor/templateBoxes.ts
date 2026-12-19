@@ -77,10 +77,10 @@ export function chalkLeeAddTemplateBoxTransaction(
         content: [
           { type: "questionStem", attrs: { id: createId() }, content: [paragraph(`这里是“${label}”里的示例题目。`)] },
           { type: "questionAnswer", attrs: { id: createId() }, content: [paragraph("示例答案")] },
-          { type: "questionAnalysis", attrs: { id: createId() }, content: [paragraph(`套用模板时，标题为“${label}”的框会自动使用此样式。`)] }
+          { type: "questionAnalysis", attrs: { id: createId() }, content: [paragraph(`套用模板时，标题为“${label}”的栏目会自动使用此样式。`)] }
         ]
       }]
-    : [paragraph(`这里是“${label}”的示例内容，套用模板时标题为“${label}”的框会自动使用此样式。`)];
+    : [paragraph(`这里是“${label}”的示例内容，套用模板时标题为“${label}”的栏目会自动使用此样式。`)];
 
   const boxNode = state.schema.nodeFromJSON({
     type: "box",

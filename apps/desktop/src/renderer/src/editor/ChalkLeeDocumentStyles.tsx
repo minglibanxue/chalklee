@@ -1,3 +1,4 @@
+import { CHALKLEE_KNOWLEDGE_WORD } from "./knowledgeBoxes";
 import type { Editor } from "@tiptap/core";
 import { type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeQuestionNumbering, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -197,7 +198,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const named = (kind: { style: string | null; look: string; name: string }) => kind.look !== kind.name && kind.look !== "默认"
     && kind.look !== (kind.style ? frameLayout?.boxStyles?.[kind.style]?.frame?.label?.trim() : undefined);
 
-  const frameRows = onPickKind && !template && boxKinds.length ? boxKinds.map(kind => (
+  // 知识 first, as in the type menu.
+  const frameRows = onPickKind && !template && boxKinds.length ? [...boxKinds].sort((a, b) => Number(b.word === CHALKLEE_KNOWLEDGE_WORD) - Number(a.word === CHALKLEE_KNOWLEDGE_WORD)).map(kind => (
     <button key={kind.key} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onPickKind(kind.key, kind.name, kind.position)}>
       <span>{kind.name}</span>
       {named(kind) ? <small>{kind.look}</small> : null}
@@ -241,9 +243,14 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     {/* Each class, whose page sets how it numbers its questions, the looks of its stems, options, answers and analyses
         and how its answers are marked — 一类题's being the paper's own, which the other classes start from. */}
     {hasQuestions ? styleRows("题目", categories, undefined, true) : null}
-    {/* 特殊段落: those written for something (副标题, 导语), then the framed types — on a paper in 排版 each it has
-        (注意, 方法), picked as a click on one of its blocks picks it; in a template each it gives a look to. */}
-    {styleRows("特殊段落", roles, null, false, specialLead)}
+    {/* 特殊段落: paragraphs written for something (导语, 注释, 引用). */}
+    {styleRows("特殊段落", roles)}
+    {/* 栏目: the named blocks of a handout (知识, 学习目标, 注意, 方法), each kind one look — on a paper in 排版 each it
+        has, picked as a click on one of them picks it; in a template each it gives a look to. */}
+    {specialLead ? <section className="chalklee-inspector-section" aria-label="栏目">
+      <header><strong>栏目</strong></header>
+      <div className="chalklee-property-card">{specialLead}</div>
+    </section> : null}
     {openBox ? <InspectorSubpage ref={boxSubpage} page="document" title={openBox.label} onBack={backBox}>
       <TemplateBoxSubpageHeader box={openBox} existingLabels={existingBoxLabels}
         onRename={onRenameTemplateBox ? next => onRenameTemplateBox(openBox.id, next) : undefined}
@@ -315,7 +322,7 @@ function TemplateBoxSubpageHeader({ box, existingLabels, onRename, onDelete, onC
               {onRename ? <button type="button" className="chalklee-template-box-action" title="改名" onClick={() => { setDraft(box.label); setError(null); setRenaming(true); }}>
                 <PencilLine size={13} aria-hidden="true" />改名
               </button> : null}
-              {onDelete ? <button type="button" className="chalklee-template-box-action danger" title="从模板删除这一种（这类标题将改用默认框）" onClick={onDelete}>
+              {onDelete ? <button type="button" className="chalklee-template-box-action danger" title="从模板删除这一种（这类标题将改用默认栏目样式）" onClick={onDelete}>
                 <Trash2 size={13} aria-hidden="true" />删除
               </button> : null}
             </div>
@@ -327,7 +334,7 @@ function TemplateBoxSubpageHeader({ box, existingLabels, onRename, onDelete, onC
         ) : (
           <div className="chalklee-template-box-keywords">
             <span className="chalklee-template-box-keywords-caption">
-              {box.keywords.length ? `套用时标题为“${box.label}”或含以下词的框用这个样式` : `套用时标题为“${box.label}”的框用这个样式`}
+              {box.keywords.length ? `套用时标题为“${box.label}”或含以下词的栏目用这个样式` : `套用时标题为“${box.label}”的栏目用这个样式`}
             </span>
             <div className="chalklee-template-box-keyword-list">
               {box.keywords.map(word => (

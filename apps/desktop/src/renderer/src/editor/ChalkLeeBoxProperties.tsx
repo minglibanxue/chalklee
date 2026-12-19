@@ -301,7 +301,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
     library?.renameBoxStyle(item.id, name).then(setSaved).catch(fail("改名"));
   };
   const menuItems = (thumb: Thumb): AppContextMenuItem[] => [
-    ...(boxCount > 1 ? [{ value: "all", label: "所有框都用", icon: <LayoutGrid size={14} />, onSelect: () => apply(chalkLeeApplyBoxStyleToAllTransaction(editor.state, thumb.choice)) }] : []),
+    ...(boxCount > 1 ? [{ value: "all", label: "所有栏目都用", icon: <LayoutGrid size={14} />, onSelect: () => apply(chalkLeeApplyBoxStyleToAllTransaction(editor.state, thumb.choice)) }] : []),
     ...(library && !thumb.saved && !isSaved(thumb.choice.style) ? [{ value: "save", label: "保存到我的样式", icon: <BookmarkPlus size={14} />, onSelect: () => void save(thumb.title, thumb.choice.style) }] : []),
     ...(thumb.saved ? [
       { value: "rename", label: "改名", icon: <PencilLine size={14} />, separatorBefore: boxCount > 1, onSelect: () => setRenaming(thumb.saved!.id) },
@@ -310,13 +310,13 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
   ];
 
   return (
-    <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label="框的样式"
+    <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label="栏目的样式"
       onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
-      {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${kindName ? `文档里所有“${kindName}”` : "这个框"}设计一个新样式：${wish}`)} /> : null}
+      {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${kindName ? `文档里所有“${kindName}”` : "这个栏目"}设计一个新样式：${wish}`)} /> : null}
       {/* The looks first, in a row under the line to ChalkLee AI as every kind's are; 全部 shows them in their groups. */}
       <div className={`${GALLERY} chalklee-look-choices-host`}>
         {galleryCss ? <style>{galleryCss}</style> : null}
-        <ChalkLeeLookChoices title="样式" label={`${kindName || "框"}的样式`} current={currentName ?? ""} colour={boxColour} all={() => <div className="chalklee-look-choices-all">
+        <ChalkLeeLookChoices title="样式" label={`${kindName || "栏目"}的样式`} current={currentName ?? ""} colour={boxColour} all={() => <div className="chalklee-look-choices-all">
           {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
           {sections.map(section => (
             <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
@@ -346,7 +346,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
       </div> : null}
       {numbering ? <div className="chalklee-property-card chalklee-box-numbering">
         {/* Around a single question, the number is the question's: its 题类 gives it, and the box can print it as its title. */}
-        {numbering.questions === 1 ? <div className="chalklee-property-row" title="框的标题处印里面这道题的题号，如例1；题号由题类编">
+        {numbering.questions === 1 ? <div className="chalklee-property-row" title="栏目的标题处印里面这道题的题号，如例1；题号由题类编">
           <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>标题显示题号</span>
           <SettingsSwitch label="标题显示题号" checked={numbering.on} onChange={on => apply(chalkLeeBoxNumberingTransaction(editor.state, boxId, on))} />
         </div> : <div className="chalklee-property-row" title="这一种从 1 起编号，如方法1、方法2">
@@ -359,7 +359,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, kind = false, onOpenCateg
           <small>{chalkLeeCategoryNameIn(editor.state.doc, numbering.category)}　{chalkLeeCategoryFirstNumber(editor.state.doc, numbering.category)}</small>
           {onOpenCategory ? <ChevronRight size={14} aria-hidden="true" /> : null}
         </button>
-        : numbering.on && numbering.questions !== 1 ? <div className="chalklee-property-row" title="1-1 接着前一个单独编号的框编，如例1后的变式1-1、变式1-2">
+        : numbering.on && numbering.questions !== 1 ? <div className="chalklee-property-row" title="1-1 接着前一个单独编号的栏目编，如例1后的变式1-1、变式1-2">
           <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
           <AppSelect className="chalklee-property-select" label="编号" menuWidth="fit" menuAlign="end" value={numberFormatValue(currentStyle?.frame)}
             options={NUMBER_FORMATS.map(({ value, format }) => ({ value, label: chalkLeeFrameNumberSample(word, format) }))}

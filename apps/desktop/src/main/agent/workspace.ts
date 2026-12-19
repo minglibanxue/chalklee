@@ -554,7 +554,7 @@ export class AgentWorkspaceService {
         const entry = outline.find(block => block.id === id);
         const text = String(entry?.text ?? "").trim();
         const label = entry?.type === "question" || entry?.type === "questionGroup" ? (entry.number ? chalkLeeQuestionNumberName(String(entry.number)) : "一道题")
-          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”框` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
+          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”栏目` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
           : pictures.has(id) ? "一张图片" : "空行";
         return { id, type: String(entry?.type ?? "paragraph"), label };
       });

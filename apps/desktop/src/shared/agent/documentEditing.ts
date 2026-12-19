@@ -221,7 +221,7 @@ function insertionIndex(document: ChalkLeeDocument, position: AgentContentPositi
 
 function assertPlacement(nodes: readonly ChalkLeeBlockNode[], container: Container) {
   if (container.kind === "group" && nodes.some(node => node.type !== "question")) throw new Error("题组内只能放入小题（question），标题、段落或题组请放在题组之外。");
-  if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("框里只能放段落、公式、表格、图片、图形和题目；标题和框请放在框之外。");
+  if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("栏目（框）里只能放段落、公式、表格、图片、图形和题目；标题和栏目请放在栏目之外。");
 }
 
 export function insertAgentBlocks(document: ChalkLeeDocument, nodes: ChalkLeeBlockNode[], position: AgentContentPosition): ChalkLeeDocument {
@@ -330,8 +330,8 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
       const { container, index } = locate(next, edit.id);
       const current = container.nodes[index];
       if (!REPLACEABLE.includes(current.type)) throw new Error(`${edit.id} 是${current.type === "question" || current.type === "questionGroup" ? "题目，请用 question_update 修改" : "不能整块替换的内容"}；也可以用 find/replace 修改其中的文字。`);
-      if (!["heading", "paragraph", "table", "box"].includes(edit.block.type)) throw new Error("block 只能是标题、段落、表格或框。");
-      if (container.kind === "box" && !BOX_CONTENT.includes(edit.block.type)) throw new Error("框里只能放段落、公式、表格、图片、图形和题目。");
+      if (!["heading", "paragraph", "table", "box"].includes(edit.block.type)) throw new Error("block 只能是标题、段落、表格或栏目（box）。");
+      if (container.kind === "box" && !BOX_CONTENT.includes(edit.block.type)) throw new Error("栏目里只能放段落、公式、表格、图片、图形和题目。");
       if (hasImage(current) && !hasImage(edit.block)) throw new Error(`${edit.id} 中有图片，整块替换会丢失图片；请用 find/replace 只改文字。`);
       const block = structuredClone(edit.block) as any;
       // Keep the id and any alignment or spacing the block already had; a new box keeps its own id.
@@ -400,8 +400,8 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?
   const nodes = document.content.content as any[];
   const indexes = ids.map(id => {
     const index = nodes.findIndex(node => node.attrs?.id === id);
-    if (index < 0) throw new Error(`${id} 不在正文最外层（可能已在框或题组里），不能放进框；请重新读取文档结构。`);
-    if (!BOX_CONTENT.includes(nodes[index].type)) throw new Error(`${id} 是${nodes[index].type === "heading" ? "标题" : "框"}，框里只能放段落、公式、表格、图片、图形和题目。`);
+    if (index < 0) throw new Error(`${id} 不在正文最外层（可能已在栏目或题组里），不能放进栏目；请重新读取文档结构。`);
+    if (!BOX_CONTENT.includes(nodes[index].type)) throw new Error(`${id} 是${nodes[index].type === "heading" ? "标题" : "栏目"}，栏目里只能放段落、公式、表格、图片、图形和题目。`);
     return index;
   }).sort((a, b) => a - b);
   const first = indexes[0], last = indexes[indexes.length - 1];
@@ -409,7 +409,7 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?
   for (let index = first; index <= last; index++) {
     const node = nodes[index];
     if (indexes.includes(index) || node.type === "paragraph" && !(node.content ?? []).length) continue;
-    throw new Error(`要放进框的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
+    throw new Error(`要放进栏目的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
   }
   const box: any = { type: "box", attrs: { id: `node_${crypto.randomUUID()}` }, content: nodes.slice(first, last + 1) };
   if (typeof edit.label === "string") box.attrs.label = edit.label.slice(0, 120);
@@ -436,7 +436,7 @@ function mergeAgentQuestions(document: ChalkLeeDocument, listed: readonly string
   const places = ids.map(id => locate(document, id));
   const container = places[0].container;
   if (container.kind === "group" || places.some(place => place.container.nodes !== container.nodes)) {
-    throw new Error("要合成的材料和题目须在正文（或同一个框）的同一层，不能是题组里的小题；请重新读取文档结构。");
+    throw new Error("要合成的材料和题目须在正文（或同一个栏目）的同一层，不能是题组里的小题；请重新读取文档结构。");
   }
   const indexes = places.map(place => place.index).sort((a, b) => a - b);
   const first = indexes[0], last = indexes[indexes.length - 1];
@@ -484,9 +484,9 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: st
   const nodes = document.content.content as any[];
   const index = nodes.findIndex(node => node.attrs?.id === edit.id);
   const box = nodes[index];
-  if (box?.type !== "box") throw new Error(`${edit.id} 不是框；修改文字用 find/replace，整块替换用 block。`);
+  if (box?.type !== "box") throw new Error(`${edit.id} 不是栏目；修改文字用 find/replace，整块替换用 block。`);
   if (edit.unwrap) { nodes.splice(index, 1, ...box.content); return; }
-  if (edit.label === undefined && edit.style === undefined) throw new Error("请提供框的 label、style 或 unwrap。");
+  if (edit.label === undefined && edit.style === undefined) throw new Error("请提供栏目的 label、style 或 unwrap。");
   if (edit.label === null) delete box.attrs.label;
   else if (edit.label !== undefined) box.attrs.label = edit.label.slice(0, 120);
   if (edit.style === null) delete box.attrs.styleRef;

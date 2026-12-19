@@ -195,7 +195,8 @@ interface KnowledgeRun {
 
 function boxTitle(box: JsonNode): { title: string; titleLine: boolean } {
   const label = typeof box.attrs?.label === "string" ? tidyLine(box.attrs.label) : "";
-  if (label) return { title: label, titleLine: false };
+  // A 知识 栏目's title only says what kind it is: its words name it, as they do words set as knowledge.
+  if (label && label !== "知识") return { title: label, titleLine: false };
   const first = (box.content ?? []).map(child => tidyLine(nodeText(child))).find(Boolean) ?? "";
   return first.length <= 40 ? { title: first, titleLine: true } : { title: `${first.slice(0, 24)}…`, titleLine: false };
 }

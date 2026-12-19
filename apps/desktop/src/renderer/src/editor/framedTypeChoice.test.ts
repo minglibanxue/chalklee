@@ -26,7 +26,7 @@ describe("a framed block's tag", () => {
     const { state, at } = paper([text("p", "开方时不要漏掉负根。")]);
     const labels = chalkLeeFramedTypeOptions(state, at).map(option => option.label);
     expect(labels).toEqual(expect.arrayContaining(["正文", "大标题", "副标题", "标题 1", "一类题", "二类题", "学习目标", "注意", "方法"]));
-    expect(chalkLeeFramedTypeOptions(state, at).find(option => option.value === "paragraph")?.title).toBe("去掉框，内容留在原处");
+    expect(chalkLeeFramedTypeOptions(state, at).find(option => option.value === "paragraph")?.title).toBe("去掉栏目，内容留在原处");
   });
 
   it("makes what the frame holds a 标题 or 副标题, the frame going, in one undo step", () => {

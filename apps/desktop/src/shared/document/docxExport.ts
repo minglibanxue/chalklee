@@ -627,7 +627,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const framed = Boolean(style.border && style.border.style !== "none" && style.border.widthPt > 0) || Boolean(style.backgroundColor);
     const padding = framed ? style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 } : { top: 0, right: 0, bottom: 0, left: 0 };
     const inner = width - padding.left - padding.right;
-    const titleRuns = label.trim() ? boxTitle(label, style) : "";
+    const titleRuns = label.trim() && !docxBoxTitleLook(style).hidden ? boxTitle(label, style) : "";
     // A title set to the left of the words (例1 as a number) opens the first line, as on the paper: before the stem
     // of the question it names, or before the first paragraph.
     const first = node.content[0];

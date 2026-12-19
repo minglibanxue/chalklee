@@ -53,13 +53,15 @@ describe("the type tag's menu for a paragraph", () => {
     expect(options.find(option => option.label === "四类题")?.meta).toBe("变式1-1");
   });
 
-  it("offers what selected words can be made: 设为知识, or more of the question before them", () => {
+  it("offers what selected words can be made: 知识, or more of the question before them", () => {
     const state = paper([text("p", "计算 1+1。")]);
     const options = chalkLeeParagraphTypeOptions(state, { question: { kind: "join", name: "第 3 题" }, knowledge: true, look: { label: "标题 2", spread: true } });
     expect(options.find(option => option.value === CHALKLEE_TYPE_JOIN)).toMatchObject({ label: "并入第 3 题", action: true });
-    // 知识 is no paragraph type: an action at the top, the paragraphs keeping theirs.
-    expect(options.find(option => option.value === CHALKLEE_TYPE_KNOWLEDGE)).toMatchObject({ label: "设为知识", action: true });
-    expect(options.findIndex(option => option.value === CHALKLEE_TYPE_KNOWLEDGE)).toBeLessThan(options.findIndex(option => option.value === "paragraph"));
+    // 知识 is a 栏目, the first of them, before 学习目标, 注意 and 方法; not an action and not a paragraph type.
+    const knowledge = options.findIndex(option => option.value === CHALKLEE_TYPE_KNOWLEDGE);
+    expect(options[knowledge]).toMatchObject({ label: "知识" });
+    expect(options[knowledge].action).toBeFalsy();
+    expect(knowledge).toBeGreaterThan(options.findIndex(option => option.value === "paragraph"));
     expect(options.find(option => option.value === CHALKLEE_TYPE_LOOK_SPREAD)).toMatchObject({ label: "所有标题 2 都改成这样", meta: "F3", action: true });
     expect(options.find(option => option.value === CHALKLEE_TYPE_LOOK_RESTORE)).toMatchObject({ label: "恢复成标题 2 的样子", action: true });
     // The only one of its kind has no others to give its look to; it can still go back to its kind's.

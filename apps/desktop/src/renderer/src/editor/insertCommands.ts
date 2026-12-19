@@ -12,7 +12,7 @@ export const CHALKLEE_INSERT_COMMANDS = [
   { id: "math", label: "公式", icon: Sigma },
   { id: "image", label: "图片", icon: ImagePlus },
   { id: "table", label: "表格", icon: Table2 },
-  { id: "box", label: "框", icon: PanelTop },
+  { id: "box", label: "栏目", icon: PanelTop },
   { id: "divider", label: "分割线", icon: Minus },
   { id: "page-break", label: "分页符", icon: SeparatorHorizontal },
   // Not placed at the caret: a cover is the first page, the contents follow it, and headers and footers run on every page.

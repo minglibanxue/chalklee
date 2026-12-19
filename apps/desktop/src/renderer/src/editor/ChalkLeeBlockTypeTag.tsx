@@ -22,6 +22,7 @@ import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { CHALKLEE_CATEGORY_VALUE, chalkLeeCategoryNameIn, chalkLeeCategoryOfChoice, chalkLeeClassKind, chalkLeeSetCategoryTransaction, chalkLeeSetQuestionsCategoryTransaction } from "./questionCategories";
 import { chalkLeeCanUnmarkQuestion, chalkLeeMarkQuestionsTransaction, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
 import { chalkLeeLineInsertTarget } from "./lineInsert";
+import { chalkLeeKnowledgeRangeAt } from "./knowledgeBoxes";
 import { chalkLeeFramedChoiceTransaction, chalkLeeFramedKnowledgeOffer, chalkLeeFramedTypeOptions } from "./framedTypeChoice";
 
 /** A kind picked on the paper in 排版, and the block it was picked on: a paragraph's position or a question's. */
@@ -104,7 +105,7 @@ type Block =
   /** A question; `look`, the caret's paragraph in it formatted by hand. */
   | { type: "question"; at: number; look?: ChalkLeeKindLookChoice | null }
   /** A framed block picked by its frame or title in 排版, or selected whole while writing, when it may be made 知识. */
-  | { type: "box"; at: number; knowledge?: boolean };
+  | { type: "box"; at: number; knowledge?: boolean; inKnowledge?: boolean };
 
 /** The box a position is in, where it starts; null outside one. Boxes are only ever in the paper itself. */
 function boxAround(doc: ProseMirrorNode, at: number) {
@@ -128,7 +129,8 @@ function writingBlock(state: EditorState, spans: readonly ChalkLeeKnowledgePiece
   const inKnowledge = (at: number) => Boolean(pieceAround(doc, spans, at));
   // A framed block selected whole, by its frame or title, says its type.
   if (selection instanceof NodeSelection && selection.node.type.name === "box") {
-    return { type: "box", at: selection.from, knowledge: !inKnowledge(selection.from) && Boolean(chalkLeeKnowledgeSelection(state)) };
+    const within = inKnowledge(selection.from + 1);
+    return { type: "box", at: selection.from, inKnowledge: within, knowledge: !within && Boolean(chalkLeeKnowledgeSelection(state)) };
   }
   // An empty line has its + there: what goes on it is chosen from that, and the tag would cover it.
   if (chalkLeeLineInsertTarget(state)) return null;
@@ -147,7 +149,8 @@ function writingBlock(state: EditorState, spans: readonly ChalkLeeKnowledgePiece
   const piece = pieceAround(doc, spans, selection.from);
   const offers: ChalkLeeTypeOffers = {
     question: offer ? { kind: offer.kind, name: offer.kind === "join" ? offer.name : null } : null,
-    knowledge: Boolean(selected && !inPiece), look,
+    // 知识 is a 栏目 like 方法: for the words selected, or the paragraph the caret is in.
+    knowledge: Boolean(selected ? !inPiece : !piece && chalkLeeKnowledgeRangeAt(state)), look,
     inKnowledge: Boolean(piece && pieceAround(doc, spans, selection.to)?.piece.id === piece.piece.id),
     frames: !(selection instanceof NodeSelection) && !inKnowledge(selection.from) ? frameChoices(state) : null
   };
@@ -213,7 +216,8 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
   typesetKey?: string;
   /** While writing, 调整样式: 排版 with the block's kind picked. */
   onTypeset?(pick: ChalkLeeTypesetPick): void;
-  onMarkKnowledge(range: { firstId: string; lastId: string }): void;
+  /** The blocks made knowledge, put in a 知识 栏目; with `retype`, a 栏目 among them made 知识. */
+  onMarkKnowledge(range: { firstId: string; lastId: string }, retype?: boolean): void;
   onUnmarkKnowledge(piece: ChalkLeeKnowledgePiece): void;
   /** In 排版, the kind the block is once its type changed, so what is picked follows it. */
   onRepick(pick: ChalkLeeTypesetPick | null): void;
@@ -331,6 +335,11 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
       return { left: start, right: start + width, side: index >= count / 2 ? "right" as const : "left" as const };
     };
     /** Where a box's tag goes: beside its title, or its first line where it has none. */
+    // A 栏目 not in knowledge can be made 知识; one that is can stop being knowledge.
+    const boxKnowledge = (at: number) => {
+      const inKnowledge = Boolean(pieceAround(editor.state.doc, spansRef.current, at + 1));
+      return { inKnowledge, knowledge: !inKnowledge && chalkLeeFramedKnowledgeOffer(editor.state, at) };
+    };
     const titleLine = (at: number) => {
       const line = firstLine(at);
       const dom = editor.view.nodeDOM(at);
@@ -348,7 +357,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
       if (block?.type === "paragraph" && !typesetting && !block.whole && !block.offers?.look) {
         const framed = boxAround(editor.state.doc, block.at);
         if (framed !== null && chalkLeeParagraphTypeValue(editor.state) === "paragraph") {
-          block = { type: "box", at: framed, knowledge: !pieceAround(editor.state.doc, spansRef.current, framed) && chalkLeeFramedKnowledgeOffer(editor.state, framed) };
+          block = { type: "box", at: framed, ...boxKnowledge(framed) };
         }
       }
       const node = block ? editor.state.doc.nodeAt(block.at) : null;
@@ -372,7 +381,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
       const boxValue = boxNode ? chalkLeeBoxKindReader(editor.state.doc)(boxNode.attrs).key : "";
       const box: Shown["box"] = boxAt !== null && boxTitle ? {
         at: boxAt, middle: boxTitle.middle + offsetTop, value: boxValue,
-        options: chalkLeeFramedTypeOptions(editor.state, boxAt, { more: moreRef.current, shortcut: shortcutRef.current })
+        options: chalkLeeFramedTypeOptions(editor.state, boxAt, { ...boxKnowledge(boxAt), more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current })
       } : null;
       const read = readFor(block);
       if (lastAt !== block.at) { lastAt = block.at; moreRef.current = false; }
@@ -382,7 +391,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
           : block.whole ? "" : chalkLeeParagraphTypeValue(read),
         options: block.type === "question"
           ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), look: block.look, typeset: typesetOfferRef.current })
-          : block.type === "box" ? chalkLeeFramedTypeOptions(editor.state, block.at, { knowledge: block.knowledge, more: moreRef.current, shortcut: shortcutRef.current })
+          : block.type === "box" ? chalkLeeFramedTypeOptions(editor.state, block.at, { knowledge: block.knowledge, inKnowledge: block.inKnowledge, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current })
           : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current, typeset: block.whole ? null : typesetOfferRef.current }),
         middle,
         right: Math.round(textLeft - GAP + offsetLeft),
@@ -484,13 +493,19 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
     if (!run(chalkLeeUnwrapBoxTransaction(editor.state, boxAt))) return;
     if (typesetting) onRepick(pickOf(editor.state.doc, innerAt === null ? boxAt : innerAt - 1));
   };
-  /** A framed block's tag: another framed type, 知识, or 正文. */
+  /** A 栏目's tag: another 栏目, 知识, 不是知识, or 正文. */
   const chooseBox = (boxAt: number, innerAt: number | null, choice: string) => {
     if (choice === "paragraph") { unwrapBox(boxAt, innerAt); return; }
-    if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
-      // The frame whole, as its frame or title selects it.
-      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, boxAt)));
-      chooseParagraph(boxAt, choice);
+    const box = editor.state.doc.nodeAt(boxAt);
+    if (choice === CHALKLEE_TYPE_KNOWLEDGE && box) {
+      // The 栏目 made 知识 as it is made knowledge.
+      onMarkKnowledge({ firstId: String(box.attrs.id), lastId: String(box.attrs.id) }, true);
+      if (typesetting) onRepick(pickOf(editor.state.doc, boxAt));
+      return;
+    }
+    if (choice === CHALKLEE_TYPE_UNKNOWLEDGE) {
+      const around = pieceAround(editor.state.doc, spansRef.current, boxAt + 1);
+      if (around) onUnmarkKnowledge(around.piece);
       return;
     }
     const kind = chalkLeeBoxKindOfKey(choice);
@@ -535,8 +550,8 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
       const around = pieceAround(state.doc, spansRef.current, state.selection.from);
       if (around) onUnmarkKnowledge(around.piece);
     } else if (choice === CHALKLEE_TYPE_KNOWLEDGE) {
-      const knowledge = chalkLeeKnowledgeSelection(state);
-      if (knowledge) onMarkKnowledge({ firstId: knowledge.firstId, lastId: knowledge.lastId });
+      const knowledge = chalkLeeKnowledgeRangeAt(state);
+      if (knowledge) onMarkKnowledge(knowledge);
     } else if (choice === CHALKLEE_TYPE_JOIN || choice === "question" && !state.selection.empty && chalkLeeQuestionMarkOffer(state)?.kind === "make") {
       // Selected words are read as questions, the way a pasted paper is; or as more of the question before them.
       const result = chalkLeeMarkQuestionsTransaction(state);
@@ -574,6 +589,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, spans,
         value={box.value} options={box.options}
         onChange={choice => {
           if (choice === CHALKLEE_TYPE_MORE) { showMore(); return; }
+          if (choice === CHALKLEE_TYPE_TYPESET) { const picked = pickOf(editor.state.doc, box.at); if (picked) onTypeset?.(picked); return; }
           chooseBox(box.at, block.at, choice);
           focusBack();
         }} /> : null}
