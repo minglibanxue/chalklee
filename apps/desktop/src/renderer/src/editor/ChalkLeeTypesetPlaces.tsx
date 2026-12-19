@@ -23,8 +23,18 @@ export function chalkLeeTypesetPlaces(root: HTMLElement, kind: ChalkLeeTypesetKi
 }
 
 /**
+ * Whether the paper has nothing of a kind: a page may be of 练习 or 标题 2 before the document has any. Places not drawn
+ * now, as the answers of a paper shown without them, are there all the same.
+ */
+export function chalkLeeTypesetNone(root: HTMLElement, kind: ChalkLeeTypesetKind, doc: ProseMirrorNode): boolean {
+  const selector = chalkLeeTypesetSelector(kind, doc);
+  return selector !== null && !root.querySelector(selector);
+}
+
+/**
  * On the bar of a kind's page in 排版: which of its places is the one picked, of how many, and a step to the one before
- * or after, which the paper scrolls to and the kind's tag goes beside. Past the last comes the first again.
+ * or after, which the paper scrolls to and the kind's tag goes beside. Past the last comes the first again. A kind the
+ * document has none of says so, as its settings then change nothing on the paper.
  */
 export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
   editor: Editor;
@@ -35,7 +45,7 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
   doc: ProseMirrorNode;
   onPick(at: number): void;
 }) {
-  const [shown, setShown] = useState<{ index: number; count: number }>({ index: -1, count: 0 });
+  const [shown, setShown] = useState<{ kind: string; index: number; count: number; none: boolean }>({ kind, index: -1, count: 0, none: false });
   // A step to a place in the same question as the last keeps its own number: the pick stands for the question.
   const stepped = useRef<{ kind: string; at: number; index: number } | null>(null);
   const read = () => {
@@ -43,7 +53,7 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
     return root ? chalkLeeTypesetPlaces(root, kind, editor.state.doc) : [];
   };
   useLayoutEffect(() => {
-    const show = () => {
+    const show = (drawn: boolean) => {
       const places = read();
       const own = stepped.current;
       let index = -1;
@@ -52,14 +62,17 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
         const picked = editor.isDestroyed ? null : editor.view.nodeDOM(at);
         index = picked instanceof HTMLElement ? places.findIndex(place => place === picked || picked.contains(place) || place.contains(picked)) : -1;
       }
-      setShown(before => before.index === index && before.count === places.length ? before : { index, count: places.length });
+      const none = !places.length && !editor.isDestroyed && chalkLeeTypesetNone(editor.view.dom as HTMLElement, kind, editor.state.doc);
+      setShown(before => before.kind === kind && (!drawn && places.length < before.count || before.index === index && before.count === places.length && before.none === none)
+        ? before : { kind, index, count: places.length, none });
     };
-    show();
+    show(false);
     // Blocks drawn anew by the step that changed them are still empty here, and on the paper a moment later.
-    const timer = window.setTimeout(show, 60);
+    const timer = window.setTimeout(() => show(true), 60);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, kind, at, doc]);
+  if (shown.none) return <span className="chalklee-typeset-places"><span>本文档暂无</span></span>;
   if (!shown.count) return null;
   if (shown.count === 1) return <span className="chalklee-typeset-places"><span>1 处</span></span>;
   const step = (by: 1 | -1) => {
@@ -72,7 +85,7 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
     const next = chalkLeeTypesetPickAt(editor, place);
     if (next === null) return;
     stepped.current = { kind, at: next, index };
-    setShown({ index, count: places.length });
+    setShown({ kind, index, count: places.length, none: false });
     onPick(next);
   };
   return <span className="chalklee-typeset-places">

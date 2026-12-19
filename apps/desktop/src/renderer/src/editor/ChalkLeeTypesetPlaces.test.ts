@@ -1,6 +1,6 @@
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
-import { chalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
+import { chalkLeeTypesetNone, chalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 
 /** A paper of questions as the editor draws them, every element taken as drawn. */
 function paper(html: string) {
@@ -25,6 +25,12 @@ describe("排版时一类的几处", () => {
   it("leaves out a part left empty", () => {
     const root = paper(question(["计算"], "") + question(["化简"]));
     expect(chalkLeeTypesetPlaces(root, "q.answer", { attrs: {} } as never)).toHaveLength(1);
+  });
+
+  it("says a kind the paper has none of, and not one only hidden or left empty", () => {
+    const root = paper(question(["计算"], "") + `<h2 data-pstyle="h2">一、选择题</h2>`), doc = { attrs: {} } as never;
+    expect(["class.3", "h3", "role.note"].map(kind => chalkLeeTypesetNone(root, kind, doc))).toEqual([true, true, true]);
+    expect(["class.1", "h2", "q.answer"].map(kind => chalkLeeTypesetNone(root, kind, doc))).toEqual([false, false, false]);
   });
 
   it("counts each paragraph of a kind that is paragraphs", () => {
