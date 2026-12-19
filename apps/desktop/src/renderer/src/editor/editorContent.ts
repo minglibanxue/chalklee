@@ -1,6 +1,6 @@
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { JSONContent } from "@tiptap/core";
-import { chalkLeeAnswerLineRows, chalkLeeFontFamilyWithLatin, type ChalkLeeDocument, type ChalkLeeOptionStyle, type ChalkLeeRegionStyle } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeAnswerLineRows, chalkLeeFontFamilyWithLatin, type ChalkLeeDocument, type ChalkLeeOptionStyle, type ChalkLeeRegionStyle } from "@chalklee/format";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chalkLeeRegionRuntimeAttrs, type ChalkLeeRegionRuntimeStyles } from "./extensions/questionNodes";
 import { sanitizeChalkLeeEditorJson } from "./editing";
@@ -123,6 +123,8 @@ function optionBoxStyle(style: ChalkLeeOptionStyle | undefined): React.CSSProper
   return result;
 }
 
+const STANDARD_ANSWER_COLOR = CHALKLEE_STANDARD_APPEARANCE.answerStyles[CHALKLEE_STANDARD_APPEARANCE.defaults.answerStyleRef]?.text?.color;
+
 function regionStyleCss(style: ChalkLeeRegionStyle | undefined): string | null {
   if (!style) return null;
   const rules: string[] = [];
@@ -135,8 +137,10 @@ function regionStyleCss(style: ChalkLeeRegionStyle | undefined): string | null {
   if (style.text?.fontFamilies?.length) rules.push(`font-family:${chalkLeeFontFamilyWithLatin(style.text.fontFamilies.map(quoteCssFontFamily).join(", "))}`);
   if (style.text?.fontSizePt != null) rules.push(`font-size:${style.text.fontSizePt}pt`);
   if (style.text?.lineHeight != null) rules.push(`line-height:${style.text.lineHeight}`);
-  // A document design can give answers and analyses a colour of their own (red analyses), over the style's.
-  if (style.text?.color) rules.push(`color:var(--design-solution-text, ${style.text.color})`);
+  // A document design can give answers and analyses a colour of their own (red analyses), over the style's. Answers in
+  // the colour every document starts with take the template's, as their labels do.
+  const { color } = style.text ?? {};
+  if (color) rules.push(`color:var(--design-solution-text, ${color === STANDARD_ANSWER_COLOR ? `var(--design-primary, ${color})` : color})`);
   return rules.join(";") || null;
 }
 

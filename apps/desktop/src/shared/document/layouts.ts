@@ -336,6 +336,19 @@ function withoutPlainTitleLook(document: ChalkLeeDocument): void {
 }
 
 /**
+ * Every new document's title is centred on the title itself, so a template setting titles from the left (左齐) takes
+ * that off, and the next template puts it back.
+ */
+function alignTitleAs(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous: ChalkLeeLayout | undefined): void {
+  const title = document.content.content[0];
+  if (title?.type !== "heading" || Number(title.attrs?.level) !== 1) return;
+  const fromLeft = (template: ChalkLeeLayout | undefined) => chalkLeeCssDeclarations(template?.design?.css, ["h1"]).get("text-align") === "left";
+  if (fromLeft(layout)) {
+    if (title.attrs.textAlign === "center") delete title.attrs.textAlign;
+  } else if (fromLeft(previous) && !title.attrs.textAlign) title.attrs.textAlign = "center";
+}
+
+/**
  * Give a document another layout as one change. Each block keeps its kind and title, and takes the layout's style for
  * kinds of that name (注意 → 注意), else the one whose words its name holds (易错提醒 → 注意, 记忆口诀 → 要点). A kind
  * the layout has no look for keeps the document's own; one in the document's default look, or in a look `previous`
@@ -349,6 +362,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   const layout = chalkLeeLayoutNow(given), previous = was && chalkLeeLayoutNow(was);
   const next = structuredClone(document);
   withoutPlainTitleLook(next);
+  alignTitleAs(next, layout, previous);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
   const defaultRef = layout.boxStyleRef && styles[layout.boxStyleRef] ? layout.boxStyleRef : undefined;
@@ -400,9 +414,10 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   if (layout.headingNumbering && !chalkLeeHeadingsNumberedByHand(next, layout.headingNumbering.fromLevel ?? 2)) appearance.headingNumbering = { ...layout.headingNumbering };
   if (layout.questionNumbering) appearance.questionNumbering = { ...layout.questionNumbering };
   else delete appearance.questionNumbering;
-  // A template that draws its tables its own way brings that; one that says nothing leaves the tables as they are.
+  // A template that draws its tables its own way brings that; one that says nothing leaves the document's own, though
+  // not the last template's.
   if (layout.tableStyle) appearance.tableStyle = { ...layout.tableStyle };
-  else if (restore) delete appearance.tableStyle;
+  else if (restore || previous?.tableStyle && sameChalkLeeValue(appearance.tableStyle, previous.tableStyle)) delete appearance.tableStyle;
   // 密封线 and 水印 are the paper's own and stay; every other drawing on the page is the look's.
   const keptDecorations = chalkLeeDecorationsKeepingMarks(before.pageDecorations, layout.pageDecorations);
   // A template may leave no room beside its columns. In that case retain the existing paper geometry.

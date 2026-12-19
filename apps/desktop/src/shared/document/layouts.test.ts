@@ -272,6 +272,17 @@ describe("ChalkLee layouts", () => {
     expect(applyChalkLeeLayout(document, { name: "三线表", tableStyle: { look: "threeLine" } }).appearance.tableStyle).toEqual({ look: "threeLine" });
   });
 
+  it("takes a template's tables off with it, and sets the title from the left only while the template does", () => {
+    const [plain, left, lines] = ["无", "左齐", "简线"].map(name => CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === name)!);
+    const titled = handout();
+    titled.content.content[0] = { type: "heading", attrs: { id: "t", level: 1, textAlign: "center" }, content: [{ type: "text", text: "二次根式" }] };
+    const align = (document: ChalkLeeDocument) => (document.content.content[0].attrs as { textAlign?: string }).textAlign;
+    const taken = applyChalkLeeLayout(titled, left);
+    expect([align(taken), taken.appearance.tableStyle]).toEqual([undefined, { look: "threeLine" }]);
+    const next = applyChalkLeeLayout(taken, lines, left), off = applyChalkLeeLayout(next, plain, lines);
+    expect([align(next), next.appearance.tableStyle, off.appearance.tableStyle]).toEqual(["center", { look: "header" }, undefined]);
+  });
+
   it("takes off only the numbers automatic numbering replaces", () => {
     expect(["一、知识回顾", "（一）定义", "(二) 性质", "1. 集合", "1.2 定义", "3 函数"].map(text => text.slice(chalkLeeHandNumberLength(text))))
       .toEqual(["知识回顾", "定义", "性质", "集合", "定义", "函数"]);
