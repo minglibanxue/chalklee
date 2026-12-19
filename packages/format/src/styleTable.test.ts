@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { chalkLeeQuestionSpacePt, isChalkLeeOrdinaryApart, chalkLeeDrawnNumbering, CHALKLEE_ORDINARY_QUESTION,
   chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeFreeCategory,
   CHALKLEE_CATEGORY_NUMBER_BADGES, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryBadgeSplit, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumberText,
   chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategorySpacePt, chalkLeeOwnLookCss, chalkLeeStyleTableForOwnLook, chalkLeeParagraphLook, chalkLeeQuestionNumbering,
@@ -134,11 +134,12 @@ describe("ChalkLee style table", () => {
     expect(chalkLeeQuestionStyleKey(1, "stem")).toBe("q.stem");
     // A 二类 stem follows every question's stem, and then the class's own look.
     expect(chalkLeeQuestionStyleKeys(2, "stem")).toEqual(["q.stem", "q.2.stem"]);
-    expect(chalkLeeQuestionStyleKeys(1, "stem")).toEqual(["q.stem"]);
-    expect(chalkLeeQuestionStyleKeys(undefined, "option")).toEqual(["q.option"]);
-    expect(chalkLeeQuestionStyleKeys("练习", "answer")).toEqual(["q.answer"]);
+    // So does a 普通题's, which looks as every question's until it has a look of its own.
+    expect(chalkLeeQuestionStyleKeys(1, "stem")).toEqual(["q.stem", "q.1.stem"]);
+    expect(chalkLeeQuestionStyleKeys(undefined, "option")).toEqual(["q.option", "q.1.option"]);
+    expect(chalkLeeQuestionStyleKeys("练习", "answer")).toEqual(["q.answer", "q.1.answer"]);
     expect(chalkLeeStyleTableIsEmpty({ version: 1, paragraphs: {}, categories: { 2: {} } })).toBe(false);
-    expect(isChalkLeeStyleKey("q.1.stem")).toBe(false);
+    expect(isChalkLeeStyleKey("q.1.stem")).toBe(true);
     expect(isChalkLeeStyleKey("q.2.stem")).toBe(true);
   });
 
@@ -244,7 +245,7 @@ describe("ChalkLee style table", () => {
       const sheet = chalkLeeStyleTableCss({ ...table({}), categories: { 2: { numberLook, labelColor: "#3b5b92" } } });
       expect(() => compileChalkLeeDesignStyles(sheet, "doc-one", { ownSheet: true }), numberLook).not.toThrow();
       // Numbers typed by the teacher are drawn in the piece as well, written as the class writes its own.
-      expect(sheet, numberLook).toContain('[data-chalklee-category="2"]:where(:not([data-own-number])) .chalklee-question-number::before');
+      expect(sheet, numberLook).toContain('[data-chalklee-category="2"]:where(:not([data-own-number])) > .chalklee-question-object-head .chalklee-question-number::before');
     }
     // A piece sets the number apart: no 【】. 双色 leaves a gap after 例 where its colours meet.
     const duo = chalkLeeCategoryNumbering({ ...table({}), categories: { 2: { numberLook: "duo", brackets: true } } }, 2)!;
@@ -286,9 +287,40 @@ describe("ChalkLee style table", () => {
     const looks = (key: string) => all.paragraphs[key]?.look;
     expect([looks("q.2"), looks("q.2.stem"), looks("q.2.option"), looks("q.2.answer")]).toEqual([{ italic: true, ...own.text }, { fontSizePt: 14 }, undefined, { color: "#00aa00" }]);
     expect(chalkLeeStyleTableIssues(all)).toEqual([]);
-    // 普通题 has only its parts to say it in.
-    const plain = chalkLeeStyleTableForOwnLook(undefined, 1, own, { colouredAnswers: true })!;
-    expect([plain.paragraphs["q.stem"].look, plain.paragraphs["q.answer"].look]).toEqual([own.text, { fontSizePt: 14, underline: true }]);
+    // All 普通题 so: in words of their own, what the other classes start from staying as it is.
+    const plain = chalkLeeStyleTableForOwnLook(sheet, 1, { ...own, spaceBeforePt: 20, color: "#aa0000" })!;
+    expect([plain.paragraphs["q.stem"].look, plain.paragraphs["q.1"].look, plain.paragraphs["q.1.stem"].look]).toEqual([{ fontSizePt: 12 }, own.text, { fontSizePt: 14 }]);
+    expect(plain.categories).toEqual({ 1: { color: "#aa0000", apart: { spaceBeforePt: 20 } } });
+    expect(chalkLeeParagraphLooks(plain, chalkLeeQuestionStyleKeys(2, "stem"))).toEqual({ fontSizePt: 12 });
+  });
+
+  it("gives 普通题 a look of its own: the paper's numbers drawn another way, its words and space apart from the rest's", () => {
+    const sheet: ChalkLeeStyleTable = { ...table({ "q.1.stem": style("q.1.stem", { color: "#aa0000" }) }),
+      categories: { 1: { numberLook: "filled", color: "#3b5b92", spaceBeforePt: 8, apart: { spaceBeforePt: 16 } } } };
+    expect(chalkLeeStyleTableIssues(sheet)).toEqual([]);
+    expect([chalkLeeQuestionSpacePt(sheet, 1), chalkLeeQuestionSpacePt(sheet, 2), isChalkLeeOrdinaryApart(sheet)]).toEqual([16, 8, true]);
+    // Still counted with the paper: no number of a class's, only how it is drawn.
+    expect([chalkLeeCategoryNumbering(sheet, 1), chalkLeeQuestionNumbering(sheet, {})]).toEqual([null, null]);
+    expect(chalkLeeDrawnNumbering(sheet, undefined)).toEqual({ label: "", numberStyle: "plain", color: "#3b5b92", labelColor: null, brackets: false, badge: "filled" });
+    const css = chalkLeeStyleTableCss(sheet), rules = css.split("\n");
+    expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
+    expect(rules).toContain(`${CHALKLEE_ORDINARY_QUESTION} [data-chalklee-region="stem"] p, ${[..."auto fixed".split(" ")].map(mode => `${CHALKLEE_ORDINARY_QUESTION}.group[data-question-number-mode="${mode}"] [data-chalklee-region="material"] p`).join(", ")} { color: #aa0000; }`);
+    expect(rules).toContain(":root { --chalklee-question-spacing: 8pt; }");
+    expect(rules).toContain('[data-following-block="question"]:not([data-following-category]) { margin-bottom: 16pt; }');
+    // In a colour alone the number is written as the paper writes it.
+    const coloured = chalkLeeStyleTableCss({ ...table({}), categories: { 1: { color: "#3b5b92" } } });
+    expect(coloured).toContain("--chalklee-number-color: #3b5b92");
+    expect(coloured).not.toContain("--chalklee-number-after");
+    // Its entry takes how numbers are drawn, not how they are written or counted; a document's CSS calls it the first class.
+    expect(chalkLeeCategoryNumberingWith(undefined, 1, { numberLook: "pill", label: "例", brackets: true, numberStyle: "chinese" })?.categories).toEqual({ 1: { numberLook: "pill" } });
+    expect(compileChalkLeeDesignStyles('[data-chalklee-category="1"] { color: red; }', "doc-one").css).toContain(`:is(${CHALKLEE_ORDINARY_QUESTION})`);
+  });
+
+  it("draws one 普通题's number as a piece, or as the paper's again where the rest are in pieces", () => {
+    const piece = chalkLeeOwnLookCss(undefined, 1, { numberLook: "pill" }, "q_7");
+    expect(piece).toContain('--chalklee-number-after: ""');
+    expect(() => compileChalkLeeDesignStyles(piece, "doc-one", { ownSheet: true })).not.toThrow();
+    expect(chalkLeeOwnLookCss({ ...table({}), categories: { 1: { numberLook: "pill" } } }, 1, { numberLook: "none" }, "q_7")).toBe("");
   });
 
   it("calls a class by the name it was given, whatever it prints, and says what is wrong with one", () => {

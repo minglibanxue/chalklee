@@ -1,5 +1,5 @@
 import {
-  chalkLeeCategoryNumbering, chalkLeeCssDeclarations, chalkLeeDeclarationWithLatin, chalkLeeParagraphLooks, chalkLeeQuestionNumberLook, chalkLeeQuestionStyleKeys, isChineseFontFamily, isLatinFontFamily,
+  chalkLeeCssDeclarations, chalkLeeDeclarationWithLatin, chalkLeeDrawnNumbering, chalkLeeParagraphLooks, chalkLeeQuestionNumberLook, chalkLeeQuestionStyleKeys, isChineseFontFamily, isLatinFontFamily,
   type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 
@@ -214,10 +214,10 @@ export function docxBoxLines(style: ChalkLeeBoxStyle): Partial<Record<"top" | "l
  * edge, in the class's colours or else the template's main and second ones. Null for a number written as words.
  */
 export function docxNumberBadge(document: ChalkLeeDocument, category: unknown): { label: DocxWords; number: DocxWords } | null {
-  const look = chalkLeeCategoryNumbering(document.appearance.styles, category);
+  const look = chalkLeeDrawnNumbering(document.appearance.styles, category);
   if (!look?.badge) return null;
   const root = chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]);
-  const paper = docxNumberColors(document, undefined).number;
+  const paper = docxNumberColors(document, null).number;
   const primary = docxColor(root.get("--design-primary")) ?? paper ?? "113264";
   const secondary = docxColor(root.get("--design-secondary")) ?? primary;
   const number = docxColor(look.color ?? undefined) ?? (look.badge === "slash" ? secondary : primary);
@@ -230,10 +230,10 @@ export function docxNumberBadge(document: ChalkLeeDocument, category: unknown): 
   }
 }
 
-/** The colours a question's number is printed in, where the document or its class chose them. */
+/** The colours a question's number is printed in, where the document or its class chose them; the paper's alone for null. */
 export function docxNumberColors(document: ChalkLeeDocument, category: unknown): { label?: string; number?: string } {
   const all = document.appearance.questionNumbering?.color ? docxColor(chalkLeeQuestionNumberLook(document.appearance.questionNumbering).color) ?? undefined : undefined;
-  const own = chalkLeeCategoryNumbering(document.appearance.styles, category);
+  const own = category === null ? null : chalkLeeDrawnNumbering(document.appearance.styles, category);
   const number = docxColor(own?.color ?? undefined) ?? all;
   return { label: docxColor(own?.labelColor ?? undefined) ?? number, number };
 }

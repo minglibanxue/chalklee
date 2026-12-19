@@ -1,5 +1,5 @@
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryBadgeDeclarations, chalkLeeCategoryNumberDeclarations, chalkLeeCategoryNumbering, chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeQuestionCategory,
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDrawnNumberDeclarations, chalkLeeDrawnNumbering, type ChalkLeeDesign, type ChalkLeeQuestionCategory,
   type ChalkLeeQuestionOwnLook
 } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
@@ -30,13 +30,13 @@ export function useChalkLeeQuestionKindLooks(editor: Editor, category: ChalkLeeQ
   const looks = useMemo(() => [CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)].map(from => {
     const { table } = chalkLeeWithClassLook({ table: layout?.styles, css: "" }, category, { table: template.styles, css: template.design?.css ?? "" }, from);
     const ref = table?.categories?.[String(category)]?.boxStyleRef;
-    return { from, name: chalkLeeClassStyleName(template.styles, from), number: chalkLeeCategoryNumbering(table, category), frame: ref ? template.boxStyles?.[ref] ?? null : null,
+    return { from, name: chalkLeeClassStyleName(template.styles, from), number: chalkLeeDrawnNumbering(table, category), frame: ref ? template.boxStyles?.[ref] ?? null : null,
       // The names the template has the look for, so a teacher sees why 跟踪训练 came out as 三类.
       fits: from === CHALKLEE_ORDINARY_CATEGORY ? "其他题目" : chalkLeeClassWords(template.styles, from).words.join("、") };
   }), [layout?.styles, category, template]);
   const own = useMemo(() => {
     const ref = layout?.styles?.categories?.[String(category)]?.boxStyleRef;
-    return { from: "own" as const, number: chalkLeeCategoryNumbering(layout?.styles, category), frame: ref ? layout?.boxStyles?.[ref] ?? null : null };
+    return { from: "own" as const, number: chalkLeeDrawnNumbering(layout?.styles, category), frame: ref ? layout?.boxStyles?.[ref] ?? null : null };
   }, [layout?.styles, layout?.boxStyles, category]);
   const css = useMemo(() => {
     const drawn = [...looks, own];
@@ -47,12 +47,14 @@ export function useChalkLeeQuestionKindLooks(editor: Editor, category: ChalkLeeQ
     if (paper) palette.push(`--chalklee-number-color-setting: ${paper}`);
     return [
       chalkLeeBoxStylesCss(Object.fromEntries(drawn.flatMap(look => look.frame ? [[`kind-${look.from}`, look.frame]] : [])), `.${scope}`, { keepControls: false }),
-      ...drawn.flatMap(({ from, number }) => number ? [
-        `.${scope} [data-look="${from}"] { ${[...palette, ...chalkLeeCategoryNumberDeclarations(number)].join("; ")}; }`,
-        ...number.badge ? [`.${scope} [data-look="${from}"] .chalklee-question-number::before { ${chalkLeeCategoryBadgeDeclarations(number).join("; ")}; }`] : []
-      ] : [])
+      ...drawn.flatMap(({ from, number }) => {
+        if (!number) return [];
+        const declared = chalkLeeDrawnNumberDeclarations(category, number);
+        return [`.${scope} [data-look="${from}"] { ${[...palette, ...declared.number].join("; ")}; }`,
+          ...declared.badge.length ? [`.${scope} [data-look="${from}"] .chalklee-question-number::before { ${declared.badge.join("; ")}; }`] : []];
+      })
     ].join("\n");
-  }, [looks, own, design?.css, layout?.questionNumbering, scope]);
+  }, [looks, own, design?.css, layout?.questionNumbering, scope, category]);
   // 普通题 is numbered as the paper is.
   const paper = category === CHALKLEE_ORDINARY_CATEGORY ? chalkLeeQuestionNumberPaperAttributes(layout?.questionNumbering) : null;
   const draw = (look: (typeof looks)[number] | typeof own) => {

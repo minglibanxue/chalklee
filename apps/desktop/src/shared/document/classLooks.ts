@@ -1,5 +1,5 @@
 import {
-  CHALKLEE_CATEGORY_LIMIT, chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeStyleTableCategories, chalkLeeStyleTableIsEmpty, isChalkLeeCategory, isChalkLeeNumberedCategory, sameChalkLeeValue,
+  CHALKLEE_CATEGORY_LIMIT, chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeClassSpacePt, chalkLeeStyleTableCategories, chalkLeeStyleTableIsEmpty, isChalkLeeCategory, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, sameChalkLeeValue,
   type ChalkLeeCategoryNumbering, type ChalkLeeDocument, type ChalkLeeParagraphStyle, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { chalkLeeClassSolutionPreset, chalkLeeDesignWithClassSolutionPreset } from "./solutionPresets";
@@ -21,6 +21,18 @@ export function chalkLeeClassLook(entry: ChalkLeeCategoryNumbering | undefined):
   // 变式1-1 counts on from the question before it: that is what the kind is, not how it is drawn.
   if (entry?.numberStyle && entry.numberStyle !== "sub") look.numberStyle = entry.numberStyle;
   return look as ClassLook;
+}
+
+/**
+ * What a class's look is made of, in its table. 一类's 题间距 is the paper's, which the rest follow: in its look is only
+ * what 普通题 has apart from it. Its numbers are the paper's, written its way with no 【】.
+ */
+export function chalkLeeClassLookIn(table: ChalkLeeStyleTable | undefined, category: number): ClassLook {
+  const look = chalkLeeClassLook(table?.categories?.[String(category)]);
+  if (isChalkLeeNumberedCategory(category)) return look;
+  const { boxStyleRef, color, labelColor, numberLook } = look, spaceBeforePt = chalkLeeClassSpacePt(table, category);
+  return { ...boxStyleRef !== undefined ? { boxStyleRef } : {}, ...color !== undefined ? { color } : {}, ...labelColor !== undefined ? { labelColor } : {},
+    ...numberLook !== undefined ? { numberLook } : {}, ...spaceBeforePt !== null ? { spaceBeforePt } : {} };
 }
 
 /** A class's numbering less what the template it was in gave it: that goes with the template, what the teacher set stays. */
@@ -75,9 +87,13 @@ const withoutClassParagraphs = (table: ChalkLeeStyleTable | undefined) =>
   Object.fromEntries(Object.entries(table?.paragraphs ?? {}).filter(([key]) => chalkLeeCategoryStyleKey(key) === null));
 
 type ClassFrames = { left?: Record<string, unknown>; right?: Record<string, unknown> };
-/** What a class looks as: its number, frame, spacing and the words of its parts. */
-function wholeClassLook(table: ChalkLeeStyleTable | undefined, category: number, styles?: Record<string, unknown>) {
-  const { boxStyleRef, ...rest } = chalkLeeClassLook(table?.categories?.[String(category)]);
+/**
+ * What a class looks as: its number, frame, spacing and the words of its parts. As `ordinary` would take it, without how
+ * its numbers are written, 普通题's being the paper's.
+ */
+function wholeClassLook(table: ChalkLeeStyleTable | undefined, category: number, styles?: Record<string, unknown>, ordinary = false) {
+  const { boxStyleRef, numberStyle, brackets, ...look } = chalkLeeClassLookIn(table, category);
+  const rest = ordinary ? look : { ...look, ...numberStyle !== undefined ? { numberStyle } : {}, ...brackets !== undefined ? { brackets } : {} };
   return { ...rest, frame: boxStyleRef ? styles?.[boxStyleRef] ?? boxStyleRef : null,
     parts: Object.fromEntries(Object.entries(chalkLeeClassParagraphs(table, category)).map(([part, style]) => [part, style.look]).filter(([, value]) => Object.keys(value as object).length)) };
 }
@@ -87,10 +103,10 @@ export function chalkLeeSameClassLook(left: ChalkLeeStyleTable | undefined, one:
   return sameChalkLeeValue(wholeClassLook(left, one, frames?.left), wholeClassLook(right, other, frames?.right));
 }
 
-/** How many settings two classes' looks differ in, a frame counting as one: the less, the likelier one was made from the other. */
+/** How many settings two classes' looks differ in, a frame counting as one: the less, the likelier `one` was made from the other. */
 export function chalkLeeClassLookGap(left: ChalkLeeStyleTable | undefined, one: number, right: ChalkLeeStyleTable | undefined, other: number, frames?: ClassFrames): number {
   const settings = (table: ChalkLeeStyleTable | undefined, category: number, styles?: Record<string, unknown>) => {
-    const { parts, ...rest } = wholeClassLook(table, category, styles);
+    const { parts, ...rest } = wholeClassLook(table, category, styles, !isChalkLeeNumberedCategory(one));
     return new Map<string, unknown>([...Object.entries(rest), ...Object.entries(parts).flatMap(([part, look]) => Object.entries(look as object).map(([key, value]) => [`${part}.${key}`, value] as const))]);
   };
   const mine = settings(left, one, frames?.left), theirs = settings(right, other, frames?.right);
@@ -133,16 +149,19 @@ export type ChalkLeeClassed = { table: ChalkLeeStyleTable | undefined; css: stri
 
 /**
  * Class `category` drawn as class `from` of `source` is — its number, frame, spacing, parts and how its answers are
- * labelled — while what it is called, prints and counts by stay. `from` 1 is the ordinary question's look.
+ * labelled — while what it is called, prints and counts by stay. `from` 1 is the ordinary question's look. 普通题 drawn as
+ * another has its words and spacing apart from those the rest start from, which stay as they are.
  */
 export function chalkLeeWithClassLook(own: ChalkLeeClassed, category: number, source: ChalkLeeClassed, from: number): ChalkLeeClassed {
   const entry = own.table?.categories?.[String(category)];
   const { appliesTo } = entry ?? {};
-  const look = isChalkLeeNumberedCategory(from) ? chalkLeeClassLook(source.table?.categories?.[String(from)]) : {};
-  const next: ChalkLeeCategoryNumbering = { ...classOwn(entry), ...structuredClone(look), ...appliesTo ? { appliesTo } : {}, ...entry?.numberStyle === "sub" ? { numberStyle: "sub" } : {} };
+  const look = structuredClone(chalkLeeClassLookIn(source.table, from));
+  const next: ChalkLeeCategoryNumbering = isChalkLeeNumberedCategory(category)
+    ? { ...classOwn(entry), ...look, ...appliesTo ? { appliesTo } : {}, ...entry?.numberStyle === "sub" ? { numberStyle: "sub" } : {} }
+    : ordinaryAs(entry, look, isChalkLeeNumberedCategory(from) || isChalkLeeOrdinaryApart(source.table));
   const base = own.table ?? { version: 1 as const, paragraphs: {} };
   const paragraphs = Object.fromEntries(Object.entries(base.paragraphs ?? {}).filter(([key]) => chalkLeeCategoryStyleKey(key)?.category !== category));
-  if (isChalkLeeNumberedCategory(from)) Object.assign(paragraphs, paragraphsAs(structuredClone(chalkLeeClassParagraphs(source.table, from)), category));
+  Object.assign(paragraphs, paragraphsAs(structuredClone(chalkLeeClassParagraphs(source.table, from)), category));
   const categories = { ...base.categories };
   if (Object.keys(next).length || category > 3) categories[String(category)] = next;
   else delete categories[String(category)];
@@ -151,10 +170,16 @@ export function chalkLeeWithClassLook(own: ChalkLeeClassed, category: number, so
   let css = own.css;
   if (source.css === own.css && from !== category) css = chalkLeeClassCss(css, item => item === category ? [] : item === from ? [from, category] : [item]);
   else {
-    const preset = isChalkLeeNumberedCategory(from) ? chalkLeeClassSolutionPreset(source.css, from) : "document";
+    const preset = chalkLeeClassSolutionPreset(source.css, from);
     css = chalkLeeDesignWithClassSolutionPreset(own.css, category, preset === "document" ? null : preset);
   }
   return { table: chalkLeeStyleTableIsEmpty(table) ? undefined : table, css };
+}
+
+/** 普通题's entry with a look: its numbers and frame, and its spacing where that is its own; the paper's spacing stays. */
+function ordinaryAs(entry: ChalkLeeCategoryNumbering | undefined, look: ClassLook, apart: boolean): ChalkLeeCategoryNumbering {
+  const { spaceBeforePt, numberStyle: _written, brackets: _brackets, ...drawn } = look;
+  return { ...entry?.spaceBeforePt !== undefined ? { spaceBeforePt: entry.spaceBeforePt } : {}, ...drawn, ...apart ? { apart: spaceBeforePt !== undefined ? { spaceBeforePt } : {} } : {} };
 }
 
 /**
@@ -195,8 +220,11 @@ export function chalkLeeTakeClasses(document: ChalkLeeDocument, own: ChalkLeeSty
   const categories: Record<string, ChalkLeeCategoryNumbering> = {};
   const paragraphs: Record<string, ChalkLeeParagraphStyle> = replaces ? withoutClassParagraphs(taken) : withoutClassParagraphs(own);
   const names = new Set(listed.filter(category => used.has(category) || own?.categories?.[String(category)]).map(name));
-  const ordinary = replaces ? taken?.categories?.["1"] ?? own?.categories?.["1"] : { ...withoutLookOf(own?.categories?.["1"], previous?.categories?.["1"]), ...taken?.categories?.["1"] };
+  // 普通题 drawn as another of the last template's styles is 一类 again, as every kind finds its style anew.
+  const mine = isChalkLeeOrdinaryApart(own) ? ordinaryAs(own?.categories?.["1"], {}, false) : own?.categories?.["1"];
+  const ordinary = replaces ? taken?.categories?.["1"] ?? mine : { ...withoutLookOf(mine, previous?.categories?.["1"]), ...taken?.categories?.["1"] };
   if (ordinary && Object.keys(ordinary).length) categories["1"] = structuredClone(ordinary);
+  Object.assign(paragraphs, paragraphsAs(structuredClone(chalkLeeClassParagraphs(taken, 1)), 1));
   given.set(1, [1]);
   const take = (category: number, from: number, entry: ChalkLeeCategoryNumbering) => {
     const { appliesTo } = taken!.categories![String(from)]!;
@@ -258,7 +286,7 @@ export function chalkLeeClassesForTemplate(document: ChalkLeeDocument, own: Chal
   const categories: Record<string, ChalkLeeCategoryNumbering> = structuredClone(parent!.categories!);
   if (own?.categories?.["1"]) categories["1"] = structuredClone(own.categories["1"]);
   else delete categories["1"];
-  const paragraphs = { ...withoutClassParagraphs(own) };
+  const paragraphs = { ...withoutClassParagraphs(own), ...paragraphsAs(structuredClone(chalkLeeClassParagraphs(own, 1)), 1) };
   for (const row of rows) Object.assign(paragraphs, paragraphsAs(structuredClone(chalkLeeClassParagraphs(parent, row)), row));
   const from = new Map<number, number[]>([[1, [1]]]);
   // The parent's classes whose look the document's own table now gives: their frames are the document's.

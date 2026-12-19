@@ -105,7 +105,8 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
       } : undefined}
     >
       {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="open">【</span> : null}
-      <span className="chalklee-question-frame-label-text">{frame.label}</span>
+      {/* 普通题 prints nothing before its own title, which then starts the line. */}
+      {frame.label || count || !caption ? <span className="chalklee-question-frame-label-text">{frame.label}</span> : null}
       {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
       {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
       {caption ? <FrameCaption editor={editor} caption={caption} focusTransaction={focusTransaction} /> : null}

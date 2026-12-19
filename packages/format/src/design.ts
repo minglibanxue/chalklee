@@ -1,6 +1,7 @@
 import postcss, { type Container, type Declaration, type Root, type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
+import { chalkLeeCssForOrdinaryQuestions } from "./styleTable";
 import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin, chalkLeeFaceVariableDeclarations } from "./fontFamilies";
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
@@ -66,7 +67,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
   // Escaped tokens can conceal URL functions or reserved internal variables.
   if (css.includes("\\") || css.includes("\0")) throw new Error("文档 CSS 暂不支持转义字符。");
   const scope = `[data-chalklee-design="${scopeId}"]`;
-  const sheet = postcss.parse(css);
+  const sheet = postcss.parse(chalkLeeCssForOrdinaryQuestions(css));
   const variables = chalkLeeCssVariables(sheet);
   let affectsLayout = false;
   let localLayout = true;

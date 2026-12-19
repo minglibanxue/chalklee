@@ -1118,6 +1118,7 @@
   display: inline-block; margin-left: .6em; vertical-align: top;
   white-space: nowrap; outline: none; user-select: text; cursor: text;
 }
+.chalklee-question-frame-caption:first-child { margin-left: 0; }
 /* Empty, it is not there until 添加 › 小标题 asks for it, and gone again when left empty. */
 .chalklee-question-frame-caption[data-empty="true"]:not([data-open="true"]) { display: none; }
 /* Empty, it is offered in the title's own colours, so it shows what it will be. */

@@ -21,7 +21,7 @@ import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
@@ -425,7 +425,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-typing={typing && !actionsOpen && !addOpen ? "true" : undefined}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
-      data-chalklee-category={node.attrs.category ?? undefined}
+      data-chalklee-category={isChalkLeeNumberedCategory(node.attrs.category) ? node.attrs.category : undefined}
       data-own-number={chalkLeeOwnLookHasNumber(node.attrs.ownLook) ? "" : undefined}
       data-question-style={typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined}
       data-question-role={typeMark?.role ?? undefined}
@@ -443,7 +443,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-linked-placeholder={linkedPlaceholder ? "true" : "false"}
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
       data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
-      data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || node.attrs.category ? "true" : undefined}
+      data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || isChalkLeeNumberedCategory(node.attrs.category) ? "true" : undefined}
       style={{ ...classFrame?.style, ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;

@@ -708,7 +708,6 @@
 .chalklee-kind-row > .chalklee-kind-style { grid-area: 1 / 2; width: auto; min-width: 0; }
 .workspace-inspector .chalklee-kind-style > .app-select-trigger { gap: 8px; }
 .chalklee-kind-style > .app-select-trigger > svg { margin-left: -4px; }
-.chalklee-kind-style.is-fixed { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding-right: 21px; color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); pointer-events: none; }
 .chalklee-kind-style .app-select-option-icon { width: auto; height: auto; }
 /* A style's number and frame, read at a glance: framed ones nearer the size of the unframed, and a number written in
    words (跟踪训练1) takes the room it needs, as on the paper. */

@@ -1,14 +1,15 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { useEffect, useReducer, useRef } from "react";
-import type { ChalkLeeDesign } from "@chalklee/format";
+import { CHALKLEE_ORDINARY_QUESTION, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeDesign } from "@chalklee/format";
 import {
   CHALKLEE_SOLUTION_PRESETS, chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset, type ChalkLeeSolutionPreset
 } from "../../../shared/document/solutionPresets";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeSolutionPresetTransaction } from "./documentLooks";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
-/** The first choice of a class's labels: as 普通题's, the document's. */
+/** The first choice of a class's labels: the document's, which are 普通题's unless those have their own. */
 const FOLLOW = { id: "follow", name: "同普通题", variables: {} } as const satisfies ChalkLeeSolutionPreset;
 
 /**
@@ -33,7 +34,7 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
   const documentPreset = chalkLeeCurrentSolutionPreset(design?.css);
   // A class's questions, or the paper for the document's.
   const targets = () => category === undefined ? [paper()].filter(Boolean) as HTMLElement[]
-    : [...editor.view.dom.querySelectorAll<HTMLElement>(`[data-chalklee-category="${category}"]`)];
+    : [...editor.view.dom.querySelectorAll<HTMLElement>(isChalkLeeNumberedCategory(category) ? `[data-chalklee-category="${category}"]` : CHALKLEE_ORDINARY_QUESTION)];
   const previewedOn = useRef<HTMLElement[]>([]);
   const preview = (preset: ChalkLeeSolutionPreset | null) => {
     for (const element of previewedOn.current) for (const name of previewed.current) element.style.removeProperty(name);
@@ -62,8 +63,11 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
+  // 普通题 marked its own way is none the rest follow.
+  const apart = isChalkLeeOrdinaryApart((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles);
+  const nameOf = (preset: ChalkLeeSolutionPreset) => preset === FOLLOW && apart ? "默认" : preset.name;
   const thumbs = choices.map(preset => (
-        <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={preset.name}
+        <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={nameOf(preset)}
           onMouseEnter={() => preview(preset)} onMouseLeave={() => preview(null)}
           onFocus={() => preview(preset)} onBlur={() => preview(null)}
           onClick={() => pick(preset)}>
@@ -73,7 +77,7 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
               <span><b>解析</b><i /></span>
             </span>
           </span>
-          <small>{preset.name}</small>
+          <small>{nameOf(preset)}</small>
         </button>
       ));
   return row ? <ChalkLeeLookChoices title="答案解析" label="答案解析标签" current={current ?? ""}>{thumbs}</ChalkLeeLookChoices>

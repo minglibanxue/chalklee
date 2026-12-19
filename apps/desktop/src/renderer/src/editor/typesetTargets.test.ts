@@ -6,7 +6,9 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeParagraphKindAt } from "./kindLook";
 import { chalkLeeClassKind } from "./questionCategories";
-import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetTarget } from "./typesetTargets";
+import { chalkLeeStyleSelector, type ChalkLeeStyleTable } from "@chalklee/format";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -89,5 +91,10 @@ describe("排版时在卷面上点一道题", () => {
     expect(click("s2", chalkLeeClassKind(1, "stem"))).toEqual({ kind: chalkLeeClassKind(2), element: "q2" });
     expect(click("s2", chalkLeeClassKind(2))?.kind).toBe(chalkLeeClassKind(2, "stem"));
   });
-});
 
+  it("marks 普通题's parts with every question's, and alone once they look their own way", () => {
+    const shown = (styles: ChalkLeeStyleTable | undefined) => chalkLeeTypesetSelector(chalkLeeClassKind(1, "stem"), schema.nodes.doc.create({ runtimeLayout: { boxStyles: {}, styles } as ChalkLeeEditorLayout }, [question("a", "甲")]));
+    expect(shown(undefined)).toBe(chalkLeeStyleSelector("q.stem"));
+    expect(shown({ version: 1, paragraphs: {}, categories: { 1: { apart: {} } } })).toBe(chalkLeeStyleSelector("q.1.stem"));
+  });
+});

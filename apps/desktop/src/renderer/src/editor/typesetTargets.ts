@@ -1,9 +1,10 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeStyleSelector, isChalkLeeNumberedCategory, type ChalkLeeStyleTable
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeClassStyleKey, chalkLeeStyleSelector, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { chalkLeeBoxKindMembers, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeBoxTitleWord } from "./boxNumbering";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeClassKind, chalkLeeClassOfKind } from "./questionCategories";
 
@@ -113,7 +114,9 @@ export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMi
     const members = doc ? chalkLeeBoxKindMembers(doc, kind) : [];
     return members.length ? members.map(member => `.chalklee-box[data-node-id="${member.id.replace(/["\\]/g, "\\$&")}"]`).join(", ") : null;
   }
-  return chalkLeeStyleSelector(kind);
+  // 普通题's 题干 is every question's, as their looks are, until 普通题 has looks of its own.
+  const styles = (doc?.attrs.runtimeLayout as ChalkLeeEditorLayout | null | undefined)?.styles;
+  return chalkLeeStyleSelector(whole?.category === CHALKLEE_ORDINARY_CATEGORY && isChalkLeeOrdinaryApart(styles) ? chalkLeeClassStyleKey(whole.category, whole.part) : kind);
 }
 
 /**

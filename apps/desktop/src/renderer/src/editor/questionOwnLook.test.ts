@@ -46,6 +46,16 @@ describe("只这一道", () => {
     expect(chalkLeeRestoreQuestionLookTransaction(before, "a")).toBeNull();
   });
 
+  it("gives a 普通题's look to every 普通题 and to no other kind", () => {
+    const before = state([question("a", null), question("b", null), question("c", 2)]);
+    const own = before.apply(chalkLeeQuestionOwnLookTransaction(before, "a", { numberLook: "pill", spaceBeforePt: 20, text: { italic: true } }, preset("grid"))!);
+    const all = own.apply(chalkLeeQuestionLookForKindTransaction(own, "a")!), table = layoutOf(all).styles;
+    expect(looks(all)).toEqual([null, null, null]);
+    expect(table?.categories).toEqual({ 1: { numberLook: "pill", boxStyleRef: "box.preset-grid", apart: { spaceBeforePt: 20 } } });
+    expect(Object.keys(table?.paragraphs ?? {})).toEqual(["q.1"]);
+    expect(chalkLeeQuestionFrameName(layoutOf(all), 2, null)).toBeNull();
+  });
+
   it("gives its look to every question of its kind, in one step to undo", () => {
     const before = state([question("a"), question("b"), question("c", 3)]);
     const own = before.apply(chalkLeeQuestionOwnLookTransaction(before, "a", { numberLook: "duo", spaceBeforePt: 20 }, preset("grid"))!);

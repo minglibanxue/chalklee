@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
-import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumbering, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
@@ -19,7 +19,8 @@ import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeParagraphLooks, chalkLeeQuestionStyleKeys, chalkLeeStyleTableForOwnLook, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
+  CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
+  chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
 
@@ -311,7 +312,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       return look;
     };
     const look = lookIn(styleTable), own = JSON.stringify(look) !== JSON.stringify(docxQuestionLook(styleTable, 1, part));
-    const words = alone?.text ? lookIn(chalkLeeStyleTableForOwnLook(styleTable, kind, alone, { colouredAnswers })) : look;
+    const words = alone?.text ? lookIn(chalkLeeStyleTableForOwnLook(styleTable, kind, alone)) : look;
     if (JSON.stringify(words) !== JSON.stringify(look)) {
       const key = JSON.stringify([part, words]);
       if (!aloneStyles.has(key)) aloneStyles.set(key, [...aloneStyles.keys()].filter(other => other.startsWith(`["${part}"`)).length + 1);
@@ -613,18 +614,27 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   // A number in the paper's style and weight, and in the colour the document or its class chose; the blue the
   // application gives numbers until then is for reading on screen, and Word prints them black.
-  const numberRuns = (text: string, framed: boolean, { category, ownLook }: { category?: number; ownLook?: ChalkLeeQuestionOwnLook }) => {
+  type Numbered = { category?: unknown; ownLook?: ChalkLeeQuestionOwnLook };
+  const numberTable = ({ category, ownLook }: Numbered) => ownLook ? chalkLeeStyleTableForOwnLook(styleTable, category as number | undefined, ownLook) : styleTable;
+  /** Whose numbers a group's subquestions are drawn as: the paper's own (1), or the group's where they go on with 33, 34. */
+  const subNumbers = (continued: boolean, group: Numbered): Numbered | null => continued && !isChalkLeeNumberedCategory(group.category) ? group : null;
+  /** The room before a stem: more for a 普通题's number drawn as one piece, as on the paper. */
+  const slotOf = (numbered: Numbered | null, slot: number) =>
+    numbered && !isChalkLeeNumberedCategory(numbered.category) && chalkLeeOrdinaryNumbering(numberTable(numbered))?.badge ? CHALKLEE_ORDINARY_BADGE_SLOT_PT : slot;
+  const numberRuns = (written: string, framed: boolean, numbered: Numbered | null) => {
     // A question drawn its own way is as if its class were drawn so.
-    const styled = ownLook ? { ...document, appearance: { ...document.appearance, styles: chalkLeeStyleTableForOwnLook(styleTable, category, ownLook) } } : document;
-    const look = chalkLeeCategoryNumbering(styled.appearance.styles, category), badge = docxNumberBadge(styled, category);
+    const styled = numbered?.ownLook ? { ...document, appearance: { ...document.appearance, styles: numberTable(numbered) } } : document, category = numbered && numbered.category;
+    const look = numbered && chalkLeeDrawnNumbering(styled.appearance.styles, category), badge = numbered && docxNumberBadge(styled, category);
+    // A 普通题's piece holds the number alone: 1, not 1.
+    const text = badge && !isChalkLeeNumberedCategory(category) ? String(chalkLeeQuestionLabelValue(written) ?? written) : written;
     // A number drawn as one piece: its words and number each on their fill or in their edge, a space inside each.
     if (look && badge) {
-      const { prefix, number } = chalkLeeCategoryNumberParts(look, text);
+      const { prefix, number } = isChalkLeeNumberedCategory(category) ? chalkLeeCategoryNumberParts(look, text) : { prefix: "", number: text };
       const piece = (words: string, own: DocxWords, kind: string) => words ? run(`\u00a0${words}\u00a0`, [{ type: "bold" }], labelStyle(kind, own)) : "";
       return look.badge === "filled" || look.badge === "pill" ? piece(text, badge.number, "题号")
         : piece(prefix, badge.label, "题号前缀") + piece(number, badge.number, "题号");
     }
-    const own = !look && docxColor(ownLook?.color), colors = own ? { label: own, number: own } : docxNumberColors(styled, category), prefix = look?.label ?? "";
+    const colors = docxNumberColors(styled, category), prefix = look?.label ?? "";
     const part = (words: string, ink: string | undefined) => run(words, [], [numbering.fontWeight === "bold" ? "<w:b/>" : "", numbering.fontWeight === "bold" ? "<w:bCs/>" : "", ...labelStyle("题号", ink ? { color: ink } : {}),
       framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
     const cut = colors.label !== colors.number && prefix && text.includes(prefix) ? text.indexOf(prefix) + prefix.length : 0;
@@ -727,7 +737,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return run(`\u00a0${text}\u00a0`, [], [`<w:sz w:val="${Math.round(fontPt * 1.56)}"/>`, `<w:color w:val="${color(main)}"/>`, frame]) + run(" ");
   };
   /** A question's opening: its number, or the title of the box that names it (例1), then its difficulty and citation. */
-  const questionLead = (node: Question, inGroup: boolean, continued: boolean, slot: number): Lead | undefined => {
+  const questionLead = (node: Question, inGroup: boolean, continued: boolean, slot: number, numbered: Numbered | null = node.attrs): Lead | undefined => {
     const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
     const stars = inGroup || !document.appearance.showDifficulty ? null : printedDifficulty(node.attrs.difficulty, difficultyStyle?.look);
     const words = (stars ? difficultyRun(node.attrs.difficulty, stars) + (citation ? "" : run(" ")) : "") + (citation ? citationRun(citation) : "");
@@ -735,7 +745,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";
     if (!text) return words ? { words, slot: 0 } : undefined;
-    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), node.attrs);
+    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), numbered);
     // A long label, as 【例1】, widens its question's number column, as on the paper.
     return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };
@@ -875,18 +885,18 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const question = async (node: Question, width: number, context: { inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
     const { inGroup = false, continued = false } = context;
     const parts: string[] = [];
-    const slot = inGroup && !continued ? subSlotPt : slotPt;
     // The parts of a question in a class look as the class says, a group's subquestions with it.
     const category = context.category ?? node.attrs.category, ownLook = context.ownLook ?? node.attrs.ownLook;
+    const numbered = inGroup ? subNumbers(continued, { category, ownLook }) : node.attrs;
+    const slot = inGroup && !continued ? subSlotPt : slotOf(numbered, slotPt);
     const look = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
     const keepTogether = look?.breakInside === "avoid" || undefined;
     // The gap the paper leaves before each question, and a question that starts a new page, open its first paragraph.
     if (!inGroup) upcoming = { beforePt: (look?.spaceBeforePt ?? look?.gapPt) || upcoming.beforePt, pageBreakBefore: context.pageBreak || upcoming.pageBreakBefore };
     // A class's 题间距 is the paper's when the class has none: set in 排版, it is what the teacher sees there.
-    const classSpace = inGroup ? null : chalkLeeCategorySpacePt(chalkLeeStyleTableForOwnLook(styleTable, node.attrs.category, node.attrs.ownLook), chalkLeeQuestionCategoryOf(category) ?? CHALKLEE_ORDINARY_CATEGORY)
-      ?? chalkLeeCategorySpacePt(styleTable, CHALKLEE_ORDINARY_CATEGORY);
+    const classSpace = inGroup ? null : chalkLeeQuestionSpacePt(numberTable(node.attrs), chalkLeeQuestionCategoryOf(category));
     if (classSpace !== null) upcoming = { ...upcoming, beforePt: Math.max(classSpace, upcoming.beforePt ?? 0) };
-    let lead = questionLead(node, inGroup, continued, slot);
+    let lead = questionLead(node, inGroup, continued, slot, numbered);
     // A question whose number is in a blank of its own words, and an essay printed without a number, start at the margin.
     const stem = node.content.find(part => part.type === "questionStem");
     const ownsBlank = Boolean(node.attrs.sourceBlankId) && JSON.stringify(stem?.content ?? []).includes(`"id":"${node.attrs.sourceBlankId}"`);
@@ -943,14 +953,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       if (node.type === "questionGroup" && chalkLeeGroupContinuesNumbers(node)) {
         // A group numbered with the paper lists its subquestions by their own numbers, as 33. 【答案】….
         for (const child of node.content.flatMap(part => part.type === "subQuestionList" ? part.content : [])) {
-          const lead = questionLead(child, true, true, slotPt);
-          content += await solutions(child, Math.max(slotPt, lead?.number ? lead.slot : 0), contentWidth, lead?.number ? { number: lead.number, slot: lead.slot } : undefined, node.attrs.category, node.attrs.ownLook);
+          const numbered = subNumbers(true, node.attrs), slot = slotOf(numbered, slotPt), lead = questionLead(child, true, true, slot, numbered);
+          content += await solutions(child, Math.max(slot, lead?.number ? lead.slot : 0), contentWidth, lead?.number ? { number: lead.number, slot: lead.slot } : undefined, node.attrs.category, node.attrs.ownLook);
         }
         continue;
       }
       // A question a numbered box names is listed by the box's title, as 例1.
       const text = numberText(node, false, false) || frames.get(node.attrs.id)?.title || "";
-      const lead: Lead | undefined = text ? { number: numberRuns(text, false, node.attrs), slot: Math.max(slotPt, docxTextWidthEm(text, true) * fontPt + fontPt * .4) } : undefined;
+      const lead: Lead | undefined = text ? { number: numberRuns(text, false, node.attrs), slot: Math.max(slotOf(node.attrs, slotPt), docxTextWidthEm(text, true) * fontPt + fontPt * .4) } : undefined;
       content += await solutions(node, lead ? lead.slot : 0, contentWidth, lead);
     }
   }

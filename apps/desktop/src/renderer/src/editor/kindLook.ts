@@ -1,7 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import {
-  chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory,
+  chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, CHALKLEE_ORDINARY_CATEGORY,
   isChineseFontFamily, isLatinFontFamily, type ChalkLeeParagraphLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { chalkLeeChosenSpanFontFamily, documentFontParts, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
@@ -52,10 +52,11 @@ export function chalkLeeParagraphKindAt(doc: ProseMirrorNode, position: number):
         region = "stem";
       } else region = REGIONS[holder.type.name] ?? null;
     }
-    // 普通题 are drawn by every question's own looks (q.stem); a class after it by its own (q.2.stem).
+    // A class is drawn by its own looks (q.2.stem), 普通题 by every question's (q.stem) unless it has its own.
     if (category === null && QUESTIONS.has(holder.type.name) && isChalkLeeNumberedCategory(holder.attrs.category)) category = holder.attrs.category;
   }
-  if (region) return category === null ? `q.${region}` : `q.${category}.${region}`;
+  if (region) return category !== null ? `q.${category}.${region}`
+    : isChalkLeeOrdinaryApart((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles) ? `q.${CHALKLEE_ORDINARY_CATEGORY}.${region}` : `q.${region}`;
   return chalkLeeStyleKeyFor(node);
 }
 

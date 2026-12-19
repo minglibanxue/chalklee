@@ -1,12 +1,12 @@
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryNumbering, chalkLeeCategorySpacePt, chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeQuestionCategoryOf, chalkLeeQuestionNumberLook, chalkLeeQuestionStyleKey,
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeClassSpacePt, chalkLeeClassStyleKey, chalkLeeCssDeclarations, chalkLeeDrawnNumbering, chalkLeeParagraphLook, chalkLeeQuestionCategoryOf, chalkLeeQuestionNumberLook,
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeBlockText, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook,
   type ChalkLeeStyleTable, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { chalkLeeClassStyleForKind, chalkLeeClassStyles } from "../../../shared/document/blockKinds";
-import { chalkLeeClassLook } from "../../../shared/document/classLooks";
+import { chalkLeeClassLookIn } from "../../../shared/document/classLooks";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { withoutUnusedPresetCopies, withStyle, type ChalkLeeBoxStyleChoice } from "./boxStyles";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -89,26 +89,22 @@ export function chalkLeeQuestionLookForKindTransaction(state: EditorState, id: s
   const own = chalkLeeOwnLookOf(found?.node);
   if (!found || !layout || !own) return null;
   const category = chalkLeeQuestionCategoryOf(found.node.attrs.category);
-  const colouredAnswers = chalkLeeCssDeclarations((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, [":root"]).has("--design-solution-text");
-  const styles = chalkLeeStyleTableForOwnLook(layout.styles, category, own, { colouredAnswers });
+  const styles = chalkLeeStyleTableForOwnLook(layout.styles, category, own);
   const { styles: _styles, ...rest } = layout;
-  // A plain question's number colour is the paper's: its class has none of its own.
-  const numbers = category === 1 && own.color ? { questionNumbering: { ...layout.questionNumbering, color: own.color } } : {};
   const transaction = state.tr;
   state.doc.descendants((node, position) => {
     if (node.type.name !== "question" && node.type.name !== "questionGroup") return !node.isTextblock;
     if (node.attrs.ownLook && chalkLeeQuestionCategoryOf(node.attrs.category) === category) transaction.setNodeAttribute(position, "ownLook", null);
     return false;
   });
-  return settle(transaction, { ...rest, ...numbers, ...(styles ? { styles } : {}) } as ChalkLeeEditorLayout);
+  return settle(transaction, { ...rest, ...(styles ? { styles } : {}) } as ChalkLeeEditorLayout);
 }
 
 type Template = Pick<ChalkLeeLayout, "styles" | "boxStyles">;
 const WORDS = ["fontFamilies", "fontSizePt", "fontWeight", "italic", "underline", "color", "lineHeight"] as const satisfies readonly (keyof ChalkLeeBlockText)[];
 const wordsOf = (look: ChalkLeeParagraphLook) => Object.fromEntries(WORDS.flatMap(field => look[field] === undefined ? [] : [[field, look[field]]])) as ChalkLeeBlockText;
-/** What a class sets for the words of its questions as a whole; 普通题 sets none. */
-const classWords = (table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory) =>
-  isChalkLeeNumberedCategory(category) ? wordsOf(chalkLeeParagraphLook(table, chalkLeeQuestionStyleKey(category))) : {};
+/** What a class sets for the words of its questions as a whole. */
+const classWords = (table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory) => wordsOf(chalkLeeParagraphLook(table, chalkLeeClassStyleKey(category)));
 
 /** The space before a 普通题 where the paper sets none. */
 export const CHALKLEE_QUESTION_SPACE_PT = 6;
@@ -120,9 +116,8 @@ export const CHALKLEE_QUESTION_SPACE_PT = 6;
  */
 function ownLookLike(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: Template, from: ChalkLeeQuestionCategory): { look: ChalkLeeQuestionOwnLook; frame: ChalkLeeBoxStyleChoice | null } | null {
   const layout = layoutOf(doc);
-  if (!layout || !isChalkLeeNumberedCategory(category)) return null;
-  const taken = isChalkLeeNumberedCategory(from) ? chalkLeeClassLook(template.styles?.categories?.[String(from)]) : {};
-  const kind = chalkLeeClassLook(layout.styles?.categories?.[String(category)]);
+  if (!layout) return null;
+  const taken = chalkLeeClassLookIn(template.styles, from), kind = chalkLeeClassLookIn(layout.styles, category);
   const root = chalkLeeCssDeclarations((doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, [":root"]);
   const paper = chalkLeeQuestionNumberLook(layout.questionNumbering).color, primary = root.get("--design-primary") ?? paper;
   const badge = taken.numberLook, number = taken.color ?? (badge === "slash" ? root.get("--design-secondary") ?? primary : badge ? primary : paper);
@@ -130,7 +125,8 @@ function ownLookLike(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, t
     ...badge || kind.numberLook ? { numberLook: badge ?? "none" } : {},
     ...taken.color || kind.color ? { color: number } : {},
     ...taken.labelColor || kind.labelColor ? { labelColor: taken.labelColor ?? (badge === "slash" ? primary : number) } : {},
-    ...taken.brackets || kind.brackets ? { brackets: Boolean(taken.brackets) } : {},
+    // 普通题's numbers are the paper's, with no 【】.
+    ...isChalkLeeNumberedCategory(category) && (taken.brackets || kind.brackets) ? { brackets: Boolean(taken.brackets) } : {},
     ...taken.spaceBeforePt !== undefined || kind.spaceBeforePt !== undefined
       ? { spaceBeforePt: taken.spaceBeforePt ?? chalkLeeCategorySpacePt(layout.styles, CHALKLEE_ORDINARY_CATEGORY) ?? CHALKLEE_QUESTION_SPACE_PT } : {}
   };
@@ -145,10 +141,10 @@ function ownLookLike(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, t
 
 /** What shows of a question drawn so, to tell whether two looks are the same. */
 function drawn(layout: ChalkLeeEditorLayout, category: ChalkLeeQuestionCategory, own: ChalkLeeQuestionOwnLook | null, frame?: ChalkLeeBoxStyleChoice | null): string {
-  const table = chalkLeeStyleTableForOwnLook(layout.styles, category, own), number = chalkLeeCategoryNumbering(table, category);
+  const table = chalkLeeStyleTableForOwnLook(layout.styles, category, own), number = chalkLeeDrawnNumbering(table, category);
   const ref = table?.categories?.[String(category)]?.boxStyleRef;
   const text = { ...classWords(layout.styles, category), ...own?.text };
-  return JSON.stringify([number && [number.badge, number.color, number.labelColor ?? number.color, number.brackets], chalkLeeCategorySpacePt(table, category),
+  return JSON.stringify([number && [number.badge, number.color, number.labelColor ?? number.color, number.brackets], chalkLeeClassSpacePt(table, category),
     WORDS.map(field => text[field] ?? null), frame !== undefined ? frame?.style ?? null : ref ? layout.boxStyles[ref] ?? ref : null]);
 }
 
@@ -157,7 +153,7 @@ export function chalkLeeOneQuestionLookOf(doc: ProseMirrorNode, category: ChalkL
   const layout = layoutOf(doc);
   if (!layout) return null;
   const shown = drawn(layout, category, own), named = chalkLeeClassStyleForKind(template.styles, name);
-  return [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)].find(from => {
+  return [...named === null || !isChalkLeeNumberedCategory(category) ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)].find(from => {
     const like = ownLookLike(doc, category, template, from);
     return like && drawn(layout, category, like.look, like.frame) === shown;
   }) ?? null;

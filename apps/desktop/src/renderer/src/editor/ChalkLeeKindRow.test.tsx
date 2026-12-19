@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
-import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeCategoryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys } from "@chalklee/format";
+import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
@@ -70,6 +72,66 @@ describe("the template's style a kind of question is in", () => {
   });
 });
 
+describe("普通题 in another of the template's styles", () => {
+  const tableOf = (editor: Fake) => (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).styles;
+  /** The template, its second class in words, spacing and number of its own as well as a frame. */
+  const drawn = { ...template, styles: { ...template.styles, categories: { ...template.styles?.categories, "2": { ...template.styles?.categories?.["2"], numberLook: "filled", color: "#3b5b92", spaceBeforePt: 18 } },
+    paragraphs: { ...template.styles?.paragraphs, "q.stem": { id: "q.stem", name: "题干", look: { fontSizePt: 11 } }, "q.2.stem": { id: "q.2.stem", name: "题干", look: { fontWeight: "bold" } } } } } as unknown as ChalkLeeLayout;
+  const words = (editor: Fake, category: number) => chalkLeeParagraphLooks(tableOf(editor), chalkLeeQuestionStyleKeys(category, "stem"));
+  const taken = () => {
+    const editor = fakeEditor();
+    dispatch(editor, chalkLeeQuestionKindLookTransaction(editor.state, 1, drawn, 2));
+    return editor;
+  };
+
+  it("changes 普通题 alone, its numbers still the paper's", () => {
+    const before = tableOf(fakeEditor()), editor = taken(), after = tableOf(editor);
+    expect(after?.categories?.["1"]).toMatchObject({ numberLook: "filled", color: "#3b5b92", apart: { spaceBeforePt: 18 } });
+    expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[after!.categories!["1"].boxStyleRef!]).toBeDefined();
+    expect(words(editor, 1)).toMatchObject({ fontWeight: "bold" });
+    expect([chalkLeeQuestionSpacePt(after, 1), chalkLeeCategoryNumbering(after, 1)]).toEqual([18, null]);
+    // 例题 and the rest, and what they start from, are as they were.
+    for (const category of [EXAMPLE, PRACTICE, TRACKING]) {
+      expect(after?.categories?.[String(category)]).toEqual(before?.categories?.[String(category)]);
+      expect(words(editor, category)).toEqual(chalkLeeParagraphLooks(before, chalkLeeQuestionStyleKeys(category, "stem")));
+      expect(chalkLeeQuestionSpacePt(after, category)).toBe(chalkLeeQuestionSpacePt(before, category));
+    }
+    expect(chalkLeeQuestionKindStyleOf(editor.state.doc, 1, drawn)).toEqual({ from: 2, changed: false });
+  });
+
+  it("goes back to 一类 as it was", () => {
+    const editor = taken();
+    dispatch(editor, chalkLeeQuestionKindLookTransaction(editor.state, 1, drawn, 1));
+    const entry = tableOf(editor)?.categories?.["1"];
+    expect([entry?.boxStyleRef, entry?.numberLook, entry?.color]).toEqual([undefined, undefined, undefined]);
+    expect(words(editor, 1)).not.toHaveProperty("fontWeight");
+  });
+
+  it("is set by hand apart from the rest once it has a look of its own", () => {
+    const editor = taken(), paper = chalkLeeQuestionSpacePt(tableOf(editor), EXAMPLE);
+    dispatch(editor, chalkLeeCategoryNumberTransaction(editor.state, 1, { spaceBeforePt: 30 }));
+    expect([chalkLeeQuestionSpacePt(tableOf(editor), 1), chalkLeeQuestionSpacePt(tableOf(editor), EXAMPLE)]).toEqual([30, paper]);
+    // Before that its spacing is the paper's, which every kind follows.
+    const plain = fakeEditor();
+    dispatch(plain, chalkLeeCategoryNumberTransaction(plain.state, 1, { spaceBeforePt: 30 }));
+    expect([chalkLeeQuestionSpacePt(tableOf(plain), 1), chalkLeeQuestionSpacePt(tableOf(plain), EXAMPLE)]).toEqual([30, 30]);
+  });
+
+  it("is 一类 again in another template, and a template saved from the paper keeps it", () => {
+    const next = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!;
+    const document = createEmptyChalkLeeDocument("讲义"), layout = taken().state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout;
+    document.appearance.styles = layout.styles;
+    document.appearance.boxStyles = layout.boxStyles as never;
+    const changed = applyChalkLeeLayout(document, next).appearance.styles;
+    expect(changed?.categories?.["1"]).toBeUndefined();
+    expect(Object.keys(changed?.paragraphs ?? {}).filter(key => key.startsWith("q.1"))).toEqual([]);
+    const saved = chalkLeeLayoutFromDocument(document, "我的模板"), used = applyChalkLeeLayout(createEmptyChalkLeeDocument("新讲义"), saved).appearance;
+    expect(used.styles?.categories?.["1"]).toMatchObject({ numberLook: "filled", apart: { spaceBeforePt: 18 } });
+    expect(used.boxStyles?.[used.styles!.categories!["1"].boxStyleRef!]).toBeDefined();
+    expect(chalkLeeParagraphLooks(used.styles, chalkLeeQuestionStyleKeys(1, "stem"))).toMatchObject({ fontWeight: "bold" });
+  });
+});
+
 describe("a kind's row", () => {
   let root: Root;
   let container: HTMLElement;
@@ -94,10 +156,12 @@ describe("a kind's row", () => {
     expect(said()).toBe("例题的样式：二类，已改");
     act(() => { container.querySelector<HTMLButtonElement>(".chalklee-property-link")!.click(); });
     expect(opened).toHaveBeenCalledOnce();
-    // 普通题 is in the paper's own style, with no other to take.
+    // 普通题 is in 一类 until it takes another.
     show(1, "普通题");
-    expect(container.querySelector("[role=combobox]")).toBeNull();
-    expect(container.querySelector(".chalklee-kind-style")?.textContent).toBe("一类");
+    expect(said()).toBe("普通题的样式：一类");
+    take(editor, 1, 3);
+    show(1, "普通题");
+    expect(said()).toBe("普通题的样式：三类");
   });
 
   it("says the style of a framed kind by its name in the template", () => {

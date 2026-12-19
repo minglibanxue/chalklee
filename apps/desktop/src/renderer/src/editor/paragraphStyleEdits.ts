@@ -1,8 +1,8 @@
 import type { EditorState } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook,
-  chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
+  CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook,
+  chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, isChalkLeeOrdinaryApart, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
   type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -186,7 +186,10 @@ export function chalkLeeCategoryNumberIn(state: EditorState, category: number): 
 export function chalkLeeCategoryNumberTransaction(state: EditorState, category: number, patch: ChalkLeeCategoryNumberPatch): Transaction | null {
   const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!current) return null;
-  const styles = chalkLeeCategoryNumberingWith(current.styles, category, patch);
+  // 普通题 apart from the rest has a 题间距 of its own, the paper's staying what they follow.
+  const { spaceBeforePt, ...numbers } = patch;
+  const apart = category === CHALKLEE_ORDINARY_CATEGORY && spaceBeforePt !== undefined && isChalkLeeOrdinaryApart(current.styles);
+  const styles = chalkLeeCategoryNumberingWith(current.styles, category, apart ? { ...numbers, apart: spaceBeforePt === null ? {} : { spaceBeforePt } } : patch);
   if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
   const { styles: _styles, ...rest } = current;
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);

@@ -5,7 +5,7 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { chalkLeeCategoryFromText } from "@chalklee/format";
+import { chalkLeeCategoryFromText, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { QuestionNumberStep, removedPaperQuestions } from "../questionNumberStep";
 import { chalkLeeExistingPictureEdit, chalkLeeQuestionBodyEdit } from "../paragraphEdits";
 import { paperViewport } from "../paperViewport";
@@ -105,7 +105,7 @@ const Question = Node.create({
   parseHTML: () => [{ tag: "section[data-chalklee-question]" }],
   renderHTML: ({ node }) => ["section", {
     "data-chalklee-question": "", "data-node-id": node.attrs.id,
-    ...(node.attrs.category ? { "data-chalklee-category": node.attrs.category } : {})
+    ...(isChalkLeeNumberedCategory(node.attrs.category) ? { "data-chalklee-category": node.attrs.category } : {})
   }, 0],
   addNodeView: () => ReactNodeViewRenderer(QuestionNodeView, questionNodeViewOptions)
 });
@@ -138,7 +138,7 @@ const QuestionGroup = Node.create({
   parseHTML: () => [{ tag: "section[data-chalklee-question-group]" }],
   renderHTML: ({ node }) => ["section", {
     "data-chalklee-question-group": "", "data-node-id": node.attrs.id,
-    ...(node.attrs.category ? { "data-chalklee-category": node.attrs.category } : {})
+    ...(isChalkLeeNumberedCategory(node.attrs.category) ? { "data-chalklee-category": node.attrs.category } : {})
   }, 0],
   addNodeView: () => ReactNodeViewRenderer(QuestionNodeView, questionNodeViewOptions)
 });

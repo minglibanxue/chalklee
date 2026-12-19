@@ -2,13 +2,26 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { useEffect, useMemo, useRef } from "react";
 import {
-  chalkLeeCategoryBadgeDeclarations, chalkLeeCategoryNumberDeclarations, chalkLeeCssDeclarations, type ChalkLeeCategoryNumberBadge,
-  type ChalkLeeCategoryNumberLook, type ChalkLeeQuestionNumbering
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDrawnNumberDeclarations, chalkLeeOrdinaryNumbering, type ChalkLeeCategoryNumberBadge,
+  type ChalkLeeCategoryNumberLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
 } from "@chalklee/format";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
+import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
+
+const PAPER_NUMBERS = { numberLook: null, color: null, labelColor: null };
+/** Every question numbered as `numbering` says, 普通题's numbers being drawn so again where they had a look of their own. */
+function paperNumbersTransaction(state: EditorState, numbering: ChalkLeeQuestionNumbering): Transaction | null {
+  const first = chalkLeeQuestionNumberingTransaction(state, numbering);
+  const second = chalkLeeCategoryNumberTransaction(first ? state.apply(first) : state, CHALKLEE_ORDINARY_CATEGORY, PAPER_NUMBERS);
+  if (!first || !second) return first ?? second;
+  for (const step of second.steps) first.step(step);
+  return first;
+}
 
 /**
  * “题号” in the document properties' “样式”: the presets for every question number of the document. Pointing at one
@@ -16,7 +29,10 @@ import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
  */
 export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPreview, row = false }: {
   editor: Editor;
-  /** In a row titled 题号, as on 普通题's page, after its frame and before its other settings. */
+  /**
+   * In a row titled 题号, as on 普通题's page, after its frame and before its other settings: with the ways the number
+   * can be drawn as one piece, which are 普通题's alone.
+   */
   row?: boolean;
   numbering: ChalkLeeQuestionNumbering | undefined;
   /** The document CSS: numbers ChalkLee AI decorated in it are none of the presets. */
@@ -27,13 +43,15 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPrev
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current(null), []);
-  const current = chalkLeeCurrentQuestionNumberingPreset(numbering, css)?.id;
-  const pick = (next: ChalkLeeQuestionNumbering) => {
-    const transaction = chalkLeeQuestionNumberingTransaction(editor.state, next);
+  const own = chalkLeeOrdinaryNumbering((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles);
+  const current = row && own?.badge ? own.badge : chalkLeeCurrentQuestionNumberingPreset(numbering, css)?.id;
+  const apply = (transaction: Transaction | null) => {
     if (!transaction) return;
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
+  const pick = (next: ChalkLeeQuestionNumbering) => apply(paperNumbersTransaction(editor.state, next));
+  const draw = (patch: Parameters<typeof chalkLeeCategoryNumberTransaction>[2]) => apply(chalkLeeCategoryNumberTransaction(editor.state, CHALKLEE_ORDINARY_CATEGORY, patch));
   const thumbs = CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={preset.name}
           onMouseEnter={() => onPreview(preset.numbering)} onMouseLeave={() => onPreview(null)}
@@ -43,12 +61,15 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPrev
           <small>{preset.name}</small>
         </button>
       ));
-  // The numbers' colour alone, whichever look they are in.
-  const colour = { value: numbering?.color ?? null, reset: "自动", onChange: (color: string | null) => {
+  // The numbers' colour alone, whichever look they are in: 普通题's own where they are drawn their own way.
+  const colour = own ? { value: own.color ?? null, reset: "自动", onChange: (color: string | null) => draw({ color }) } : { value: numbering?.color ?? null, reset: "自动", onChange: (color: string | null) => {
     const { color: _color, ...rest } = numbering ?? {};
     pick(color ? { ...rest, color } : rest);
   } };
-  return row ? <ChalkLeeLookChoices title="题号" detail={current ? null : "自定义"} label="题号样式" current={current ?? ""} colour={colour}>{thumbs}</ChalkLeeLookChoices>
+  return row ? <ChalkLeeLookChoices title="题号" detail={current ? null : "自定义"} label="题号样式" current={current ?? ""} colour={colour}>
+    {thumbs}
+    <ClassNumberThumbs look={own ?? PLAIN_NUMBER} category={CHALKLEE_ORDINARY_CATEGORY} ordinary={numbering} css={css} current={own?.badge} pieces onPick={numberLook => draw({ numberLook })} />
+  </ChalkLeeLookChoices>
     : <div className="chalklee-box-style-thumbs chalklee-question-numbering-styles" role="group" aria-label="题号样式">{thumbs}</div>;
 }
 
@@ -75,36 +96,41 @@ const CLASS_NUMBER_LOOKS: ReadonlyArray<readonly [ChalkLeeCategoryNumberBadge | 
   [null, "文字"], ["filled", "色块"], ["duo", "双色"], ["slash", "斜标"], ["pill", "胶囊"], ["outline", "描边"]
 ];
 const CLASS_NUMBER_THUMB = "chalklee-class-number-thumb";
+/** 普通题's number where nothing says how it is drawn: the paper's. */
+const PLAIN_NUMBER: ChalkLeeCategoryNumberLook = { label: "", numberStyle: "plain", color: null, labelColor: null, brackets: false, badge: null };
 
-/**
- * 例题 and after: how their numbers are drawn before the stem, as words or as one piece (色块、双色、斜标…). Each
- * thumbnail is the class's own number (例1, 练习一) in its colours, or the template's where it has none.
- */
-export function ChalkLeeCategoryNumberLooks({ look, ordinary, css, onPick, onColour }: {
+interface ClassNumberLooks {
+  /** The kind whose number it is, 1 (普通题) having no word before it and the paper's way of writing it. */
+  category: ChalkLeeQuestionCategory;
   look: ChalkLeeCategoryNumberLook;
   /** How the paper numbers its questions, whose colour a number in words without its own takes. */
   ordinary: ChalkLeeQuestionNumbering | undefined;
   /** The document CSS, whose main and second colours a number without its own takes. */
   css: string | undefined;
   onPick(badge: ChalkLeeCategoryNumberBadge | null): void;
-  onColour(color: string | null): void;
-}) {
+}
+
+/** The ways a class's number can be drawn, small; `pieces`, only those drawing it as one piece. */
+function ClassNumberThumbs({ category, look, ordinary, css, current, pieces = false, onPick }: ClassNumberLooks & { current: ChalkLeeCategoryNumberBadge | null | undefined; pieces?: boolean }) {
+  // 双色 sets the words apart from the number: with no words it is 描边.
+  const looks = CLASS_NUMBER_LOOKS.filter(([badge]) => !(pieces && badge === null) && !(category === CHALKLEE_ORDINARY_CATEGORY && badge === "duo" && current !== "duo"));
   const sheet = useMemo(() => {
     const root = chalkLeeCssDeclarations(css, [":root"]);
     const palette = ["--design-primary", "--design-secondary"].filter(name => root.get(name)).map(name => `${name}: ${root.get(name)}`);
     const { color } = ordinary ?? {};
     if (color) palette.push(`--chalklee-number-color-setting: ${color}`);
     return CLASS_NUMBER_LOOKS.map(([badge]) => {
-      const drawn = { ...look, badge, brackets: !badge && look.brackets };
+      const { number, badge: piece } = chalkLeeDrawnNumberDeclarations(category, { ...look, badge, brackets: !badge && look.brackets });
       const scope = `.${CLASS_NUMBER_THUMB}[data-look="${badge ?? "text"}"]`;
-      return `${scope} { ${[...palette, ...chalkLeeCategoryNumberDeclarations(drawn)].join("; ")}; }`
-        + (badge ? ` ${scope} .chalklee-question-number::before { ${chalkLeeCategoryBadgeDeclarations(drawn).join("; ")}; }` : "");
+      return `${scope} { ${[...palette, ...number].join("; ")}; }` + (piece.length ? ` ${scope} .chalklee-question-number::before { ${piece.join("; ")}; }` : "");
     }).join("\n");
-  }, [look, ordinary, css]);
-  const thumbs = CLASS_NUMBER_LOOKS.map(([badge, name]) => (
-    <button key={badge ?? "text"} type="button" className="chalklee-box-style-thumb" aria-pressed={look.badge === badge} title={name} onClick={() => onPick(badge)}>
+  }, [look, ordinary, css, category]);
+  const paper = category === CHALKLEE_ORDINARY_CATEGORY ? chalkLeeQuestionNumberPaperAttributes(ordinary) : null;
+  return <>
+    {looks.map(([badge, name]) => (
+    <button key={badge ?? "text"} type="button" className="chalklee-box-style-thumb" aria-pressed={current === badge} title={name} onClick={() => onPick(badge)}>
       <span className="chalklee-box-style-thumb-paper" aria-hidden="true">
-        <span className={`chalklee-number-thumb ${CLASS_NUMBER_THUMB}`} data-look={badge ?? "text"}>
+        <span className={`chalklee-number-thumb ${CLASS_NUMBER_THUMB}`} data-look={badge ?? "text"} {...paper?.attributes} style={paper?.style as React.CSSProperties | undefined}>
           <span className="chalklee-number-thumb-line" style={{ "--chalklee-number-value": 1 } as React.CSSProperties}>
             <span className="chalklee-question-number" /><i />
           </span>
@@ -113,10 +139,21 @@ export function ChalkLeeCategoryNumberLooks({ look, ordinary, css, onPick, onCol
       </span>
       <small>{name}</small>
     </button>
-  ));
-  return <>
+    ))}
     <style>{sheet}</style>
-    <ChalkLeeLookChoices title="题号" label="题号样式" current={look.badge ?? "text"}
-      colour={{ value: look.color, reset: "自动", onChange: onColour }}>{thumbs}</ChalkLeeLookChoices>
   </>;
+}
+
+/**
+ * How a kind's numbers are drawn before the stem, as words or as one piece (色块、双色、斜标…). Each thumbnail is the
+ * kind's own number (例1, 练习一; 1 for 普通题) in its colours, or the template's where it has none.
+ */
+export function ChalkLeeCategoryNumberLooks({ onColour, ...looks }: Omit<ClassNumberLooks, "look"> & {
+  /** None where a 普通题's number is the paper's throughout. */
+  look: ChalkLeeCategoryNumberLook | null;
+  onColour(color: string | null): void;
+}) {
+  const look = looks.look ?? PLAIN_NUMBER;
+  return <ChalkLeeLookChoices title="题号" label="题号样式" current={look.badge ?? "text"}
+    colour={{ value: look.color, reset: "自动", onChange: onColour }}><ClassNumberThumbs {...looks} look={look} current={look.badge} /></ChalkLeeLookChoices>;
 }

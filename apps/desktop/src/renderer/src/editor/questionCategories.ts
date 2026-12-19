@@ -241,11 +241,12 @@ export function chalkLeeQuestionKindChoiceTransaction(state: EditorState, choice
 
 /**
  * 样式: a kind of question drawn as one of its template's classes is — number, frame, spacing, parts, answers — while
- * its name, prefix and count stay. `from` 1 is the ordinary question's look. One undoable step.
+ * its name, prefix and count stay. `from` 1 is the ordinary question's look; 普通题 in another's leaves the kinds that
+ * start from it as they are. One undoable step.
  */
 export function chalkLeeQuestionKindLookTransaction(state: EditorState, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">, from: ChalkLeeQuestionCategory): Transaction | null {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
-  if (!layout || !isChalkLeeNumberedCategory(category)) return null;
+  if (!layout) return null;
   const next = chalkLeeWithClassLook({ table: layout.styles, css: design?.css ?? "" }, category, { table: template.styles, css: template.design?.css ?? "" }, from);
   // The class's frame comes with it, under a name of its own where the document has another by that name.
   const ref = next.table?.categories?.[String(category)]?.boxStyleRef, frame = ref ? template.boxStyles?.[ref] : undefined;
@@ -266,14 +267,14 @@ export function chalkLeeQuestionKindLookTransaction(state: EditorState, category
 
 /**
  * The template's style a kind of question is in, 二类, and whether the kind was changed since: the style it looks just as,
- * or, changed, the one the fewest settings away; of several, the one for its name. 普通题 is always 一类's.
+ * or, changed, the one the fewest settings away; of several, the one for its name, 普通题's being 一类.
  */
 export function chalkLeeQuestionKindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">): { from: ChalkLeeQuestionCategory; changed: boolean } {
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, css = (doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
   const frames = { left: layout?.boxStyles, right: template.boxStyles };
-  const labels = (text: string | undefined, kind: number) => { const own = isChalkLeeNumberedCategory(kind) ? chalkLeeClassSolutionPreset(text, kind) : "document"; return own === null ? "custom" : own === "document" ? own : own.id; };
-  const named = chalkLeeClassStyleForKind(template.styles, chalkLeeCategoryNameIn(doc, category));
-  const styles = isChalkLeeNumberedCategory(category) ? [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)] : [CHALKLEE_ORDINARY_CATEGORY];
+  const labels = (text: string | undefined, kind: number) => { const own = chalkLeeClassSolutionPreset(text, kind); return own === null ? "custom" : own === "document" ? own : own.id; };
+  const named = isChalkLeeNumberedCategory(category) ? chalkLeeClassStyleForKind(template.styles, chalkLeeCategoryNameIn(doc, category)) : null;
+  const styles = [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)];
   const gaps = styles.map(from => ({ from, gap: chalkLeeClassLookGap(layout?.styles, category, template.styles, from, frames) + (labels(css, category) === labels(template.design?.css, from) ? 0 : 1) }));
   const nearest = gaps.reduce((best, item) => item.gap < best.gap ? item : best);
   return { from: nearest.from, changed: nearest.gap > 0 };

@@ -1,4 +1,4 @@
-import { CHALKLEE_ORDINARY_CATEGORY, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import type { ChalkLeeQuestionCategory } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
@@ -35,8 +35,7 @@ function KindRow({ name, styles, current, changed = false, own, scope, css, onOp
   scope: string;
   css: string;
   onOpen(): void;
-  /** None where the kind has no other style to take: 普通题's is the paper's own. */
-  onStyle?(value: string): void;
+  onStyle(value: string): void;
 }) {
   const thumb = (paper: ReactNode) => <span className={`chalklee-kind-style-thumb ${scope}`} aria-hidden="true">{paper}</span>;
   const shown = styles.find(style => style.value === current);
@@ -47,13 +46,12 @@ function KindRow({ name, styles, current, changed = false, own, scope, css, onOp
       <span>{name}</span>
       <ChevronRight size={14} aria-hidden="true" />
     </button>
-    {onStyle ? <AppSelect className="chalklee-property-select chalklee-kind-style" label={`${name}的样式`} title={`${name}的样式：${said}`}
+    <AppSelect className="chalklee-property-select chalklee-kind-style" label={`${name}的样式`} title={`${name}的样式：${said}`}
       menuWidth="fit" menuAlign="end" value={shown?.value ?? ""}
       triggerIcon={<>{thumb(own)}<span>{said}</span><ChevronDown size={12} aria-hidden="true" /></>}
       options={styles.map(style => changed && style === shown ? { value: style.value, label: style.name, meta: "恢复原样", again: true }
         : { value: style.value, label: style.name, ...style.fits ? { meta: `适用于${shortly(style.fits)}`, title: `适用于${style.fits}` } : {} })}
       renderOptionIcon={option => thumb(styles.find(style => style.value === option.value)?.paper)} onChange={onStyle} />
-      : <span className="chalklee-kind-style is-fixed">{thumb(own)}<span>{said}</span></span>}
   </div>;
 }
 
@@ -73,8 +71,7 @@ export function ChalkLeeQuestionKindRow({ editor, category, name, template, onOp
   const { from, changed } = useMemo(() => chalkLeeQuestionKindStyleOf(doc, category, template), [doc.attrs.runtimeLayout, doc.attrs.runtimeDesign, category, template]);
   return <KindRow name={name} scope={scope} css={css} own={draw(own)} onOpen={onOpen} current={String(from)} changed={changed}
     styles={looks.map(look => ({ value: String(look.from), name: look.name, fits: look.fits, paper: draw(look) }))}
-    onStyle={category === CHALKLEE_ORDINARY_CATEGORY ? undefined
-      : value => chalkLeeApplyStyle(editor, chalkLeeQuestionKindLookTransaction(editor.state, category, template, Number(value)))} />;
+    onStyle={value => chalkLeeApplyStyle(editor, chalkLeeQuestionKindLookTransaction(editor.state, category, template, Number(value)))} />;
 }
 
 const FRAMES = "chalklee-framed-kind-styles";

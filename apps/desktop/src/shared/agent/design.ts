@@ -374,7 +374,7 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     const category = chalkLeeCategoryFromText(place);
     if (category === null) throw new Error(`classes 的键“${place}”须是 document_style_read 的 classes 中的数字，1 至 20。`);
     if (change === null) {
-      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null });
+      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
       continue;
     }
     const { frame, label, ...numbering } = change;

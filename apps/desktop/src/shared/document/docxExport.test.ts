@@ -548,6 +548,25 @@ describe("editable Word export", () => {
     expect(written).toMatch(/2\.\s*选择正确的结果/);
   });
 
+  it("draws 普通题's numbers its own way, with the words and space that are its alone", async () => {
+    const document = createEmptyChalkLeeDocument("学案"), example = question("q2");
+    (example.attrs as { category?: number }).category = 2;
+    document.content.content = [question("q1"), example, question("q3")];
+    document.appearance.styles = { version: 1, paragraphs: { "q.1.stem": { id: "q.1.stem", name: "题干", look: { italic: true } } },
+      categories: { "1": { numberLook: "filled", color: "#3B5B92", apart: { spaceBeforePt: 18 } } } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const badge = new RegExp(`<w:rStyle w:val="(\\w+)"/>(?:<w:b/>)?</w:rPr><w:t xml:space="preserve">\u00a01\u00a0</w:t>`).exec(body)![1];
+    expect(new RegExp(`<w:style [^>]*w:styleId="${badge}">[\\s\\S]*?</w:style>`).exec(styles)?.[0]).toContain('w:fill="3B5B92"');
+    // 1 and 2, with 例1 between them in words: the paper's count goes on, and 例题 takes none of it.
+    const written = text(await parseDocx(await zip.generateAsync({ type: "uint8array" })));
+    expect(written.replace(/\s+/g, " ")).toMatch(/1 选择正确的结果.*例1 ?选择正确的结果.*2 选择正确的结果/);
+    const italic = [...styles.matchAll(/<w:style [^>]*w:styleId="(ChalkLeeStem\w*)">[\s\S]*?<\/w:style>/g)].filter(([style]) => style.includes("<w:i/>")).map(([, id]) => id);
+    expect(italic).toHaveLength(1);
+    expect(body.match(new RegExp(`<w:pStyle w:val="${italic[0]}"/>`, "g"))).toHaveLength(2);
+  });
+
   it("never prints words in the colour behind them, whatever the template", async () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
       const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(chalkLeeLayoutSampleDocument(layout)), {}, reader));
