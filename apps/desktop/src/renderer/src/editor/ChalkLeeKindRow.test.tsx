@@ -168,14 +168,14 @@ describe("a kind's row", () => {
     const header = (name: string) => section(name)?.querySelector("header")?.textContent;
     show(template);
     expect(header("线框的样式")).toContain("已改");
-    expect(["外框", "题号", "答案解析", "文字"].map(name => Boolean(section("分项调整")!.querySelector(`[aria-label="${name}"]`)))).toEqual([true, true, true, true]);
-    expect([header("外框"), header("题号")].map(text => text?.includes("已改"))).toEqual([false, true]);
+    const rows = (name: string) => [...section(name)!.querySelectorAll(".chalklee-property-link")].map(item => item.textContent);
+    expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", expect.stringMatching(/^答案解析标签/), "文字和段落"]);
     act(() => { section("分项调整")!.querySelector<HTMLButtonElement>("header > button")!.click(); });
     expect(styleOf(editor, EXAMPLE)).toEqual({ from: 2, changed: false });
     expect(header("分项调整")).toBe("分项调整");
     // Without a template its settings are no parts of anything.
     show();
-    expect([section("分项调整"), Boolean(section("外框"))]).toEqual([null, true]);
+    expect([section("分项调整"), rows("样式").length]).toEqual([null, 4]);
   });
 
   it("says the style, and that it was changed", () => {

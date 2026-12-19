@@ -19,7 +19,7 @@ import { chalkLeeBoxKindMembers, chalkLeeBoxKindReader, chalkLeeBoxStyleTitle, c
 import { useChalkLeeInspector } from "./inspectorContext";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
-import { ChalkLeePartHeader, ChalkLeeStyleParts } from "./ChalkLeeStyleParts";
+import { ChalkLeeStyleParts } from "./ChalkLeeStyleParts";
 import { ChalkLeeLineHeightRow, ChalkLeeWordRows, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
 import { chalkLeeApplyStyle } from "./styleSteps";
 import { useChalkLeeShownLook } from "./shownLook";
@@ -349,7 +349,8 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
     ...frameLookOf(currentLook.choice.style) === frameLookOf(currentStyle ?? chalkLeeBoxStyle(layout, null)) ? [] : ["外框"],
     ...lookOf(currentLook.choice.style.text) === lookOf(currentStyle?.text) ? [] : ["文字"]
   ] : []);
-  const framePart = <div className={`${GALLERY} chalklee-look-choices-host`}>
+  const partOf = alone ? "这一处" : name;
+  const framePart = () => <div className={`${GALLERY} chalklee-look-choices-host`}>
     <ChalkLeeLookChoices title="外框" label={`${name}的外框`} current={currentName ?? ""} colour={boxColour} all={() => <div className="chalklee-look-choices-all">
       {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
       {sections.map(section => (
@@ -374,8 +375,6 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
     </ChalkLeeLookChoices>
   </div>;
   const namePart = kind && !alone || numbering ? <section className="chalklee-inspector-section" aria-label="名称">
-    {/* After the parts of a style a heading like theirs would make it one of them. */}
-    {looks.length ? null : <header><strong>名称</strong></header>}
     <div className="chalklee-property-card chalklee-box-numbering">
       {kind && !alone && boxKind ? <TypeNameRow value={boxKind.word} placeholder="名称" onChange={next => apply(chalkLeeRenameBoxKindTransaction(editor.state, boxKind.key, next))} /> : null}
       {numbering ? <>
@@ -408,8 +407,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       </> : null}
     </div>
   </section> : null;
-  const wordPart = <section className="chalklee-inspector-section" aria-label="文字">
-    <ChalkLeePartHeader title="文字" />
+  const wordPart = () => <section className="chalklee-inspector-section" aria-label="文字">
     <div className="chalklee-property-card">
       <ChalkLeeWordRows name={name} look={text} shown={shown} body={body} css={css} onPatch={words} />
       <ChalkLeeLineHeightRow name={name} look={text} shown={shown} onPatch={words} />
@@ -428,15 +426,18 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       {inspector.askAssistant && !alone ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${kind ? `文档里所有“${name}”` : `“${name}”`}设计一个新样式：${wish}`)} /> : null}
       {galleryCss ? <style>{galleryCss}</style> : null}
       {/* The template's styles first, each the whole of a look, then what one is made of; what the kind is called is no part of it. */}
-      {looks.length ? <>
-        <div className={`${GALLERY} chalklee-look-choices-host`}>
-          <ChalkLeeLookChoices whole title={`${templateName ?? "模板"}的样式`} detail={currentLook ? styleChanged ? "已改" : null : "自定义"} label={`${name}的样式`} current={currentLook?.key ?? ""}>
-            {looks.map(thumb => thumbOf(thumb, pick))}
-          </ChalkLeeLookChoices>
-        </div>
-        <ChalkLeeStyleParts changed={changedParts} restore={currentLook && styleChanged && !alone ? { name: currentLook.title, onRestore: () => pick(currentLook.choice) } : null}>{framePart}{wordPart}</ChalkLeeStyleParts>
-        {namePart}
-      </> : <>{framePart}{namePart}{wordPart}</>}
+      {looks.length ? <div className={`${GALLERY} chalklee-look-choices-host`}>
+        <ChalkLeeLookChoices title={`${templateName ?? "模板"}的样式`} detail={currentLook ? styleChanged ? "已改" : null : "自定义"} label={`${name}的样式`} current={currentLook?.key ?? ""}>
+          {looks.map(thumb => thumbOf(thumb, pick))}
+        </ChalkLeeLookChoices>
+      </div> : null}
+      <ChalkLeeStyleParts label={looks.length ? "分项调整" : null} page={kind || template ? "document" : "selection"} ask={!alone} onLeave={() => onPreview(null)}
+        restore={currentLook && styleChanged && !alone ? { name: currentLook.title, onRestore: () => pick(currentLook.choice) } : null} parts={[
+          { key: "frame", name: "外框", title: `${partOf}的外框`, value: groups.flatMap(item => item.thumbs).find(thumb => thumb.current)?.shown ?? currentLook?.shown ?? "自定义",
+            changed: changedParts.has("外框"), content: framePart },
+          { key: "words", name: "文字", title: `${partOf}的文字`, changed: changedParts.has("文字"), content: wordPart }
+        ]} />
+      {namePart}
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.thumb.shown}的操作`} items={menuItems(menu.thumb)} onClose={() => setMenu(null)} /> : null}
     </div>
   );
@@ -445,6 +446,19 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
 /** A badge (胶囊's 例 1): no frame, only the number set apart in the margin, which prints no 【】 round it. */
 export function chalkLeeBoxStyleIsBadge(style: ChalkLeeBoxStyle | undefined) {
   return /frame-bracket\][^}]*display: none/.test(style?.css ?? "");
+}
+
+/** What a frame in the document is called among the frames for questions. */
+const frameTitle = (layout: ChalkLeeEditorLayout | null, name: string, style: ChalkLeeBoxStyle, classNames: ReadonlyMap<string, string>) =>
+  classNames.get(drawnLookOf(style)) ?? style.name ?? (style.frame?.label || (name === layout?.boxStyleRef ? "默认" : "未命名"));
+/** The template's frames for its kinds of question by their look, the first of two alike. */
+const classFrameNames = (classFrames: ReadonlyArray<{ name: string; style: ChalkLeeBoxStyle }> | undefined) =>
+  new Map([...classFrames ?? []].reverse().map(item => [drawnLookOf(item.style), item.name]));
+
+/** The frame a kind of question is drawn in now, as its thumbnail is called: 二类, 浅底; 无 without one. */
+export function chalkLeeFrameTitleIn(layout: ChalkLeeEditorLayout | null, name: string | null, classFrames?: ReadonlyArray<{ name: string; style: ChalkLeeBoxStyle }>): string {
+  const style = name ? layout?.boxStyles?.[name] : undefined;
+  return name && style ? frameTitle(layout, name, style, classFrameNames(classFrames)) : "无";
 }
 
 /**
@@ -469,14 +483,14 @@ export function ChalkLeeFrameGallery({ editor, current, classFrames, onPick }: {
     // The document's own frames, each look once: a template copies a look under several names (例 and 例 numbered).
     const ownLooks = new Map<string, ReturnType<typeof thumb>>();
     const forQuestions = chalkLeeQuestionFrameStyles(layout);
-    const classNames = new Map([...classFrames ?? []].reverse().map(item => [drawnLookOf(item.style), item.name]));
+    const classNames = classFrameNames(classFrames);
     for (const [name, style] of Object.entries(ownStyles ?? {})) {
       if (name.startsWith(CHALKLEE_BOX_STYLE_PREVIEW_NAME)) continue;
       // One that draws nothing is 无.
       if (name !== current && (chalkLeeBoxStyleIsBadge(style) || !chalkLeeBoxStyleShows(style))) continue;
       // What the template has for 知识要点 and 注意 is for them; a question has those meant for one, and the default.
       if (name !== current && name !== layout?.boxStyleRef && !forQuestions.has(name) && style.frame?.label?.trim()) continue;
-      const item = thumb({ name, style }, classNames.get(drawnLookOf(style)) ?? style.name ?? (style.frame?.label || (name === layout?.boxStyleRef ? "默认" : "未命名")));
+      const item = thumb({ name, style }, frameTitle(layout, name, style, classNames));
       const look = drawnLookOf(style);
       if (!ownLooks.has(look) || item.current) ownLooks.set(look, item);
     }

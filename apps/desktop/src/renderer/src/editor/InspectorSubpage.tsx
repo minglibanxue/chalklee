@@ -31,7 +31,7 @@ export const InspectorSubpage = forwardRef<HTMLDivElement, {
   return createPortal(
     <div ref={ref} className="inspector-subpage" role="group" aria-label={title} data-paper-element={paperElement ? "" : undefined} onKeyDown={onKeyDown}>
       <div className="inspector-subpage-bar">
-        <button type="button" className="inspector-subpage-back" title="返回" onClick={onBack}>
+        <button type="button" className="inspector-subpage-back" aria-label={`返回，${title}`} onClick={onBack}>
           <ChevronLeft size={16} aria-hidden="true" /><span>{title}</span>
         </button>
         {action ?? null}

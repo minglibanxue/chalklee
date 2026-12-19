@@ -95,6 +95,8 @@ function NumberingThumb({ numbering }: { numbering: ChalkLeeQuestionNumbering })
 const CLASS_NUMBER_LOOKS: ReadonlyArray<readonly [ChalkLeeCategoryNumberBadge | null, string]> = [
   [null, "文字"], ["filled", "色块"], ["duo", "双色"], ["slash", "斜标"], ["pill", "胶囊"], ["outline", "描边"]
 ];
+/** What a number drawn as one piece is drawn as: 斜标; none for one in words. */
+export const chalkLeeNumberLookName = (badge: ChalkLeeCategoryNumberBadge | null | undefined) => badge ? CLASS_NUMBER_LOOKS.find(([look]) => look === badge)?.[1] : undefined;
 const CLASS_NUMBER_THUMB = "chalklee-class-number-thumb";
 /** 普通题's number where nothing says how it is drawn: the paper's. */
 const PLAIN_NUMBER: ChalkLeeCategoryNumberLook = { label: "", numberStyle: "plain", color: null, labelColor: null, brackets: false, badge: null };

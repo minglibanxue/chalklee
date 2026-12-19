@@ -60,6 +60,12 @@ const rows = () => [...container.querySelectorAll<HTMLButtonElement>(".chalklee-
 const row = (label: string) => rows().find(item => item.textContent?.startsWith(label))!;
 const press = (element: Element) => act(() => { (element as HTMLElement).click(); });
 const toggle = (label: string) => press([...page.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === label)!);
+/** 外框, 题号 and the rest on a class's page, and the page each opens over it. */
+const parts = () => [...page.querySelectorAll<HTMLButtonElement>("[aria-label='样式'] > .chalklee-property-card > .chalklee-property-link")];
+const partRows = () => parts().map(item => item.textContent);
+const openPart = (name: string) => press(parts().find(item => item.textContent?.startsWith(name))!);
+const back = () => press([...page.querySelectorAll(".inspector-subpage-back")].at(-1)!);
+const title = () => [...page.querySelectorAll(".inspector-subpage-back")].at(-1)?.textContent;
 const groups = () => [...page.querySelectorAll(".chalklee-inspector-section > header > strong")].map(item => item.textContent);
 
 function show(editor: ReturnType<typeof fakeEditor>, title: string, keys: Array<[string, string, none?: boolean]>) {
@@ -108,12 +114,17 @@ describe("paragraph types under a look", () => {
     // The row says how the kind numbers.
     expect(row("练习").textContent).toBe("练习练习1");
     press(row("练习"));
-    // Its looks first, each a row: its frame, then its numbers; how they are written after them.
-    expect(groups()).toEqual(["外框", "题号", "编号", "答案解析", "各部分", "文字", "段落", "分页"]);
+    // What its look is made of, each a row saying what it is now; its stem, options and answers after them.
+    expect(groups()).toEqual(["各部分"]);
+    expect(partRows()).toEqual(["外框无", "题号练习1", "答案解析标签同普通题", "文字和段落"]);
     // What it prints before its numbers is changed on the paper, where it is read.
     expect(page.querySelector("input[aria-label='题号前缀']")).toBeNull();
+    // A row opens its choices on a page of their own, laid out in their groups.
+    openPart("外框");
+    expect(title()).toBe("练习的外框");
+    expect(page.querySelector("[aria-label='预设样式'] .chalklee-box-style-thumb")).not.toBeNull();
     // Its frame: none at first; one picked is copied into the document and drawn around every question of the class.
-    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='外框'] .chalklee-box-style-thumb")];
+    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[aria-label='外框'] .chalklee-box-style-thumb")];
     const inUse = () => frames().find(item => item.getAttribute("aria-pressed") === "true")?.querySelector("small")?.textContent;
     expect(inUse()).toBe("无");
     const firstPreset = frames()[1];
@@ -124,13 +135,14 @@ describe("paragraph types under a look", () => {
     expect(inUse()).toBe(firstPreset.title);
     // No number goes on a frame: its title is the question's own, shown as 小标题.
     expect(frames()[1].querySelector(".chalklee-question-frame-label-text")?.textContent).toBe("小标题");
-    // 全部 lays them out in their groups in place of the row, and 收起 brings the row back.
-    press([...page.querySelectorAll("[aria-label='外框'] button")].find(item => item.textContent === "全部")!);
-    expect(page.querySelector("[aria-label='预设样式'] .chalklee-box-style-thumb")).not.toBeNull();
-    press([...page.querySelectorAll("button")].find(item => item.textContent === "收起")!);
+    back();
+    expect(partRows()[0]).toBe(`外框${firstPreset.title}`);
+    openPart("外框");
     press(frames().find(item => item.textContent === "无")!);
     expect(layoutOf(editor)?.categories?.[3]).toBeUndefined();
     expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({});
+    back();
+    openPart("题号");
     // 这一类题自己从头数：练习1、练习2。
     expect(page.textContent).toContain("练习1、练习2");
     toggle("用【】括起");
@@ -145,8 +157,12 @@ describe("paragraph types under a look", () => {
     expect(page.querySelector("[role='switch'][aria-label='用【】括起']")).toBeNull();
     press(looks().find(item => item.title === "文字")!);
     expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
+    back();
     // The whole question first; its look is the class's own.
+    openPart("文字和段落");
+    expect(groups()).toEqual(["各部分", "文字", "段落", "分页"]);
     toggle("加粗");
+    back();
     expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "练习", look: { fontWeight: "bold" } });
     // 例题 and 练习 are in every document: there is nothing to take off.
     expect([...page.querySelectorAll("button")].some(item => item.textContent?.startsWith("删除"))).toBe(false);
@@ -167,9 +183,9 @@ describe("paragraph types under a look", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
     show(editor, "题目", [["class.1", "普通题"]]);
     press(row("普通题"));
-    expect(groups()).toContain("外框");
+    openPart("外框");
     // No number goes on its frame: the thumbnails show the question's own title.
-    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='外框'] .chalklee-box-style-thumb")][1];
+    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[aria-label='外框'] .chalklee-box-style-thumb")][1];
     expect(firstPreset.querySelector(".chalklee-question-frame-label-text")?.textContent).toBe("小标题");
     press(firstPreset);
     const ref = layoutOf(editor)?.categories?.[1]?.boxStyleRef;

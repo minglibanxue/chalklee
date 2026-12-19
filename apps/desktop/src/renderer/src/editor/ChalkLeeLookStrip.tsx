@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
-import { ChalkLeeChangedParts } from "./ChalkLeeStyleParts";
 import type { ChalkLeeColorScheme } from "./toolbarControls";
 
 /**
@@ -90,16 +89,17 @@ export interface ChalkLeeLookColour {
   onChange(color: string | null): void;
 }
 
+/** On a page all about one part of a look (外框): its choices are laid out in full, with no heading to repeat the page's. */
+export const ChalkLeePartPage = createContext(false);
+
 /**
  * A kind's looks on its page, right under the line to ChalkLee AI and before the settings to change them by hand: one
  * row of them, the one in use among them, as the templates are first in 排版; 全部 lays them all out, in their groups
  * where they come in groups (本文档、我的样式、预设), and a kind drawn in a colour has the colour under them.
  */
-export function ChalkLeeLookChoices({ title, whole = false, detail, label, current, all, colour, children }: {
+export function ChalkLeeLookChoices({ title, detail, label, current, all, colour, children }: {
   title: string;
-  /** The template's styles, over the parts one is made of (分项调整): a heading of the same level. */
-  whole?: boolean;
-  /** Said beside the title, as 自定义 for a look none of these is; 已改 for a part of a template's style changed since. */
+  /** Said beside the title, as 自定义 for a look none of these is. */
   detail?: string | null;
   label: string;
   current?: unknown;
@@ -109,24 +109,30 @@ export function ChalkLeeLookChoices({ title, whole = false, detail, label, curre
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const changed = useContext(ChalkLeeChangedParts)?.has(title);
-  const said = detail ?? (changed ? "已改" : null);
-  return <section className={`chalklee-inspector-section chalklee-look-choices-section${whole ? " chalklee-style-whole" : ""}`} aria-label={title}>
+  const alone = useContext(ChalkLeePartPage);
+  const grid = () => all?.() ?? <div className="chalklee-box-style-thumbs chalklee-look-choices-grid" role="group" aria-label={label}>{children}</div>;
+  const colourRow = colour ? <div className="chalklee-property-row chalklee-look-colour">
+    <span>颜色</span>
+    <ChalkLeeStyleColor label={`${title === "样式" ? label.replace(/的样式$/, "") : title}的颜色`} value={colour.value} shown={colour.shown ?? null}
+      auto={colour.reset ?? undefined} reset={colour.reset ?? null} scheme={colour.scheme ?? null} onChange={colour.onChange} />
+  </div> : null;
+  if (alone) {
+    const card = colourRow ? <div className="chalklee-property-card">{colourRow}</div> : null;
+    // Under looks in several groups the colour would be out of sight.
+    return <section className="chalklee-inspector-section chalklee-look-choices-section chalklee-look-page" aria-label={title}>{all ? card : null}{grid()}{all ? null : card}</section>;
+  }
+  return <section className="chalklee-inspector-section chalklee-look-choices-section" aria-label={title}>
     <header>
       <strong title={title}>{title}</strong>
-      {said ? <span>{said}</span> : null}
+      {detail ? <span>{detail}</span> : null}
       <button type="button" className="chalklee-property-action chalklee-look-choices-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         {open ? <>收起<ChevronUp size={13} aria-hidden="true" /></> : <>全部<ChevronRight size={13} aria-hidden="true" /></>}
       </button>
     </header>
-    {open ? all?.() ?? <div className="chalklee-box-style-thumbs chalklee-look-choices-grid" role="group" aria-label={label}>{children}</div> : null}
+    {open ? grid() : null}
     {open && !colour ? null : <div className="chalklee-property-card chalklee-look-strip-card">
       {open ? null : <ChalkLeeLookStrip label={label} current={current}>{children}</ChalkLeeLookStrip>}
-      {colour ? <div className="chalklee-property-row chalklee-look-colour">
-        <span>颜色</span>
-        <ChalkLeeStyleColor label={`${title === "样式" ? label.replace(/的样式$/, "") : title}的颜色`} value={colour.value} shown={colour.shown ?? null}
-          auto={colour.reset ?? undefined} reset={colour.reset ?? null} scheme={colour.scheme ?? null} onChange={colour.onChange} />
-      </div> : null}
+      {colourRow}
     </div>}
   </section>;
 }

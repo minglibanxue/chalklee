@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
+import type { EditorState } from "@tiptap/pm/state";
 import { useEffect, useReducer, useRef } from "react";
 import { CHALKLEE_ORDINARY_QUESTION, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeDesign } from "@chalklee/format";
 import {
@@ -11,6 +12,16 @@ import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** The first choice of a class's labels: the document's, which are 普通题's unless those have their own. */
 const FOLLOW = { id: "follow", name: "同普通题", variables: {} } as const satisfies ChalkLeeSolutionPreset;
+
+/** What a kind's answers and analyses are marked with now, by its name in the choices. */
+export function chalkLeeSolutionStyleName(state: EditorState, category?: number): string {
+  const css = (state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
+  const own = category === undefined ? "document" : chalkLeeClassSolutionPreset(css, category);
+  if (own === null) return "自定义";
+  if (own !== "document") return own.name;
+  if (category === undefined) return chalkLeeCurrentSolutionPreset(css)?.name ?? "自定义";
+  return isChalkLeeOrdinaryApart((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles) ? "默认" : FOLLOW.name;
+}
 
 /**
  * How answers and analyses are marked (标签, 红字), on a class's page under 答案 and 解析: 普通题's are the document's,
