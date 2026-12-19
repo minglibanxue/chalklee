@@ -52,7 +52,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
 /**
  * “样式” in the document properties: every look of the whole document in one place, each a row naming the look in use
  * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
- * 模板 sets them all together. The kinds are listed in the four groups the margin tag has — 标题, 正文, 题目, 知识 —
+ * 模板 sets them all together. The kinds are listed in the four groups the margin tag has — 标题, 段落, 题目, 知识 —
  * each opening its page; in 排版 题目 and 知识 come first, under the template, each kind with the template's style it is
  * in. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's styles with the names
  * each is for, with a way to add one.
@@ -200,7 +200,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <ChevronRight size={14} aria-hidden="true" />
     </button>;
   };
-  // A document's framed kinds, each with the template's style it is in (记忆口诀 … 要点): 学习目标 is 正文's, the rest 知识.
+  // A document's framed kinds, each with the template's style it is in (记忆口诀 … 要点): 学习目标 is 段落's, the rest 知识.
   const boxRowsOf = (group: "body" | "knowledge") => onPickKind && !template ? boxKinds.filter(kind => kind.group === group).map(kind => (
     <ChalkLeeFramedKindRow key={kind.key} editor={editor} name={kind.name} group={group} styleRef={kind.style} position={kind.position}
       onOpen={() => onPickKind(kind.key, kind.name, kind.position)} />
@@ -219,7 +219,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const bodyRows = [...boxRowsOf("body"), ...templateRowsOf("body")], knowledgeRows = [...boxRowsOf("knowledge"), ...templateRowsOf("knowledge")];
   const headingRows = styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"));
   // 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last.
-  const wordRows = styleRows("正文", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}</>);
+  const wordRows = styleRows("段落和表格", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}</>);
   // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
   // analyses; 普通题's are the paper's own, which the others start from.
   const questionRows = styleRows("题目", categories, undefined, true);

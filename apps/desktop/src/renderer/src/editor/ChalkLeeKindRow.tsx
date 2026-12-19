@@ -80,7 +80,7 @@ export function ChalkLeeQuestionKindRow({ editor, category, name, none, template
 
 const FRAMES = "chalklee-framed-kind-styles";
 
-/** A framed kind, 正文's or 知识's, with the template's styles for such blocks to be in. */
+/** A framed kind, 段落's or 知识's, with the template's styles for such blocks to be in. */
 export function ChalkLeeFramedKindRow({ editor, name, group, styleRef, position, onOpen }: {
   editor: Editor;
   name: string;

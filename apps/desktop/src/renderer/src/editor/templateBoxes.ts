@@ -40,7 +40,7 @@ export function validateTemplateBoxName(raw: string, existingLabels: readonly st
   return null;
 }
 
-/** 添加一种: a style of knowledge (or of 正文's, as 学习目标) on the sample paper, starting from the default one's look. */
+/** 添加一种: a style of knowledge (or of 段落's, as 学习目标) on the sample paper, starting from the default one's look. */
 export function chalkLeeAddTemplateBoxTransaction(
   state: EditorState,
   raw: string,
