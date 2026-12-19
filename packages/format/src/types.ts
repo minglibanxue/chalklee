@@ -358,7 +358,14 @@ export type ChalkLeeBlankNode = {
 };
 
 export type ChalkLeeMark =
-  | { type: "bold" | "italic" | "underline" | "strike" | "superscript" | "subscript" }
+  | { type: "bold" | "italic" | "strike" | "superscript" | "subscript" }
+  | {
+      type: "underline";
+      attrs?: {
+        /** 波浪线; a straight line when absent. */
+        style?: "wavy";
+      };
+    }
   | {
       type: "textStyle";
       attrs: {
@@ -368,6 +375,8 @@ export type ChalkLeeMark =
         backgroundColor?: string;
         /** Not bold where the text would be by default, as in a heading. */
         fontWeight?: "normal";
+        /** 着重号: a dot under each character. */
+        emphasis?: "dot";
       };
     }
   | {

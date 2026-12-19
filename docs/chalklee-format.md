@@ -110,6 +110,20 @@ questionGroup                   题组
 
 答案和解析可以带 `attrs.origin: "ai"`，表示这段内容由 ChalkLee AI 或外部 AI 应用写的，老师还没有核对；界面、打印和导出的标签写作“答案（AI）”“解析（AI）”。老师核对后去掉这个属性。
 
+## 文字格式
+
+文字节点用 `marks` 记格式：`bold`、`italic`、`underline`、`strike`、`superscript`、`subscript`，字体、字号、颜色和底色写在 `textStyle` 里，链接用 `link`。
+
+```json
+{ "type": "text", "text": "绝", "marks": [{ "type": "textStyle", "attrs": { "emphasis": "dot" } }] },
+{ "type": "text", "text": "会当凌绝顶", "marks": [{ "type": "underline", "attrs": { "style": "wavy" } }] }
+```
+
+- 着重号：`textStyle` 的 `emphasis: "dot"`，每个字下面加一个点。
+- 波浪线：`underline` 的 `style: "wavy"`，不写是直线。
+
+这两项和直的下划线一样，是题目要问的内容（“解释加点的词”“翻译画波浪线的句子”），不算排版：字体、字号、颜色随文档统一时它们留下，比较两道题是否相同时也算在内。0.6.0 及更早的版本把波浪线显示成直线、把加点的字显示成普通文字；从 0.4.0 起，保存时原样留着。
+
 ## 图片
 
 块级图片为 `image`，段落内的图片为 `imageInline`，两者共用以下属性：

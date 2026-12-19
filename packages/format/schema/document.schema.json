@@ -457,7 +457,20 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["type"],
-          "properties": { "type": { "enum": ["bold", "italic", "underline", "strike", "superscript", "subscript"] } }
+          "properties": { "type": { "enum": ["bold", "italic", "strike", "superscript", "subscript"] } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "underline" },
+            "attrs": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "style": { "const": "wavy" } }
+            }
+          }
         },
         {
           "type": "object",
@@ -473,7 +486,8 @@
                 "fontSizePt": { "$ref": "#/$defs/positive" },
                 "color": { "$ref": "#/$defs/color" },
                 "backgroundColor": { "$ref": "#/$defs/color" },
-                "fontWeight": { "const": "normal" }
+                "fontWeight": { "const": "normal" },
+                "emphasis": { "const": "dot" }
               }
             }
           }
