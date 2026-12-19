@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumbering, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
@@ -140,7 +141,8 @@ export function chalkLeeQuestionCategoryCursorPlugin() {
   return new Plugin({
     key: new PluginKey("chalkLeeQuestionCategoryCursor"),
     appendTransaction(transactions, oldState, newState) {
-      if (!transactions.some(transaction => transaction.docChanged)) return null;
+      // 撤销删题放回来的是原来那道题，不是新写下的。
+      if (!transactions.some(transaction => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null;
       return chalkLeeCategoryStampTransaction(oldState, newState);
     }
   });

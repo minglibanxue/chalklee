@@ -1,6 +1,7 @@
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState, Selection } from "@tiptap/pm/state";
+import { history, redo, undo } from "@tiptap/pm/history";
+import { EditorState, Selection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
@@ -143,5 +144,19 @@ describe("kind stamped as a question is written", () => {
     const written = bare.apply(bare.tr.insert(end(document), question("b")));
     expect(chalkLeeCategoryStampTransaction(bare, written)?.getMeta("addToHistory")).toBe(false);
     expect(chalkLeeCategoryStampTransaction(bare, bare)).toBeNull();
+  });
+
+  it("leaves a deleted question as it was when the deletion is undone, and a new one its kind when redone", () => {
+    const document = doc([question("a", 2), question("b")]);
+    let state = EditorState.create({ doc: document, selection: Selection.atStart(document), plugins: [history(), chalkLeeQuestionCategoryCursorPlugin()] });
+    const dispatch = (transaction: Transaction) => { state = state.apply(transaction); };
+    dispatch(state.tr.delete(document.child(0).nodeSize, end(document)));
+    undo(state, dispatch);
+    expect(categories(state.doc)).toEqual([2, null]);
+    redo(state, dispatch);
+    dispatch(state.tr.insert(end(state.doc), question("c")));
+    undo(state, dispatch);
+    redo(state, dispatch);
+    expect(categories(state.doc)).toEqual([2, 2]);
   });
 });
