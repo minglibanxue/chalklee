@@ -35,6 +35,14 @@ function sample(): ChalkLeeDocument {
 }
 const ids = (document: ChalkLeeDocument) => agentDocumentOutline(document).blocks.map(block => block.id);
 
+describe("formulas in concise content", () => {
+  it("reads one on a line of its own in double dollars, with nothing left of them", () => {
+    const [node] = agentContentBlocks([{ type: "question", stem: ["解："], analysis: ["$$\\begin{cases}x=1\\\\y=2\\end{cases}$$", "$$x=1$$，又 $y$$z$"] }]) as any[];
+    expect(node.content[1].content.map((line: any) => line.content.map((item: any) => item.attrs?.latex ?? item.text)))
+      .toEqual([["\\begin{cases}x=1\\\\y=2\\end{cases}"], ["x=1", "，又 ", "y", "z"]]);
+  });
+});
+
 describe("agent document structure editing", () => {
   it("outlines headings, questions and sub-questions with ids and numbers", () => {
     const outline = agentDocumentOutline(sample());
