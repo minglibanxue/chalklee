@@ -4,7 +4,8 @@ import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { Type } from "typebox";
+import { Type, type TSchema } from "typebox";
+import { schemaText } from "./schemaText";
 import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH, CHALKLEE_QUESTION_TITLE_MAX_LENGTH } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
@@ -116,6 +117,181 @@ const RunningLine = Type.Object({
   rule: Type.Optional(Type.Boolean({ description: "页眉下方或页脚上方的细线；写了 style 时以 style.rule 为准" })),
   style: Type.Optional(Type.Union([RunningLineStyle, Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“双线”“上下线”，见 guide.paperElements" })],
     { description: "这一行的外观：字号、颜色、字重、字距和横线，不改文字；没写的项沿用 headerFooter 的共用设置" }))
+}, strict);
+const StyleUpdate = Type.Object({
+  path: PathParam, expectedRevision: RevisionParam,
+  design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
+  cssEdits: Type.Optional(Type.Array(Type.Object({ find: Type.String({ minLength: 1, maxLength: 20_000 }), replace: Type.String({ maxLength: 20_000 }) }, strict), { minItems: 1, maxItems: 30 })),
+  appendCss: Type.Optional(Type.String({ minLength: 1, maxLength: 20_000 })),
+  body: Type.Optional(Type.Object({
+    chineseFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文中文字体（宋体、楷体、仿宋、黑体、微软雅黑或本机字体，null 恢复默认）" })),
+    latinFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文英文字体（Times New Roman、Computer Modern 或本机字体，null 恢复默认）" })),
+    fontSizePt: Type.Optional(Type.Number({ minimum: 5, maximum: 72, description: "正文字号（pt）：小五 9、五号 10.5、小四 12、四号 14、三号 16" })),
+    lineHeight: Type.Optional(Type.Number({ minimum: .8, maximum: 4, description: "正文行距倍数，默认约 1.49；按国标 GB 40070-2021 初高中小四用 1.75、小学三四年级四号用 1.85、小学一二年级三号用 1.9" })),
+    paragraphSpaceAfterPt: Type.Optional(Type.Number({ minimum: 0, maximum: 72, description: "正文段后间距（pt），0 为无" })),
+    color: Type.Optional(Color)
+  }, strict)),
+  page: Type.Optional(Type.Object({
+    size: Type.Optional(Type.Union([Type.Literal("A4"), Type.Literal("A3"), Type.Literal("Letter"), Type.Literal("slide"), Type.Literal("custom")], { description: "slide 为 16:9 课件，配 orientation:\"landscape\"，960×540pt" })),
+    orientation: Type.Optional(Type.Union([Type.Literal("portrait"), Type.Literal("landscape")])),
+    widthPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })), heightPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })),
+    columnCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })), columnGapPt: Type.Optional(Type.Number({ minimum: 0 })),
+    printBackground: Type.Optional(Type.Boolean()),
+    marginsPt: Type.Optional(Type.Object({
+      top: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), right: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })),
+      bottom: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), left: Type.Optional(Type.Number({ minimum: 0, maximum: 360 }))
+    }, strict)),
+    // Models often write a margin straight on the page; it means the same as marginsPt.
+    ...Object.fromEntries(["top", "right", "bottom", "left"].map(side => [side, Type.Optional(Type.Number({ minimum: 0, maximum: 360, description: `同 marginsPt.${side}` }))]))
+  }, strict)),
+  metadata: Type.Optional(Type.Object({
+    year: Type.Optional(Type.Union([Type.Integer({ minimum: 1990, maximum: 2100 }), Type.Null()])),
+    grade: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 12 }), Type.Null()])),
+    subject: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
+    note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()])),
+    citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()]))
+  }, strict)),
+  hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
+  citationStyle: Type.Optional(Type.Union([Type.Object({
+    look: Type.Optional(Type.Union(["paren", "bracket", "small", "tag", "outline"].map(value => Type.Literal(value)), { description: "paren 括号（2018 蛟川二模）（默认）；bracket 方括号【2018 蛟川二模】；small 括号里的小一号灰字；tag 标签：字印在它颜色的浅色小块上；outline 描边：细线圆角框" })),
+    color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时括号跟正文同色，小字灰色，标签和描边用模板主色" }))
+  }, strict), Type.Null()], { description: "题号后出处的样子（没写的不变），null 恢复圆括号" })),
+  tableStyle: Type.Optional(Type.Union([Type.Object({
+    look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
+    color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),
+    header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)), { description: "表头在哪：row 首行（默认）、column 首列、both 首行和首列、none 没有；网格和外框不区分表头" }))
+  }, strict), Type.Null()], { description: "全文表格的样子（没写的不变），单独设过样子的表格和不画线的表格不受影响；null 恢复细线网格" })),
+  showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
+  difficultyStyle: Type.Optional(Type.Union([Type.Object({
+    look: Type.Optional(Type.Union(["stars", "rated", "dots", "meter", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；meter 色条：五格填到它的难度；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
+    color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "一种颜色 #RRGGBB，取代按难度着色；不写时星号、圆点、色条、文字跟正文同色，标签用模板主色" })),
+    colorBy: Type.Optional(Type.Literal("level", { description: "level：按难度着色，易蓝、较易绿、中档金、较难橙、难红，取代 color" }))
+  }, strict), Type.Null()], { description: "印出难度的样子（没写的不变），null 恢复黑色星号；要印出来还需 showDifficulty:true" })),
+  boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
+    Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设框样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
+    Type.Null()]), { description: "按名称新增或替换框样式，null 删除未使用的样式；再用 content_update 的 {id:框id, style} 给框换上。例题、变式训练等给一道题加框也用框" })),
+  questionStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([Type.Object({
+    gapPt: Type.Optional(Type.Number({ minimum: 0 })),
+    spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
+    breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")])),
+    breakBefore: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("page")], { description: "page：用这个样式的每道题另起一页（课件一页一题）" })) }, strict), Type.Null()]),
+    { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
+  boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的框使用的样式名" })),
+  paragraphStyles: Type.Optional(Type.Record(Type.String({ pattern: "^(body|h[1-6]|role\\.[A-Za-z0-9_-]{1,40}|q\\.(stem|option|answer|analysis)|q\\.[0-9]{1,2}(\\.(stem|option|answer|analysis))?)$" }),
+    Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1 大标题、role.subtitle 副标题、h2–h6 标题 1～标题 5、role.note 等特殊段落、q.stem/q.option/q.answer/q.analysis 一类题的题干选项答案解析、q.2 二类题整道题的文字、q.2.answer 二类题的答案……字段给 null 去掉，整项 null 恢复默认" })),
+  classes: Type.Optional(Type.Record(Type.String({ pattern: "^([1-9]|1[0-9]|20)$" }), Type.Union([Type.Object({
+    label: Type.Optional(Type.Union([Type.String({ maxLength: 8 }), Type.Null()], { description: "题号前缀，如“例”“变式”“练习”，\"\" 不印前缀" })),
+    numberStyle: Type.Optional(Type.Union(["plain", "dot", "comma", "paren", "circle", "chinese", "sub"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "数字写法：plain 1、dot 1.、comma 1、、paren (1)、circle ①、chinese 一、sub 1-1（接着前面最近一道别类题的号数，如变式1-1）" })),
+    brackets: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "用【】括起，如【例1】" })),
+    numberLook: Type.Optional(Type.Union(["filled", "duo", "slash", "pill", "outline"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "题号画成一块：filled 色块、duo 双色（前缀在底色上、数字在白底上）、slash 斜标（前缀和数字各一种颜色）、pill 胶囊、outline 描边；null 是文字。画成一块时不加【】" })),
+    color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
+    labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
+    spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；一类的是全卷的，别的类不写时跟一类；null 回到默认" })),
+    frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
+  }, strict), Type.Null()]), { description: "一类、二类……题，按第几类写（\"2\"）；二类起各自编号。null 去掉这一类自己的设置。哪道题是几类用 question_update 的 category" })),
+  headerFooter: Type.Optional(Type.Union([Type.Object({
+    header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),
+    differentFirstPage: Type.Optional(Type.Boolean({ description: "首页（如封面）不显示页眉页脚" })),
+    fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
+    fontSizePt: Type.Optional(Type.Number({ minimum: 6, maximum: 24 })), color: Type.Optional(Color), ruleColor: Type.Optional(Color)
+  }, strict), Type.Null()], { description: "完整替换页眉页脚；文字中 {page}、{pages}、{title} 自动替换为页码、总页数、文档标题；null 恢复页脚居中“第 N 页／共 M 页”，{} 不显示" })),
+  headingNumbering: Type.Optional(Type.Union([Type.Object({
+    style: Type.Union([Type.Literal("decimal"), Type.Literal("chinese")], { description: "decimal：1、1.1、1.1.1；chinese：一、（一）、1." }),
+    fromLevel: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "从哪一级开始编号，写 h 的级数：默认 2，即从标题 1（h2）开始，大标题（h1）是文档名不编号" }))
+  }, strict), Type.Null()], { description: "标题自动编号，null 关闭；开启前去掉标题文字中手写的编号" })),
+  questionNumbering: Type.Optional(Type.Union([Type.Object({
+    style: Type.Optional(Type.Union(["dot", "comma", "paren", "circle", "plain"].map(value => Type.Literal(value)), { description: "大题号写法：dot 1.（默认）、comma 1、、paren (1)、circle ①、plain 只写数字（配 frame）" })),
+    subStyle: Type.Optional(Type.Union(["paren", "dot", "circle"].map(value => Type.Literal(value)), { description: "题组中的小题号：paren (1)（默认）、dot 1.、circle ①" })),
+    fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "默认 bold" })),
+    color: Type.Optional(Color),
+    frame: Type.Optional(Type.Boolean({ description: "数字放在细框里" }))
+  }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“常规”“圆圈”，见 guide.questionNumbering" }), Type.Null()], { description: "全卷题号的写法和样子，null 恢复标准（加粗的“1.”，小题“(1)”）" })),
+  cover: Type.Optional(Type.Union([Type.Object({
+    title: Type.Optional(Type.String({ maxLength: 60, description: "标题，省略时用文档标题，\"\" 不显示" })),
+    subtitle: Type.Optional(Type.String({ maxLength: 60 })),
+    subject: Type.Optional(Type.String({ maxLength: 40, description: "学科年级，如“高二数学”" })),
+    author: Type.Optional(Type.String({ maxLength: 40, description: "学校或教师" })),
+    date: Type.Optional(Type.String({ maxLength: 40 })),
+    style: Type.Optional(Type.Union([Type.Object({
+      align: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
+      titleTop: Type.Optional(Type.Number({ minimum: .08, maximum: .8, description: "标题在页面高度的位置，默认 0.34" })),
+      titleSizePt: Type.Optional(Type.Number({ minimum: 12, maximum: 72 })),
+      titleWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")])),
+      titleColor: Type.Optional(Color), color: Type.Optional(Color),
+      fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
+      svg: Type.Optional(Type.String({ minLength: 4, maxLength: 60_000, description: "铺满整张纸、在文字下方的底图；规则同 pageDecorations 的 svg" }))
+    }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细框”“深色”，见 guide.cover" })], { description: "封面的外观，不改文字" }))
+  }, strict), Type.Null()], { description: "封面，完整替换；{} 为标准样子，null 去掉。封面单独占第一页，不显示页眉页脚，正文页码从 1 起算" })),
+  tableOfContents: Type.Optional(Type.Union([Type.Object({
+    levels: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "列出的标题级数，从列出的最高一级算起，默认 2" })),
+    title: Type.Optional(Type.String({ maxLength: 20, description: "默认“目录”，\"\" 不显示" })),
+    style: Type.Optional(Type.Union([Type.Object({
+      leader: Type.Optional(Type.Union([Type.Literal("dots"), Type.Literal("line"), Type.Literal("none")], { description: "条目到页码之间：dots 点线（默认）、line 细线、none 无" })),
+      titleAlign: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
+      firstLevelBold: Type.Optional(Type.Boolean()),
+      color: Type.Optional(Color), accentColor: Type.Optional(Color),
+      fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 }))
+    }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细线”“蓝色”，见 guide.tableOfContents" })], { description: "目录的外观" }))
+  }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
+  pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
+    place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
+    pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 和 page 只能 all 或 first" })),
+    svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；{title} 替换为文档标题" })
+  }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、侧栏、花边、底纹等），完整替换你画的装饰，null 删除它们；密封线、水印和老师在“装饰”中贴的图片不在其中，原样保留" })),
+  sealLine: Type.Optional(Type.Union([Type.Boolean(), Type.Object({
+    look: Type.Optional(Type.Union(["standard", "notice", "dashed", "solid", "binding"].map(value => Type.Literal(value)), { description: "standard 点线上写“密封线”，notice 写“密封线内不要答题”，dashed 虚线，solid 实线，binding 写“装订线”" })),
+    fields: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 6 }), { maxItems: 8, description: "线外让学生填的项目，按顺序，如 [\"学校\",\"班级\",\"姓名\",\"考号\"]；[] 只画线" })),
+    color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "#RRGGBB" })),
+    pages: Type.Optional(Type.Union(["first", "odd", "all"].map(value => Type.Literal(value)), { description: "first 第一页（默认），odd 单数页（双面打印时每张纸的正面），all 每页；都从封面、目录之后算起" }))
+  }, strict)], { description: "左页边的密封线：true 加上标准的，false 去掉，或写明样子加上或修改（没写的保持不变）；自动留出左页边" })),
+  watermark: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "正文下方的浅色文字水印，如学校名；\"\" 去掉（图片水印也去掉）" }), Type.Object({
+    text: Type.Optional(Type.String({ minLength: 1, maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "水印文字；写了就是文字水印，原来的图片水印换成文字" })),
+    x: Type.Optional(Type.Number({ minimum: -2, maximum: 3, description: "中心的横向位置，按正文区域宽度算：0 正文左边、.5 居中、1 正文右边；小于 0 或大于 1 进入页边，最远到纸边" })),
+    y: Type.Optional(Type.Number({ minimum: -2, maximum: 3, description: "中心的纵向位置，按正文区域高度算：0 正文上边、.5 居中、1 正文下边；小于 0 进入页眉处、大于 1 进入页脚处，最远到纸边" })),
+    size: Type.Optional(Type.Number({ minimum: .05, maximum: 1.6, description: "文字为铺满正文的大小的倍数（.2–1.6，默认 1）；图片为占正文宽度的比例（.05–1，默认 .5）" })),
+    angle: Type.Optional(Type.Number({ minimum: -90, maximum: 90, description: "旋转角度，0 水平，负数向右上倾斜（文字默认 -32）" })),
+    opacity: Type.Optional(Type.Number({ minimum: .03, maximum: .6, description: "深浅：.08 很浅、.13 浅（文字默认）、.2 适中、.3 深" })),
+    color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "文字颜色 #RRGGBB" })),
+    pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页（默认），first 只在第一页（封面、目录之后）" })),
+    tile: Type.Optional(Type.Boolean({ description: "true 平铺：同一水印按行重复铺满整张纸（沿角度成行、相邻行错开半格），x、y 只决定整片的位置；false 单个（默认）。切换时大小回到该排列的默认（平铺文字 .3、图片 .15）" })),
+    gap: Type.Optional(Type.Number({ minimum: .02, maximum: .4, description: "平铺时相邻水印间的空隙，按正文区域宽度算：.05 密集、.12 适中（默认）、.22 稀疏" }))
+  }, strict)], { description: "正文下方的水印：写文字加上或换成文字水印，或写对象调整位置、大小、角度、深浅、颜色、页面、平铺（没写的不变）；图片水印由老师在排版的“水印”里选图片" })),
+  palette: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "整套外观换一种颜色，版面不变：document_style_read 的 palettes 中的名称，或 #RRGGBB 自选，要两种颜色写 #RRGGBB-#RRGGBB（前主色、后辅色）；null 恢复模板原色。老师说“换成绿色”“颜色和上次一样”时用它，不要逐处改 CSS 里的颜色" })),
+  saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
+  layout: Type.Optional(Type.Union([
+    Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),
+    Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
+  ], { description: "整体套用模板（CSS、框样式、页眉页脚、标题编号、题号样式和纸张），框按标题对应同名样式；先于本次其他修改执行" }))
+}, strict);
+/**
+ * Fields of document_style_update whose full form is most of its length, with what each is for. Models read how to
+ * write one from document_style_read when they need it, as most conversations never do.
+ */
+const Keyed = Type.Record(Type.String(), Type.Unknown()), LooseObject = Type.Union([Keyed, Type.Null()]);
+const StyleParts = {
+  classes: [LooseObject, "一类、二类……题的题号前缀、写法、颜色、题间距和外框，按第几类写（\"2\"）"],
+  paragraphStyles: [LooseObject, "每种段落的字体、字号、颜色、对齐、行距、缩进、底色和边框：body 正文、h1 大标题、h2–h6 标题 1～标题 5、role.* 特殊段落、q.* 题目各部分"],
+  boxStyles: [LooseObject, "按名称新增或替换框样式，也可写预设名称（如“方格纸”），null 删除"],
+  questionStyles: [LooseObject, "按名称新增或替换题目样式：题内间距、题前题后空白和换页"],
+  headerFooter: [LooseObject, "完整替换页眉页脚的文字和外观；null 恢复标准，{} 不显示"],
+  headingNumbering: [LooseObject, "标题自动编号，null 关闭"],
+  questionNumbering: [Type.Union([Keyed, Type.String(), Type.Null()]), "全卷题号的写法和样子，也可写预设名称，null 恢复标准"],
+  cover: [LooseObject, "封面，完整替换；{} 为标准样子，null 去掉"],
+  tableOfContents: [LooseObject, "目录，完整替换；{} 为标准样子，null 去掉"],
+  pageDecorations: [Type.Union([Type.Array(Keyed), Type.Null()]), "你画的页面装饰（卷头、侧栏、花边、底纹）的 SVG，完整替换，null 删除"],
+  sealLine: [Type.Union([Type.Boolean(), Keyed]), "密封线：true 加上标准的，false 去掉，或写明样子、填写项目、颜色和页面"],
+  watermark: [Type.Union([Type.String(), Keyed]), "水印：文字，\"\" 去掉；或写明位置、大小、角度、深浅、颜色、页面和平铺"],
+  citationStyle: [LooseObject, "题号后出处的样子和颜色，null 恢复圆括号"],
+  tableStyle: [LooseObject, "全文表格的样子（网格、三线表、表头、斑马、外框）、颜色和表头位置，null 恢复细线网格"],
+  difficultyStyle: [LooseObject, "印出难度的样子和颜色，null 恢复黑色星号"]
+} satisfies Partial<Record<keyof typeof StyleUpdate.properties, [TSchema, string]>>;
+type StylePart = keyof typeof StyleParts;
+const STYLE_PARTS = Object.keys(StyleParts) as StylePart[];
+/** Where the design guide goes by another name than the field. */
+const STYLE_PART_GUIDES: Partial<Record<StylePart, string>> = { boxStyles: "boxStyle", headerFooter: "paperElements", headingNumbering: "headings" };
+const StyleUpdateBrief = Type.Object({
+  ...StyleUpdate.properties,
+  ...Object.fromEntries(STYLE_PARTS.map(part => [part, Type.Optional({ ...StyleParts[part][0], description: `${StyleParts[part][1]}。写法见 parts` })]))
 }, strict);
 const OptionLayout = Type.Union(AGENT_OPTION_LAYOUTS.map(layout => Type.Literal(layout)));
 const Blocks = (minItems: number) => Type.Array(Type.Record(Type.String(), Type.Unknown()), { minItems, maxItems: 200 });
@@ -400,161 +576,29 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     name: "document_style_read", label: "读取排版样式", surfaces: BOTH, kind: "read",
     description: "调整 ChalkLee 的排版或文档属性前先读取：返回当前完整 CSS、纸张参数（pt）、框样式与默认框样式、页眉页脚、标题编号、可套用的模板名称、文档属性中的年份和年级（null 表示未设置，按试卷标题等自动识别）、ownStyleItems（这份文档自己改过的纸张、正文和题目样式项，其余跟随应用标准样式）、revision、稳定的卷面选择器和设计约定。已打开的文档读取编辑器中的内容（含未保存修改），否则读磁盘。",
     notes: { mcp: "无需转换会话。返回的 howTo 是排版、课件和纸张元素的做法，动手前先读。" },
-    parameters: Type.Object({ path: PathParam }, strict),
-    execute: async ({ path: candidate }, host) => {
+    parameters: Type.Object({
+      path: PathParam,
+      parts: Type.Optional(Type.Array(Type.Union(STYLE_PARTS.map(part => Type.Literal(part))), { minItems: 1, maxItems: STYLE_PARTS.length, description: "只读 document_style_update 中这几项：now 现在的值、write 写法、guide 做法" }))
+    }, strict),
+    execute: async ({ path: candidate, parts }, host) => {
       const style = await host.documents.readStyle(candidate);
+      if (parts) {
+        const now = style as unknown as Record<string, unknown>, guide = style.guide as unknown as Record<string, unknown>;
+        return output({
+          path: relative(host.root, style.path), revision: style.revision,
+          parts: Object.fromEntries((parts as StylePart[]).map(part => [part, {
+            now: now[part] ?? null, write: schemaText(StyleUpdate.properties[part]), ...(guide[STYLE_PART_GUIDES[part] ?? part] ? { guide: guide[STYLE_PART_GUIDES[part] ?? part] } : {})
+          }]))
+        }, { documents: [documentRef(style.path)] });
+      }
       // ChalkLee AI has these in its system prompt; an external agent reads them where it starts laying out a paper.
       return output({ ...style, path: relative(host.root, style.path), ...(host.surface === "mcp" ? { howTo: EXTERNAL_LAYOUT_HOW_TO } : {}) }, { documents: [documentRef(style.path)] });
     }
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板、换配色，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；其他样式小改动（题间距、颜色、装饰等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
-    parameters: Type.Object({
-      path: PathParam, expectedRevision: RevisionParam,
-      design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
-      cssEdits: Type.Optional(Type.Array(Type.Object({ find: Type.String({ minLength: 1, maxLength: 20_000 }), replace: Type.String({ maxLength: 20_000 }) }, strict), { minItems: 1, maxItems: 30 })),
-      appendCss: Type.Optional(Type.String({ minLength: 1, maxLength: 20_000 })),
-      body: Type.Optional(Type.Object({
-        chineseFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文中文字体（宋体、楷体、仿宋、黑体、微软雅黑或本机字体，null 恢复默认）" })),
-        latinFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文英文字体（Times New Roman、Computer Modern 或本机字体，null 恢复默认）" })),
-        fontSizePt: Type.Optional(Type.Number({ minimum: 5, maximum: 72, description: "正文字号（pt）：小五 9、五号 10.5、小四 12、四号 14、三号 16" })),
-        lineHeight: Type.Optional(Type.Number({ minimum: .8, maximum: 4, description: "正文行距倍数，默认约 1.49；按国标 GB 40070-2021 初高中小四用 1.75、小学三四年级四号用 1.85、小学一二年级三号用 1.9" })),
-        paragraphSpaceAfterPt: Type.Optional(Type.Number({ minimum: 0, maximum: 72, description: "正文段后间距（pt），0 为无" })),
-        color: Type.Optional(Color)
-      }, strict)),
-      page: Type.Optional(Type.Object({
-        size: Type.Optional(Type.Union([Type.Literal("A4"), Type.Literal("A3"), Type.Literal("Letter"), Type.Literal("slide"), Type.Literal("custom")], { description: "slide 为 16:9 课件，配 orientation:\"landscape\"，960×540pt" })),
-        orientation: Type.Optional(Type.Union([Type.Literal("portrait"), Type.Literal("landscape")])),
-        widthPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })), heightPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })),
-        columnCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })), columnGapPt: Type.Optional(Type.Number({ minimum: 0 })),
-        printBackground: Type.Optional(Type.Boolean()),
-        marginsPt: Type.Optional(Type.Object({
-          top: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), right: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })),
-          bottom: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), left: Type.Optional(Type.Number({ minimum: 0, maximum: 360 }))
-        }, strict)),
-        // Models often write a margin straight on the page; it means the same as marginsPt.
-        ...Object.fromEntries(["top", "right", "bottom", "left"].map(side => [side, Type.Optional(Type.Number({ minimum: 0, maximum: 360, description: `同 marginsPt.${side}` }))]))
-      }, strict)),
-      metadata: Type.Optional(Type.Object({
-        year: Type.Optional(Type.Union([Type.Integer({ minimum: 1990, maximum: 2100 }), Type.Null()])),
-        grade: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 12 }), Type.Null()])),
-        subject: Type.Optional(Type.Union([Type.String({ maxLength: 20 }), Type.Null()])),
-        note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()])),
-        citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()]))
-      }, strict)),
-      hideCitations: Type.Optional(Type.Boolean({ description: "true：不显示、不打印、不导出题号后的出处（保留在题目上）；false：恢复显示" })),
-      citationStyle: Type.Optional(Type.Union([Type.Object({
-        look: Type.Optional(Type.Union(["paren", "bracket", "small", "tag", "outline"].map(value => Type.Literal(value)), { description: "paren 括号（2018 蛟川二模）（默认）；bracket 方括号【2018 蛟川二模】；small 括号里的小一号灰字；tag 标签：字印在它颜色的浅色小块上；outline 描边：细线圆角框" })),
-        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时括号跟正文同色，小字灰色，标签和描边用模板主色" }))
-      }, strict), Type.Null()], { description: "题号后出处的样子（没写的不变），null 恢复圆括号" })),
-      tableStyle: Type.Optional(Type.Union([Type.Object({
-        look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
-        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),
-        header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)), { description: "表头在哪：row 首行（默认）、column 首列、both 首行和首列、none 没有；网格和外框不区分表头" }))
-      }, strict), Type.Null()], { description: "全文表格的样子（没写的不变），单独设过样子的表格和不画线的表格不受影响；null 恢复细线网格" })),
-      showDifficulty: Type.Optional(Type.Boolean({ description: "true：在题号后印题目难度，易一颗★到难五颗★；false：不印（默认）" })),
-      difficultyStyle: Type.Optional(Type.Union([Type.Object({
-        look: Type.Optional(Type.Union(["stars", "rated", "dots", "meter", "words", "tag"].map(value => Type.Literal(value)), { description: "stars 星号 ★★★（默认）；rated 五星 ★★★☆☆；dots 圆点 ●●●○○；meter 色条：五格填到它的难度；words 文字〔中档〕；tag 标签：同样的字印在小色块上" })),
-        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "一种颜色 #RRGGBB，取代按难度着色；不写时星号、圆点、色条、文字跟正文同色，标签用模板主色" })),
-        colorBy: Type.Optional(Type.Literal("level", { description: "level：按难度着色，易蓝、较易绿、中档金、较难橙、难红，取代 color" }))
-      }, strict), Type.Null()], { description: "印出难度的样子（没写的不变），null 恢复黑色星号；要印出来还需 showDifficulty:true" })),
-      boxStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([BoxStyle,
-        Type.String({ minLength: 1, maxLength: 40, description: "也可以是预设框样式的名称（如“方格纸”“便签”，见 guide.boxStyle）" }),
-        Type.Null()]), { description: "按名称新增或替换框样式，null 删除未使用的样式；再用 content_update 的 {id:框id, style} 给框换上。例题、变式训练等给一道题加框也用框" })),
-      questionStyles: Type.Optional(Type.Record(Type.String({ pattern: "^[A-Za-z0-9._-]{1,80}$" }), Type.Union([Type.Object({
-        gapPt: Type.Optional(Type.Number({ minimum: 0 })),
-        spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
-        breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")])),
-        breakBefore: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("page")], { description: "page：用这个样式的每道题另起一页（课件一页一题）" })) }, strict), Type.Null()]),
-        { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
-      boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的框使用的样式名" })),
-      paragraphStyles: Type.Optional(Type.Record(Type.String({ pattern: "^(body|h[1-6]|role\\.[A-Za-z0-9_-]{1,40}|q\\.(stem|option|answer|analysis)|q\\.[0-9]{1,2}(\\.(stem|option|answer|analysis))?)$" }),
-        Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1 大标题、role.subtitle 副标题、h2–h6 标题 1～标题 5、role.note 等特殊段落、q.stem/q.option/q.answer/q.analysis 一类题的题干选项答案解析、q.2 二类题整道题的文字、q.2.answer 二类题的答案……字段给 null 去掉，整项 null 恢复默认" })),
-      classes: Type.Optional(Type.Record(Type.String({ pattern: "^([1-9]|1[0-9]|20)$" }), Type.Union([Type.Object({
-        label: Type.Optional(Type.Union([Type.String({ maxLength: 8 }), Type.Null()], { description: "题号前缀，如“例”“变式”“练习”，\"\" 不印前缀" })),
-        numberStyle: Type.Optional(Type.Union(["plain", "dot", "comma", "paren", "circle", "chinese", "sub"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "数字写法：plain 1、dot 1.、comma 1、、paren (1)、circle ①、chinese 一、sub 1-1（接着前面最近一道别类题的号数，如变式1-1）" })),
-        brackets: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "用【】括起，如【例1】" })),
-        numberLook: Type.Optional(Type.Union(["filled", "duo", "slash", "pill", "outline"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "题号画成一块：filled 色块、duo 双色（前缀在底色上、数字在白底上）、slash 斜标（前缀和数字各一种颜色）、pill 胶囊、outline 描边；null 是文字。画成一块时不加【】" })),
-        color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
-        labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
-        spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；一类的是全卷的，别的类不写时跟一类；null 回到默认" })),
-        frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
-      }, strict), Type.Null()]), { description: "一类、二类……题，按第几类写（\"2\"）；二类起各自编号。null 去掉这一类自己的设置。哪道题是几类用 question_update 的 category" })),
-      headerFooter: Type.Optional(Type.Union([Type.Object({
-        header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),
-        differentFirstPage: Type.Optional(Type.Boolean({ description: "首页（如封面）不显示页眉页脚" })),
-        fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
-        fontSizePt: Type.Optional(Type.Number({ minimum: 6, maximum: 24 })), color: Type.Optional(Color), ruleColor: Type.Optional(Color)
-      }, strict), Type.Null()], { description: "完整替换页眉页脚；文字中 {page}、{pages}、{title} 自动替换为页码、总页数、文档标题；null 恢复页脚居中“第 N 页／共 M 页”，{} 不显示" })),
-      headingNumbering: Type.Optional(Type.Union([Type.Object({
-        style: Type.Union([Type.Literal("decimal"), Type.Literal("chinese")], { description: "decimal：1、1.1、1.1.1；chinese：一、（一）、1." }),
-        fromLevel: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "从哪一级开始编号，写 h 的级数：默认 2，即从标题 1（h2）开始，大标题（h1）是文档名不编号" }))
-      }, strict), Type.Null()], { description: "标题自动编号，null 关闭；开启前去掉标题文字中手写的编号" })),
-      questionNumbering: Type.Optional(Type.Union([Type.Object({
-        style: Type.Optional(Type.Union(["dot", "comma", "paren", "circle", "plain"].map(value => Type.Literal(value)), { description: "大题号写法：dot 1.（默认）、comma 1、、paren (1)、circle ①、plain 只写数字（配 frame）" })),
-        subStyle: Type.Optional(Type.Union(["paren", "dot", "circle"].map(value => Type.Literal(value)), { description: "题组中的小题号：paren (1)（默认）、dot 1.、circle ①" })),
-        fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "默认 bold" })),
-        color: Type.Optional(Color),
-        frame: Type.Optional(Type.Boolean({ description: "数字放在细框里" }))
-      }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“常规”“圆圈”，见 guide.questionNumbering" }), Type.Null()], { description: "全卷题号的写法和样子，null 恢复标准（加粗的“1.”，小题“(1)”）" })),
-      cover: Type.Optional(Type.Union([Type.Object({
-        title: Type.Optional(Type.String({ maxLength: 60, description: "标题，省略时用文档标题，\"\" 不显示" })),
-        subtitle: Type.Optional(Type.String({ maxLength: 60 })),
-        subject: Type.Optional(Type.String({ maxLength: 40, description: "学科年级，如“高二数学”" })),
-        author: Type.Optional(Type.String({ maxLength: 40, description: "学校或教师" })),
-        date: Type.Optional(Type.String({ maxLength: 40 })),
-        style: Type.Optional(Type.Union([Type.Object({
-          align: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
-          titleTop: Type.Optional(Type.Number({ minimum: .08, maximum: .8, description: "标题在页面高度的位置，默认 0.34" })),
-          titleSizePt: Type.Optional(Type.Number({ minimum: 12, maximum: 72 })),
-          titleWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")])),
-          titleColor: Type.Optional(Color), color: Type.Optional(Color),
-          fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
-          svg: Type.Optional(Type.String({ minLength: 4, maxLength: 60_000, description: "铺满整张纸、在文字下方的底图；规则同 pageDecorations 的 svg" }))
-        }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细框”“深色”，见 guide.cover" })], { description: "封面的外观，不改文字" }))
-      }, strict), Type.Null()], { description: "封面，完整替换；{} 为标准样子，null 去掉。封面单独占第一页，不显示页眉页脚，正文页码从 1 起算" })),
-      tableOfContents: Type.Optional(Type.Union([Type.Object({
-        levels: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "列出的标题级数，从列出的最高一级算起，默认 2" })),
-        title: Type.Optional(Type.String({ maxLength: 20, description: "默认“目录”，\"\" 不显示" })),
-        style: Type.Optional(Type.Union([Type.Object({
-          leader: Type.Optional(Type.Union([Type.Literal("dots"), Type.Literal("line"), Type.Literal("none")], { description: "条目到页码之间：dots 点线（默认）、line 细线、none 无" })),
-          titleAlign: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
-          firstLevelBold: Type.Optional(Type.Boolean()),
-          color: Type.Optional(Color), accentColor: Type.Optional(Color),
-          fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 }))
-        }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细线”“蓝色”，见 guide.tableOfContents" })], { description: "目录的外观" }))
-      }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
-      pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
-        place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
-        pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 和 page 只能 all 或 first" })),
-        svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；{title} 替换为文档标题" })
-      }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、侧栏、花边、底纹等），完整替换你画的装饰，null 删除它们；密封线、水印和老师在“装饰”中贴的图片不在其中，原样保留" })),
-      sealLine: Type.Optional(Type.Union([Type.Boolean(), Type.Object({
-        look: Type.Optional(Type.Union(["standard", "notice", "dashed", "solid", "binding"].map(value => Type.Literal(value)), { description: "standard 点线上写“密封线”，notice 写“密封线内不要答题”，dashed 虚线，solid 实线，binding 写“装订线”" })),
-        fields: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 6 }), { maxItems: 8, description: "线外让学生填的项目，按顺序，如 [\"学校\",\"班级\",\"姓名\",\"考号\"]；[] 只画线" })),
-        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "#RRGGBB" })),
-        pages: Type.Optional(Type.Union(["first", "odd", "all"].map(value => Type.Literal(value)), { description: "first 第一页（默认），odd 单数页（双面打印时每张纸的正面），all 每页；都从封面、目录之后算起" }))
-      }, strict)], { description: "左页边的密封线：true 加上标准的，false 去掉，或写明样子加上或修改（没写的保持不变）；自动留出左页边" })),
-      watermark: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "正文下方的浅色文字水印，如学校名；\"\" 去掉（图片水印也去掉）" }), Type.Object({
-        text: Type.Optional(Type.String({ minLength: 1, maxLength: CHALKLEE_WATERMARK_MAX_LENGTH, description: "水印文字；写了就是文字水印，原来的图片水印换成文字" })),
-        x: Type.Optional(Type.Number({ minimum: -2, maximum: 3, description: "中心的横向位置，按正文区域宽度算：0 正文左边、.5 居中、1 正文右边；小于 0 或大于 1 进入页边，最远到纸边" })),
-        y: Type.Optional(Type.Number({ minimum: -2, maximum: 3, description: "中心的纵向位置，按正文区域高度算：0 正文上边、.5 居中、1 正文下边；小于 0 进入页眉处、大于 1 进入页脚处，最远到纸边" })),
-        size: Type.Optional(Type.Number({ minimum: .05, maximum: 1.6, description: "文字为铺满正文的大小的倍数（.2–1.6，默认 1）；图片为占正文宽度的比例（.05–1，默认 .5）" })),
-        angle: Type.Optional(Type.Number({ minimum: -90, maximum: 90, description: "旋转角度，0 水平，负数向右上倾斜（文字默认 -32）" })),
-        opacity: Type.Optional(Type.Number({ minimum: .03, maximum: .6, description: "深浅：.08 很浅、.13 浅（文字默认）、.2 适中、.3 深" })),
-        color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "文字颜色 #RRGGBB" })),
-        pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页（默认），first 只在第一页（封面、目录之后）" })),
-        tile: Type.Optional(Type.Boolean({ description: "true 平铺：同一水印按行重复铺满整张纸（沿角度成行、相邻行错开半格），x、y 只决定整片的位置；false 单个（默认）。切换时大小回到该排列的默认（平铺文字 .3、图片 .15）" })),
-        gap: Type.Optional(Type.Number({ minimum: .02, maximum: .4, description: "平铺时相邻水印间的空隙，按正文区域宽度算：.05 密集、.12 适中（默认）、.22 稀疏" }))
-      }, strict)], { description: "正文下方的水印：写文字加上或换成文字水印，或写对象调整位置、大小、角度、深浅、颜色、页面、平铺（没写的不变）；图片水印由老师在排版的“水印”里选图片" })),
-      palette: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "整套外观换一种颜色，版面不变：document_style_read 的 palettes 中的名称，或 #RRGGBB 自选，要两种颜色写 #RRGGBB-#RRGGBB（前主色、后辅色）；null 恢复模板原色。老师说“换成绿色”“颜色和上次一样”时用它，不要逐处改 CSS 里的颜色" })),
-      saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
-      layout: Type.Optional(Type.Union([
-        Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),
-        Type.Object({ from: Type.String({ minLength: 1, description: "另一份 ChalkLee 的工作区相对路径，套用它的模板" }) }, strict)
-      ], { description: "整体套用模板（CSS、框样式、页眉页脚、标题编号、题号样式和纸张），框按标题对应同名样式；先于本次其他修改执行" }))
-    }, strict),
+    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板、换配色，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。要改说明中写着“写法见 parts”的项，先用 document_style_read 的 parts 读这几项的写法。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；其他样式小改动（题间距、颜色、装饰等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。选项排列不是样式，用 question_update 的 optionLayout。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    parameters: StyleUpdate, brief: StyleUpdateBrief,
     execute: async ({ path: candidate, expectedRevision, design, cssEdits, appendCss, body, page: pageInput, metadata, hideCitations, citationStyle, tableStyle, showDifficulty, difficultyStyle, boxStyles, questionStyles, boxStyleRef, paragraphStyles, classes, headerFooter, headingNumbering, questionNumbering, cover, tableOfContents, pageDecorations, sealLine, watermark, palette, layout, saveLayoutAs }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>);
       const patch = { ...(design !== undefined ? { design } : {}), ...(cssEdits ? { cssEdits } : {}), ...(appendCss ? { appendCss } : {}), ...(body ? { body } : {}), ...(page ? { page } : {}), ...(metadata ? { metadata } : {}), ...(hideCitations !== undefined ? { hideCitations } : {}), ...(citationStyle !== undefined ? { citationStyle: citationStyle as never } : {}), ...(tableStyle !== undefined ? { tableStyle: tableStyle as never } : {}), ...(showDifficulty !== undefined ? { showDifficulty } : {}), ...(difficultyStyle !== undefined ? { difficultyStyle: difficultyStyle as never } : {}),

@@ -78,3 +78,34 @@ describe("ChalkLee tool catalog", () => {
     expect(toolArguments(update, { path: "a.chalklee", edits: [{ questionId: "q1", patch: { attrs: { score: null } } }] })).toMatchObject({ path: "a.chalklee" });
   });
 });
+
+describe("long parameters", () => {
+  const style = CHALKLEE_TOOLS.find(tool => tool.name === "document_style_update")!;
+  const read = CHALKLEE_TOOLS.find(tool => tool.name === "document_style_read")!;
+  const parts = (toolJsonSchema(read).properties as Record<string, { items: { anyOf: { const: string }[] } }>).parts.items.anyOf.map(item => item.const);
+
+  it("tells models only what the long style fields are for, and how to write each when asked", async () => {
+    const brief = toolJsonSchema(style), full = JSON.stringify(style.parameters);
+    expect(Object.keys(brief.properties as object)).toEqual(Object.keys((style.parameters as unknown as { properties: object }).properties));
+    expect(JSON.stringify(brief).length).toBeLessThan(full.length * .4);
+    const host = { surface: "assistant", root: "/w", documents: { readStyle: async () => ({ path: "/w/a.chalklee", revision: "r1", watermark: { text: "一中" }, guide: { cover: "封面做法" } }) } } as unknown as ToolHost;
+    const value = (await read.execute({ path: "a.chalklee", parts }, host)).value as { revision: string; parts: Record<string, { now: unknown; write: string; guide?: string }> };
+    expect(value.revision).toBe("r1");
+    expect(Object.keys(value.parts)).toEqual(parts);
+    for (const part of parts) expect(value.parts[part].write.length, part).toBeGreaterThan(20);
+    expect(value.parts.watermark).toMatchObject({ now: { text: "一中" }, write: expect.stringContaining("angle?: number(-90–90)") });
+    expect(value.parts.cover.guide).toBe("封面做法");
+    expect(value.parts.classes.write).toContain("color?: #RRGGBB");
+  });
+
+  it("still accepts only what the full parameters allow, and shows how to write a field that was wrong", () => {
+    const base = { path: "a.chalklee" };
+    expect(toolArguments(style, { ...base, watermark: { text: "一中", angle: 0 } })).toMatchObject({ watermark: { text: "一中", angle: 0 } });
+    expect(() => toolArguments(style, { ...base, watermark: { text: "一中", rotate: 30 } })).toThrow(/参数无效[\s\S]*watermark 的写法：[\s\S]*angle\?: number/);
+  });
+
+  it("reads a field sent as JSON in a string, but leaves words that look like JSON alone", () => {
+    expect(toolArguments(style, { path: "a.chalklee", cover: '{"title":"期中复习"}' })).toMatchObject({ cover: { title: "期中复习" } });
+    expect(toolArguments(style, { path: "a.chalklee", watermark: "[2026]" })).toMatchObject({ watermark: "[2026]" });
+  });
+});

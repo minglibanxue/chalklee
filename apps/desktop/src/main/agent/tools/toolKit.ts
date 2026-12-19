@@ -99,6 +99,12 @@ export interface ChalkLeeTool<S extends TSchema = TSchema> {
   /** Appended to the description on one surface, for behaviour only that surface has. */
   notes?: Partial<Record<ToolSurface, string>>;
   parameters: S;
+  /**
+   * Shown to models instead of `parameters` where those are long: every request of a conversation carries them, most
+   * without using the tool. Long fields only say what they are for; how to write them is read when needed. What is
+   * accepted is still decided by `parameters`.
+   */
+  brief?: TSchema;
   surfaces: readonly ToolSurface[];
   kind: "read" | "write" | "destructive";
   /** Reaches outside the workspace (e.g. importing a local file). */

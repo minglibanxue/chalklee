@@ -21,7 +21,7 @@ function piResult({ value, images = [], details = {} }: ToolOutput): AgentToolRe
 /** The built-in assistant's tools: every catalog tool offered to it, bound to one workspace. */
 export function createAssistantTools(host: ToolHost): AssistantTool[] {
   return chalkLeeTools("assistant").map(tool => ({
-    name: tool.name, label: tool.label, description: toolDescription(tool, "assistant"), parameters: tool.parameters, executionMode: "sequential",
+    name: tool.name, label: tool.label, description: toolDescription(tool, "assistant"), parameters: tool.brief ?? tool.parameters, executionMode: "sequential",
     execute: async (_id, params, signal) => piResult(await tool.execute(toolArguments(tool, params), host, signal)),
     ...(tool.confirm ? { confirm: async (args: unknown) => tool.confirm!(toolArguments(tool, args), host) } : {})
   } satisfies AssistantTool));
