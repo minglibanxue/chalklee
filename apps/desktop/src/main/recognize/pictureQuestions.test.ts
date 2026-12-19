@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { AgentWorkspaceService } from "../agent/workspace";
 import { latexJson } from "./latexJson";
+import * as pictureParts from "./pictureParts";
 import { pictureQuestionBlocks, recognizePictureQuestions, type AskPictureModel } from "./pictureQuestions";
 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => ({
@@ -83,6 +84,37 @@ describe("recognizing the questions in a picture", () => {
   it("writes nothing once stopped", async () => {
     const before = await readFile(file), stop = new AbortController();
     await expect(run([reply], { signal: stop.signal, before: async () => stop.abort() }).result).rejects.toThrow();
+    expect((await readFile(file)).equals(before)).toBe(true);
+  });
+});
+
+describe("a picture too long to read whole", () => {
+  const parts = [{ rect: { x: 0, y: 0, width: 1000, height: 400 }, dataUrl: "data:image/png;base64,AA==" }, { rect: { x: 0, y: 400, width: 1000, height: 400 }, dataUrl: "data:image/png;base64,AQ==" }];
+  const inParts = (answers: Record<string, string[]>) => {
+    vi.spyOn(pictureParts, "readablePicture").mockReturnValue({ size: { width: 1000, height: 800 }, parts });
+    const asked: string[] = [];
+    return { asked, result: recognizePictureQuestions({ path: file, imageId: "shot" }, documents(), view => async (_system, prompt) => { asked.push(prompt); return answers[view].shift()!; }, settle, new AbortController().signal) };
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("is read in parts and put back together in order", async () => {
+    const { result, asked } = inParts({
+      [parts[0].dataUrl]: ['{"blocks":[{"type":"question","number":"1","stem":["甲"]}]}'],
+      [parts[1].dataUrl]: ['{"blocks":[{"type":"rest","stem":[{"type":"image","crop":[0,0,500,500]}],"answer":["C"]},{"type":"question","number":"2","stem":["乙"]}]}']
+    });
+    expect(await result).toMatchObject({ status: "done", questions: 2 });
+    expect(asked.map(prompt => /第 (\d) 段，共 2 段/.exec(prompt)?.[1]).sort()).toEqual(["1", "2"]);
+    const { document, manifest } = await paper(), [, first, second] = document.content.content as any[];
+    expect(first.content.map((region: any) => region.type)).toEqual(["questionStem", "questionAnswer"]);
+    expect(JSON.stringify(first.content[0])).toContain("甲");
+    expect(JSON.stringify(second)).toContain("乙");
+    expect(manifest.assets).toHaveLength(1);
+  });
+
+  it("is left as it is when a part cannot be read", async () => {
+    const before = await readFile(file);
+    const { result } = inParts({ [parts[0].dataUrl]: ['{"blocks":[{"type":"question","number":"1","stem":["甲"]}]}'], [parts[1].dataUrl]: ["不行", "还是不行"] });
+    await expect(result).rejects.toThrow("图片没有改动");
     expect((await readFile(file)).equals(before)).toBe(true);
   });
 });

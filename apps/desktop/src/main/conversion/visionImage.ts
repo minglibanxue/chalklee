@@ -11,5 +11,5 @@ export function importVisionImage(dataUrl: string) {
       dataUrl = nativeImage.createFromDataURL(dataUrl).resize({ width: Math.max(11, Math.round(width * scale)), height: Math.max(11, Math.round(height * scale)), quality: "best" }).toDataURL();
     }
   }
-  return { type: "image" as const, data: dataUrl.split(",")[1], mimeType: "image/png" };
+  return { type: "image" as const, data: dataUrl.split(",")[1], mimeType: /^data:(image\/[\w+.-]+);/.exec(dataUrl)?.[1] ?? "image/png" };
 }

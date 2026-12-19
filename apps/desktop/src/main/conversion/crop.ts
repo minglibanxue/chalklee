@@ -40,7 +40,7 @@ export function maskCropPrefix(image: Electron.NativeImage, crop: PixelRect, pre
 /** Judge ink against nearby paper, so photographed grey paper and gradual
  * shadows do not become one page-sized connected stroke. Source pixels stay
  * untouched; this mask is only used to inspect crop boundaries. */
-function sourceInk(pixels: Uint8Array, size: { width: number; height: number }) {
+export function sourceInk(pixels: Uint8Array, size: { width: number; height: number }) {
   const { width, height } = size, stride = width + 1;
   const tones = new Uint8Array(width * height), sums = new Float64Array(stride * (height + 1));
   for (let y = 0; y < height; y++) {
