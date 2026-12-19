@@ -238,13 +238,11 @@ export const isAiCliProvider = (id: string): id is AiCliProviderId => Boolean(AI
 /** Whether a configuration of this provider can convert originals: every model service, and the tools that take pictures. */
 export const aiConvertsOriginals = (id: string) => !isAiCliProvider(id) || Boolean(aiProviderPreset(id).cli?.pictures);
 /**
- * What to know before converting with this provider, where a conversion is started and where its model is chosen. Doubao
- * takes many times as long as a model service on each request; CodeBuddy about twice as long, and a paper of some thirty
- * pages asks it two hundred times, out of an allowance meant for conversations.
+ * What to know before converting with this provider, where a conversion is started and where its model is chosen: Doubao
+ * takes many times as long as a model service on each request, and CodeBuddy about twice as long.
  */
 export const conversionCaution = (id: string | undefined): string | undefined =>
-  id === "doubao-cli" ? "豆包 CLI 转换较慢，适合几页的短文档"
-    : id === "codebuddy" ? "CodeBuddy CLI 转换较慢，页数多时可能用完额度" : undefined;
+  id === "doubao-cli" || id === "codebuddy" ? `${aiProviderPreset(id).label} 转换较慢，适合几页的短文档` : undefined;
 
 export function aiProviderPreset(id: string): AiProviderPreset {
   return AI_PROVIDER_PRESETS.find(preset => preset.id === id) ?? AI_PROVIDER_PRESETS.find(preset => preset.id === "openai-compatible")!;
