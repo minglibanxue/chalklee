@@ -277,7 +277,7 @@
 .chalklee-heading-sheet[data-sheet-numbering] .chalklee-look-sheet-content > h3 { counter-increment: sheet-heading-3; }
 .chalklee-heading-sheet[data-sheet-numbering="decimal"] .chalklee-look-sheet-content > h2::before { content: counter(sheet-heading-2); margin-right: .6em; }
 .chalklee-heading-sheet[data-sheet-numbering="decimal"] .chalklee-look-sheet-content > h3::before { content: counter(sheet-heading-2) "." counter(sheet-heading-3); margin-right: .6em; }
-.chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h2::before { content: counter(sheet-heading-2, simp-chinese-informal) "、"; }
+.chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h2::before { content: counter(sheet-heading-2, simp-chinese-informal) var(--chalklee-heading-comma, "、"); }
 .chalklee-heading-sheet[data-sheet-numbering="chinese"] .chalklee-look-sheet-content > h3::before { content: "（" counter(sheet-heading-3, simp-chinese-informal) "）"; }
 /* 模板, 标题, 题号 and 答案解析 opened in the document's “样式”: the line to ask ChalkLee AI, then the choices. */
 .chalklee-layout-gallery,

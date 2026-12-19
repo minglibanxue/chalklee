@@ -158,6 +158,7 @@ import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColo
 import { chalkLeeExtensions } from "./editorSchema";
 import { prepareEditorContent, prepareInsertedEditorContent } from "./editorContent";
 import { base64, ChalkLeeImageDisplayContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
+import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
@@ -510,6 +511,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [ownLooks, setOwnLooks] = useState<readonly ChalkLeeOwnLookEntry[]>([]);
   const styleSource = useMemo(() => [chalkLeeStyleTableCss(lookLayout.styles), ...ownLooks.map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.id))].filter(Boolean).join("\n"), [lookLayout.styles, ownLooks]);
   const designSource = useMemo(() => (lookPreview ? lookPreview.css : design?.css) ?? "", [lookPreview, design?.css]);
+  const headingsApart = useMemo(() => chalkLeeHeadingLevelsNumberedApart(designSource), [designSource]);
   const designStyles = useMemo(() => mergeChalkLeeDesignStyles(
     designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope) : null,
     styleSource.trim() ? compileChalkLeeDesignStyles(styleSource, designScope, { ownSheet: true }) : null
@@ -5710,6 +5712,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-column-blocks={columnCount > 1 && !designSource && !designStyles ? "" : undefined}
               data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
               data-heading-numbering={shownLayout.headingNumbering?.style}
+              data-heading-apart={headingsApart}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place !== "content") ? "true" : undefined}
               data-heading-from={shownLayout.headingNumbering ? shownLayout.headingNumbering.fromLevel ?? 2 : undefined}
               data-pristine={editor && chalkLeePristineBodySelectionPosition(editor.state.doc) !== null ? "true" : undefined}

@@ -4,31 +4,45 @@
 #chalklee-print-root .chalklee-paper[data-heading-numbering] { counter-reset: chalklee-auto-question chalklee-heading-1 chalklee-heading-2 chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering][data-heading-from="1"] .chalklee-editor-content > h1 { counter-increment: chalklee-heading-1; counter-set: chalklee-heading-2 chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="1"] .chalklee-editor-content > h1::before { content: counter(chalklee-heading-1); margin-right: .6em; }
-.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="1"] .chalklee-editor-content > h1::before { content: counter(chalklee-heading-1, simp-chinese-informal) "、"; }
+.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="1"] .chalklee-editor-content > h1::before { content: counter(chalklee-heading-1, simp-chinese-informal) var(--chalklee-heading-comma, "、"); }
 .chalklee-paper[data-heading-numbering][data-heading-from="1"] .chalklee-editor-content > h2 { counter-increment: chalklee-heading-2; counter-set: chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="1"] .chalklee-editor-content > h2::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2); margin-right: .6em; }
 .chalklee-paper[data-heading-numbering="chinese"][data-heading-from="1"] .chalklee-editor-content > h2::before { content: "（" counter(chalklee-heading-2, simp-chinese-informal) "）"; }
 .chalklee-paper[data-heading-numbering][data-heading-from="1"] .chalklee-editor-content > h3 { counter-increment: chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="1"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2) "." counter(chalklee-heading-3); margin-right: .6em; }
-.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="1"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-3) "."; margin-right: .25em; }
+.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="1"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-3) var(--chalklee-heading-dot, "."); margin-right: .25em; }
 .chalklee-paper[data-heading-numbering][data-heading-from="2"] .chalklee-editor-content > h2 { counter-increment: chalklee-heading-1; counter-set: chalklee-heading-2 chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="2"] .chalklee-editor-content > h2::before { content: counter(chalklee-heading-1); margin-right: .6em; }
-.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="2"] .chalklee-editor-content > h2::before { content: counter(chalklee-heading-1, simp-chinese-informal) "、"; }
+.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="2"] .chalklee-editor-content > h2::before { content: counter(chalklee-heading-1, simp-chinese-informal) var(--chalklee-heading-comma, "、"); }
 .chalklee-paper[data-heading-numbering][data-heading-from="2"] .chalklee-editor-content > h3 { counter-increment: chalklee-heading-2; counter-set: chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="2"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2); margin-right: .6em; }
 .chalklee-paper[data-heading-numbering="chinese"][data-heading-from="2"] .chalklee-editor-content > h3::before { content: "（" counter(chalklee-heading-2, simp-chinese-informal) "）"; }
 .chalklee-paper[data-heading-numbering][data-heading-from="2"] .chalklee-editor-content > h4 { counter-increment: chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="2"] .chalklee-editor-content > h4::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2) "." counter(chalklee-heading-3); margin-right: .6em; }
-.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="2"] .chalklee-editor-content > h4::before { content: counter(chalklee-heading-3) "."; margin-right: .25em; }
+.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="2"] .chalklee-editor-content > h4::before { content: counter(chalklee-heading-3) var(--chalklee-heading-dot, "."); margin-right: .25em; }
 .chalklee-paper[data-heading-numbering][data-heading-from="3"] .chalklee-editor-content > h3 { counter-increment: chalklee-heading-1; counter-set: chalklee-heading-2 chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="3"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-1); margin-right: .6em; }
-.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-1, simp-chinese-informal) "、"; }
+.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h3::before { content: counter(chalklee-heading-1, simp-chinese-informal) var(--chalklee-heading-comma, "、"); }
 .chalklee-paper[data-heading-numbering][data-heading-from="3"] .chalklee-editor-content > h4 { counter-increment: chalklee-heading-2; counter-set: chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="3"] .chalklee-editor-content > h4::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2); margin-right: .6em; }
 .chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h4::before { content: "（" counter(chalklee-heading-2, simp-chinese-informal) "）"; }
 .chalklee-paper[data-heading-numbering][data-heading-from="3"] .chalklee-editor-content > h5 { counter-increment: chalklee-heading-3; }
 .chalklee-paper[data-heading-numbering="decimal"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-1) "." counter(chalklee-heading-2) "." counter(chalklee-heading-3); margin-right: .6em; }
-.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-3) "."; margin-right: .25em; }
+.chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-3) var(--chalklee-heading-dot, "."); margin-right: .25em; }
+
+/* 样式把编号单独画成一块时（data-heading-apart 列出这样的级别），块本身就是分隔，不再显示编号后的顿号和点。 */
+[data-heading-apart~="1"] .chalklee-editor-content > h1 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="1"] .chalklee-editor-content > h1::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
+[data-heading-apart~="2"] .chalklee-editor-content > h2 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="2"] .chalklee-editor-content > h2::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
+[data-heading-apart~="3"] .chalklee-editor-content > h3 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="3"] .chalklee-editor-content > h3::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
+[data-heading-apart~="4"] .chalklee-editor-content > h4 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="4"] .chalklee-editor-content > h4::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
+[data-heading-apart~="5"] .chalklee-editor-content > h5 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="5"] .chalklee-editor-content > h5::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
+[data-heading-apart~="6"] .chalklee-editor-content > h6 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="6"] .chalklee-editor-content > h6::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
 
 /* In 排版, the edge between a heading's two parts on the heading picked, dragged along its words to move it. */
 .chalklee-split-handle {

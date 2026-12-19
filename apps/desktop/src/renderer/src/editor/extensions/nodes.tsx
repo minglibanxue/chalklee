@@ -7,7 +7,7 @@ import { Decoration as PaperDecoration, DecorationSet, type Decoration } from "@
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
-  CHALKLEE_HEADING_NUMBERS, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeHeadingTextPosition,
+  CHALKLEE_HEADING_NUMBERS, chalkLeeHeadingNumberMark, chalkLeeHeadingNumberPart, chalkLeeHeadingTextOffset, chalkLeeHeadingTextPosition,
   type ChalkLeeHeadingSplitPreview
 } from "../headingNumberSplit";
 import { Minus, Plus, Trash2 } from "lucide-react";
@@ -160,10 +160,16 @@ const HEADING_NUMBERS = CHALKLEE_HEADING_NUMBERS as unknown as PluginKey<{ previ
 function headingNumbers(doc: ProseMirrorNode, preview: ChalkLeeHeadingSplitPreview | null): DecorationSet {
   const found: Decoration[] = [];
   doc.forEach((node, offset) => {
-    const length = preview?.at === offset ? preview.length : node.attrs.numberLength;
-    const part = node.type.name === "heading" ? chalkLeeHeadingNumberPart(node, length) : null;
-    const from = part ? chalkLeeHeadingTextPosition(node, part.from) : null, to = part ? chalkLeeHeadingTextPosition(node, part.to) : null;
-    if (from !== null && to !== null && to > from) found.push(PaperDecoration.inline(offset + 1 + from, offset + 1 + to, { class: "chalklee-heading-number", "data-chalklee-heading-number": "" }));
+    if (node.type.name !== "heading") return;
+    const part = chalkLeeHeadingNumberPart(node, preview?.at === offset ? preview.length : node.attrs.numberLength);
+    if (!part) return;
+    const mark = chalkLeeHeadingNumberMark(node.textContent, part);
+    const draw = (from: number, to: number, attrs: Record<string, string>) => {
+      const start = chalkLeeHeadingTextPosition(node, from), end = chalkLeeHeadingTextPosition(node, to);
+      if (start !== null && end !== null && end > start) found.push(PaperDecoration.inline(offset + 1 + start, offset + 1 + end, attrs));
+    };
+    draw(part.from, mark?.from ?? part.to, { class: "chalklee-heading-number", "data-chalklee-heading-number": "" });
+    if (mark) draw(mark.from, mark.to, { class: "chalklee-heading-number-mark" });
   });
   return found.length ? DecorationSet.create(doc, found) : DecorationSet.empty;
 }

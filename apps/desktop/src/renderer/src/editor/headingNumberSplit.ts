@@ -19,6 +19,14 @@ export function chalkLeeHeadingNumberPart(heading: ProseMirrorNode, set: unknown
   return chalkLeeHeadingTypedNumber(text);
 }
 
+/**
+ * The separator a number ends in (一、 1．), by itself: where a look draws the number in a block of its own the block
+ * stands for it, and the paper does not show it (`chalkLeeHeadingLevelsNumberedApart`).
+ */
+export function chalkLeeHeadingNumberMark(text: string, part: { from: number; to: number }): { from: number; to: number } | null {
+  return part.to - part.from > 1 && /[、．.]/.test(text[part.to - 1]) ? { from: part.to - 1, to: part.to } : null;
+}
+
 /** A split highlighted in a heading's type menu: the heading at `at` drawn as it would be (`length`, as `numberLength`). */
 export type ChalkLeeHeadingSplitPreview = { at: number; length: number };
 export const CHALKLEE_HEADING_NUMBERS = new PluginKey<{ preview: ChalkLeeHeadingSplitPreview | null }>("chalkleeHeadingNumbers");
@@ -65,4 +73,9 @@ export function chalkLeeHeadingLevelDrawsNumberApart(css: string | undefined, le
     drawsApart.set(key, found);
   }
   return found;
+}
+
+/** The levels whose look draws the number apart, as the paper names them: "1 2"; undefined for none. */
+export function chalkLeeHeadingLevelsNumberedApart(css: string | undefined): string | undefined {
+  return [1, 2, 3, 4, 5, 6].filter(level => chalkLeeHeadingLevelDrawsNumberApart(css, level)).join(" ") || undefined;
 }

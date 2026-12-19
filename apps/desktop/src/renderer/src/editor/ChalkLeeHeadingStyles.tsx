@@ -8,7 +8,8 @@ import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHe
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
 import { chalkLeeHeadingsHaveTypedNumbers } from "../../../shared/document/headingNumberParts";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
-import { useLookHover } from "./ChalkLeeLayoutGallery";
+import { ChalkLeeThumbNumber, useLookHover } from "./ChalkLeeLayoutGallery";
+import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeHeadingLevelColourTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
@@ -22,9 +23,6 @@ const LEVEL_SAMPLES: Record<number, { words: string; number?: string; typed?: st
   1: { words: " 函数", typed: "第三章" }, 2: { words: "知识梳理", number: "一、" }, 3: { words: " 函数的单调性", number: "1." }, 4: { words: "判断方法" }
 };
 
-/** A typed number as the paper draws it, a part of its own. */
-const Typed = ({ text }: { text?: string }) => text ? <span className="chalklee-heading-number">{text}</span> : null;
-
 /**
  * Headings of a page in miniature, written with the document's CSS and the preset's heading look. With numbering the
  * numbers are the automatic ones, as the paper will show them. With a level, only that level's heading shows.
@@ -36,20 +34,20 @@ function HeadingSheet({ css, body, numbering, level }: { css: string; body: Chal
     <span className="chalklee-look-sheet-frame chalklee-heading-sheet-frame" data-level={level} aria-hidden="true">
       {compiled ? <style>{compiled}</style> : null}
       {/* A level by itself is numbered only as a section, which counts from its own first. */}
-      <span className="chalklee-look-sheet chalklee-heading-sheet" data-chalklee-design={scope} data-sheet-numbering={(level === undefined || level === 2) && numbering ? numbering : undefined}
+      <span className="chalklee-look-sheet chalklee-heading-sheet" data-chalklee-design={scope} data-heading-apart={chalkLeeHeadingLevelsNumberedApart(css)} data-sheet-numbering={(level === undefined || level === 2) && numbering ? numbering : undefined}
         style={{ ...chalkLeePaperFontStyle(body.fontFamilies), fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color }}>
         {level !== undefined ? <span className="chalklee-editor-content chalklee-look-sheet-content">
           {(() => {
             const Tag = `h${level}` as "h1";
             const sample = LEVEL_SAMPLES[level] ?? LEVEL_SAMPLES[4];
-            return <Tag><span className="chalklee-heading-text"><Typed text={sample.typed ?? (numbering ? undefined : sample.number)} />{sample.words}</span></Tag>;
+            return <Tag><span className="chalklee-heading-text"><ChalkLeeThumbNumber text={sample.typed ?? (numbering ? undefined : sample.number)} />{sample.words}</span></Tag>;
           })()}
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
         </span> : <span className="chalklee-editor-content chalklee-look-sheet-content">
-          <h1><span className="chalklee-heading-text"><Typed text="第三章" /> 函数</span></h1>
-          <h2><span className="chalklee-heading-text"><Typed text={numbering ? undefined : "一、"} />知识梳理</span></h2>
+          <h1><span className="chalklee-heading-text"><ChalkLeeThumbNumber text="第三章" /> 函数</span></h1>
+          <h2><span className="chalklee-heading-text"><ChalkLeeThumbNumber text={numbering ? undefined : "一、"} />知识梳理</span></h2>
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
-          <h3><span className="chalklee-heading-text"><Typed text={numbering ? undefined : "1."} /> 函数的单调性</span></h3>
+          <h3><span className="chalklee-heading-text"><ChalkLeeThumbNumber text={numbering ? undefined : "1."} /> 函数的单调性</span></h3>
           <p>在区间内，函数值随自变量增大而增大或减小。</p>
         </span>}
       </span>

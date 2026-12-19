@@ -14,6 +14,7 @@ import { chalkLeeBoxStyleAppearance } from "./layoutAppearance";
 import { CHALKLEE_LAYOUT_SAVED_EVENT } from "./layoutSampleTab";
 import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
+import { chalkLeeHeadingLevelsNumberedApart, chalkLeeHeadingNumberMark } from "./headingNumberSplit";
 
 /** What document properties need to offer the document's whole look. */
 export interface ChalkLeeDocumentLooks {
@@ -87,6 +88,13 @@ function SheetBox({ styleKey, title, style, lines }: { styleKey: string; title: 
  * The top of a page in a layout, in miniature: header, title, a box, a section heading and a question, written in
  * the paper's own markup with the layout's CSS, so the thumbnail looks the way the paper will.
  */
+/** A heading's typed number in a thumbnail, with the mark it ends in a part of its own, as the paper draws them. */
+export function ChalkLeeThumbNumber({ text }: { text?: string }) {
+  if (!text) return null;
+  const mark = chalkLeeHeadingNumberMark(text, { from: 0, to: text.length });
+  return <span className="chalklee-heading-number">{mark ? <>{text.slice(0, mark.from)}<span className="chalklee-heading-number-mark">{text.slice(mark.from)}</span></> : text}</span>;
+}
+
 export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减" }: { layout: ChalkLeeLayout; body: ChalkLeeTextAppearance; title?: string }) {
   const scope = `look-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const css = useMemo(() => {
@@ -99,11 +107,12 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const header = chalkLeeRunningLineVisible(headerFooter.header) ? chalkLeeRunningLook(headerFooter, headerFooter.header) : null;
   const numbers = chalkLeeQuestionNumberPaperAttributes(layout.questionNumbering);
+  const words = (text?: string) => text?.replace(/\{title\}/g, title).replace(/\{pages?\}/g, "1");
   const ruleWidth = header?.rule ? Math.max(.75, header.rule.widthPt) : 0;
   return (
     <span className="chalklee-look-sheet-frame" aria-hidden="true">
       <style>{css.design}{css.boxes}</style>
-      <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} {...numbers.attributes}
+      <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} data-heading-apart={chalkLeeHeadingLevelsNumberedApart(layout.design?.css)} {...numbers.attributes}
         style={{ ...numbers.style, ...chalkLeePaperFontStyle(body.fontFamilies),
           fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color } as React.CSSProperties}>
         {header ? <span className="chalklee-look-sheet-header" style={{
@@ -111,16 +120,16 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
           borderBottom: header.rule ? `${ruleWidth}pt ${header.rule.style} ${header.rule.color}` : undefined,
           justifyContent: headerFooter.header?.center && !headerFooter.header.left ? "center" : "space-between"
         }}>
-          <span>{headerFooter.header?.left || headerFooter.header?.center ? title : ""}</span>
-          {headerFooter.header?.right ? <span>第 1 页</span> : null}
+          <span>{words(headerFooter.header?.left || headerFooter.header?.center)}</span>
+          {headerFooter.header?.right ? <span>{words(headerFooter.header.right)}</span> : null}
         </span> : null}
         <span className="chalklee-editor-content chalklee-look-sheet-content">
           <h1><span className="chalklee-heading-text">{title}</span></h1>
           <SheetBox styleKey="look-goal" title="学习目标" style={css.goal} lines={["会判断同类二次根式，掌握加减的一般步骤。", "能进行二次根式的混合运算。"]} />
-          <h2><span className="chalklee-heading-text"><span className="chalklee-heading-number">一、</span>知识梳理</span></h2>
+          <h2><span className="chalklee-heading-text"><ChalkLeeThumbNumber text="一、" />知识梳理</span></h2>
           <p>几个二次根式化成最简二次根式以后，如果被开方数相同，这几个二次根式就叫做同类二次根式。合并时只合并系数。</p>
           <SheetBox styleKey="look-note" title="注意" style={css.note} lines={["先化简，再判断是否为同类二次根式。"]} />
-          <h2><span className="chalklee-heading-text"><span className="chalklee-heading-number">二、</span>典型例题</span></h2>
+          <h2><span className="chalklee-heading-text"><ChalkLeeThumbNumber text="二、" />典型例题</span></h2>
           <p className="chalklee-number-thumb-line" style={{ "--chalklee-number-value": 1 } as React.CSSProperties}><span className="chalklee-question-number" />计算：先化简，再合并同类二次根式。</p>
           <p className="chalklee-number-thumb-line" style={{ "--chalklee-number-value": 2 } as React.CSSProperties}><span className="chalklee-question-number" />已知三角形的三边长，求它的周长。</p>
         </span>
