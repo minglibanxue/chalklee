@@ -263,7 +263,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       ...(others.length ? [{ title: "本模板", kind: "template" as const, thumbs: others }] : []),
       ...(saved ? [{ title: "我的样式", kind: "mine" as const, thumbs: mine }] : []),
       ...CHALKLEE_BOX_PRESET_GROUPS.map(title => ({ title, kind: "preset" as const, thumbs: [
-        // Only 段落's blocks may be set as the words round them are: knowledge can always be told from 正文.
+        // Only the blocks with 正文 may be set as the words round them are: knowledge can always be told from 正文.
         ...title === CHALKLEE_BOX_PRESET_GROUPS[0] && group === "body" ? [thumb(FRAMELESS, "无")] : [],
         ...CHALKLEE_BOX_PRESETS.filter(preset => preset.group === title).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))
       ] }))

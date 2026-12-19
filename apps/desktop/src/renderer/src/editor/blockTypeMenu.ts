@@ -35,8 +35,8 @@ const typesetOption = (offer: ChalkLeeTypesetOffer | null | undefined): AppSelec
   value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: ACTIONS, action: true, title: "进入排版，改全文这一类的样子"
 }] : [];
 
-/** The groups of the menu, as they are in 排版 and in a template, where 段落 has the tables too. */
-const HEADINGS = "标题", BODY = "段落", QUESTIONS = "题目", KNOWLEDGE = "知识";
+/** The groups of the menu, named as they are in 排版 and in a template. */
+const HEADINGS = "标题", BODY = "正文和其他", QUESTIONS = "题目", KNOWLEDGE = "知识";
 /** How a kind only remembered, which no block of the document is, is taken off the menu. */
 const FORGET = "不再列出";
 

@@ -36,7 +36,7 @@ const BODY_KIND = /目标|课标|考纲|要求|重难点|重点难点|重点与�
 export type ChalkLeeBoxGroup = "body" | "knowledge";
 export const chalkLeeBoxGroup = (word: string): ChalkLeeBoxGroup => BODY_KIND.test(word) ? "body" : "knowledge";
 
-/** The framed blocks every document offers: 学习目标 among 段落's, and the common kinds of knowledge. */
+/** The framed blocks every document offers: 学习目标 with 正文, and the common kinds of knowledge. */
 export const CHALKLEE_COMMON_BODY_KINDS: readonly string[] = ["学习目标"];
 export const CHALKLEE_COMMON_KNOWLEDGE_KINDS: readonly string[] = ["知识要点", "方法", "注意"];
 /** What a block of knowledge is when nothing says more. */
@@ -137,7 +137,7 @@ export function chalkLeeBoxStyleWords(styles: BoxStyles, ref: string, defaultRef
 }
 
 /**
- * The styles of a document or template a kind's name may take, 段落's blocks (学习目标) apart from knowledge. The default
+ * The styles of a document or template a kind's name may take, the blocks with 正文 (学习目标) apart from knowledge. The default
  * one is what every other name takes, so it is listed only when words were written for it; a look changed for one
  * kind alone is that kind's and no other's.
  */

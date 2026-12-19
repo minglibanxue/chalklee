@@ -27,7 +27,7 @@ export type ChalkLeeBoxKind = {
   name: string;
   /** The name of its look: the style's, its preset's, or 默认. */
   look: string;
-  /** Whether it is 知识, or one of 段落's kinds (学习目标). */
+  /** Whether it is 知识, or one of the kinds with 正文 (学习目标). */
   group: ChalkLeeBoxGroup;
 };
 
@@ -78,7 +78,7 @@ export function chalkLeeBoxKindReader(doc: ProseMirrorNode): (attrs: Record<stri
   return attrs => chalkLeeBoxKindOf(layout, attrs.styleRef, chalkLeeBoxKindWord({ kind: attrs.kind, label: chalkLeeBoxLabel(layout, attrs) }));
 }
 
-/** Whether a block is one of 知识: said to be when it was made, or in an older document framed and not 段落's. */
+/** Whether a block is one of 知识: said to be when it was made, or in an older document framed and not one with 正文. */
 export function chalkLeeIsKnowledgeBlock(doc: ProseMirrorNode, node: ProseMirrorNode): boolean {
   return node.type.name === "box" && chalkLeeBoxKindReader(doc)(node.attrs).group === "knowledge" && !holdsQuestion(node);
 }
@@ -166,7 +166,7 @@ export function chalkLeeTemplateBoxStyles(layout: ChalkLeeEditorLayout | null, g
 export type ChalkLeeBoxKindChoice = ChalkLeeBoxKind & { common: boolean; remembered?: boolean };
 
 /**
- * The kinds a framed block can be made, 段落's and 知识's: those every document has — 学习目标; 知识要点, 方法, 注意 —
+ * The kinds a framed block can be made, those with 正文 and 知识's: those every document has — 学习目标; 知识要点, 方法, 注意 —
  * or what the template calls the same (要点), the paper's, the template's under names of its own, and those the
  * teacher added before.
  */
