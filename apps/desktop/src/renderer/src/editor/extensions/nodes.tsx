@@ -245,12 +245,16 @@ export const ChalkLeeGraphicNode = Node.create({
   addNodeView: () => ReactNodeViewRenderer(ChalkLeeGraphicView)
 });
 
+/** A copied formula carries its LaTeX as the text of its element; rendered Markdown has it in an attribute too. */
+const formulaLatex = { default: "", parseHTML: (element: HTMLElement) => element.getAttribute("latex") ?? element.textContent ?? "" };
+
 export const ChalkLeeBlockMathNode = Node.create({
   name: "blockMath",
   priority: 1_100,
   group: "block questionBlock cellBlock",
   atom: true,
-  addAttributes: () => ({ ...commonIdAttribute, latex: { default: "" }, textAlign: { default: "center" } }),
+  addAttributes: () => ({ ...commonIdAttribute, latex: formulaLatex,
+    textAlign: { default: "center", parseHTML: element => element.style.textAlign || "center" } }),
   parseHTML: () => [{ tag: "div[data-chalklee-block-math]" }],
   renderHTML: ({ node }) => ["div", {
     "data-chalklee-block-math": "",
@@ -276,7 +280,7 @@ export const ChalkLeeInlineMathNode = Node.create({
   group: "inline",
   inline: true,
   atom: true,
-  addAttributes: () => ({ latex: { default: "" } }),
+  addAttributes: () => ({ latex: formulaLatex }),
   parseHTML: () => [{ tag: "span[data-chalklee-inline-math]" }],
   renderHTML: ({ node }) => ["span", {
     "data-chalklee-inline-math": "",
@@ -308,7 +312,8 @@ export const ChalkLeeBlankNode = Node.create({
   group: "inline",
   inline: true,
   atom: true,
-  addAttributes: () => ({ id: { default: null }, label: { default: null }, widthPt: { default: 72 }, answer: { default: null },
+  addAttributes: () => ({ id: { default: null }, label: { default: null, parseHTML: element => element.textContent || null },
+    widthPt: { default: 72, parseHTML: element => Number(/^([\d.]+)pt$/.exec(element.style.width)?.[1]) || 72 }, answer: { default: null },
     shape: { default: null, parseHTML: element => ["box", "circle"].includes(element.getAttribute("data-shape") ?? "") ? element.getAttribute("data-shape") : null } }),
   parseHTML: () => [{ tag: "span[data-chalklee-blank]" }],
   renderHTML: ({ node }) => ["span", {

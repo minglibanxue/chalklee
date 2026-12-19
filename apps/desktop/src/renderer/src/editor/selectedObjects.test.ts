@@ -1,7 +1,8 @@
 import { getSchema, getTextBetween, getTextSerializersFromSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { DOMParser, DOMSerializer, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { AllSelection, EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlankNode, ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import {
@@ -76,5 +77,27 @@ describe("objects inside a dragged selection", () => {
     ]);
     expect(getTextBetween(line, { from: 0, to: line.content.size }, { textSerializers: getTextSerializersFromSchema(schema) }).trim())
       .toBe("直线AB，$\\angle 1=90^\\circ$，则____。\n\n$\\frac{1}{2}$");
+  });
+
+  it("pastes formulas and blanks as they were copied", () => {
+    const copied = schema.nodes.doc.create(null, [
+      paragraph.create(null, [schema.text("若"), math("a<b\\text{ 且 }c"), schema.text("，"), math("90"), schema.text("，则"), blank.create({ label: "①", widthPt: 40 }), blank.create({ shape: "box" })]),
+      blockMath.create({ latex: "\\frac{1}{2}", textAlign: "left" })
+    ]);
+    const { document } = parseHTML("<html><body></body></html>");
+    const written = document.createElement("div");
+    written.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(copied.content, { document: document as unknown as Document }));
+    // Read back from the text of the clipboard, not from the elements it was written with.
+    const clipboard = document.createElement("div");
+    clipboard.innerHTML = written.innerHTML;
+    const pasted: [string, Record<string, unknown>][] = [];
+    DOMParser.fromSchema(schema).parseSlice(clipboard as unknown as HTMLElement, { preserveWhitespace: true }).content.descendants(node => {
+      if (node.isAtom && !node.isText) pasted.push([node.type.name, node.attrs]);
+    });
+    expect(pasted).toMatchObject([
+      ["mathInline", { latex: "a<b\\text{ 且 }c" }], ["mathInline", { latex: "90" }],
+      ["blank", { label: "①", widthPt: 40, shape: null }], ["blank", { label: null, shape: "box" }],
+      ["blockMath", { latex: "\\frac{1}{2}", textAlign: "left" }]
+    ]);
   });
 });
