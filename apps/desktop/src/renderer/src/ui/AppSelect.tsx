@@ -91,7 +91,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     }
     closeMenu();
     (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });
-    if (option.action || !isSelected(option)) onChange(option.value);
+    if (option.action || option.again || !isSelected(option)) onChange(option.value);
   };
 
   useEffect(() => {

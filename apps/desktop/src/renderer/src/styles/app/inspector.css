@@ -696,6 +696,34 @@
 .chalklee-palette-swatch:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: 1px; }
 /* How a kind looks on the paper now, on a scrap of it: white whatever the window's appearance. */
 .chalklee-property-link > .chalklee-kind-sample { flex: none; padding: 1px 7px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 0 .5px var(--cm-ui-border-strong); font-size: var(--cm-font-size-small); line-height: 18px; }
+/* A kind of question or knowledge in 排版's list: its name opens its page, and before the chevron is the template's style
+   it is in, drawn on a scrap of paper and named, to take another by. */
+.chalklee-property-card > .chalklee-kind-row { position: relative; display: grid; grid-template-columns: minmax(48px, 1fr) minmax(0, auto) 28px; align-items: center; margin: 0 -10px; border-top: 0; }
+.chalklee-kind-row > .chalklee-property-link { display: grid; grid-area: 1 / 1 / 2 / -1; grid-template-columns: subgrid; gap: 0; width: 100%; margin: 0; padding: 0; border-radius: 0; }
+.chalklee-kind-row:first-child > .chalklee-property-link { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+.chalklee-kind-row:last-child > .chalklee-property-link { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+.chalklee-kind-row:not(:first-child)::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); pointer-events: none; }
+.chalklee-kind-row > .chalklee-property-link > span { grid-column: 1; min-width: 0; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-kind-row > .chalklee-property-link > svg { grid-column: 3; justify-self: start; margin-left: 4px; }
+.chalklee-kind-row > .chalklee-kind-style { grid-area: 1 / 2; width: auto; min-width: 0; }
+.workspace-inspector .chalklee-kind-style > .app-select-trigger { gap: 8px; }
+.chalklee-kind-style > .app-select-trigger > svg { margin-left: -4px; }
+.chalklee-kind-style.is-fixed { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding-right: 21px; color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); pointer-events: none; }
+.chalklee-kind-style .app-select-option-icon { width: auto; height: auto; }
+/* A style's number and frame, read at a glance: framed ones nearer the size of the unframed, and a number written in
+   words (跟踪训练1) takes the room it needs, as on the paper. */
+.chalklee-question-kind-styles .chalklee-box-style-thumb-paper > .chalklee-box { --chalklee-thumb-scale: .5; top: 10px; }
+.chalklee-question-kind-styles .chalklee-number-thumb-line > .chalklee-question-number { width: auto; min-width: var(--chalklee-number-slot); margin-right: 0; padding-right: .3em; }
+/* In a row, on a scrap too small for the lines of words the kind's page draws under them. */
+.chalklee-kind-style-thumb { display: block; flex: none; width: 92px; zoom: .5; text-align: left; }
+.chalklee-kind-style-thumb .chalklee-box-style-thumb-paper { height: 46px; border-radius: 6px; }
+.chalklee-kind-style-thumb .chalklee-box-style-thumb-paper::after { content: ""; position: absolute; inset: 0; border: 1px solid rgb(0 0 0 / .14); border-radius: inherit; }
+.chalklee-kind-style-thumb .chalklee-box-style-thumb-paper > .chalklee-box { --chalklee-thumb-scale: .8; top: 9px; }
+.chalklee-kind-style-thumb.chalklee-framed-kind-styles .chalklee-box-style-thumb-paper > .chalklee-box { --chalklee-thumb-scale: .56; top: 14px; }
+.chalklee-kind-style-thumb.chalklee-framed-kind-styles .chalklee-box-content > i { margin: 2pt 0; }
+.chalklee-kind-style-thumb .chalklee-box-content > i + i, .chalklee-kind-style-thumb .chalklee-number-thumb > i { display: none; }
+.chalklee-kind-style-thumb .chalklee-box-style-thumb-paper > .chalklee-number-thumb { inset: 0 8px; justify-content: center; font-size: 15px; }
+
 /* 水印's words, typed where the other rows have their switch. */
 .chalklee-watermark-field { flex: none; width: 132px; height: 24px; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small); text-align: right; }
 .chalklee-watermark-field::placeholder { color: var(--cm-ui-subtle); }

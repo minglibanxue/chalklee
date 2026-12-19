@@ -7,9 +7,10 @@ import { chalkLeeLabelKind, type ChalkLeeLayout } from "../../../shared/document
 import { CHALKLEE_STANDARD_SAMPLE_BOXES } from "../../../shared/document/layoutSample";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
-import { chalkLeeBoxKinds, chalkLeeTemplateBoxStyles } from "./boxKinds";
+import { chalkLeeBoxKinds } from "./boxKinds";
 import { chalkLeeBoxGroup } from "../../../shared/document/blockKinds";
 import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
+import { ChalkLeeFramedKindRow } from "./ChalkLeeKindRow";
 import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
 import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
 import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
@@ -51,8 +52,9 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * “样式” in the document properties: every look of the whole document in one place, each a row naming the look in use
  * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
  * 模板 sets them all together. The kinds are listed in the four groups the margin tag has — 标题, 正文, 题目, 知识 —
- * each opening its page. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's
- * styles with the names each is for, with a way to add one.
+ * each opening its page; in 排版 题目 and 知识 come first, under the template, each kind with the template's style it is
+ * in. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's styles with the names
+ * each is for, with a way to add one.
  */
 export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
@@ -197,20 +199,10 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     </button>;
   };
   // A document's framed kinds, each with the template's style it is in (记忆口诀 … 要点): 学习目标 is 正文's, the rest 知识.
-  const frameLayout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  const styleNames = useMemo(() => new Map(chalkLeeTemplateBoxStyles(frameLayout).map(style => [style.ref, style.name])), [frameLayout]);
-  const styleOf = (ref: string | null) => {
-    const from = ref ? frameLayout?.boxStyles?.[ref]?.basedOn : undefined;
-    return ref && styleNames.has(ref) ? styleNames.get(ref)! : from && styleNames.has(from) ? "已改" : "自定义";
-  };
-  const boxRowsOf = (group: "body" | "knowledge") => onPickKind && !template ? boxKinds.filter(kind => kind.group === group).map(kind => {
-    const style = styleOf(kind.style);
-    return <button key={kind.key} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onPickKind(kind.key, kind.name, kind.position)}>
-      <span>{kind.name}</span>
-      {style !== kind.name ? <small>{style}</small> : null}
-      <ChevronRight size={14} aria-hidden="true" />
-    </button>;
-  }) : [];
+  const boxRowsOf = (group: "body" | "knowledge") => onPickKind && !template ? boxKinds.filter(kind => kind.group === group).map(kind => (
+    <ChalkLeeFramedKindRow key={kind.key} editor={editor} name={kind.name} group={group} styleRef={kind.style} position={kind.position}
+      onOpen={() => onPickKind(kind.key, kind.name, kind.position)} />
+  )) : [];
   // A template's framed styles, each with the names it is for, and a way to add one.
   const templateRowsOf = (group: "body" | "knowledge") => (templateBoxes ?? []).filter(box => (box.isDefault ? "knowledge" : chalkLeeBoxGroup(box.label)) === group).map(box => (
     <button key={box.id} ref={element => { boxRows.current[box.id] = element; }} type="button" className="chalklee-property-row chalklee-property-link"
@@ -223,6 +215,19 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     </button>
   ));
   const bodyRows = [...boxRowsOf("body"), ...templateRowsOf("body")], knowledgeRows = [...boxRowsOf("knowledge"), ...templateRowsOf("knowledge")];
+  const headingRows = styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"));
+  // 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last.
+  const wordRows = styleRows("正文", roles, row("body", "正文"), false, <>{bodyRows}{parts.tables ? row("tables", "表格") : null}</>);
+  // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
+  // analyses; 普通题's are the paper's own, which the others start from.
+  const questionRows = hasQuestions ? styleRows("题目", categories, undefined, true) : null;
+  const knowledge = knowledgeRows.length || template ? <section className="chalklee-inspector-section" aria-label="知识">
+    <header><strong>知识</strong>{onPickKind && look && !template ? <span>{look.name}的样式</span> : null}</header>
+    <div className="chalklee-property-card">
+      {knowledgeRows}
+      {onAddTemplateBox ? <TemplateBoxCreator existingLabels={existingBoxLabels} onAdd={onAddTemplateBox} /> : null}
+    </div>
+  </section> : null;
   return <>
     {template && askAssistant ? <div className="chalklee-template-ask">
       <ChalkLeeStyleAsk placeholders={TEMPLATE_ASK_PLACEHOLDERS} label="描述想要的修改，由 ChalkLee AI 调整模板"
@@ -238,19 +243,9 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       </div>
     </section> : null}
     {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
-    {styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"))}
-    {/* 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last. */}
-    {styleRows("正文", roles, row("body", "正文"), false, <>{bodyRows}{parts.tables ? row("tables", "表格") : null}</>)}
-    {/* Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
-        analyses; 普通题's are the paper's own, which the others start from. */}
-    {hasQuestions ? styleRows("题目", categories, undefined, true) : null}
-    {knowledgeRows.length || template ? <section className="chalklee-inspector-section" aria-label="知识">
-      <header><strong>知识</strong></header>
-      <div className="chalklee-property-card">
-        {knowledgeRows}
-        {onAddTemplateBox ? <TemplateBoxCreator existingLabels={existingBoxLabels} onAdd={onAddTemplateBox} /> : null}
-      </div>
-    </section> : null}
+    {/* 排版 starts from the template: next under it, what it made of each kind of question and knowledge in the paper. A
+        template's own page keeps the order the margin tag lists the groups in. */}
+    {templateListed ? <>{questionRows}{knowledge}{headingRows}{wordRows}</> : <>{headingRows}{wordRows}{questionRows}{knowledge}</>}
     {openBox ? <InspectorSubpage ref={boxSubpage} page="document" title={openBox.label} onBack={backBox}>
       <ChalkLeeKindFits key={`fits-${openBox.id}`} name={openBox.label} words={openBox.isDefault ? null : openBox.keywords}
         onChange={onChangeTemplateBoxKeywords ? next => onChangeTemplateBoxKeywords(openBox.id, next) : undefined} />

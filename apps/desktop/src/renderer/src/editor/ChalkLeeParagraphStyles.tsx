@@ -17,6 +17,7 @@ import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { chalkLeeTypesetSelector } from "./typesetTargets";
 import { chalkLeeWithSampleKindQuestion, chalkLeeWithoutSampleKindQuestions } from "./templateBoxes";
+import { ChalkLeeQuestionKindRow } from "./ChalkLeeKindRow";
 import { ChalkLeeQuestionKindStyles } from "./ChalkLeeQuestionKindStyles";
 import { chalkLeeClassWords } from "../../../shared/document/blockKinds";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
@@ -137,17 +138,21 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
   }, [editor, template, open, openPart]);
   const shown = items.find(item => item.key === open) ?? null;
   const category = shown ? classOfRow(shown.key) : null;
+  // 排版: a kind is picked as a click on one of its places picks it, every one of them shown on the paper.
+  const openItem = (item: { key: string; name: string }) => {
+    if (onPick) { onPick(item.key, item.name); return; }
+    moved.current = "in"; setOpenPart(""); setOpen(item.key);
+  };
   return <section className="chalklee-inspector-section" aria-label={title}>
-    <header><strong>{title}</strong></header>
+    <header><strong>{title}</strong>{addCategory && look && onPick && !template ? <span>{look.name}的样式</span> : null}</header>
     <div className="chalklee-property-card">
       {lead}
-      {items.map(item => <button key={item.key} ref={element => { rows.current[item.key] = element; }} type="button"
+      {items.map(item => look && !template && onPick && classOfRow(item.key) !== null
+        // A document's kind of question, with the template's style it is in.
+        ? <ChalkLeeQuestionKindRow key={item.key} editor={editor} category={classOfRow(item.key)!} name={item.name} template={look} onOpen={() => openItem(item)} />
+        : <button key={item.key} ref={element => { rows.current[item.key] = element; }} type="button"
         className="chalklee-property-row chalklee-property-link"
-        onClick={() => {
-          // 排版: a 题类 is picked as a click on one of its questions picks it, every question of it shown on the paper.
-          if (onPick) { onPick(item.key, item.name); return; }
-          moved.current = "in"; setOpenPart(""); setOpen(item.key);
-        }}>
+        onClick={() => openItem(item)}>
         <span>{item.name}</span>
         {/* A kind of question says how it numbers, 例1, and in a template the names it is for; one whose look was changed says so. */}
         {classOfRow(item.key) !== null ? <small>{template ? chalkLeeClassFitsText(editor, classOfRow(item.key)!) : chalkLeeCategoryFirstNumber(editor.state.doc, classOfRow(item.key)!)}</small>

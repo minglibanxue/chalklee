@@ -57,13 +57,13 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   typeset?: ChalkLeeTypeset;
 }) {
   const laying = Boolean(typeset?.on), writing = Boolean(typeset && !typeset.on);
-  // The page first, the paper and its columns that everything else is laid out in; then the looks, from the template
-  // down. What tidying found, when it found anything, is above both.
+  // The template first, with what tidying found, when it found anything; then what the template made of each kind in
+  // the paper; the page, its paper, header and footer, last.
   if (laying) return <div className="chalklee-document-settings" aria-label="排版">
     {tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null}
+    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
     <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} onElementsChange={onElementsChange}
       paperLabels={paperLabels} openPaperElement={openPaperElement} />
-    {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
   </div>;
   return <div className="chalklee-document-settings" aria-label="文档属性">
     {skill ? <section className="chalklee-property-group" aria-label="技能">

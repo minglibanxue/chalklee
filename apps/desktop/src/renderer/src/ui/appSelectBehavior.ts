@@ -16,6 +16,8 @@ export interface AppSelectOption {
   action?: boolean;
   /** Toggle options keep their check column and leave the menu open when clicked. */
   toggle?: boolean;
+  /** The current choice does something chosen again, e.g. takes a changed style back whole. */
+  again?: boolean;
   /** Shown on hover as a small × at the row's end, which calls `onRemoveOption`; also its tooltip, e.g. "从列表中移除". */
   removeLabel?: string;
   /** Chosen, the row becomes a field to write a name in; Enter chooses the option's value with what was written after it. */

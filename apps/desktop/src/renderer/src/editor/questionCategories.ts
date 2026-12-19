@@ -8,7 +8,7 @@ import {
 } from "@chalklee/format";
 import type { ChalkLeeDesign } from "@chalklee/format";
 import { chalkLeeClassStyleForKind, chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
-import { chalkLeeQuestionKindEnsured, chalkLeeSameClassLook, chalkLeeWithClassLook } from "../../../shared/document/classLooks";
+import { chalkLeeClassLookGap, chalkLeeQuestionKindEnsured, chalkLeeWithClassLook } from "../../../shared/document/classLooks";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeClassSolutionPreset } from "../../../shared/document/solutionPresets";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -264,14 +264,19 @@ export function chalkLeeQuestionKindLookTransaction(state: EditorState, category
   return transaction.docChanged ? transaction : null;
 }
 
-/** The template's class a kind of question looks as; null for a look of its own. */
-export function chalkLeeQuestionKindLookOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">): ChalkLeeQuestionCategory | null {
+/**
+ * The template's style a kind of question is in, 二类, and whether the kind was changed since: the style it looks just as,
+ * or, changed, the one the fewest settings away; of several, the one for its name. 普通题 is always 一类's.
+ */
+export function chalkLeeQuestionKindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">): { from: ChalkLeeQuestionCategory; changed: boolean } {
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, css = (doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
   const frames = { left: layout?.boxStyles, right: template.boxStyles };
   const labels = (text: string | undefined, kind: number) => { const own = isChalkLeeNumberedCategory(kind) ? chalkLeeClassSolutionPreset(text, kind) : "document"; return own === null ? "custom" : own === "document" ? own : own.id; };
-  const like = (from: number) => chalkLeeSameClassLook(layout?.styles, category, template.styles, from, frames) && labels(css, category) === labels(template.design?.css, from);
   const named = chalkLeeClassStyleForKind(template.styles, chalkLeeCategoryNameIn(doc, category));
-  return [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)].find(like) ?? null;
+  const styles = isChalkLeeNumberedCategory(category) ? [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)] : [CHALKLEE_ORDINARY_CATEGORY];
+  const gaps = styles.map(from => ({ from, gap: chalkLeeClassLookGap(layout?.styles, category, template.styles, from, frames) + (labels(css, category) === labels(template.design?.css, from) ? 0 : 1) }));
+  const nearest = gaps.reduce((best, item) => item.gap < best.gap ? item : best);
+  return { from: nearest.from, changed: nearest.gap > 0 };
 }
 
 /** Takes a class off the document: its questions are ordinary again, numbered with the paper, and its looks go. */
