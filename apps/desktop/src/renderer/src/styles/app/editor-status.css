@@ -2,7 +2,8 @@
 .chalklee-save-menu[data-state="saved"] .chalklee-save-main > svg { color: var(--cm-ui-success); }
 .chalklee-editor-toolbar .chalklee-save-menu[data-state="dirty"] .chalklee-save-main { color: var(--cm-theme-accent-ink); }
 .chalklee-editor-toolbar .chalklee-save-menu[data-state="error"] .chalklee-save-main { color: var(--cm-ui-danger); }
-.chalklee-save-main .loading-spinner { width: 12px; height: 12px; }
+.chalklee-save-main .loading-spinner,
+.chalklee-editor-status .loading-spinner { width: 12px; height: 12px; }
 
 /* The notice floats centred above the page and zoom controls, never beneath them. */
 .chalklee-editor-status {

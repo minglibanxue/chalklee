@@ -634,9 +634,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const overflowFocusRef = useRef<"first" | "last" | null>(null);
   const overflowPanelId = useId();
   const [insertingImage, setInsertingImage] = useState(false);
-  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfStatus, setPdfStatus] = useState<string | null>(null);
+  const exportingPdf = pdfStatus !== null;
   const [exportingDocx, setExportingDocx] = useState(false);
   const [exportingMd, setExportingMd] = useState(false);
+  const exportStatus = pdfStatus ?? (exportingDocx ? "正在导出 Word 文档…" : exportingMd ? "正在导出 Markdown…" : null);
   const [printing, setPrinting] = useState(false);
   const [outputAction, setOutputAction] = useState<DocumentOutputAction | null>(null);
   // The paper before the output dialog opened, shown again when it is cancelled; and whether the last file put out
@@ -3031,7 +3033,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const exportDocx = useCallback(async (options: DocumentOutputOptions) => {
     if (!editor || exportingDocx || exportingPdf || printing) return;
     setExportingDocx(true);
-    setEditorNotice("正在生成 Word 文档…");
+    setEditorNotice(null);
     try {
       await saveCompletionRef.current?.promise;
       flushChalkLeePendingEditorDrafts(editor);
@@ -3046,7 +3048,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const exportMarkdown = useCallback(async (options: DocumentOutputOptions) => {
     if (!editor || exportingMd || exportingDocx || exportingPdf || printing) return;
     setExportingMd(true);
-    setEditorNotice("正在生成 Markdown…");
+    setEditorNotice(null);
     try {
       await saveCompletionRef.current?.promise;
       flushChalkLeePendingEditorDrafts(editor);
@@ -3101,9 +3103,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const outputPaper = useCallback(async (action: "print" | "pdf", options: DocumentOutputOptions) => {
     if (!editor || printing || exportingPdf || exportingDocx) return;
     const pdf = action === "pdf";
-    const setBusy = pdf ? setExportingPdf : setPrinting;
-    setBusy(true);
-    if (pdf) setEditorNotice("正在生成 PDF…");
+    if (pdf) {
+      setEditorNotice(null);
+      setPdfStatus("正在准备卷面…");
+    } else setPrinting(true);
     const savePdf = async (prepared?: { title: string; pages: number }) => {
       // Only a different version, an unmounted book or a browser session needs
       // a separate editor. The paired student copy uses the same edit revision.
@@ -3111,6 +3114,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const { title, data } = prepared && !options.studentCopy
         ? { title: prepared.title, data: undefined }
         : await chalkLeeOutputArchive(editor, archive, filePath);
+      if (window.chalkLee.browser) setPdfStatus(options.studentCopy ? "正在生成教师版和学生版 PDF…" : "正在生成 PDF…");
       const result = await window.chalkLee.exportChalkLeePdf({
         sourcePath: filePath,
         suggestedName: `${title}.pdf`,
@@ -3118,7 +3122,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         view: options,
         preparedPages: prepared?.pages,
         data
-      });
+      }, setPdfStatus);
       setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
     };
     try {
@@ -3154,7 +3158,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     } catch (error) {
       setEditorNotice(`${pdf ? "PDF 导出" : "打印"}失败：${errorMessage(error)}`);
     } finally {
-      setBusy(false);
+      if (pdf) setPdfStatus(null);
+      else setPrinting(false);
     }
   }, [editor, filePath, printing, exportingPdf, exportingDocx, waitForPrintLayout]);
 
@@ -5101,7 +5106,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }} />
           <AppSelect className="chalklee-export-select" value="" label="导出" placeholder="导出" menuWidth="fit"
             disabled={!editor || exportingPdf || exportingDocx || exportingMd || printing}
-            title={exportingPdf || exportingDocx || exportingMd ? "生成中" : "导出"}
+            title={exportStatus ?? "导出"}
             triggerIcon={<FileDown size={15} />}
             options={[{ value: "pdf", label: "PDF 文档" }, { value: "docx", label: "Word 文档（.docx）" }, { value: "md", label: "Markdown（.md）" }]}
             onChange={format => openOutputDialog(format === "docx" || format === "md" ? format : "pdf")} />
@@ -5541,6 +5546,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {banner ?? null}
       {/* Notices stand one above the other, so one that waits for the teacher does not cover another. */}
       <div className="chalklee-editor-notices">
+      {exportStatus ? <div className="chalklee-editor-status" data-state="notice" role="status" aria-live="polite" aria-atomic="true">
+        <span className="loading-spinner" aria-hidden="true" />
+        <span>{exportStatus}</span>
+      </div> : null}
       {!saveFailed && !editorNotice && figureHandOff && figureHandOffApi ? <div className="chalklee-editor-status figure-hand-off-bar" data-state="notice" role="status" aria-live="polite" aria-atomic="true">
         <FigureHandOffOffer handOff={figureHandOff} api={figureHandOffApi} offer={figureHandOffText(figureHandOff)} onDismiss={() => setFigureHandOff(null)} />
       </div> : null}

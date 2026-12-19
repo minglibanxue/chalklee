@@ -512,7 +512,7 @@ export interface ChalkLeeDesktopApi {
   createChalkLee(directoryPath: string, fileName: string, data: ArrayBuffer): Promise<WorkspaceFileNode>;
   createDirectory(directoryPath: string, name: string): Promise<WorkspaceDirectoryNode>;
   chooseChalkLeeImage(): Promise<ChooseChalkLeeImageResult>;
-  exportChalkLeePdf(request: ExportChalkLeePdfRequest): Promise<ExportChalkLeePdfResult>;
+  exportChalkLeePdf(request: ExportChalkLeePdfRequest, onProgress?: (message: string) => void): Promise<ExportChalkLeePdfResult>;
   exportChalkLeeDocx(request: ExportChalkLeeDocxRequest): Promise<ExportChalkLeePdfResult>;
   exportChalkLeeMd(request: ExportChalkLeeMdRequest): Promise<ExportChalkLeeMdResult>;
   /** Reads persisted whiteboard strokes and layout for one question in one workspace document. */

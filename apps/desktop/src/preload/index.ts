@@ -19,6 +19,7 @@ const windowControls: WindowControlsApi = {
   }
 };
 
+let pdfExportSerial = 0;
 const api: ChalkLeeDesktopApi = {
   platform: process.platform,
   windowControls: process.platform === "win32" ? windowControls : undefined,
@@ -211,7 +212,19 @@ const api: ChalkLeeDesktopApi = {
   createChalkLee: (directoryPath, fileName, data) => ipcRenderer.invoke("document:create-chalklee", directoryPath, fileName, data),
   createDirectory: (directoryPath, name) => ipcRenderer.invoke("workspace:create-directory", directoryPath, name),
   chooseChalkLeeImage: () => ipcRenderer.invoke("chalklee:choose-image"),
-  exportChalkLeePdf: (request) => ipcRenderer.invoke("chalklee:export-pdf", request),
+  exportChalkLeePdf: async (request, onProgress) => {
+    if (!onProgress) return ipcRenderer.invoke("chalklee:export-pdf", request);
+    const id = ++pdfExportSerial;
+    const handler = (_event: Electron.IpcRendererEvent, requestId: number, message: string) => {
+      if (requestId === id) onProgress(message);
+    };
+    ipcRenderer.on("chalklee:export-pdf-progress", handler);
+    try {
+      return await ipcRenderer.invoke("chalklee:export-pdf", request, id);
+    } finally {
+      ipcRenderer.removeListener("chalklee:export-pdf-progress", handler);
+    }
+  },
   exportChalkLeeDocx: (request) => ipcRenderer.invoke("chalklee:export-docx", request),
   exportChalkLeeMd: (request) => ipcRenderer.invoke("chalklee:export-md", request),
   readWhiteboard: (filePath, documentId, questionId) => ipcRenderer.invoke("whiteboard:read", filePath, documentId, questionId),

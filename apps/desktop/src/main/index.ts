@@ -2192,7 +2192,7 @@ function registerIpc(): void {
     return { canceled: false, fileName: path.basename(filePath), mediaType, data } as const;
   });
 
-  handleDesktop("chalklee:export-pdf", async (event, request: ExportChalkLeePdfRequest) => {
+  handleDesktop("chalklee:export-pdf", async (event, request: ExportChalkLeePdfRequest, progressId?: number) => {
     if (pdfExportInProgress) throw new Error("已有 PDF 正在生成，请稍候再试。");
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");
@@ -2201,6 +2201,11 @@ function registerIpc(): void {
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
 
+    const progress = (message: string) => {
+      if (progressId && !event.sender.isDestroyed() && event.senderFrame === event.sender.mainFrame) {
+        event.sender.send("chalklee:export-pdf-progress", progressId, message);
+      }
+    };
     pdfExportInProgress = true;
     try {
       const { kind } = await resolveWorkspaceEntry(root, sourcePath);
@@ -2213,6 +2218,7 @@ function registerIpc(): void {
       const studentCopy = Boolean(request.view?.studentCopy && archive && !markdown);
       const suggestedPath = await availablePdfExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "pdf", markdown ? undefined : exportSuffix({ ...request.view, studentCopy })));
       const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_PDF_PATH : undefined;
+      if (!qaDestination) progress("请选择 PDF 保存位置");
       const saveResult = qaDestination
         ? { canceled: false, filePath: path.resolve(qaDestination) }
         : await dialog.showSaveDialog(parentWindow, {
@@ -2225,6 +2231,7 @@ function registerIpc(): void {
       if (saveResult.canceled || !saveResult.filePath) return { canceled: true } as const;
 
       const destination = /\.pdf$/i.test(saveResult.filePath) ? saveResult.filePath : `${saveResult.filePath}.pdf`;
+      progress(studentCopy ? "正在生成教师版 PDF（1/2）…" : preparedPages ? `正在生成 PDF（共 ${preparedPages} 页）…` : "正在生成 PDF…");
       await assertNotChalkLeeOriginal(sourcePath, destination);
       const pdf = !markdown && !preparedPages && archive
         ? await renderChalkLeePdf(archive, studentCopy ? { ...request.view, pages: undefined } : (request.view ?? {}), assistantPreviews.signal)
@@ -2235,15 +2242,21 @@ function registerIpc(): void {
       if (pdf.byteLength < 5 || pdf.subarray(0, 5).toString("ascii") !== "%PDF-") {
         throw new Error("PDF 生成结果无效，请重试。");
       }
-      if (preparedPages) await assertPdfPageCount(pdf, preparedPages);
+      if (preparedPages) {
+        progress("正在核对 PDF 页数…");
+        await assertPdfPageCount(pdf, preparedPages);
+      }
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+      progress(studentCopy ? "正在保存教师版 PDF（1/2）…" : "正在保存 PDF…");
       await assertNotChalkLeeOriginal(sourcePath, destination);
       await writeFileAtomically(destination, pdf);
       if (!studentCopy || !archive) return { canceled: false, filePath: destination, byteLength: pdf.byteLength } as const;
       // The student version goes beside it under a free name, never over an existing file.
+      progress("正在生成学生版 PDF（2/2）…");
       const student = await renderChalkLeePdf(archive, { ...request.view, version: "student", answers: false, analysis: false, answerSpace: request.view?.studentAnswerSpace !== false, notes: false, studentCopy: false, pages: undefined }, assistantPreviews.signal);
       if (student.byteLength < 5 || student.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("学生版 PDF 生成结果无效，请重试。");
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+      progress("正在保存学生版 PDF（2/2）…");
       const studentPath = await availablePdfExportPath(path.dirname(destination), studentExportName(destination));
       await assertNotChalkLeeOriginal(sourcePath, studentPath);
       await writeFileAtomically(studentPath, student);
