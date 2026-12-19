@@ -121,6 +121,7 @@ import { TabManagerMenu } from "./TabManagerMenu";
 import { GlobalStatusBar, DocumentViewControls } from "./DocumentViewControls";
 import { StartPage } from "./StartPage";
 import { FirstRunTip } from "./FirstRunTip";
+import { readWindowAppearance } from "../../../shared/windowAppearance";
 import { currentTip, useFirstRunTips } from "./firstRunTips";
 
 const QuestionTagTreePanel = lazy(() => import("../questionBank/QuestionTagTreePanel").then(module => ({ default: module.QuestionTagTreePanel })));
@@ -178,6 +179,8 @@ function useConversionPlaceMissing(controller: PreviewController | null) {
 
 export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const remoteTitle = window.chalkLee.browser?.remote
+    ? `远程工作区${workspace ? `「${workspace.root.name}」` : ""}\n${location.host}` : undefined;
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [recentWorkspaces, setRecentWorkspaces] = useState<RecentWorkspace[]>([]);
@@ -975,9 +978,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [documentOnly, activeTabId, tabs, sessionRoot, workspaceLoading]);
 
   useEffect(() => {
-    if (!documentOnly) return;
-    document.title = activeTab ? `${activeTab.dirty ? "• " : ""}${activeTab.file.name} · ChalkLee` : "文档预览 · ChalkLee";
-  }, [documentOnly, activeTab?.file.name, activeTab?.dirty]);
+    if (documentOnly) document.title = activeTab ? `${activeTab.dirty ? "• " : ""}${activeTab.file.name} · ChalkLee` : "文档预览 · ChalkLee";
+    else if (remoteTitle) document.title = `${remoteTitle} - ChalkLee`;
+  }, [documentOnly, remoteTitle, activeTab?.file.name, activeTab?.dirty]);
 
   // The desktop app asks in its own dialog before closing; this guard keeps a reload or a browser tab from dropping edits.
   const unsavedCloseDialog = useUnsavedClose(tabs);
@@ -1326,7 +1329,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** The file tree and the tag tree share the header title; only the file tree's opens from its context menu. */
   function renderWorkspaceSwitcher(fileTree: boolean) {
-    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces} fixed={Boolean(window.chalkLee.browser)}
+    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces} fixed={Boolean(window.chalkLee.browser)} remoteTitle={remoteTitle}
       openRequest={fileTree ? workspaceMenuRequest : null} onOpenRequestHandled={() => setWorkspaceMenuRequest(null)}
       onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }}
       onForgetFolder={folder => { window.chalkLee.forgetRecentWorkspace(folder).then(setRecentWorkspaces).catch(() => undefined); }}
@@ -1336,7 +1339,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** Opens another computer's ChalkLee in a window of its own; one that does not answer says why here. */
   async function connectRemote(address: string, fromDialog = false) {
-    try { setRemoteConnections(await window.chalkLee.connectRemote(address)); }
+    try { setRemoteConnections(await window.chalkLee.connectRemote(address, readWindowAppearance())); }
     catch (error) {
       if (fromDialog) throw error;
       notify(errorMessage(error));
@@ -4525,6 +4528,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </button>
         </div>
         <div className="app-titlebar-tabs">
+          {remoteTitle ? <span className="workspace-remote-label" data-sidebar={sidebarVisible ? place : undefined} title={remoteTitle}>远程</span> : null}
           <div
             className={`unified-tabs-region${tabReorder.preview ? " is-reordering" : ""}${tabScrollMetrics.scrollLeft > 0 ? " clip-start" : ""}${tabScrollMetrics.scrollLeft + tabScrollMetrics.clientWidth < tabScrollMetrics.scrollWidth - 1 ? " clip-end" : ""}`}
             onClickCapture={tabReorder.onClickCapture}

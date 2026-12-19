@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, LoaderCircle } from "lucide-react";
 import { getThemeColorOption, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
+import { WindowControls } from "./WindowControls";
 import { isServerPage, REMOTE_DEVICE_KEY, REMOTE_REMOVED_KEY } from "./browserApi";
 
 /** How the device appears in ChalkLee's list; iPadOS presents itself as a Mac but has touch. */
@@ -59,6 +60,7 @@ export function RemotePairing() {
 
   const submit = (event: FormEvent) => { event.preventDefault(); void pair(code); };
   return <main className="remote-pairing">
+    <WindowControls />
     <form className="remote-pairing-panel" onSubmit={submit}>
       <img className="remote-pairing-logo" src={logo} alt="" aria-hidden="true" />
       <h1>连接到 ChalkLee</h1>

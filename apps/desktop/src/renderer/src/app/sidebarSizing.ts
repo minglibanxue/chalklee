@@ -14,7 +14,7 @@ export interface SidebarLimit { default: number; min: number; max: number }
 export type SidebarLimits = Record<SidebarSide, SidebarLimit>;
 
 // On Windows the window buttons share the right pane's title bar segment, which then needs a wider pane to hold them.
-const windowButtonsInTitleBar = typeof window !== "undefined" && Boolean(window.chalkLee?.windowControls);
+const windowButtonsInTitleBar = typeof window !== "undefined" && Boolean(window.chalkLee?.windowControls ?? window.chalkLeeRemoteWindow?.windowControls);
 
 export const SIDEBAR_LIMITS = {
   left: { default: 248, min: 200, max: 420 },

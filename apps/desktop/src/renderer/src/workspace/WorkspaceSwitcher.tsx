@@ -31,12 +31,13 @@ function parentName(folder: string) {
 }
 
 /** The pane header's title: the current workspace, opening a menu of recent ones. */
-export function WorkspaceSwitcher({ current, recent, connections = [], fixed = false, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder, onConnect, onForgetConnection }: {
+export function WorkspaceSwitcher({ current, recent, connections = [], fixed = false, remoteTitle, openRequest, onOpenRequestHandled, onMenuOpen, onOpenFolder, onChooseFolder, onForgetFolder, onConnect, onForgetConnection }: {
   current: RecentWorkspace | null;
   /** Other computers' ChalkLee opened before. */
   connections?: readonly RemoteConnection[];
   /** In a browser the workspace is the one ChalkLee has open on its computer: shown, not switched. */
   fixed?: boolean;
+  remoteTitle?: string;
   recent: readonly RecentWorkspace[];
   openRequest?: number | null;
   onOpenRequestHandled?(): void;
@@ -50,8 +51,8 @@ export function WorkspaceSwitcher({ current, recent, connections = [], fixed = f
   onForgetConnection?(url: string): void;
 }) {
   if (fixed) {
-    return <div className="sidebar-pane-workspace fixed" title={current?.name}>
-      <FolderRoot size={15} aria-hidden="true" />
+    return <div className={`sidebar-pane-workspace fixed${remoteTitle ? " remote" : ""}`} title={remoteTitle ?? current?.name}>
+      {remoteTitle ? <span className="workspace-remote-label">远程</span> : <FolderRoot size={15} aria-hidden="true" />}
       <strong>{current?.name ?? ""}</strong>
     </div>;
   }

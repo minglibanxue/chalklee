@@ -1,5 +1,6 @@
 /* Another device opening ChalkLee before it is paired: one column with the code, centred like the start page. */
 .remote-pairing {
+  -webkit-app-region: drag;
   min-height: 100%;
   display: flex;
   justify-content: center;
@@ -10,6 +11,7 @@
 }
 
 .remote-pairing-panel {
+  -webkit-app-region: no-drag;
   width: min(320px, 100%);
   display: grid;
   justify-items: center;

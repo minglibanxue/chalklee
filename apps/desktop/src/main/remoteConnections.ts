@@ -1,3 +1,4 @@
+import { REMOTE_PAGE_MARK } from "./rendererAssets";
 import { REMOTE_ACCESS_PORT } from "./agent/remoteAccess";
 
 /** Another computer's ChalkLee this one has opened, listed in the workspace menu until taken off. */
@@ -46,4 +47,4 @@ export function parseRemoteConnections(value: unknown): StoredRemoteConnection[]
 }
 
 /** Whether a page is ChalkLee's remote access, which marks the page it serves. */
-export const isRemoteAccessPage = (html: string) => /<meta name="chalklee-access" content="remote">/.test(html);
+export const isRemoteAccessPage = (html: string) => html.includes(REMOTE_PAGE_MARK);

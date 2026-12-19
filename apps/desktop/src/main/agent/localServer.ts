@@ -1,8 +1,9 @@
+import { rendererAsset, rendererTypes } from "../rendererAssets";
 import { HTML_PAGE_SANDBOX_FLAGS } from "../../shared/document/kinds";
 import { HTML_PAGE_SCHEME } from "../workspace/htmlPages";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -81,14 +82,8 @@ const remoteBrowserChannels = new Set([...browserChannels].filter(channel => ![
   "document:open-in-app", "workspace:reveal-entry", "workspace:copy-path", "conversion:copy-instruction",
   "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md"
 ].includes(channel)));
-/** Read by the page to tell a paired device from the local browser editor. */
-const REMOTE_PAGE_MARK = '<meta name="chalklee-access" content="remote">';
-/** Read by the page to offer the settings a server without a window has no other place for. */
-const SERVER_PAGE_MARK = '<meta name="chalklee-server" content="headless">';
-const markRemotePage = (html: string, server = false) => html.replace(/<head(\s[^>]*)?>/i, head => `${head}${REMOTE_PAGE_MARK}${server ? SERVER_PAGE_MARK : ""}`);
-const contentTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf" };
 /** Types a workspace page's own files are served with; a page's declared charset still applies to its HTML. */
-const pageContentTypes: Record<string, string> = { ...contentTypes, ".html": "text/html", ".htm": "text/html", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
+const pageContentTypes: Record<string, string> = { ...rendererTypes, ".html": "text/html", ".htm": "text/html", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
   ".ico": "image/x-icon", ".bmp": "image/bmp", ".txt": "text/plain", ".csv": "text/csv", ".xml": "application/xml", ".otf": "font/otf", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
   ".m4a": "audio/mp4", ".aac": "audio/aac", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".vtt": "text/vtt", ".wasm": "application/wasm", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json" };
 
@@ -433,22 +428,11 @@ export class LocalAgentServer {
       response.writeHead(200, { "Content-Type": pageContentTypes[path.extname(file).toLowerCase()] ?? "application/octet-stream", "Content-Security-Policy": `sandbox ${HTML_PAGE_SANDBOX_FLAGS}` });
       response.end(request.method === "HEAD" ? undefined : bytes); return;
     }
-    if (this.options.devRendererUrl) { await this.proxyRenderer(request, response, url, remote); return; }
-    const base = await realpath(this.options.rendererDirectory);
-    const candidate = await realpath(path.join(base, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
-    const relative = path.relative(base, candidate);
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative) || !(await stat(candidate)).isFile()) { this.json(response, 404, { error: "资源不存在。" }); return; }
-    const bytes = await readFile(candidate);
-    const body = remote && relative === "index.html" ? Buffer.from(markRemotePage(bytes.toString("utf8"), Boolean(this.options.server))) : bytes;
-    response.writeHead(200, { "Content-Type": contentTypes[path.extname(candidate)] ?? "application/octet-stream" }); response.end(request.method === "HEAD" ? undefined : body);
-  }
-  /** Development only: the page and its modules come from the renderer's development server. */
-  private async proxyRenderer(request: IncomingMessage, response: ServerResponse, url: URL, remote: boolean) {
-    const upstream = await fetch(new URL(url.pathname + url.search, this.options.devRendererUrl), { headers: { Accept: request.headers.accept ?? "*/*" } });
-    const type = upstream.headers.get("content-type") ?? "application/octet-stream";
-    const bytes = Buffer.from(await upstream.arrayBuffer());
-    const body = remote && type.includes("text/html") ? Buffer.from(markRemotePage(bytes.toString("utf8"), Boolean(this.options.server))) : bytes;
-    response.writeHead(upstream.status, { "Content-Type": type }); response.end(request.method === "HEAD" ? undefined : body);
+    const mode = remote ? this.options.server ? "headless" : "remote" : "local";
+    const asset = await rendererAsset(this.options, url, request.headers.accept ?? "*/*", mode);
+    if (!asset) { this.json(response, 404, { error: "资源不存在。" }); return; }
+    response.writeHead(asset.status, { "Content-Type": asset.type });
+    response.end(request.method === "HEAD" ? undefined : asset.bytes);
   }
   /**
    * A paired device's requests. Only this computer's networks reach it, only under an address or Tailscale name,

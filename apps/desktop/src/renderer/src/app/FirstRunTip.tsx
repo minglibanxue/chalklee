@@ -142,7 +142,7 @@ export function FirstRunTip({ step, onSeen, onSkip }: { step: TipStep | null; on
   }, [variant, anchor, onSeen]);
 
   if (!step && farewell) return createPortal(<aside className="first-run-tip is-farewell" role="status" style={{ top: farewell.top, left: farewell.left }}>
-    <p>{FAREWELL}</p>
+    <p>{window.chalkLee?.browser ? "引导已关闭。" : FAREWELL}</p>
   </aside>, document.body);
   if (!step || !shown) return null;
   const { at } = shown;

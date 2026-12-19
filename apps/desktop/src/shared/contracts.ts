@@ -1,3 +1,4 @@
+import type { WindowAppearance } from "./windowAppearance";
 import type { WorkspaceListing } from "./workspaceListing";
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
@@ -453,7 +454,7 @@ export interface ChalkLeeDesktopApi {
    * Opens another computer's ChalkLee, at the address its remote access shows, in a window of its own; throws, in
    * words for the teacher, when it does not answer there. Returns the list with it first.
    */
-  connectRemote(address: string): Promise<RemoteConnection[]>;
+  connectRemote(address: string, appearance?: WindowAppearance): Promise<RemoteConnection[]>;
   forgetRemoteConnection(url: string): Promise<RemoteConnection[]>;
   /** Opens a folder from `listRecentWorkspaces`, or the one `chooseWorkspaceFolder` just returned, as the workspace. */
   openWorkspaceFolder(path: string): Promise<WorkspaceListing>;

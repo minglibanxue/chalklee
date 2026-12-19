@@ -236,6 +236,35 @@
   cursor: default;
 }
 
+.app-shell .sidebar-pane-workspace.remote { padding: 0; }
+
+.workspace-remote-label {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: var(--cm-font-size-small);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--cm-theme-accent-ink);
+  background: var(--cm-theme-step-3);
+  -webkit-app-region: no-drag;
+}
+
+.app-titlebar-tabs > .workspace-remote-label { margin-right: 4px; }
+/* The two trees can stay mounted together. Only the visible tree's title takes
+   the place of the title bar label, and a search field temporarily replaces it. */
+.app-shell:has(.document-sidebar .sidebar-pane-workspace.remote) .workspace-remote-label[data-sidebar="documents"],
+.app-shell:has(.question-library-sidebar .sidebar-pane-workspace.remote) .workspace-remote-label[data-sidebar="library"] { display: none; }
+
+/* Keep the remote label when the six file actions leave no room for a name. */
+@container (width < 64px) {
+  .app-shell .sidebar-pane-workspace.remote > strong { display: none; }
+}
+@container (width < 32px) {
+  .sidebar-pane-workspace.remote > .workspace-remote-label { margin-inline: -3px; padding-inline: 3px; }
+}
+
 .app-shell .sidebar-pane-workspace-select > .app-select-trigger > svg:last-child {
   margin-left: -2px;
 }

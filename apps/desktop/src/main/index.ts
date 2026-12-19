@@ -11,7 +11,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import type { BrowserDownloadFile, BrowserDownloadRequest, ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
+import type { BrowserDownloadFile, BrowserDownloadRequest, ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
@@ -137,6 +137,7 @@ import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
 import { parseServerOptions, serverStatusLines, type ServerOptions } from "./serverMode";
 import { allowFileKeyWithoutKeychain } from "./settings/secrets";
 import { parseRemoteConnections, rememberRemoteConnection, remoteConnectionName, remoteConnectionOrigin, type StoredRemoteConnection } from "./remoteConnections";
+import { installWindowControls, workspaceWindowOptions } from "./workspaceWindow";
 import { checkRemoteConnection, openRemoteWindow } from "./remoteWindow";
 import { readSettingsFile, writeSettingsFile } from "./settings/addedServices";
 
@@ -500,31 +501,12 @@ const assistant = new AssistantService({
   }
 });
 
-function windowControlState(window: BrowserWindow): WindowControlState {
-  return { maximized: window.isMaximized(), fullScreen: window.isFullScreen() };
-}
-
 function createWindow(): void {
   desktopDocumentLinks.notReady();
   assistantUi.notReady();
-  // The page's title bar replaces the system one: macOS keeps its traffic lights at the left; Windows shows neither a
-  // caption nor a menu bar, and the page draws the window buttons at the right end instead.
-  const windowChrome = process.platform === "darwin"
-    ? {
-        titleBarStyle: "hidden" as const,
-        trafficLightPosition: { x: 14, y: 14 }
-      }
-    : process.platform === "win32" ? { titleBarStyle: "hidden" as const } : {};
-
   mainWindow = new BrowserWindow({
-    width: 1460,
-    height: 920,
-    minWidth: 1040,
-    minHeight: 680,
+    ...workspaceWindowOptions(),
     title: "ChalkLee",
-    backgroundColor: "#FCFCFC",
-    show: false,
-    ...windowChrome,
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.cjs"),
       // Successive searches replace many rendered cards. Keep the workspace
@@ -569,14 +551,7 @@ function createWindow(): void {
     unresponsiveSince = undefined;
   });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
-  if (process.platform === "win32") {
-    const window = mainWindow;
-    const reportState = () => { if (!window.isDestroyed()) window.webContents.send("window:state", windowControlState(window)); };
-    window.on("maximize", reportState);
-    window.on("unmaximize", reportState);
-    window.on("enter-full-screen", reportState);
-    window.on("leave-full-screen", reportState);
-  }
+  installWindowControls(mainWindow);
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) { unsavedClose.reset(); desktopDocumentLinks.notReady(); assistantUi.notReady(); }
   });
@@ -1228,22 +1203,6 @@ function registerIpc(): void {
   ipcMain.on("app:close-answer", (event, proceed: unknown) => {
     if (event.sender === mainWindow?.webContents) unsavedClose.answer(proceed === true);
   });
-  // The title bar's own window buttons on Windows. Closing goes through the window's close event, so unsaved
-  // documents are asked about exactly as with the system button.
-  ipcMain.on("window:control", (event, action: unknown) => {
-    const window = mainWindow;
-    if (!window || event.sender !== window.webContents) return;
-    if (action === "minimize") window.minimize();
-    else if (action === "maximize") {
-      if (window.isFullScreen()) window.setFullScreen(false);
-      else if (window.isMaximized()) window.unmaximize();
-      else window.maximize();
-    } else if (action === "close") window.close();
-  });
-  ipcMain.handle("window:state", event => {
-    const window = mainWindow;
-    return window && event.sender === window.webContents ? windowControlState(window) : { maximized: false, fullScreen: false };
-  });
   ipcMain.on("document:open-ready", event => {
     if (event.sender !== mainWindow?.webContents) return;
     const window = mainWindow;
@@ -1523,10 +1482,12 @@ function registerIpc(): void {
     return result as Promise<T>;
   };
   handleDesktop("remote-connections:list", () => remoteConnections(() => undefined));
-  handleDesktop("remote-connections:open", (_event, address: unknown) => remoteConnections(async list => {
+  handleDesktop("remote-connections:open", (event, address: unknown, appearance: unknown) => remoteConnections(async list => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error("请在 ChalkLee 主窗口中连接其他电脑。");
     const origin = remoteConnectionOrigin(typeof address === "string" ? address : "");
-    await checkRemoteConnection(origin);
-    openRemoteWindow(origin, { backgroundColor: "#FCFCFC" });
+    const size = mainWindow.getBounds();
+    const mode = await checkRemoteConnection(origin);
+    openRemoteWindow(origin, { size, mode, appearance });
     return rememberRemoteConnection(list, origin);
   }));
   handleDesktop("remote-connections:forget", (_event, url: unknown) => remoteConnections(list => list.filter(item => item.url !== url)));

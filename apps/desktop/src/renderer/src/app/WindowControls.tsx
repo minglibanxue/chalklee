@@ -5,7 +5,7 @@ import type { WindowControlState } from "../../../shared/contracts";
 /** Windows has no caption bar, so the title bar ends with the window's own buttons, as on macOS it starts with the
  *  traffic lights. The glyphs are sized to one optical width with hairline strokes, quieter than the panel icons. */
 export function WindowControls() {
-  const controls = window.chalkLee.windowControls;
+  const controls = window.chalkLee?.windowControls ?? window.chalkLeeRemoteWindow?.windowControls;
   const [state, setState] = useState<WindowControlState>({ maximized: false, fullScreen: false });
 
   useEffect(() => {
