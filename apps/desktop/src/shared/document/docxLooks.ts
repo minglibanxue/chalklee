@@ -1,5 +1,5 @@
 import {
-  chalkLeeCssDeclarations, chalkLeeDeclarationWithLatin, chalkLeeDrawnNumbering, chalkLeeParagraphLooks, chalkLeeQuestionNumberLook, chalkLeeQuestionStyleKeys, isChineseFontFamily, isLatinFontFamily,
+  chalkLeeBorderSides, chalkLeeCssDeclarations, chalkLeeDeclarationWithLatin, chalkLeeDrawnNumbering, chalkLeeParagraphLooks, chalkLeeQuestionNumberLook, chalkLeeQuestionStyleKeys, isChineseFontFamily, isLatinFontFamily,
   type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 
@@ -91,13 +91,13 @@ export function docxTableLook(look: ChalkLeeParagraphLook): DocxLook {
   const side = (spacePt: number | undefined): DocxBorder | undefined => border && {
     style: border.style === "dashed" || border.style === "dotted" ? border.style : "single", widthPt: border.widthPt, color: docxColor(border.color) ?? "000000", spacePt: Math.max(0, Math.min(31, Math.round(spacePt ?? 1)))
   };
-  const padding = look.paddingPt;
+  const padding = look.paddingPt, sides = chalkLeeBorderSides(look);
   return defined<DocxLook>({
     ...(look.fontFamilies?.length ? { fontFamilies: look.fontFamilies } : {}),
     sizePt: look.fontSizePt, bold: look.fontWeight ? look.fontWeight === "bold" : undefined, italic: look.italic, underline: look.underline,
     color: docxColor(look.color) ?? undefined, align: look.textAlign, lineHeight: look.lineHeight, beforePt: look.spaceBeforePt, afterPt: look.spaceAfterPt,
     firstLinePt: look.firstLineIndentPt, leftPt: look.indentLeftPt, rightPt: look.indentRightPt, fill: docxColor(look.background) ?? undefined,
-    borders: border ? defined({ top: side(padding?.top), right: side(padding?.right), bottom: side(padding?.bottom), left: side(padding?.left) }) : undefined,
+    borders: border ? Object.fromEntries(sides.map(name => [name, side(padding?.[name])])) : undefined,
     pageBreakBefore: look.pageBreakBefore, keepNext: look.keepWithNext
   });
 }

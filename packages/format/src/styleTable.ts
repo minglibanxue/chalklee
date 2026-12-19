@@ -24,6 +24,8 @@ export type ChalkLeeParagraphLook = {
   /** A fill behind the paragraph, written as a CSS colour. */
   background?: string;
   border?: ChalkLeeBorder;
+  /** The sides `border` is drawn on, as below alone for a rule under the words; absent, all four. */
+  borderSides?: ChalkLeeBorderSide[];
   borderRadiusPt?: number;
   paddingPt?: ChalkLeeSpacing;
   pageBreakBefore?: boolean;
@@ -31,6 +33,15 @@ export type ChalkLeeParagraphLook = {
   keepWithNext?: boolean;
   /** Written last, for a decoration the fields above cannot say. */
   css?: string;
+};
+
+export type ChalkLeeBorderSide = "top" | "right" | "bottom" | "left";
+export const CHALKLEE_BORDER_SIDES: readonly ChalkLeeBorderSide[] = ["top", "right", "bottom", "left"];
+
+/** The sides a look's border is drawn on: those it names, or all four. */
+export const chalkLeeBorderSides = (look: Pick<ChalkLeeParagraphLook, "borderSides">): readonly ChalkLeeBorderSide[] => {
+  const named = CHALKLEE_BORDER_SIDES.filter(side => look.borderSides?.includes(side));
+  return named.length ? named : CHALKLEE_BORDER_SIDES;
 };
 
 /**
@@ -511,7 +522,10 @@ export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): 
   if (look.indentRightPt != null) out.push(`margin-right: ${trimNumber(look.indentRightPt)}pt`);
   if (look.background) out.push(`background: ${look.background}`);
   if (look.border && look.border.style !== "none" && look.border.widthPt > 0) {
-    out.push(`border: ${trimNumber(look.border.widthPt)}pt ${look.border.style} ${look.border.color}`);
+    const line = `${trimNumber(look.border.widthPt)}pt ${look.border.style} ${look.border.color}`, sides = chalkLeeBorderSides(look);
+    // The other sides say so, or a line a template draws there would stay.
+    if (sides.length === CHALKLEE_BORDER_SIDES.length) out.push(`border: ${line}`);
+    else out.push("border: 0", ...sides.map(side => `border-${side}: ${line}`));
   }
   if (look.borderRadiusPt) out.push(`border-radius: ${trimNumber(look.borderRadiusPt)}pt`);
   if (look.paddingPt) {

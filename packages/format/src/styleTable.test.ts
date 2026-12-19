@@ -226,6 +226,14 @@ describe("ChalkLee style table", () => {
     expect(chalkLeeParagraphLookDeclarations({ border: { style: "none", widthPt: 0, color: "#000000" } })).toEqual([]);
   });
 
+  it("draws a border on the sides a look names, the others cleared", () => {
+    const border = { style: "solid" as const, widthPt: .75, color: "#cccccc" };
+    expect(chalkLeeParagraphLookDeclarations({ border, borderSides: ["bottom", "top"] })).toEqual(["border: 0", "border-top: 0.75pt solid #cccccc", "border-bottom: 0.75pt solid #cccccc"]);
+    // All four named is the same as none, and sides without a border draw nothing.
+    expect(chalkLeeParagraphLookDeclarations({ border, borderSides: ["top", "right", "bottom", "left"] })).toEqual(["border: 0.75pt solid #cccccc"]);
+    expect(chalkLeeParagraphLookDeclarations({ borderSides: ["bottom"] })).toEqual([]);
+  });
+
   it("draws a category's numbering with the paper's own variables, which only the application's sheet may set", () => {
     // The editor compiles the style sheet beside the document's CSS, as the application's own sheet: the --chalklee-
     // variables it writes must pass there, or a category numbering would take the editor down.

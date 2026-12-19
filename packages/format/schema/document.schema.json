@@ -874,6 +874,7 @@
         "indentRightPt": { "$ref": "#/$defs/nonNegative" },
         "background": { "type": "string", "minLength": 1, "maxLength": 200 },
         "border": { "$ref": "#/$defs/border" },
+        "borderSides": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "enum": ["top", "right", "bottom", "left"] } },
         "borderRadiusPt": { "$ref": "#/$defs/nonNegative" },
         "paddingPt": { "$ref": "#/$defs/spacing" },
         "pageBreakBefore": { "type": "boolean" },

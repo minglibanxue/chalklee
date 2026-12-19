@@ -5,15 +5,18 @@ import type * as Format from "./types";
 // The types and the schema are written by hand. Each list below names every member of a type's union, which
 // TypeScript checks (a missing or extra member does not compile); the test checks the schema allows the same.
 
-type Definition = { $ref?: string; const?: unknown; enum?: unknown[]; properties?: Record<string, Definition>; oneOf?: Definition[] };
+type Definition = { $ref?: string; const?: unknown; enum?: unknown[]; properties?: Record<string, Definition>; items?: Definition; oneOf?: Definition[] };
 const definitions = schema.$defs as unknown as Record<string, Definition>;
 const resolved = (definition: Definition): Definition => definition.$ref ? resolved(definitions[definition.$ref.slice("#/$defs/".length)]) : definition;
 const alternatives = (definition: Definition): Definition[] => [definition, ...(definition.oneOf ?? []).flatMap(variant => alternatives(resolved(variant)))];
 
-/** The values the schema allows at a path of property names, through references and alternatives. */
+/** The values the schema allows at a path of property names, through references and alternatives; `[]` is a list's members. */
 function allowed(definition: string, ...path: string[]): string[] {
   let current = [resolved({ $ref: `#/$defs/${definition}` })];
-  for (const key of path) current = current.flatMap(alternatives).flatMap(node => node.properties?.[key] ? [resolved(node.properties[key])] : []);
+  for (const key of path) current = current.flatMap(alternatives).flatMap(node => {
+    const next = key === "[]" ? node.items : node.properties?.[key];
+    return next ? [resolved(next)] : [];
+  });
   const values = current.flatMap(alternatives).flatMap(node => node.const !== undefined ? [node.const] : node.enum ?? []);
   return [...new Set(values.map(String))].sort();
 }
@@ -48,6 +51,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("boxFrame", "labelStyle"), every<Defined<Format.ChalkLeeBoxFrame["labelStyle"]>>()(["plain", "filled"])],
     [allowed("boxFrame", "numberStyle"), every<Defined<Format.ChalkLeeBoxFrame["numberStyle"]>>()(["arabic", "chinese", "sub"])],
     [allowed("optionStyle", "marker"), every<Format.ChalkLeeOptionStyle["marker"]>()(["label", "circle", "square", "square-after", "none"])],
+    [allowed("paragraphLook", "borderSides", "[]"), every<Format.ChalkLeeBorderSide>()(["top", "right", "bottom", "left"])],
     [allowed("border", "style"), every<Format.ChalkLeeBorder["style"]>()(["none", "solid", "dashed", "dotted"])],
     [allowed("paint", "type"), every<Format.ChalkLeePaint["type"]>()(["solid", "image"])],
     [allowed("paint", "fit"), every<Extract<Format.ChalkLeePaint, { type: "image" }>["fit"]>()(["cover", "contain", "stretch", "tile"])],

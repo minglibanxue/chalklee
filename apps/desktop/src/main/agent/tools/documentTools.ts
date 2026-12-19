@@ -86,6 +86,7 @@ const ParagraphLook = Type.Object(Object.fromEntries(Object.entries({
   indentLeftPt: Type.Number({ minimum: 0, maximum: 144 }), indentRightPt: Type.Number({ minimum: 0, maximum: 144 }),
   background: Color,
   border: Type.Object({ style: Type.Union(["solid", "dashed", "dotted", "none"].map(value => Type.Literal(value))), widthPt: Type.Number({ minimum: 0, maximum: 12 }), color: Color }, strict),
+  borderSides: Type.Array(Type.Union(["top", "right", "bottom", "left"].map(value => Type.Literal(value))), { minItems: 1, maxItems: 4, description: "border 画在哪几边，如只画下边线写 [\"bottom\"]；不写为四边" }),
   borderRadiusPt: Type.Number({ minimum: 0, maximum: 144 }),
   paddingPt: Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict),
   pageBreakBefore: Type.Boolean(), keepWithNext: Type.Boolean(),

@@ -567,6 +567,21 @@ describe("editable Word export", () => {
     expect(body.match(new RegExp(`<w:pStyle w:val="${italic[0]}"/>`, "g"))).toHaveLength(2);
   });
 
+  it("draws a paragraph's border on the sides it is set to, and starts each 普通题 on a page", async () => {
+    const document = createEmptyChalkLeeDocument("学案"), example = question("q2");
+    (example.attrs as { category?: number }).category = 2;
+    document.content.content = [{ ...paragraph("n", "说明文字"), attrs: { id: "n", role: "note" } } as ReturnType<typeof paragraph>, question("q1"), example, question("q3")];
+    const border = { style: "solid" as const, widthPt: 1, color: "#3B5B92" };
+    document.appearance.styles = { version: 1, paragraphs: {
+      "role.note": { id: "role.note", name: "说明", look: { border, borderSides: ["top", "bottom"] } }, "q.1": { id: "q.1", name: "普通题", look: { pageBreakBefore: true } }
+    } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+    const sides = [...`${body}${styles}`.matchAll(/<w:pBdr>(.*?)<\/w:pBdr>/gs)].map(([, inner]) => inner).find(inner => inner.includes("3B5B92"))!;
+    expect([...sides.matchAll(/<w:(top|left|bottom|right) /g)].map(([, side]) => side)).toEqual(["top", "bottom"]);
+    expect(body.match(/<w:pageBreakBefore\/>/g)).toHaveLength(2);
+  });
+
   it("never prints words in the colour behind them, whatever the template", async () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
       const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(chalkLeeLayoutSampleDocument(layout)), {}, reader));
