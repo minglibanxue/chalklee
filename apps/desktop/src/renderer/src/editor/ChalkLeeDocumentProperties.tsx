@@ -206,11 +206,12 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, pa
   // which look: one thing to do on a row, the switch on its page.
   const openRow = (kind: ChalkLeePaperElement, label: string, Icon: LucideIcon, checked: boolean, patch: (checked: boolean) => ChalkLeePaperElementsPatch) => {
     if (!openPaperElement) return row(label, Icon, checked, patch);
-    return <button type="button" className="chalklee-property-row chalklee-property-link chalklee-paper-element-row" data-on={checked ? "true" : undefined}
+    const none = elements.none?.some(item => item === kind);
+    return <button type="button" className="chalklee-property-row chalklee-property-link chalklee-paper-element-row" data-on={checked && !none ? "true" : undefined}
       title={checked ? `调整${label}` : `打开${label}`} onClick={() => openPaperElement(kind)}>
       <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
       <span>{label}</span>
-      <small>{checked ? paperLabels?.[kind] ?? "打开" : "关闭"}</small>
+      <small>{none ? "暂无" : checked ? paperLabels?.[kind] ?? "打开" : "关闭"}</small>
       <ChevronRight size={14} aria-hidden="true" />
     </button>;
   };
@@ -235,8 +236,8 @@ function ChalkLeePaperElementSwitches({ elements, onChange, runningLinesOnly, pa
       <small>{paperLabels?.decoration ?? "无"}</small>
       <ChevronRight size={14} aria-hidden="true" />
     </button> : null}
-    {elements.citations !== null ? openRow("citations", "题目出处", BookMarked, elements.citations, citations => ({ citations })) : null}
-    {elements.difficulty !== null ? openRow("difficulty", "题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty })) : null}
+    {openRow("citations", "题目出处", BookMarked, elements.citations, citations => ({ citations }))}
+    {openRow("difficulty", "题目难度", Gauge, elements.difficulty, difficulty => ({ difficulty }))}
   </>;
 }
 

@@ -20,11 +20,12 @@ import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLay
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
 import type { ChalkLeePalette } from "../../../shared/document/palettes";
 import { ChalkLeeBodyParagraph, ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
-import { chalkLeeHeadingLevelsIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
-import { chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
+import { chalkLeeHeadingLevelsIn, chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
+import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
+import { ChalkLeeNoneInDocument } from "./ChalkLeeTypesetPlaces";
 import { CHALKLEE_TABLE_LOOKS } from "../../../shared/document/tableLooks";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
@@ -122,7 +123,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // 大标题, 标题 1 and 标题 2 (h1 to h3) are always there to set, level by level, and any deeper level the paper uses.
   const headingLevels = template ? [1, 2, 3, 4, 5, 6] : [...new Set([1, 2, 3, ...chalkLeeHeadingLevelsIn(doc)])].sort((a, b) => a - b);
   const boxKinds = useMemo(() => template ? [] : chalkLeeBoxKinds(doc), [doc, template]);
-  // 表格 is there once the paper has a table, and in a template, which sets how its papers' tables are drawn.
+  // The kinds always listed are there before the paper has any, and say so; a template is for papers that have them all.
+  const present = useMemo(() => template ? null : new Set([...chalkLeeParagraphKeysIn(doc), ...[...chalkLeeCategoryCounts(doc).keys()].map(chalkLeeClassKey)]), [doc, template]);
   const hasTables = useMemo(() => {
     if (template) return true;
     let found = false;
@@ -130,7 +132,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     return found;
   }, [doc, template]);
   const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
-    items={keys.map(key => ({ key, name: template && chalkLeeClassOfKind(key) ? chalkLeeClassStyleName(layout?.styles, chalkLeeClassOfKind(key)!.category) : chalkLeeStyleKeyLabel(key, layout?.styles) }))} look={look} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
+    items={keys.map(key => ({ key, name: template && chalkLeeClassOfKind(key) ? chalkLeeClassStyleName(layout?.styles, chalkLeeClassOfKind(key)!.category) : chalkLeeStyleKeyLabel(key, layout?.styles),
+      ...present && !present.has(key) ? { none: true } : {} }))} look={look} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
     onLookPreview={onHeadingPreview} onNotice={onNotice}
     numbers={addCategory ? <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} row /> : undefined} />;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
@@ -147,8 +150,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         <ChalkLeeBodyStyles body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
         <ChalkLeeBodyParagraph editor={editor} />
       </>) },
-    ...(hasTables ? { tables: { name: "表格", title: "表格样式", Icon: Table2, current: CHALKLEE_TABLE_LOOKS.find(item => item.id === (layout.tableStyle?.look ?? "grid"))?.name,
-      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} onPreview={onTablePreview} />) } } : {}),
+    tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? CHALKLEE_TABLE_LOOKS.find(item => item.id === (layout.tableStyle?.look ?? "grid"))?.name : "暂无",
+      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} onPreview={onTablePreview} />) },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
@@ -217,17 +220,19 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const bodyRows = [...boxRowsOf("body"), ...templateRowsOf("body")], knowledgeRows = [...boxRowsOf("knowledge"), ...templateRowsOf("knowledge")];
   const headingRows = styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"));
   // 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last.
-  const wordRows = styleRows("正文", roles, row("body", "正文"), false, <>{bodyRows}{parts.tables ? row("tables", "表格") : null}</>);
+  const wordRows = styleRows("正文", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}</>);
   // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
   // analyses; 普通题's are the paper's own, which the others start from.
-  const questionRows = hasQuestions ? styleRows("题目", categories, undefined, true) : null;
-  const knowledge = knowledgeRows.length || template ? <section className="chalklee-inspector-section" aria-label="知识">
-    <header><strong>知识</strong>{onPickKind && look && !template ? <span>{look.name}的样式</span> : null}</header>
+  const questionRows = styleRows("题目", categories, undefined, true);
+  const knowledge = <section className="chalklee-inspector-section" aria-label="知识">
+    <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{look.name}的样式</span> : null}</header>
     <div className="chalklee-property-card">
       {knowledgeRows}
+      {/* A document names its own kinds of knowledge, so with none there is nothing to list by name. */}
+      {template || knowledgeRows.length ? null : <div className="chalklee-property-row chalklee-property-none">本文档暂无</div>}
       {onAddTemplateBox ? <TemplateBoxCreator existingLabels={existingBoxLabels} onAdd={onAddTemplateBox} /> : null}
     </div>
-  </section> : null;
+  </section>;
   return <>
     {template && askAssistant ? <div className="chalklee-template-ask">
       <ChalkLeeStyleAsk placeholders={TEMPLATE_ASK_PLACEHOLDERS} label="描述想要的修改，由 ChalkLee AI 调整模板"

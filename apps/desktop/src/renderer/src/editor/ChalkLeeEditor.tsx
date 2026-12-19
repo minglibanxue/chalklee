@@ -136,7 +136,7 @@ import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectio
 import { chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeOwnLookOf, chalkLeeOwnLooksIn, chalkLeeQuestionAt, type ChalkLeeOwnLookEntry } from "./questionOwnLook";
 import { ChalkLeeNumberPrefix } from "./ChalkLeeNumberPrefix";
-import { ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
+import { ChalkLeeNoneInDocument, ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
@@ -1162,17 +1162,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
-  // Citations can be hidden once a question has one, or while they are hidden.
+  // 排版 lists 题目出处 and 题目难度 whether a question has one or not, and says where none has.
   const hasCitations = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasCitations(editorDoc)), [editorDoc]);
-  // Difficulty can be printed once a question has one, or turned off while it is printed.
   const hasDifficulty = useMemo(() => Boolean(editorDoc && chalkLeeDocumentHasDifficulty(editorDoc)), [editorDoc]);
   const paperElements = useMemo(() => {
-    const elements = chalkLeePaperElements(layout);
-    return {
-      ...elements,
-      citations: hasCitations || !elements.citations ? elements.citations : null,
-      difficulty: hasDifficulty || elements.difficulty ? elements.difficulty : null
-    };
+    const none = [...hasCitations ? [] : ["citations" as const], ...hasDifficulty ? [] : ["difficulty" as const]];
+    return { ...chalkLeePaperElements(layout), ...none.length ? { none } : {} };
   }, [layout, hasCitations, hasDifficulty]);
   // An empty cover, contents, header or footer position adds one in its standard look and selects it.
   const addPaperElement = useCallback((element: ChalkLeePaperElement) => {
@@ -4975,7 +4970,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         />
       ) : null}
       {active && editor && subjectPaperElement && !paperElementPageClosed && inspector.propertiesVisible ? (
-        <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement onBack={() => setPaperElementPageClosed(true)}>
+        <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement
+          action={paperElements.none?.some(item => item === subjectPaperElement) ? <ChalkLeeNoneInDocument /> : undefined} onBack={() => setPaperElementPageClosed(true)}>
           <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview}
             picture={paperPicture} onPicture={setPaperPicture}
             on={paperElementOn(subjectPaperElement)} onSwitch={subjectPaperElement === "decoration" ? undefined : on => changePaperElements(

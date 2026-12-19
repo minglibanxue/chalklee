@@ -24,8 +24,10 @@ const shortly = (fits: string) => { const words = fits.split("、"); return word
  * it and named (例题 … 二类), so what a template did to each kind is read down the list. The name opens the kind's page;
  * the style is a menu of the template's others, each with the names it is for.
  */
-function KindRow({ name, styles, current, changed = false, own, scope, css, onOpen, onStyle }: {
+function KindRow({ name, none = false, styles, current, changed = false, own, scope, css, onOpen, onStyle }: {
   name: string;
+  /** The document has none of it yet. */
+  none?: boolean;
   styles: readonly KindStyle[];
   /** The style the kind is in or was changed from; null for a look from none of the template's. */
   current: string | null;
@@ -43,7 +45,7 @@ function KindRow({ name, styles, current, changed = false, own, scope, css, onOp
   return <div className="chalklee-kind-row">
     {css ? <style>{css}</style> : null}
     <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onOpen}>
-      <span>{name}</span>
+      <span>{name}{none ? <small>暂无</small> : null}</span>
       <ChevronRight size={14} aria-hidden="true" />
     </button>
     <AppSelect className="chalklee-property-select chalklee-kind-style" label={`${name}的样式`} title={`${name}的样式：${said}`}
@@ -56,10 +58,12 @@ function KindRow({ name, styles, current, changed = false, own, scope, css, onOp
 }
 
 /** A kind of question, with the template's 一类, 二类, 三类 to be in. */
-export function ChalkLeeQuestionKindRow({ editor, category, name, template, onOpen }: {
+export function ChalkLeeQuestionKindRow({ editor, category, name, none, template, onOpen }: {
   editor: Editor;
   category: ChalkLeeQuestionCategory;
   name: string;
+  /** The document has none of it yet. */
+  none?: boolean;
   /** The template the document is in, in the document's colours. */
   template: ChalkLeeLayout;
   onOpen(): void;
@@ -69,7 +73,7 @@ export function ChalkLeeQuestionKindRow({ editor, category, name, template, onOp
   // Read again only when a look or a name changed, not at every word typed.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const { from, changed } = useMemo(() => chalkLeeQuestionKindStyleOf(doc, category, template), [doc.attrs.runtimeLayout, doc.attrs.runtimeDesign, category, template]);
-  return <KindRow name={name} scope={scope} css={css} own={draw(own)} onOpen={onOpen} current={String(from)} changed={changed}
+  return <KindRow name={name} none={none} scope={scope} css={css} own={draw(own)} onOpen={onOpen} current={String(from)} changed={changed}
     styles={looks.map(look => ({ value: String(look.from), name: look.name, fits: look.fits, paper: draw(look) }))}
     onStyle={value => chalkLeeApplyStyle(editor, chalkLeeQuestionKindLookTransaction(editor.state, category, template, Number(value)))} />;
 }

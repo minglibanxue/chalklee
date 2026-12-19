@@ -79,7 +79,8 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
   /** The template's own CSS, whose page-wide faces a style without faces of its own shows. */
   css?: string;
   title: string;
-  items: ReadonlyArray<{ key: string; name: string }>;
+  /** `none`: a kind always listed, which the document has none of yet. */
+  items: ReadonlyArray<{ key: string; name: string; none?: boolean }>;
   /** Rows for the group's whole look, ahead of its kinds in the same card. */
   lead?: ReactNode;
   /** Rows after its kinds in the same card: the framed types after 副标题 and the like. */
@@ -149,13 +150,13 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
       {lead}
       {items.map(item => look && !template && onPick && classOfRow(item.key) !== null
         // A document's kind of question, with the template's style it is in.
-        ? <ChalkLeeQuestionKindRow key={item.key} editor={editor} category={classOfRow(item.key)!} name={item.name} template={look} onOpen={() => openItem(item)} />
+        ? <ChalkLeeQuestionKindRow key={item.key} editor={editor} category={classOfRow(item.key)!} name={item.name} none={item.none} template={look} onOpen={() => openItem(item)} />
         : <button key={item.key} ref={element => { rows.current[item.key] = element; }} type="button"
         className="chalklee-property-row chalklee-property-link"
         onClick={() => openItem(item)}>
         <span>{item.name}</span>
         {/* A kind of question says how it numbers, 例1, and in a template the names it is for; one whose look was changed says so. */}
-        {classOfRow(item.key) !== null ? <small>{template ? chalkLeeClassFitsText(editor, classOfRow(item.key)!) : chalkLeeCategoryFirstNumber(editor.state.doc, classOfRow(item.key)!)}</small>
+        {item.none ? <small>暂无</small> : classOfRow(item.key) !== null ? <small>{template ? chalkLeeClassFitsText(editor, classOfRow(item.key)!) : chalkLeeCategoryFirstNumber(editor.state.doc, classOfRow(item.key)!)}</small>
           : <>{chalkLeeStyleIsOwn(editor.state, item.key) ? <small>已改</small> : null}<KindSample editor={editor} styleKey={item.key} /></>}
         <ChevronRight size={14} aria-hidden="true" />
       </button>)}

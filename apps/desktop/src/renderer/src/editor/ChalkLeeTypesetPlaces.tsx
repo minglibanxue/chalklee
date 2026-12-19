@@ -31,6 +31,9 @@ export function chalkLeeTypesetNone(root: HTMLElement, kind: ChalkLeeTypesetKind
   return selector !== null && !root.querySelector(selector);
 }
 
+/** On the bar of a page in 排版 whose settings change nothing on the paper yet, as the document has none of it. */
+export const ChalkLeeNoneInDocument = () => <span className="chalklee-typeset-places"><span>本文档暂无</span></span>;
+
 /**
  * On the bar of a kind's page in 排版: which of its places is the one picked, of how many, and a step to the one before
  * or after, which the paper scrolls to and the kind's tag goes beside. Past the last comes the first again. A kind the
@@ -72,7 +75,7 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, kind, at, doc]);
-  if (shown.none) return <span className="chalklee-typeset-places"><span>本文档暂无</span></span>;
+  if (shown.none) return <ChalkLeeNoneInDocument />;
   if (!shown.count) return null;
   if (shown.count === 1) return <span className="chalklee-typeset-places"><span>1 处</span></span>;
   const step = (by: 1 | -1) => {

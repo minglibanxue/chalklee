@@ -32,6 +32,7 @@
 .chalklee-property-card > :where(:not(:first-child)) { border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-property-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; box-sizing: border-box; font-size: var(--cm-font-size-small); }
 .chalklee-property-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-property-none { color: var(--cm-ui-muted); }
 .chalklee-property-row > svg { flex: none; color: var(--cm-ui-subtle); }
 .chalklee-property-row > .app-select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 72%; margin-right: -4px; }
 /* In a narrow pane the value gives way, cut short in its field; a name such as 年份 always shows whole. */
@@ -704,6 +705,7 @@
 .chalklee-kind-row:last-child > .chalklee-property-link { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
 .chalklee-kind-row:not(:first-child)::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); pointer-events: none; }
 .chalklee-kind-row > .chalklee-property-link > span { grid-column: 1; min-width: 0; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-kind-row > .chalklee-property-link > span > small { margin-left: 8px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 .chalklee-kind-row > .chalklee-property-link > svg { grid-column: 3; justify-self: start; margin-left: 4px; }
 .chalklee-kind-row > .chalklee-kind-style { grid-area: 1 / 2; width: auto; min-width: 0; }
 .workspace-inspector .chalklee-kind-style > .app-select-trigger { gap: 8px; }

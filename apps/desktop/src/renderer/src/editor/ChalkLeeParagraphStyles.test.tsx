@@ -62,10 +62,10 @@ const press = (element: Element) => act(() => { (element as HTMLElement).click()
 const toggle = (label: string) => press([...page.querySelectorAll<HTMLButtonElement>("[role='switch']")].find(item => item.getAttribute("aria-label") === label)!);
 const groups = () => [...page.querySelectorAll(".chalklee-inspector-section > header > strong")].map(item => item.textContent);
 
-function show(editor: ReturnType<typeof fakeEditor>, title: string, keys: Array<[string, string]>) {
+function show(editor: ReturnType<typeof fakeEditor>, title: string, keys: Array<[string, string, none?: boolean]>) {
   const hosts = { selection: null, document: page as HTMLDivElement, library: null } as never;
   act(() => root.render(<ChalkLeeInspectorContext.Provider value={{ host: null, setHost: () => undefined, subpageHosts: hosts } as never}>
-    <ChalkLeeStyleRows editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} title={title} items={keys.map(([key, name]) => ({ key, name }))} />
+    <ChalkLeeStyleRows editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body} title={title} items={keys.map(([key, name, none]) => ({ key, name, none }))} />
   </ChalkLeeInspectorContext.Provider>));
 }
 
@@ -73,6 +73,13 @@ describe("paragraph types under a look", () => {
   it("lists the types, saying which the document has changed", () => {
     show(fakeEditor({ boxStyles: {}, styles }), "各级标题", [["h1", "标题 1"], ["h2", "标题 2"]]);
     expect(rows().map(item => item.textContent)).toEqual(["标题 1", "标题 2已改"]);
+  });
+
+  it("says which types the document has none of, and still opens them", () => {
+    show(fakeEditor({ boxStyles: {}, styles }), "各级标题", [["h2", "标题 2"], ["h3", "标题 3", true]]);
+    expect(rows().map(item => item.textContent)).toEqual(["标题 2已改", "标题 3暂无"]);
+    press(row("标题 3"));
+    expect(groups()).toContain("文字");
   });
 
   it("opens a type on a page of its own, and writes a field where the style keeps it", () => {

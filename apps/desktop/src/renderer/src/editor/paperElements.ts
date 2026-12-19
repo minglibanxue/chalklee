@@ -19,17 +19,17 @@ import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
 export type ChalkLeePaperElements = {
   cover: ChalkLeeCover | null; tableOfContents: ChalkLeeTableOfContents | null; header: boolean; footer: boolean;
-  /** Null where no question has a citation, so there is nothing to show or hide. */
-  citations: boolean | null;
-  /** Null where no question has a difficulty. */
-  difficulty: boolean | null;
+  citations: boolean;
+  difficulty: boolean;
+  /** Those no question of the document has yet, so turned on they print nothing. */
+  none?: readonly ("citations" | "difficulty")[];
   /** 密封线, and the words of a 水印 (empty for none or a picture). */
   seal: boolean;
   watermark: string;
   watermarkImage: boolean;
 };
 /** Empty words take off a watermark of either kind. */
-export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "citations" | "difficulty" | "watermarkImage"> & { citations: boolean; difficulty: boolean }>;
+export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "none" | "watermarkImage">>;
 
 /** A header turned on names the document at its left; a footer counts the pages as documents do by default. */
 const STANDARD_HEADER = { left: "{title}" };

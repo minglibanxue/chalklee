@@ -59,13 +59,20 @@ export function chalkLeeStyleIsOwn(state: EditorState, key: string): boolean {
 }
 
 /** The `role` keys the document's paragraphs use, so a style can be written for each without typing a name. */
-export function chalkLeeRoleKeys(doc: { descendants(callback: (node: { type: { name: string }; attrs: Record<string, unknown> }) => void): void }): string[] {
+export function chalkLeeRoleKeys(doc: KindedDoc): string[] {
+  return [...chalkLeeParagraphKeysIn(doc)].filter(key => key.startsWith("role.")).sort((left, right) => left.localeCompare(right, "zh-CN"));
+}
+
+type KindedDoc = { descendants(callback: (node: { type: { name: string }; attrs: Record<string, unknown> }) => void): void };
+
+/** Every kind of paragraph the document has, by its style key: h1, body, role.note. */
+export function chalkLeeParagraphKeysIn(doc: KindedDoc): Set<string> {
   const keys = new Set<string>();
   doc.descendants(node => {
     const key = chalkLeeStyleKeyFor({ type: node.type.name, attrs: node.attrs });
-    if (key?.startsWith("role.")) keys.add(key);
+    if (key) keys.add(key);
   });
-  return [...keys].sort((left, right) => left.localeCompare(right, "zh-CN"));
+  return keys;
 }
 
 const inRange = (value: unknown, low: number, high: number) => typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;

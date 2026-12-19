@@ -8,7 +8,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeCategoryNumberIn, chalkLeeCategoryNumberTransaction, chalkLeeRoleKeys, chalkLeeStyleKeyLabel,
+  chalkLeeCategoryNumberIn, chalkLeeCategoryNumberTransaction, chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel,
   chalkLeeStyleIsOwn, chalkLeeStyleLookIn, chalkLeeStylePatchProblem, chalkLeeStyleRenameTransaction, chalkLeeStyleResetTransaction,
   chalkLeeStyleTableWith, chalkLeeStyleTransaction
 } from "./paragraphStyleEdits";
@@ -116,6 +116,11 @@ describe("paragraph styles in the editor", () => {
     const before = state([paragraph("a", "作者", { role: "byline" }), paragraph("b", "关键词", { role: "key" }), paragraph("c", "正文")]);
     expect(chalkLeeRoleKeys(before.doc)).toEqual(["role.byline", "role.key"]);
     expect(chalkLeeRoleKeys(state([paragraph("c", "正文")]).doc)).toEqual([]);
+  });
+
+  it("tells which kinds of paragraph the document has", () => {
+    const keys = chalkLeeParagraphKeysIn(state([heading("h", 2, "一、选择题"), paragraph("a", "注意事项", { role: "note" }), paragraph("b", "正文")]).doc);
+    expect(["h1", "h2", "role.note", "role.quote"].map(key => keys.has(key))).toEqual([false, true, true, false]);
   });
 
   it("takes one style's look out of a sheet without touching the rest", () => {
