@@ -1,6 +1,7 @@
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { alignChalkLeePageGaps, canRetainChalkLeeGapHeights, chalkLeePageSizePt, layoutUnits } from "./pagination";
+import { preparePrintFragments } from "./printPageFragments";
 import { chalkLeeElementScale } from "./viewport";
 
 const PRINT_ITEM = "data-chalklee-print-item";
@@ -97,33 +98,45 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   const sheetRange = sheets.map(sheet => sheet.getBoundingClientRect());
   const measured = sheetRange.length > 1 && sheetRange.every(sheet => sheet.height > 0);
   const singleColumn = Number(paper.dataset.columnCount || page.columnCount || 1) === 1;
-  const startParagraphs = measured && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
-  const finishBlocks = measured ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density) : undefined;
   const canTrim = !decorations.length && measured && sheetRange.length >= 3;
-  const prepareFormulas = canTrim && trimColumnFlow ? prepareOffSheetFormulas(paper, copy, sheetRange) : undefined;
   const hiddenRegions = [];
-  if (trimColumnFlow && !decorations.length) {
-    if (paper.classList.contains("hide-answers")) hiddenRegions.push('[data-chalklee-region="answer"]');
-    if (paper.classList.contains("hide-analysis")) hiddenRegions.push('[data-chalklee-region="analysis"]');
-    if (paper.classList.contains("solutions-at-end")) hiddenRegions.push('.chalklee-question-object :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])');
-  }
+  if (paper.classList.contains("hide-answers")) hiddenRegions.push('[data-chalklee-region="answer"]');
+  if (paper.classList.contains("hide-analysis")) hiddenRegions.push('[data-chalklee-region="analysis"]');
+  if (paper.classList.contains("hide-notes")) hiddenRegions.push(".chalklee-question-note");
+  if (paper.classList.contains("solutions-at-end")) hiddenRegions.push('.chalklee-question-object :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])');
   const hiddenRegionSelector = hiddenRegions.join(", ");
-  // Keep the region wrappers for spacing between solutions. Their hidden
-  // contents would otherwise be copied for every sheet and decoded for output.
-  if (hiddenRegionSelector) {
-    for (const region of copy.querySelectorAll(hiddenRegionSelector)) region.replaceChildren();
-  }
   const semanticSelector = ".chalklee-editor-content :is(h1, h2, h3, h4, h5, h6, a)";
   const semantics = Array.from(copy.querySelectorAll(semanticSelector));
-  const includeFlowThrough = measured && (singleColumn || canTrim && trimColumnFlow)
-    ? preparePrintFlow(paper, copy, sheetRange, !canTrim) : undefined;
   // A clipped heading or link must also be outside the PDF's structure and outline.
   // Visibility preserves its original layout and the numbering of later blocks.
   const semanticRects = Array.from(paper.querySelectorAll(semanticSelector))
-    .filter(node => !hiddenRegionSelector || !node.closest(hiddenRegionSelector))
     .map(node => Array.from(node.getClientRects()));
   // A sheet's copy can leave out earlier headings and links, so each is found by its own number rather than by its place.
   semantics.forEach((node, item) => node.setAttribute(PRINT_ITEM, String(item)));
+
+  // Split the cleaned snapshot before the continuous-flow fallback starts
+  // removing or resizing blocks. The editor itself stays mounted and untouched.
+  const fragments = measured && singleColumn
+    ? preparePrintFragments(paper, copy, sheetRange, selected, decorations, hiddenRegionSelector) : undefined;
+  let shell: HTMLElement | undefined;
+  if (fragments?.size) {
+    const content = copy.querySelector<HTMLElement>(".chalklee-editor-content")!;
+    const placeholder = content.cloneNode(false) as HTMLElement;
+    content.replaceWith(placeholder);
+    shell = copy.cloneNode(true) as HTMLElement;
+    placeholder.replaceWith(content);
+  }
+  const needsFlow = measured && fragments?.size !== (selected?.size ?? sheets.length);
+  const startParagraphs = needsFlow && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
+  const finishBlocks = needsFlow ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density) : undefined;
+  const prepareFormulas = needsFlow && canTrim && trimColumnFlow ? prepareOffSheetFormulas(paper, copy, sheetRange) : undefined;
+  // Match the live nodes to the snapshot before stripping hidden descendants.
+  // Keep the wrappers for spacing and leave authored selectors intact.
+  if (trimColumnFlow && !decorations.length && hiddenRegionSelector) {
+    for (const region of copy.querySelectorAll(hiddenRegionSelector)) region.replaceChildren();
+  }
+  const includeFlowThrough = needsFlow && (singleColumn || canTrim && trimColumnFlow)
+    ? preparePrintFlow(paper, copy, sheetRange, !canTrim) : undefined;
   for (let index = 0; index <= lastSheetIndex; index += 1) {
     const sheet = sheets[index];
     finishBlocks?.(index);
@@ -133,7 +146,15 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     if (selected && !selected.has(index + 1)) continue;
     const container = paper.ownerDocument.createElement("section");
     container.className = "chalklee-print-sheet";
-    const sheetPaper = copy.cloneNode(true) as HTMLElement;
+    const fragment = fragments?.get(index);
+    const sheetPaper = (fragment ? shell! : copy).cloneNode(true) as HTMLElement;
+    if (fragment) {
+      // Headers, page numbers and margin notes keep their original sheet coordinates.
+      const surface = sheetPaper.querySelector<HTMLElement>(".chalklee-editor-surface")!;
+      surface.style.top = sheet.style.top;
+      surface.style.clipPath = "none";
+      surface.querySelector(".chalklee-editor-content")!.replaceWith(fragment);
+    }
     // The sheet's offset is outside the inverse transform but participates in zoom.
     sheetPaper.style.top = density === 1 ? `-${sheet.style.top}` : `calc(-${sheet.style.top} / ${density})`;
     const surface = sheetRange[index];
