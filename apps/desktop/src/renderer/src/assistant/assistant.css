@@ -449,13 +449,21 @@
 .assistant-send:hover:not(:disabled) { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-deep); }
 /* Nothing to send yet: a grey disc, so the theme colour only appears once the message can go. */
 .assistant-send:disabled { color: var(--cm-ui-subtle); background: var(--cm-ui-fill); cursor: default; }
+/* WebKit can hit the native file picker beyond the input's box, even over the send button. */
 .assistant-attach {
   position: relative; flex: none; width: 28px; height: 28px; display: grid; place-items: center;
-  border-radius: 50%; color: var(--cm-ui-muted); cursor: pointer;
+  overflow: hidden; border-radius: 50%; color: var(--cm-ui-muted); cursor: pointer;
 }
 .assistant-attach[aria-disabled] { color: var(--cm-ui-subtle); cursor: default; }
 .assistant-attach > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
 .assistant-send.stop { color: var(--cm-ui-text); background: transparent; box-shadow: inset 0 0 0 0.5px var(--cm-ui-border-strong); }
+
+.app-shell.is-phone .assistant-composer { border-radius: 30px; }
+.app-shell.is-phone .assistant-composer-bar { gap: 8px; }
+.app-shell.is-phone :is(.assistant-attach, .assistant-send) { width: 44px; height: 44px; }
+.app-shell.is-phone :is(.assistant-attach, .assistant-send:not(.stop)) > svg { width: 20px; height: 20px; }
+.app-shell.is-phone .assistant-send.stop > svg { width: 14px; height: 14px; }
+
 /* Without a model the send disc becomes a labelled pill with the same colours: what it does is not sending. */
 .assistant-handoff {
   flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 11px 0 9px;
