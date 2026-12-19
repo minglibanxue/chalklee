@@ -2,7 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { sameChalkLeeValue, type ChalkLeeDocument } from "@chalklee/format";
 import { preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeePaperSettings } from "./paperSettings";
 import { chalkLeeEditorLayout } from "./layoutAppearance";
@@ -64,7 +64,10 @@ export function chalkLeeAgentDocumentTransaction(state: EditorState, document: C
     .setDocAttribute("runtimeMetadata", chalkLeePaperSettings(document.metadata));
 }
 
-/** Replace only affected questions, including a subquestion's projected group. */
+/**
+ * Replace only affected questions, including a subquestion's projected group. A kind of question added with them, as
+ * 跟踪训练 named for one, comes with its styles, or the paper would save the questions without what they are called.
+ */
 export function chalkLeeAgentQuestionTransaction(state: EditorState, document: ChalkLeeDocument, questionIds: string[], prepare: (nodes: JSONContent[]) => JSONContent[], join = false) {
   const ids = new Set(questionIds), contains = (node: any): boolean => ids.has(String(node.attrs?.id)) || (node.content ?? []).some(contains);
   const native = new Map<string, JSONContent>();
@@ -85,6 +88,12 @@ export function chalkLeeAgentQuestionTransaction(state: EditorState, document: C
   const transaction = begin(state, join);
   for (const { position, old, next } of replacements.sort((a, b) => b.position - a.position)) {
     if (!old.eq(next)) transaction.replaceWith(position, position + old.nodeSize, next);
+  }
+  const layout = state.doc.attrs.runtimeLayout as ReturnType<typeof chalkLeeEditorLayout> | null, styles = document.appearance.styles;
+  if (!sameChalkLeeValue(layout?.styles ?? null, styles ?? null)) {
+    const { styles: _styles, ...rest } = layout ?? {};
+    transaction.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+    if (!sameChalkLeeValue(state.doc.attrs.runtimeDesign ?? null, document.appearance.design ?? null)) transaction.setDocAttribute("runtimeDesign", document.appearance.design ?? null);
   }
   const selected = selectedChalkLeeQuestionContext(state);
   return selected ? preserveChalkLeeQuestionSelection(state, transaction, selected.id) : transaction;

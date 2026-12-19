@@ -155,31 +155,18 @@
 .chalklee-template-running-trigger > span { flex: 1 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chalklee-template-running-trigger > small { flex: 0 1 auto; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); white-space: nowrap; text-overflow: ellipsis; }
 .chalklee-template-running-trigger:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
-/* Template box detail header (match rule + rename/delete) and inline box type creator. */
-.chalklee-template-box-meta { padding: 8px 12px 0; }
-.chalklee-template-box-meta + .chalklee-box-style-panel { padding-top: 12px; }
+/* 全部例题 or 只这一道, first on a kind's page: the one in use stands raised, as the current place does elsewhere. */
+.chalklee-kind-scope { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.chalklee-kind-scope-switch { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: 10px; background: var(--cm-neutral-step-3); }
+.chalklee-kind-scope-switch > button {
+  min-width: 0; height: 26px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 7px; background: transparent; color: var(--cm-ui-muted);
+  font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
+}
+.chalklee-kind-scope-switch > button[aria-checked="true"] { background: var(--cm-ui-surface-raised); color: var(--cm-theme-accent-ink); box-shadow: var(--cm-current-card-shadow); font-weight: 500; }
+.chalklee-kind-scope-switch > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 .chalklee-template-box-rule { margin: 0; padding: 8px 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.55; }
-.chalklee-template-box-actions-row > span { color: var(--cm-ui-heading); font-weight: 500; }
-.chalklee-template-box-action {
-  display: inline-flex; align-items: center; gap: 3px; flex: none; height: 24px; padding: 0 6px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted);
-  font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
-}
-.chalklee-template-box-action.danger:hover { color: var(--cm-ui-danger); }
-.chalklee-template-box-rename-form { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
-.chalklee-template-box-rename-form > input {
-  flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 8px;
-  border: .5px solid var(--cm-theme-selection-border); border-radius: 6px;
-  background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small);
-}
-.chalklee-template-box-rename-form > input:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .18); outline-offset: 0; }
-.chalklee-template-box-rename-form > button {
-  display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-text); cursor: pointer;
-}
 .chalklee-template-box-error { margin: 0; padding: 2px 0 6px; color: var(--cm-ui-danger); font-size: var(--cm-font-size-small); line-height: 1.4; }
 .chalklee-template-box-keywords { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px; }
-.chalklee-template-box-keywords-caption { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.45; }
 .chalklee-template-box-keyword-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .chalklee-template-box-keyword-chip {
   display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 4px 0 7px;
@@ -187,6 +174,7 @@
   background: var(--cm-ui-surface); color: var(--cm-ui-text);
   font-size: var(--cm-font-size-small); line-height: 1;
 }
+.chalklee-template-box-keyword-chip.is-own { padding-right: 7px; background: transparent; }
 .chalklee-template-box-keyword-chip > button {
   display: grid; place-items: center; width: 16px; height: 16px; padding: 0;
   border: 0; border-radius: 50%; background: transparent; color: var(--cm-ui-subtle); cursor: pointer;
@@ -237,6 +225,8 @@
 .inspector-page:has(> .inspector-subpage-host:not(:empty)) > .sidebar-overlay-scroll-shell { visibility: hidden; transition: visibility 0s 250ms; }
 .inspector-subpage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: inherit; }
 .inspector-subpage .chalklee-question-settings { background: transparent; }
+/* A framed kind's page stands on the page's own edges, as every other kind's does. */
+.inspector-subpage .chalklee-box-style-panel { padding: 0; }
 .inspector-subpage-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none; padding: 4px 8px 8px; }
 .inspector-subpage-back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; cursor: pointer; }
 .inspector-subpage-back > svg { flex: none; color: inherit; }

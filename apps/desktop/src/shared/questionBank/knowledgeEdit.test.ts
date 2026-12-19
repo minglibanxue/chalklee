@@ -16,8 +16,9 @@ const question = (id: string, stem: string) => ({
 
 function documentWith(content: unknown[], marked = false): ChalkLeeDocument {
   const document = createEmptyChalkLeeDocument("讲义");
+  // As documents made before knowledge was said on its blocks are: it is found by their headings.
   document.content.content = content as ChalkLeeDocument["content"]["content"];
-  if (marked) document.metadata.knowledgeMarked = true;
+  if (!marked) delete document.metadata.knowledgeMarked;
   return document;
 }
 const LONG = "滑片向右移动时接入电路的电阻变大，总电阻变大，电流变小，定值电阻两端电压变小。";

@@ -8,7 +8,7 @@ import { AppSelect } from "../ui/AppSelect";
 import { chalkLeeCleanupKindName } from "./cleanup";
 import { paperViewport } from "./paperViewport";
 import {
-  CHALKLEE_TIDY_GROUPS, chalkLeeTidyFindings, chalkLeeTidyGroupName, chalkLeeTidyIsClassName, chalkLeeTidyRule, chalkLeeTidyTransaction,
+  CHALKLEE_TIDY_GROUPS, chalkLeeTidyFindings, chalkLeeTidyGroupName, chalkLeeTidyRule, chalkLeeTidyTransaction,
   type ChalkLeeTidyGroup, type ChalkLeeTidyItem
 } from "./tidyFindings";
 import { chalkLeeTidyClear, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode";
@@ -41,9 +41,6 @@ type Snapshot = { items: readonly ChalkLeeTidyItem[]; current: number };
  * kind is counted and can be left out; 全部整理 does the rest in one undoable step, and 逐处看 marks them on the paper to
  * go through one at a time, any one kept as it is. With nothing to tidy it takes no room at all.
  */
-/** A class the writing is set to, by name; a word of no class yet is the prefix of a new one. */
-const classLabel = (word: string) => chalkLeeTidyIsClassName(word) ? word : `新的一类（${word}）`;
-
 export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
   editor: Editor;
   /** While a kind is picked for restyling, the paper shows that kind alone. */
@@ -195,8 +192,11 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
   const unsettled = new Map<string, number>();
   for (const item of found ?? []) if (item.group === "kind" && !item.category) unsettled.set(item.writing, (unsettled.get(item.writing) ?? 0) + 1);
   const ready = settled.filter(item => !excluded.has(item.group));
-  const classOptions = (chosen?: string | null) => [...new Set([...chalkLeeDocumentCategories(editor.state.doc).map(category => chalkLeeCategoryNameIn(editor.state.doc, category)), ...(chosen ? [chosen] : [])])]
-    .map(name => ({ value: name, label: classLabel(name) }));
+  // The document's kinds of question by name, and the one the writing says where the document has none of it yet.
+  const classOptions = (chosen?: string | null) => {
+    const listed = chalkLeeDocumentCategories(editor.state.doc).map(category => chalkLeeCategoryNameIn(editor.state.doc, category));
+    return [...new Set([...listed, ...(chosen ? [chosen] : [])])].map(name => ({ value: name, label: name, ...listed.includes(name) ? {} : { meta: "新种类" } }));
+  };
   const tidyAll = () => {
     const done = ready.length;
     if (!tidy(ready)) return;
@@ -245,7 +245,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
       </div> : null}
       {item ? null : [...unsettled].map(([writing, count]) => <div key={writing} className="chalklee-tidy-unsettled">
         <span title={`${count} 道题前写着“${writing}”`}>“{writing}”{count} 道</span>
-        <AppSelect className="chalklee-tidy-select" label={`“${writing}”是哪一类题`} placeholder="选择哪一类" value="" menuWidth="fit"
+        <AppSelect className="chalklee-tidy-select" label={`“${writing}”是哪种题`} placeholder="选择种类" value="" menuWidth="fit"
           options={classOptions()} onChange={value => setCategories(now => new Map(now).set(writing, value))} />
       </div>)}
       {item ? <div className="chalklee-tidy-step">
@@ -263,11 +263,11 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
               options={LEVELS.filter(level => level !== item.level).map(level => ({ value: String(level), label: chalkLeeHeadingLevelName(level) }))}
               onChange={value => tidy([{ ...item, level: Number(value) }])} />
           </> : item.group === "kind" ? <>
-            <AppSelect className="chalklee-tidy-select" label={`“${item.writing}”是哪一类题`} placeholder="选择" value={item.category ?? ""} menuWidth="fit"
+            <AppSelect className="chalklee-tidy-select" label={`“${item.writing}”是哪种题`} placeholder="选择" value={item.category ?? ""} menuWidth="fit"
               options={classOptions(item.category)}
               onChange={value => setCategories(now => new Map(now).set(item.writing, value))} />
             <button type="button" className="is-primary" disabled={!item.category} onClick={() => tidy([item])}>
-              {item.category ? `设为${classLabel(item.category)}` : "设为…"}
+              {item.category ? `设为${item.category}` : "设为…"}
             </button>
           </> : <button type="button" className="is-primary" onClick={() => tidy([item])}>{item.group === "blank" ? "删掉" : "清掉"}</button>}
           <button type="button" onClick={() => keep(item)}>不改</button>

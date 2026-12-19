@@ -1,4 +1,5 @@
 import { CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument, type ChalkLeeRootNode } from "@chalklee/format";
+import { chalkLeeClassNames } from "./classLooks";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "./layouts";
 
 export function createEmptyChalkLeeDocument(
@@ -10,7 +11,8 @@ export function createEmptyChalkLeeDocument(
   return {
     schemaVersion: CHALKLEE_SCHEMA_VERSION,
     id: `document_${crypto.randomUUID()}`,
-    metadata: { title, language: "zh-CN", createdAt: now, updatedAt: now },
+    // Its knowledge is what is made knowledge in it, never guessed from its headings.
+    metadata: { title, language: "zh-CN", knowledgeMarked: true, createdAt: now, updatedAt: now },
     content: {
       type: "doc",
       content: [
@@ -46,6 +48,9 @@ export function createChalkLeeDocumentFromLayout(
   const title = requestedTitle.trim() || "未命名讲义";
   const base = createEmptyChalkLeeDocument(title, createId, now);
   const skeleton = layout.content ? renameIds(layout.content, createId) : null;
+  // What the template's questions are called and print is the new document's from the start.
+  const names = chalkLeeClassNames(layout.styles);
+  if (names) base.appearance = { ...base.appearance, styles: names };
   const withSkeleton = skeleton ? { ...base, content: withTitle(skeleton, title) } : base;
   const document = applyChalkLeeLayout(withSkeleton, layout);
   return skeleton ? withoutForeignReferences(document) : document;

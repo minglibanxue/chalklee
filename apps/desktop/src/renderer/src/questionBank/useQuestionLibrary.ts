@@ -35,14 +35,14 @@ export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) =
 export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
   { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
 ];
-/** Knowledge is for a grade, as questions are; years, types, difficulty and answers are the questions' own. */
-export const KNOWLEDGE_FILTER_ROWS = LIBRARY_FILTER_ROWS.filter(row => row.key === "grade");
+/** Knowledge is of a kind and for a grade; years, types, difficulty and answers are the questions' own. */
+export const KNOWLEDGE_FILTER_ROWS: typeof LIBRARY_FILTER_ROWS = [{ key: "kind", label: "种类" }, ...LIBRARY_FILTER_ROWS.filter(row => row.key === "grade")];
 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
   if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
   if (key === "year") return String(value);
   if (key === "grade") return questionGradeLabel(Number(value));
-  if (key === "type") return String(value);
+  if (key === "type" || key === "kind") return String(value);
   if (key === "solution") return QUESTION_SOLUTION_LABELS[value as keyof typeof QUESTION_SOLUTION_LABELS] ?? String(value);
   return QUESTION_DIFFICULTY_LABELS[value as keyof typeof QUESTION_DIFFICULTY_LABELS] ?? String(value);
 }
@@ -205,7 +205,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
           query, limit, sort: isKnowledgeSort(sort) ? sort : "default",
           tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
           ...(documentPath ? { document: documentPath } : {}), ...(folders.length ? { folders } : {}),
-          ...(filters.grade != null ? { grade: filters.grade } : {})
+          ...(filters.grade != null ? { grade: filters.grade } : {}), ...(filters.kind ? { kind: filters.kind } : {})
         };
         const search = window.chalkLee.searchKnowledge?.(request) ?? Promise.reject(new Error("这个版本还不能搜索知识。"));
         search.then(result => {
@@ -239,8 +239,9 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
       // The worker handles one search at a time. After a slow search, send only the latest input.
       if (inFlight.current) await inFlight.current.catch(() => {});
       if (cancelled) return;
+      const { kind: _knowledgeKind, ...questionFilters } = filters;
       const request: QuestionBankSearchRequest = {
-        query, ...filters, sort, limit,
+        query, ...questionFilters, sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
         ...(currentSelection.scope === "removed" ? { removed: true } : {}), ...(documentPath ? { document: documentPath } : {}),
         ...(folders.length ? { folders } : {})
@@ -310,7 +311,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
   const setSort = useCallback((value: QuestionBankSort) => narrow(() => ({ sort: value })), [narrow]);
   /** Lists questions or knowledge under the same words, tags and folders. */
   const setKind = useCallback((value: LibraryKind) => narrow(search => search.kind === value ? {}
-    // Knowledge is never taken out of the library, so its list has no “已移出题库”.
+    // Knowledge taken out is put back on its paper, so its list has no “已移出题库”.
     : { kind: value, error: null, ...(value === "knowledge" && search.selection.scope === "removed" ? { selection: ALL_QUESTIONS } : {}) }), [narrow]);
   const selectKnowledge = useCallback((item: KnowledgeResult | null) => updateCurrent(search => search.selectedKnowledge === item ? search : { ...search, selectedKnowledge: item }), [updateCurrent]);
   const setFiltersOpen = useCallback((value: boolean) => {
@@ -355,7 +356,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
     const tags = search.tags ?? [];
     setSearchState(state => showLibrarySearch(state, {
       query: search.query?.trim() ?? "",
-      filters: { year: search.year ?? null, grade: search.grade ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null },
+      filters: { year: search.year ?? null, grade: search.grade ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null, kind: null },
       selection: search.removed ? { scope: "removed", nodes: [] } : search.untagged ? { scope: "untagged", nodes: [] } : tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag", name })) } : ALL_QUESTIONS,
       matchAll: tags.length > 1 || loadFlag(MATCH_KEY),
       folders: search.folders ?? []
@@ -402,7 +403,7 @@ export function useQuestionLibrary({ workspaceRoot, active, notify, persist = tr
 export type QuestionLibrary = ReturnType<typeof useQuestionLibrary>;
 
 /** The listed conditions in words, as the condition bar shows them; empty while every question is listed. */
-export function libraryConditionLabels({ query, filters, selection, tree, units, matchAll, document, folders }: Pick<QuestionLibrary, "query" | "filters" | "selection" | "tree" | "units" | "matchAll" | "document" | "folders">): string[] {
+export function libraryConditionLabels({ query, filters, selection, tree, units, matchAll, document, folders, kind }: Pick<QuestionLibrary, "query" | "filters" | "selection" | "tree" | "units" | "matchAll" | "document" | "folders"> & { kind?: LibraryKind }): string[] {
   const labels: string[] = [];
   if (query.trim()) labels.push(`关键词“${query.trim()}”`);
   if (document) labels.push(`文档《${document.title}》（${document.path}）`);
@@ -413,7 +414,7 @@ export function libraryConditionLabels({ query, filters, selection, tree, units,
     const names = selection.nodes.map(ref => `${tagNodeName(tree, ref)}${ref.kind === "group" ? "（分组，含其下任一标签）" : ""}`);
     labels.push(`标签：${names.join(matchAll && units.length > 1 ? " 且 " : " 或 ")}`);
   }
-  for (const row of LIBRARY_FILTER_ROWS) {
+  for (const row of kind === "knowledge" ? KNOWLEDGE_FILTER_ROWS : LIBRARY_FILTER_ROWS) {
     const value = filters[row.key];
     if (value != null) labels.push(`${row.label}：${libraryFilterLabel(row.key, value)}`);
   }
@@ -427,6 +428,7 @@ export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filter
     const parts = [search.document ? `《${search.document.title}》` : "", ...(search.folders ?? []), search.query.trim()];
     if (selection.scope === "untagged") parts.push("未打标签");
     if (selection.scope === "tags") parts.push(...selection.nodes.map(ref => tagNodeName(tree, ref)));
+    for (const row of KNOWLEDGE_FILTER_ROWS) if (search.filters[row.key] != null) parts.push(libraryFilterLabel(row.key, search.filters[row.key]!));
     const named = parts.filter(Boolean).join(" ");
     return named ? `知识 ${named}` : "全部知识";
   }

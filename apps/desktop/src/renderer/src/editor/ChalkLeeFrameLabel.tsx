@@ -28,6 +28,15 @@ function syncLabelText(element: HTMLElement, value: string) {
   }
 }
 
+/** Select all inside a title takes the title alone: the browser's own would take the whole document with it. */
+function selectTitle(element: HTMLElement) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const selection = document.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
 /** The style a frame takes from how wide its title is printed. */
 export function chalkLeeFrameLabelWidthStyle(width: number | null): Record<string, string> | undefined {
   return width ? { "--chalklee-frame-label-width": `${width}px` } : undefined;
@@ -48,7 +57,8 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
   brackets?: boolean;
   /** The title is shown, not typed into: on a template's sample paper, or when it is its question's number. */
   readOnly?: boolean;
-  labelTransaction(state: EditorState, value: string): Transaction | null;
+  /** `done` once the teacher leaves the title, rather than at each character. */
+  labelTransaction(state: EditorState, value: string, done: boolean): Transaction | null;
   bodyTransaction(state: EditorState): Transaction | null;
   /** What the editor's selection becomes while the title is edited; the body by default. */
   focusTransaction?(state: EditorState): Transaction | null;
@@ -82,7 +92,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
       className="chalklee-question-frame-label"
       data-chalklee-frame-label=""
       data-label-style={frame.labelStyle ?? "plain"}
-      // Empty when it prints nothing: no prefix, number or title of the question's (一类题's frame, a 四类 of no prefix has its number).
+      // Empty when it prints nothing: no prefix, number or title of the question's (普通题's frame, a 四类 of no prefix has its number).
       data-label-empty={!frame.label.trim() && !count && !caption?.value.trim() ? "true" : undefined}
       contentEditable={false}
       // A title that is not typed into (its question's number) still takes the box when clicked, as a typed one does.
@@ -102,17 +112,17 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
     </span>;
   }
 
-  const persist = () => {
+  const persist = (done = false) => {
     const element = textRef.current;
     if (!element || editor.isDestroyed) return;
     const value = normalizeChalkLeeFrameLabel(element.textContent ?? "");
     // Do not replace a composing text node: that would interrupt a Chinese IME candidate.
     if (!composing.current) syncLabelText(element, value);
-    const transaction = labelTransaction(editor.state, value);
+    const transaction = labelTransaction(editor.state, value, done);
     if (transaction) editor.view.dispatch(transaction);
   };
   const finish = () => {
-    persist();
+    persist(true);
     const transaction = bodyTransaction(editor.state);
     if (transaction) editor.view.dispatch(closeHistory(transaction));
     editor.view.focus();
@@ -162,10 +172,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
         command(editor.state, transaction => editor.view.dispatch(transaction));
       } else if (modifier && key === "a" && textRef.current) {
         event.preventDefault();
-        const range = document.createRange();
-        range.selectNodeContents(textRef.current);
-        document.getSelection()?.removeAllRanges();
-        document.getSelection()?.addRange(range);
+        selectTitle(textRef.current);
       }
     }}
   >
@@ -188,7 +195,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
       }}
       onBlur={() => {
         composing.current = false;
-        persist();
+        persist(true);
         if (!editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr));
       }}
       onCompositionStart={() => { composing.current = true; }}
@@ -322,6 +329,9 @@ function FrameCaption({ editor, caption, focusTransaction }: {
         event.preventDefault();
         const command = key === "y" || event.shiftKey ? redo : undo;
         command(editor.state, transaction => editor.view.dispatch(transaction));
+      } else if (modifier && key === "a" && textRef.current) {
+        event.preventDefault();
+        selectTitle(textRef.current);
       }
     }}
     onCompositionStart={() => { composing.current = true; }}

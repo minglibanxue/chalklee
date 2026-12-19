@@ -19,9 +19,12 @@ export interface ChalkLeeLookPreview {
   boxes?: ChalkLeeBoxStylePreview;
 }
 
+/** Whether taking a template is going back to it: the document is in it already. A document in 无 has none to go back to. */
+export const chalkLeeRestoresLayout = (layout: ChalkLeeLayout, previous: ChalkLeeLayout | undefined): boolean => layout.name === previous?.name && layout.name !== CHALKLEE_NO_LAYOUT;
+
 /** How the document would look with the layout, drawn without writing anything; `previous` is the layout it is in. */
 export const chalkLeeLayoutLookPreview = (document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeLookPreview =>
-  withTitleLook(lookPreviewOf(document, applyChalkLeeLayout(document, layout, previous)), document);
+  withTitleLook(lookPreviewOf(document, applyChalkLeeLayout(document, layout, previous, undefined, chalkLeeRestoresLayout(layout, previous))), document);
 
 /**
  * A title still carrying the application's own spacing and size loses them with the template, so the preview draws it
@@ -60,23 +63,58 @@ function sortedJson(value: unknown): string {
 const asBefore = (look: string) => look.replaceAll(" background-clip: text !important;", "").replaceAll(" min-height: 1lh;", "")
   .replaceAll(" [data-chalklee-box] > [data-chalklee-frame-label] > [data-chalklee-frame-bracket] { display: none; }", "");
 
-const lookOf = (document: ChalkLeeDocument) => asBefore(sortedJson({
-  appearance: { ...document.appearance, pageDecorations: chalkLeeDecorationsWithoutMarks(document.appearance.pageDecorations), ...(document.appearance.design ? { design: { ...document.appearance.design,
-    ...(document.appearance.design.name ? { name: chalkLeeLayoutNameNow(document.appearance.design.name) } : {}) } } : {}) },
-  boxes: document.content.content.filter(node => node.type === "box").map(node => node.attrs)
-}));
+/**
+ * What a paper looks like, to compare: every framed block and class of question by the look it is drawn in, whatever
+ * the style is called, what it is for and where it came from. Saving a look as a template changes those and nothing
+ * on the paper.
+ */
+function lookOf(document: ChalkLeeDocument): string {
+  const { boxStyles, defaults, styles, design, pageDecorations, ...appearance } = document.appearance;
+  const drawn = (ref: string | undefined) => {
+    const { name: _name, appliesTo: _appliesTo, basedOn: _basedOn, frame, ...style } = chalkLeeDocumentBoxStyle({ boxStyles, defaults }, ref);
+    const { label: _label, ...lines } = frame ?? {};
+    return { ...style, frame: lines };
+  };
+  const framed = (look: { boxStyleRef?: string }) => look.boxStyleRef ? drawn(look.boxStyleRef) : null;
+  const { boxStyleRef: _default, ...others } = defaults;
+  return asBefore(sortedJson({
+    appearance: {
+      ...appearance, defaults: others, frame: drawn(undefined), pageDecorations: chalkLeeDecorationsWithoutMarks(pageDecorations),
+      ...(design ? { design: { ...design, ...(design.name ? { name: chalkLeeLayoutNameNow(design.name) } : {}) } } : {}),
+      ...(styles ? { styles: { ...styles, paragraphs: Object.fromEntries(Object.entries(styles.paragraphs ?? {}).filter(([key, style]) => key.startsWith("role.") || Object.keys(style.look).length)), ...(styles.categories ? { categories: Object.fromEntries(Object.entries(styles.categories).map(([category, entry]) => {
+        const { appliesTo: _appliesTo, boxStyleRef, ...look } = entry;
+        return [category, { ...look, frame: framed({ boxStyleRef }) }];
+      })) } : {}) } } : {})
+    },
+    blocks: document.content.content.flatMap((node): unknown[] => {
+      if (node.type === "box") {
+        const { styleRef, label, ownStyle: _ownStyle, ...attrs } = node.attrs;
+        return [{ ...attrs, label: label ?? chalkLeeDocumentBoxStyle(document.appearance, styleRef).frame?.label ?? "", look: drawn(styleRef) }];
+      }
+      return (node.type === "question" || node.type === "questionGroup") && node.attrs.ownLook?.boxStyleRef ? [{ id: node.attrs.id, look: framed(node.attrs.ownLook) }] : [];
+    })
+  }));
+}
 
 /**
  * Whether the document still looks the way the template makes it, its boxes included: taking the template again
  * would change nothing. A document changed since, by a heading or answer style or a box, no longer does.
  */
 export function chalkLeeLooksLike(document: ChalkLeeDocument, layout: ChalkLeeLayout): boolean {
+  return lookOf(applyChalkLeeLayout(document, layout, undefined, undefined, true)) === lookOf(document);
+}
+
+/** Whether what the template says is as it says it, whatever the teacher set where it says nothing. */
+export function chalkLeeFollowsLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout): boolean {
   return lookOf(applyChalkLeeLayout(document, layout)) === lookOf(document);
 }
 
-/** The layout given to the open document as one undoable step, with the document it makes. */
-export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: PrepareNodes, previous?: ChalkLeeLayout) {
-  return lookTransaction(state, applyChalkLeeLayout(document, layout, previous), prepare);
+/**
+ * The layout given to the open document as one undoable step, with the document it makes. `restore` takes the document
+ * back to the template it is in.
+ */
+export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: PrepareNodes, previous?: ChalkLeeLayout, restore = false) {
+  return lookTransaction(state, applyChalkLeeLayout(document, layout, previous, undefined, restore), prepare);
 }
 
 /** The document's colours changed as one undoable step, with the document it makes. */
@@ -128,7 +166,7 @@ export function chalkLeeHeadingLevelColourTransaction(state: EditorState, level:
 /** One undoable step that gives every answer and analysis the preset's look; a filled look also prints backgrounds. */
 export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: ChalkLeeSolutionPreset | null, category?: number) {
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
-  // A class of its own (二类题): a preset for its questions' labels, or none to mark them as 一类题's.
+  // A class of its own (例题): a preset for its questions' labels, or none to mark them as 普通题's.
   const css = category === undefined ? preset ? chalkLeeDesignWithSolutionPreset(design?.css, preset) : design?.css ?? ""
     : chalkLeeDesignWithClassSolutionPreset(design?.css, category, preset);
   if (css === (design?.css ?? "")) return null;

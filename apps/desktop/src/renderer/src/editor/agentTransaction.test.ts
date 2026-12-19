@@ -3,6 +3,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { history, undo, redo, closeHistory } from "@tiptap/pm/history";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
+import { chalkLeeCategoryName } from "@chalklee/format";
+import { chalkLeeEditorLayout } from "./layoutAppearance";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { patchAgentQuestions, agentDocumentRevision } from "../../../shared/agent/editing";
 import { createQuestionGroupTemplate, createQuestionTemplate, sanitizeChalkLeeEditorJson } from "./editing";
@@ -43,6 +45,22 @@ describe("agent question editor transactions", () => {
     expect(state.doc.eq(original)).toBe(true);
     expect(redo(state, tr => { state = state.apply(tr); })).toBe(true);
     expect(state.doc.textContent).toContain("新的子题答案");
+  });
+  it("takes a kind of question added by name with the question, and lets both go in one undo", () => {
+    const document = createEmptyChalkLeeDocument("讲义"), question = createQuestionTemplate("free-response");
+    question.attrs!.id = "q";
+    document.content = sanitizeChalkLeeEditorJson({ type: "doc", content: [question] }) as any;
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON({ ...projectChalkLeeGroupSolutions(document.content), attrs: { runtimeLayout: chalkLeeEditorLayout(document) } }), plugins: [history()] });
+    const original = state.doc, next = patchAgentQuestions(document, [{ questionId: "q", patch: { attrs: { category: "跟踪训练" } } }]);
+    const { category } = next.content.content[0].attrs as { category?: number };
+    expect(chalkLeeCategoryName(next.appearance.styles, category!)).toBe("跟踪训练");
+    state = state.apply(chalkLeeAgentQuestionTransaction(state, next, ["q"], nodes => nodes.map(node => projectChalkLeeGroupSolutions(node)))); state = state.apply(closeHistory(state.tr));
+    expect(state.doc.firstChild!.attrs.category).toBe(category);
+    expect(chalkLeeCategoryName(state.doc.attrs.runtimeLayout.styles, category!)).toBe("跟踪训练");
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(original)).toBe(true);
+    // An ordinary question again, by its name.
+    expect(patchAgentQuestions(next, [{ questionId: "q", patch: { attrs: { category: "普通题" } } }]).content.content[0].attrs).not.toHaveProperty("category");
   });
   it("keeps an unrelated user's edit and selection while applying and undoing a batch", () => {
     const first = createQuestionTemplate("free-response"), second = createQuestionTemplate("free-response");

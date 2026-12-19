@@ -43,15 +43,22 @@ export function ChalkLeeTypesetPlaces({ editor, kind, at, doc, onPick }: {
     return root ? chalkLeeTypesetPlaces(root, kind, editor.state.doc) : [];
   };
   useLayoutEffect(() => {
-    const places = read();
-    const own = stepped.current;
-    let index = -1;
-    if (own && own.kind === kind && own.at === at && own.index < places.length) index = own.index;
-    else if (typeof at === "number") {
-      const picked = editor.isDestroyed ? null : editor.view.nodeDOM(at);
-      index = picked instanceof HTMLElement ? places.findIndex(place => place === picked || picked.contains(place) || place.contains(picked)) : -1;
-    }
-    setShown({ index, count: places.length });
+    const show = () => {
+      const places = read();
+      const own = stepped.current;
+      let index = -1;
+      if (own && own.kind === kind && own.at === at && own.index < places.length) index = own.index;
+      else if (typeof at === "number") {
+        const picked = editor.isDestroyed ? null : editor.view.nodeDOM(at);
+        index = picked instanceof HTMLElement ? places.findIndex(place => place === picked || picked.contains(place) || place.contains(picked)) : -1;
+      }
+      setShown({ index, count: places.length });
+      return index >= 0 || typeof at !== "number" && places.length > 0;
+    };
+    if (show()) return;
+    // A block drawn anew by the step that changed it is on the paper a moment later.
+    const timer = window.setTimeout(show, 60);
+    return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, kind, at, doc]);
   if (!shown.count) return null;

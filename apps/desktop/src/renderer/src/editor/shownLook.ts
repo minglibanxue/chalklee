@@ -1,3 +1,4 @@
+import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { useEffect, useState } from "react";
 
@@ -17,6 +18,12 @@ export type ChalkLeeShownLook = {
   align: string;
   lineHeight: number | null;
   families: string[];
+};
+
+/** The browser gives a line's height in whole parts of a pixel: one a hair off the standard height is the standard one. */
+const shownLineHeight = (ratio: number) => {
+  const standard = CHALKLEE_STANDARD_APPEARANCE.body.lineHeight;
+  return Math.abs(ratio - standard) < .008 ? standard : Math.round(ratio * 100) / 100;
 };
 
 /** The colour a box is filled with, the first of a gradient; null for none, or one only its words are cut from. */
@@ -40,7 +47,7 @@ export function chalkLeeShownLookOf(element: Element | null): ChalkLeeShownLook 
     color: (tag ?? style).color,
     background: (tag ? fillOf(tag) : null) ?? fillOf(style),
     align: style.textAlign === "start" ? "left" : style.textAlign === "end" ? "right" : style.textAlign,
-    lineHeight: Number.isFinite(line) && px ? Math.round(line / px * 100) / 100 : null,
+    lineHeight: Number.isFinite(line) && px ? shownLineHeight(line / px) : null,
     families: style.fontFamily.split(",").map(family => family.trim().replace(/^["']|["']$/g, "")).filter(Boolean)
   };
 }

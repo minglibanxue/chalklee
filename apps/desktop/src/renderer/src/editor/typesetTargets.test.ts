@@ -6,7 +6,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeParagraphKindAt } from "./kindLook";
 import { chalkLeeClassKind } from "./questionCategories";
-import { CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetTarget } from "./typesetTargets";
+import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetTarget } from "./typesetTargets";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -44,6 +44,12 @@ describe("排版时在卷面上点一道题", () => {
         <span class="chalklee-question-number" id="n2">例1</span>
         <div data-chalklee-region="stem"><p data-pstyle="body" id="s2">这是一道例题</p></div>
       </div>
+      <div class="chalklee-box" data-node-id="b1" id="b1">
+        <span class="chalklee-question-frame-label-text">方法</span>
+        <div class="chalklee-box-content"><p data-pstyle="body" id="w1">先化简</p>
+          <div data-chalklee-table data-table-id="t1" id="t1"><p data-pstyle="body" id="c1">格子</p></div>
+          <div class="chalklee-question-object" id="q3"><div data-chalklee-region="stem"><p data-pstyle="body" id="s3">框里的题</p></div></div></div>
+      </div>
     </div></body></html>`);
     vi.stubGlobal("Element", window.Element);
     const root = document.getElementById("root") as unknown as HTMLElement;
@@ -53,6 +59,14 @@ describe("排版时在卷面上点一道题", () => {
       return found && { kind: found.kind, element: found.element.id };
     } };
   };
+
+  it("picks a framed block by its words as by its frame, and a table or question in it by itself", () => {
+    const { click } = paper();
+    expect(click("b1")).toEqual({ kind: CHALKLEE_TYPESET_BOX, element: "b1" });
+    expect(click("w1")).toEqual({ kind: CHALKLEE_TYPESET_BOX, element: "b1" });
+    expect(click("c1")).toEqual({ kind: "table:t1", element: "t1" });
+    expect(click("s3")).toEqual({ kind: chalkLeeClassKind(1), element: "q3" });
+  });
 
   it("picks the question whole first, as its class, a subquestion with the question it is in", () => {
     const { click } = paper();

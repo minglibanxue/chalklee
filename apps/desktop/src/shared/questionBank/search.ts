@@ -1,10 +1,11 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeCategoryEnsured, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
+import { chalkLeeQuestionKindEnsured } from "../document/classLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { documentNote, questionNote } from "../document/note";
 import { questionCitation } from "../document/citation";
@@ -1853,8 +1854,8 @@ export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, 
 }
 
 /**
- * A patch that names its 题类 (`categoryName`) as this document has it: the kind called so, or a free kind (a common
- * name its own, 变式 the fourth) named so and written into the document's styles. Null when the patch names none.
+ * A patch that names its 题类 (`categoryName`) as this document has it: the kind called so, or a kind added by that name (变式
+ * the fourth) and written into the document's styles. Null when the patch names none.
  */
 export function questionCategoryByName(document: ChalkLeeDocument, patch: QuestionAttributePatch): { document: ChalkLeeDocument; set: QuestionAttributePatch } | null {
   if (patch.categoryName === undefined) return null;
@@ -1868,10 +1869,12 @@ export function questionCategoryByName(document: ChalkLeeDocument, patch: Questi
     }
   };
   visit(document.content.content as never);
-  const ensured = chalkLeeCategoryEnsured(document.appearance.styles, categoryName, used);
+  const { design, styles: table } = document.appearance;
+  const ensured = chalkLeeQuestionKindEnsured({ table, css: design?.css ?? "" }, categoryName, used, true);
   if (!ensured) throw new Error("这份文档的题类已满，先删去不用的。");
   const styles = ensured.table;
-  const next = styles === document.appearance.styles ? document : { ...document, appearance: { ...document.appearance, ...(styles ? { styles } : {}) } };
+  const next = styles === table ? document : { ...document, appearance: { ...document.appearance, ...(styles ? { styles } : {}),
+    ...design && ensured.css !== (design.css ?? "") ? { design: { ...design, css: ensured.css } } : {} } };
   return { document: next, set: { ...set, category: ensured.category } };
 }
 

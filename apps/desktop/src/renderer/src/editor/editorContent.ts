@@ -87,7 +87,7 @@ function prepareEditorRuntimeContent(
   visit(content);
   // A question of a class with a frame draws it on the paper, not in a box.
   for (const node of content.content ?? []) {
-    if ((node.type === "question" || node.type === "questionGroup") && node.attrs) node.attrs.runtimeClassFrame = chalkLeeClassFrame(layout, node.attrs.category);
+    if ((node.type === "question" || node.type === "questionGroup") && node.attrs) node.attrs.runtimeClassFrame = chalkLeeClassFrame(layout, node.attrs.category, node.attrs.ownLook);
   }
 }
 

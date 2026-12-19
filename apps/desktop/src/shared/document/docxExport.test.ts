@@ -8,7 +8,7 @@ import { createChalkLeeDocx, type DocxExportOptions } from "./docxExport";
 import { chalkLeeDesignWithHeadingLevelLook } from "./headingPresets";
 import { chalkLeeLayoutSampleDocument } from "./layoutSample";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
-import { CHALKLEE_BOX_PRESETS, CHALKLEE_KNOWLEDGE_BOX_PRESET, chalkLeeBoxPresetStyleName } from "./boxPresets";
+import { CHALKLEE_FRAMELESS_STYLE } from "./boxPresets";
 
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=", "base64"));
@@ -176,16 +176,41 @@ describe("editable Word export", () => {
     expect(await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string")).not.toContain("<w:tbl>");
   });
 
-  it("writes words set as knowledge in a 不加框 知识 栏目 as plain paragraphs, its title word left out as on the paper", async () => {
+  it("writes a block in a look whose title the paper leaves out as plain paragraphs, without the title", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
-    const plain = CHALKLEE_BOX_PRESETS.find(preset => preset.id === CHALKLEE_KNOWLEDGE_BOX_PRESET)!;
-    document.appearance.boxStyles = { [chalkLeeBoxPresetStyleName(plain.id)]: plain.style };
-    document.content.content.push({ type: "box", attrs: { id: "box_k", styleRef: chalkLeeBoxPresetStyleName(plain.id), label: "知识" }, content: [paragraph("p", "同旁内角互补，两直线平行。")] } as never);
+    document.appearance.boxStyles = { "box.words": CHALKLEE_FRAMELESS_STYLE };
+    document.content.content.push({ type: "box", attrs: { id: "box_k", styleRef: "box.words", label: "知识" }, content: [paragraph("p", "同旁内角互补，两直线平行。")] } as never);
     const exported = await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader);
     expect(text(await parseDocx(exported)).split("\n").filter(Boolean)).toContain("同旁内角互补，两直线平行。");
     const xml = await (await JSZip.loadAsync(exported)).file("word/document.xml")!.async("string");
     expect(xml).not.toContain("<w:tbl>");
     expect(xml).not.toMatch(/>知识</);
+  });
+
+  it("writes a kind's name on its frame, its words in the font and size the kind has", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = { "box.method": { backgroundColor: "#f3f4f6", frame: { label: "方法", design: "line" }, text: { fontSizePt: 13, fontWeight: "bold" } } };
+    document.content.content.push({ type: "box", attrs: { id: "box_m", kind: "方法", styleRef: "box.method" }, content: [paragraph("p", "遇中点，倍长中线。")] } as never);
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader));
+    const xml = await zip.file("word/document.xml")!.async("string");
+    expect(xml).toMatch(/>方法</);
+    // As a style of its own, so a teacher changes every such block in Word at once.
+    const ref = /<w:pStyle w:val="(ChalkLeeBlock-[^"]+)"\/>(?:(?!<\/w:p>).)*遇中点/u.exec(xml)![1];
+    const look = new RegExp(`<w:style [^>]*w:styleId="${ref}"(?:(?!</w:style>).)*`, "u").exec(await zip.file("word/styles.xml")!.async("string"))![0];
+    expect(look).toContain('<w:sz w:val="26"/>');
+    expect(look).toContain("<w:b/>");
+  });
+
+  it("frames one question its own way, the others as their kind is", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = { "box.own": { backgroundColor: "#fde68a", frame: { label: "", design: "line" } } };
+    const own = question("a") as { attrs: Record<string, unknown> };
+    own.attrs = { ...own.attrs, category: 2, ownLook: { boxStyleRef: "box.own" } };
+    const plain = question("b") as { attrs: Record<string, unknown> };
+    plain.attrs = { ...plain.attrs, category: 2 };
+    document.content.content.push(own as never, plain as never);
+    const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    expect(xml.match(/w:fill="fde68a"/g)).toHaveLength(1);
   });
 
   it("writes a question's note under it after 【备注】 unless it is left out", async () => {
@@ -391,6 +416,17 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(await zip.generateAsync({ type: "uint8array" })))).toContain("a 不等于 0 是必要条件");
   });
 
+  it("draws the lines a style has above and below its words", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = { "box.method": { paddingPt: { top: 24, right: 2, bottom: 10, left: 2 }, frame: { label: "方法", accentColor: "#218358" }, css: "[data-chalklee-box] { border-top: 1.5pt solid #218358; border-bottom: .75pt solid #218358; }" } };
+    document.content.content = [{ type: "box", attrs: { id: "box", styleRef: "box.method", kind: "方法" }, content: [paragraph("inside", "先化简再合并")] }];
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(/<w:tblBorders>.*?<\/w:tblBorders>/.exec(body)![0]).toBe('<w:tblBorders><w:top w:val="single" w:sz="12" w:space="0" w:color="218358"/><w:left w:val="nil"/>'
+      + '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="218358"/><w:right w:val="nil"/></w:tblBorders>');
+    expect(body).toMatch(/<w:tbl>.*方法.*先化简再合并.*<\/w:tbl>/s);
+  });
+
   it("writes the faces of a header and of the contents, each script on its own, and tells Chinese faces by one rule", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.appearance.body.fontFamilies = ["Times New Roman", "LXGW WenKai", "serif"];
@@ -468,7 +504,7 @@ describe("editable Word export", () => {
     expect(style("Heading2")).toContain('w:fill="1F2D5C"');
     expect(style("ChalkLeeBody")).toContain('w:firstLine="440"');
     expect(style("ChalkLeeRole-note")).toContain('<w:name w:val="说明"/>');
-    expect(style("ChalkLeeStem2")).toContain('<w:name w:val="二类题题干"/><w:basedOn w:val="ChalkLeeQuestion"/>');
+    expect(style("ChalkLeeStem2")).toContain('<w:name w:val="典例题干"/><w:basedOn w:val="ChalkLeeQuestion"/>');
     expect(body.match(/<w:pStyle w:val="ChalkLeeStem2"\/>/g)).toHaveLength(1);
     // Colours are never written on the words themselves: an editor changes one style and every badge follows.
     const styleOf = (words: string) => style(new RegExp(`<w:rStyle w:val="(\\w+)"/>(?:<w:b/>)?</w:rPr><w:t xml:space="preserve">\u00a0${words}\u00a0</w:t>`).exec(body)![1]);
@@ -482,7 +518,7 @@ describe("editable Word export", () => {
     expect(body).toMatch(/<w:t xml:space="preserve">\u00a01\u00a0<\/w:t><\/w:r><w:r><w:tab\/><\/w:r>(?:(?!<\/w:p>).)*选择正确的结果/);
   });
 
-  it("writes each framed 一类题 in its frame, numbered with the paper and titled only by its own title", async () => {
+  it("writes each framed 普通题 in its frame, numbered with the paper and titled only by its own title", async () => {
     const document = createEmptyChalkLeeDocument("学案");
     const titled = question("q1");
     (titled.attrs as { title?: string }).title = "整体代入";

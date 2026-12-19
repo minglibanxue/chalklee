@@ -540,3 +540,21 @@
 /* 一组颜色当一个选项（如按难度着色）：色块并排画出这几种颜色，排在“自动”前面。 */
 .chalklee-style-color-popover .chalklee-color-scheme { gap: 8px; }
 .chalklee-style-color-popover .chalklee-color-scheme > span { flex: none; width: 22px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 .5px var(--cm-ui-border-strong); }
+
+/* The words before a kind's numbers, changed under a number pressed on the paper. */
+.chalklee-number-prefix {
+  position: fixed; inset: auto; margin: 0; padding: 6px; overflow: visible;
+  border: .5px solid var(--cm-ui-border); border-radius: 12px; background: var(--cm-ui-surface-raised); color: var(--cm-ui-text);
+  box-shadow: 0 12px 32px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08); font-size: var(--cm-font-size-small);
+}
+.chalklee-number-prefix > form { display: flex; align-items: center; gap: 8px; }
+.chalklee-number-prefix span { padding-left: 6px; color: var(--cm-ui-muted); white-space: nowrap; }
+.chalklee-number-prefix input {
+  width: 84px; height: 28px; box-sizing: border-box; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px;
+  background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit;
+}
+.chalklee-number-prefix input:focus-visible { border-color: var(--cm-theme-selection-border); outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .18); outline-offset: 0; }
+.chalklee-number-prefix output { min-width: 28px; white-space: nowrap; }
+.chalklee-number-prefix button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); font: inherit; font-weight: 500; cursor: pointer; }
+.chalklee-number-prefix button:disabled { opacity: .45; cursor: default; }
+.chalklee-number-prefix > p { margin: 6px 6px 2px; color: var(--cm-ui-danger); }

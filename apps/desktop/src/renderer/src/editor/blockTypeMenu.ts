@@ -1,28 +1,23 @@
 import type { EditorState } from "@tiptap/pm/state";
-import { CHALKLEE_KNOWLEDGE_WORD } from "./knowledgeBoxes";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { CHALKLEE_ROLE_VALUE, chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import type { ChalkLeeBoxKind } from "./boxKinds";
+import { CHALKLEE_KNOWLEDGE_KIND_VALUE, type ChalkLeeBoxKindChoice } from "./boxKinds";
+import { CHALKLEE_COMMON_QUESTION_KINDS, CHALKLEE_KIND_NAME_LIMIT } from "../../../shared/document/blockKinds";
 import { chalkLeeKindLookWords } from "./kindLook";
 import { CHALKLEE_ORDINARY_CATEGORY, isChalkLeeNumberedCategory } from "@chalklee/format";
-import { chalkLeeCanSetCategory, chalkLeeCategoryChoice, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories } from "./questionCategories";
+import { CHALKLEE_QUESTION_KIND_VALUE, chalkLeeCanSetCategory, chalkLeeCategoryChoice, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories } from "./questionCategories";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /**
- * 段落类型, as the tag beside a block on the paper tells it and changes it: 正文, a 标题, a question of one of the
- * document's classes (一类题, 二类题 …), a paragraph written for something (副标题, 导语), a framed type (学习目标,
- * 注意, 方法 and those the template or the teacher made) and the lists. One list of choices for the paragraph the
- * caret is in, a question and a framed block, so what a block is is said and changed in one place, where the teacher
- * is looking. Words selected are made 知识 by an action at the top; in a piece of knowledge its plain words are 知识,
- * as a framed type's are that type and a question's its class, its 标题 still 标题. What is seldom wanted waits
- * under 更多.
+ * 段落类型, as the tag beside a block on the paper tells it and changes it, in four groups: 标题 (大标题, 标题 1…), 正文
+ * (正文 itself, 学习目标, 说明), 题目 (普通题, 例题, 练习 and the document's other kinds) and 知识 (知识要点, 方法, 注意 and
+ * its other kinds). One list of choices for the paragraph the caret is in, a question and a framed block, so what a
+ * block is is said and changed in one place, where the teacher is looking. ＋ 新种类 at the end of 题目 and 知识 adds a
+ * kind by its name. What is seldom wanted waits under 更多.
  */
 export const CHALKLEE_TYPE_JOIN = "join";
-export const CHALKLEE_TYPE_KNOWLEDGE = "knowledge";
-/** 不是知识: the piece of knowledge the paragraph is in goes back to plain paragraphs, its words where they are. */
-export const CHALKLEE_TYPE_UNKNOWLEDGE = "not-knowledge";
 /** 更多: the menu shows every type, not only those the document uses and the common ones. */
 export const CHALKLEE_TYPE_MORE = "more";
 /** 所有标题 2 都改成这样: the paragraph's hand formatting becomes its kind's look; and back to the kind's look. */
@@ -40,20 +35,19 @@ const typesetOption = (offer: ChalkLeeTypesetOffer | null | undefined): AppSelec
   value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: ACTIONS, action: true, title: "进入排版，改全文这一类的样子"
 }] : [];
 
-/** The framed types a block can be made, with whether the menu lists each without 更多. */
-export type ChalkLeeFrameChoices = Array<ChalkLeeBoxKind & { common: boolean }>;
+/** The groups of the menu, named as they are in 排版 and in a template. */
+const HEADINGS = "标题", BODY = "正文", QUESTIONS = "题目", KNOWLEDGE = "知识";
+/** How a kind only remembered, which no block of the document is, is taken off the menu. */
+const FORGET = "不再列出";
 
-/** What a selection can be made into besides a paragraph type: 设为题目 or 并入 a question, 设为知识, a framed type. */
+/** What a selection can be made into besides a paragraph type: 设为题目 or 并入 a question, a framed kind. */
 export type ChalkLeeTypeOffers = {
   /** The selected words read as questions (make), or as more of the question before them (join, with its name). */
   question?: { kind: "make" | "join"; name: string | null } | null;
-  knowledge?: boolean;
-  /** The paragraph is in a piece of knowledge while writing: its plain words are 知识, and it can stop being knowledge. */
-  inKnowledge?: boolean;
-  /** The framed types the paragraph, or the paragraphs selected, can be made; none for words in a question. */
-  frames?: ChalkLeeFrameChoices | null;
-  /** The 栏目 the menu is for, listed though it is 知识. */
-  frameKept?: string;
+  /** The framed kinds the paragraph, or the paragraphs selected, can be made; none for words in a question. */
+  frames?: ChalkLeeBoxKindChoice[] | null;
+  /** The kinds of question the teacher added before, in this document or another. */
+  questionKinds?: readonly string[];
   /** A paragraph the teacher formatted by hand: its kind's name, and whether others of the kind can take its look. */
   look?: ChalkLeeKindLookChoice | null;
   /** 更多 was chosen: every type is listed. */
@@ -80,20 +74,31 @@ function usedOnPaper(doc: EditorState["doc"]) {
   return { levels, roles };
 }
 
-/** The 栏目 as menu choices: 知识 first, which also makes the words knowledge, then 方法, 注意 and the paper's own. */
-function frameOptions(frames: ChalkLeeFrameChoices, more: boolean, group: string, knowledge: boolean, kept?: string): AppSelectOption[] {
-  return [
-    ...knowledge ? [{ value: CHALKLEE_TYPE_KNOWLEDGE, label: CHALKLEE_KNOWLEDGE_WORD, group, title: "放进知识栏目，可在题库中搜到" }] : [],
-    // Where 知识 above makes the words knowledge, the paper's own 知识 栏目 is that choice; the one in hand stays listed.
-    ...frames.filter(kind => (more || kind.common) && (!knowledge || kind.word !== CHALKLEE_KNOWLEDGE_WORD || kind.key === kept))
-      .sort((a, b) => Number(b.word === CHALKLEE_KNOWLEDGE_WORD) - Number(a.word === CHALKLEE_KNOWLEDGE_WORD))
-      .map(kind => ({ value: kind.key, label: kind.name, group }))
-  ];
+/** The framed kinds of a group as menu choices. */
+const frameOptions = (frames: readonly ChalkLeeBoxKindChoice[], more: boolean, of: ChalkLeeBoxKindChoice["group"], group: string): AppSelectOption[] =>
+  frames.filter(kind => kind.group === of && (more || kind.common)).map(kind => ({ value: kind.key, label: kind.name, group, ...kind.remembered ? { removeLabel: FORGET } : {} }));
+
+/** ＋ 新种类: the kind's name written in the menu itself. */
+const newKind = (value: string, group: string, placeholder: string, maxLength: number): AppSelectOption => ({ value, label: "新种类", group, action: true, input: { placeholder, maxLength } });
+
+/** The document's kinds of question, those every document offers and those the teacher added; then ＋ 新种类. */
+function questionOptions(state: EditorState, remembered: readonly string[], valueOf: (category: number) => string, enabled: (category: number) => boolean): AppSelectOption[] {
+  const listed = chalkLeeDocumentCategories(state.doc).map(category => ({
+    value: valueOf(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: QUESTIONS, disabled: !enabled(category)
+  }));
+  const names = new Set(listed.map(option => option.label));
+  const common = CHALKLEE_COMMON_QUESTION_KINDS.filter(kind => !names.has(kind.name));
+  const disabled = !enabled(CHALKLEE_ORDINARY_CATEGORY + 1);
+  return [...listed,
+    ...common.map(kind => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`, label: kind.name, meta: `${kind.name}${kind.numberStyle === "sub" ? "1-1" : "1"}`, group: QUESTIONS, disabled })),
+    ...remembered.filter(name => !names.has(name) && !common.some(kind => kind.name === name))
+      .map(name => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${name}`, label: name, meta: `${name}1`, group: QUESTIONS, disabled, removeLabel: FORGET })),
+    ...disabled ? [] : [newKind(CHALKLEE_QUESTION_KIND_VALUE, QUESTIONS, "如跟踪训练", 8)]];
 }
 
 /** 更多, after the rest, where something is left to show. */
 const moreOption = (shown: boolean, hidden: boolean): AppSelectOption[] =>
-  !shown && hidden ? [{ value: CHALKLEE_TYPE_MORE, label: "更多", group: "     ", toggle: true, title: "列出所有段落类型" }] : [];
+  !shown && hidden ? [{ value: CHALKLEE_TYPE_MORE, label: "更多", group: "  ", toggle: true, title: "列出所有段落类型" }] : [];
 
 /** What the paragraph the caret is in is: `paragraph`, `heading-2`, `ordered`, `bullet`. */
 export function chalkLeeParagraphTypeValue(state: EditorState): string {
@@ -104,7 +109,6 @@ export function chalkLeeParagraphTypeValue(state: EditorState): string {
 export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLeeTypeOffers = {}): AppSelectOption[] {
   const key = offers.shortcut ?? (() => undefined);
   const question = offers.question ?? null;
-  const categories = chalkLeeDocumentCategories(state.doc);
   const current = chalkLeeParagraphTypeValue(state);
   const more = Boolean(offers.more);
   const used = usedOnPaper(state.doc);
@@ -123,32 +127,24 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     // First what can be done to the paragraph here, nearest the tag: where a menu opened on a paragraph formatted by
     // hand is likeliest to be for, and 排版.
     ...lookOptions(offers.look),
-    // The piece of knowledge the caret is in undone: its 知识 栏目 go, its words stay.
-    ...offers.inKnowledge ? [{ value: CHALKLEE_TYPE_UNKNOWLEDGE, label: "不是知识", group: ACTIONS, action: true, title: "只去掉知识标记，内容留在原处" }] : [],
     ...typesetOption(offers.typeset),
-    { value: "paragraph", label: offers.inKnowledge ? "知识" : "正文", meta: key(0), group: "" },
     // 大标题 and 副标题 under it, then the sections: 标题 1 is ⌥⌘1.
     ...[1, 2, 3, 4, 5, 6].filter(level).flatMap(value => [{
-      value: `heading-${value}`, label: chalkLeeHeadingLevelName(value), meta: value > 1 ? key(value - 1) : undefined, group: "",
+      value: `heading-${value}`, label: chalkLeeHeadingLevelName(value), meta: value > 1 ? key(value - 1) : undefined, group: HEADINGS,
       disabled: !chalkLeeCanSetBlockStyle(state, `heading-${value}`)
-    }, ...value === 1 ? roleOptions(["subtitle"], "") : []]),
-    // A selection is read as questions the way a pasted paper is; one line becomes one question, of 一类 or a class
-    // numbered apart.
-    ...categories.map(category => category === CHALKLEE_ORDINARY_CATEGORY ? {
-      value: "question", label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: " ",
-      disabled: !(question?.kind === "make" || chalkLeeCanSetBlockStyle(state, "question"))
-    } : {
-      value: chalkLeeCategoryChoice(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: " ",
-      disabled: !chalkLeeCanSetCategory(state)
-    }),
+    }, ...value === 1 ? roleOptions(["subtitle"], HEADINGS) : []]),
+    { value: "paragraph", label: "正文", meta: key(0), group: BODY },
+    ...frameOptions(frames, more, "body", BODY),
+    ...roleOptions(ROLES.filter(name => name !== "subtitle"), BODY),
+    ...[{ value: "ordered", label: "有序列表", group: BODY }, { value: "bullet", label: "无序列表", group: BODY }].filter(option => list(option.value)),
+    // A selection is read as questions the way a pasted paper is; one line becomes one question, of any kind.
+    ...questionOptions(state, offers.questionKinds ?? [], category => category === CHALKLEE_ORDINARY_CATEGORY ? "question" : chalkLeeCategoryChoice(category),
+      category => category === CHALKLEE_ORDINARY_CATEGORY ? question?.kind === "make" || chalkLeeCanSetBlockStyle(state, "question") : chalkLeeCanSetCategory(state)),
     ...question?.kind === "join" && question.name ? [{
-      value: CHALKLEE_TYPE_JOIN, label: `并入${question.name}`, group: " ", action: true,
+      value: CHALKLEE_TYPE_JOIN, label: `并入${question.name}`, group: QUESTIONS, action: true,
       title: `把选中的选项、答案和解析放回${question.name}`
     }] : [],
-    // What a paragraph is written for: 注释, 引用; then the 栏目: 知识, 学习目标, 注意, 方法.
-    ...roleOptions(ROLES.filter(name => name !== "subtitle"), "  "),
-    ...frameOptions(frames, more, "      ", Boolean(offers.knowledge), offers.frameKept),
-    ...[{ value: "ordered", label: "有序列表", group: "   " }, { value: "bullet", label: "无序列表", group: "   " }].filter(option => list(option.value)),
+    ...frames.length ? [...frameOptions(frames, more, "knowledge", KNOWLEDGE), newKind(CHALKLEE_KNOWLEDGE_KIND_VALUE, KNOWLEDGE, "如记忆口诀", CHALKLEE_KIND_NAME_LIMIT)] : [],
     ...moreOption(more, hidden)
   ];
 }
@@ -165,27 +161,20 @@ function lookOptions(look: ChalkLeeKindLookChoice | null | undefined): AppSelect
   ];
 }
 
-/** What a question is: `question` for 一类, or the class numbered apart it is. */
+/** What a question is: `question` for 普通题, or the kind numbered apart it is. */
 export function chalkLeeQuestionTypeValue(category: unknown): string {
   return isChalkLeeNumberedCategory(category) ? chalkLeeCategoryChoice(category) : "question";
 }
 
-/**
- * The choices for a whole question: each class of the document, and 正文 when the question can go back to the words
- * it was read from. `group` names the section when the tag says something else, as 题干 does in 排版.
- */
-export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, group = " ", look = null, typeset = null }: {
-  unmarkable: boolean; group?: string; look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null;
+/** The choices for a whole question: each kind of question, and 正文 when it can go back to the words it was read from. */
+export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, look = null, typeset = null, kinds = [] }: {
+  unmarkable: boolean; look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null; kinds?: readonly string[];
 }): AppSelectOption[] {
   return [
     // The paragraph of the question the caret is in, formatted by hand: its part (题干, 答案…) can take its look.
     ...lookOptions(look),
     ...typesetOption(typeset),
-    ...chalkLeeDocumentCategories(state.doc).map(category => ({
-      value: chalkLeeQuestionTypeValue(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group
-    })),
-    // A section of its own after the question's, whatever that is called.
-    { value: "paragraph", label: "正文", group: "\t", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" }
+    ...questionOptions(state, kinds, chalkLeeQuestionTypeValue, () => true),
+    { value: "paragraph", label: "正文", group: " ", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" }
   ];
 }
-

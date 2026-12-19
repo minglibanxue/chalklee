@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, normalizeChalkLeeDocument, validateChalkLeeSemantics, type ChalkLeeBoxStyle } from "@chalklee/format";
-import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, chalkLeeBoxMatchDescription, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "./layouts";
+import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, chalkLeeDocumentBoxStyle, type ChalkLeeLayout } from "./layouts";
 import { chalkLeeLayoutFromSampleDocument, chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords, DEFAULT_SAMPLE_BOX_LABEL, isLayoutSamplePath, isValidLayoutSamplePath } from "./layoutSample";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 
@@ -92,14 +92,6 @@ describe("a layout's sample paper", () => {
     expect(Object.values(saved.boxStyles ?? {}).some(style => style.frame?.label === "方法总结")).toBe(false);
   });
 
-  it("describes the matching rules of the default, the common and a template's own framed types", () => {
-    expect(chalkLeeBoxMatchDescription(DEFAULT_SAMPLE_BOX_LABEL, true)).toContain("默认用这个样式");
-    expect(chalkLeeBoxMatchDescription("注意")).toContain("易错");
-    expect(chalkLeeBoxMatchDescription("背景资料")).toBe("套用模板时，标题为“背景资料”的框自动使用");
-    expect(chalkLeeBoxMatchDescription("实验步骤", false, [])).toBe("套用模板时，标题为“实验步骤”的框自动使用");
-    expect(chalkLeeBoxMatchDescription("背景资料", false, ["阅读", "链接"])).toBe("套用模板时，标题为“背景资料”或含阅读、链接的框自动使用");
-  });
-
   it("saves, reloads and applies custom matching keywords, including clearing built-in keywords", () => {
     const base = CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === "简线")!;
     const labStyle: ChalkLeeBoxStyle = {
@@ -118,7 +110,9 @@ describe("a layout's sample paper", () => {
     const sample = chalkLeeLayoutSampleDocument(withLab);
     const loadedKeywords = chalkLeeSampleBoxKeywords(sample, withLab);
     const saved = chalkLeeLayoutFromSampleDocument(sample, "物理讲义", { boxKeywordsById: loadedKeywords });
-    expect(saved.boxKeywords).toEqual({ "box.custom": ["实验", "现象", "器材"], "box.note": [] });
+    // Each style says what it is for itself now.
+    expect(saved.boxKeywords).toBeUndefined();
+    expect([saved.boxStyles!["box.custom"].appliesTo, saved.boxStyles!["box.note"].appliesTo, saved.boxStyles!["box.method"].appliesTo]).toEqual([["实验", "现象", "器材"], [], undefined]);
 
     const doc = createEmptyChalkLeeDocument("物理课");
     doc.content.content.push(

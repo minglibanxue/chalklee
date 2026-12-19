@@ -1,4 +1,4 @@
-import { chalkLeeBoxedQuestionsByClass, isChalkLeeNumberedCategory, chalkLeeCategoryFixedName, chalkLeeCategoryNumberText, chalkLeeCategoryNumberWrapper, chalkLeeCategoryNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeCategoryCount, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
+import { chalkLeeBoxedQuestionsByClass, isChalkLeeNumberedCategory, chalkLeeCategoryFixedName, chalkLeeCategoryNumberText, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeCategoryCount, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
 
 type NumberedNode = { type?: string; attrs?: Record<string, unknown>; content?: NumberedNode[] };
 
@@ -347,7 +347,7 @@ export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: Ch
         const id = String(node.attrs?.id ?? ""), category = counter.category(node);
         if (category !== null) {
           categories.set(id, category);
-          const number = node.attrs?.number as { mode?: string; label?: unknown } | undefined, look = chalkLeeCategoryNumbering(table, node.attrs?.category);
+          const number = node.attrs?.number as { mode?: string; label?: unknown } | undefined, look = chalkLeeQuestionNumbering(table, node.attrs);
           const written = number?.mode === "fixed" ? String(number.label ?? "").trim() : "";
           // A number of its own is written as its class writes its numbers, as on the paper (5 as 例5).
           if (look && written) {

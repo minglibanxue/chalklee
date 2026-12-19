@@ -1,5 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberName, type ChalkLeeCategoryCount, type ChalkLeeStyleTable } from "@chalklee/format";
+import { chalkLeeCategoryNumberText, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberName, type ChalkLeeCategoryCount, type ChalkLeeStyleTable } from "@chalklee/format";
 
 /**
  * How a teacher names each question and group, by id, from the numbers the paper prints (chalkLeeQuestionCounter):
@@ -32,7 +32,7 @@ function questionNumbers(doc: ProseMirrorNode) {
   const categoryNameOf = (node: ProseMirrorNode, count: ChalkLeeCategoryCount | null) => {
     const number = node.attrs.number as { mode?: string } | null;
     if (count === null || number?.mode === "none" || number?.mode === "fixed") return null;
-    const look = chalkLeeCategoryNumbering(styles, node.attrs.category);
+    const look = chalkLeeQuestionNumbering(styles, node.attrs);
     return look ? chalkLeeCategoryNumberText(look, count.count, count.lead) : null;
   };
   // The number a question shows: its own label, its place, or none.

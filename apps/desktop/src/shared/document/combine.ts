@@ -1,4 +1,4 @@
-import { CHALKLEE_SCHEMA_VERSION, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
+import { CHALKLEE_SCHEMA_VERSION, chalkLeeCategoryNumberText, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
 import { questionCitation } from "./citation";
 import { questionPaperCitationOf } from "../questionBank/search";
@@ -47,7 +47,7 @@ function printedNumbers(blocks: readonly Node[], styles: ChalkLeeFrameNumberSour
   const count = (question: Node) => {
     const place = counter.next(question), frame = counter.frame(question);
     // 二类、三类 count their own questions, which print the class's prefix: 例2.
-    const category = counter.category(question), look = category ? chalkLeeCategoryNumbering(table, question.attrs?.category) : null;
+    const category = counter.category(question), look = category ? chalkLeeQuestionNumbering(table, question.attrs) : null;
     const mode = (question.attrs?.number as { mode?: string } | undefined)?.mode;
     const name = category && look && mode !== "fixed" && mode !== "none" ? chalkLeeCategoryNumberText(look, category.count, category.lead) : undefined;
     printed.set(question, { place, frame, ...(name ? { name } : {}) });

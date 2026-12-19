@@ -668,6 +668,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const typesetSideRef = useRef<(on: boolean) => void>(() => undefined);
   const typesetSide = useCallback((on: boolean) => typesetSideRef.current(on), []);
   const pluginCenter = usePluginCenter({ notify: message => notify(message), onInstalled: id => { pluginCenter.setSelectedId(id); showPlaceRef.current("plugins"); } });
+  const showKnowledgeInBankRef = useRef<(title: string) => void>(() => undefined);
   const questionInspector = useMemo(() => ({
     host: questionSettingsHost,
     setHost: setQuestionSettingsHost,
@@ -685,8 +686,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     propertiesAvailable: !documentOnly,
     showProperties: showQuestionProperties,
     typesetSide,
+    showKnowledgeInBank: !documentOnly && workspace ? (title: string) => showKnowledgeInBankRef.current(title) : undefined,
     askAssistant: documentOnly ? undefined : askAssistant
-  }), [documentOnly, questionSettingsHost, documentStylesHost, documentTidyHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
+  }), [documentOnly, Boolean(workspace), questionSettingsHost, documentStylesHost, documentTidyHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
@@ -2509,6 +2511,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showPlace("documents");
   }
 
+  /** A paper's piece of knowledge in 本地搜索: the knowledge with its name, in a tab of its own. */
+  showKnowledgeInBankRef.current = title => {
+    library.showConditions({ query: title, filters: EMPTY_LIBRARY_FILTERS, selection: ALL_QUESTIONS, matchAll: false, kind: "knowledge" });
+    showPlace("library");
+  };
+
   function closeBankBeside(restoreSidebars = true) {
     if (restoreSidebars) {
       if (bankBeside?.restoreLeft) setSidebarOpen(true);
@@ -4093,7 +4101,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     && (!pickedKnowledgeCount || Boolean(viewerController?.insertBasket))
     && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
   // Where the questions taken out are listed, the bar puts them back; everywhere else it takes them out.
-  // When only knowledge is ticked, the bar offers “不是知识” instead; mixed picks leave that action out.
+  // Knowledge is taken out by a change of its own, so mixed picks leave that action out.
   const pickRestores = libraryPlace && library.selection.scope === "removed";
   const pickRemoval: "remove" | "restore" | "dismiss-knowledge" | null = pickedKnowledgeCount === 0
     ? (questionRemovals ? pickRestores ? "restore" : "remove" : null)
@@ -4108,7 +4116,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const { undoId } = await window.chalkLee.dismissKnowledge(picks.map(item => ({ path: item.path, knowledgeId: item.questionId })));
         setQuestionPicks([]);
         const count = picks.length;
-        const text = count === 1 && picks[0].label ? `已从知识中去掉“${picks[0].label}”` : `已从知识中去掉 ${count} 条`;
+        const text = count === 1 && picks[0].label ? `“${picks[0].label}”已移出题库` : `已把 ${count} 条知识移出题库`;
         if (libraryPlaceRef.current) {
           setLibraryNotice(current => ({
             id: (current?.id ?? 0) + 1,
@@ -4163,7 +4171,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   async function setPickedCategory(choice: { category: ChalkLeeQuestionCategory | null; name: string } | null) {
     const picks = questionPicks;
     if (!picks.length || pickBusy) return;
-    const shown = choice?.name ?? "一类题";
+    const shown = choice?.name ?? "普通题";
     // Questions of the open document change in it, as one step to undo, numbered and styled by their 题类 at once.
     if (!libraryPlace && activeTab && viewerController?.setQuestionCategory && picks.every(pick => pick.path === activeTab.file.path)
       && (choice === null || choice.category !== null)) {
@@ -4175,7 +4183,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const failed: string[] = [];
     try {
       for (const pick of picks) {
-        // Each document sets the same class: 二类题 is the second in every document.
+        // Each document has its own questions of the kind, added to it where it has none yet.
         try { await window.chalkLee.updateQuestionAttributes(pick.path, pick.questionId, { categoryName: choice?.name ?? null }); }
         catch { failed.push(pick.label || pick.questionId); }
       }
@@ -4183,7 +4191,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const done = picks.length - failed.length;
       notify(failed.length
         ? `已设好 ${done} 题，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
-        : `已把 ${done} 题设为${name ?? "一类题"}`);
+        : `已把 ${done} 题设为${name ?? "普通题"}`);
     } finally { setPickBusy(false); }
   }
   const pickBar = picksShown ? (

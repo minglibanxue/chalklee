@@ -115,6 +115,8 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.questionNumbering ? { questionNumbering: layout.questionNumbering } : {}),
       ...(layout.pageDecorations ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.tableStyle ? { tableStyle: layout.tableStyle } : {}),
+      ...(layout.difficultyStyle ? { difficultyStyle: layout.difficultyStyle } : {}),
+      ...(layout.citationStyle ? { citationStyle: layout.citationStyle } : {}),
       ...(layout.styles ? { styles: layout.styles } : {})
     }
   };

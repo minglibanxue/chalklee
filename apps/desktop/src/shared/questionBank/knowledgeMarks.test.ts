@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, knowledgeShownBlocks, searchKnowledge } from "./knowledge";
-import { knowledgeInsertLevel, knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeDetails, withKnowledgeLevel, withKnowledgeMarks, withKnowledgeRange, withoutKnowledge } from "./knowledgeMarks";
+import { knowledgeInsertLevel, knowledgeItemsFrom, knowledgeMarkState, knowledgeMarksFor, knowledgeOutline, sameKnowledgeMarks, withKnowledgeDetails, withKnowledgeLevel, withKnowledgeMarks, withKnowledgeRemoved, withoutKnowledge } from "./knowledgeMarks";
 import { prepareKnowledgeInsertion } from "./questionCopy";
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -17,8 +17,9 @@ const question = (id: string, stem: string, tags: string[] = []) => ({
 
 function documentWith(content: unknown[], marked = false): ChalkLeeDocument {
   const document = createEmptyChalkLeeDocument("讲义");
+  // As documents made before knowledge was said on its blocks are: it is found by their headings.
   document.content.content = content as ChalkLeeDocument["content"]["content"];
-  if (marked) document.metadata.knowledgeMarked = true;
+  if (!marked) delete document.metadata.knowledgeMarked;
   return document;
 }
 
@@ -51,7 +52,7 @@ describe("marked knowledge", () => {
     expect(knowledgeBlocks(document, file.relativePath, "k1")!.blocks.map(block => (block.attrs as { id: string }).id)).toEqual(["k1", "m1", "m1p", "big"]);
   });
 
-  it("names words set as knowledge by their own words, not by the 知识 栏目 they are in", () => {
+  it("names knowledge in a block printed 知识 by its own words", () => {
     const document = documentWith([
       box("kb", "知识", paragraph("kbp", "同旁内角互补，两直线平行。")),
       heading("h", 2, "【考点】平行线的判定", { knowledge: { lastBlockId: "hb" } }),
@@ -256,27 +257,8 @@ describe("knowledge changed by hand", () => {
     expect(grades(withKnowledgeMarks(seventh, many))[1]).toEqual(["k2", ["a", "b", "c", "d", "e", "f"], [7], [8]]);
   });
 
-  it("makes selected blocks one piece, taking in the pieces inside and ending the one above before it", () => {
-    const named = withKnowledgeMarks(handout(), withKnowledgeDetails(handout(), file.relativePath, "m1", { title: "滑片" })!);
-    // From 【考点一】 over 方法提炼: it goes in, and its name with it.
-    const widened = withKnowledgeMarks(named, withKnowledgeRange(named, file.relativePath, "k1", "big")!);
-    expect(pieces(widened)).toEqual([["k1", "滑片", 4], ["k2", "【考点二】开关通断", 2]]);
-    // From 方法提炼 to the box again: the piece above now ends before it.
-    const narrowed = withKnowledgeMarks(widened, withKnowledgeRange(widened, file.relativePath, "m1", "big")!);
-    expect(pieces(narrowed)).toEqual([["k1", "滑片", 1], ["m1", "◆方法提炼", 3], ["k2", "【考点二】开关通断", 2]]);
-    // Already one piece, over a question, or starting at a question: nothing to do.
-    expect(withKnowledgeRange(narrowed, file.relativePath, "m1", "big")).toBeNull();
-    expect(withKnowledgeRange(narrowed, file.relativePath, "m1p", "q1")).toBeNull();
-    expect(withKnowledgeRange(narrowed, file.relativePath, "q1", "q2")).toBeNull();
-    // A plain paragraph of the 课后作业 section can be made knowledge by hand.
-    const exercise = withKnowledgeMarks(narrowed, withKnowledgeRange(narrowed, file.relativePath, "exp", "exp")!);
-    expect(pieces(exercise).map(([id]) => id)).toEqual(["k1", "m1", "k2", "exp"]);
-    expect(chalkLeeSchemaErrors(exercise)).toEqual([]);
-
-    // Batch dismiss takes out several pieces in one document pass without disturbing the rest.
-    const batch = withKnowledgeMarks(exercise, withoutKnowledge(exercise, file.relativePath, ["m1", "exp"])!);
-    expect(pieces(batch).map(([id]) => id)).toEqual(["k1", "k2"]);
-    // Same in an unmarked document: only the named pieces are left out while the remaining ones become marked.
+  it("takes several pieces out at once, leaving the rest", () => {
+    // In an unmarked document only the named pieces are left out, while the remaining ones become marked.
     const unmarked = documentWith([
       heading("a", 2, "考点一 欧姆定律"), paragraph("ap", LONG),
       heading("b", 2, "考点二 电功率"), paragraph("bp", LONG),
@@ -284,6 +266,54 @@ describe("knowledge changed by hand", () => {
     ]);
     const reduced = withKnowledgeMarks(unmarked, withoutKnowledge(unmarked, file.relativePath, ["a", "c"])!);
     expect(pieces(reduced).map(([id]) => id)).toEqual(["b"]);
+    const rest = withKnowledgeMarks(reduced, withoutKnowledge(reduced, file.relativePath, ["b"])!);
+    expect(pieces(rest)).toEqual([]);
+    expect(chalkLeeSchemaErrors(rest)).toEqual([]);
+  });
+});
+
+describe("blocks that are knowledge by their kind", () => {
+  const block = (id: string, kind: string, value: string, attrs: Record<string, unknown> = {}) => ({ type: "box", attrs: { id, kind, ...attrs }, content: value ? [paragraph(`${id}p`, value)] : [{ type: "paragraph", attrs: { id: `${id}p` } }] });
+
+  it("are pieces each by itself, however short, named by the heading they are under or by what is printed on them", () => {
+    const document = documentWith([
+      heading("title", 1, "第1讲 三角形的性质"), heading("h", 2, "要点梳理"),
+      block("a", "知识要点", "内角和是 180°。"), block("b", "方法", "遇中点，倍长中线。"), block("c", "方法", "见角平分线，作垂线。", { label: "大招" }),
+      heading("e", 2, "例题精讲"), block("d", "注意", "别漏掉负根。"), block("goal", "学习目标", "掌握内角和定理。"),
+      { type: "box", attrs: { id: "q", kind: "方法" }, content: [question("q1", "已知三角形 ABC……")] }, block("empty", "方法", "")
+    ], true);
+    const entries = extractKnowledgeEntries(document, file);
+    // 学习目标 is 正文 in a frame; a frame round a question is not knowledge; an empty one has nothing to list yet.
+    expect(entries.map(entry => [entry.knowledgeId, entry.kind, entry.title])).toEqual([
+      ["a", "知识要点", "要点梳理"], ["b", "方法", "要点梳理"], ["c", "方法", "大招"], ["d", "注意", "别漏掉负根。"]
+    ]);
+    // The heading it takes its name from is not part of it.
+    expect(knowledgeBlocks(document, file.relativePath, "a")!.blocks.map(item => (item.attrs as { id: string }).id)).toEqual(["a"]);
+    expect(entries[2].trail).toEqual(["第1讲 三角形的性质", "要点梳理"]);
+    const found = searchKnowledge(entries.map(indexKnowledgeEntry), { query: "", kind: "方法" }, {});
+    expect(found.items.map(item => item.knowledgeId).sort()).toEqual(["b", "c"]);
+    // The kinds listed are what choosing another would show.
+    expect(found.facets.kinds).toEqual([{ value: "方法", count: 2 }, { value: "知识要点", count: 1 }, { value: "注意", count: 1 }]);
+  });
+
+  it("join what an older document holds under its headings without changing it, each word listed once", () => {
+    const content = (handout().content.content as unknown[]).slice();
+    content.splice(4, 0, block("tip", "注意", "滑片移到端点时电阻最大。"));
+    const document = documentWith(content);
+    expect(extractKnowledgeEntries(document, file).map(entry => [entry.knowledgeId, entry.kind ?? null])).toEqual([["m1", null], ["tip", "注意"], ["k2", null]]);
+    expect(knowledgeBlocks(document, file.relativePath, "m1")!.blocks.map(item => (item.attrs as { id: string }).id)).toEqual(["m1", "m1p", "big"]);
+    expect(extractKnowledgeEntries(document, file)[0].text).not.toContain("滑片移到端点");
+  });
+
+  it("leave the question bank and come back with the document's words unchanged", () => {
+    const document = documentWith([block("a", "方法", "遇中点，倍长中线。", { knowledge: { tags: ["全等三角形"] } }), block("b", "注意", "别漏掉负根。")], true);
+    const out = withKnowledgeMarks(document, withoutKnowledge(document, file.relativePath, "a")!);
+    expect(extractKnowledgeEntries(out, file).map(entry => entry.knowledgeId)).toEqual(["b"]);
+    expect((out.content.content[0] as { attrs: Record<string, unknown> }).attrs).toMatchObject({ kind: "方法", knowledge: { removed: true } });
+    expect(JSON.stringify(out.content.content[0])).toContain("遇中点，倍长中线。");
+    expect(chalkLeeSchemaErrors(out)).toEqual([]);
+    const back = withKnowledgeMarks(out, withKnowledgeRemoved(out, ["a"], false)!);
+    expect(extractKnowledgeEntries(back, file)[0]).toMatchObject({ knowledgeId: "a", tags: ["全等三角形"] });
   });
 });
 
@@ -311,6 +341,28 @@ describe("knowledge shown and put in elsewhere", () => {
     expect(named.nodes[0].attrs!.knowledge).toEqual({ tags: ["整除"], lastBlockId: "node_2" });
     const found = prepareKnowledgeInsertion({ nodes: [heading("k", 2, "整除的性质", { knowledge: { title: "整除的性质", lastBlockId: "x" } }), paragraph("kp", LONG)], assets: [] }, { document: target, manifest: { assets: [] } }, id);
     expect(found.nodes[0].attrs!.knowledge).toEqual({ lastBlockId: "node_4" });
+  });
+
+  it("stays the kind it was and takes the look of that kind where it goes", () => {
+    const target = documentWith([paragraph("p", LONG)], true);
+    const { appearance } = target;
+    appearance.boxStyles = {
+      "box.main": { frame: { label: "要点", design: "line" } },
+      "box.method": { name: "方法", frame: { label: "方法", design: "line" } }
+    } as never;
+    appearance.defaults = { ...appearance.defaults, boxStyleRef: "box.main" };
+    const copied = (attrs: Record<string, unknown>) => prepareKnowledgeInsertion(
+      { nodes: [{ type: "box", attrs: { id: "b", styleRef: "box.elsewhere", ownStyle: true, ...attrs }, content: [paragraph("bp", "先化简再合并")] }] as never, assets: [] },
+      { document: target, manifest: { assets: [] } }, () => "n").nodes[0].attrs!;
+    expect(copied({ kind: "解题方法" })).toEqual(expect.objectContaining({ kind: "解题方法", styleRef: "box.method", label: "解题方法" }));
+    expect(copied({ kind: "解题方法" })).not.toHaveProperty("ownStyle");
+    // A kind no style is for takes the default's, under its own name; a name cleared on the paper stays cleared.
+    const plain = copied({ kind: "记忆口诀", label: "" });
+    expect(plain).toEqual(expect.objectContaining({ kind: "记忆口诀", label: "" }));
+    expect(plain).not.toHaveProperty("styleRef");
+    // With blocks of the kind already there, it looks as they do.
+    target.content.content.push({ type: "box", attrs: { id: "there", kind: "记忆口诀", styleRef: "box.method" }, content: [paragraph("tp", LONG)] } as never);
+    expect(copied({ kind: "记忆口诀" })).toEqual(expect.objectContaining({ styleRef: "box.method", label: "记忆口诀" }));
   });
 
   it("starts beside knowledge before it, else one level under the heading before it", () => {

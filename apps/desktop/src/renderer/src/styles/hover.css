@@ -195,6 +195,7 @@
     .chalklee-paper-version > button[aria-checked="true"],
     .chalklee-view-settings-segment > button[aria-checked="true"],
     .chalklee-paper-element-segment > button[aria-checked="true"],
+    .chalklee-kind-scope-switch > button[aria-checked="true"],
     .chalklee-toolbar-split-tray:not(.is-single) > .chalklee-toolbar-source-trigger.active
   ):hover {
     color: var(--cm-theme-accent-ink);

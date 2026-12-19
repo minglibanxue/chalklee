@@ -127,6 +127,6 @@ describe("question citations on the paper", () => {
     const example = patchAgentQuestions(document, [{ questionId: "q1", patch: { attrs: { category: 2 } } }]);
     expect(example.content.content[0].attrs).toMatchObject({ category: 2 });
     expect(patchAgentQuestions(example, [{ questionId: "q1", patch: { attrs: { category: 1 } } }]).content.content[0].attrs).not.toHaveProperty("category");
-    expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { category: 3 } } }])).toThrow("小题跟着所在的大题分类");
+    expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { category: 3 } } }])).toThrow("小题跟着所在的大题，种类");
   });
 });

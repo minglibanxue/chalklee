@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
+import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeDocumentBoxStyle, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
 const box = (id: string, attrs: Partial<ChalkLeeBoxNode["attrs"]>, line: string): ChalkLeeBoxNode => ({ type: "box", attrs: { id, ...attrs }, content: [text(`${id}_p`, line)] });
@@ -270,36 +270,112 @@ describe("ChalkLee layouts", () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) expect([layout.name, valid(applyChalkLeeLayout(handout(), layout))]).toEqual([layout.name, []]);
   });
 
-  it("matches classes by which they are when a template is taken, keeps the document's own, and joins one printing alike", () => {
-    const question = (id: string, category: number) => ({ type: "question", attrs: { id, number: { mode: "auto" }, category },
-      content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [text(`${id}_p`, "计算。")] }] });
+  const question = (id: string, category: number) => ({ type: "question", attrs: { id, number: { mode: "auto" }, category },
+    content: [{ type: "questionStem", attrs: { id: `${id}_stem` }, content: [text(`${id}_p`, "计算。")] }] });
+
+  it("gives each kind of question the class the template has for its name, what it is called and prints staying the document's", () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance = { ...document.appearance, styles: { version: 1, paragraphs: {
-      "q.3.stem": { id: "q.3.stem", name: "三类题的题干", look: { color: "#aa0000" } }, "q.4": { id: "q.4", name: "四类题", look: { fontWeight: "bold" } }
-    }, categories: { 3: { label: "练" }, 4: { label: "跟踪训练" }, 5: { label: "巩" } } } };
-    document.content.content = [question("a", 2), question("b", 3), question("c", 4), question("d", 5)] as never;
-    const template: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "同事的模板", styles: { version: 1, paragraphs: {}, categories: { 2: { label: "例题" }, 3: { label: "巩" } } } };
+      "q.3.stem": { id: "q.3.stem", name: "练的题干", look: { color: "#aa0000" } }, "q.6": { id: "q.6", name: "阅读", look: { fontWeight: "bold" } }
+    }, categories: { 2: { label: "典例" }, 3: { label: "练" }, 4: { label: "跟踪训练" }, 5: { label: "变式", numberStyle: "sub" }, 6: { label: "阅读" } } } };
+    document.content.content = [question("a", 2), question("b", 3), question("c", 4), question("d", 5), question("e", 6)] as never;
+    const template: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "同事的模板", boxStyles: {}, styles: { version: 1, paragraphs: {},
+      categories: { 2: { label: "例题", color: "#111111" }, 3: { label: "巩", color: "#222222" }, 4: { label: "压轴", color: "#333333" } } } };
     const taken = applyChalkLeeLayout(document, template);
-    const kinds = (taken.content.content as ChalkLeeQuestionNode[]).map(node => node.attrs.category);
-    // 二类 and 三类 take what the template sets of them, so 练 prints 巩 now; 四类, which the template does not have,
-    // stays the document's 跟踪训练; the document's own 巩 joins the template's. A template that sets only classes
-    // leaves the paragraphs' looks as they were.
-    expect(kinds).toEqual([2, 3, 4, 3]);
-    expect(taken.appearance.styles?.categories).toEqual({ 2: { label: "例题" }, 3: { label: "巩" }, 4: { label: "跟踪训练" } });
-    expect(Object.keys(taken.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.4"]);
+    expect((taken.content.content as ChalkLeeQuestionNode[]).map(node => node.attrs.category)).toEqual([2, 3, 4, 5, 6]);
+    // 典例 is an example, 练, 跟踪训练 and 变式 practice; 阅读 is nothing the template has. Its 压轴 is offered beside them.
+    expect(taken.appearance.styles?.categories).toEqual({ 2: { label: "典例", color: "#111111" }, 3: { label: "练", color: "#222222" },
+      4: { label: "跟踪训练", color: "#222222" }, 5: { label: "变式", numberStyle: "sub", color: "#222222" }, 6: { label: "阅读" },
+      7: { kind: "压轴", label: "压轴", color: "#333333" } });
+    // A template that sets only classes leaves the paragraphs' looks as they were.
+    expect(Object.keys(taken.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.6"]);
     expect(valid(taken)).toEqual([]);
-    // One with looks of its own replaces the document's: 三类 looks as the template's now.
-    const full = applyChalkLeeLayout(document, { ...template, styles: { ...template.styles!, paragraphs: { body: { id: "body", name: "正文", look: { fontSizePt: 11 } } } } });
-    expect(Object.keys(full.appearance.styles?.paragraphs ?? {})).toEqual(["body", "q.4"]);
-    // A built-in template draws 二类、三类 in its frames and keeps their numbers; a frame its look does not have goes.
+    // Taken again it changes nothing.
+    expect(applyChalkLeeLayout(taken, template, template)).toEqual(taken);
+    // One with looks of its own replaces the document's for the kinds it has a class for.
+    const full = applyChalkLeeLayout(document, { ...template, styles: { ...template.styles!, paragraphs: {
+      body: { id: "body", name: "正文", look: { fontSizePt: 11 } }, "q.3.stem": { id: "q.3.stem", name: "题干", look: { italic: true } } } } });
+    expect(Object.fromEntries(Object.entries(full.appearance.styles?.paragraphs ?? {}).map(([key, style]) => [key, style.look]))).toEqual({
+      body: { fontSizePt: 11 }, "q.3.stem": { italic: true }, "q.4.stem": { italic: true }, "q.5.stem": { italic: true }, "q.6": { fontWeight: "bold" } });
+    // A built-in template draws 例题 and 练习 in its frames; in one without them the frames go.
     const framed = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(item => item.boxStyles?.["box.practice"])!);
-    expect(framed.appearance.styles?.categories?.[2]).toEqual({ boxStyleRef: "box.example" });
-    expect(framed.appearance.styles?.categories?.[3]).toEqual({ label: "练", boxStyleRef: "box.practice" });
-    expect(Object.keys(framed.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.4"]);
+    expect(framed.appearance.styles?.categories?.[2]).toEqual({ label: "典例", boxStyleRef: "box.example" });
+    expect(framed.appearance.styles?.categories?.[4]).toEqual({ label: "跟踪训练", boxStyleRef: "box.practice" });
     expect(applyChalkLeeLayout(framed, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.styles?.categories?.[3]).toEqual({ label: "练" });
     // A template without styles of its own leaves the document its classes.
     const plain = applyChalkLeeLayout(document, { ...template, styles: undefined });
     expect(plain.appearance.styles?.categories).toEqual(document.appearance.styles?.categories);
-    expect(Object.keys(plain.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.4"]);
+    expect(Object.keys(plain.appearance.styles?.paragraphs ?? {})).toEqual(["q.3.stem", "q.6"]);
+  });
+
+  it("finds a kind's class by the words a teacher wrote for it, and takes the last template's look off a kind the next has none for", () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.styles = { version: 1, paragraphs: {}, categories: { 4: { label: "阅读" } } };
+    document.content.content = [question("a", 4)] as never;
+    const first: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "语文", styles: { version: 1, paragraphs: {}, categories: { 2: { color: "#111111", appliesTo: ["阅读"] } } } };
+    const taken = applyChalkLeeLayout(document, first);
+    expect(taken.appearance.styles?.categories?.["4"]).toEqual({ label: "阅读", color: "#111111", appliesTo: ["阅读"] });
+    const next = applyChalkLeeLayout(taken, { ...first, name: "数学", styles: { version: 1, paragraphs: {}, categories: { 3: { color: "#222222" } } } }, first);
+    expect(next.appearance.styles?.categories?.["4"]).toEqual({ label: "阅读" });
+  });
+
+  it("saves a template that keeps all its parent has, with the document's names for it and its kinds' own looks beside", () => {
+    const frame = (label: string, color: string): ChalkLeeBoxStyle => ({ border: { style: "solid", widthPt: 1, color }, frame: { label, design: "line", labelPosition: "top-left", labelStyle: "plain" } });
+    const parent: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "母版", boxStyleRef: "box.base",
+      boxStyles: { "box.base": { backgroundColor: "#f0f0f0" }, "box.knowledge": frame("要点", "#111111"), "box.method": frame("方法", "#222222") },
+      styles: { version: 1, paragraphs: { "q.2.stem": { id: "q.2.stem", name: "题干", look: { italic: true } } }, categories: { 2: { color: "#333333" }, 3: { color: "#444444" } } } };
+    const box = (id: string, label: string, more = {}) => ({ type: "box", attrs: { id, label, ...more }, content: [text(`${id}_p`, "内容")] });
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.styles = { version: 1, paragraphs: {}, categories: { 2: { label: "典例" }, 4: { label: "阅读" } } };
+    document.content.content = [box("k", "知识要点"), box("f", "记忆口诀"), box("g", "背景资料"), question("a", 2), question("b", 4)] as never;
+    const taken = applyChalkLeeLayout(document, parent);
+    const refs = () => Object.fromEntries(taken.content.content.flatMap(node => node.type === "box" ? [[node.attrs.id, node.attrs.styleRef]] : []));
+    expect(refs()).toEqual({ k: "box.knowledge", f: undefined, g: undefined });
+    // 记忆口诀 is given 要点's look, 背景资料 and 阅读 looks of their own; 方法 has nothing of its kind here.
+    (taken.content.content[1] as { attrs: { styleRef: string } }).attrs.styleRef = "box.knowledge";
+    (taken.content.content[2] as { attrs: { styleRef: string } }).attrs.styleRef = "box.own";
+    taken.appearance.boxStyles!["box.own"] = { ...frame("方法", "#555555"), basedOn: "box.method" };
+    taken.appearance.styles!.categories!["4"] = { label: "阅读", color: "#666666" };
+    const saved = chalkLeeLayoutFromDocument(taken, "子版", { parent });
+    expect(Object.entries(saved.boxStyles!).map(([ref, style]) => [ref, style.frame?.label, style.border?.color, style.appliesTo?.includes("记忆口诀")])).toEqual([
+      ["box.base", undefined, undefined, undefined], ["box.knowledge", "要点", "#111111", true], ["box.method", "方法", "#222222", undefined], ["box.custom", "背景资料", "#555555", undefined]]);
+    expect(saved.boxStyles!["box.custom"].basedOn).toBeUndefined();
+    expect(saved.boxStyles!["box.knowledge"].appliesTo).toContain("定理");
+    // 典例 takes 二类's look as it did; 阅读 is a class of its own.
+    expect(saved.styles?.categories).toEqual({ 2: { color: "#333333" }, 3: { color: "#444444" }, 4: { label: "阅读", color: "#666666" } });
+    expect(saved.styles?.paragraphs["q.2.stem"].look).toEqual({ italic: true });
+    // The document looks as it does in the template saved from it.
+    const again = applyChalkLeeLayout(taken, saved, parent);
+    const look = (document: typeof taken) => document.content.content.flatMap(node => node.type === "box" ? [chalkLeeDocumentBoxStyle(document.appearance, node.attrs.styleRef).border?.color] : []);
+    expect(look(again)).toEqual(look(taken));
+    expect(again.appearance.styles?.categories?.["4"]).toEqual({ label: "阅读", color: "#666666" });
+  });
+
+  it("takes the last template's numbers off with it, and leaves what the teacher set, in a template that only frames questions", () => {
+    const classes = (categories: object): ChalkLeeLayout["styles"] => ({ version: 1, paragraphs: {}, categories } as never);
+    const slanted: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "甲", styles: classes({ 2: { numberLook: "slash" }, 3: { numberLook: "slash", color: "#111111" } }) };
+    const framed: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "乙", boxStyles: { "box.example": {}, "box.practice": {} }, styles: classes({ 2: { boxStyleRef: "box.example" }, 3: { boxStyleRef: "box.practice" } }) };
+    const document = applyChalkLeeLayout(createEmptyChalkLeeDocument("讲义"), slanted);
+    document.appearance.styles!.categories!["3"] = { ...document.appearance.styles!.categories!["3"], color: "#222222", label: "跟踪训练" };
+    expect(applyChalkLeeLayout(document, framed, slanted).appearance.styles?.categories).toEqual({
+      2: { boxStyleRef: "box.example" }, 3: { label: "跟踪训练", color: "#222222", boxStyleRef: "box.practice" }
+    });
+  });
+
+  it("keeps a block's own look in any template, and never leaves knowledge with nothing to tell it by", () => {
+    const own: ChalkLeeBoxStyle = { border: { style: "solid", widthPt: 2, color: "#aa0000" }, frame: { label: "方法", design: "line", labelPosition: "top-left", labelStyle: "plain" } };
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = { "box.own": own, "box.plain": { backgroundColor: "#eeeeee" } };
+    document.content.content = [
+      { type: "box", attrs: { id: "a", kind: "方法", label: "方法", styleRef: "box.own", ownStyle: true }, content: [text("a_p", "一")] },
+      { type: "box", attrs: { id: "b", kind: "方法", label: "", styleRef: "box.plain" }, content: [text("b_p", "二")] }
+    ] as never;
+    const template: ChalkLeeLayout = { ...CHALKLEE_BUILTIN_LAYOUTS[0], name: "素", boxStyles: { "box.method": { frame: { label: "方法", design: "line", labelPosition: "top-left", labelStyle: "plain" } } }, boxStyleRef: undefined };
+    const taken = applyChalkLeeLayout(document, template);
+    const [a, b] = taken.content.content as Array<{ attrs: { styleRef?: string; label?: string; ownStyle?: true } }>;
+    expect(a.attrs.ownStyle).toBe(true);
+    expect(chalkLeeDocumentBoxStyle(taken.appearance, a.attrs.styleRef).border?.color).toBe("#aa0000");
+    expect(b.attrs).toMatchObject({ styleRef: "box.method", label: "方法" });
+    expect(valid(taken)).toEqual([]);
   });
 });

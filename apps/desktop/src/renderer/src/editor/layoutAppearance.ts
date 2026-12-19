@@ -1,4 +1,4 @@
-import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
@@ -111,7 +111,7 @@ export function chalkLeeBoxStyleAppearance(style: ChalkLeeBoxStyle) {
 }
 
 /**
- * The frame look a class of questions has (二类题 in 例题框), or null for a class without one. 一类 may have one too:
+ * The frame look a class of questions has (例题 in a frame), or null for a class without one. 一类 may have one too:
  * each question boxed, its number still before its stem.
  */
 export function chalkLeeClassFrameName(layout: ChalkLeeEditorLayout | null | undefined, category: unknown): string | null {
@@ -120,11 +120,17 @@ export function chalkLeeClassFrameName(layout: ChalkLeeEditorLayout | null | und
   return ref && layout?.boxStyles?.[ref] ? ref : null;
 }
 
+/** The frame a question draws: its own, none when it is said to have none, or its class's. */
+export function chalkLeeQuestionFrameName(layout: ChalkLeeEditorLayout | null | undefined, category: unknown, ownLook: unknown): string | null {
+  const own = (ownLook as ChalkLeeQuestionOwnLook | null | undefined)?.boxStyleRef;
+  return own === "" ? null : own && layout?.boxStyles?.[own] ? own : chalkLeeClassFrameName(layout, category);
+}
+
 /** What a question of a framed class draws: its frame's look and the style it is named by; null when it has none. */
 export type ChalkLeeClassFrame = { name: string; style: Record<string, string | number>; frame: NonNullable<ReturnType<typeof chalkLeeBoxStyleAppearance>["runtimeFrame"]> };
 
-export function chalkLeeClassFrame(layout: ChalkLeeEditorLayout | null | undefined, category: unknown): ChalkLeeClassFrame | null {
-  const name = chalkLeeClassFrameName(layout, category);
+export function chalkLeeClassFrame(layout: ChalkLeeEditorLayout | null | undefined, category: unknown, ownLook?: unknown): ChalkLeeClassFrame | null {
+  const name = chalkLeeQuestionFrameName(layout, category, ownLook);
   if (!name) return null;
   const { runtimeStyle, runtimeFrame } = chalkLeeBoxStyleAppearance(layout!.boxStyles[name]);
   return runtimeFrame ? { name, style: runtimeStyle as Record<string, string | number>, frame: runtimeFrame } : null;

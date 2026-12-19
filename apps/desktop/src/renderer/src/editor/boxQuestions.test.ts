@@ -76,12 +76,11 @@ describe("questions in a box", () => {
     expect(read()).toEqual(initial);
   });
 
-  it("go into one box when selected, while a caret in a question still adds a box after it", () => {
+  it("go into no block of knowledge, while a caret in a question adds one after it", () => {
     const content = [question("A"), question("B"), p("tail")];
     const doc = schema.nodes.doc.create({}, content);
     const selected = state(content, 3, doc.child(0).nodeSize + doc.child(1).nodeSize - 3);
-    const framed = selected.apply(chalkLeeInsertBoxTransaction(selected, "随堂练习")!);
-    expect(ids(framed.doc)).toEqual(["box[A,B]", "tail"]);
+    expect(chalkLeeInsertBoxTransaction(selected, "随堂练习")).toBeNull();
     const caret = state(content, 3);
     expect(ids(caret.apply(chalkLeeInsertBoxTransaction(caret)!).doc).map(id => id.replace(/node_[^\]]*/, "new"))).toEqual(["A", "box[new]", "B", "tail"]);
   });

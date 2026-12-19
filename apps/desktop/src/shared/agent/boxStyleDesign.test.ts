@@ -19,7 +19,7 @@ describe("box styles written by ChalkLee AI", () => {
 
   it("refuse CSS that breaks the rules, naming the style", () => {
     expect(() => patchAgentDesign(document(), { boxStyles: { "box.web": { css: "[data-chalklee-box] { background: url(https://example.com/a.png); }" } } }))
-      .toThrow("栏目样式 box.web 的 css");
+      .toThrow("框样式 box.web 的 css");
     expect(() => patchAgentDesign(document(), { boxStyles: { "box.loose": { css: "p { color: red; }" } } })).toThrow("[data-chalklee-box]");
   });
 
@@ -86,6 +86,6 @@ describe("paragraph styles and classes by ChalkLee AI", () => {
     expect(framed.appearance.boxStyles?.["box.class-2"]).toEqual(grid.style);
     const unframed = patchAgentDesign(framed, { classes: { "2": { frame: null } } });
     expect(unframed.appearance.styles?.categories?.["2"]?.boxStyleRef).toBeUndefined();
-    expect(() => patchAgentDesign(document(), { classes: { "0": { label: "例" } } })).toThrow("第几类");
+    expect(() => patchAgentDesign(document(), { classes: { "0": { label: "例" } } })).toThrow("1 至 20");
   });
 });

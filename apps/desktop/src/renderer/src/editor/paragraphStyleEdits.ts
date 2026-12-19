@@ -18,10 +18,10 @@ export { CHALKLEE_ROLE_NAMES };
 export function chalkLeeStyleKeyLabel(key: string, styles?: ChalkLeeStyleTable): string {
   const heading = /^h([1-6])$/.exec(key);
   if (heading) return chalkLeeHeadingLevelName(Number(heading[1]));
-  // A class picked whole in 排版 (class.2) is called by its name: 二类题.
+  // A class picked whole in 排版 (class.2) is called by its name: 例题.
   const whole = /^class\.([0-9]+)$/.exec(key);
   if (whole) return chalkLeeCategoryName(styles, Number(whole[1]));
-  // A class's own looks: 二类题, and 二类题的题干.
+  // A class's own looks: 例题, and 例题的题干.
   const category = chalkLeeCategoryStyleKey(key);
   if (category) {
     const name = chalkLeeCategoryName(styles, category.category);

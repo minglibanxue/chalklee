@@ -29,7 +29,8 @@ const png = (byte: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, byte]);
 async function writePaper(file: string, questions: unknown[], assets: Array<{ id: string; data: Uint8Array }> = [], note?: string, knowledgeMarked = false) {
   const document: ChalkLeeDocument = createEmptyChalkLeeDocument(path.basename(file));
   if (note) document.metadata.note = note;
-  if (knowledgeMarked) document.metadata.knowledgeMarked = true;
+  // Unmarked, as documents made before knowledge was said on its blocks: it is found by their headings.
+  if (!knowledgeMarked) delete document.metadata.knowledgeMarked;
   document.content.content = questions as ChalkLeeDocument["content"]["content"];
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, await createChalkLeeArchive(document, assets.map(asset => ({ id: asset.id, path: `assets/${asset.id}.png`, mediaType: "image/png", data: asset.data }))));
@@ -326,7 +327,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(23);
+    expect(cache.version).toBe(24);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -341,7 +342,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(23);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(24);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();

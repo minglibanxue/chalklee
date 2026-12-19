@@ -57,18 +57,18 @@ describe("选题条", () => {
     expect(button("反选")).toBeUndefined();
   });
 
-  it("sets ticked questions to 一类, 二类 or 三类 at once, 一类 making them plain again", () => {
+  it("sets ticked questions to 普通题, 例题 or 练习 at once, 普通题 making them plain again", () => {
     const bar = show();
     const trigger = document.body.querySelector<HTMLButtonElement>(".question-pick-category .app-select-trigger");
     expect(trigger?.textContent).toBe("设为");
     press(trigger ?? undefined);
     const options = () => [...document.body.querySelectorAll<HTMLButtonElement>(".app-select-menu .app-select-option")];
     // With no document to go by, the three every document has: each document sets the same class.
-    expect(options().map(option => option.textContent)).toEqual(["一类题", "二类题", "三类题"]);
-    press(options().find(option => option.textContent === "三类题"));
-    expect(bar.onCategory).toHaveBeenLastCalledWith({ category: 3, name: "三类题" });
+    expect(options().map(option => option.textContent)).toEqual(["普通题", "例题", "练习"]);
+    press(options().find(option => option.textContent === "练习"));
+    expect(bar.onCategory).toHaveBeenLastCalledWith({ category: 3, name: "练习" });
     press(document.body.querySelector(".question-pick-category .app-select-trigger") ?? undefined);
-    press(options().find(option => option.textContent === "一类题"));
+    press(options().find(option => option.textContent === "普通题"));
     expect(bar.onCategory).toHaveBeenLastCalledWith(null);
   });
 

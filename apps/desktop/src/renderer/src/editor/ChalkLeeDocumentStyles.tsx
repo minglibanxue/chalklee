@@ -1,15 +1,16 @@
-import { CHALKLEE_KNOWLEDGE_WORD } from "./knowledgeBoxes";
 import type { Editor } from "@tiptap/core";
 import { type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeQuestionNumbering, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, PencilLine, Pilcrow, Plus, SquareMenu, Table2, Trash2, X, type LucideIcon } from "lucide-react";
+import { ChevronRight, CircleCheck, Hash, Heading, LayoutTemplate, Pilcrow, Plus, Table2, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
-import { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, chalkLeeBoxMatchDescription, chalkLeeLabelKind } from "../../../shared/document/layouts";
+import { chalkLeeLabelKind, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { CHALKLEE_STANDARD_SAMPLE_BOXES } from "../../../shared/document/layoutSample";
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
-import { chalkLeeBoxKinds } from "./boxKinds";
-import { ChalkLeeBoxProperties, ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
+import { chalkLeeBoxKinds, chalkLeeTemplateBoxStyles } from "./boxKinds";
+import { chalkLeeBoxGroup } from "../../../shared/document/blockKinds";
+import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
+import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
 import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
 import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
 import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel } from "./latinFont";
@@ -19,7 +20,7 @@ import { ChalkLeePalettes } from "./ChalkLeePalettes";
 import type { ChalkLeePalette } from "../../../shared/document/palettes";
 import { ChalkLeeBodyParagraph, ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeHeadingLevelsIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
-import { chalkLeeClassKey, chalkLeeDocumentCategories } from "./questionCategories";
+import { chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
@@ -27,15 +28,15 @@ import { CHALKLEE_TABLE_LOOKS } from "../../../shared/document/tableLooks";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { parseTemplateBoxKeywords, TEMPLATE_BOX_NAME_LIMIT, validateTemplateBoxName } from "./templateBoxes";
+import { TEMPLATE_BOX_NAME_LIMIT, validateTemplateBoxName } from "./templateBoxes";
 
 export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "tables" | "numbers" | "solutions";
 
 export interface ChalkLeeTemplateBoxItem {
   id: string;
   label: string;
-  styleLabel: string;
   isDefault: boolean;
+  /** The names the style is for, 适用于; none for 默认, which is for every other. */
   keywords: readonly string[];
 }
 
@@ -49,11 +50,11 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
 /**
  * “样式” in the document properties: every look of the whole document in one place, each a row naming the look in use
  * that opens its choices on a page of their own over the document's, so the pane stays short and nothing in it moves.
- * 模板 sets them all together; the rows after it change one part of it. In template editing, a top ChalkLee AI field
- * and the template's boxes list (default box + titled box types, with add/rename/delete and transparent match rules)
- * sit right alongside “样式” so every configurable part is visible in one overview.
+ * 模板 sets them all together. The kinds are listed in the four groups the margin tag has — 标题, 正文, 题目, 知识 —
+ * each opening its page. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's
+ * styles with the names each is for, with a way to add one.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -64,6 +65,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   /** The fonts a body choosing none of its own is shown in, the computer's defaults, for what 默认 is. */
   defaultFonts: readonly string[];
   onBodyChange(patch: ChalkLeeBodyPatch): void;
+  /** The template the document is in, in its colours, whose looks a kind of question may take. */
+  template?: ChalkLeeLayout;
   /** The whole look, chosen from the layouts. */
   looks?: ChalkLeeDocumentLooks;
   /** 排版 lists the templates first on its pane, so they take no row here; their page opens over this. */
@@ -90,7 +93,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   onOpenBoxChange?(id: string | null): void;
   onHoverBox?(id: string | null): void;
   onBoxPreview?(boxId: string, style: ChalkLeeBoxStyle | null): void;
-  onAddTemplateBox?(options: { label: string; forQuestions: boolean }): void;
+  onAddTemplateBox?(label: string): void;
   onRenameTemplateBox?(boxId: string, nextLabel: string): void;
   onDeleteTemplateBox?(boxId: string): void;
   onChangeTemplateBoxKeywords?(boxId: string, keywords: readonly string[]): void;
@@ -106,12 +109,12 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const fontSummary = shownBody.cssFontFaces ? ["自定义"] : [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && chalkLeeLatinFontLabel(ownLatin)];
   const bodySummary = [...fontSummary, shownSize != null && chalkLeeBodyFontSizeLabel(shownSize)]
     .filter(Boolean).join(" ") || null;
-  // The special paragraphs most papers have a use for are always there to be given a look before any is written; the
-  // others once the paper has one.
+  // 说明 and 引文 are always there to be given a look before any is written; other paragraphs with a use of their own
+  // (导语, 注释) once the paper has one.
   // 副标题 is listed with the headings, under 大标题.
   const roles = [...new Set([...COMMON_ROLE_KEYS, ...chalkLeeRoleKeys(editor.state.doc)])].filter(key => key !== SUBTITLE);
   // A paper lists the heading levels it uses, each a thing to click on it; a template sets them all. Every paper has
-  // 一类、二类、三类题, and any class it added after them.
+  // 普通题、例题、练习, and any kind it added after them.
   const doc = editor.state.doc;
   const categories = useMemo(() => chalkLeeDocumentCategories(doc).map(category => chalkLeeClassKey(category)), [doc]);
   // 大标题, 标题 1 and 标题 2 (h1 to h3) are always there to set, level by level, and any deeper level the paper uses.
@@ -125,7 +128,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     return found;
   }, [doc, template]);
   const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
-    items={keys.map(key => ({ key, name: chalkLeeStyleKeyLabel(key, layout?.styles) }))} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
+    items={keys.map(key => ({ key, name: template && chalkLeeClassOfKind(key) ? chalkLeeClassStyleName(layout?.styles, chalkLeeClassOfKind(key)!.category) : chalkLeeStyleKeyLabel(key, layout?.styles) }))} look={look} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
     onLookPreview={onHeadingPreview} onNotice={onNotice}
     numbers={addCategory ? <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} row /> : undefined} />;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
@@ -193,190 +196,105 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <ChevronRight size={14} aria-hidden="true" />
     </button>;
   };
-  // Each framed type by its name, and its look where that is a name of its own (网格), not a title it prints.
+  // A document's framed kinds, each with the template's style it is in (记忆口诀 … 要点): 学习目标 is 正文's, the rest 知识.
   const frameLayout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  const named = (kind: { style: string | null; look: string; name: string }) => kind.look !== kind.name && kind.look !== "默认"
-    && kind.look !== (kind.style ? frameLayout?.boxStyles?.[kind.style]?.frame?.label?.trim() : undefined);
-
-  // 知识 first, as in the type menu.
-  const frameRows = onPickKind && !template && boxKinds.length ? [...boxKinds].sort((a, b) => Number(b.word === CHALKLEE_KNOWLEDGE_WORD) - Number(a.word === CHALKLEE_KNOWLEDGE_WORD)).map(kind => (
-    <button key={kind.key} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onPickKind(kind.key, kind.name, kind.position)}>
+  const styleNames = useMemo(() => new Map(chalkLeeTemplateBoxStyles(frameLayout).map(style => [style.ref, style.name])), [frameLayout]);
+  const styleOf = (ref: string | null) => {
+    const from = ref ? frameLayout?.boxStyles?.[ref]?.basedOn : undefined;
+    return ref && styleNames.has(ref) ? styleNames.get(ref)! : from && styleNames.has(from) ? "已改" : "自定义";
+  };
+  const boxRowsOf = (group: "body" | "knowledge") => onPickKind && !template ? boxKinds.filter(kind => kind.group === group).map(kind => {
+    const style = styleOf(kind.style);
+    return <button key={kind.key} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onPickKind(kind.key, kind.name, kind.position)}>
       <span>{kind.name}</span>
-      {named(kind) ? <small>{kind.look}</small> : null}
+      {style !== kind.name ? <small>{style}</small> : null}
+      <ChevronRight size={14} aria-hidden="true" />
+    </button>;
+  }) : [];
+  // A template's framed styles, each with the names it is for, and a way to add one.
+  const templateRowsOf = (group: "body" | "knowledge") => (templateBoxes ?? []).filter(box => (box.isDefault ? "knowledge" : chalkLeeBoxGroup(box.label)) === group).map(box => (
+    <button key={box.id} ref={element => { boxRows.current[box.id] = element; }} type="button" className="chalklee-property-row chalklee-property-link"
+      onMouseEnter={() => onHoverBox?.(box.id)} onMouseLeave={() => onHoverBox?.(null)}
+      onFocus={() => onHoverBox?.(box.id)} onBlur={() => onHoverBox?.(null)}
+      onClick={() => { onHoverBox?.(null); boxMoved.current = "in"; onOpenBoxChange?.(box.id); }}>
+      <span>{box.label}</span>
+      <small>{box.isDefault ? "其他知识" : box.keywords.filter(word => word !== box.label).join("、")}</small>
       <ChevronRight size={14} aria-hidden="true" />
     </button>
-  )) : null;
-  // A template's framed types, each matched by its title when the template is applied, and a way to add one.
-  const templateTypeRows = templateBoxes?.length ? <>
-    {templateBoxes.map(box => (
-      <button key={box.id} ref={element => { boxRows.current[box.id] = element; }} type="button" className="chalklee-property-row chalklee-property-link"
-        title={chalkLeeBoxMatchDescription(box.label, box.isDefault, box.keywords)}
-        onMouseEnter={() => onHoverBox?.(box.id)} onMouseLeave={() => onHoverBox?.(null)}
-        onFocus={() => onHoverBox?.(box.id)} onBlur={() => onHoverBox?.(null)}
-        onClick={() => { onHoverBox?.(null); boxMoved.current = "in"; onOpenBoxChange?.(box.id); }}>
-        <span>{box.label}</span>
-        {box.styleLabel !== box.label ? <small>{box.styleLabel}</small> : null}
-        <ChevronRight size={14} aria-hidden="true" />
-      </button>
-    ))}
-    {onAddTemplateBox ? <TemplateBoxCreator existingLabels={existingBoxLabels} onAdd={onAddTemplateBox} /> : null}
-  </> : null;
-  const specialLead = frameRows ?? templateTypeRows;
+  ));
+  const bodyRows = [...boxRowsOf("body"), ...templateRowsOf("body")], knowledgeRows = [...boxRowsOf("knowledge"), ...templateRowsOf("knowledge")];
   return <>
     {template && askAssistant ? <div className="chalklee-template-ask">
       <ChalkLeeStyleAsk placeholders={TEMPLATE_ASK_PLACEHOLDERS} label="描述想要的修改，由 ChalkLee AI 调整模板"
         onAsk={wish => askAssistant(`调整当前模板样式：${wish}`)} />
     </div> : null}
-    {/* Every kind with a look of its own is one step from here, listed under its group as on the paper; first what the
-        whole of it takes, the template and the body text the rest is sized from. */}
-    <section className="chalklee-property-group chalklee-document-styles" aria-label="全文">
+    {/* What the whole of the document takes, then every kind with a look of its own, one step from here, in the groups
+        the margin tag lists them in. */}
+    {parts.layout && !templateListed || palettes ? <section className="chalklee-property-group chalklee-document-styles" aria-label="全文">
       <header>全文</header>
       <div className="chalklee-property-card">
         {parts.layout && !templateListed ? row("layout") : null}
-        {row("body")}
-        {parts.tables ? row("tables") : null}
         {palettes ? <ChalkLeePalettes palette={palettes.palette} native={null} onPreview={palettes.preview} onPick={palettes.apply} /> : null}
       </div>
-      {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
-    </section>
+    </section> : null}
+    {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
     {styleRows("标题", headingLevels.flatMap(level => level === 1 ? ["h1", SUBTITLE] : [`h${level}`]), row("headings", "整套样式"))}
-    {/* Each class, whose page sets how it numbers its questions, the looks of its stems, options, answers and analyses
-        and how its answers are marked — 一类题's being the paper's own, which the other classes start from. */}
+    {/* 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last. */}
+    {styleRows("正文", roles, row("body", "正文"), false, <>{bodyRows}{parts.tables ? row("tables", "表格") : null}</>)}
+    {/* Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
+        analyses; 普通题's are the paper's own, which the others start from. */}
     {hasQuestions ? styleRows("题目", categories, undefined, true) : null}
-    {/* 特殊段落: paragraphs written for something (导语, 注释, 引用). */}
-    {styleRows("特殊段落", roles)}
-    {/* 栏目: the named blocks of a handout (知识, 学习目标, 注意, 方法), each kind one look — on a paper in 排版 each it
-        has, picked as a click on one of them picks it; in a template each it gives a look to. */}
-    {specialLead ? <section className="chalklee-inspector-section" aria-label="栏目">
-      <header><strong>栏目</strong></header>
-      <div className="chalklee-property-card">{specialLead}</div>
+    {knowledgeRows.length || template ? <section className="chalklee-inspector-section" aria-label="知识">
+      <header><strong>知识</strong></header>
+      <div className="chalklee-property-card">
+        {knowledgeRows}
+        {onAddTemplateBox ? <TemplateBoxCreator existingLabels={existingBoxLabels} onAdd={onAddTemplateBox} /> : null}
+      </div>
     </section> : null}
     {openBox ? <InspectorSubpage ref={boxSubpage} page="document" title={openBox.label} onBack={backBox}>
-      <TemplateBoxSubpageHeader box={openBox} existingLabels={existingBoxLabels}
-        onRename={onRenameTemplateBox ? next => onRenameTemplateBox(openBox.id, next) : undefined}
-        onDelete={onDeleteTemplateBox ? () => onDeleteTemplateBox(openBox.id) : undefined}
-        onChangeKeywords={onChangeTemplateBoxKeywords ? next => onChangeTemplateBoxKeywords(openBox.id, next) : undefined} />
-      <ChalkLeeBoxProperties key={openBox.id} editor={editor} boxId={openBox.id}
+      <ChalkLeeKindFits key={`fits-${openBox.id}`} name={openBox.label} words={openBox.isDefault ? null : openBox.keywords}
+        onChange={onChangeTemplateBoxKeywords ? next => onChangeTemplateBoxKeywords(openBox.id, next) : undefined} />
+      <ChalkLeeBoxProperties key={openBox.id} editor={editor} boxId={openBox.id} body={documentBody} css={design?.css}
         onPreview={style => onBoxPreview?.(openBox.id, style)} onNotice={onNotice} />
+      {openBox.isDefault ? null : <TemplateBoxName box={openBox} existingLabels={existingBoxLabels}
+        onRename={onRenameTemplateBox ? next => onRenameTemplateBox(openBox.id, next) : undefined}
+        onDelete={onDeleteTemplateBox ? () => onDeleteTemplateBox(openBox.id) : undefined} />}
     </InspectorSubpage> : null}
   </>;
 }
 
-/** Shows how a box type matches document boxes on template apply, with editable keywords and rename/delete for named box types. */
-function TemplateBoxSubpageHeader({ box, existingLabels, onRename, onDelete, onChangeKeywords }: {
+/** The name of a template's style, which is also one it is for, and taking the style away. */
+function TemplateBoxName({ box, existingLabels, onRename, onDelete }: {
   box: ChalkLeeTemplateBoxItem;
   existingLabels: readonly string[];
   onRename?(nextLabel: string): void;
   onDelete?(): void;
-  onChangeKeywords?(keywords: readonly string[]): void;
 }) {
-  const [renaming, setRenaming] = useState(false);
-  const [draft, setDraft] = useState(box.label);
   const [error, setError] = useState<string | null>(null);
-  const [addingKeyword, setAddingKeyword] = useState(false);
-  const [keywordDraft, setKeywordDraft] = useState("");
-  const keywordInputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    setRenaming(false); setDraft(box.label); setError(null);
-    setAddingKeyword(false); setKeywordDraft("");
-  }, [box.id, box.label]);
-  useLayoutEffect(() => { if (addingKeyword) keywordInputRef.current?.focus(); }, [addingKeyword]);
-
-  const commit = () => {
-    const trimmed = draft.replace(/\s+/g, " ").trim();
-    if (trimmed === box.label) { setRenaming(false); setError(null); return; }
-    const problem = validateTemplateBoxName(trimmed, existingLabels, box.label);
-    if (problem) { setError(problem); return; }
-    setRenaming(false);
-    setError(null);
-    onRename?.(trimmed);
-  };
-  const commitKeyword = () => {
-    const added = parseTemplateBoxKeywords(keywordDraft);
-    setKeywordDraft("");
-    setAddingKeyword(false);
-    if (!added.length) return;
-    onChangeKeywords?.([...box.keywords, ...added]);
-  };
-  const removeKeyword = (word: string) => {
-    onChangeKeywords?.(box.keywords.filter(item => item !== word));
-  };
-
-  return (
-    <div className="chalklee-template-box-meta">
-      <div className="chalklee-property-card">
-        {!box.isDefault && (onRename || onDelete) ? (
-          renaming ? (
-            <form className="chalklee-template-box-rename-form" onSubmit={event => { event.preventDefault(); commit(); }}>
-              <input value={draft} maxLength={TEMPLATE_BOX_NAME_LIMIT} autoFocus aria-label="名称"
-                onFocus={event => event.currentTarget.select()}
-                onChange={event => { setDraft(event.target.value); setError(null); }}
-                onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setRenaming(false); setDraft(box.label); setError(null); } }} />
-              <button type="submit" aria-label="确认改名" title="确认改名"><Check size={14} /></button>
-              <button type="button" aria-label="取消改名" title="取消" onClick={() => { setRenaming(false); setDraft(box.label); setError(null); }}><X size={14} /></button>
-            </form>
-          ) : (
-            <div className="chalklee-property-row chalklee-template-box-actions-row">
-              <SquareMenu size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span>{box.label}</span>
-              {onRename ? <button type="button" className="chalklee-template-box-action" title="改名" onClick={() => { setDraft(box.label); setError(null); setRenaming(true); }}>
-                <PencilLine size={13} aria-hidden="true" />改名
-              </button> : null}
-              {onDelete ? <button type="button" className="chalklee-template-box-action danger" title="从模板删除这一种（这类标题将改用默认栏目样式）" onClick={onDelete}>
-                <Trash2 size={13} aria-hidden="true" />删除
-              </button> : null}
-            </div>
-          )
-        ) : null}
-        {error ? <p className="chalklee-template-box-error" role="alert">{error}</p> : null}
-        {box.isDefault ? (
-          <p className="chalklee-template-box-rule">{chalkLeeBoxMatchDescription(box.label, true)}</p>
-        ) : (
-          <div className="chalklee-template-box-keywords">
-            <span className="chalklee-template-box-keywords-caption">
-              {box.keywords.length ? `套用时标题为“${box.label}”或含以下词的栏目用这个样式` : `套用时标题为“${box.label}”的栏目用这个样式`}
-            </span>
-            <div className="chalklee-template-box-keyword-list">
-              {box.keywords.map(word => (
-                <span key={word} className="chalklee-template-box-keyword-chip">
-                  <span>{word}</span>
-                  {onChangeKeywords ? <button type="button" aria-label={`移除关键词“${word}”`} title={`移除“${word}”`} onClick={() => removeKeyword(word)}>
-                    <X size={11} aria-hidden="true" />
-                  </button> : null}
-                </span>
-              ))}
-              {onChangeKeywords && box.keywords.length < CHALKLEE_BOX_KEYWORD_LIMIT ? (
-                addingKeyword ? (
-                  <input ref={keywordInputRef} className="chalklee-template-box-keyword-input" value={keywordDraft}
-                    maxLength={CHALKLEE_BOX_KEYWORD_MAX_LENGTH * 3}
-                    aria-label="添加匹配关键词" placeholder="关键词，回车添加"
-                    onChange={event => setKeywordDraft(event.target.value)}
-                    onBlur={commitKeyword}
-                    onKeyDown={event => {
-                      if (event.key === "Enter") { event.preventDefault(); commitKeyword(); }
-                      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setKeywordDraft(""); setAddingKeyword(false); }
-                    }} />
-                ) : (
-                  <button type="button" className="chalklee-template-box-keyword-add" title="添加更多可匹配的标题关键词（支持顿号或逗号分隔多个）" onClick={() => setAddingKeyword(true)}>
-                    <Plus size={11} aria-hidden="true" />添加词
-                  </button>
-                )
-              ) : null}
-            </div>
-          </div>
-        )}
-      </div>
+  useEffect(() => setError(null), [box.id, box.label]);
+  return <section className="chalklee-inspector-section" aria-label="名称">
+    <header><strong>名称</strong></header>
+    <div className="chalklee-property-card">
+      {onRename ? <TypeNameRow value={box.label} placeholder="名称" onChange={next => {
+        const name = next.replace(/\s+/g, " ").trim(), problem = name === box.label ? null : validateTemplateBoxName(name, existingLabels, box.label);
+        setError(problem);
+        if (!problem && name !== box.label) onRename(name);
+      }} /> : null}
+      {error ? <p className="chalklee-template-box-error" role="alert">{error}</p> : null}
+      {onDelete ? <button type="button" className="chalklee-property-row chalklee-property-link chalklee-category-remove" title="叫这些名称的改用默认样式" onClick={onDelete}>
+        <span>删除{box.label}</span>
+      </button> : null}
     </div>
-  );
+  </section>;
 }
 
 const SUBTITLE = "role.subtitle";
 const COMMON_ROLE_KEYS = [SUBTITLE, "role.note", "role.quote"];
 
-/** Inline creator at the foot of the template's 特殊段落 card: type any name or one-click a missing common one. */
+/** 添加一种, at the foot of a template's 知识: type any name or take a missing common one. */
 function TemplateBoxCreator({ existingLabels, onAdd }: {
   existingLabels: readonly string[];
-  onAdd(options: { label: string; forQuestions: boolean }): void;
+  onAdd(label: string): void;
 }) {
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("");
@@ -385,7 +303,7 @@ function TemplateBoxCreator({ existingLabels, onAdd }: {
   useLayoutEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
 
   const existingKinds = new Set(existingLabels.map(item => chalkLeeLabelKind(item)).filter(Boolean));
-  const missingStandard = CHALKLEE_STANDARD_SAMPLE_BOXES.filter(item => !existingLabels.includes(item.label) && !existingKinds.has(item.kind));
+  const missingStandard = CHALKLEE_STANDARD_SAMPLE_BOXES.filter(item => !item.forQuestions && !existingLabels.includes(item.label) && !existingKinds.has(item.kind));
 
   const reset = () => { setOpen(false); setLabel(""); setError(null); };
   const submit = () => {
@@ -393,7 +311,7 @@ function TemplateBoxCreator({ existingLabels, onAdd }: {
     if (problem) { setError(problem); return; }
     const cleaned = label.replace(/\s+/g, " ").trim();
     reset();
-    onAdd({ label: cleaned, forQuestions: false });
+    onAdd(cleaned);
   };
 
   if (!open) {
@@ -417,7 +335,7 @@ function TemplateBoxCreator({ existingLabels, onAdd }: {
       {missingStandard.length ? (
         <div className="chalklee-template-box-presets" aria-label="常用的类型">
           {missingStandard.map(item => (
-            <button key={item.label} type="button" onClick={() => { reset(); onAdd({ label: item.label, forQuestions: item.forQuestions }); }}>
+            <button key={item.label} type="button" onClick={() => { reset(); onAdd(item.label); }}>
               <Plus size={11} aria-hidden="true" />{item.label}
             </button>
           ))}

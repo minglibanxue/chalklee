@@ -78,7 +78,7 @@ export interface QuestionLibraryViewProps {
   onToggleKnowledgePick?(item: KnowledgeResult, range: readonly KnowledgeResult[] | null): void;
   /** ⌘A on knowledge cards: ticks every listed card. */
   onPickManyKnowledge?(items: readonly KnowledgeResult[]): void;
-  /** A one-off notice shown above the list, e.g. after batch “不是知识” on the pick bar. */
+  /** A one-off notice shown above the list, e.g. after batch “移出题库” on the pick bar. */
   externalNotice?: { id: number; text: string; undo?: () => void; error?: boolean } | null;
   /** Writes the note of the copy a card shows to its document; null removes it. */
   onSaveNote?(item: QuestionBankResult, note: string | null): Promise<void>;
@@ -270,16 +270,16 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
     void removal?.set([questionLocationOf(item)], removed, { label: item.number ? chalkLeeQuestionNumberName(item.number) : "这道题" });
   };
   useEffect(() => { setListNotice(null); }, [searchId, filters.solution, selection.scope]);
-  // Taken off the library's knowledge, every copy the card stands for; the documents keep their words.
+  // Taken out of the library, every copy the card stands for; the documents keep their words.
   const dismissKnowledge = (item: KnowledgeResult) => {
     window.chalkLee.dismissKnowledge!(item.path, item.knowledgeId)
-      .then(({ undoId }) => setListNotice({ text: `已从知识中去掉“${item.title}”`, ...(undoId ? { undo: () => {
+      .then(({ undoId }) => setListNotice({ text: `“${item.title}”已移出题库`, ...(undoId ? { undo: () => {
         setListNotice({ text: "正在撤销…" });
         window.chalkLee.undoKnowledgeChange!(undoId)
           .then(result => setListNotice({ text: result.kept.length ? `未能撤销：${result.kept.join("、")}之后又改过知识` : `已放回“${item.title}”`, error: Boolean(result.kept.length) }))
           .catch(reason => setListNotice({ error: true, text: `未能撤销：${reason instanceof Error ? reason.message : String(reason)}` }));
       } } : {}) }))
-      .catch(reason => setListNotice({ error: true, text: `未能去掉：${reason instanceof Error ? reason.message : String(reason)}` }));
+      .catch(reason => setListNotice({ error: true, text: `未能移出题库：${reason instanceof Error ? reason.message : String(reason)}` }));
   };
   // Whatever took questions out or put them back while the list is shown, a card or the bar, says so above it with the undo.
   const lastRemoval = removal?.lastChange ?? null;
@@ -407,7 +407,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const filterRows = knowledgeMode ? KNOWLEDGE_FILTER_ROWS : FILTER_ROWS;
   const filterConditions = filterRows.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
   // Knowledge offers its properties once some of it has a grade, or a grade is chosen.
-  const showFilters = !knowledgeMode || Boolean(knowledge?.facets.grades?.length) || filters.grade != null;
+  const showFilters = !knowledgeMode || Boolean(knowledge?.facets.grades?.length) || Boolean(knowledge?.facets.kinds?.length) || filters.grade != null || filters.kind != null;
   const queryText = query.trim();
   const scopeCondition = selection.scope === "untagged" || selection.scope === "removed" && !knowledgeMode;
   const locationCount = (documentCondition ? 1 : 0) + folders.length;
@@ -500,11 +500,12 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const filterRow = (key: QuestionLibraryFilterKey, label: string) => {
     const entries: readonly QuestionBankCount<string | number>[] | undefined = key === "year" ? facets?.years
       : key === "grade" ? knowledgeMode ? knowledge?.facets.grades : facets?.grades
+      : key === "kind" ? knowledge?.facets.kinds
       : key === "type" ? facets?.types
       : key === "solution" ? facets?.solutions
       : facets?.difficulties;
     // Years and grades come from paper titles, settings or tags; a workspace without any leaves the row out.
-    if ((knowledgeMode ? knowledge : facets) && (key === "year" || key === "grade") && !entries?.length) return null;
+    if ((knowledgeMode ? knowledge : facets) && (key === "year" || key === "grade" || key === "kind") && !entries?.length) return null;
     if (facets && key === "solution" && !facets.showSolutions) return null;
     const chosen = filters[key];
     return (

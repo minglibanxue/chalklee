@@ -26,7 +26,7 @@ describe("where the teacher points for ChalkLee AI", () => {
     const state = at(position("必要条件"));
     expect(chalkLeePointedAt(state)).toEqual({ kind: "box", id: "box", label: "注意" });
     const description = chalkLeeSelectionDescription(state);
-    expect(assistantSelectionText({ ...description, page: 2 })).toBe("第 2 页，“注意”栏目（id box）中，段落“a ≠ 0 是必要条件”（id note）");
+    expect(assistantSelectionText({ ...description, page: 2 })).toBe("第 2 页，“注意”框（id box）中，段落“a ≠ 0 是必要条件”（id note）");
   });
 
   it("lists what a selection covers, and leaves a question to its own chip", () => {

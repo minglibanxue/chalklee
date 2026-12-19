@@ -110,14 +110,16 @@ describe("单独编号 for a box", () => {
     expect((numbered.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).styles).toBeUndefined();
   });
 
-  it("changes the style itself when only these boxes use it, so the document lists it once", () => {
+  it("leaves the template's style as it is, the boxes taking one copy that goes back to it", () => {
     const initial = handoutState(["例1", "例2"], example, false);
     const on = applied(initial, chalkLeeBoxNumberingTransaction(initial, "b1", true));
     expect(printed(on)).toEqual(["例1", "(例1)", "例2", "(例2)", "1"]);
-    expect([on.doc.child(0).attrs.styleRef, on.doc.child(1).attrs.styleRef]).toEqual(["box.example", "box.example"]);
-    expect((on.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({ "box.example": { ...example, frame: { ...example.frame, label: "例", numbered: true } } });
+    expect([on.doc.child(0).attrs.styleRef, on.doc.child(1).attrs.styleRef]).toEqual(["box.example.numbered", "box.example.numbered"]);
+    expect((on.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({ "box.example": example,
+      "box.example.numbered": { ...example, basedOn: "box.example", frame: { ...example.frame, label: "例", numbered: true } } });
     const off = applied(on, chalkLeeBoxNumberingTransaction(on, "b1", false));
-    expect((off.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({ "box.example": { ...example, frame: { ...example.frame, label: "例", numbered: false } } });
+    expect((off.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles).toEqual({ "box.example": example,
+      "box.example.numbered": { ...example, basedOn: "box.example", frame: { ...example.frame, label: "例", numbered: false } } });
     expect([off.doc.child(0).attrs.label, off.doc.child(1).attrs.label]).toEqual(["", ""]);
   });
 

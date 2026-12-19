@@ -2,7 +2,7 @@ import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle } from "@chalklee/format";
 
 export type ChalkLeeBoxPresetGroup = "简洁" | "讲义" | "趣味" | "特别用途";
 
-/** A box style shipped with the app, offered in 盒子属性 and to ChalkLee AI as a starting point. */
+/** A box style shipped with the app, offered as an 外框 and to ChalkLee AI as a starting point. */
 export interface ChalkLeeBoxPreset {
   /** Stable id; the style is copied into a document as `box.preset-<id>`. */
   id: string;
@@ -45,10 +45,9 @@ const corner = (path: string) => svg(`<path d='${path}' fill='none' stroke='#111
 const meander = (path: string) => svg(`<path d='${path}' fill='none' stroke='#7a1f1f' stroke-width='1.2'/>`, 18);
 
 export const CHALKLEE_BOX_PRESETS: readonly ChalkLeeBoxPreset[] = [
-  // 简洁：线条为主，黑白打印清楚。不加框的栏目看着就是正文，标题也不印：讲解设为知识后默认如此，卷面不变。
-  preset("plain", "不加框", "简洁", ["黑白清楚"], {
-    border: { style: "none", widthPt: 0, color: "#111111" }, paddingPt: pad(0, 0, 0, 0), spaceBeforePt: 0, spaceAfterPt: 0,
-    frame: frame("#111111"), css: `${LABEL} { display: none; }`
+  // 简洁：线条为主，黑白打印清楚；浅底只有一层淡灰，转换原稿时认出的讲解用它。
+  preset("shade", "浅底", "简洁", [], {
+    backgroundColor: "#f3f4f6", paddingPt: pad(10, 12, 8, 12), spaceBeforePt: 8, spaceAfterPt: 8, frame: frame("#111111")
   }),
   preset("line", "素线", "简洁", ["黑白清楚"], {
     border: solid("#111111"), paddingPt: pad(14, 14, 10, 14), frame: frame("#111111")
@@ -179,5 +178,10 @@ export const CHALKLEE_BOX_PRESETS: readonly ChalkLeeBoxPreset[] = [
 
 export const chalkLeeBoxPresetStyleName = (id: string) => `box.preset-${id}`;
 
-/** The look a 知识 栏目 starts with: 不加框, so explanations set as knowledge look as they did. */
-export const CHALKLEE_KNOWLEDGE_BOX_PRESET = "plain";
+/** The look explanations recognised in an original get where it draws no frame round them. */
+export const CHALKLEE_KNOWLEDGE_BOX_PRESET = "shade";
+
+/** 无: a 学习目标 set as the words round it are, with neither a frame nor a title. Only 正文's blocks may be. */
+export const CHALKLEE_FRAMELESS_STYLE: ChalkLeeBoxStyle = {
+  border: { style: "none", widthPt: 0, color: "#111111" }, paddingPt: pad(0, 0, 0, 0), frame: frame("#111111"), css: `${LABEL} { display: none; }`
+};

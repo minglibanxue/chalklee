@@ -4,7 +4,7 @@ import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
-import { questionPaperTypeCourse } from "../questionBank/search";
+import { questionCategoryByName, questionPaperTypeCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
 
 export type AgentQuestion = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
@@ -39,8 +39,8 @@ export interface AgentQuestionPatch {
     citation?: string | null;
     /** A heading of the question's own on its class's frame, as 整体代入求值; null or blank removes it. */
     title?: string | null;
-    /** 几类题: 1 or null 一类, 2 二类, 3 三类… */
-    category?: number | null;
+    /** The kind of question by name (例题, 跟踪训练), added to the paper when it has none so called; null or 普通题 is ordinary. */
+    category?: number | string | null;
   };
 }
 export interface AgentQuestionEdit { questionId: string; patch: AgentQuestionPatch }
@@ -219,11 +219,17 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     // A note speaks for a whole question; a group's speaks for its subquestions.
     if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
     if (matches[0].parentId && patch.attrs?.citation != null && questionCitation(patch.attrs.citation)) throw new Error("小题不能单独写出处，请写在所在题组上。");
-    if (matches[0].parentId && patch.attrs && "category" in patch.attrs) throw new Error("小题跟着所在的大题分类，请设在题组上。");
+    if (matches[0].parentId && patch.attrs && "category" in patch.attrs) throw new Error("小题跟着所在的大题，种类请设在题组上。");
     if (matches[0].parentId && typeof patch.attrs?.title === "string" && patch.attrs.title.trim()) throw new Error("小题没有自己的小标题，请写在所在题组上。");
-    // 一类 is the ordinary question: it is written as none.
-    if (patch.attrs && "category" in patch.attrs && (patch.attrs as any).category === 1) (patch.attrs as any).category = null;
-    if (patch.attrs) for (const [key, value] of Object.entries(patch.attrs)) {
+    const attrs: NonNullable<AgentQuestionPatch["attrs"]> = { ...patch.attrs };
+    if (typeof attrs.category === "string") {
+      const named = questionCategoryByName(next, { categoryName: attrs.category })!;
+      next.appearance = named.document.appearance;
+      attrs.category = named.set.category;
+    }
+    // The ordinary question is written as none.
+    if (attrs.category === 1) attrs.category = null;
+    for (const [key, value] of Object.entries(attrs)) {
       const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)
         : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? Array.from(value.replace(/\s+/g, " ").trim()).slice(0, CHALKLEE_QUESTION_TITLE_MAX_LENGTH).join("") : null) : value;
       if (kept === null) delete (question.attrs as any)[key];

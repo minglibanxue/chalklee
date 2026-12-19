@@ -16,6 +16,14 @@
 }
 .chalklee-table-size-grid > span.on { border-color: var(--cm-theme-selection-border); background: var(--cm-theme-step-5); }
 
+/* 插入知识, in the same place as the table's sizes: its kinds as the insert items are. */
+.chalklee-kind-picker { padding: 4px 2px 2px; }
+.chalklee-kind-picker > header { padding: 0 4px; }
+.chalklee-kind-picker-input {
+  width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 8px; border: .5px solid var(--cm-theme-selection-border); border-radius: 6px; outline: 0;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface); font: inherit;
+}
+
 /* ⌘F: a compact find bar floating at the top right of the paper area. */
 .chalklee-find-bar {
   position: absolute; z-index: 30; top: 10px; right: 18px;

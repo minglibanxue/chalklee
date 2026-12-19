@@ -1,4 +1,4 @@
-import { BookX, PenLine, Tag } from "lucide-react";
+import { ArchiveRestore, ArchiveX, Library, PenLine, Tag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { KNOWLEDGE_TITLE_MAX, type KnowledgeDetailsPatch } from "../../../shared/questionBank/knowledgeMarks";
 import { ChalkLeeQuestionContextRows } from "./ChalkLeeQuestionContext";
@@ -54,14 +54,18 @@ function KnowledgeTitleField({ value, auto, onChange }: { value: string | null; 
 
 /**
  * The knowledge page of the properties: the piece's name, grade and knowledge points, which the question bank lists,
- * filters and searches it by and pairs questions with, and taking it off the knowledge. Its text is edited on the paper.
+ * filters and searches it by and pairs questions with, and taking it out of the bank or putting it back. Its text is
+ * edited on the paper.
  */
-export function ChalkLeeKnowledgeProperties({ piece, paperGrades, onChange, onDismiss }: {
+export function ChalkLeeKnowledgeProperties({ piece, paperGrades, onChange, onRemove, onRestore, onShowInBank }: {
   piece: ChalkLeeKnowledgePiece;
   /** The paper's grades, which the piece takes unless one is set on it. */
   paperGrades: number[];
   onChange(patch: KnowledgeDetailsPatch): void;
-  onDismiss(): void;
+  /** Out of the question bank; the words stay on the paper. */
+  onRemove(): void;
+  onRestore(): void;
+  onShowInBank?(): void;
 }) {
   const changeTags = (change: ChalkLeeTagChange) => {
     const tags = "add" in change ? [...piece.tags, change.add.trim()] : piece.tags.filter(tag => tag !== change.remove);
@@ -78,9 +82,14 @@ export function ChalkLeeKnowledgeProperties({ piece, paperGrades, onChange, onDi
     </section>
     <section className="chalklee-property-group" aria-label="知识操作">
       <div className="chalklee-property-card">
-        <button type="button" className="chalklee-property-row chalklee-property-link" title="不再算作知识，内容留在原处" onClick={onDismiss}>
-          <BookX size={16} strokeWidth={1.75} aria-hidden="true" /><span>不是知识</span>
-        </button>
+        {onShowInBank && !piece.unlisted ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onShowInBank}>
+          <Library size={16} strokeWidth={1.75} aria-hidden="true" /><span>在题库中查看</span>
+        </button> : null}
+        {piece.unlisted === "removed" ? <button type="button" className="chalklee-property-row chalklee-property-link" title="放回题库，搜索时又能找到" onClick={onRestore}>
+          <ArchiveRestore size={16} strokeWidth={1.75} aria-hidden="true" /><span>放回题库</span>
+        </button> : <button type="button" className="chalklee-property-row chalklee-property-link" title="移出题库，文档里的内容不变" onClick={onRemove}>
+          <ArchiveX size={16} strokeWidth={1.75} aria-hidden="true" /><span>移出题库</span>
+        </button>}
       </div>
     </section>
   </div>;

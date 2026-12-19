@@ -3,6 +3,7 @@ import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeePaletteOver, chalkLeeTemplateNamed, useChalkLeeSavedLayouts } from "./savedLayouts";
 import { chalkLeeLookSwatch, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
@@ -18,8 +19,10 @@ import { ChalkLeePalettes } from "./ChalkLeePalettes";
 export interface ChalkLeeDocumentLooks {
   /** The layout the document is in, by name; null when it is a look of its own. */
   current: string | null;
-  /** This document's look as a layout, for 保存当前. */
+  /** This document's look as a layout, as its colours and thumbnail show it. */
   own: ChalkLeeLayout;
+  /** The same as it is this moment, to be kept as a template: which kinds are drawn in which of its styles included. */
+  kept(): ChalkLeeLayout;
   /** The body text, so thumbnails use the paper's fonts. */
   body: ChalkLeeTextAppearance;
   /** The body text the document would have in a layout, left from `previous`, as shown. */
@@ -140,29 +143,14 @@ type Tile = { layout: ChalkLeeLayout; saved: boolean };
  */
 export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
   const library = window.chalkLee;
-  const [saved, setSaved] = useState<ChalkLeeLayout[] | null>(null);
+  const [saved, setSaved] = useChalkLeeSavedLayouts();
   // 存为模板先起名字，可以连文档内容一起存：用它新建的文档从这些内容开始。
   const [saving, setSaving] = useState<{ layout: ChalkLeeLayout; withContent?: ChalkLeeLayout } | null>(null);
-  useEffect(() => {
-    let current = true;
-    const refresh = () => {
-      library?.listLayouts?.().then(items => { if (current) setSaved(items); }).catch(() => { if (current) setSaved(null); });
-    };
-    refresh();
-    window.addEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, refresh);
-    return () => {
-      current = false;
-      window.removeEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, refresh);
-    };
-  }, [library]);
   const fail = (action: string) => (error: unknown) => looks.notice(`无法${action}：${error instanceof Error ? error.message : String(error)}`);
   const names = new Set([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => layout.name));
-  // The template the document took, and whether it has been changed since: a heading or answer style, a box.
-  const template = useMemo(() => looks.current ? (saved ?? []).find(layout => layout.name === looks.current)
-    ?? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === looks.current) : undefined, [looks.current, saved]);
-  // Colours chosen over the template's are not a change to it: every template shows in them, and taking one keeps them.
-  // A template saved in a palette has that one for its own.
-  const palette = template && looks.palette && chalkLeePaletteOf(template.design?.css)?.id === looks.palette.id ? null : looks.palette;
+  // The template the document took, and whether it has been changed since: a heading or answer style, a frame.
+  const template = useMemo(() => chalkLeeTemplateNamed(looks.current, saved), [looks.current, saved]);
+  const palette = chalkLeePaletteOver(template, looks.palette);
   const shown = useCallback((layout: ChalkLeeLayout) => chalkLeeTemplateInPalette(layout, palette), [palette]);
   const taken = useMemo(() => template && shown(template), [template, shown]);
   const changed = useMemo(() => Boolean(taken && !looks.looksLike(taken)), [taken, looks]);
@@ -174,7 +162,7 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
     let name = base.slice(0, NAME_LIMIT);
     for (let index = 2; names.has(name); index++) name = `${base.slice(0, NAME_LIMIT - 4)}（${index}）`;
     const withContent = looks.withContent?.();
-    setSaving({ layout: { ...looks.own, name }, ...(withContent ? { withContent: { ...withContent, name } } : {}) });
+    setSaving({ layout: { ...looks.kept(), name }, ...(withContent ? { withContent: { ...withContent, name } } : {}) });
   };
   const savedAs = (name: string) => {
     setSaving(null);
@@ -182,9 +170,12 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
     looks.adopt(name);
     looks.notice(`已存为我的模板“${name}”`);
   };
-  const update = (layout: ChalkLeeLayout) => library?.saveLayout({ ...looks.own, name: layout.name, ...(looks.own.design ? { design: { ...looks.own.design, name: layout.name } } : {}) })
-    .then(items => { setSaved(items); looks.notice(`已把“${layout.name}”更新为这份文档的样子，用过它的其他文档在模板里再点一下就换上新样子`); })
-    .catch(fail("更新"));
+  const update = (layout: ChalkLeeLayout) => {
+    const kept = looks.kept();
+    return library?.saveLayout({ ...kept, name: layout.name, ...(kept.design ? { design: { ...kept.design, name: layout.name } } : {}) })
+      .then(items => { setSaved(items); looks.notice(`已把“${layout.name}”更新为这份文档的样子，用过它的其他文档在模板里再点一下就换上新样子`); })
+      .catch(fail("更新"));
+  };
   const dialog = saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
     onSaved={savedAs} onClose={() => setSaving(null)} /> : null;
   return { library, saved, setSaved, template, palette, shown, taken, changed, own, canSave, save, update, fail, dialog };

@@ -167,6 +167,8 @@ export const ChalkLeeInspectorContext = createContext<{
   typesetSide?(on: boolean): void;
   /** A box's look asked for on a paper: 排版 begins with the box's kind picked. */
   typesetBox?(position: number): void;
+  /** The question bank's knowledge opened on a piece, by its name. Absent where there is no bank. */
+  showKnowledgeInBank?(title: string): void;
   /** A request to ChalkLee AI in the teacher's words; a draft waits in the message box. Absent without the assistant. */
   askAssistant?(text: string, options?: { draft?: boolean }): void;
   /** A template's sample paper: what its styles keep is the template's, not a document's. */

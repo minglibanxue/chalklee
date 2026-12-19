@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance } from "@chalklee/format";
-import type { KnowledgeSnapshot } from "./knowledge";
+import { chalkLeeKindAttrsIn } from "../document/blockKinds";
+import { knowledgeKindOf, type KnowledgeSnapshot } from "./knowledge";
 import type { QuestionSnapshot, QuestionSnapshotAsset } from "./search";
 
 /** A question's content as ChalkLee JSON, the shape the editor's JSONContent also has. */
@@ -118,9 +119,9 @@ export interface PreparedBasketInsertion {
  * keeping any authored lines intact.
  *
  * A piece of knowledge is copied as it is: its heading or box first, the rest after. Questions in it keep the paper's
- * numbering of their new place. It stays one piece there, by a mark on its first block that keeps its range, its name
- * where its own words do not say it, and the knowledge points it is about, so it pairs with the same questions wherever
- * it goes.
+ * numbering of their new place. It stays one piece there, by its kind or by a mark on its first block that keeps its
+ * range; its name where its own words do not say it and the knowledge points it is about go with it, so it pairs with
+ * the same questions wherever it goes.
  */
 export function prepareBasketInsertion(
   items: readonly BasketInsertionPart[],
@@ -139,12 +140,21 @@ export function prepareBasketInsertion(
     if (item.kind === "knowledge") {
       const nodes = copier.copy(item.snapshot.nodes as QuestionCopyNode[], item.snapshot.assets, "知识");
       markKnowledgeCopy(nodes, item.snapshot.tags);
+      // A block that is knowledge by its kind is the same kind here, in this document's look for it.
+      for (const node of nodes) {
+        const kind = knowledgeKindOf(node);
+        if (kind === null) continue;
+        const { styleRef: _style, ownStyle: _own, label, ...attrs } = node.attrs!;
+        node.attrs = { ...attrs, ...chalkLeeKindAttrsIn(target.document, kind, label) };
+      }
       if (nodes.length) parts.push({ kind: "knowledge", nodes });
       continue;
     }
     const snapshot = item.snapshot;
     const [copy] = copier.copy([snapshot.node as QuestionCopyNode], snapshot.assets, "题目");
-    copy.attrs = { ...copy.attrs, number: { mode: "auto" } };
+    // It looks as its kind does here, whatever look it alone had where it was.
+    const { ownLook: _own, ...attrs } = copy.attrs ?? {};
+    copy.attrs = { ...attrs, number: { mode: "auto" } };
     parts.push({ kind: "question", node: copy });
     const questionId = String(copy.attrs.id);
     questionIds.push(questionId);
@@ -172,7 +182,10 @@ function markKnowledgeCopy(nodes: QuestionCopyNode[], tagsGiven?: readonly strin
   // A heading already saying its name keeps none of its own.
   const title = typeof given.title === "string" && given.title && !(first.type === "heading" && words(first).trim() === given.title) ? given.title : null;
   const tags = tagsGiven?.length ? [...tagsGiven] : Array.isArray(given.tags) ? given.tags.filter((tag): tag is string => typeof tag === "string") : [];
-  first.attrs = { ...first.attrs, knowledge: { ...(title ? { title } : {}), ...(tags.length ? { tags: tags.slice(0, 6) } : {}), lastBlockId: String(nodes[nodes.length - 1].attrs?.id ?? "") } };
+  const mark = { ...(title ? { title } : {}), ...(tags.length ? { tags: tags.slice(0, 6) } : {}) };
+  const { knowledge: _mark, ...attrs } = first.attrs ?? {};
+  const single = nodes.length === 1 && knowledgeKindOf(first) !== null;
+  first.attrs = single && !Object.keys(mark).length ? attrs : { ...attrs, knowledge: single ? mark : { ...mark, lastBlockId: String(nodes[nodes.length - 1].attrs?.id ?? "") } };
 }
 
 /** Saved questions copied into another document, as {@link prepareBasketInsertion} copies them. */

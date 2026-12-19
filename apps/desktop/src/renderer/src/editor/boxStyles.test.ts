@@ -4,7 +4,7 @@ import { history, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../shared/document/boxPresets";
-import { chalkLeeApplyBoxStyleToAllTransaction, chalkLeeApplyBoxStyleToKindTransaction, chalkLeeApplyBoxStyleTransaction } from "./boxStyles";
+import { chalkLeeApplyBoxStyleToKindTransaction, chalkLeeApplyBoxStyleTransaction, chalkLeeBoxLookForKindTransaction, chalkLeeRestoreBoxLookTransaction } from "./boxStyles";
 import { ChalkLeeBoxKeyboardExtension, ChalkLeeBoxNode } from "./extensions/boxNodes";
 import type { Plugin } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -52,15 +52,7 @@ describe("choosing a box style", () => {
     expect(refs(chosen)).toEqual(["box.preset-grid-2"]);
   });
 
-  it("gives every box, and boxes added later, the style for 全部盒子使用", () => {
-    const before = state([box("a", { styleRef: "box.preset-grid" }), box("b", { styleRef: "box.note" }), box("c")], layout({ "box.preset-grid": preset("grid").style, "box.note": { frame: { label: "注意" } } }), 1);
-    const after = before.apply(chalkLeeApplyBoxStyleToAllTransaction(before, preset("grid"))!);
-    expect(refs(after)).toEqual(["box.preset-grid", "box.preset-grid", "box.preset-grid"]);
-    expect((after.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.preset-grid");
-    expect(after.selection instanceof NodeSelection && after.selection.node.attrs.id).toBe("b");
-  });
-
-  it("keeps a box numbered by its title (例1) numbered under that title in another look, one box or all", () => {
+  it("keeps a box numbered by its title (例1) numbered under that title in another look, one box or its kind", () => {
     const example = { frame: { label: "例", numbered: true } };
     const before = state([box("a", { styleRef: "box.example" }), box("b", { styleRef: "box.example" }), box("c", { styleRef: "box.note" })],
       layout({ "box.example": example, "box.note": { frame: { label: "注意" } } }));
@@ -68,15 +60,16 @@ describe("choosing a box style", () => {
     expect(refs(one)).toEqual(["box.preset-grid.numbered", "box.example", "box.note"]);
     expect(styles(one)["box.preset-grid.numbered"]).toEqual({ ...preset("grid").style, frame: { ...preset("grid").style.frame, numbered: true } });
     expect(one.doc.firstChild!.attrs.label).toBe("例");
-    const all = before.apply(chalkLeeApplyBoxStyleToAllTransaction(before, preset("grid"))!);
-    expect(refs(all)).toEqual(["box.preset-grid.numbered", "box.preset-grid.numbered", "box.preset-grid"]);
+    const all = before.apply(chalkLeeApplyBoxStyleToKindTransaction(before, "a", preset("grid"))!);
+    expect(refs(all)).toEqual(["box.preset-grid.numbered", "box.preset-grid.numbered", "box.note"]);
     expect(all.doc.content.content.map(node => node.attrs.label)).toEqual(["例", "例", null]);
-    expect((all.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.preset-grid");
-    expect(Object.keys(styles(all)).sort()).toEqual(["box.example", "box.note", "box.preset-grid", "box.preset-grid.numbered"]);
+    // The template's own styles stay, used or not.
+    expect(Object.keys(styles(all)).sort()).toEqual(["box.example", "box.note", "box.preset-grid.numbered"]);
     // Written as before too: 【变式1-1】 stays so, beside 例1 in the same look.
     const practice = { frame: { label: "变式", numbered: true, numberStyle: "sub" as const, numberBrackets: true } };
     const mixed = state([box("a", { styleRef: "box.example" }), box("b", { styleRef: "box.practice" })], layout({ "box.example": example, "box.practice": practice }));
-    const both = mixed.apply(chalkLeeApplyBoxStyleToAllTransaction(mixed, preset("grid"))!);
+    const first = mixed.apply(chalkLeeApplyBoxStyleToKindTransaction(mixed, "a", preset("grid"))!);
+    const both = first.apply(chalkLeeApplyBoxStyleToKindTransaction(first, "b", preset("grid"))!);
     expect(refs(both).map(ref => styles(both)[ref].frame)).toEqual([
       { ...preset("grid").style.frame, numbered: true },
       { ...preset("grid").style.frame, numbered: true, numberStyle: "sub", numberBrackets: true }
@@ -109,12 +102,52 @@ describe("排版里给一种盒子换样式", () => {
     expect(undo(notes, tr => { expect(tr.doc.eq(examples.doc)).toBe(true); })).toBe(true);
   });
 
-  it("gives boxes added later the look of the type a new box is, and other titles keep the old default", () => {
+  it("changes only the kind's own blocks, the template's default staying for the others", () => {
     const before = state([box("a"), box("b", { label: "方法1" }), box("c", { label: "学习目标" })], layout({ "box.plain": { frame: { label: "" } } }, "box.plain"));
     const after = before.apply(chalkLeeApplyBoxStyleToKindTransaction(before, "a", preset("grid"))!);
     // A title of its own makes a type of its own: 方法1 and 学习目标 keep the old look.
-    expect(refs(after)).toEqual(["box.preset-grid", "box.plain", "box.plain"]);
-    expect((after.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.preset-grid");
+    expect(refs(after)).toEqual(["box.preset-grid", null, null]);
+    expect((after.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyleRef).toBe("box.plain");
     expect(titles(after).slice(1)).toEqual(["方法1", "学习目标"]);
+  });
+});
+
+describe("只这一处", () => {
+  const kinded = () => state([
+    box("a", { kind: "方法", styleRef: "box.method" }), box("b", { kind: "方法", styleRef: "box.method" }), box("c", { kind: "注意", styleRef: "box.note" })
+  ], layout({ "box.method": { frame: { label: "方法" } }, "box.note": { frame: { label: "注意" } } }));
+
+  it("looks its own way and stays so when its kind's look changes, until it takes its kind's again", () => {
+    const before = kinded();
+    const alone = before.apply(chalkLeeApplyBoxStyleTransaction(before, "a", preset("sticky"), true)!);
+    expect(refs(alone)).toEqual(["box.preset-sticky", "box.method", "box.note"]);
+    expect(alone.doc.firstChild!.attrs).toMatchObject({ kind: "方法", ownStyle: true });
+    const kind = alone.apply(chalkLeeApplyBoxStyleToKindTransaction(alone, "b", preset("grid"))!);
+    expect(refs(kind)).toEqual(["box.preset-sticky", "box.preset-grid", "box.note"]);
+    const restored = kind.apply(chalkLeeRestoreBoxLookTransaction(kind, "a")!);
+    expect(refs(restored)).toEqual(["box.preset-grid", "box.preset-grid", "box.note"]);
+    expect(restored.doc.firstChild!.attrs.ownStyle).toBeNull();
+    // The copy nothing draws any more goes; what the template came with stays.
+    expect(Object.keys(styles(restored)).sort()).toEqual(["box.method", "box.note", "box.preset-grid"]);
+    expect(chalkLeeRestoreBoxLookTransaction(restored, "a")).toBeNull();
+  });
+
+  it("gives its look to its whole kind, in one step to undo", () => {
+    const before = kinded();
+    const alone = before.apply(chalkLeeApplyBoxStyleTransaction(before, "a", preset("sticky"), true)!);
+    const all = alone.apply(chalkLeeBoxLookForKindTransaction(alone, "a")!);
+    expect(refs(all)).toEqual(["box.preset-sticky", "box.preset-sticky", "box.note"]);
+    expect(all.doc.content.content.map(node => node.attrs.ownStyle)).toEqual([null, null, null]);
+    expect(undo(all, tr => { expect(refs(all.apply(tr))).toEqual(["box.method", "box.method", "box.note"]); })).toBe(true);
+  });
+
+  it("leaves knowledge one can still see: a cleared name is back in a look with no line and no fill", () => {
+    const words = { name: "box.words", style: { frame: { label: "", design: "line" as const } } };
+    const before = state([box("a", { kind: "方法", styleRef: "box.method", label: "" }), box("b", { kind: "学习目标", styleRef: "box.method", label: "" })], layout({ "box.method": preset("sticky").style }));
+    const knowledge = before.apply(chalkLeeApplyBoxStyleToKindTransaction(before, "a", words)!);
+    expect(knowledge.doc.firstChild!.attrs.label).toBe("方法");
+    // 学习目标 is 正文, which may look as it.
+    const goal = before.apply(chalkLeeApplyBoxStyleToKindTransaction(before, "b", words)!);
+    expect(goal.doc.child(1).attrs.label).toBe("");
   });
 });

@@ -99,7 +99,7 @@ describe("排版里的整理", () => {
     await act(async () => { await Promise.resolve(); });
     const rules = saveConversionRules.mock.calls[0][0].rules;
     expect(rules.find(rule => rule.kind === "answer")).toBeTruthy();
-    expect(rules.find(rule => rule.kind === "question")).toMatchObject({ prefix: "例", category: "二类题" });
+    expect(rules.find(rule => rule.kind === "question")).toMatchObject({ prefix: "例", category: "例题" });
     // Nothing left to tidy, the card takes no room.
     expect(document.querySelector(".chalklee-tidy-card")).toBeNull();
   });

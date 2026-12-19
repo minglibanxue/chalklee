@@ -781,8 +781,9 @@
 @media print { .chalklee-question-note-remove { display: none !important; } }
 
 /* Knowledge on the paper: framed as a question is while the caret is in it, with a unified top-left bar
-   riding its top border. Drawn over the paper in its own unscaled pixels; never printed. */
-.chalklee-knowledge-layer { position: absolute; top: 0; left: 0; z-index: 2; width: 0; height: 0; pointer-events: none; }
+   riding its top border. Drawn over the paper in its own unscaled pixels; never printed. Over the header and footer
+   (z-index 3) too: on a page's first line the bar reaches into the header. */
+.chalklee-knowledge-layer { position: absolute; top: 0; left: 0; z-index: 4; width: 0; height: 0; pointer-events: none; }
 .chalklee-knowledge-frame {
   position: absolute;
   box-sizing: border-box;

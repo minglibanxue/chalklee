@@ -8,11 +8,13 @@ import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:f
 import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, parseWsd, type WordBlock } from "@chalklee/word";
-import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeCategoryName, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeBoxGroup, chalkLeeKindsOfQuestion } from "../../shared/document/blockKinds";
+import { chalkLeeUsedClasses } from "../../shared/document/classLooks";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { documentNote, documentSearchWords, matchDocumentSearch } from "../../shared/document/note";
@@ -52,8 +54,8 @@ export interface ImagePictures { attachment?: AgentImageSources["attachment"]; o
 export interface TagChange { questionId: string; before: string[]; after: string[] }
 /** A block edit as the tools receive it: a replacement in the concise content format, or words to change. */
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
-  | { wrap: string[]; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
-  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
+  | { wrap: string[]; kind?: string; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
+  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }
 
@@ -600,7 +602,7 @@ export class AgentWorkspaceService {
         const entry = outline.find(block => block.id === id);
         const text = String(entry?.text ?? "").trim();
         const label = entry?.type === "question" || entry?.type === "questionGroup" ? (entry.number ? chalkLeeQuestionNumberName(String(entry.number)) : "一道题")
-          : entry?.type === "box" ? `“${String(entry.label ?? "") || text.slice(0, 10)}”栏目` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
+          : entry?.type === "box" ? `${typeof entry.kind === "string" && chalkLeeBoxGroup(entry.kind) === "knowledge" ? "知识" : "框"}“${String(entry.label ?? "") || text.slice(0, 10)}”` : text === "[图片]" ? "一行图片" : text ? `“${text.slice(0, 14)}${text.length > 14 ? "…" : ""}”`
           : pictures.has(id) ? "一张图片" : "空行";
         return { id, type: String(entry?.type ?? "paragraph"), label };
       });
@@ -618,8 +620,8 @@ export class AgentWorkspaceService {
       return { id: edit.id, block: nodes[0] };
     });
     let replaced = 0;
-    // Marking knowledge sets the document's knowledgeMarked too, which an open paper's undo takes back with the marks.
-    const mutation = prepared.some(edit => "knowledge" in edit) ? "document" : "content";
+    // A block set as a kind may bring the kind's style, which an open paper takes and undoes with it.
+    const mutation = !isLayoutSamplePath(candidate) && prepared.some(edit => "knowledge" in edit || "wrap" in edit || "kind" in edit) ? "document" : "content";
     return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], mutation, assets)
       .then(result => ({ ...result, replaced }));
   }
@@ -1040,7 +1042,11 @@ export class AgentWorkspaceService {
       return { path: current.info.path, revision: current.revision, source: current.source, design: appearance.design ?? null,
         page: appearance.page, body: appearance.body,
         paragraphStyles: Object.fromEntries(Object.entries(appearance.styles?.paragraphs ?? {}).map(([key, style]) => [key, style.look])),
-        classes: appearance.styles?.categories ?? {},
+        // Every kind of question the paper has, by name: what it prints and how it looks is written to its number.
+        classes: Object.fromEntries(chalkLeeKindsOfQuestion(appearance.styles, chalkLeeUsedClasses(current.document)).map(category => {
+          const { kind: _kind, ...look } = appearance.styles?.categories?.[String(category)] ?? {};
+          return [category, { name: chalkLeeCategoryName(appearance.styles, category), ...look }];
+        })),
         boxStyles: appearance.boxStyles ?? {}, boxStyleRef: appearance.defaults.boxStyleRef ?? null,
         questionStyles: appearance.questionStyles, questionStyleRef: appearance.defaults.questionStyleRef,
         headerFooter: appearance.headerFooter ?? null, headingNumbering: appearance.headingNumbering ?? null, questionNumbering: appearance.questionNumbering ?? null,
@@ -1061,6 +1067,11 @@ export class AgentWorkspaceService {
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
     });
   }
+  /** The template a document is in, in its colours, whose looks one saved from the document keeps. */
+  private async templateOf(document: ChalkLeeDocument): Promise<{ parent?: ChalkLeeLayout }> {
+    const name = chalkLeeLayoutName(document), template = name ? await this.options.layouts?.find(name) : undefined;
+    return template ? { parent: chalkLeeTemplateInPalette(template, chalkLeePaletteOf(document.appearance.design?.css)) } : {};
+  }
   async updateStyle(candidate: string, expectedRevision: string | undefined, patch: AgentDesignPatch, layout?: { name: string } | { from: string }, saveLayoutAs?: string) {
     let resolved: ChalkLeeLayout | undefined;
     if (layout && "name" in layout) {
@@ -1068,7 +1079,7 @@ export class AgentWorkspaceService {
       if (!resolved) throw new Error(`没有名为“${layout.name}”的模板，请用 document_style_read 查看可用的模板。`);
     } else if (layout) {
       const source = await this.run(() => this.currentDocument(layout.from));
-      resolved = chalkLeeLayoutFromDocument(source.document, chalkLeeLayoutName(source.document) ?? path.basename(source.info.path).replace(/\.chalklee$/i, ""));
+      resolved = chalkLeeLayoutFromDocument(source.document, chalkLeeLayoutName(source.document) ?? path.basename(source.info.path).replace(/\.chalklee$/i, ""), await this.templateOf(source.document));
     }
     // The template the document is in, whose body text it leaves as 无 or another template does.
     let previous: ChalkLeeLayout | undefined;
@@ -1092,7 +1103,7 @@ export class AgentWorkspaceService {
     // The teacher's own layout: this document's look under a name, for any later paper.
     if (!this.options.layouts) throw new Error("当前应用不能保存模板。");
     const current = await this.run(() => this.currentDocument(candidate));
-    await this.options.layouts.save(chalkLeeLayoutFromDocument(current.document, saveLayoutAs));
+    await this.options.layouts.save(chalkLeeLayoutFromDocument(current.document, saveLayoutAs, await this.templateOf(current.document)));
     return { ...(changed ?? { path: current.info.path, revision: current.revision, saved: false, changed: false, updatedQuestionIds: [] }), savedLayout: saveLayoutAs.trim() };
   }
   previewDocument(candidate: string, pages?: number[], expectedRevision?: string, signal?: AbortSignal) {

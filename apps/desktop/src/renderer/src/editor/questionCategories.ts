@@ -1,11 +1,16 @@
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { Selection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_OFFERED_CATEGORIES, CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryStyleKey, chalkLeeQuestionStyleKey, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith,
-  chalkLeeFreeCategory, chalkLeeQuestionCategoryOf, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberText, chalkLeeStyleTableCategories,
-  chalkLeeStyleTableWithoutCategory, isChalkLeeCategory, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
+  CHALKLEE_OFFERED_CATEGORIES, CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryStyleKey, chalkLeeQuestionStyleKey, chalkLeeCategoryNumberText, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled,
+  isChalkLeeCategoryName, chalkLeeQuestionCategoryOf, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberText, chalkLeeStyleTableCategories,
+  chalkLeeStyleTableWithoutCategory, isChalkLeeCategory, isChalkLeeNumberedCategory, sameChalkLeeValue, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
 } from "@chalklee/format";
+import type { ChalkLeeDesign } from "@chalklee/format";
+import { chalkLeeClassStyleForKind, chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
+import { chalkLeeQuestionKindEnsured, chalkLeeSameClassLook, chalkLeeWithClassLook } from "../../../shared/document/classLooks";
+import type { ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeClassSolutionPreset } from "../../../shared/document/solutionPresets";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeSetBlockStyleTransaction } from "./numberedBlocks";
 
@@ -20,6 +25,16 @@ export function chalkLeeCategoryOfChoice(choice: string): ChalkLeeQuestionCatego
   if (!choice.startsWith(CHALKLEE_CATEGORY_VALUE)) return null;
   const kind = Number(choice.slice(CHALKLEE_CATEGORY_VALUE.length));
   return isChalkLeeCategory(kind) ? kind : null;
+}
+
+/** The value of a kind of question by its name, for one the document does not have yet: 变式, 跟踪训练. */
+export const CHALKLEE_QUESTION_KIND_VALUE = "kind:question:";
+const KIND_NAME_LIMIT = 8;
+
+/** A name for a kind of question, tidied as it would be kept: it is also what the kind prints before its numbers. */
+export function chalkLeeQuestionKindName(raw: string): string | null {
+  const name = chalkLeeKindName(raw, KIND_NAME_LIMIT)?.replace(/\s+/g, "") ?? null;
+  return isChalkLeeCategoryName(name) ? name : null;
 }
 
 const isQuestion = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
@@ -45,7 +60,7 @@ function forEachTopQuestion(doc: ProseMirrorNode, visit: (node: ProseMirrorNode,
 }
 
 /**
- * The document's classes of question, first to last: 一类, 二类 and 三类, which every document has, then those its
+ * The document's classes of question, first to last: 普通题, 例题 and 练习, which every document has, then those its
  * style sheet lists and any a question carries that the sheet does not.
  */
 export function chalkLeeDocumentCategories(doc: ProseMirrorNode): ChalkLeeQuestionCategory[] {
@@ -58,7 +73,7 @@ export function chalkLeeDocumentCategories(doc: ProseMirrorNode): ChalkLeeQuesti
   return kinds;
 }
 
-/** What a class is called: 一类题, 二类题 …. */
+/** What a class is called: 普通题, 例题, 练习, 跟踪训练. */
 export function chalkLeeCategoryNameIn(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory): string {
   return chalkLeeCategoryName(stylesOf(doc), category);
 }
@@ -98,10 +113,13 @@ function setStyles(transaction: Transaction, styles: ChalkLeeStyleTable | undefi
   return transaction.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
 }
 
-/** A question given a class numbered apart is numbered by it: a number the question printed as it was gives way to 例1. */
+/**
+ * A question given a class numbered apart is numbered by it: a number the question printed as it was gives way to 例1.
+ * It looks as its new class does, whatever look it alone had in the other.
+ */
 function categoryAttrs(node: ProseMirrorNode, category: ChalkLeeQuestionCategory | null) {
   const number = category && node.attrs.number?.mode === "fixed" ? { mode: "auto" } : node.attrs.number;
-  return { ...node.attrs, category, ...(number ? { number } : {}) };
+  return { ...node.attrs, category, ownLook: null, ...(number ? { number } : {}) };
 }
 
 /**
@@ -137,22 +155,131 @@ export function chalkLeeSetQuestionsCategoryTransaction(state: EditorState, ids:
 }
 
 /**
- * 新建一类: the document lists the next free class, printing `label` before its numbers (变式1, or 变式1-1 as
- * `numbering` says), ready to be chosen in the paragraph type menu. Null when every class is taken.
+ * ＋ 新种类: the document has a kind of question of this name, printing it before its numbers (跟踪训练1; 变式1-1, which
+ * counts on from the question before it) in the look the document has for such a name — 练习's for 跟踪训练, the ordinary
+ * question's where none is for it. The kind it has of that name is the one given back. Null when it cannot be added.
  */
-export function chalkLeeAddCategoryTransaction(state: EditorState, label: string, numbering: { numberStyle?: "sub" } = {}): { transaction: Transaction; category: ChalkLeeQuestionCategory } | null {
-  const listed = chalkLeeDocumentCategories(state.doc);
-  const category = chalkLeeFreeCategory(stylesOf(state.doc), listed);
-  if (category === null) return null;
-  return { transaction: setStyles(closeHistory(state.tr), chalkLeeCategoryNumberingWith(stylesOf(state.doc), category, { label: label.trim(), ...numbering })), category };
+export function chalkLeeAddQuestionKindTransaction(state: EditorState, raw: string): { transaction: Transaction; category: ChalkLeeQuestionCategory; added: boolean } | null {
+  const name = chalkLeeQuestionKindName(raw);
+  if (!name) return null;
+  const listed = chalkLeeDocumentCategories(state.doc), styles = stylesOf(state.doc);
+  const known = listed.find(category => chalkLeeCategoryName(styles, category) === name);
+  if (known !== undefined) return { transaction: closeHistory(state.tr), category: known, added: false };
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const next = chalkLeeQuestionKindEnsured({ table: styles, css: design?.css ?? "" }, name, listed, true);
+  if (!next) return null;
+  const transaction = setStyles(closeHistory(state.tr), next.table);
+  if (design && next.css !== (design.css ?? "")) transaction.setDocAttribute("runtimeDesign", { ...design, css: next.css });
+  return { transaction, category: next.category, added: next.category > 3 || !listed.includes(next.category) };
+}
+
+/** A kind of question called something else: 典例 for 例题. One that prints its own name before its numbers prints the new one. */
+export function chalkLeeRenameQuestionKindTransaction(state: EditorState, category: ChalkLeeQuestionCategory, raw: string): Transaction | null {
+  const name = chalkLeeQuestionKindName(raw), styles = stylesOf(state.doc);
+  if (!name || !isChalkLeeNumberedCategory(category)) return null;
+  const was = chalkLeeCategoryName(styles, category);
+  if (name === was || chalkLeeDocumentCategories(state.doc).some(other => other !== category && chalkLeeCategoryName(styles, other) === name)) return null;
+  const label = chalkLeeCategoryNumbering(styles, category)?.label === was ? { label: name } : {};
+  // Named first: what it prints alone would name it otherwise.
+  const next = chalkLeeCategoryNumberingWith(styles, category, { ...label, kind: name });
+  const transaction = setStyles(closeHistory(state.tr), next);
+  return transaction.docChanged ? transaction : null;
+}
+
+/** The kind whose numbers print this prefix already: two would both count a 例1. */
+export function chalkLeePrefixOwner(state: EditorState, category: ChalkLeeQuestionCategory, raw: string): string | null {
+  const label = raw.replace(/\s+/g, ""), styles = stylesOf(state.doc);
+  const other = label ? chalkLeeDocumentCategories(state.doc).find(kind => kind !== category && chalkLeeCategoryNumbering(styles, kind)?.label === label) : undefined;
+  return other === undefined ? null : chalkLeeCategoryName(styles, other);
+}
+
+/** What a kind prints before its numbers — 例, 典例, nothing — every question of it with it; it goes by the name it had. */
+export function chalkLeeQuestionPrefixTransaction(state: EditorState, category: ChalkLeeQuestionCategory, raw: string): Transaction | null {
+  const label = raw.replace(/\s+/g, "");
+  if (!isChalkLeeNumberedCategory(category) || [...label].length > KIND_NAME_LIMIT || /["'<>]/u.test(label)) return null;
+  const transaction = setStyles(closeHistory(state.tr), chalkLeeCategoryRelabeled(stylesOf(state.doc), category, label));
+  return transaction.docChanged ? transaction : null;
+}
+
+/** A template's class is for these names; a name is for one class alone, so one it takes leaves the others. */
+export function chalkLeeClassWordsTransaction(state: EditorState, category: ChalkLeeQuestionCategory, words: readonly string[]): Transaction | null {
+  const styles = stylesOf(state.doc), next = normalizeChalkLeeBoxKeywords(words);
+  let table = chalkLeeCategoryNumberingWith(styles, category, { appliesTo: next });
+  for (const other of chalkLeeClassStyles(styles)) {
+    if (other === category) continue;
+    const { words: had } = chalkLeeClassWords(styles, other), left = had.filter(word => !next.includes(word));
+    if (left.length !== had.length) table = chalkLeeCategoryNumberingWith(table, other, { appliesTo: left });
+  }
+  const transaction = setStyles(closeHistory(state.tr), table);
+  return transaction.docChanged ? transaction : null;
+}
+
+/** What a template's class of question is called by its place: 一类, 二类, 三类, and those added after them by their names. */
+export const chalkLeeClassStyleName = (styles: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory) =>
+  ["一类", "二类", "三类"][category - 1] ?? chalkLeeCategoryName(styles, category);
+
+/** The kind a menu's choice names — one of the document's (`category:2`) or one by its name, added with the choice. */
+export function chalkLeeQuestionKindOfChoice(state: EditorState, choice: string): { state: EditorState; first: Transaction | null; category: ChalkLeeQuestionCategory } | null {
+  if (choice === "question") return { state, first: null, category: CHALKLEE_ORDINARY_CATEGORY };
+  const listed = chalkLeeCategoryOfChoice(choice);
+  if (listed !== null) return { state, first: null, category: listed };
+  if (!choice.startsWith(CHALKLEE_QUESTION_KIND_VALUE)) return null;
+  const added = chalkLeeAddQuestionKindTransaction(state, choice.slice(CHALKLEE_QUESTION_KIND_VALUE.length));
+  return added && { state: state.apply(added.transaction), first: added.transaction, category: added.category };
+}
+
+/** A choice of the menu carried out by `change`, made where the document has the kind chosen, as one step to undo. */
+export function chalkLeeQuestionKindChoiceTransaction(state: EditorState, choice: string, change: (state: EditorState, category: ChalkLeeQuestionCategory) => Transaction | null | undefined): Transaction | null {
+  const chosen = chalkLeeQuestionKindOfChoice(state, choice);
+  const next = chosen ? change(chosen.state, chosen.category) : null;
+  if (!chosen || !next) return null;
+  if (!chosen.first) return next;
+  const { first } = chosen;
+  for (const step of next.steps) first.step(step);
+  return first.setSelection(Selection.fromJSON(first.doc, next.selection.toJSON()));
+}
+
+/**
+ * 样式: a kind of question drawn as one of its template's classes is — number, frame, spacing, parts, answers — while
+ * its name, prefix and count stay. `from` 1 is the ordinary question's look. One undoable step.
+ */
+export function chalkLeeQuestionKindLookTransaction(state: EditorState, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">, from: ChalkLeeQuestionCategory): Transaction | null {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  if (!layout || !isChalkLeeNumberedCategory(category)) return null;
+  const next = chalkLeeWithClassLook({ table: layout.styles, css: design?.css ?? "" }, category, { table: template.styles, css: template.design?.css ?? "" }, from);
+  // The class's frame comes with it, under a name of its own where the document has another by that name.
+  const ref = next.table?.categories?.[String(category)]?.boxStyleRef, frame = ref ? template.boxStyles?.[ref] : undefined;
+  let boxStyles = layout.boxStyles, table = next.table;
+  if (ref && frame) {
+    let key = ref;
+    for (let index = 2; boxStyles[key] && !sameChalkLeeValue(boxStyles[key], frame); index += 1) key = `${ref}.${index}`;
+    if (!boxStyles[key]) boxStyles = { ...boxStyles, [key]: structuredClone(frame) };
+    if (key !== ref) table = chalkLeeCategoryNumberingWith(table, category, { boxStyleRef: key });
+  }
+  const { styles: _styles, ...rest } = layout;
+  const written = { ...rest, boxStyles, ...(table ? { styles: table } : {}) };
+  const transaction = closeHistory(state.tr);
+  if (!sameChalkLeeValue(written, layout)) transaction.setDocAttribute("runtimeLayout", written);
+  if (design && next.css !== design.css) transaction.setDocAttribute("runtimeDesign", { ...design, css: next.css });
+  return transaction.docChanged ? transaction : null;
+}
+
+/** The template's class a kind of question looks as; null for a look of its own. */
+export function chalkLeeQuestionKindLookOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">): ChalkLeeQuestionCategory | null {
+  const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, css = (doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
+  const frames = { left: layout?.boxStyles, right: template.boxStyles };
+  const labels = (text: string | undefined, kind: number) => { const own = isChalkLeeNumberedCategory(kind) ? chalkLeeClassSolutionPreset(text, kind) : "document"; return own === null ? "custom" : own === "document" ? own : own.id; };
+  const like = (from: number) => chalkLeeSameClassLook(layout?.styles, category, template.styles, from, frames) && labels(css, category) === labels(template.design?.css, from);
+  const named = chalkLeeClassStyleForKind(template.styles, chalkLeeCategoryNameIn(doc, category));
+  return [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)].find(like) ?? null;
 }
 
 /** Takes a class off the document: its questions are ordinary again, numbered with the paper, and its looks go. */
-export function chalkLeeRemoveCategoryTransaction(state: EditorState, category: ChalkLeeQuestionCategory): Transaction | null {
+export function chalkLeeRemoveCategoryTransaction(state: EditorState, category: ChalkLeeQuestionCategory, prepare?: (transaction: Transaction) => Transaction): Transaction | null {
   if (!isChalkLeeNumberedCategory(category)) return null;
-  const transaction = closeHistory(state.tr);
-  forEachTopQuestion(state.doc, (node, position) => {
-    if (categoryOf(node) === category) transaction.setNodeMarkup(position, undefined, { ...node.attrs, category: null });
+  const transaction = prepare ? prepare(closeHistory(state.tr)) : closeHistory(state.tr);
+  forEachTopQuestion(transaction.doc, (node, position) => {
+    if (categoryOf(node) === category) transaction.setNodeMarkup(position, undefined, { ...node.attrs, category: null, ownLook: null });
   });
   setStyles(transaction, chalkLeeStyleTableWithoutCategory(stylesOf(state.doc), category));
   return transaction.docChanged ? transaction : null;
@@ -172,8 +299,8 @@ const PARTS = new Set(["stem", "option", "answer", "analysis"]);
 export type ChalkLeeClassPart = "" | "stem" | "option" | "answer" | "analysis";
 
 /**
- * The class and part a kind picked in 排版 stands for: `class.2` is 二类题 whole, `q.2.stem` its stems, `q.stem` the
- * stems of 一类题, whose looks are the questions' own. Null for any other kind.
+ * The class and part a kind picked in 排版 stands for: `class.2` is 例题 whole, `q.2.stem` its stems, `q.stem` the
+ * stems of 普通题, whose looks are the questions' own. Null for any other kind.
  */
 export function chalkLeeClassOfKind(kind: string): { category: ChalkLeeQuestionCategory; part: ChalkLeeClassPart } | null {
   const whole = /^class\.([0-9]+)$/u.exec(kind);
@@ -184,7 +311,7 @@ export function chalkLeeClassOfKind(kind: string): { category: ChalkLeeQuestionC
   return key ? { category: key.category, part: key.region } : null;
 }
 
-/** The kind 排版 picks for a class or one part of it: `class.2`, `q.2.stem`, or `q.stem` for 一类题's stems. */
+/** The kind 排版 picks for a class or one part of it: `class.2`, `q.2.stem`, or `q.stem` for 普通题's stems. */
 export function chalkLeeClassKind(category: ChalkLeeQuestionCategory, part: ChalkLeeClassPart = ""): string {
   return part ? chalkLeeQuestionStyleKey(category, part) : chalkLeeClassKey(category);
 }

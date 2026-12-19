@@ -8,8 +8,12 @@ import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./ta
 /** What a search tab lists: questions, or knowledge (explanations under headings and in boxes). */
 export type LibraryKind = "questions" | "knowledge";
 
-export interface QuestionLibraryFilters { year: number | null; grade: number | null; type: QuestionBankType | null; difficulty: QuestionDifficultyFilter | null; solution: QuestionSolutionFilter | null }
-export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null };
+export interface QuestionLibraryFilters {
+  year: number | null; grade: number | null; type: QuestionBankType | null; difficulty: QuestionDifficultyFilter | null; solution: QuestionSolutionFilter | null;
+  /** The kind of knowledge, as 方法: knowledge's own, as types and difficulty are questions'. */
+  kind: string | null;
+}
+export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null, kind: null };
 export const LIBRARY_PAGE = 100;
 
 /** One ChalkLee whose questions a tab lists: its workspace-relative path and the name it showed when picked. */
@@ -188,7 +192,8 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
       grade: number(filters.grade),
       type: questionBankTypeFilter(filters.type),
       difficulty: isQuestionDifficultyFilter(filters.difficulty) ? filters.difficulty : null,
-      solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null
+      solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null,
+      kind: typeof filters.kind === "string" && filters.kind.length <= 40 && filters.kind.trim() ? filters.kind : null
     },
     selection: scope === "tags" ? { scope, nodes } : { scope, nodes: [] },
     matchAll: item.matchAll === true,

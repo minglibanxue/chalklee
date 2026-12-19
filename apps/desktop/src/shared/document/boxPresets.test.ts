@@ -34,13 +34,13 @@ describe("box style presets", () => {
   });
 
   it("are saved in a document with their CSS and read back unchanged; unsafe CSS is refused on saving", async () => {
-    const document = createEmptyChalkLeeDocument("盒子样式");
+    const document = createEmptyChalkLeeDocument("框样式");
     document.appearance.boxStyles = Object.fromEntries(CHALKLEE_BOX_PRESETS.map(preset => [chalkLeeBoxPresetStyleName(preset.id), preset.style]));
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     const { document: read } = await readChalkLeeArchive(await createChalkLeeArchive(document));
     expect(read.appearance.boxStyles).toEqual(document.appearance.boxStyles);
 
     document.appearance.boxStyles = { "box.bad": { css: "[data-chalklee-box] { background: url(https://example.com/a.png); }" } };
-    await expect(createChalkLeeArchive(document)).rejects.toThrow("盒子样式 box.bad");
+    await expect(createChalkLeeArchive(document)).rejects.toThrow("框样式 box.bad");
   });
 });

@@ -12,12 +12,13 @@ import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty }
 import { chalkLeeTint } from "./colorTint";
 import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
-import { docxBoxTitleLook, docxBodyLineHeight, docxColor, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxColor, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { chalkLeeStyleTableInBlock } from "./blockText";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
-import { CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt } from "@chalklee/format";
+import { CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategorySpacePt, chalkLeeStyleTableForOwnLook, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
 
 export type DocxExportOptions = DocumentOutputOptions;
@@ -595,8 +596,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   // A number in the paper's style and weight, and in the colour the document or its class chose; the blue the
   // application gives numbers until then is for reading on screen, and Word prints them black.
-  const numberRuns = (text: string, framed: boolean, category: unknown) => {
-    const look = chalkLeeCategoryNumbering(styleTable, category), badge = docxNumberBadge(document, category);
+  const numberRuns = (text: string, framed: boolean, { category, ownLook }: { category?: number; ownLook?: ChalkLeeQuestionOwnLook }) => {
+    // A question drawn its own way is as if its class were drawn so.
+    const styled = ownLook ? { ...document, appearance: { ...document.appearance, styles: chalkLeeStyleTableForOwnLook(styleTable, category, ownLook) } } : document;
+    const look = chalkLeeCategoryNumbering(styled.appearance.styles, category), badge = docxNumberBadge(styled, category);
     // A number drawn as one piece: its words and number each on their fill or in their edge, a space inside each.
     if (look && badge) {
       const { prefix, number } = chalkLeeCategoryNumberParts(look, text);
@@ -604,7 +607,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       return look.badge === "filled" || look.badge === "pill" ? piece(text, badge.number, "题号")
         : piece(prefix, badge.label, "题号前缀") + piece(number, badge.number, "题号");
     }
-    const colors = docxNumberColors(document, category), prefix = look?.label ?? "";
+    const own = !look && docxColor(ownLook?.color), colors = own ? { label: own, number: own } : docxNumberColors(styled, category), prefix = look?.label ?? "";
     const part = (words: string, ink: string | undefined) => run(words, [], [numbering.fontWeight === "bold" ? "<w:b/>" : "", numbering.fontWeight === "bold" ? "<w:bCs/>" : "", ...labelStyle("题号", ink ? { color: ink } : {}),
       framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
     const cut = colors.label !== colors.number && prefix && text.includes(prefix) ? text.indexOf(prefix) + prefix.length : 0;
@@ -624,13 +627,19 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // A box its title numbers says its count, as 例1, the title being hidden or shown as on the paper.
     const numbered = boxes.get(node.attrs.id);
     const label = numbered ? numbered.title : typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "";
-    const framed = Boolean(style.border && style.border.style !== "none" && style.border.widthPt > 0) || Boolean(style.backgroundColor);
-    const padding = framed ? style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 } : { top: 0, right: 0, bottom: 0, left: 0 };
+    const bordered = Boolean(style.border && style.border.style !== "none" && style.border.widthPt > 0), lines = bordered ? {} : docxBoxLines(style);
+    const lined = Object.keys(lines).length > 0, framed = bordered || lined || Boolean(style.backgroundColor);
+    const room = style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 };
+    // The room above is the paper's for a title it sets there by itself; here the title is the first line in the box.
+    const padding = framed ? lined ? { ...room, top: Math.min(room.top, room.bottom) } : room : { top: 0, right: 0, bottom: 0, left: 0 };
     const inner = width - padding.left - padding.right;
     const titleRuns = label.trim() && !docxBoxTitleLook(style).hidden ? boxTitle(label, style) : "";
     // A title set to the left of the words (例1 as a number) opens the first line, as on the paper: before the stem
     // of the question it names, or before the first paragraph.
     const first = node.content[0];
+    // Its words in their own font and size are a Word style too.
+    const words = style.text ? styleOf(`ChalkLeeBlock-${(node.attrs.styleRef ?? document.appearance.defaults.boxStyleRef ?? "default").replace(/[^\w-]/g, "-")}`, `${style.name ?? (style.frame?.label.trim() || "知识")}文字`,
+      undefined, docxParagraphLook(chalkLeeStyleTableInBlock(styleTable, style.text), "body", fontPt)) : undefined;
     const render = async () => {
       // A framed question starts with its title, whether that is a separate paragraph or part of the stem.
       if (breakBefore) upcoming.pageBreakBefore = true;
@@ -638,17 +647,21 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       if (titleRuns && look.beside) {
         const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
         if (named) { titledQuestions.set(first.attrs.id, { text: look.bare ? unbracketed(label) : label, runs: titleRuns, tagged: Boolean(look.label.fill || look.number.fill) }); return blocks(node.content, { leftPt: 0, width: inner }); }
-        return blocks(node.content, { leftPt: 0, width: inner, lead: { words: titleRuns + run(" "), slot: 0 } });
+        return blocks(node.content, { leftPt: 0, width: inner, style: words, lead: { words: titleRuns + run(" "), slot: 0 } });
       }
-      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner });
+      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner, style: words });
     };
     if (!framed) return await render() + flushFloats();
     const line = style.border && style.border.style !== "none"
       ? `w:val="${style.border.style === "dashed" ? "dashed" : style.border.style === "dotted" ? "dotted" : "single"}" w:sz="${Math.max(2, Math.round(style.border.widthPt * 8))}" w:space="0" w:color="${color(style.border.color)}"`
       : 'w:val="nil"';
+    const edge = (side: "top" | "left" | "bottom" | "right") => {
+      const own = lines[side];
+      return own ? `w:val="${own.style}" w:sz="${Math.max(2, Math.round(own.widthPt * 8))}" w:space="0" w:color="${own.color}"` : line;
+    };
     const contents = await cellContent(render);
     upcoming = { beforePt: 6 };
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right"].map(side => `<w:${side} ${line}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`;
+    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${(["top", "left", "bottom", "right"] as const).map(side => `<w:${side} ${edge(side)}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`;
   };
   /** The number a question prints, as text, or "" when it prints none. */
   const numberText = (node: Question, inGroup: boolean, continued: boolean) => {
@@ -705,7 +718,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";
     if (!text) return words ? { words, slot: 0 } : undefined;
-    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), node.attrs.category);
+    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), node.attrs);
     // A long label, as 【例1】, widens its question's number column, as on the paper.
     return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };
@@ -853,7 +866,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // The gap the paper leaves before each question, and a question that starts a new page, open its first paragraph.
     if (!inGroup) upcoming = { beforePt: (look?.spaceBeforePt ?? look?.gapPt) || upcoming.beforePt, pageBreakBefore: context.pageBreak || upcoming.pageBreakBefore };
     // A class's 题间距 is the paper's when the class has none: set in 排版, it is what the teacher sees there.
-    const classSpace = inGroup ? null : chalkLeeCategorySpacePt(styleTable, chalkLeeQuestionCategoryOf(category) ?? CHALKLEE_ORDINARY_CATEGORY)
+    const classSpace = inGroup ? null : chalkLeeCategorySpacePt(chalkLeeStyleTableForOwnLook(styleTable, node.attrs.category, node.attrs.ownLook), chalkLeeQuestionCategoryOf(category) ?? CHALKLEE_ORDINARY_CATEGORY)
       ?? chalkLeeCategorySpacePt(styleTable, CHALKLEE_ORDINARY_CATEGORY);
     if (classSpace !== null) upcoming = { ...upcoming, beforePt: Math.max(classSpace, upcoming.beforePt ?? 0) };
     let lead = questionLead(node, inGroup, continued, slot);
@@ -920,7 +933,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       }
       // A question a numbered box names is listed by the box's title, as 例1.
       const text = numberText(node, false, false) || frames.get(node.attrs.id)?.title || "";
-      const lead: Lead | undefined = text ? { number: numberRuns(text, false, node.attrs.category), slot: Math.max(slotPt, docxTextWidthEm(text, true) * fontPt + fontPt * .4) } : undefined;
+      const lead: Lead | undefined = text ? { number: numberRuns(text, false, node.attrs), slot: Math.max(slotPt, docxTextWidthEm(text, true) * fontPt + fontPt * .4) } : undefined;
       content += await solutions(node, lead ? lead.slot : 0, contentWidth, lead);
     }
   }

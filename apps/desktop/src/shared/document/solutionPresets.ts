@@ -41,7 +41,7 @@ export const CHALKLEE_SOLUTION_PRESETS: readonly ChalkLeeSolutionPreset[] = [
 ];
 
 const OPEN = /\/\* chalklee-solutions: ([a-z-]+) \*\/\n?[\s\S]*?\/\* end chalklee-solutions \*\/\n?/g;
-/** A class's own labels (二类题 marked 标签 where the rest are 红字), a marked block on its questions. */
+/** A class's own labels (例题 marked 标签 where the rest are 红字), a marked block on its questions. */
 const CLASS = /\/\* chalklee-solutions-class-([0-9]+): ([a-z-]+) \*\/\n?[\s\S]*?\/\* end chalklee-solutions-class-\1 \*\/\n?/g;
 const withoutClasses = (css: string) => css.replace(CLASS, "");
 
@@ -73,8 +73,8 @@ export function chalkLeeDesignWithSolutionPreset(css: string | undefined, preset
 }
 
 /**
- * How a class of question (二类题, by its number) marks its answers and analyses: a preset of its own, or `"document"`
- * where it marks them as 一类题 do, the document's.
+ * How a class of question (例题, by its number) marks its answers and analyses: a preset of its own, or `"document"`
+ * where it marks them as 普通题 do, the document's.
  */
 export function chalkLeeClassSolutionPreset(css: string | undefined, category: number): ChalkLeeSolutionPreset | "document" {
   const id = [...(css ?? "").matchAll(CLASS)].filter(match => match[1] === String(category)).at(-1)?.[2];
@@ -82,7 +82,7 @@ export function chalkLeeClassSolutionPreset(css: string | undefined, category: n
 }
 
 /**
- * The document CSS with a class's own preset for its answers and analyses, or with none so they are marked as 一类题's.
+ * The document CSS with a class's own preset for its answers and analyses, or with none so they are marked as 普通题's.
  * As a box's, the preset sets its variables on the class's questions and puts back the application's look for those it
  * leaves out, so nothing of the document's preset shows through.
  */

@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
-import { withKnowledgeDetails, withKnowledgeRange, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSelection, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
+import { withKnowledgeDetails, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
+import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -50,41 +50,32 @@ describe("knowledge on the paper", () => {
     expect(selected.doc.textBetween(selected.selection.from, selected.selection.to, "\n")).toBe(`【考点一】滑动变阻器\n${LONG}`);
   });
 
-  it("marks, renames and takes off knowledge by hand in steps the teacher undoes, keeping the words", () => {
+  it("renames and takes off knowledge by hand in steps the teacher undoes, keeping the words", () => {
     let state = handout();
-    const starts: number[] = [];
-    state.doc.forEach((_node, offset) => starts.push(offset));
-    // Words inside one paragraph are not a piece to make.
-    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, starts[6] + 1, starts[6] + 5)));
-    expect(chalkLeeKnowledgeSelection(state)).toBeNull();
-    // Selecting 考点二's explanation and 小结 and making them knowledge: 考点二's heading now ends before them, and the
-    // paper is marked, keeping 考点一 as it was found.
-    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, starts[5] + 1, starts[6] + 5)));
-    const selection = chalkLeeKnowledgeSelection(state)!;
-    expect(selection).toMatchObject({ firstId: "k2p", lastId: "k2q", from: 5, to: 6 });
-    state = apply(state, document => withKnowledgeRange(document, "物理/第03讲.chalklee", selection.firstId, selection.lastId));
-    expect(pieces(state)).toEqual([["k1", "【考点一】滑动变阻器", 2, true], ["k2", "【考点二】开关通断", 1, true], ["k2p", `${LONG.slice(0, 24)}…`, 2, true]]);
-    // A selection over a question cannot be knowledge.
-    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, starts[2] + 1, starts[4] + 3)));
-    expect(chalkLeeKnowledgeSelection(state)).toBeNull();
-    // Dragged on to the first place in the question after it, it ends before that question.
-    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, starts[1] + 1, starts[3] + 3)));
-    expect(chalkLeeKnowledgeSelection(state)).toMatchObject({ firstId: "k1", lastId: "k1p" });
-
-    state = apply(state, document => withKnowledgeDetails(document, "物理/第03讲.chalklee", "k2p", { title: "短路", tags: ["短路"] }));
-    expect(chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "").find(piece => piece.id === "k2p")).toMatchObject({ title: "短路", ownTitle: "短路", tags: ["短路"], ownTags: true });
+    state = apply(state, document => withKnowledgeDetails(document, "物理/第03讲.chalklee", "k2", { title: "短路", tags: ["短路"] }));
+    expect(chalkLeeKnowledgePieces(state.doc, "第03讲 动态电路", "").find(piece => piece.id === "k2")).toMatchObject({ title: "短路", ownTitle: "短路", tags: ["短路"], ownTags: true });
     state = apply(state, document => withoutKnowledge(document, "物理/第03讲.chalklee", "k1"));
-    expect(pieces(state).map(([id]) => id)).toEqual(["k2", "k2p"]);
+    expect(pieces(state).map(([id]) => id)).toEqual(["k2"]);
     expect(state.doc.textContent).toBe(handout().doc.textContent);
 
     // Each change one step back, down to the paper found by its headings again.
     const back = () => undo(state, transaction => { state = state.apply(transaction); });
     back();
-    expect(pieces(state).map(([id]) => id)).toEqual(["k1", "k2", "k2p"]);
-    back();
+    expect(pieces(state).map(([id]) => id)).toEqual(["k1", "k2"]);
     back();
     expect(pieces(state)).toEqual([["k1", "【考点一】滑动变阻器", 2, false], ["k2", "【考点二】开关通断", 3, false]]);
     expect((state.doc.attrs.runtimeMetadata as { knowledgeMarked?: boolean } | null)?.knowledgeMarked ?? false).toBe(false);
+  });
+
+  it("is a block of a kind of knowledge too, empty or taken out of the question bank as well, but not 学习目标", () => {
+    const block = (id: string, kind: string, words: string, attrs: Record<string, unknown> = {}) =>
+      schema.nodes.box.create({ id, kind, ...attrs }, words ? paragraph(`${id}p`, words) : schema.nodes.paragraph.create({ id: `${id}p` }));
+    const doc = schema.nodes.doc.create({ runtimeMetadata: { knowledgeMarked: true } }, [
+      heading("h", 2, "要点梳理"), block("a", "方法", "遇中点，倍长中线。"), block("out", "注意", "别漏掉负根。", { knowledge: { removed: true } }),
+      block("new", "记忆口诀", ""), block("goal", "学习目标", "掌握内角和定理。")
+    ]);
+    const spans = chalkLeeKnowledgeSpans(doc, chalkLeeKnowledgePieces(doc, "讲义", "讲义.chalklee"));
+    expect(spans.map(span => [span.id, span.kind, span.unlisted ?? null])).toEqual([["a", "方法", null], ["out", "注意", "removed"], ["new", "记忆口诀", "empty"]]);
   });
 
   it("follows its blocks as the paper changes, until they are gone", () => {
@@ -140,15 +131,6 @@ describe("knowledge on the paper", () => {
     let undone = state;
     undo(undone, tr => { undone = undone.apply(tr); });
     expect(undone.doc.eq(before)).toBe(true);
-  });
-
-  it("offers a box selected whole as itself, not with the block after it", () => {
-    const doc = schema.nodes.doc.create({}, [heading("title", 1, "讲义"), schema.nodes.box.create({ id: "box" }, paragraph("bp", LONG)), schema.nodes.paragraph.create({ id: "after" })]);
-    let state = EditorState.create({ doc });
-    let at = 0;
-    state.doc.forEach((node, offset) => { if (node.attrs.id === "box") at = offset; });
-    state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, at)));
-    expect(chalkLeeKnowledgeSelection(state)).toMatchObject({ firstId: "box", lastId: "box", from: 1, to: 1 });
   });
 
   it("puts the caret for 配题 in the last question after a piece, or at its end when none follows", () => {

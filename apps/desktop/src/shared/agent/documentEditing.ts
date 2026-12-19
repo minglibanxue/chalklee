@@ -1,10 +1,12 @@
-import { chalkLeeGroupContinuesNumbers, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeCategoryName, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle } from "../document/tableLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
-import { knowledgeItemsFrom, knowledgeMarksFor, knowledgeOutline, withKnowledgeMarks } from "../questionBank/knowledgeMarks";
+import { knowledgeKindForTitle, withKnowledgeBlocks } from "../questionBank/knowledgeBlocks";
+import { knowledgeItemsFrom, knowledgeOutline } from "../questionBank/knowledgeMarks";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
@@ -101,6 +103,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if ((node.type === "paragraph" || node.type === "heading") && node.attrs.role) entry.role = node.attrs.role;
       if (!depth && node.attrs?.knowledge && typeof node.attrs.knowledge === "object") entry.knowledge = node.attrs.knowledge;
       if (node.type === "box") {
+        if (typeof node.attrs.kind === "string") entry.kind = node.attrs.kind;
         if (typeof node.attrs.label === "string") entry.label = node.attrs.label;
         if (node.attrs.styleRef) entry.style = node.attrs.styleRef;
         // Numbered by its title, as 例2: its single question goes by the same name.
@@ -114,8 +117,8 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
         else if (typeof node.attrs.typeName === "string" && node.attrs.typeName) entry.questionType = node.attrs.typeName;
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
         if (node.attrs.difficulty) entry.difficulty = node.attrs.difficulty;
-        // 二类、三类…; 一类 is left out.
-        if (!inGroup && typeof node.attrs.category === "number" && node.attrs.category > 1) entry.category = node.attrs.category;
+        // 例题, 练习…, as the paper calls them; 普通题 is left out.
+        if (!inGroup && isChalkLeeNumberedCategory(node.attrs.category)) entry.category = chalkLeeCategoryName(document.appearance.styles, node.attrs.category);
         if (node.attrs.tags?.length) entry.tags = node.attrs.tags;
         if (typeof node.attrs.note === "string" && node.attrs.note) entry.note = node.attrs.note.length > textLimit ? `${node.attrs.note.slice(0, textLimit)}…` : node.attrs.note;
         if (typeof node.attrs.citation === "string" && node.attrs.citation) entry.citation = node.attrs.citation;
@@ -221,7 +224,7 @@ function insertionIndex(document: ChalkLeeDocument, position: AgentContentPositi
 
 function assertPlacement(nodes: readonly ChalkLeeBlockNode[], container: Container) {
   if (container.kind === "group" && nodes.some(node => node.type !== "question")) throw new Error("题组内只能放入小题（question），标题、段落或题组请放在题组之外。");
-  if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("栏目（框）里只能放段落、公式、表格、图片、图形和题目；标题和栏目请放在栏目之外。");
+  if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("框里只能放段落、公式、表格、图片、图形和题目；标题和其他框请放在框外。");
 }
 
 export function insertAgentBlocks(document: ChalkLeeDocument, nodes: ChalkLeeBlockNode[], position: AgentContentPosition): ChalkLeeDocument {
@@ -284,10 +287,10 @@ export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[
  * Questions: merge material and the questions after it into one question, or split such a question again.
  */
 export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: string; find: string; replace: string }
-  | { wrap: string[]; label?: string; style?: string }
+  | { wrap: string[]; kind?: string; label?: string; style?: string }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }
+  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
@@ -299,10 +302,12 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
   let replaced = 0;
   for (const edit of edits) {
     if ("knowledge" in edit) {
-      // The document's knowledge, whole: marks it had and that are not named go.
-      const marked = withKnowledgeMarks(next, knowledgeMarksFor(knowledgeItemsFrom(knowledgeOutline(next), edit, null, true)));
+      // Each piece becomes blocks of knowledge on the paper; what it already has stays as it is.
+      const items = knowledgeItemsFrom(knowledgeOutline(next), edit, null, true);
+      if (!items.length) throw new Error("knowledge 需要至少一段讲解；取消一块知识用 {id, unwrap:true}。");
+      const marked = withKnowledgeBlocks(next, items, { rest: "keep" });
       next.content = marked.content;
-      next.metadata = marked.metadata;
+      next.appearance = marked.appearance;
       replaced++;
       continue;
     }
@@ -330,8 +335,8 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
       const { container, index } = locate(next, edit.id);
       const current = container.nodes[index];
       if (!REPLACEABLE.includes(current.type)) throw new Error(`${edit.id} 是${current.type === "question" || current.type === "questionGroup" ? "题目，请用 question_update 修改" : "不能整块替换的内容"}；也可以用 find/replace 修改其中的文字。`);
-      if (!["heading", "paragraph", "table", "box"].includes(edit.block.type)) throw new Error("block 只能是标题、段落、表格或栏目（box）。");
-      if (container.kind === "box" && !BOX_CONTENT.includes(edit.block.type)) throw new Error("栏目里只能放段落、公式、表格、图片、图形和题目。");
+      if (!["heading", "paragraph", "table", "box"].includes(edit.block.type)) throw new Error("block 只能是标题、段落、表格或框（box）。");
+      if (container.kind === "box" && !BOX_CONTENT.includes(edit.block.type)) throw new Error("框里只能放段落、公式、表格、图片、图形和题目。");
       if (hasImage(current) && !hasImage(edit.block)) throw new Error(`${edit.id} 中有图片，整块替换会丢失图片；请用 find/replace 只改文字。`);
       const block = structuredClone(edit.block) as any;
       // Keep the id and any alignment or spacing the block already had; a new box keeps its own id.
@@ -394,14 +399,22 @@ function pruneAnchors(document: ChalkLeeDocument): ChalkLeeDocument {
   return document;
 }
 
-function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?: string; style?: string }) {
+/** What a framed block is by its kind: the one named, else the one its title says, in the look the paper has for it. */
+function boxKindAttrs(document: ChalkLeeDocument, named: string | undefined, label: string | undefined) {
+  const kind = named === undefined ? null : chalkLeeKindName(named);
+  if (named !== undefined && !kind) throw new Error("kind 用 1–20 个字的名称，如 知识要点、方法、注意、学习目标。");
+  const title = chalkLeeBoxTitleWord(label ?? "");
+  return chalkLeeKindAttrsIn(document, kind ?? (title && chalkLeeBoxGroup(title) === "body" ? title : knowledgeKindForTitle(title)), label);
+}
+
+function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; kind?: string; label?: string; style?: string }) {
   const ids = [...new Set(edit.wrap)];
   if (!ids.length) throw new Error("wrap 需要至少一个内容 id。");
   const nodes = document.content.content as any[];
   const indexes = ids.map(id => {
     const index = nodes.findIndex(node => node.attrs?.id === id);
-    if (index < 0) throw new Error(`${id} 不在正文最外层（可能已在栏目或题组里），不能放进栏目；请重新读取文档结构。`);
-    if (!BOX_CONTENT.includes(nodes[index].type)) throw new Error(`${id} 是${nodes[index].type === "heading" ? "标题" : "栏目"}，栏目里只能放段落、公式、表格、图片、图形和题目。`);
+    if (index < 0) throw new Error(`${id} 不在正文最外层（可能已在框或题组里），不能放进框；请重新读取文档结构。`);
+    if (!BOX_CONTENT.includes(nodes[index].type)) throw new Error(`${id} 是${nodes[index].type === "heading" ? "标题" : "框"}，框里只能放段落、公式、表格、图片、图形和题目。`);
     return index;
   }).sort((a, b) => a - b);
   const first = indexes[0], last = indexes[indexes.length - 1];
@@ -409,10 +422,12 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; label?
   for (let index = first; index <= last; index++) {
     const node = nodes[index];
     if (indexes.includes(index) || node.type === "paragraph" && !(node.content ?? []).length) continue;
-    throw new Error(`要放进栏目的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
+    throw new Error(`要放进框的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
   }
   const box: any = { type: "box", attrs: { id: `node_${crypto.randomUUID()}` }, content: nodes.slice(first, last + 1) };
-  if (typeof edit.label === "string") box.attrs.label = edit.label.slice(0, 120);
+  const label = typeof edit.label === "string" ? edit.label.slice(0, 120) : undefined;
+  if (box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) { if (label !== undefined) box.attrs.label = label; }
+  else Object.assign(box.attrs, boxKindAttrs(document, edit.kind, label));
   if (edit.style) box.attrs.styleRef = edit.style;
   nodes.splice(first, last - first + 1, box);
 }
@@ -436,7 +451,7 @@ function mergeAgentQuestions(document: ChalkLeeDocument, listed: readonly string
   const places = ids.map(id => locate(document, id));
   const container = places[0].container;
   if (container.kind === "group" || places.some(place => place.container.nodes !== container.nodes)) {
-    throw new Error("要合成的材料和题目须在正文（或同一个栏目）的同一层，不能是题组里的小题；请重新读取文档结构。");
+    throw new Error("要合成的材料和题目须在正文（或同一个框）的同一层，不能是题组里的小题；请重新读取文档结构。");
   }
   const indexes = places.map(place => place.index).sort((a, b) => a - b);
   const first = indexes[0], last = indexes[indexes.length - 1];
@@ -458,7 +473,7 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }) {
+function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }) {
   if (edit.tableStyle !== undefined) {
     // One table drawn its own way, wherever it is: in the body, a box, a question. What is not written stays as it is
     // drawn now; the document's look itself leaves the table following the document.
@@ -484,9 +499,16 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; label?: st
   const nodes = document.content.content as any[];
   const index = nodes.findIndex(node => node.attrs?.id === edit.id);
   const box = nodes[index];
-  if (box?.type !== "box") throw new Error(`${edit.id} 不是栏目；修改文字用 find/replace，整块替换用 block。`);
+  if (box?.type !== "box") throw new Error(`${edit.id} 不是框；修改文字用 find/replace，整块替换用 block。`);
   if (edit.unwrap) { nodes.splice(index, 1, ...box.content); return; }
-  if (edit.label === undefined && edit.style === undefined) throw new Error("请提供栏目的 label、style 或 unwrap。");
+  if (edit.kind === undefined && edit.label === undefined && edit.style === undefined) throw new Error("请提供框的 kind、label、style 或 unwrap。");
+  if (edit.kind !== undefined) {
+    if (box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) throw new Error(`${edit.id} 里有题目，不能设为知识或正文的一种。`);
+    // Its old kind's title goes with it; one of its own, cleared included, stays.
+    const was = chalkLeeBoxKindWord({ kind: box.attrs.kind, label: box.attrs.label }), own = box.attrs.label;
+    const { kind: _kind, label: _label, styleRef: _style, ownStyle: _own, ...rest } = box.attrs;
+    box.attrs = { ...rest, ...boxKindAttrs(document, edit.kind, typeof own === "string" && chalkLeeBoxTitleWord(own) !== was ? own : undefined) };
+  }
   if (edit.label === null) delete box.attrs.label;
   else if (edit.label !== undefined) box.attrs.label = edit.label.slice(0, 120);
   if (edit.style === null) delete box.attrs.styleRef;

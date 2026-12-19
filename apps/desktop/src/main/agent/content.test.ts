@@ -121,19 +121,40 @@ describe("agent document structure editing", () => {
     expect((removeAgentNodes(asked, ["fig4"]).content.content[2] as any).content[0].content).toEqual([{ type: "paragraph" }]);
   });
 
-  it("marks a document's knowledge whole, shows it in the outline and keeps it when the heading is replaced", () => {
+  it("sets explanations as blocks of knowledge, keeping what the paper has, and a mark of an older paper when its heading is replaced", () => {
     const document = sample();
     document.content.content.splice(2, 0, paragraph("method", "先判断电路的连接方式，再看滑片移动时接入电阻怎样变化。"));
-    const marked = updateAgentBlocks(document, [{ knowledge: [{ start: "h1", end: "method", title: "动态电路分析", points: ["动态电路"] }] }]).document;
-    expect(marked.metadata.knowledgeMarked).toBe(true);
-    const outline = agentDocumentOutline(marked);
-    expect(outline.knowledgeMarked).toBe(true);
-    expect(outline.blocks.find(block => block.id === "h1")?.knowledge).toEqual({ title: "动态电路分析", tags: ["动态电路"], lastBlockId: "method" });
-    const [heading] = agentContentBlocks([{ type: "heading", level: 2, text: "考点一" }]);
-    expect((updateAgentBlocks(marked, [{ id: "h1", block: heading }]).document.content.content[1].attrs as Record<string, unknown>).knowledge).toEqual({ title: "动态电路分析", tags: ["动态电路"], lastBlockId: "method" });
-    // None at all is said with an empty list; a question is never a start.
-    expect(agentDocumentOutline(updateAgentBlocks(marked, [{ knowledge: [] }]).document).blocks.some(block => block.knowledge)).toBe(false);
+    const own = updateAgentBlocks(document, [{ wrap: ["tail"], kind: "方法" }]).document;
+    const set = updateAgentBlocks(own, [{ knowledge: [{ start: "h1", end: "method", title: "动态电路分析", points: ["动态电路"] }] }]).document;
+    expect(() => assertImportDocument(set)).not.toThrow();
+    const outline = agentDocumentOutline(set).blocks;
+    expect(outline.filter(block => !block.depth).map(block => [block.type, block.kind ?? block.id])).toEqual([
+      ["heading", "title"], ["heading", "h1"], ["box", "知识要点"], ["question", "q1"], ["question", "q2"], ["questionGroup", "g1"], ["box", "方法"]]);
+    expect(outline.find(block => block.kind === "知识要点")).toMatchObject({ label: "", knowledge: { tags: ["动态电路"] } });
+    expect(() => updateAgentBlocks(document, [{ knowledge: [] }])).toThrow("unwrap");
     expect(() => updateAgentBlocks(document, [{ knowledge: [{ start: "q1" }] }])).toThrow("start「q1」");
+
+    const marked = structuredClone(document);
+    (marked.content.content[1].attrs as Record<string, unknown>).knowledge = { title: "动态电路分析", lastBlockId: "method" };
+    const [heading] = agentContentBlocks([{ type: "heading", level: 2, text: "考点一" }]);
+    expect((updateAgentBlocks(marked, [{ id: "h1", block: heading }]).document.content.content[1].attrs as Record<string, unknown>).knowledge).toEqual({ title: "动态电路分析", lastBlockId: "method" });
+  });
+
+  it("names the kind of a block, which changes with its look and leaves a title of its own", () => {
+    const text = (document: ChalkLeeDocument) => document.content.content.find(node => node.type === "box")!.attrs as Record<string, any>;
+    const document = sample();
+    document.content.content.splice(2, 0, paragraph("method", "见中点想中线。"));
+    const made = updateAgentBlocks(document, [{ wrap: ["method"], kind: "方法" }]).document;
+    expect(text(made).kind).toBe("方法");
+    expect(made.appearance.boxStyles?.[text(made).styleRef]?.frame?.label || text(made).label).toBe("方法");
+    const changed = updateAgentBlocks(made, [{ id: text(made).id, kind: "易错提醒" }]).document;
+    expect([text(changed).kind, text(changed).label]).toEqual(["易错提醒", "易错提醒"]);
+    const titled = updateAgentBlocks(updateAgentBlocks(made, [{ id: text(made).id, label: "倍长中线" }]).document, [{ id: text(made).id, kind: "知识要点" }]).document;
+    expect([text(titled).kind, text(titled).label]).toEqual(["知识要点", "倍长中线"]);
+    // Given only a title, a block is the kind the title says.
+    expect(text(updateAgentBlocks(document, [{ wrap: ["method"], label: "学习目标" }]).document).kind).toBe("学习目标");
+    expect(text(updateAgentBlocks(document, [{ wrap: ["method"], label: "考点一 中线" }]).document)).toMatchObject({ kind: "知识要点", label: "考点一 中线" });
+    expect(() => updateAgentBlocks(made, [{ id: text(made).id, kind: " " }])).toThrow("kind");
   });
 
   it("replaces a heading or note in place and changes words anywhere without touching formulas", () => {
@@ -458,7 +479,7 @@ describe("agent boxes in handouts", () => {
     const wrapped = updateAgentBlocks(notes(), [{ wrap: ["goal_1"], label: "学习目标" }]).document;
     const inserted = insertAgentBlocks(wrapped, [paragraph("goal_3", "体会降次思想")], { after: "goal_1" });
     expect((inserted.content.content[2] as any).content.map((node: any) => node.attrs.id)).toEqual(["goal_1", "goal_3"]);
-    expect(() => insertAgentBlocks(wrapped, [{ type: "heading", attrs: { id: "x", level: 2 } }], { after: "goal_1" })).toThrow(/栏目（框）里只能放/);
+    expect(() => insertAgentBlocks(wrapped, [{ type: "heading", attrs: { id: "x", level: 2 } }], { after: "goal_1" })).toThrow(/框里只能放/);
     const emptied = removeAgentNodes(inserted, ["goal_1", "goal_3"]);
     expect(emptied.content.content.some(node => node.type === "box")).toBe(false);
   });

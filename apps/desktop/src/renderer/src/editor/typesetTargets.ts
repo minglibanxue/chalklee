@@ -10,9 +10,10 @@ import { chalkLeeClassKind, chalkLeeClassOfKind } from "./questionCategories";
 /**
  * 排版: what a click on the paper picks is never the one paragraph under the pointer but every paragraph of its kind —
  * all 标题 2, all 题干, all 答案 — as a paper is laid out by kinds. A part of a question is picked within its class:
- * 二类题的题干 (`q.2.stem`), or for 一类题 the questions' own 题干 (`q.stem`). `numbers` is the numbers of 一类题; a
- * number of 二类题 (例1) is picked with its class (`class.2`), whose page says how it numbers. A box is picked by its
- * frame or title, as every box of its kind (see boxKinds); what is in it is picked as anywhere else.
+ * 例题的题干 (`q.2.stem`), or for 普通题 the questions' own 题干 (`q.stem`). `numbers` is the numbers of 普通题; a
+ * number of 例题 (例1) is picked with its class (`class.2`), whose page says how it numbers. A box is picked by its
+ * frame, title or words, as every box of its kind (see boxKinds), whose page sets the words too; a table or question
+ * in it is picked as anywhere else.
  */
 export type ChalkLeeTypesetKind = string;
 export const CHALKLEE_TYPESET_NUMBERS = "numbers";
@@ -31,7 +32,7 @@ export type ChalkLeeTypesetTarget = { kind: ChalkLeeTypesetKind; label: string; 
 
 const within = (root: HTMLElement, element: HTMLElement | null) => element && root.contains(element) ? element : null;
 
-/** The class a picked kind belongs to: the class itself, a part of it, or 一类题's numbers. */
+/** The class a picked kind belongs to: the class itself, a part of it, or 普通题's numbers. */
 function classOfPick(kind: ChalkLeeTypesetKind | null | undefined) {
   if (!kind) return null;
   if (kind === CHALKLEE_TYPESET_NUMBERS) return CHALKLEE_ORDINARY_CATEGORY;
@@ -40,23 +41,21 @@ function classOfPick(kind: ChalkLeeTypesetKind | null | undefined) {
 
 /**
  * The kind under the pointer on the paper; null off the words. A question is picked whole first, as the class it is
- * in (一类题, 二类题); with its class picked, or a part of it, what is under the pointer within it is picked: its
+ * in (普通题, 例题); with its class picked, or a part of it, what is under the pointer within it is picked: its
  * stem, options, answer, number. Elsewhere the innermost kind that has a look of its own. `styles` names the
  * document's 题类; `picked` is the kind picked now.
  */
 export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElement | null, styles?: ChalkLeeStyleTable, picked?: ChalkLeeTypesetKind | null): ChalkLeeTypesetTarget | null {
   if (!(target instanceof Element) || !root || !root.contains(target)) return null;
   const box = within(root, target.closest<HTMLElement>(".chalklee-box[data-node-id]"));
-  if (box && !target.closest(".chalklee-box-content > *")) {
-    const word = chalkLeeBoxTitleWord(box.querySelector(".chalklee-question-frame-label-text")?.textContent ?? "");
-    return { kind: CHALKLEE_TYPESET_BOX, label: word || "栏目", element: box };
-  }
+  const pickBox = () => ({ kind: CHALKLEE_TYPESET_BOX, label: chalkLeeBoxTitleWord(box!.querySelector(".chalklee-question-frame-label-text")?.textContent ?? "") || "知识", element: box! });
+  if (box && !target.closest(".chalklee-box-content > *")) return pickBox();
   // The class of the question under the pointer: the innermost that has one, a group's subquestions going with it.
   const question = within(root, target.closest<HTMLElement>(".chalklee-question-object"));
   const classed = question?.closest<HTMLElement>(".chalklee-question-object[data-chalklee-category]");
   const found = chalkLeeCategoryFromText(classed && root.contains(classed) ? classed.dataset.chalkleeCategory : undefined);
   const category = isChalkLeeNumberedCategory(found) ? found : CHALKLEE_ORDINARY_CATEGORY;
-  // The question as its class shows it: 一类题 the outermost question, a group with its subquestions.
+  // The question as its class shows it: 普通题 the outermost question, a group with its subquestions.
   let whole = category === CHALKLEE_ORDINARY_CATEGORY ? question : classed && root.contains(classed) ? classed : question;
   if (category === CHALKLEE_ORDINARY_CATEGORY) {
     for (let outer = whole?.parentElement?.closest<HTMLElement>(".chalklee-question-object"); outer && root.contains(outer); outer = outer.parentElement?.closest<HTMLElement>(".chalklee-question-object")) whole = outer;
@@ -89,6 +88,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
   const paragraph = within(root, target.closest<HTMLElement>("[data-pstyle]"));
   const kind = paragraph?.dataset.pstyle;
   if (!paragraph || !kind) return null;
+  if (box && !question && kind === "body") return pickBox();
   // An empty line has no look to show.
   if (!paragraph.textContent?.trim() && !paragraph.querySelector("math-field, img, svg")) return null;
   return { kind, label: chalkLeeStyleKeyLabel(kind), element: paragraph };
@@ -99,7 +99,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
  * kind of box is its boxes, read from the document.
  */
 export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMirrorNode): string | null {
-  // 一类题's numbers: the numbers of questions no class numbers apart.
+  // 普通题's numbers: the numbers of questions no class numbers apart.
   if (kind === CHALKLEE_TYPESET_NUMBERS) return ".chalklee-question-number:not([data-chalklee-category]:not([data-chalklee-category=\"1\"]) *)";
   const tableId = chalkLeeTypesetTableId(kind);
   if (tableId !== null) return `[data-chalklee-table][data-table-id="${tableId.replace(/["\\]/g, "\\$&")}"]`;

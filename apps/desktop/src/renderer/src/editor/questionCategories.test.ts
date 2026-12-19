@@ -7,7 +7,8 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeAddCategoryTransaction, chalkLeeCategoryAtSelection, chalkLeeCategoryNameIn, chalkLeeDocumentCategories, chalkLeeRemoveCategoryTransaction,
+  chalkLeeAddQuestionKindTransaction, chalkLeeCategoryAtSelection, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories, chalkLeePrefixOwner,
+  chalkLeeQuestionKindChoiceTransaction, chalkLeeQuestionPrefixTransaction, chalkLeeRemoveCategoryTransaction, chalkLeeRenameQuestionKindTransaction,
   chalkLeeSetCategoryTransaction, chalkLeeSetQuestionsCategoryTransaction
 } from "./questionCategories";
 
@@ -79,24 +80,65 @@ describe("一类、二类、三类 set from the paragraph type menu", () => {
   });
 });
 
-describe("a document's classes", () => {
-  it("are 一类 to 三类, and any the sheet lists or questions carry after them", () => {
+describe("a document's kinds of question", () => {
+  it("are 普通题, 例题 and 练习, and any the sheet lists or questions carry after them, each by its own name", () => {
     expect(chalkLeeDocumentCategories(paper([question("a")]).doc)).toEqual([1, 2, 3]);
     const listed = paper([question("a", 6), question("b", 2)], 0, { version: 1, paragraphs: {}, categories: { 4: { label: "变式", numberStyle: "sub" } } });
     expect(chalkLeeDocumentCategories(listed.doc)).toEqual([1, 2, 3, 4, 6]);
-    expect(chalkLeeDocumentCategories(listed.doc).map(kind => chalkLeeCategoryNameIn(listed.doc, kind))).toEqual(["一类题", "二类题", "三类题", "四类题", "六类题"]);
+    expect(chalkLeeDocumentCategories(listed.doc).map(kind => chalkLeeCategoryNameIn(listed.doc, kind))).toEqual(["普通题", "例题", "练习", "变式", "六类题"]);
   });
 
-  it("adds one after 三类 with the prefix it prints, and the next after it", () => {
-    const before = paper([question("a")]);
-    const added = chalkLeeAddCategoryTransaction(before, "变式", { numberStyle: "sub" })!;
-    expect(added.category).toBe(4);
-    const after = before.apply(added.transaction);
-    expect(stylesOf(after)?.categories).toEqual({ 4: { label: "变式", numberStyle: "sub" } });
-    expect(chalkLeeAddCategoryTransaction(after, "跟踪训练")?.category).toBe(5);
+  it("takes another by its name, printing it before its numbers, and looks as the style for such a name does", () => {
+    const styled = { version: 1 as const, paragraphs: { "q.3": { id: "q.3", name: "三类题", look: { color: "#aa0000" } } }, categories: { 3: { numberLook: "duo" as const } } };
+    const before = paper([question("a"), question("b")], 0, styled);
+    // 变式 counts on from the question before it; 跟踪训练 is for 练习's look.
+    const first = before.apply(chalkLeeAddQuestionKindTransaction(before, "变式")!.transaction);
+    expect(stylesOf(first)?.categories?.["4"]).toMatchObject({ label: "变式", numberStyle: "sub" });
+    const added = chalkLeeAddQuestionKindTransaction(first, " 跟踪训练 ")!;
+    expect(added).toMatchObject({ category: 5, added: true });
+    const after = first.apply(added.transaction);
+    expect(stylesOf(after)?.categories?.["5"]).toMatchObject({ label: "跟踪训练", numberLook: "duo" });
+    expect(stylesOf(after)?.paragraphs["q.5"]?.look).toEqual({ color: "#aa0000" });
+    expect(chalkLeeCategoryFirstNumber(after.doc, 5)).toBe("跟踪训练1");
+    // The one it has by that name is given back; a name with no letters is none.
+    expect(chalkLeeAddQuestionKindTransaction(after, "跟踪训练")).toMatchObject({ category: 5, added: false });
+    expect(chalkLeeAddQuestionKindTransaction(after, "  ")).toBeNull();
   });
 
-  it("takes one off: its questions are 一类 again, its looks go", () => {
+  it("is added and given to the question in one step to undo", () => {
+    const before = paper([question("a"), question("b")]);
+    const after = before.apply(chalkLeeQuestionKindChoiceTransaction(before, "kind:question:跟踪训练", (state, category) => chalkLeeSetCategoryTransaction(state, category))!);
+    expect(categoriesOf(after)).toEqual([4, null]);
+    expect(undoDepth(after)).toBe(1);
+    let back = after;
+    undo(back, tr => { back = back.apply(tr); });
+    expect(back.doc.eq(before.doc)).toBe(true);
+  });
+
+  it("keeps its name when its prefix is changed or cleared, and its look and count with it", () => {
+    const before = paper([question("a", 2), question("b", 2)]);
+    expect(chalkLeeCategoryFirstNumber(before.doc, 2)).toBe("例1");
+    const renamed = before.apply(chalkLeeQuestionPrefixTransaction(before, 2, "典例")!);
+    expect([chalkLeeCategoryNameIn(renamed.doc, 2), chalkLeeCategoryFirstNumber(renamed.doc, 2)]).toEqual(["例题", "典例1"]);
+    const bare = before.apply(chalkLeeQuestionPrefixTransaction(before, 2, "")!);
+    expect([chalkLeeCategoryNameIn(bare.doc, 2), chalkLeeCategoryFirstNumber(bare.doc, 2)]).toEqual(["例题", "1"]);
+    // Two kinds printing one prefix would both count a 练习1.
+    expect(chalkLeePrefixOwner(before, 2, "练习")).toBe("练习");
+    expect(chalkLeePrefixOwner(before, 2, "典例")).toBeNull();
+    // What an ordinary question prints is the paper's numbering.
+    expect(chalkLeeQuestionPrefixTransaction(before, 1, "题")).toBeNull();
+  });
+
+  it("is called something else, printing the new name where it printed its own", () => {
+    const start = paper([question("a")]);
+    const before = start.apply(chalkLeeAddQuestionKindTransaction(start, "跟踪训练")!.transaction);
+    const after = before.apply(chalkLeeRenameQuestionKindTransaction(before, 4, "课堂检测")!);
+    expect([chalkLeeCategoryNameIn(after.doc, 4), chalkLeeCategoryFirstNumber(after.doc, 4)]).toEqual(["课堂检测", "课堂检测1"]);
+    // A name another kind has is refused.
+    expect(chalkLeeRenameQuestionKindTransaction(after, 4, "例题")).toBeNull();
+  });
+
+  it("takes one off: its questions are 普通题 again, its looks go", () => {
     const styles = { version: 1 as const, paragraphs: { "q.4": { id: "q.4", name: "四类题", look: { color: "#aa0000" } } }, categories: { 4: { label: "变式" } } };
     const before = paper([question("a", 4), question("b", 2)], 0, styles);
     const after = before.apply(chalkLeeRemoveCategoryTransaction(before, 4)!);

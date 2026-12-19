@@ -36,7 +36,7 @@ export async function paperIndexData({ bytes, location }: IndexJob, known: Aspec
   const entries = extractQuestionBankEntries(document, { ...location, assetHashes, assetAspects });
   const knowledge = extractKnowledgeEntries(document, location);
   const knowledgeState = document.metadata.knowledgeMarked === true ? "marked" as const
-    : knowledge.length || mayHoldKnowledge(document) ? "open" as const : undefined;
+    : knowledge.some(entry => !entry.kind) || mayHoldKnowledge(document) ? "open" as const : undefined;
   return { entries, knowledge, knowledgeState, added, note: documentNote(document.metadata.note) ?? undefined };
 }
 

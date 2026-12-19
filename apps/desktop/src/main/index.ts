@@ -1957,7 +1957,7 @@ function registerIpc(): void {
     while (knowledgeUndo.size > 20) knowledgeUndo.delete(knowledgeUndo.keys().next().value!);
     return undoId;
   };
-  // The teacher taking one or more pieces off the library's knowledge: every copy each card stands for, in one step to undo.
+  // The teacher taking one or more pieces of knowledge out of the library: every copy each card stands for, in one step to undo.
   handleDesktop("question-bank:dismiss-knowledge", (_event, target: unknown, knowledgeId?: unknown) => queueLibraryEdit(async () => {
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");
@@ -1982,7 +1982,7 @@ function registerIpc(): void {
     const changes: KnowledgeMarkChange[] = [];
     try {
       for (const [docPath, { relativePath, ids }] of byDocument) {
-        const change = await library.changeKnowledgeMarks(docPath, document => withoutKnowledge(document, relativePath, [...ids]), "已从知识中去掉，可撤销");
+        const change = await library.changeKnowledgeMarks(docPath, document => withoutKnowledge(document, relativePath, [...ids]), "已移出题库，内容留在原处，可撤销");
         if (change) changes.push(change);
       }
     } finally { await reindex(changes.map(change => change.path)); }

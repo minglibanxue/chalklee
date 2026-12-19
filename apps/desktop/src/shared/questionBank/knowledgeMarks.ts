@@ -1,5 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
-import { knowledgeMarkOf, knowledgeRanges, knowledgeTitleWords } from "./knowledge";
+import { knowledgeKindOf, knowledgeMarkOf, knowledgeRanges, knowledgeTitleWords } from "./knowledge";
 import { isQuestionContextTag, nodeText, questionGradeLabel, questionTagContext } from "./search";
 
 /**
@@ -237,13 +237,56 @@ export function knowledgeMarksFor(items: readonly KnowledgeMarkItem[]): Knowledg
   }])) };
 }
 
+/** The marks on blocks that are knowledge by their kind, which say how each is named or that it is out of the bank. */
+function kindMarks(document: Pick<ChalkLeeDocument, "content">): KnowledgeMarkState["marks"] {
+  return Object.fromEntries((document.content.content as unknown as JsonNode[]).flatMap(node =>
+    knowledgeKindOf(node) !== null && node.attrs?.knowledge ? [[String(node.attrs.id), structuredClone(node.attrs.knowledge) as ChalkLeeKnowledgeMark]] : []));
+}
+
+const kindIds = (document: Pick<ChalkLeeDocument, "content">) =>
+  new Set((document.content.content as unknown as JsonNode[]).flatMap(node => knowledgeKindOf(node) !== null ? [String(node.attrs?.id)] : []));
+
+/** The document's knowledge of no kind as marks, as it was found, beside the marks its kinds carry. */
+const foundAsMarks = (document: ChalkLeeDocument, ranges: ReturnType<typeof knowledgeRanges>): KnowledgeMarkState => ({
+  marked: true, marks: { ...kindMarks(document), ...knowledgeMarksFor(ranges.filter(range => !range.kind).map(range => ({ id: range.id, lastBlockId: range.lastId }))).marks }
+});
+
 /**
- * The marks once a piece of knowledge is taken off: in a document found by its headings, the rest are marked as they
+ * Blocks of knowledge out of the question bank, or back in it: their words stay in the document, and the mark on each
+ * says so. Null when none of them is one, or all are so already.
+ */
+export function withKnowledgeRemoved(document: ChalkLeeDocument, ids: Iterable<string>, removed: boolean): KnowledgeMarkState | null {
+  const state = knowledgeMarkState(document), kinds = kindIds(document);
+  const marks = { ...state.marks };
+  let changed = false;
+  for (const id of ids) {
+    if (!kinds.has(id) || (marks[id]?.removed === true) === removed) continue;
+    const { removed: _removed, ...mark } = marks[id] ?? {};
+    changed = true;
+    if (removed) marks[id] = { ...mark, removed: true };
+    else if (Object.keys(mark).length) marks[id] = mark;
+    else delete marks[id];
+  }
+  return changed ? { ...state, marks } : null;
+}
+
+/**
+ * The marks once a piece of knowledge is taken off: a block that is knowledge by its kind stays what it is and is out
+ * of the bank; in a document found by its headings, the rest are marked as they
  * were found, so taking one off changes nothing else. Null when there is no such piece.
  */
 export function withoutKnowledge(document: ChalkLeeDocument, relativePath: string, knowledgeId: string | readonly string[]): KnowledgeMarkState | null {
-  const gone = new Set(Array.isArray(knowledgeId) ? knowledgeId : [knowledgeId]);
-  if (!gone.size) return null;
+  const all = new Set<string>(Array.isArray(knowledgeId) ? knowledgeId : [knowledgeId]);
+  if (!all.size) return null;
+  const kinds = kindIds(document);
+  const blocksGone = withKnowledgeRemoved(document, all, true);
+  const gone = new Set([...all].filter(id => !kinds.has(id)));
+  if (!gone.size) return blocksGone;
+  const rest = withoutFoundKnowledge(blocksGone ? withKnowledgeMarks(document, blocksGone) : document, relativePath, gone);
+  return rest ?? blocksGone;
+}
+
+function withoutFoundKnowledge(document: ChalkLeeDocument, relativePath: string, gone: ReadonlySet<string>): KnowledgeMarkState | null {
   const state = knowledgeMarkState(document);
   if (state.marked) {
     const blocks = document.content.content as unknown as JsonNode[];
@@ -256,7 +299,7 @@ export function withoutKnowledge(document: ChalkLeeDocument, relativePath: strin
   const ranges = knowledgeRanges(document, relativePath);
   const kept = ranges.filter(range => !gone.has(range.id));
   if (kept.length === ranges.length) return null;
-  return knowledgeMarksFor(kept.map(range => ({ id: range.id, lastBlockId: range.lastId })));
+  return foundAsMarks(document, kept);
 }
 
 /**
@@ -265,7 +308,7 @@ export function withoutKnowledge(document: ChalkLeeDocument, relativePath: strin
  */
 export function knowledgeMarksShown(document: ChalkLeeDocument, relativePath: string): KnowledgeMarkState {
   const state = knowledgeMarkState(document);
-  return state.marked ? state : knowledgeMarksFor(knowledgeRanges(document, relativePath).map(range => ({ id: range.id, lastBlockId: range.lastId })));
+  return state.marked ? state : foundAsMarks(document, knowledgeRanges(document, relativePath));
 }
 
 /** The longest name a piece of knowledge keeps, as the format allows. */
@@ -288,8 +331,10 @@ export interface KnowledgeDetailsPatch {
  * is no such piece or nothing changes.
  */
 export function withKnowledgeDetails(document: ChalkLeeDocument, relativePath: string, knowledgeId: string, patch: KnowledgeDetailsPatch): KnowledgeMarkState | null {
-  const shown = knowledgeMarksShown(document, relativePath);
-  const mark = shown.marks[knowledgeId];
+  // A block that is knowledge by its kind is changed by itself; how the document's other knowledge is found stays.
+  const byKind = kindIds(document).has(knowledgeId);
+  const shown = byKind ? knowledgeMarkState(document) : knowledgeMarksShown(document, relativePath);
+  const mark = shown.marks[knowledgeId] ?? (byKind ? {} : undefined);
   if (!mark) return null;
   const next: ChalkLeeKnowledgeMark = { ...mark };
   if ("title" in patch) {
@@ -310,39 +355,9 @@ export function withKnowledgeDetails(document: ChalkLeeDocument, relativePath: s
   if ("tags" in patch || "grade" in patch) {
     if (tags.length) next.tags = tags; else delete next.tags;
   }
-  const state = { marked: true, marks: { ...shown.marks, [knowledgeId]: next } };
+  const state = { marked: byKind ? shown.marked : true, marks: { ...shown.marks, [knowledgeId]: next } };
+  if (!Object.keys(next).length) delete (state.marks as Record<string, ChalkLeeKnowledgeMark>)[knowledgeId];
   return sameKnowledgeMarks(state, knowledgeMarkState(document)) ? null : state;
-}
-
-/**
- * The marks once the top-level blocks from `firstId` to `lastId` are made one piece of knowledge, as the teacher
- * selected them. Pieces starting inside go into it, the first of them giving it its name and knowledge points;
- * one running into it from above ends before it. Null where it cannot be knowledge: a question among the blocks, or a
- * first block that is not a heading, paragraph or box; or when it is a piece already.
- */
-export function withKnowledgeRange(document: ChalkLeeDocument, relativePath: string, firstId: string, lastId: string): KnowledgeMarkState | null {
-  const blocks = document.content.content as unknown as JsonNode[];
-  const from = blocks.findIndex(block => block.attrs?.id === firstId);
-  const to = blocks.findIndex(block => block.attrs?.id === lastId);
-  if (from < 0 || to < from || !["heading", "paragraph", "box"].includes(blocks[from].type ?? "") || blocks.slice(from, to + 1).some(holdsQuestion)) return null;
-  const shown = knowledgeMarksShown(document, relativePath);
-  const ranges = knowledgeRanges(withKnowledgeMarks(document, shown), relativePath).map(range => ({
-    ...range, from: blocks.findIndex(block => block.attrs?.id === range.id), to: blocks.findIndex(block => block.attrs?.id === range.lastId)
-  }));
-  if (ranges.some(range => range.from === from && range.to === to)) return null;
-  const marks: Record<string, ChalkLeeKnowledgeMark> = {};
-  let inside: ChalkLeeKnowledgeMark | undefined;
-  for (const range of ranges) {
-    const mark = shown.marks[range.id];
-    if (!mark) continue;
-    if (range.from >= from && range.from <= to) { inside ??= mark; continue; }
-    // One running into the new piece from above now ends before it.
-    marks[range.id] = range.from < from && range.to >= from ? { ...mark, lastBlockId: String(blocks[from - 1].attrs?.id) } : mark;
-  }
-  // Widened over a piece, it keeps that piece's name and knowledge points.
-  const { lastBlockId: _end, ...kept } = shown.marks[firstId] ?? inside ?? {};
-  marks[firstId] = { ...kept, lastBlockId: lastId };
-  return { marked: true, marks };
 }
 
 /**

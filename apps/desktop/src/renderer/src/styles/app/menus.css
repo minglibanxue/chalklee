@@ -62,17 +62,26 @@
 .app-select-option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-select-option > .app-select-check { flex: none; opacity: 0; }
 .app-select-option > .app-select-check-space { flex: none; width: 12px; }
-.app-select-option > .app-select-meta { flex: none; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
+.app-select-option > .app-select-meta { flex: 0 100 auto; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 .app-select-option[data-highlighted="true"] > .app-select-meta, .app-select-option[aria-selected="true"] > .app-select-meta { color: inherit; opacity: .7; }
 .app-select-option[aria-selected="true"] > .app-select-check { opacity: 1; }
 /* A removable row shows its × only while highlighted, 4px in from the row's edges. */
 .app-select-option > .app-select-remove { display: none; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 0 -4px 0 auto; border-radius: 2px; color: var(--cm-ui-muted); overflow: visible; }
-.app-select-option > .app-select-meta + .app-select-remove { margin-left: 2px; }
 .app-select-option[data-highlighted="true"] > .app-select-remove { display: inline-flex; }
+/* The × takes the place of what the row notes at its end, so the name stays whole. */
+.app-select-option[data-highlighted="true"] > .app-select-meta:has(+ .app-select-remove) { display: none; }
 .app-select-menu .app-select-option[aria-selected="true"] { color: var(--cm-ui-selected-fg); }
 .app-select-menu .app-select-option[data-highlighted="true"]:not(:disabled) { background: var(--cm-theme-hover-bg); }
 .app-select-menu .app-select-option[data-highlighted="true"]:not(:disabled, [aria-selected="true"]) { color: var(--cm-theme-hover-fg); }
 .app-select-menu .app-select-option:disabled { opacity: .38; cursor: default; }
+/* 新种类: its name written in the row itself. */
+.app-select-option > svg:first-child { flex: none; }
+.app-select-menu .app-select-writing { cursor: text; }
+.app-select-writing > input {
+  flex: 1; min-width: 0; width: 100%; height: 22px; box-sizing: border-box; padding: 0; border: 0; outline: 0; background: transparent;
+  color: var(--cm-ui-text); font: inherit;
+}
+.app-select-writing > input::placeholder { color: var(--cm-ui-subtle); }
 .app-select-group { display: block; }
 /* Sections are divided from each other, and from options listed before any section, e.g. "添加…" at the end. */
 .app-select-group + .app-select-group, .app-select-option + .app-select-group { margin-top: 5px; padding-top: 5px; border-top: 0.5px solid var(--cm-ui-divider); }

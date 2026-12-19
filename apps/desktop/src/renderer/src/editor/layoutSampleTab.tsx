@@ -77,7 +77,7 @@ export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: 
   const box = target.closest<HTMLElement>(".chalklee-box[data-node-id]");
   if (box && contentRoot.contains(box) && box.dataset.nodeId) {
     const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
-    const label = !title ? "栏目" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : title;
+    const label = !title ? "知识" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : title;
     return { kind: "box", id: box.dataset.nodeId, label, element: box };
   }
   // An answer or analysis opens its class's page on it, where its looks and labels are.
@@ -91,7 +91,7 @@ export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: 
   if (question && contentRoot.contains(question)) {
     // 二类, 三类…: their question opens its class; 一类 is how the paper numbers its questions.
     const category = Number(question.dataset.chalkleeCategory);
-    if (Number.isInteger(category) && category > 1) return { kind: "part", part: "numbers", label: `${chalkLeeChineseNumber(category)}类题`, element: question, category };
+    if (Number.isInteger(category) && category > 1) return { kind: "part", part: "numbers", label: `${chalkLeeChineseNumber(category)}类`, element: question, category };
     return { kind: "part", part: "numbers", label: "题号", element: question };
   }
   const heading = target.closest<HTMLElement>("h1, h2, h3, h4, h5, h6");

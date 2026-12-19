@@ -4,15 +4,18 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { chalkLeeLineInsertTarget, resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "./lineInsert";
 import { CHALKLEE_LINE_INSERT_COMMANDS, type ChalkLeeInsertCommandId } from "./insertCommands";
+import { ChalkLeeKnowledgeKindPicker } from "./ChalkLeeKnowledgeKindPicker";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { CHALKLEE_INSERT_PANEL_WIDTH, ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
 
-export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, onInsertTable }: {
+export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, onInsertTable, onInsertKnowledge }: {
   editor: Editor;
   active: boolean;
   imageBusy: boolean;
   onInsert(command: ChalkLeeInsertCommandId, target: ChalkLeeLineInsertTarget): void;
   onInsertTable(rows: number, columns: number, target: ChalkLeeLineInsertTarget): void;
+  /** A block of knowledge of this kind on the line the caret is on. */
+  onInsertKnowledge(word: string): void;
 }) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -20,10 +23,10 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
   const menuRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; target: ChalkLeeLineInsertTarget } | null>(null);
   const [open, setOpen] = useState(false);
-  const [tablePicking, setTablePicking] = useState(false);
+  const [picking, setPicking] = useState<"table" | "knowledge" | null>(null);
   // Opened with the mouse, focus stays in the paper and the caret keeps showing the line; from the keyboard, the menu takes it.
   const byKeyboardRef = useRef(false);
-  useEffect(() => { if (!open) setTablePicking(false); }, [open]);
+  useEffect(() => { if (!open) setPicking(null); }, [open]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -124,12 +127,22 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
 
   const choose = (command: ChalkLeeInsertCommandId) => {
     if (!anchor) return;
-    if (command === "table") { setTablePicking(true); return; }
+    if (command === "table") { setPicking("table"); return; }
+    if (command === "box") { setPicking("knowledge"); return; }
     const target = resolveChalkLeeLineInsertTarget(editor.state.doc, anchor.target);
     setOpen(false);
     if (!target) return;
     editor.commands.setTextSelection(target.paragraphFrom + 1);
     onInsert(command, target);
+  };
+
+  const insertKnowledge = (word: string) => {
+    if (!anchor) return;
+    const target = resolveChalkLeeLineInsertTarget(editor.state.doc, anchor.target);
+    setOpen(false);
+    if (!target) return;
+    editor.commands.setTextSelection(target.paragraphFrom + 1);
+    onInsertKnowledge(word);
   };
 
   return <div ref={rootRef} className="chalklee-line-insert" style={anchor ? { left: anchor.left, top: anchor.top } : { display: "none" }}
@@ -149,7 +162,8 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
         event.preventDefault(); event.stopPropagation();
         next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" });
       }}>
-      {tablePicking ? <ChalkLeeTableSizePicker onPick={insertTable} onBack={() => setTablePicking(false)} />
+      {picking === "table" ? <ChalkLeeTableSizePicker onPick={insertTable} onBack={() => setPicking(null)} />
+        : picking === "knowledge" ? <ChalkLeeKnowledgeKindPicker editor={editor} byKeyboard={byKeyboardRef.current} onPick={insertKnowledge} onBack={() => setPicking(null)} />
         : <ChalkLeeInsertGrid commands={CHALKLEE_LINE_INSERT_COMMANDS} itemRole="menuitem" imageBusy={imageBusy} onPick={choose} />}
     </div> : null}
   </div>;

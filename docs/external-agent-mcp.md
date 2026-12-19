@@ -175,17 +175,17 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | `headingNumbering` | 标题编号 |
 | `questionNumbering` | 全卷题号的写法和样子，也可以写预设名，如“圆圈” |
 | `metadata` | 文档属性中的年份 `year`、年级 `grade` 和备注 `note`；年份和年级写 `null` 恢复自动识别，备注写 `null` 删除。`workspace_search` 也按备注找文档 |
-| `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；框按标题对应同名或同义的框样式，各类题按第几类对应；模板没有给样子的框和特殊段落保留文档自己的样子；模板画了样子的标题按模板显示 |
+| `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；知识、带框的正文和各种题目按种类的名称对应模板中的样式，名称和题号前缀不变；模板没有给样子的框和说明、引文等保留文档自己的样子；模板画了样子的标题按模板显示 |
 | `palette` | 整套外观换一种颜色，版面不变：`document_style_read` 返回的 `palettes` 中的名称，或 `#RRGGBB`；`null` 恢复模板原色。换模板时保留 |
 | `sealLine`、`watermark` | 左页边的密封线：`true` 加上标准的，`false` 去掉，或写 `{look, fields, color, pages}` 加上或修改（没写的不变）。`look` 为 `standard`、`notice`（“密封线内不要答题”）、`dashed`、`solid`、`binding`（“装订线”），`fields` 为线外的填写项（最多 8 项），`pages` 为 `first`（默认）、`odd` 或 `all`，从封面、目录之后算起。正文下方的水印：写文字（最多 20 字）加上或换成文字水印，空字符串去掉；或写 `{text, x, y, size, angle, opacity, color, pages}` 调整（没写的不变）：`x`、`y` 为中心的位置，按正文区域算（0–1 在正文内，超出则进入页边、页眉和页脚处，最远到纸边），`size` 对文字是铺满正文的倍数、对图片是占正文宽度的比例，`angle` 为旋转角度，`opacity` 为深浅，`pages` 为 `all` 或 `first`（封面、目录之后的第一页）。图片水印由老师在排版的“水印”里选择。两者属于文档，换模板时保留 |
 
 CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入的 CSS 用到 `.chalklee-` 开头的内部类名时，结果中的 `selectorWarning` 会提醒改写。给题目样式设 `breakBefore: "page"` 可以让每道题另起一页。
 
-### 框和图形
+### 知识、题目种类和图形
 
 - **段落用途**：`content_update` 的 `{id, role}` 标明段落或标题的用途，供 CSS 按 `[data-role]` 设计样式。
-- **框**：学习目标、定义、注意等框是内容的一部分。`content_insert` 插入 `{"type": "box", "label": "定义", "body": […]}`；`content_update` 用 `{wrap: [ids], label?, style?}` 把正文中相连的段落或题目原样放进框，用 `{id, label?, style?}` 修改标题或换成新样式，用 `{id, unwrap: true}` 取消框并保留内容。插入题目时 `position: {after: 框里某一行的 id}` 即插进框。框里的题照常编号、进入题库和导出，框不能嵌套。框样式设 `frame.numbered: true` 时，同一标题的框编为“方法1”“方法2”。
-- **例题和练习**：用 `question_update` 的 `attrs.category` 把题设成二类、三类等（`1` 或 `null` 是一类，即普通的题）。二类起各类单独编号，默认二类印“例1”、三类印“练习1”；每一类的题号写法和框由文档的样式表定，不要把一道题单独放进框。`document_outline` 给出二类起的题的 `category`。
+- **知识和带框的正文**：知识要点、方法、注意、易错提醒等知识是一个带 `kind` 的框，能在题库的“知识”中搜到；学习目标、说明同样可以有框，但属于正文，不进题库。`content_insert` 插入 `{"type": "box", "kind": "方法", "label?": "…", "body": […]}`；`content_update` 用 `{wrap: [ids], kind?, label?, style?}` 把正文中相连的段落、公式、表格或图片原样设为一块，用 `{id, kind?, label?, style?}` 改种类、印出的名称或样子，用 `{id, unwrap: true}` 变回正文并保留内容。`label` 省略时印种类的名称，`""` 不印；样子省略时跟着文档里同种类的，文档还没有这一种时按模板配。标题和题目留在外面，框不能嵌套。框样式设 `frame.numbered: true` 时，同一标题的框编为“方法1”“方法2”。
+- **题目的种类**：用 `question_update` 的 `attrs.category` 写种类的名称，如“例题”“练习”“变式”“跟踪训练”，文档里没有的按这个名称新增，`null` 或“普通题”是普通题。普通题以外的种类各自编号，例题默认印“例1”、练习印“练习1”；每一种的题号前缀、样子和外框由文档的样式表定，不要把一道题单独放进框。`document_outline` 给出普通题以外的题的 `category`。
 - **一道题的范围**：几道题共用一段材料（如上海卷大题下的情境材料和接着编号的第 7～11 题）却被分成了单独的题时，`content_update` 用 `{merge: [材料和题目的 ids]}` 把正文中相连的材料和后面的题合成一道题：材料成为题组的材料，小题保留原来的题号（题组 `number` 为 `continue`）。用 `{id: 题组id, split: true}` 拆开这样的题组，材料留在原处，小题变回单独的题，题号不变。带 (1)(2) 小问的题和共用选项的题组不能再并进别的题，也不能拆开。
 - **图形**：封面、标题横幅、知识结构图、示意图和分步动画讲解用 `content_insert` 插入 `{"type": "graphic", "svg": "<svg viewBox=…>…</svg>", "printSvg?": "…", "widthPercent?": 60, "caption?": "…"}`，也可以写进 `stem`、`answer`、`analysis`、`material`、框的 `body` 等数组，或用 `question_update` 放进题目的解析。SVG 自带的动画在屏幕上播放，打印、PDF 和 Word 使用 `printSvg`，规则见[文档结构](chalklee-format.md#文档结构)。
 - **分页**：需要另起一页时，用 `content_insert` 插入 `{"type": "pageBreak"}`。

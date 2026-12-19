@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction, chalkLeeFrameAsTypeTransaction, chalkLeeInsertBoxTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
+import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction, chalkLeeFrameAsTypeTransaction, chalkLeeInsertBoxTransaction, chalkLeeSetBoxTypeTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
 import { chalkLeePageSettingsTransaction } from "./pageSettings";
 import { chalkLeeRunningSlotTransaction } from "./ChalkLeeRunningLines";
 import { chalkLeeCoverFieldTransaction, chalkLeeCoverStyleTransaction, chalkLeePaperElements, chalkLeePaperElementsTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction } from "./paperElements";
@@ -62,18 +62,41 @@ describe("boxes in the editor", () => {
     const heading = schema.nodes.heading.create({ id: "h", level: 1 }, schema.text("一、解题方法"));
     const subtitle = schema.nodes.paragraph.create({ id: "s", role: "subtitle" }, schema.text("副标题"));
     const before = state([heading as any, subtitle, paragraph("tail", "正文")], 3);
-    const after = before.apply(chalkLeeFrameAsTypeTransaction(before, { style: "box.method", word: "方法" })!);
+    const after = before.apply(chalkLeeFrameAsTypeTransaction(before, "方法")!);
     expect(texts(after.doc)).toEqual(["box:一、解题方法", "paragraph:副标题", "paragraph:正文"]);
     const framed = after.doc.firstChild!;
-    expect(framed.attrs).toMatchObject({ styleRef: "box.method", label: "方法" });
+    expect(framed.attrs).toMatchObject({ kind: "方法", label: "方法" });
     expect(framed.firstChild!.type.name).toBe("paragraph");
     expect(framed.firstChild!.attrs.id).toBe("h");
     expect(after.selection.$from.parent.attrs.id).toBe("h");
-    // A 副标题 has one type too: chosen 方法, it is 方法 and no longer 副标题.
+    // With words after it the heading stays the paper's own, and a 副标题 chosen 方法 is 方法 and no longer 副标题.
     const both = state([heading as any, subtitle, paragraph("tail", "正文")], 2, 11);
-    const framedBoth = both.apply(chalkLeeFrameAsTypeTransaction(both, { style: "box.method", word: "方法" })!).doc.firstChild!;
-    expect(texts(framedBoth)).toEqual(["paragraph:一、解题方法", "paragraph:副标题"]);
-    expect(framedBoth.child(1).attrs.role).toBeNull();
+    const held = both.apply(chalkLeeFrameAsTypeTransaction(both, "方法")!).doc;
+    expect(texts(held)).toEqual(["heading:一、解题方法", "box:副标题", "paragraph:正文"]);
+    expect(held.child(1).firstChild!.attrs.role).toBeNull();
+  });
+
+  it("frames the words between headings, each run in a block of its own, in one step to undo", () => {
+    const heading = (id: string, text: string) => schema.nodes.heading.create({ id, level: 2 }, schema.text(text)) as any;
+    const blocks = [heading("h1", "考点一"), paragraph("a", "内角和是 180°。"), paragraph("b", "外角等于不相邻两内角的和。"), heading("h2", "考点二"), paragraph("c", "三边关系。"), paragraph("tail", "后文")];
+    const size = (count: number) => blocks.slice(0, count).reduce((sum, node) => sum + node.nodeSize, 0);
+    const before = state(blocks, 2, size(5) - 1);
+    const after = before.apply(chalkLeeFrameAsTypeTransaction(before, "知识要点")!);
+    expect(texts(after.doc)).toEqual(["heading:考点一", "box:内角和是 180°。外角等于不相邻两内角的和。", "heading:考点二", "box:三边关系。", "paragraph:后文"]);
+    expect([after.doc.child(1).attrs.kind, after.doc.child(3).attrs.kind]).toEqual(["知识要点", "知识要点"]);
+    // Still on the same words.
+    expect(after.doc.textBetween(after.selection.from, after.selection.to, "/")).toBe(before.doc.textBetween(before.selection.from, before.selection.to, "/"));
+    let back = after;
+    undo(back, tr => { back = back.apply(tr); });
+    expect(back.doc.eq(before.doc)).toBe(true);
+  });
+
+  it("makes a framed block another kind, its printed name with it, but keeps a name of its own or none", () => {
+    const block = (attrs: Record<string, unknown>) => state([schema.nodes.box.create({ id: "k", ...attrs }, [paragraph("a", "别漏掉负根。")]) as any], 3);
+    const changed = (attrs: Record<string, unknown>) => { const before = block(attrs); return before.apply(chalkLeeSetBoxTypeTransaction(before, 0, "方法")!).doc.firstChild!.attrs; };
+    expect(changed({ kind: "注意", label: "注意" })).toMatchObject({ kind: "方法", label: "方法" });
+    expect(changed({ kind: "注意", label: "老师提醒" })).toMatchObject({ kind: "方法", label: "老师提醒" });
+    expect(changed({ kind: "注意", label: "" })).toMatchObject({ kind: "方法", label: "" });
   });
 
   it("removes a box and leaves its paragraphs where they were", () => {

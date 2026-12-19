@@ -202,7 +202,7 @@ describe("question bank insertion", () => {
     expect(reopened.document.provenance?.anchors?.map(anchor => anchor.locator)).toEqual([{ kind: "chalklee", nodeId: "q1" }]);
     expect(validateChalkLeeSemantics(reopened.document, reopened.manifest)).toEqual([]);
     // Questions alone make the paper they always did.
-    expect(createBasketPaper("组卷", [{ kind: "question", snapshot: snapshot("甲.chalklee", "q1", choice("q1")) }]).document.metadata.knowledgeMarked).toBeUndefined();
+    expect(createBasketPaper("组卷", [{ kind: "question", snapshot: snapshot("甲.chalklee", "q1", choice("q1")) }]).document.metadata.knowledgeMarked).toBe(true);
   });
 
   it("keeps the citation each copied question carries, which the new paper prints after its number", async () => {

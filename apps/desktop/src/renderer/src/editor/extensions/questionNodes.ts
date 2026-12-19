@@ -96,6 +96,8 @@ const Question = Node.create({
     note: { default: null, rendered: false },
     citation: { default: null, rendered: false },
     title: { default: null, rendered: false },
+    // 只这一道: how this question alone is drawn, over its class's look.
+    ownLook: { default: null, rendered: false },
     answerSpace: { default: null, rendered: false },
     // The frame its class draws (例题框), from the document's layout; never written to the file.
     runtimeClassFrame: { default: null, rendered: false }
@@ -129,6 +131,8 @@ const QuestionGroup = Node.create({
     note: { default: null, rendered: false },
     citation: { default: null, rendered: false },
     title: { default: null, rendered: false },
+    // 只这一道: how this question alone is drawn, over its class's look.
+    ownLook: { default: null, rendered: false },
     runtimeClassFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-question-group]" }],

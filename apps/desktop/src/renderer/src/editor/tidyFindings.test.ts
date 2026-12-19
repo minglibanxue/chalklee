@@ -33,7 +33,7 @@ describe("整理的发现", () => {
     const found = chalkLeeTidyFindings(state.doc);
     expect(found.map(item => item.group)).toEqual(["space", "heading", "blank", "kind", "kind"]);
     const kinds = found.filter(item => item.group === "kind");
-    expect(kinds.map(item => item.group === "kind" && [item.writing, item.category])).toEqual([["例1．", "二类题"], ["例1．", "二类题"]]);
+    expect(kinds.map(item => item.group === "kind" && [item.writing, item.category])).toEqual([["例1．", "例题"], ["例1．", "例题"]]);
   });
 
   it("tidies everything in one step that a single undo takes back whole", () => {
@@ -102,7 +102,7 @@ describe("整理的发现", () => {
     const was = ["【例1】", "【变式1-1】", "【变式1-2】", "【例2】", "【变式2-1】"];
     const found = chalkLeeTidyFindings(state.doc);
     expect(found.map(item => item.group === "kind" && [item.writing, item.category])).toEqual([
-      ["【例1】", "二类题"], ["【变式1】", "变式"], ["【变式1】", "变式"], ["【例1】", "二类题"], ["【变式1】", "变式"]
+      ["【例1】", "例题"], ["【变式1】", "变式"], ["【变式1】", "变式"], ["【例1】", "例题"], ["【变式1】", "变式"]
     ]);
     state = state.apply(chalkLeeTidyTransaction(state, found)!);
     expect(state.doc.child(4).textContent).toBe("计算下列各式的值");
@@ -132,6 +132,6 @@ describe("整理的发现", () => {
       question("a", "解方程：x＋1＝3"), question("b", "已知：如图，点D在BC上"), question("c", "有下列方程：其中分式方程有"), question("d", "例如：3＋2"),
       question("e", "步骤1：先去分母"), question("f", "练习：化简")
     ]);
-    expect(chalkLeeTidyFindings(state.doc).map(item => item.group === "kind" && [item.writing, item.category])).toEqual([["练习：", "三类题"]]);
+    expect(chalkLeeTidyFindings(state.doc).map(item => item.group === "kind" && [item.writing, item.category])).toEqual([["练习：", "练习"]]);
   });
 });

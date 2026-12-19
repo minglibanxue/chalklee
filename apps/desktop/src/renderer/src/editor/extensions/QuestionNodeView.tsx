@@ -21,7 +21,7 @@ import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
@@ -426,6 +426,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
       data-chalklee-category={node.attrs.category ?? undefined}
+      data-own-number={chalkLeeOwnLookHasNumber(node.attrs.ownLook) ? "" : undefined}
       data-question-style={typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined}
       data-question-role={typeMark?.role ?? undefined}
       data-question-type={typeMark?.type ?? undefined}
@@ -719,10 +720,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
           {inBox || (openWhiteboard && wholeQuestion) || removable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
-          {inBox ? <button type="button" title="移出栏目" aria-label="移出栏目" onClick={run(() => withPosition(value => {
+          {inBox ? <button type="button" title="移到框外" aria-label="移到框外" onClick={run(() => withPosition(value => {
             const transaction = chalkLeeMoveQuestionOutOfBoxTransaction(editor.state, value);
             if (transaction) editor.view.dispatch(transaction);
-          }), true)}><SquareArrowOutUpRight size={14} /><span>移出栏目</span></button> : null}
+          }), true)}><SquareArrowOutUpRight size={14} /><span>移到框外</span></button> : null}
           {openWhiteboard && wholeQuestion ? (
             <button type="button" title="讲解白板" aria-label="讲解白板" onClick={run(() => openWhiteboard(String(node.attrs.id)), true)}>
               <Presentation size={14} /><span>讲解白板</span>
@@ -995,7 +996,7 @@ function QuestionSettings({
           <div className="chalklee-property-row">
             <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号方式</span>
             {framedName ? <AppSelect className="chalklee-property-select" label="题号方式" value="frame" disabled onChange={() => undefined}
-              title="由所在的栏目按标题编号，可在排版中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（栏目的编号）` }]} />
+              title="由外面的框按标题编号，可在排版中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（框的编号）` }]} />
             : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
               const mode = value as "auto" | "fixed" | "none" | "continue";
               onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });

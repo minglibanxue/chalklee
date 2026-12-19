@@ -520,7 +520,7 @@ describe("question bank search", () => {
     expect(questionCategoryByName(named, { categoryName: "巩固" })?.set).toEqual({ category: 3 });
     const added = questionCategoryByName(named, { categoryName: "变式", tags: ["函数"] })!;
     expect(added.set).toEqual({ tags: ["函数"], category: 4 });
-    expect(added.document.appearance.styles?.categories).toEqual({ 3: { label: "巩固" }, 4: { label: "变式" } });
+    expect(added.document.appearance.styles?.categories).toEqual({ 3: { label: "巩固" }, 4: { label: "变式", numberStyle: "sub" } });
     expect(named.appearance.styles?.categories).toEqual({ 3: { label: "巩固" } });
     expect(questionCategoryByName(named, { categoryName: null })?.set).toEqual({ category: null });
     expect(questionCategoryByName(named, { tags: null })).toBeNull();

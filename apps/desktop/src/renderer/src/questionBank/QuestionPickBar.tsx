@@ -1,4 +1,4 @@
-import { ArchiveRestore, ArchiveX, BookOpen, BookX, ChevronDown, CornerDownLeft, FilePlus2, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
+import { ArchiveRestore, ArchiveX, BookOpen, ChevronDown, CornerDownLeft, FilePlus2, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
@@ -17,17 +17,17 @@ export interface QuestionPickBarProps {
   pickScope: "library" | "paper";
   /** The open paper they can go into, absent when there is none or every one comes from it. */
   insertInto: string | null;
-  /** “移出题库” / “放回题库” for questions, “不是知识” for knowledge; absent when mixed or outside a workspace. */
+  /** “移出题库” / “放回题库” for questions, “移出题库” for knowledge; absent when mixed or outside a workspace. */
   removal: "remove" | "restore" | "dismiss-knowledge" | null;
   busy: boolean;
   onPickAll(): void;
   onInvert(): void;
   /**
-   * 一类、二类、三类 for every ticked question at once, as 组卷 needs; absent where the questions cannot be written.
-   * Null is 一类题. Questions of several documents are set to the same class in each.
+   * 例题, 练习 for every ticked question at once, as 组卷 needs; absent where the questions cannot be written.
+   * Null is 普通题. Questions of several documents are set to the same kind in each.
    */
   onCategory: ((choice: { category: ChalkLeeQuestionCategory | null; name: string } | null) => void) | null;
-  /** The classes offered: the open document's, each with its first number (例1); 一类 to 三类 where there is none to go by. */
+  /** The kinds offered: the open document's, each with its first number (例1); the common ones where there is none to go by. */
   categories?: ReadonlyArray<{ category: ChalkLeeQuestionCategory; name: string; meta?: string }>;
   onAsk(): void;
   onBasket(): void;
@@ -90,7 +90,7 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
       {pickAll ? <button type="button" className="question-pick-text" title={pickAll.title} onClick={onPickAll}>全选</button> : null}
       {invertible > 0 ? <button type="button" className="question-pick-text" title={`反选：把${pickScope === "library" ? "列出的" : "本文档的"} ${invertible} 题里已选的取消，没选的选上`} onClick={onInvert}>反选</button> : null}
       <span className="question-pick-divider" aria-hidden="true" />
-      {onCategory ? <AppSelect className="question-pick-category" label="设为第几类题" value="" placeholder="设为" title="把已选的题一起设为一类、二类或三类题"
+      {onCategory ? <AppSelect className="question-pick-category" label="设为哪种题" value="" placeholder="设为" title="把已选的题一起设为例题、练习等"
         menuWidth="fit" menuAlign="end" disabled={busy}
         triggerIcon={<><BookOpen size={15} aria-hidden="true" /><span>设为</span><ChevronDown size={12} aria-hidden="true" /></>}
         options={(categories?.length ? categories : CHALKLEE_OFFERED_CATEGORIES.map(category => ({ category, name: chalkLeeCategoryName(undefined, category), meta: undefined as string | undefined })))
@@ -98,7 +98,7 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
         onChange={value => {
           const category = Number(value);
           const item = categories?.find(found => found.category === category);
-          // 一类题 are the questions no class numbers apart.
+          // 普通题 are the questions no kind numbers apart.
           if (!isChalkLeeNumberedCategory(category)) { onCategory(null); return; }
           onCategory({ category, name: item?.name ?? chalkLeeCategoryName(undefined, category) });
         }} /> : null}
@@ -112,8 +112,8 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
         <ArchiveX size={15} aria-hidden="true" /><span>移出题库</span>
       </button> : removal === "restore" ? <button type="button" disabled={busy} title="放回题库，搜题时又能找到" aria-label="放回题库" onClick={onRemoval}>
         <ArchiveRestore size={15} aria-hidden="true" /><span>放回题库</span>
-      </button> : removal === "dismiss-knowledge" ? <button type="button" disabled={busy} title="不是知识：从知识中去掉，文档内容不变，可撤销" aria-label="不是知识" onClick={onRemoval}>
-        <BookX size={15} aria-hidden="true" /><span>不是知识</span>
+      </button> : removal === "dismiss-knowledge" ? <button type="button" disabled={busy} title="移出题库，文档里的内容不变，可撤销" aria-label="移出题库" onClick={onRemoval}>
+        <ArchiveX size={15} aria-hidden="true" /><span>移出题库</span>
       </button> : null}
       {insertInto ? <>
         {compose(false)}

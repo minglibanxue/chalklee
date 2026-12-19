@@ -1,7 +1,7 @@
 import { chalkLeeCategoryFromText, chalkLeeQuestionCategoryOf, type ChalkLeeBlockNode, type ChalkLeeDocument } from "@chalklee/format";
 
 /**
- * The document with each question of a framed class (二类题 in 例题框) in a box of that frame: how a box's frame is
+ * The document with each question of a framed class (例题 in a frame) in a box of that frame: how a box's frame is
  * written where the paper's drawing is not, as in Word. The box neither counts nor carries the style's title: its title
  * is the question's own (整体代入求值), and the question's number stays before its stem, as its class writes it. The
  * document itself keeps its questions as they are.
@@ -13,7 +13,8 @@ export function chalkLeeClassFramesAsBoxes(document: ChalkLeeDocument): ChalkLee
     const kind = chalkLeeCategoryFromText(key);
     if (kind !== null && set?.boxStyleRef && styles[set.boxStyleRef]) framed.set(kind, set.boxStyleRef);
   }
-  if (!framed.size) return document;
+  const ownOf = (node: ChalkLeeBlockNode) => node.type === "question" || node.type === "questionGroup" ? node.attrs.ownLook?.boxStyleRef : undefined;
+  if (!framed.size && !document.content.content.some(ownOf)) return document;
   const boxStyles = { ...styles };
   const untitled = (ref: string) => {
     const key = `${ref}.plain`;
@@ -26,7 +27,8 @@ export function chalkLeeClassFramesAsBoxes(document: ChalkLeeDocument): ChalkLee
   let changed = false;
   const content = document.content.content.map((node): ChalkLeeBlockNode => {
     if (node.type !== "question" && node.type !== "questionGroup") return node;
-    const ref = framed.get(chalkLeeQuestionCategoryOf(node.attrs.category));
+    // One question's own frame, or none, is drawn instead of its class's.
+    const own = ownOf(node), ref = own !== undefined && (!own || styles[own]) ? own : framed.get(chalkLeeQuestionCategoryOf(node.attrs.category));
     if (!ref) return node;
     changed = true;
     const title = typeof node.attrs.title === "string" ? node.attrs.title.trim() : "";

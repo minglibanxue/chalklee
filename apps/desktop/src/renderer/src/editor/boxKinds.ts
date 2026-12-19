@@ -1,9 +1,11 @@
 import type { ChalkLeeBoxStyle } from "@chalklee/format";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../shared/document/boxPresets";
-import { chalkLeeBoxTitleWord } from "./boxNumbering";
 import { chalkLeeBoxLabel, chalkLeeBoxStyle, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionFrameStyles } from "../../../shared/document/layouts";
+import {
+  CHALKLEE_COMMON_BODY_KINDS, CHALKLEE_COMMON_KNOWLEDGE_KINDS, chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxTitleWord, chalkLeeKindName, chalkLeeLabelKind, type ChalkLeeBoxGroup
+} from "../../../shared/document/blockKinds";
 
 /** What teachers call a style: its own name, the preset it came from, its title, or 默认 for an unnamed default style. */
 export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle, defaultName?: string) {
@@ -11,37 +13,47 @@ export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle, def
 }
 
 /**
- * A framed block's type, as the tag beside it says and 排版 lays it out: its style and its title, 注意 or 方法 — the
- * title without its number, so 方法1 and 方法2 are one type. A title of its own makes a type of its own: 易错提醒 in the
- * look of 注意 is set apart from 注意. A box without a title is called by its look. Its key is `box:` and both.
+ * A kind of framed block, as the tag beside it says and 排版 lays it out: what it was made — 知识要点, 方法, 学习目标 —
+ * or, in an older document, what its title says without its number (方法1 and 方法2 are one kind). One that says neither
+ * is of its look. Its title may be changed or cleared on the paper and it stays its kind.
  */
 export type ChalkLeeBoxKind = {
   key: string;
-  /** The style its boxes use, by name; null where the document has none of its own. */
+  /** The style its blocks use, by name; null where the document has none of its own. */
   style: string | null;
-  /** The title without its number or brackets, empty for boxes without one. */
+  /** What it is called, empty for a block that neither says its kind nor prints a title. */
   word: string;
-  /** What the tag and 排版 call it: its title, else its look, else 框. */
+  /** What the tag and 排版 call it: its word, else its look, else 知识. */
   name: string;
   /** The name of its look: the style's, its preset's, or 默认. */
   look: string;
+  /** Whether it is 知识, or one of 正文's kinds (学习目标). */
+  group: ChalkLeeBoxGroup;
 };
 
 const PREFIX = "box:";
 
 export { chalkLeeQuestionFrameStyles };
 
-/** A copy of a preset made for a document: a look a box was given, not a type its template offers. */
-const chalkLeeBoxPresetCopy = (name: string) => name.startsWith("box.preset-");
+/** A copy of a look made for a document, a preset's or one changed for a kind: not one its template offers. */
+const ownCopy = (name: string, style: ChalkLeeBoxStyle) => /^box\.(preset|mine)-/.test(name) || Boolean(style.basedOn);
 
 export const chalkLeeIsBoxKind = (key: string | null | undefined) => Boolean(key?.startsWith(PREFIX));
 
 const layoutOf = (doc: ProseMirrorNode) => doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
 
-/** The key of the type of a style and title. */
-export const chalkLeeBoxKindKey = (style: string | null, word: string) => `${PREFIX}${JSON.stringify([style, word])}`;
+/** The key of a kind: its word, or its style where it has none. */
+export const chalkLeeBoxKindKey = (style: string | null, word: string) => `${PREFIX}${JSON.stringify(word ? [null, word] : [style, ""])}`;
 
-/** The style and title a type's key names. */
+/** The value of ＋ 新种类 for knowledge: the name written follows it. */
+export const CHALKLEE_KNOWLEDGE_KIND_VALUE = "kind:knowledge:";
+/** The word a menu's choice makes a block, written by the teacher or one listed; null for a choice that is no framed kind. */
+export function chalkLeeBoxWordOfChoice(choice: string): string | null {
+  if (choice.startsWith(CHALKLEE_KNOWLEDGE_KIND_VALUE)) return chalkLeeKindName(choice.slice(CHALKLEE_KNOWLEDGE_KIND_VALUE.length));
+  return chalkLeeBoxKindOfKey(choice)?.word || null;
+}
+
+/** The word a kind's key names, or the style of one without. */
 export function chalkLeeBoxKindOfKey(key: string): { style: string | null; word: string } | null {
   if (!chalkLeeIsBoxKind(key)) return null;
   try {
@@ -52,46 +64,66 @@ export function chalkLeeBoxKindOfKey(key: string): { style: string | null; word:
   }
 }
 
-/** The type of a style and title, named. */
+/** The kind of a style and word, named. */
 export function chalkLeeBoxKindOf(layout: ChalkLeeEditorLayout | null, styleRef: unknown, word: string): ChalkLeeBoxKind {
   const style = chalkLeeBoxStyleName(layout, styleRef);
   const shape = chalkLeeBoxStyle(layout, styleRef);
   const look = style && shape ? chalkLeeBoxStyleTitle(style, shape, layout?.boxStyleRef ?? undefined) : "默认";
-  return { key: chalkLeeBoxKindKey(style, word), style, word, name: word || (look === "默认" ? "栏目" : look), look };
+  return { key: chalkLeeBoxKindKey(style, word), style, word, name: word || (look === "默认" ? "知识" : look), look, group: chalkLeeBoxGroup(word) };
 }
 
-/** Reads the type of each box of a document. */
+/** Reads the kind of each framed block of a document. */
 export function chalkLeeBoxKindReader(doc: ProseMirrorNode): (attrs: Record<string, unknown>) => ChalkLeeBoxKind {
   const layout = layoutOf(doc);
-  return attrs => chalkLeeBoxKindOf(layout, attrs.styleRef, chalkLeeBoxTitleWord(chalkLeeBoxLabel(layout, attrs).trim()));
+  return attrs => chalkLeeBoxKindOf(layout, attrs.styleRef, chalkLeeBoxKindWord({ kind: attrs.kind, label: chalkLeeBoxLabel(layout, attrs) }));
 }
 
-/** The boxes of a kind, by id and position, in the order of the paper. */
-export function chalkLeeBoxKindMembers(doc: ProseMirrorNode, key: string): Array<{ id: string; position: number }> {
+/** Whether a block is one of 知识: said to be when it was made, or in an older document framed and not 正文's. */
+export function chalkLeeIsKnowledgeBlock(doc: ProseMirrorNode, node: ProseMirrorNode): boolean {
+  return node.type.name === "box" && chalkLeeBoxKindReader(doc)(node.attrs).group === "knowledge" && !holdsQuestion(node);
+}
+/** In an older document a frame may hold questions (例题, 随堂练习): it is theirs, not a kind of 知识. */
+function holdsQuestion(box: ProseMirrorNode): boolean {
+  let question = false;
+  box.forEach(child => { if (child.type.name === "question" || child.type.name === "questionGroup") question = true; });
+  return question;
+}
+
+/** The blocks of a kind, by id and position, in the order of the paper; `alone` for one with a look of its own. */
+export function chalkLeeBoxKindMembers(doc: ProseMirrorNode, key: string): Array<{ id: string; position: number; alone: boolean }> {
   if (!chalkLeeIsBoxKind(key)) return [];
   const kindOf = chalkLeeBoxKindReader(doc);
-  const members: Array<{ id: string; position: number }> = [];
+  const members: Array<{ id: string; position: number; alone: boolean }> = [];
   doc.forEach((node, position) => {
-    if (node.type.name === "box" && kindOf(node.attrs).key === key) members.push({ id: String(node.attrs.id), position });
+    if (node.type.name === "box" && kindOf(node.attrs).key === key) members.push({ id: String(node.attrs.id), position, alone: node.attrs.ownStyle === true });
   });
   return members;
 }
 
-/** The kinds of box the paper has, in the order they first appear, with how many boxes each has and where the first is. */
-export function chalkLeeBoxKinds(doc: ProseMirrorNode): Array<ChalkLeeBoxKind & { count: number; position: number }> {
+/**
+ * The kinds of framed block the paper has, in the order they first appear, with how many each has and where the first
+ * is; `questions` for one whose blocks all hold questions.
+ */
+export function chalkLeeBoxKinds(doc: ProseMirrorNode): Array<ChalkLeeBoxKind & { count: number; position: number; questions: boolean }> {
   const kindOf = chalkLeeBoxKindReader(doc);
-  const kinds = new Map<string, ChalkLeeBoxKind & { count: number; position: number }>();
+  const kinds = new Map<string, ChalkLeeBoxKind & { count: number; position: number; questions: boolean; alone: boolean }>();
   doc.forEach((node, position) => {
     if (node.type.name !== "box") return;
     const kind = kindOf(node.attrs);
     const known = kinds.get(kind.key);
-    if (known) known.count += 1;
-    else kinds.set(kind.key, { ...kind, count: 1, position });
+    const alone = node.attrs.ownStyle === true, questions = holdsQuestion(node);
+    if (!known) kinds.set(kind.key, { ...kind, count: 1, position, questions, alone });
+    else {
+      known.count += 1;
+      known.questions &&= questions;
+      // The kind looks as those do that have no look of their own.
+      if (known.alone && !alone) Object.assign(known, { style: kind.style, look: kind.look, position, alone });
+    }
   });
-  return [...kinds.values()];
+  return [...kinds.values()].map(({ alone: _alone, ...kind }) => kind);
 }
 
-/** What 排版 picks for the box at a position: its kind, named, at the box. */
+/** What 排版 picks for the block at a position: its kind, named, at the block. */
 export function chalkLeeBoxPick(doc: ProseMirrorNode, position: number): { kind: string; label: string; at: number } | null {
   const node = doc.nodeAt(position);
   if (node?.type.name !== "box") return null;
@@ -99,34 +131,62 @@ export function chalkLeeBoxPick(doc: ProseMirrorNode, position: number): { kind:
   return { kind: kind.key, label: kind.name, at: position };
 }
 
-/** The framed types every document offers, where it has none like them: what 讲义 frame most. */
-const COMMON_TYPES = ["学习目标", "注意", "方法"];
+/**
+ * The style a block made this kind takes: that of the kind's blocks the paper has, so they stay one; else the
+ * template's for its name (定理 in 要点, 易错提醒 in 注意); else the default.
+ */
+export function chalkLeeStyleForBoxKind(doc: ProseMirrorNode, word: string): string | null {
+  const layout = layoutOf(doc);
+  const known = word ? chalkLeeBoxKinds(doc).find(kind => kind.word === word) : undefined;
+  if (known) {
+    const shared = chalkLeeBoxKindMembers(doc, known.key).some(member => !member.alone);
+    if (shared) return known.style;
+  }
+  return chalkLeeBoxStyleForKind(layout?.boxStyles ?? {}, layout?.boxStyleRef ?? undefined, word) ?? chalkLeeBoxStyleName(layout, undefined);
+}
 
 /**
- * The framed types a block can be made: those on the paper, then those its template has, then 学习目标, 注意 and 方法
- * where it has none like them, in the template's default look. `common` says which the tag lists without 更多: the
- * ones on the paper and those three.
+ * The template's framed styles as a document has them: not a class's frame, a preset's copy or one kind's own look. The
+ * default is always one, though a class may be framed in it too.
  */
-export function chalkLeeBoxKindChoices(doc: ProseMirrorNode): Array<ChalkLeeBoxKind & { common: boolean }> {
-  const layout = layoutOf(doc);
-  const kinds = new Map<string, ChalkLeeBoxKind & { common: boolean }>();
-  for (const kind of chalkLeeBoxKinds(doc)) kinds.set(kind.key, { ...kind, common: true });
-  // A class's frame is that class's look, not a type of its own.
-  const styles = layout?.boxStyles ?? {};
+export function chalkLeeTemplateBoxStyles(layout: ChalkLeeEditorLayout | null, group?: ChalkLeeBoxGroup): Array<{ ref: string; name: string; isDefault: boolean }> {
   const aside = chalkLeeQuestionFrameStyles(layout);
-  for (const [name, style] of Object.entries(styles)) {
-    const label = (style.frame?.label ?? "").trim();
-    if (aside.has(name) || chalkLeeBoxPresetCopy(name)) continue;
-    const kind = chalkLeeBoxKindOf(layout, name, chalkLeeBoxTitleWord(label));
-    // One the menu already has under a like name (方法 for 方法总结) is not offered twice.
-    const like = [...kinds.values()].some(other => other.key === kind.key || other.name.startsWith(kind.name) || kind.name.startsWith(other.name));
-    if (!like) kinds.set(kind.key, { ...kind, common: false });
-  }
-  const list = [...kinds.values()];
-  const common = COMMON_TYPES.map(word => {
-    const like = list.find(kind => kind.name.startsWith(word));
-    if (like) { like.common = true; return like; }
-    return { ...chalkLeeBoxKindOf(layout, layout?.boxStyleRef ?? null, word), common: true };
+  return Object.entries(layout?.boxStyles ?? {}).flatMap(([ref, style]) => {
+    const isDefault = ref === layout?.boxStyleRef;
+    const name = chalkLeeBoxTitleWord((style.frame?.label ?? "").trim());
+    if (aside.has(ref) && !isDefault || ownCopy(ref, style) || !name && !isDefault || group && name && !isDefault && chalkLeeBoxGroup(name) !== group) return [];
+    return [{ ref, name: isDefault ? "默认" : name, isDefault }];
   });
-  return [...common, ...list.filter(kind => !common.includes(kind))];
+}
+
+/**
+ * A kind a block can be made. `common` says whether the menu lists it without 更多, `remembered` that it is there only
+ * because the teacher added it once, in this document or another.
+ */
+export type ChalkLeeBoxKindChoice = ChalkLeeBoxKind & { common: boolean; remembered?: boolean };
+
+/**
+ * The kinds a framed block can be made, 正文's and 知识's: those every document has — 学习目标; 知识要点, 方法, 注意 —
+ * or what the template calls the same (要点), the paper's, the template's under names of its own, and those the
+ * teacher added before.
+ */
+export function chalkLeeBoxKindChoices(doc: ProseMirrorNode, remembered: readonly string[] = []): ChalkLeeBoxKindChoice[] {
+  const layout = layoutOf(doc);
+  // A block of no kind and no title, or a frame round questions, is not one another block can be made.
+  const paper = chalkLeeBoxKinds(doc).filter(kind => kind.word && !kind.questions);
+  const template = chalkLeeTemplateBoxStyles(layout).filter(style => !style.isDefault);
+  const choice = (word: string, more: Partial<ChalkLeeBoxKindChoice> = {}): ChalkLeeBoxKindChoice => ({ ...chalkLeeBoxKindOf(layout, chalkLeeStyleForBoxKind(doc, word), word), common: true, ...more });
+  const list: ChalkLeeBoxKindChoice[] = [];
+  const has = (word: string) => list.some(kind => kind.word === word);
+  for (const word of [...CHALKLEE_COMMON_BODY_KINDS, ...CHALKLEE_COMMON_KNOWLEDGE_KINDS]) {
+    // What the paper calls it (方法总结), or the template, stands where the common one would.
+    const own = paper.find(kind => kind.word === word)?.word ?? paper.find(kind => kind.word.startsWith(word))?.word
+      ?? template.find(style => style.name === word)?.name ?? template.find(style => chalkLeeLabelKind(style.name) === chalkLeeLabelKind(word))?.name ?? word;
+    if (!has(own)) list.push(choice(own));
+  }
+  for (const { count: _count, position: _position, questions: _questions, ...kind } of paper) if (!has(kind.word)) list.push({ ...kind, common: true });
+  // 口诀, a style under a name of its own; a second one for what the list has already (归纳 beside 方法) waits under 更多.
+  for (const { name } of template) if (!has(name)) list.push(choice(name, { common: !chalkLeeLabelKind(name) }));
+  for (const word of remembered) if (word && !has(word)) list.push(choice(word, { remembered: true }));
+  return list;
 }

@@ -6,7 +6,7 @@ import { paperRangeOrigin } from "./paperRange";
 import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeCategoryNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering } from "@chalklee/format";
+import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
@@ -96,6 +96,8 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
           // A class with a 题间距 of its own has it here, before its questions.
           const followingClass = chalkLeeQuestionCategoryOf(following.attrs.category);
           if (isChalkLeeNumberedCategory(followingClass)) attrs["data-following-category"] = String(followingClass);
+          const space = (following.attrs.ownLook as ChalkLeeQuestionOwnLook | null)?.spaceBeforePt;
+          if (space !== undefined) attrs.style = `margin-bottom: ${space}pt`;
         }
         if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
         if (Object.keys(attrs).length) add(position, position + child.nodeSize, attrs, { autoNumber });
@@ -142,7 +144,7 @@ export type ChalkLeeCategoryFixed = { text: string; split: string };
 function classFixedNumber(doc: ProseMirrorNode, question: ProseMirrorNode, counted: ChalkLeeCategoryCount): ChalkLeeCategoryFixed | null {
   const kept = question.attrs.number as { mode?: string; label?: unknown } | null;
   const written = kept?.mode === "fixed" ? String(kept.label ?? "").trim() : "";
-  const look = written ? chalkLeeCategoryNumbering((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, question.attrs.category) : null;
+  const look = written ? chalkLeeQuestionNumbering((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, question.attrs) : null;
   if (!look) return null;
   const { open, close } = chalkLeeCategoryNumberWrapper(look);
   const { prefix, number } = chalkLeeCategoryNumberParts(look, chalkLeeCategoryFixedName(look, written, counted.lead));

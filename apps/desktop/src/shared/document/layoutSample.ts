@@ -1,5 +1,7 @@
 import type { ChalkLeeBlockNode, ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeQuestionContentBlock, ChalkLeeQuestionNode } from "@chalklee/format";
-import { applyChalkLeeLayout, chalkLeeDefaultBoxKeywords, chalkLeeDocumentBoxStyle, chalkLeeLabelKind, chalkLeeLayoutFromDocument, chalkLeeQuestionFrameStyles, normalizeChalkLeeBoxKeywords, type ChalkLeeLayout } from "./layouts";
+import { chalkLeeClassStyles } from "./blockKinds";
+import { chalkLeeClassNames } from "./classLooks";
+import { applyChalkLeeLayout, chalkLeeDefaultBoxKeywords, chalkLeeDocumentBoxStyle, chalkLeeLabelKind, chalkLeeLayoutFromDocument, chalkLeeLayoutNow, chalkLeeQuestionFrameStyles, normalizeChalkLeeBoxKeywords, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 
 /** Sample tabs are named by this, so no workspace file can be taken for one. */
@@ -8,9 +10,9 @@ export const isLayoutSamplePath = (path: string) => path.startsWith(LAYOUT_SAMPL
 export const isValidLayoutSamplePath = (path: string) => /^chalklee:layout-sample\/[\da-f-]{36}$/i.test(path);
 
 /** The fallback box on the sample paper: represents the template's default box style (`boxStyleRef`). */
-export const DEFAULT_SAMPLE_BOX_LABEL = "默认框";
-/** The fallback box, by its name now or the one an earlier sample paper gave it. */
-export const isDefaultSampleBoxLabel = (label: unknown) => typeof label === "string" && [DEFAULT_SAMPLE_BOX_LABEL, "默认盒子"].includes(label.trim());
+export const DEFAULT_SAMPLE_BOX_LABEL = "默认";
+/** The fallback box, by its name now or one an earlier sample paper gave it. */
+export const isDefaultSampleBoxLabel = (label: unknown) => typeof label === "string" && [DEFAULT_SAMPLE_BOX_LABEL, "默认框", "默认盒子"].includes(label.trim());
 
 /** Well-known framed types offered as one-click choices when adding one to a template; examples and practice are classes. */
 export const CHALKLEE_STANDARD_SAMPLE_BOXES: ReadonlyArray<{ kind: string; label: string; forQuestions: boolean }> = [
@@ -20,6 +22,16 @@ export const CHALKLEE_STANDARD_SAMPLE_BOXES: ReadonlyArray<{ kind: string; label
   { kind: "method", label: "方法总结", forQuestions: false }
 ];
 
+/** The question on a sample paper showing a kind of question the template has besides 二类 and 三类. */
+export const chalkLeeSampleKindQuestion = (category: number, createId: () => string): ChalkLeeQuestionNode => {
+  const part = (type: "questionStem" | "questionAnswer", ...content: ChalkLeeInlineNode[]) => ({ type, attrs: { id: createId() }, content: [{ type: "paragraph", attrs: { id: createId() }, content }] });
+  const math = (latex: string) => ({ type: "mathInline", attrs: { latex } }) as ChalkLeeInlineNode;
+  return {
+    type: "question", attrs: { id: createId(), number: { mode: "auto" }, category },
+    content: [part("questionStem", { type: "text", text: "化简：" }, math("\\sqrt{24}-\\sqrt{6}"), { type: "text", text: "．" }), part("questionAnswer", math("\\sqrt{6}"))]
+  } as ChalkLeeQuestionNode;
+};
+
 const PRESET_OR_MINE_REF = /^box\.(preset|mine)-/;
 
 /**
@@ -27,8 +39,11 @@ const PRESET_OR_MINE_REF = /^box\.(preset|mine)-/;
  * body text, the template's default box and every named box role it defines (including custom ones), choice, fill-in
  * and worked questions, answers and analyses, a question group, a table and formulas — in that layout.
  */
-export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: () => string = () => `node_${crypto.randomUUID()}`): ChalkLeeDocument {
+export function chalkLeeLayoutSampleDocument(given: ChalkLeeLayout, createId: () => string = () => `node_${crypto.randomUUID()}`): ChalkLeeDocument {
+  const layout = chalkLeeLayoutNow(given);
   const base = createEmptyChalkLeeDocument("二次根式的加减", createId);
+  const classes = chalkLeeClassNames(layout.styles);
+  if (classes) base.appearance = { ...base.appearance, styles: classes };
   const text = (value: string): ChalkLeeInlineNode => ({ type: "text", text: value });
   const math = (latex: string): ChalkLeeInlineNode => ({ type: "mathInline", attrs: { latex } } as ChalkLeeInlineNode);
   const paragraph = (...content: Array<string | ChalkLeeInlineNode>) => ({
@@ -64,7 +79,7 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const goalEntry = takeRole("goal");
   const knowledgeEntry = takeRole("knowledge");
   const noteEntry = takeRole("note");
-  // 例题 and 练习 are 二类、三类题, drawn in the frames the template gives those classes, not boxes of their own.
+  // 例题 and 练习 are questions drawn in the frames the template gives their classes, not boxes of their own.
   takeRole("example");
   takeRole("practice");
   const methodEntry = takeRole("method");
@@ -78,7 +93,7 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   const customQuestion = (label: string) => question(
     [paragraph("化简：", math("\\sqrt{24}-\\sqrt{6}"), "．")],
     region("questionAnswer", math("\\sqrt{6}")),
-    region("questionAnalysis", `套用模板时，标题为“${label}”的框会自动使用此样式。`)
+    region("questionAnalysis", `名称为“${label}”的内容用这个样式。`)
   );
 
   // Track exact styleRef per box node so two custom boxes never get collapsed during layout application.
@@ -102,6 +117,7 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
     heading(2, "二、典例精讲"),
     ofClass(2, example),
     ofClass(3, variant),
+    ...chalkLeeClassStyles(layout.styles).filter(category => category > 3).map(category => chalkLeeSampleKindQuestion(category, createId)),
     ...(methodEntry ? [sampleBox(methodEntry[1].frame!.label.trim(), methodEntry[0], paragraph("一化：化成最简二次根式；二找：找出同类二次根式；三合并：合并同类二次根式．"))] : []),
     heading(2, "三、随堂练习"),
     question([paragraph("下列二次根式中，与 ", math("\\sqrt{2}"), " 是同类二次根式的是（　　）")],
@@ -129,9 +145,9 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
       const questionBox = Boolean(style.frame?.numbered || style.breakInside === "avoid");
       return sampleBox(label, ref, questionBox
         ? customQuestion(label)
-        : paragraph(`这里是“${label}”的示例内容，套用模板时标题为“${label}”的框会自动使用此样式。`));
+        : paragraph(`这里是“${label}”的示例内容。`));
     }),
-    sampleBox(DEFAULT_SAMPLE_BOX_LABEL, defaultRef, paragraph("没有单独设样式的框默认用这里的样式，例如下表中哪些二次根式能与 ", math("\\sqrt{3}"), " 合并？")),
+    sampleBox(DEFAULT_SAMPLE_BOX_LABEL, defaultRef, paragraph("没有对应样式的知识都用这里的样式，例如下表中哪些二次根式能与 ", math("\\sqrt{3}"), " 合并？")),
     {
       type: "table", attrs: { id: createId() },
       content: [
@@ -152,16 +168,14 @@ export function chalkLeeLayoutSampleDocument(layout: ChalkLeeLayout, createId: (
   return applied;
 }
 
-/** Maps each named box node id on a sample paper to its template's custom keyword list, when explicitly configured. */
+/** The words each framed block on a sample paper is for, by its id, where the template says them. */
 export function chalkLeeSampleBoxKeywords(sampleDocument: ChalkLeeDocument, layout: ChalkLeeLayout): Record<string, string[]> {
-  if (!layout.boxKeywords) return {};
+  const styles = chalkLeeLayoutNow(layout).boxStyles ?? {};
   const result: Record<string, string[]> = {};
   for (const node of sampleDocument.content.content) {
     if (node.type !== "box" || isDefaultSampleBoxLabel(node.attrs.label)) continue;
-    const ref = typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined;
-    if (ref && Object.prototype.hasOwnProperty.call(layout.boxKeywords, ref)) {
-      result[node.attrs.id] = normalizeChalkLeeBoxKeywords(layout.boxKeywords[ref]);
-    }
+    const words = node.attrs.styleRef ? styles[node.attrs.styleRef]?.appliesTo : undefined;
+    if (words) result[node.attrs.id] = normalizeChalkLeeBoxKeywords(words);
   }
   return result;
 }
@@ -182,7 +196,6 @@ export function chalkLeeLayoutFromSampleDocument(
 
   const sourceStyles = document.appearance.boxStyles ?? {};
   const nextStyles: Record<string, ChalkLeeBoxStyle> = {};
-  const nextKeywords: Record<string, string[]> = {};
   let nextDefaultRef: string | undefined;
 
   const uniqueKey = (preferred: string) => {
@@ -202,6 +215,7 @@ export function chalkLeeLayoutFromSampleDocument(
     const raw = ref ? sourceStyles[ref] : document.appearance.defaults.boxStyleRef ? sourceStyles[document.appearance.defaults.boxStyleRef] : undefined;
     if (raw) {
       const style = structuredClone(raw);
+      delete style.basedOn;
       style.frame = { ...(style.frame ?? { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain" }), label: "" };
       const key = uniqueKey(ref && !PRESET_OR_MINE_REF.test(ref) ? ref : "box.default");
       nextStyles[key] = style;
@@ -209,7 +223,7 @@ export function chalkLeeLayoutFromSampleDocument(
     }
   }
 
-  // Second: every named role box binds its current style to its own title, and carries any custom matching keywords.
+  // Second: every named role box binds its current style to its own title, and the words it is for.
   const claimedKinds = new Set<string>();
   for (const node of sampleBoxes) {
     if (isDefaultSampleBoxLabel(node.attrs.label)) continue;
@@ -218,6 +232,7 @@ export function chalkLeeLayoutFromSampleDocument(
     const ref = typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined;
     const style = structuredClone(chalkLeeDocumentBoxStyle(document.appearance, ref));
     style.frame = { ...(style.frame ?? { label: "", design: "line", labelPosition: "top-left", labelStyle: "plain" }), label };
+    delete style.basedOn;
     const preferred = ref && !PRESET_OR_MINE_REF.test(ref) && !nextStyles[ref] ? ref : roleKey(label);
     const key = uniqueKey(preferred);
     nextStyles[key] = style;
@@ -227,7 +242,8 @@ export function chalkLeeLayoutFromSampleDocument(
     if (boxKeywordsById && Object.prototype.hasOwnProperty.call(boxKeywordsById, node.attrs.id)) {
       const custom = normalizeChalkLeeBoxKeywords(boxKeywordsById[node.attrs.id]);
       const defaults = chalkLeeDefaultBoxKeywords(label, firstOfKind);
-      if (JSON.stringify(custom) !== JSON.stringify(defaults)) nextKeywords[key] = custom;
+      if (JSON.stringify(custom) !== JSON.stringify(defaults)) style.appliesTo = custom;
+      else delete style.appliesTo;
     }
   }
 
@@ -244,12 +260,11 @@ export function chalkLeeLayoutFromSampleDocument(
     styles = { ...styles!, categories: { ...styles!.categories, [kind]: key ? { ...rest, boxStyleRef: key } : rest } };
   }
 
-  const { boxStyles: _oldStyles, boxStyleRef: _oldDefault, boxKeywords: _oldKeywords, styles: _oldTable, ...rest } = base;
+  const { boxStyles: _oldStyles, boxStyleRef: _oldDefault, styles: _oldTable, ...rest } = base;
   return {
     ...rest,
     ...(styles ? { styles } : {}),
     ...(Object.keys(nextStyles).length ? { boxStyles: nextStyles } : {}),
-    ...(nextDefaultRef ? { boxStyleRef: nextDefaultRef } : {}),
-    ...(Object.keys(nextKeywords).length ? { boxKeywords: nextKeywords } : {})
+    ...(nextDefaultRef ? { boxStyleRef: nextDefaultRef } : {})
   };
 }

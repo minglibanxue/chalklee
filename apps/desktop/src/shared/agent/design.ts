@@ -19,7 +19,7 @@ import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChal
 import { chalkLeeDifficultyStyleSettled } from "../document/printedDifficulty";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
-  chalkLeeCategoryFromText, chalkLeeCategoryNumberingWith, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
+  chalkLeeCategoryFromText, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
   type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES, chalkLeeHeadingLevelName } from "../document/specialParagraphs";
@@ -66,8 +66,8 @@ export type AgentDesignPatch = {
    */
   paragraphStyles?: Record<string, { [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null } | null>;
   /**
-   * 一类、二类… by their place ("2"): what each prints before its numbers, how, in what colours, and the frame drawn
-   * around each of its questions — a box style's name, a preset's name or a style of its own. null takes the class's
+   * The kinds of question by their place in the styles ("2" 例题): what each prints before its numbers, how, in what colours, and the frame drawn
+   * around each of its questions — a box style's name, a preset's name or a style of its own. null takes the kind's
    * own settings off.
    */
   classes?: Record<string, AgentClassPatch | null>;
@@ -126,9 +126,9 @@ export const AGENT_DESIGN_GUIDE = {
     "[data-chalklee-options]": "选项区；排成几栏用 question_update 的 optionLayout，不用 CSS",
     "[data-chalklee-option]": "单个选项",
     "[data-chalklee-option-label]": "选项标号（A、B、C…）",
-    "[data-chalklee-box]": "框（带标题的框，如学习目标、定义、注意、方法；各类题目的框也是它，由那一类定）；边框、底色、圆角和标题用 boxStyles 设置，只属于某个框样式的装饰写在该样式的 css 里（见 guide.boxStyle），文档 CSS 只调整框里的文字",
-    '[data-box-style="box.note"]': "使用某个栏目样式的所有栏目（box），如给“注意”栏目里的加粗文字换色",
-    "[data-chalklee-frame-label]": "栏目的标题（不填色的标题可用 CSS 调整文字）",
+    "[data-chalklee-box]": "框（带标题的框，如学习目标、定义、注意、方法；各种题目的外框也是它，由那一种定）；边框、底色、圆角和标题用 boxStyles 设置，只属于某个框样式的装饰写在该样式的 css 里（见 guide.boxStyle），文档 CSS 只调整框里的文字",
+    '[data-box-style="box.note"]': "使用某个框样式的所有框（box），如给“注意”里的加粗文字换色",
+    "[data-chalklee-frame-label]": "框的标题，即知识等印出的名称（不填色的标题可用 CSS 调整文字）",
     "[data-chalklee-table]": "表格，可设置 td、tr 的边框、底色和内边距（单元格都是 td，没有 th）",
     "[data-chalklee-table] tr[data-repeat-header]": "表格的列标题行（插入时写了 \"header\":true），跨页时续页重复的那一行也会选中",
     "[data-chalklee-image], [data-chalklee-image-caption]": "配图和图注",
@@ -141,8 +141,8 @@ export const AGENT_DESIGN_GUIDE = {
   internalSelector: "只用上面这些选择器：它们是稳定的约定，应用升级后照常有效。以 .chalklee- 开头的类名是内部结构，升级后可能失效。",
   pageDecorations: "页面装饰画在纸张本身上，不是正文，用 pageDecorations 设置（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd、even（content 和 page 只能 all 或 first）。pageDecorations 不含密封线、水印和老师在“装饰”中贴的图片，写入时它们原样保留；老师贴的图片只能由老师在“装饰”中增删。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
   boxStyle: `设计框样式（老师在框属性点“用 ChalkLee AI 设计”，或说“给这个框换个样式”）：消息附带的框就是要换样式的那个。先 document_style_read 看现有 boxStyles，再用 document_style_update 的 boxStyles 新增一个样式（键名用 box. 开头的英文，如 box.leaf；name 写老师看到的中文名，如“树叶便签”），然后用 content_update 的 {id:框id, style:键名} 只给这个框换上；老师说“全部框”时再设 boxStyleRef 并给其他框换上。样式分两部分。字段：border、backgroundColor、borderRadiusPt、paddingPt、spaceBeforePt、spaceAfterPt 和标题 frame（label 写 "" 让框保留自己的标题；design、labelPosition、labelStyle、accentColor）。装饰写在 css，每个选择器以 [data-chalklee-box] 开头：[data-chalklee-box] 是框本身（背景图案、阴影、文字颜色）；[data-chalklee-box] > [data-chalklee-frame-label] 是标题（位置、字体、边框，::before 放小图标）；[data-chalklee-box] > [data-chalklee-frame-decoration] 是覆盖整个框的装饰层，用它的 background 和 ::before、::after 画胶带、角饰、斜纹、对话尾巴等；[data-chalklee-box] p 是框里的段落。字段生成的边框、底色、内边距和圆角写在框元素上，CSS 要改它们时加 !important。标题默认跨在上边线上，放进框内时设 top、left、transform:none、padding:0、background:transparent。图案和图标用 url("data:image/svg+xml,…")（encodeURIComponent 编码，SVG 属性用单引号）。规则同文档 CSS：不能有网址、动画、转义和 :root。黑白打印要清楚：浅底配深色边线，图案要淡；大面积深色只适合投屏，完成后提醒老师。预设样式可以直接用名称作为样式值，如 boxStyles:{"box.preset-grid":"方格纸"}；可用的预设：${CHALKLEE_BOX_PRESETS.map(preset => `${preset.name}（${preset.group}）`).join("、")}。完成后用 document_preview 看效果，告诉老师样式名，并提示可以在框样式中“保存当前”，以后在其他文档里也能用。`,
-  paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（一类题，也是各类的默认）、q.2 二类题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 二类题的各部分（三类 q.3…）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentPt、indentLeftPt、indentRightPt、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext；字段说不了的装饰写在 css（CSS 声明，不带选择器）。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。消息说“给二类题的答案设计样式：……”时就写 q.2.answer。",
-  classes: "一类、二类、三类……题用 classes，按第几类写（\"2\"）：label 题号前缀（默认二类“例”、三类“练习”），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这一类每道题外面的框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的类不写时跟它。老师要给每道普通题加框时写 classes.1.frame。消息说“给二类题的框设计样式：……”时写 classes.2.frame。",
+  paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（普通题，也是各种题的默认）、q.2 例题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 例题的各部分（练习 q.3…，数字是这种题在 classes 里的键）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentPt、indentLeftPt、indentRightPt、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext；字段说不了的装饰写在 css（CSS 声明，不带选择器）。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。消息说“给例题的答案设计样式：……”时就写 q.2.answer。",
+  classes: "每种题目（普通题、例题、练习、变式……）的样子用 classes 写，键是数字，对应哪种题看 document_style_read 的 classes 中各键的 name（1 总是普通题，2、3 通常是例题、练习）：label 题号前缀（例题默认“例”，\"\" 不印；只在老师要求时改，换模板、换样子都不动它），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这种题每道题的外框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的种类不写时跟它。老师要给每道普通题加外框时写 classes.1.frame。消息说“给例题设计样式：……”时按 name 找到例题的键，写它的题号、外框和 paragraphStyles。",
   headings: "标题的样子（老师说“标题换个样子”“标题做成色块”，或在样式的“标题”页写一句想要的样子，消息是“给标题设计一个新样式：……”）是整份文档的一项设置，各级标题一起变。只改标题，不动正文、题号、答案解析和框：把 /* chalklee-headings: id */ 到 /* end chalklee-headings */ 的一段（没有时连同块外的标题规则）整段换成以 /* chalklee-headings: custom */ 开头、/* end chalklee-headings */ 结尾的一段，所有标题规则都写在里面，用 h1、h2、h3 等选择器（自动编号在 h2::before、h3::before，开关用 headingNumbering），不要在块外另写标题规则。颜色沿用文档已有的 --design-primary 等变量，没有时自己定；色块、底色要 page.printBackground 为 true 才能印出，黑白打印也要看得出层级。界面显示为“自定义”，老师之后在“标题”页点任一预设，会整段换掉。完成后用 document_preview 看效果，告诉老师改了什么。",
   questionNumbering: `题号（老师说“题号加粗”“题号改成圆圈”“题号换个颜色”，或在样式的“题号”页写一句想要的样子，消息是“给题号设计一个新样式：……”）是整份文档的一项设置，全卷题号一起变，不按单题设置，也不要把题号写进题干。用 document_style_update 的 questionNumbering：style 为大题号写法（dot 1.、comma 1、、paren (1)、circle ①、plain 只写数字），subStyle 为题组中的小题号（paren (1)、dot 1.、circle ①），fontWeight（normal、bold，默认 bold）、color（#RRGGBB）、frame（true 时数字放在细框里，配 style:plain）；也可以直接写预设名：${CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => preset.name).join("、")}；null 恢复标准（深蓝加粗的“1.”，小题“(1)”）。手动编号只是一个数字（如 3、(3)、③）时按写法显示，带字母或文字的（如“例1”）按原样显示。底色块、圆角等更多装饰在设计 CSS 中用变量：:root、[data-question-style] 或 [data-chalklee-subquestions] 上设 --design-number-color、--design-number-weight、--design-number-background、--design-number-border、--design-number-radius、--design-number-box（题号框宽度，如 1.7em）、--design-number-align；题号没有可以直接选中的元素。老师之后在“题号”页点任一预设，会换掉写法并去掉这些变量。Word 保留写法、字重、颜色和细框。`,
   solutions: `答案和解析的样子（老师说“答案换成标签样式”“解析加个底色”“答案解析印成黑白”，或在样式的“答案解析”页写一句想要的样子，消息是“给答案和解析设计一个新样式：……”）是整份文档的一项设置，全卷一起变。在设计 CSS 的 :root 上设变量：--design-solution-color（答案标签的颜色，默认用 --design-primary，没有时为蓝色）、--design-solution-analysis-color（解析标签颜色，默认同答案）、--design-solution-text（答案和解析文字的颜色，默认同正文，红字解析时设成红色）、--design-solution-label-background、--design-solution-label-text、--design-solution-label-radius、--design-solution-label-padding（标签填色时用，如 0 .45em）、--design-solution-divider（标签细线框的颜色，默认取标签颜色调淡，transparent 去掉）、--design-solution-background、--design-solution-border（题后答案块的底色和圆角细线框）。题目属性“答案解析样式”里的预设写成 /* chalklee-solutions: 名称 */ 到 /* end chalklee-solutions */ 之间的一段，老师再选预设时整段替换。要预设之外的样子或改预设里的值时，把这一段整段换成以 /* chalklee-solutions: custom */ 开头、/* end chalklee-solutions */ 结尾的一段，变量和针对 [data-chalklee-region="answer"]、[data-chalklee-region="analysis"] 的规则都写在里面，不要另写一段（界面显示为“自定义”，老师之后点预设会整段换掉）。填色的样子需要 page.printBackground 为 true 才能印出。`,
@@ -332,12 +332,12 @@ function agentBoxStyle(name: string, value: ChalkLeeBoxStyle | string): ChalkLee
   if (typeof value === "string") {
     const wanted = value.trim();
     const preset = CHALKLEE_BOX_PRESETS.find(item => item.name === wanted || item.id === wanted);
-    if (!preset) throw new Error(`栏目样式 ${name}：“${wanted.slice(0, 20)}”不是预设样式名（${CHALKLEE_BOX_PRESETS.map(item => item.name).join("、")}）。`);
+    if (!preset) throw new Error(`框样式 ${name}：“${wanted.slice(0, 20)}”不是预设样式名（${CHALKLEE_BOX_PRESETS.map(item => item.name).join("、")}）。`);
     style = structuredClone(preset.style);
   } else style = structuredClone(value);
   if (style.css) {
     try { validateChalkLeeBoxStyleCss(style.css); }
-    catch (error) { throw new Error(`栏目样式 ${name} 的 css：${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { throw new Error(`框样式 ${name} 的 css：${error instanceof Error ? error.message : String(error)}`); }
   }
   return style;
 }
@@ -372,12 +372,14 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   }
   for (const [place, change] of Object.entries(patch.classes ?? {})) {
     const category = chalkLeeCategoryFromText(place);
-    if (category === null) throw new Error(`classes 的键“${place}”须是第几类：1 至 20。`);
+    if (category === null) throw new Error(`classes 的键“${place}”须是 document_style_read 的 classes 中的数字，1 至 20。`);
     if (change === null) {
-      table = chalkLeeCategoryNumberingWith(table, category, { label: null, numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null });
+      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null });
       continue;
     }
-    const { frame, ...numbering } = change;
+    const { frame, label, ...numbering } = change;
+    // What it prints may change, the kind's name stays: 例题 printing 典例 is 例题 to the menu and to templates.
+    if (label !== undefined) table = chalkLeeCategoryRelabeled(table, category, label);
     let boxStyleRef: string | null | undefined;
     if (frame === null) boxStyleRef = null;
     else if (typeof frame === "string" && appearance.boxStyles?.[frame]) boxStyleRef = frame;
@@ -405,7 +407,7 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     const defaultRef = patch.boxStyleRef === undefined ? appearance.defaults.boxStyleRef : patch.boxStyleRef ?? undefined;
     if (defaultRef) used.add(defaultRef);
     for (const [name, style] of Object.entries(patch.boxStyles)) {
-      if (!/^[A-Za-z0-9._-]{1,80}$/.test(name)) throw new Error(`栏目样式名“${name}”只能使用字母、数字、点、短横和下划线。`);
+      if (!/^[A-Za-z0-9._-]{1,80}$/.test(name)) throw new Error(`框样式名“${name}”只能使用字母、数字、点、短横和下划线。`);
       if (style === null) {
         if (used.has(name)) throw new Error(`框样式 ${name} 仍在使用，请先给这些框换样式。`);
         delete styles[name];

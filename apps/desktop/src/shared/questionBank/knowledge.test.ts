@@ -16,6 +16,8 @@ const question = (id: string, stem: string, tags: string[] = []) => ({
 
 function documentWith(content: unknown[]): ChalkLeeDocument {
   const document = createEmptyChalkLeeDocument("讲义");
+  // As documents made before knowledge was said on its blocks are: it is found by their headings.
+  delete document.metadata.knowledgeMarked;
   document.content.content = content as ChalkLeeDocument["content"]["content"];
   return document;
 }

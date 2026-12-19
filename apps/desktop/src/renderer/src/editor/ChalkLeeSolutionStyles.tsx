@@ -8,12 +8,12 @@ import {
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeSolutionPresetTransaction } from "./documentLooks";
 
-/** The first choice of a class's labels: as 一类题's, the document's. */
-const FOLLOW = { id: "follow", name: "跟一类题", variables: {} } as const satisfies ChalkLeeSolutionPreset;
+/** The first choice of a class's labels: as 普通题's, the document's. */
+const FOLLOW = { id: "follow", name: "同普通题", variables: {} } as const satisfies ChalkLeeSolutionPreset;
 
 /**
- * How answers and analyses are marked (标签, 红字), on a class's page under 答案 and 解析: 一类题's are the document's,
- * which every class takes; 二类题 and the rest may have their own, or follow 一类题. Pointing at one shows it on the
+ * How answers and analyses are marked (标签, 红字), on a class's page under 答案 and 解析: 普通题's are the document's,
+ * which every class takes; 例题 and the rest may have their own, or follow 普通题. Pointing at one shows it on the
  * paper; choosing it is one undoable step.
  */
 export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
@@ -39,7 +39,7 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
     for (const element of previewedOn.current) for (const name of previewed.current) element.style.removeProperty(name);
     previewed.current = [];
     previewedOn.current = [];
-    // 跟一类题 shows the document's, when that is one of the presets.
+    // 同普通题 shows the document's, when that is one of the presets.
     const shown = preset === FOLLOW ? documentPreset : preset;
     if (!shown) return;
     // Every variable a preset can set, so a preview of 标准 also clears the document's own.

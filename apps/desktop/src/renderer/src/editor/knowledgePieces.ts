@@ -1,7 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeDocument } from "@chalklee/format";
-import { knowledgeMarkOf, knowledgeOwnGrades, knowledgeRanges } from "../../../shared/questionBank/knowledge";
+import { knowledgeKindOf, knowledgeMarkOf, knowledgeOwnGrades, knowledgeRanges, knowledgeRemoved } from "../../../shared/questionBank/knowledge";
 import { isQuestionContextTag } from "../../../shared/questionBank/search";
 import { knowledgeInsertLevel, knowledgeMarksShown, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import type { ChalkLeePaperSettings } from "./paperSettings";
@@ -21,8 +21,12 @@ export interface ChalkLeeKnowledgePiece {
   ownTags: boolean;
   /** The grades set on it; empty when it takes the paper's. */
   grades: number[];
-  /** Marked by ChalkLee AI or the teacher, rather than found by its headings. */
+  /** Marked by ChalkLee AI or the teacher, or knowledge by its kind, rather than found by its headings. */
   marked: boolean;
+  /** What kind of block it is (知识要点, 方法), for one that is knowledge by its kind. */
+  kind?: string;
+  /** Kept out of the question bank: taken out by the teacher, or with nothing written in it yet. */
+  unlisted?: "removed" | "empty";
   /** Its first and last top-level block's index in the paper it was read from. */
   from: number;
   to: number;
@@ -38,7 +42,6 @@ const holdsQuestionNode = (node: ProseMirrorNode) => {
   return found;
 };
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-const STARTS = new Set(["heading", "paragraph", "box"]);
 
 /** The paper as the question bank reads it for its knowledge: its questions only by their ids and knowledge points. */
 export function chalkLeeKnowledgeDocument(doc: ProseMirrorNode, title: string): ChalkLeeDocument {
@@ -71,24 +74,48 @@ export function chalkLeeKnowledgePieces(doc: ProseMirrorNode, title: string, rel
   return knowledgeRanges(document, relativePath).flatMap(range => {
     const from = index.get(range.id), to = index.get(range.lastId);
     if (from === undefined || to === undefined) return [];
-    const mark = marked ? knowledgeMarkOf(blocks[from]) : null;
+    const mark = marked || range.kind ? knowledgeMarkOf(blocks[from]) : null;
     return [{ ...range, ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(doc.child(from), from === to),
-      ownTags: Boolean(mark?.tags?.some(tag => !isQuestionContextTag(tag))), grades: knowledgeOwnGrades(mark?.tags), marked, from, to }];
+      ownTags: Boolean(mark?.tags?.some(tag => !isQuestionContextTag(tag))), grades: knowledgeOwnGrades(mark?.tags), marked: marked || Boolean(range.kind), from, to }];
   });
 }
 
-/** The pieces where the paper holds them now, by their blocks' ids; one whose blocks are gone or out of order is left out. */
+/** A block that is knowledge by its kind and the question bank does not list: taken out of it, or empty or just made. */
+function unlistedPiece(node: ProseMirrorNode, at: number): ChalkLeeKnowledgePiece | null {
+  if (node.type.name !== "box" || typeof node.attrs.kind !== "string") return null;
+  const block: JsonNode = { type: "box", attrs: node.attrs, content: holdsQuestionNode(node) ? [{ type: "question" }] : [] };
+  const kind = knowledgeKindOf(block), id = String(node.attrs.id ?? "");
+  if (!kind || !id) return null;
+  const mark = knowledgeMarkOf(block), words = oneLine(node.textContent);
+  return { id, lastId: id, title: mark?.title ?? (words.length > 24 ? `${words.slice(0, 24)}…` : words || kind), ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(node, true) || kind,
+    tags: mark?.tags?.filter(tag => !isQuestionContextTag(tag)) ?? [], ownTags: Boolean(mark?.tags?.some(tag => !isQuestionContextTag(tag))), grades: knowledgeOwnGrades(mark?.tags),
+    marked: true, kind, unlisted: knowledgeRemoved(block) ? "removed" : "empty", from: at, to: at };
+}
+
+/**
+ * The pieces where the paper holds them now, by their blocks' ids, with its blocks of knowledge the question bank does
+ * not list; a piece whose blocks are gone or out of order is left out.
+ */
 export function chalkLeeKnowledgeSpans(doc: ProseMirrorNode, pieces: readonly ChalkLeeKnowledgePiece[]): ChalkLeeKnowledgePiece[] {
-  if (!pieces.length) return [];
   const index = new Map<string, number>();
-  doc.forEach((node, _offset, at) => { if (typeof node.attrs.id === "string") index.set(node.attrs.id, at); });
-  return pieces.flatMap(piece => {
+  const listed = new Set(pieces.map(piece => piece.id));
+  const others: ChalkLeeKnowledgePiece[] = [];
+  doc.forEach((node, _offset, at) => {
+    if (typeof node.attrs.id !== "string") return;
+    index.set(node.attrs.id, at);
+    const other = listed.has(node.attrs.id) ? null : unlistedPiece(node, at);
+    if (other) others.push(other);
+  });
+  const spans = pieces.flatMap(piece => {
     const from = index.get(piece.id), to = index.get(piece.lastId);
     return from === undefined || to === undefined || to < from ? [] : [from === piece.from && to === piece.to ? piece : { ...piece, from, to }];
   });
+  return others.length ? [...spans, ...others].sort((left, right) => left.from - right.from || right.to - left.to) : spans;
 }
 
-export const chalkLeeKnowledgeAt = (spans: readonly ChalkLeeKnowledgePiece[], index: number) => spans.find(span => span.from <= index && index <= span.to) ?? null;
+/** The piece a top-level block is in: of two, as 方法 under a heading that is knowledge too, the smaller. */
+export const chalkLeeKnowledgeAt = (spans: readonly ChalkLeeKnowledgePiece[], index: number) =>
+  spans.reduce<ChalkLeeKnowledgePiece | null>((found, span) => span.from <= index && index <= span.to && (!found || span.to - span.from < found.to - found.from) ? span : found, null);
 
 /** Where a top-level block starts and ends. */
 function blockBounds(doc: ProseMirrorNode, index: number) {
@@ -111,27 +138,6 @@ export function chalkLeeSelectKnowledgeTransaction(state: EditorState, span: Pic
   const end = Selection.findFrom(state.doc.resolve(bounds.to), -1, true);
   if (!start || !end || end.to < start.from) return null;
   return state.tr.setSelection(TextSelection.create(state.doc, start.from, end.to));
-}
-
-/** The top-level blocks a selection covers, when they can be made one piece of knowledge by hand. */
-export function chalkLeeKnowledgeSelection(state: EditorState): { firstId: string; lastId: string; from: number; to: number } | null {
-  const { selection, doc } = state;
-  if (selection.empty) return null;
-  const from = selection.$from.index(0);
-  const wholeBox = selection instanceof NodeSelection && selection.node.type.name === "box";
-  // A box selected whole ends where it does: its end is the start of the next block.
-  let to = wholeBox && selection.$from.depth === 0 ? from : selection.$to.index(0);
-  // Dragged to the very start of the next block, as to the first line of the question after it, it ends before it.
-  if (to > from && selection.$to.depth >= 1) {
-    const inside = Selection.findFrom(doc.resolve(selection.$to.before(1)), 1, true);
-    if (inside && selection.$to.pos <= inside.from) to--;
-  }
-  if (to >= doc.childCount || (to === from && !wholeBox)) return null;
-  const first = doc.child(from);
-  if (!STARTS.has(first.type.name)) return null;
-  for (let at = from; at <= to; at++) if (holdsQuestionNode(doc.child(at))) return null;
-  const firstId = first.attrs.id, lastId = doc.child(to).attrs.id;
-  return typeof firstId === "string" && typeof lastId === "string" ? { firstId, lastId, from, to } : null;
 }
 
 /** These knowledge marks and no others on the paper a transaction leaves, with whether its knowledge is marked. */
@@ -171,6 +177,10 @@ export function chalkLeeKnowledgeInsertPlan(doc: ProseMirrorNode, title: string,
 export function chalkLeeInsertKnowledgeTransaction(state: EditorState, from: number, to: number, nodes: readonly ProseMirrorNode[], marks: KnowledgeMarkState["marks"]) {
   const transaction = state.tr.replaceWith(from, to, nodes);
   const own = Object.fromEntries(nodes.flatMap(node => node.attrs.knowledge ? [[String(node.attrs.id), node.attrs.knowledge]] : []));
+  // A block that is knowledge by its kind needs no mark to be told from the rest: the paper's other knowledge is still
+  // found as it was.
+  const kinds = (node: ProseMirrorNode) => isQuestionNode(node) || knowledgeKindOf({ type: node.type.name, attrs: node.attrs, content: holdsQuestionNode(node) ? [{ type: "question" }] : [] }) !== null;
+  if (nodes.every(kinds)) return transaction;
   return applyChalkLeeKnowledgeMarks(transaction, { marked: true, marks: { ...marks, ...own } });
 }
 

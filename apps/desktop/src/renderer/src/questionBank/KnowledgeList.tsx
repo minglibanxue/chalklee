@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookX, Check, ChevronRight, CornerDownLeft, FilePlus2, PenLine, Replace, ShoppingBasket, Tag } from "lucide-react";
+import { ArchiveX, ArrowUpRight, Check, ChevronRight, CornerDownLeft, FilePlus2, PenLine, Replace, ShoppingBasket, Tag } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { nodeText } from "../../../shared/questionBank/search";
@@ -319,9 +319,10 @@ function KnowledgeCard({ item, selected, picked, picking, onPick, highlight, act
               {picked ? <Check size={11} strokeWidth={3.2} aria-hidden="true" /> : null}
             </button>
           ) : null}
-          {editing ? <div ref={setToolbarHost} className="question-card-tools" /> : (
+          {editing ? <div ref={setToolbarHost} className="question-card-tools" /> : <>
+            {item.kind ? <em className="knowledge-card-kind">{item.kind}</em> : null}
             <span title={[...item.trail, item.title].join(" › ")}>{trail.join(" › ")}</span>
-          )}
+          </>}
         </div>
         <button type="button" className="question-card-source" title={`打开文档并定位到这里\n${item.relativePath}`} onClick={onOpen}>
           <span>{item.documentTitle}</span><ArrowUpRight size={12} aria-hidden="true" />
@@ -361,8 +362,8 @@ function KnowledgeCard({ item, selected, picked, picking, onPick, highlight, act
           ) : <div className="question-card-actions">
             {editing ? <button type="button" className="question-card-done" onClick={() => void flushQuestionCardEdit()}><Check size={13} aria-hidden="true" />完成</button> : <>
               {onDismiss ? (
-                <button type="button" className="question-card-remove" title="不是知识：从知识中去掉，文档内容不变" aria-label="不是知识" onClick={onDismiss}>
-                  <BookX size={14} />
+                <button type="button" className="question-card-remove" title="移出题库，文档里的内容不变" aria-label="移出题库" onClick={onDismiss}>
+                  <ArchiveX size={14} />
                 </button>
               ) : null}
               {insertInto && onInsert ? (

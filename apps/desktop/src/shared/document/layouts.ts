@@ -1,7 +1,10 @@
+export { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BOX_ROLE_KEYWORDS, chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
-import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryNumbering, chalkLeeStyleTableCategories, isChalkLeeNumberedCategory, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableKeepingCategories, chalkLeeStyleTableWithoutCategory } from "@chalklee/format";
+import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeCategoryDefaultLabel, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory } from "@chalklee/format";
+import { chalkLeeClassesForTemplate, chalkLeeStyleNames, chalkLeeTakeClasses } from "./classLooks";
+import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxStyleRows, chalkLeeBoxStyleShows, chalkLeeBoxStyleWords, chalkLeeBoxTitleWord, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
 import { chalkLeeTakeStyles, type ChalkLeeStylesTaken } from "./styleApply";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";
@@ -50,7 +53,7 @@ export type ChalkLeeLayout = {
   body?: ChalkLeeLayoutBody;
   boxStyles?: Record<string, ChalkLeeBoxStyle>;
   boxStyleRef?: string;
-  /** Per-box-style matching keywords (`styleRef -> keywords[]`); overrides built-in semantic keywords when present. */
+  /** Templates saved before 0.7 kept which titles each framed style is for here; each style has its own now (`appliesTo`). */
   boxKeywords?: Record<string, string[]>;
   /** Absent: the plain page-count footer. `{}`: no header or footer. */
   headerFooter?: ChalkLeeHeaderFooter;
@@ -61,6 +64,9 @@ export type ChalkLeeLayout = {
   pageDecorations?: ChalkLeePageDecoration[];
   /** How the template's tables are drawn; absent leaves a document's own. */
   tableStyle?: ChalkLeeTableStyle;
+  /** How difficulties and citations are drawn where a document prints them; absent leaves a document's own. */
+  difficultyStyle?: ChalkLeeDifficultyStyle;
+  citationStyle?: ChalkLeeCitationStyle;
 };
 
 export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number };
@@ -141,25 +147,97 @@ export function chalkLeeLayoutFramesAsBoxes(layout: ChalkLeeLayout & { questionS
 /**
  * The document's look as a layout. Its body text comes along once the document set its own, or always with
  * `keepBody`, for a layout that brought its own body text and keeps it even when set back to the standard one.
+ *
+ * The looks its blocks and questions have become the template's, each saying which names it is for: `parent`, the
+ * template the document is in (in its colours), keeps all of its own, used or not; a kind in one of them is one more
+ * name that one is for, and a kind with a look of its own is one more look. With `keepContent` the template's words
+ * are the document's, whose questions are of the document's classes, so those stay as they are.
  */
-export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string, { keepBody = false, keepContent = false }: { keepBody?: boolean; keepContent?: boolean } = {}): ChalkLeeLayout {
+export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string, { keepBody = false, keepContent = false, parent }: { keepBody?: boolean; keepContent?: boolean; parent?: ChalkLeeLayout } = {}): ChalkLeeLayout {
   const { appearance } = document;
   const { background: _background, ...page } = appearance.page;
+  const boxes = keepContent ? { styles: appearance.boxStyles ?? {}, defaultRef: appearance.defaults.boxStyleRef } : boxStylesForTemplate(document);
+  const classes = keepContent ? null : chalkLeeClassesForTemplate(document, appearance.styles, parent?.styles, { own: appearance.boxStyles, parent: parent?.boxStyles });
+  const styles = classes ? withParentFrames(classes, parent, boxes.styles) : appearance.styles;
   return structuredClone({
     name,
-    ...(appearance.design ? { design: { ...appearance.design, name } } : {}),
-    ...(appearance.styles && !chalkLeeStyleTableIsEmpty(appearance.styles) ? { styles: appearance.styles } : {}),
+    ...(appearance.design ? { design: { ...appearance.design, name, css: classes ? classes.css(appearance.design.css) : appearance.design.css } } : {}),
+    ...(styles && !chalkLeeStyleTableIsEmpty(styles) ? { styles } : {}),
     ...(keepContent ? { content: document.content } : {}),
     page,
     ...(keepBody || !chalkLeeStandardBody(appearance.body) ? { body: chalkLeeLayoutBodyOf(appearance.body) } : {}),
-    ...(appearance.boxStyles && Object.keys(appearance.boxStyles).length ? { boxStyles: appearance.boxStyles } : {}),
-    ...(appearance.defaults.boxStyleRef ? { boxStyleRef: appearance.defaults.boxStyleRef } : {}),
+    ...(Object.keys(boxes.styles).length ? { boxStyles: boxes.styles } : {}),
+    ...(boxes.defaultRef ? { boxStyleRef: boxes.defaultRef } : {}),
     ...(appearance.headerFooter ? { headerFooter: appearance.headerFooter } : {}),
     ...(appearance.headingNumbering ? { headingNumbering: appearance.headingNumbering } : {}),
     ...(appearance.questionNumbering ? { questionNumbering: appearance.questionNumbering } : {}),
     ...(appearance.pageDecorations?.length ? { pageDecorations: appearance.pageDecorations } : {}),
-    ...(appearance.tableStyle ? { tableStyle: appearance.tableStyle } : {})
+    ...(appearance.tableStyle ? { tableStyle: appearance.tableStyle } : {}),
+    ...(appearance.difficultyStyle ? { difficultyStyle: appearance.difficultyStyle } : {}),
+    ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {})
   });
+}
+
+/** A frame a class kept from the template it came from and the document no longer has, brought beside the document's. */
+function withParentFrames({ table, taken }: { table: ChalkLeeStyleTable | undefined; taken: ReadonlySet<number> }, parent: ChalkLeeLayout | undefined, styles: Record<string, ChalkLeeBoxStyle>): ChalkLeeStyleTable | undefined {
+  if (!table?.categories || !parent?.boxStyles) return table;
+  const categories = { ...table.categories };
+  for (const [key, entry] of Object.entries(categories)) {
+    const given = !taken.has(Number(key)) && entry.boxStyleRef ? parent.boxStyles[entry.boxStyleRef] : undefined;
+    if (given) categories[key] = { ...entry, boxStyleRef: keptStyle(styles, entry.boxStyleRef!, given) };
+  }
+  return { ...table, categories };
+}
+
+const COPIED_STYLE = /^box\.(preset|mine)-/;
+
+/**
+ * The framed styles a template made of the document has: those it took from its template, each now also for the names
+ * the document gives it, and one for each kind with a look of its own, which is the new look of the style of its very
+ * name where there is one. A look set on one block alone is that block's, not a template's.
+ */
+function boxStylesForTemplate(document: ChalkLeeDocument): { styles: Record<string, ChalkLeeBoxStyle>; defaultRef: string | undefined } {
+  const all = document.appearance.boxStyles ?? {};
+  const defaultRef = document.appearance.defaults.boxStyleRef && all[document.appearance.defaults.boxStyleRef] ? document.appearance.defaults.boxStyleRef : undefined;
+  const framed = new Set(Object.values(document.appearance.styles?.categories ?? {}).flatMap(entry => entry?.boxStyleRef ? [entry.boxStyleRef] : []));
+  const kinds = new Map<string, { ref: string | undefined; numbered: boolean }>();
+  const alone = new Set<string>(), shared = new Set<string>();
+  for (const node of document.content.content) {
+    if (node.type !== "box") continue;
+    const ref = node.attrs.styleRef && all[node.attrs.styleRef] ? node.attrs.styleRef : defaultRef;
+    if (ref) (node.attrs.ownStyle ? alone : shared).add(ref);
+    if (node.attrs.ownStyle) continue;
+    const word = chalkLeeBoxKindWord(node.attrs, chalkLeeDocumentBoxStyle(document.appearance, ref).frame?.label);
+    if (word && !kinds.has(word)) kinds.set(word, { ref, numbered: Boolean(ref && all[ref]?.frame?.numbered) });
+  }
+  const own = (ref: string) => Boolean(all[ref].basedOn) || COPIED_STYLE.test(ref);
+  // A kind's own look is listed with its kind below; one no kind has left is nobody's.
+  const styles = Object.fromEntries(Object.entries(all).filter(([ref]) => ref === defaultRef || framed.has(ref)
+    || !own(ref) && !(alone.has(ref) && !shared.has(ref) && !trimmed(all[ref].frame?.label))));
+  for (const [word, { ref }] of kinds) {
+    if (!ref) continue;
+    if (styles[ref] && (ref === defaultRef || !own(ref))) {
+      const found = chalkLeeBoxStyleForKind(styles, defaultRef, word);
+      if ((found ?? defaultRef) === ref) continue;
+      const words = chalkLeeBoxStyleWords(styles, ref, defaultRef).words;
+      styles[ref] = { ...styles[ref], appliesTo: normalizeChalkLeeBoxKeywords([...words, word]) };
+      continue;
+    }
+    const { basedOn: _basedOn, ...look } = structuredClone(all[ref]);
+    const named = chalkLeeBoxStyleRows(styles, defaultRef, chalkLeeBoxGroup(word)).find(row => row.name === word)?.ref;
+    const key = named ?? freeStyleRef(styles, word);
+    styles[key] = { ...look, frame: { ...(look.frame ?? { design: "line", labelPosition: "top-left", labelStyle: "plain" }), label: word },
+      ...named && styles[named]?.appliesTo ? { appliesTo: styles[named].appliesTo } : {} };
+  }
+  return { styles, defaultRef };
+}
+
+/** A name for one more framed style: its kind's where it has one (box.method), else a number of its own. */
+export function freeStyleRef(styles: Record<string, unknown>, word: string): string {
+  const base = `box.${chalkLeeLabelKind(word) ?? "custom"}`;
+  let key = base;
+  for (let index = 2; styles[key]; index++) key = `${base}-${index}`;
+  return key;
 }
 
 /** The name a document's look goes by, for document properties. */
@@ -171,144 +249,35 @@ export function chalkLeeLayoutName(document: ChalkLeeDocument): string | null {
 const trimmed = (value: string | undefined) => (value ?? "").trim();
 
 /**
- * What a box or frame title is for, so 易错提醒 finds a layout's 注意 and 典例精讲 its 例题. Checked in this order;
- * a title that says none of these has no kind.
- */
-export const CHALKLEE_BOX_KEYWORD_LIMIT = 20;
-export const CHALKLEE_BOX_KEYWORD_MAX_LENGTH = 20;
-
-/**
  * The styles that are questions' looks, not framed types of their own: the classes' frames, the styles printing their
- * titles (例, 练习), and a numbered style that has a plain twin of the same title.
+ * titles or called as a class is or prints (例, 练习), whether one is framed in them now or not, and a numbered style
+ * that has a plain twin of the same title.
  */
 export function chalkLeeQuestionFrameStyles(layout: { boxStyles?: Record<string, ChalkLeeBoxStyle>; styles?: ChalkLeeStyleTable | null } | null | undefined): Set<string> {
   const styles = layout?.boxStyles ?? {};
   const labelOf = (name: string) => (styles[name]?.frame?.label ?? "").trim();
   const classFrames = Object.values(layout?.styles?.categories ?? {}).map(entry => entry?.boxStyleRef).filter((name): name is string => Boolean(name));
-  const forQuestions = new Set(classFrames.map(labelOf).filter(Boolean));
+  const classes = [2, 3, ...Object.keys(layout?.styles?.categories ?? {}).map(Number)].filter(isChalkLeeNumberedCategory);
+  const forQuestions = new Set([...classFrames.map(labelOf), ...classes.flatMap(category => [
+    chalkLeeCategoryDefaultLabel(category), chalkLeeCategoryNumbering(layout?.styles ?? undefined, category)?.label ?? "", chalkLeeCategoryName(layout?.styles ?? undefined, category)])].filter(Boolean));
   const plain = new Set(Object.keys(styles).filter(name => !styles[name]?.frame?.numbered).map(labelOf).filter(Boolean));
   return new Set([...classFrames, ...Object.keys(styles).filter(name => forQuestions.has(labelOf(name)) || styles[name]?.frame?.numbered && plain.has(labelOf(name)))]);
 }
 
-/** Default keywords for the six built-in handout box roles, in priority order. */
-export const CHALKLEE_BOX_ROLE_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
-  note: ["注意", "易错", "易混", "警示", "提醒", "误区", "陷阱", "警告", "温馨", "提示"],
-  goal: ["目标", "要求", "课标", "考纲", "考点", "重难点", "重点难点"],
-  example: ["例"],
-  practice: ["练", "训练", "检测", "巩固", "变式", "作业", "提升", "拓展"],
-  method: ["方法", "技巧", "规律", "步骤", "总结", "小结", "归纳", "反思", "策略", "思路", "点拨", "解题"],
-  knowledge: ["定义", "定理", "性质", "公式", "概念", "知识", "要点", "梳理", "回顾", "结论", "法则", "推论", "基础"]
-};
-
-const ROLE_ORDER: readonly string[] = Object.keys(CHALKLEE_BOX_ROLE_KEYWORDS);
-
-const LABEL_KINDS: ReadonlyArray<[string, RegExp]> = [
-  ["note", /注意|易错|易混|警示|提醒|误区|陷阱|警告|温馨|提示/],
-  ["goal", /目标|要求|课标|考纲|考点|重难点|重点难点/],
-  ["example", /例/],
-  ["practice", /练|训练|检测|巩固|变式|作业|提升|拓展/],
-  ["method", /方法|技巧|规律|步骤|总结|小结|归纳|反思|策略|思路|点拨|解题/],
-  ["knowledge", /定义|定理|性质|公式|概念|知识|要点|梳理|回顾|结论|法则|推论|基础/]
-];
-export function chalkLeeLabelKind(label: string | undefined): string | null {
-  const text = trimmed(label);
-  return text ? LABEL_KINDS.find(([, pattern]) => pattern.test(text))?.[0] ?? null : null;
-}
-
-/** Cleans a keyword list: trims whitespace, drops empty items, deduplicates, and caps length and count. */
-export function normalizeChalkLeeBoxKeywords(keywords: readonly string[] | undefined): string[] {
-  if (!keywords?.length) return [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of keywords) {
-    const word = raw.replace(/\s+/g, " ").trim();
-    if (!word || Array.from(word).length > CHALKLEE_BOX_KEYWORD_MAX_LENGTH) continue;
-    const key = word.toLocaleLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(word);
-    if (result.length >= CHALKLEE_BOX_KEYWORD_LIMIT) break;
-  }
-  return result;
-}
-
-/** Default matching keywords for a template box role before the teacher customizes them. */
-export function chalkLeeDefaultBoxKeywords(label: string | null | undefined, matchesSimilar = true): string[] {
-  if (!matchesSimilar) return [];
-  const kind = chalkLeeLabelKind(label ?? undefined);
-  return kind ? [...CHALKLEE_BOX_ROLE_KEYWORDS[kind]] : [];
-}
-
-/** Effective matching keywords of a named style inside a template (custom list if set, else built-in default for first of kind). */
-export function chalkLeeEffectiveBoxKeywords(
-  styles: Record<string, { frame?: { label?: string } }>,
-  ref: string,
-  boxKeywords?: Readonly<Record<string, readonly string[]>>,
-  defaultRef?: string
-): string[] {
-  if (ref === defaultRef) return [];
-  if (boxKeywords && Object.prototype.hasOwnProperty.call(boxKeywords, ref)) {
-    return normalizeChalkLeeBoxKeywords(boxKeywords[ref]);
-  }
-  const label = trimmed(styles[ref]?.frame?.label);
-  const kind = chalkLeeLabelKind(label);
-  if (!kind) return [];
-  const first = Object.entries(styles).find(([key, style]) => key !== defaultRef && chalkLeeLabelKind(style.frame?.label) === kind);
-  return first?.[0] === ref ? [...CHALKLEE_BOX_ROLE_KEYWORDS[kind]] : [];
-}
-
-/** Explains in one sentence which boxes in a document will take this template box style when applied. */
-export function chalkLeeBoxMatchDescription(label: string | null | undefined, isDefault = false, keywords?: readonly string[]): string {
-  if (isDefault) return "没有单独设样式的框、没有标题的框和新加的框默认用这个样式";
-  const text = trimmed(label ?? undefined);
-  if (!text) return "没有单独设样式的框、没有标题的框和新加的框默认用这个样式";
-  const effective = keywords ?? chalkLeeDefaultBoxKeywords(text, true);
-  if (effective.length) {
-    const shown = effective.slice(0, 6).join("、");
-    return `套用模板时，标题为“${text}”或含${shown}${effective.length > 6 ? "等" : ""}的框自动使用`;
-  }
-  return `套用模板时，标题为“${text}”的框自动使用`;
-}
-
-/** The style for a title: exact title match first, then longest matching keyword (breaking ties by built-in role order). */
-function styleForLabel(
-  styles: Record<string, { frame?: { label?: string } }>,
-  label: string,
-  boxKeywords?: Readonly<Record<string, readonly string[]>>,
-  defaultRef?: string
-): string | undefined {
-  const text = trimmed(label);
-  if (!text) return undefined;
-  const entries = Object.entries(styles).filter(([ref]) => ref !== defaultRef);
-  const same = entries.find(([, style]) => trimmed(style.frame?.label) === text);
-  if (same) return same[0];
-  const lower = text.toLocaleLowerCase();
-  let best: { ref: string; custom: boolean; length: number; rank: number } | null = null;
-  for (let index = 0; index < entries.length; index++) {
-    const [ref, style] = entries[index];
-    const title = trimmed(style.frame?.label);
-    if (!title) continue;
-    const custom = Boolean(boxKeywords && Object.prototype.hasOwnProperty.call(boxKeywords, ref));
-    const keywords = chalkLeeEffectiveBoxKeywords(styles, ref, boxKeywords, defaultRef);
-    const kind = chalkLeeLabelKind(title);
-    const roleRank = kind ? ROLE_ORDER.indexOf(kind) : ROLE_ORDER.length + index;
-    for (const word of keywords) {
-      if (!lower.includes(word.toLocaleLowerCase())) continue;
-      const length = Array.from(word).length;
-      if (!best
-        || (custom !== best.custom ? custom : length !== best.length ? length > best.length : roleRank < best.rank)) {
-        best = { ref, custom, length, rank: roleRank };
-      }
-    }
-  }
-  return best?.ref;
-}
-
-/** The box style a layout gives a box with this title, as applying it would. */
-export function chalkLeeLayoutBoxStyle(layout: Pick<ChalkLeeLayout, "boxStyles" | "boxStyleRef" | "boxKeywords">, label: string): ChalkLeeBoxStyle {
-  const styles = layout.boxStyles ?? {};
-  const ref = styleForLabel(styles, label, layout.boxKeywords, layout.boxStyleRef) ?? layout.boxStyleRef;
+/** The style a framed block of this name takes in a template, as applying it would give. */
+export function chalkLeeLayoutBoxStyle(layout: Pick<ChalkLeeLayout, "boxStyles" | "boxStyleRef" | "boxKeywords">, name: string): ChalkLeeBoxStyle {
+  const { boxStyles: styles = {}, boxStyleRef } = chalkLeeLayoutNow(layout);
+  const ref = chalkLeeBoxStyleForKind(styles, boxStyleRef, name) ?? boxStyleRef;
   return (ref ? styles[ref] : undefined) ?? CHALKLEE_DEFAULT_BOX_STYLE;
+}
+
+/** A template as it is now: one saved before kept the words of its framed styles apart, `boxKeywords`; each style has its own. */
+export function chalkLeeLayoutNow<T extends Pick<ChalkLeeLayout, "boxStyles" | "boxKeywords">>(layout: T): T {
+  if (!layout.boxKeywords) return layout;
+  const { boxKeywords, ...rest } = layout;
+  const boxStyles = Object.fromEntries(Object.entries(layout.boxStyles ?? {}).map(([ref, style]) =>
+    [ref, boxKeywords[ref] && !style.appliesTo ? { ...style, appliesTo: normalizeChalkLeeBoxKeywords(boxKeywords[ref]) } : style]));
+  return { ...rest, ...Object.keys(boxStyles).length ? { boxStyles } : {} } as T;
 }
 
 const HAND_NUMBER = /^\s*(?:[一二三四五六七八九十百]+\s*[、.．]|[（(]\s*[一二三四五六七八九十]+\s*[)）]|\d+(?:\.\d+)*\s*[、.．\s]|第\s*[一二三四五六七八九十百\d]+\s*[章节讲课单元部分篇])/;
@@ -364,13 +333,17 @@ function withoutPlainTitleLook(document: ChalkLeeDocument): void {
 }
 
 /**
- * Give a document another layout as one change. Each box keeps its title and takes the layout's box style with the
- * same title (注意 → 注意, 例题 → 例题), else one whose title means the same (易错提醒 → 注意, 典例精讲 → 例题). A
- * type the layout has no look for keeps the document's (the teacher's 易错点), as a class it does not set apart does;
- * one in the document's default look, or in a look `previous` gave it, takes the layout's default. Numbering by the title (例1, 例2) belongs to the boxes as much as to the look, so it
- * stays as it was. `previous` is the layout the document is in, for its body text (see `chalkLeeLayoutAppliedBody`).
+ * Give a document another layout as one change. Each block keeps its kind and title, and takes the layout's style for
+ * kinds of that name (注意 → 注意), else the one whose words its name holds (易错提醒 → 注意, 记忆口诀 → 要点). A kind
+ * the layout has no look for keeps the document's own; one in the document's default look, or in a look `previous`
+ * gave it, takes the layout's default. Kinds of question find their class by name the same way. Numbering by the title
+ * (例1, 例2) belongs to the boxes as much as to the look, so it stays as it was. `previous` is the layout the document
+ * is in, for its body text (see `chalkLeeLayoutAppliedBody`) and for what looks were its. `restore` takes the document
+ * back to the layout it is in: what was set since goes, also where the layout says nothing, and only the names and the
+ * looks given to one block or question alone stay.
  */
-export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout, onTaken?: (taken: ChalkLeeStylesTaken) => void): ChalkLeeDocument {
+export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was?: ChalkLeeLayout, onTaken?: (taken: ChalkLeeStylesTaken) => void, restore = false): ChalkLeeDocument {
+  const layout = chalkLeeLayoutNow(given), previous = was && chalkLeeLayoutNow(was);
   const next = structuredClone(document);
   withoutPlainTitleLook(next);
   const before = document.appearance;
@@ -381,16 +354,30 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
     if (node.type !== "box") continue;
     const current = chalkLeeDocumentBoxStyle(before, node.attrs.styleRef);
     const label = typeof node.attrs.label === "string" ? node.attrs.label : current.frame?.label ?? "";
-    let ref = styleForLabel(styles, label, layout.boxKeywords, defaultRef) ?? (node.attrs.styleRef && styles[node.attrs.styleRef] ? node.attrs.styleRef : undefined);
+    const kind = chalkLeeBoxKindWord(node.attrs, current.frame?.label);
     const own = ownBoxStyle(before, node.attrs.styleRef, previous);
-    if (!ref && own && trimmed(label)) ref = keptStyle(styles, node.attrs.styleRef!, own);
+    // One looking as another kind of the template does (a 方法 drawn as 注意) goes on looking as that kind.
+    let ref = chalkLeeBoxStyleForKind(styles, defaultRef, node.attrs.ownStyle ? own ? "" : chalkLeeBoxTitleWord(current.frame?.label ?? "") : kind)
+      ?? (!restore && node.attrs.styleRef && styles[node.attrs.styleRef] && !(node.attrs.ownStyle && own) ? node.attrs.styleRef : undefined);
+    // A look set on this block alone stays its own in any template.
+    if (!ref && own && (node.attrs.ownStyle || !restore && (trimmed(label) || node.attrs.kind))) ref = keptStyle(styles, node.attrs.styleRef!, own);
+    if (node.attrs.ownStyle && ref === (chalkLeeBoxStyleForKind(styles, defaultRef, kind) ?? defaultRef)) delete node.attrs.ownStyle;
     const numbering = chalkLeeFrameNumbering(current.frame);
     if (numbering && !sameChalkLeeValue(chalkLeeFrameNumbering(chalkLeeDocumentBoxStyle(after, ref).frame) ?? {}, numbering)) ref = numberedCopy(styles, ref ?? defaultRef, numbering);
     if (ref) node.attrs.styleRef = ref;
     else delete node.attrs.styleRef;
     // The title is the teacher's; it stays even when the new style would show another one.
-    const shown = chalkLeeDocumentBoxStyle(after, ref).frame?.label ?? "";
-    if (typeof node.attrs.label !== "string" && trimmed(shown) !== trimmed(label)) node.attrs.label = label;
+    const style = chalkLeeDocumentBoxStyle(after, ref);
+    if (typeof node.attrs.label !== "string" && trimmed(style.frame?.label) !== trimmed(label)) node.attrs.label = label;
+    // Knowledge can always be told from 正文: where the new look draws neither a line nor a fill, it prints its name.
+    if (node.attrs.kind && !trimmed(label) && chalkLeeBoxGroup(kind) === "knowledge" && !chalkLeeBoxStyleShows(style)) node.attrs.label = kind;
+  }
+  // A frame given to one question alone stays its own in any template.
+  for (const node of next.content.content) {
+    if (node.type !== "question" && node.type !== "questionGroup" || !node.attrs.ownLook?.boxStyleRef) continue;
+    const frame = before.boxStyles?.[node.attrs.ownLook.boxStyleRef];
+    if (frame) node.attrs.ownLook.boxStyleRef = keptStyle(styles, node.attrs.ownLook.boxStyleRef, frame);
+    else delete node.attrs.ownLook.boxStyleRef;
   }
   const appearance = next.appearance;
   if (layout.design?.css.trim()) appearance.design = { ...layout.design, name: layout.name };
@@ -412,6 +399,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   else delete appearance.questionNumbering;
   // A template that draws its tables its own way brings that; one that says nothing leaves the tables as they are.
   if (layout.tableStyle) appearance.tableStyle = { ...layout.tableStyle };
+  else if (restore) delete appearance.tableStyle;
   // 密封线 and 水印 are the paper's own and stay; every other drawing on the page is the look's.
   const keptDecorations = chalkLeeDecorationsKeepingMarks(before.pageDecorations, layout.pageDecorations);
   // A template may leave no room beside its columns. In that case retain the existing paper geometry.
@@ -419,27 +407,43 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   const decorations = chalkLeePaperMarksRedrawn(keptDecorations, appearance.page);
   if (decorations.length) appearance.pageDecorations = structuredClone(decorations);
   else delete appearance.pageDecorations;
+  // How difficulties and citations are drawn comes along as the tables' look does; whether they print is the paper's.
+  if (layout.difficultyStyle) appearance.difficultyStyle = { ...layout.difficultyStyle };
+  else if (restore) delete appearance.difficultyStyle;
+  if (layout.citationStyle) appearance.citationStyle = { ...layout.citationStyle };
+  else if (restore) delete appearance.citationStyle;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
-  // they are: there would be nothing to put in place of what was taken off. Classes go by which they are: the
-  // template's 二类 is how the document's 二类 numbers and looks now, and a class the template does not set apart stays
-  // the document's, numbers and looks.
-  const own = sameNamedCategories(next, appearance.styles, layout.styles);
+  // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the
+  // template has for its name, keeping what it is called and prints.
+  const own = restore ? chalkLeeStyleNames(appearance.styles) : appearance.styles;
   // A template that only frames classes (例题框) leaves the paragraphs' styles as they are, but for the headings its
   // CSS draws: each class it sets takes what it sets, the rest of the class staying the document's.
-  const classesOnly = layout.styles && !Object.keys(layout.styles.paragraphs ?? {}).length && !Object.keys(layout.styles.lists ?? {}).length;
-  if (layout.styles && !chalkLeeStyleTableIsEmpty(layout.styles) && !classesOnly) {
-    const table = withOwnRoles(withFramesOf(chalkLeeStyleTableKeepingCategories(structuredClone(layout.styles), own)!, styles)!, own, layout, previous)!;
-    appearance.styles = table;
-    const styled = chalkLeeTakeStyles(next, table);
-    onTaken?.(styled.taken);
-    return styled.document;
+  const styled = Boolean(layout.styles && !chalkLeeStyleTableIsEmpty(layout.styles));
+  const whole = styled && Boolean(Object.keys(layout.styles!.paragraphs ?? {}).length || Object.keys(layout.styles!.lists ?? {}).length);
+  const classes = chalkLeeTakeClasses(next, styled && !whole ? withoutHeadingsDrawnBy(own, layout) : own, styled ? layout.styles : undefined, previous?.styles, whole);
+  if (appearance.design?.css) appearance.design = { ...appearance.design, css: classes.css(appearance.design.css) };
+  if (whole) {
+    const table = withOwnRoles(withFramesOf(classes.table, styles), own, layout, previous)!;
+    if (table) appearance.styles = table;
+    else delete appearance.styles;
+    const taken = chalkLeeTakeStyles(next, table);
+    onTaken?.(taken.taken);
+    return taken.document;
   }
-  const kept = classesOnly ? withFramesOf(withClassesOf(withoutHeadingsDrawnBy(own, layout), layout.styles!), styles)
-    : withOwnRoles(withFramesOf(chalkLeeStyleTableKeepingCategories(undefined, own), styles), own, layout, previous);
+  const kept = styled ? withFramesOf(classes.table, styles)
+    : withOwnRoles(withFramesOf(chalkLeeClassesOnly(classes.table), styles), own, layout, previous);
   if (kept) appearance.styles = kept;
   else delete appearance.styles;
   return next;
+}
+
+/** The table with nothing but its classes and their looks: what a template without styles of its own leaves a document. */
+function chalkLeeClassesOnly(table: ChalkLeeStyleTable | undefined): ChalkLeeStyleTable | undefined {
+  if (!table) return table;
+  const kept: ChalkLeeStyleTable = { version: 1, paragraphs: Object.fromEntries(Object.entries(table.paragraphs).filter(([key]) => chalkLeeCategoryStyleKey(key) !== null)),
+    ...table.categories ? { categories: table.categories } : {} };
+  return chalkLeeStyleTableIsEmpty(kept) ? undefined : kept;
 }
 
 /**
@@ -480,13 +484,6 @@ function withoutHeadingsDrawnBy(own: ChalkLeeStyleTable | undefined, layout: Pic
   return kept.length === Object.keys(own.paragraphs).length ? own : { ...own, paragraphs: Object.fromEntries(kept) };
 }
 
-/** The document's style sheet with what a template sets of each class over what the class had. */
-function withClassesOf(own: ChalkLeeStyleTable | undefined, taken: ChalkLeeStyleTable): ChalkLeeStyleTable {
-  const categories = { ...(own?.categories ?? {}) };
-  for (const [key, set] of Object.entries(taken.categories ?? {})) categories[key] = { ...categories[key], ...structuredClone(set) };
-  return { ...(own ?? { version: 1, paragraphs: {} }), categories };
-}
-
 /** A class's frame is one of the template's box styles: one the template does not have is not drawn, so it goes. */
 function withFramesOf(table: ChalkLeeStyleTable | undefined, boxStyles: Record<string, ChalkLeeBoxStyle>): ChalkLeeStyleTable | undefined {
   if (!table?.categories) return table;
@@ -500,34 +497,6 @@ function withFramesOf(table: ChalkLeeStyleTable | undefined, boxStyles: Record<s
   if (!changed) return table;
   const next = { ...table, categories };
   return chalkLeeStyleTableIsEmpty(next) ? undefined : next;
-}
-
-/**
- * A class only the document sets apart that prints what another class of the template prints (both 巩1) is that class:
- * its questions move to it, so the paper never counts two runs of 巩. Returns the document's table without the classes
- * moved.
- */
-function sameNamedCategories(document: ChalkLeeDocument, own: ChalkLeeStyleTable | undefined, taken: ChalkLeeStyleTable | undefined): ChalkLeeStyleTable | undefined {
-  const moved = new Map<number, number>();
-  const prefix = (table: ChalkLeeStyleTable | undefined, kind: number) => chalkLeeCategoryNumbering(table, kind)?.label ?? "";
-  const theirs = [...new Set([...CHALKLEE_OFFERED_CATEGORIES, ...chalkLeeStyleTableCategories(taken)])].filter(isChalkLeeNumberedCategory);
-  for (const kind of chalkLeeStyleTableCategories(own)) {
-    if (!isChalkLeeNumberedCategory(kind) || theirs.includes(kind)) continue;
-    const printed = prefix(own, kind);
-    const same = printed ? theirs.find(other => prefix(taken, other) === printed) : undefined;
-    if (same !== undefined) moved.set(kind, same);
-  }
-  if (!moved.size) return own;
-  type Walked = { attrs?: Record<string, unknown>; content?: Walked[] };
-  const visit = (nodes: Walked[] | undefined) => {
-    for (const node of nodes ?? []) {
-      const kind = node.attrs?.category;
-      if (typeof kind === "number" && moved.has(kind)) node.attrs = { ...node.attrs, category: moved.get(kind) };
-      visit(node.content);
-    }
-  };
-  visit(document.content.content as Walked[]);
-  return [...moved.keys()].reduce<ChalkLeeStyleTable | undefined>((table, kind) => chalkLeeStyleTableWithoutCategory(table, kind), own);
 }
 
 /**

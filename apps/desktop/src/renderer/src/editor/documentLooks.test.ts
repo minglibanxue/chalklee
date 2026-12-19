@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { compileChalkLeeDesign } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, chalkLeeHeadingLevelDeclarations } from "../../../shared/document/headingPresets";
 import { chalkLeeExtensions } from "./editorSchema";
-import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeLayoutFromDocument } from "../../../shared/document/layouts";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLooksLike } from "./documentLooks";
@@ -119,12 +119,64 @@ describe("whether a document still looks like its template", () => {
     expect(chalkLeeLooksLike(restyled, template)).toBe(false);
     const box = structuredClone(document);
     const node = box.content.content.find(item => item.type === "box")!;
-    node.attrs = { ...node.attrs, styleRef: "box.default" };
+    node.attrs = { ...node.attrs, styleRef: "box.note" };
     expect(chalkLeeLooksLike(box, template)).toBe(false);
   });
 });
 
+describe("a document whose look was just kept as a template", () => {
+  it.each(CHALKLEE_BUILTIN_LAYOUTS.filter(layout => layout.boxStyles).map(layout => [layout.name, layout] as const))("%s: is in it, whatever it changed first", (_name, parent) => {
+    const plain = createEmptyChalkLeeDocument("讲义");
+    const block = (id: string, kind: string, more: Record<string, unknown> = {}) => ({ type: "box", attrs: { id, kind, label: kind, ...more }, content: [{ type: "paragraph", attrs: { id: `${id}-p` }, content: [text("内容")] }] });
+    plain.content.content.push(...[block("a", "记忆口诀"), block("b", "方法"), block("c", "学习目标"), block("d", "易错点")] as typeof plain.content.content);
+    const document = applyChalkLeeLayout(plain, parent);
+    const styles = document.appearance.boxStyles!;
+    const refs = Object.keys(styles), boxes = document.content.content.filter(node => node.type === "box");
+    // 记忆口诀 drawn as another of the template's styles, 方法 in a look of its own, 例题 printed as 典例.
+    boxes[0].attrs.styleRef = refs.find(ref => ref !== boxes[0].attrs.styleRef)!;
+    styles["box.mine-x"] = { ...styles[boxes[1].attrs.styleRef ?? refs[0]], basedOn: boxes[1].attrs.styleRef ?? refs[0], backgroundColor: "#fff7ed" };
+    boxes[1].attrs.styleRef = "box.mine-x";
+    document.appearance.styles = { version: 1, paragraphs: {}, ...document.appearance.styles, categories: { ...document.appearance.styles?.categories, 2: { ...document.appearance.styles?.categories?.["2"], label: "典例", kind: "例题" }, 4: { label: "跟踪训练" } } };
+    expect(chalkLeeLooksLike(document, parent)).toBe(false);
+    const kept = chalkLeeLayoutFromDocument(document, "我的模板", { parent });
+    document.appearance.design = { css: "", ...document.appearance.design, name: "我的模板" };
+    expect(chalkLeeLooksLike(document, kept)).toBe(true);
+  });
+});
+
 describe("a document in no template", () => {
+  it("does not once something its template says nothing of was set, and taking it again takes that off, names and single looks aside", () => {
+    for (const template of CHALKLEE_BUILTIN_LAYOUTS.filter(item => item.name !== "无")) {
+      const paper = createEmptyChalkLeeDocument("讲义");
+      paper.content.content = [...paper.content.content,
+        { type: "box", attrs: { id: "b", kind: "记忆口诀" }, content: [{ type: "paragraph", attrs: { id: "b_p" }, content: [{ type: "text", text: "奇变偶不变" }] }] },
+        { type: "question", attrs: { id: "q", category: 4, number: { mode: "auto" }, ownLook: { color: "#aa0000" } }, content: [{ type: "questionStem", attrs: { id: "q_s" }, content: [{ type: "paragraph", attrs: { id: "q_p" }, content: [{ type: "text", text: "求值" }] }] }] }
+      ] as never;
+      paper.appearance.styles = { version: 1, paragraphs: {}, categories: { 4: { label: "跟踪训练" } } };
+      const document = applyChalkLeeLayout(paper, template);
+      expect(chalkLeeLooksLike(document, template), template.name).toBe(true);
+      const changes: Array<(copy: typeof document) => void> = [
+        copy => { (copy.content.content.find(node => node.attrs?.id === "b")!.attrs as { styleRef?: string }).styleRef = "box.note"; },
+        copy => { copy.appearance.styles = { ...copy.appearance.styles!, paragraphs: { ...copy.appearance.styles?.paragraphs, "q.option": { id: "q.option", name: "选项", look: { fontWeight: "bold" } } } }; },
+        copy => { copy.appearance.styles!.categories!["4"] = { ...copy.appearance.styles!.categories!["4"], numberLook: "circle" } as never; },
+        copy => { copy.appearance.difficultyStyle = { look: "meter" } as never; }
+      ];
+      for (const change of changes) {
+        const changed = structuredClone(document);
+        change(changed);
+        if (JSON.stringify(changed) === JSON.stringify(document)) continue;
+        expect(chalkLeeLooksLike(changed, template), `${template.name} ${change}`).toBe(false);
+        const back = applyChalkLeeLayout(changed, template, template, undefined, true);
+        expect(chalkLeeLooksLike(back, template)).toBe(true);
+        expect(back.appearance.styles?.categories?.["4"]?.label).toBe("跟踪训练");
+        expect(back.content.content.find(node => node.attrs?.id === "q")!.attrs).toMatchObject({ ownLook: { color: "#aa0000" } });
+      }
+      // Kept as a template, the change is the template's.
+      const kept = { ...chalkLeeLayoutFromDocument((() => { const copy = structuredClone(document); changes[0](copy); return copy; })(), "我的", { parent: template }) };
+      expect(kept.boxStyles?.["box.note"]?.appliesTo, template.name).toContain("记忆口诀");
+    }
+  });
+
   it("is in 无 when it never took a look, and taking 无 back leaves no template name", () => {
     const plain = createEmptyChalkLeeDocument("试卷");
     expect(chalkLeeCurrentLayoutName(plain)).toBe("无");

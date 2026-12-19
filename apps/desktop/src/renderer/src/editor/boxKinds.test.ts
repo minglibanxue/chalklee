@@ -1,7 +1,7 @@
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vitest";
-import { chalkLeeBoxKindChoices, chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick } from "./boxKinds";
+import { chalkLeeBoxKindChoices, chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick, chalkLeeTemplateBoxStyles } from "./boxKinds";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
@@ -24,7 +24,7 @@ const doc = schema.nodes.doc.create({ runtimeLayout: layout }, [
 describe("带框的类型", () => {
   it("lists each type once, by its style and its title without the number", () => {
     expect(chalkLeeBoxKinds(doc).map(kind => [kind.name, kind.look, kind.count])).toEqual([
-      ["例", "例题框", 2], ["变式", "例题框", 1], ["注意", "注意", 1], ["栏目", "默认", 1], ["学习目标", "默认", 1], ["归纳", "默认", 2]
+      ["例", "例题框", 2], ["变式", "例题框", 1], ["注意", "注意", 1], ["知识", "默认", 1], ["学习目标", "默认", 1], ["归纳", "默认", 2]
     ]);
   });
 
@@ -34,13 +34,20 @@ describe("带框的类型", () => {
     expect(chalkLeeBoxPick(doc, last("g"))!.label).toBe("归纳");
   });
 
-  it("offers the paper's types, its template's, and 学习目标, 注意 and 方法 where it has none like them", () => {
+  it("offers 学习目标 and the common kinds of 知识, the paper's own, then the template's and those added before", () => {
     const choices = chalkLeeBoxKindChoices(doc);
-    expect(choices.filter(kind => kind.common).map(kind => kind.name)).toEqual(["学习目标", "注意", "方法", "例", "变式", "栏目", "归纳"]);
-    // 方法 is offered in the default look. Of the template's own, 例题 is like the paper's 例 and the numbered 实验步骤 is
-    // its plain twin: only 实验步骤 waits under 更多.
-    expect(choices.find(kind => kind.name === "方法")).toMatchObject({ style: null, word: "方法" });
-    expect(choices.filter(kind => !kind.common).map(kind => kind.name)).toEqual(["实验步骤"]);
+    expect(choices.filter(kind => kind.group === "body").map(kind => kind.name)).toEqual(["学习目标"]);
+    // The template's 实验步骤 is for what is called a 步骤, as 方法 is: it stands where 方法 would.
+    expect(choices.filter(kind => kind.group === "knowledge" && kind.common).map(kind => kind.name)).toEqual(["知识要点", "实验步骤", "注意", "例", "变式", "归纳"]);
+    expect(choices.find(kind => kind.name === "知识要点")).toMatchObject({ style: null, word: "知识要点" });
+    const remembered = chalkLeeBoxKindChoices(doc, ["记忆口诀", "注意"]);
+    expect(remembered.filter(kind => kind.remembered).map(kind => kind.name)).toEqual(["记忆口诀"]);
+  });
+
+  it("offers the template's styles for 知识, the default always, though 例题 are framed in it too", () => {
+    const shared = { boxStyleRef: "box.plain", boxStyles: { "box.plain": { frame: {} }, "box.goal": { frame: { label: "学习目标" } }, "box.tip": { frame: { label: "方法" } } },
+      styles: { categories: { 2: { boxStyleRef: "box.plain" } } } } as unknown as ChalkLeeEditorLayout;
+    expect(chalkLeeTemplateBoxStyles(shared, "knowledge").map(style => style.name)).toEqual(["默认", "方法"]);
   });
 
   it("picks a box as its kind, which counts and outlines every box of it", () => {

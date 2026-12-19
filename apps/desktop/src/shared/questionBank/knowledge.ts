@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeBoxGroup, chalkLeeBoxTitleWord } from "../document/blockKinds";
 import { documentNote } from "../document/note";
 import { estimateBlocksPaperSize } from "./paperSize";
 import { questionTypeFromHeading } from "./questionTypes";
@@ -9,8 +10,9 @@ import {
 import type { QuestionTagTree } from "./tagTree";
 
 /**
- * Knowledge in the library: an explanation a teacher wrote once and teaches again, such as a 考点's
- * definitions and method under its heading, or a 方法总结 box. A document ChalkLee AI or the teacher
+ * Knowledge in the library: an explanation a teacher wrote once and teaches again. A framed block of a kind of
+ * knowledge (知识要点, 方法, 注意) is one wherever it is, whatever its length. Older documents hold it in other ways too,
+ * such as a 考点's definitions and method under its heading, or a 方法总结 box of no kind. A document ChalkLee AI or the teacher
  * has gone through marks it on its blocks (`metadata.knowledgeMarked`); in any other it is found the
  * way its questions are, so nothing has to be marked: a heading and what follows it up to the next
  * heading or the first question, or a box holding no question. The questions after it stay questions
@@ -26,6 +28,8 @@ export interface KnowledgeEntry {
   knowledgeId: string;
   /** The heading's words, or the box's title; for a box without one, its first line. */
   title: string;
+  /** The kind of block it is (方法, 注意); absent for knowledge an older document holds under a heading. */
+  kind?: string;
   /** The headings it sits under, outermost first, without its own. */
   trail: string[];
   /** What it says below its title, formulas as `$latex$`, one line per paragraph. */
@@ -78,6 +82,8 @@ export interface KnowledgeSearchRequest {
   folders?: string[] | null;
   /** Only knowledge for this grade, 1–12. */
   grade?: number | null;
+  /** Only knowledge of this kind, as 方法. */
+  kind?: string | null;
   sort?: KnowledgeSort;
   limit?: number;
 }
@@ -92,7 +98,7 @@ export interface KnowledgeSearchResponse {
   tokens: string[];
   total: number;
   items: KnowledgeResult[];
-  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[]; grades: QuestionBankCount<number>[] };
+  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[]; grades: QuestionBankCount<number>[]; kinds: QuestionBankCount[] };
   status: QuestionBankIndexStatus;
   /** Every piece of knowledge in the workspace, one per explanation. */
   knowledgeCount: number;
@@ -191,11 +197,74 @@ interface KnowledgeRun {
   end: number;
   /** The knowledge points marked with it, if any. */
   tags?: string[];
+  /** What kind of block it is, for one that is knowledge by its kind. */
+  kind?: string;
+}
+
+/**
+ * The kind of knowledge a framed block says it is, 方法 or 记忆口诀; null for any other block, as 学习目标, which is
+ * 正文 in a frame, or a frame round questions. Such a block is a piece of knowledge by itself.
+ */
+export function knowledgeKindOf(block: JsonNode): string | null {
+  const kind = block.type === "box" && typeof block.attrs?.kind === "string" ? block.attrs.kind.trim() : "";
+  return kind && chalkLeeBoxGroup(kind) === "knowledge" && !holdsQuestion(block) ? kind : null;
+}
+
+/** Whether a block of knowledge was taken out of the question bank, its words staying in the document. */
+export const knowledgeRemoved = (block: JsonNode): boolean => knowledgeKindOf(block) !== null && block.attrs?.knowledge?.removed === true;
+
+const SHOWN_WITHOUT_WORDS = ["image", "imageInline", "graphic", "table", "blockMath", "inlineMath"];
+
+/** The framed blocks that are knowledge by their kind, each by itself: one empty yet, or taken out of the bank, is not listed. */
+function kindRuns(document: Pick<ChalkLeeDocument, "content">): KnowledgeRun[] {
+  const blocks = document.content.content as unknown as JsonNode[];
+  const runs: KnowledgeRun[] = [];
+  const headings: string[] = [];
+  let level = 0;
+  blocks.forEach((block, index) => {
+    if (block.type === "heading") {
+      const own = levelOf(block);
+      headings.length = own;
+      headings[own - 1] = tidyLine(nodeText(block));
+      level = own;
+      return;
+    }
+    const kind = knowledgeKindOf(block);
+    if (!kind || knowledgeRemoved(block)) return;
+    const lines = linesOf(block);
+    if (!lines.length && !countNodes(block, SHOWN_WITHOUT_WORDS)) return;
+    const mark = knowledgeMarkOf(block);
+    const trail = headings.slice(0, level).filter(Boolean);
+    const printed = typeof block.attrs?.label === "string" ? tidyLine(block.attrs.label) : "";
+    // Named by itself, or by what is printed on it when that says more than its kind; else by the heading it is under,
+    // unless that only leads into examples.
+    const above = trail[trail.length - 1];
+    const named = mark?.title ?? (printed && chalkLeeBoxTitleWord(printed) !== kind ? printed : null);
+    const under = !named && above && above.length <= 40 && !EXERCISE_HEADING.test(above) ? above : null;
+    const first = lines[0] ?? "";
+    runs.push({ start: block, blocks: [block], title: named ?? under ?? (first.length > 24 ? `${first.slice(0, 24)}…` : first || kind), lines,
+      trail: under ? trail.slice(0, -1) : trail, level: 7, order: index, end: index + 1, kind, ...(mark?.tags ? { tags: mark.tags } : {}) });
+  });
+  return runs;
+}
+
+/**
+ * A run without the framed blocks that are knowledge by themselves: what is left of it, or null where that is only
+ * headings, or nothing. A run none of whose blocks is one stays as it was.
+ */
+function withoutKinds(run: KnowledgeRun): KnowledgeRun | null {
+  const blocks = run.blocks.filter(block => knowledgeKindOf(block) === null);
+  if (blocks.length === run.blocks.length) return run;
+  while (blocks.length && blocks[blocks.length - 1].type === "heading") blocks.pop();
+  if (!blocks.length || blocks[0] !== run.start) return null;
+  const last = run.blocks.lastIndexOf(blocks[blocks.length - 1]);
+  const taken = new Set(run.blocks.filter(block => knowledgeKindOf(block) !== null).flatMap(linesOf));
+  return { ...run, blocks, lines: run.lines.filter(line => !taken.has(line)), end: run.order + last + 1 };
 }
 
 function boxTitle(box: JsonNode): { title: string; titleLine: boolean } {
   const label = typeof box.attrs?.label === "string" ? tidyLine(box.attrs.label) : "";
-  // A 知识 栏目's title only says what kind it is: its words name it, as they do words set as knowledge.
+  // A block titled 知识 only says what kind it is: its words name it, as they do words set as knowledge.
   if (label && label !== "知识") return { title: label, titleLine: false };
   const first = (box.content ?? []).map(child => tidyLine(nodeText(child))).find(Boolean) ?? "";
   return first.length <= 40 ? { title: first, titleLine: true } : { title: `${first.slice(0, 24)}…`, titleLine: false };
@@ -238,18 +307,18 @@ function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: stri
       let end = index + 1;
       while (end < blocks.length && blocks[end].type !== "heading" && !holdsQuestion(blocks[end])) end++;
       const body = blocks.slice(index + 1, end);
-      const run: KnowledgeRun = { start: block, blocks: [block, ...body], title, lines: body.flatMap(linesOf), trail, level: own, order: index, end };
+      const run = withoutKinds({ start: block, blocks: [block, ...body], title, lines: body.flatMap(linesOf), trail, level: own, order: index, end });
       // The document's own title heads all of it; words too long for a title are a question or a passage turned heading.
       const notOne = (index === 0 && own === 1) || title.length < 2 || title.length > 40 || EXERCISE_HEADING.test(title) || INSTRUCTIONS.test(title) || PAPER_PART_HEADING.test(title)
         || questionTypeFromHeading(title, course) !== null;
-      if (!notOne && teaches(run, blocks[end]) && kept(run)) {
+      if (run && !notOne && teaches(run, blocks[end]) && kept(run)) {
         runs.push(run);
         // Its boxes go with it.
         index = end - 1;
       }
       continue;
     }
-    if (block.type !== "box" || holdsQuestion(block)) continue;
+    if (block.type !== "box" || holdsQuestion(block) || knowledgeKindOf(block) !== null) continue;
     const { title, titleLine } = boxTitle(block);
     const lines = linesOf(block);
     const run: KnowledgeRun = {
@@ -283,7 +352,7 @@ export function knowledgeRangeEnd(blocks: readonly JsonNode[], index: number, la
   const start = blocks[index];
   const level = start.type === "heading" ? levelOf(start) : 7;
   const last = lastBlockId ? blocks.findIndex((block, at) => at >= index && block.attrs?.id === lastBlockId) : -1;
-  const stops = (block: JsonNode) => holdsQuestion(block) || knowledgeMarkOf(block) !== null;
+  const stops = (block: JsonNode) => holdsQuestion(block) || knowledgeKindOf(block) === null && knowledgeMarkOf(block) !== null;
   let end = index + 1;
   if (last >= index) {
     while (end <= last && !stops(blocks[end])) end++;
@@ -304,7 +373,7 @@ function markedRuns(document: Pick<ChalkLeeDocument, "content">): KnowledgeRun[]
   blocks.forEach((block, index) => {
     const own = block.type === "heading" ? levelOf(block) : 0;
     if (own) { headings.length = own; headings[own - 1] = tidyLine(nodeText(block)); level = own; }
-    const mark = knowledgeMarkOf(block);
+    const mark = knowledgeKindOf(block) === null ? knowledgeMarkOf(block) : null;
     if (!mark) return;
     const end = knowledgeRangeEnd(blocks, index, mark.lastBlockId);
     const range = blocks.slice(index, end);
@@ -326,12 +395,14 @@ function markedRuns(document: Pick<ChalkLeeDocument, "content">): KnowledgeRun[]
       lines = [...(short && !mark.title ? [] : first), ...range.slice(1).flatMap(linesOf)];
     }
     if (!title) return;
-    runs.push({ start: block, blocks: range, title, lines, trail: headings.slice(0, own ? own - 1 : level).filter(Boolean), level: own || 7, order: index, end, ...(mark.tags ? { tags: mark.tags } : {}) });
+    const run = withoutKinds({ start: block, blocks: range, title, lines, trail: headings.slice(0, own ? own - 1 : level).filter(Boolean), level: own || 7, order: index, end, ...(mark.tags ? { tags: mark.tags } : {}) });
+    if (run) runs.push(run);
   });
   return runs;
 }
 
-const runsOf = (document: ChalkLeeDocument, course: string | null) => document.metadata?.knowledgeMarked === true ? markedRuns(document) : knowledgeRuns(document, course);
+const runsOf = (document: ChalkLeeDocument, course: string | null) =>
+  [...document.metadata?.knowledgeMarked === true ? markedRuns(document) : knowledgeRuns(document, course), ...kindRuns(document)].sort((left, right) => left.order - right.order);
 
 /**
  * Knowledge points of the questions after a run, up to the end of its section, most used first. A section with no
@@ -380,7 +451,9 @@ function sectionTags(blocks: readonly JsonNode[], from: number, level: number): 
 function knowledgeWordsHash(blocks: readonly JsonNode[]): string {
   const shown = knowledgeShownBlocks(blocks);
   const body = shown.length > 1 && shown[0].type === "heading" ? shown.slice(1) : shown;
-  return cyrb53(normalizeQuestionText(body.flatMap(linesOf).join("\n")));
+  const words = normalizeQuestionText(body.flatMap(linesOf).join("\n"));
+  // A picture alone has no words to be the same by: it is the same picture.
+  return cyrb53(words || JSON.stringify(body, (key, value) => key === "id" || key === "knowledge" ? undefined : value));
 }
 
 export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string }): KnowledgeEntry[] {
@@ -396,6 +469,7 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
     ...(note ? { documentNote: note } : {}),
     knowledgeId: String(run.start.attrs?.id ?? ""),
     title: run.title,
+    ...(run.kind ? { kind: run.kind } : {}),
     trail: run.trail,
     text: run.lines.join("\n"),
     tags: runTags(blocks, run),
@@ -406,7 +480,7 @@ export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path
     contentHash: cyrb53(JSON.stringify(run.blocks)),
     wordsHash: knowledgeWordsHash(run.blocks),
     order: run.order,
-    ...(marked ? { marked: true as const } : {}),
+    ...(marked || run.kind ? { marked: true as const } : {}),
     paper: estimateBlocksPaperSize(run.blocks, document.appearance)
   })).filter(entry => entry.knowledgeId);
 }
@@ -430,7 +504,7 @@ export function knowledgeBlocks(document: ChalkLeeDocument, relativePath: string
   const course = questionPaperTypeCourse(document, relativePath);
   const run = runsOf(document, course).find(candidate => String(candidate.start.attrs?.id ?? "") === knowledgeId);
   if (!run) return null;
-  const named = document.metadata?.knowledgeMarked === true ? knowledgeMarkOf(run.start)?.title : undefined;
+  const named = document.metadata?.knowledgeMarked === true || run.kind ? knowledgeMarkOf(run.start)?.title : undefined;
   return { title: run.title, blocks: knowledgeShownBlocks(run.blocks, named), tags: runTags(document.content.content as unknown as JsonNode[], run) };
 }
 
@@ -445,7 +519,7 @@ export function indexKnowledgeEntry(entry: KnowledgeEntry): IndexedKnowledge {
     search: {
       title: normalizeQuestionText(entry.title),
       text: normalizeQuestionText(entry.text),
-      meta: normalizeQuestionText([...entry.trail, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.tags.join(" ")].join(" "))
+      meta: normalizeQuestionText([entry.kind ?? "", ...entry.trail, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.tags.join(" ")].join(" "))
     }
   };
 }
@@ -471,6 +545,7 @@ export function normalizeKnowledgeRequest(input: unknown): KnowledgeSearchReques
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
     ...(folders.length ? { folders } : {}),
     ...(Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? { grade: value.grade as number } : {}),
+    ...(text(value.kind, 40)?.trim() ? { kind: (value.kind as string).trim() } : {}),
     sort: isKnowledgeSort(value.sort) ? value.sort : "default",
     limit: typeof value.limit === "number" && Number.isFinite(value.limit) ? value.limit : undefined
   };
@@ -508,7 +583,8 @@ export function searchKnowledge(
   }
   const counter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
   const folderCounts = new Map<string, number>(), allFolders = new Set<string>(), usedTags = new Set<string>();
-  const gradeCounts = new Map<number, number>();
+  const gradeCounts = new Map<number, number>(), kindCounts = new Map<string, number>();
+  const kind = request.kind ?? null;
   const folders = request.folders?.length ? request.folders : null;
   const grade = request.grade ?? null;
   const units = request.tagUnits?.length ? request.tagUnits.map(unit => new Set(unit)) : null;
@@ -522,7 +598,9 @@ export function searchKnowledge(
     const inDocument = request.document ? matched.filter(match => match.copy.relativePath === request.document) : matched;
     if (!inDocument.length) continue;
     // Each copy is for its own document's grade unless one is set on it.
-    const inGrade = grade == null ? inDocument : inDocument.filter(match => knowledgeGrades(match.copy).includes(grade));
+    const ofGrade = grade == null ? inDocument : inDocument.filter(match => knowledgeGrades(match.copy).includes(grade));
+    const ofKind = (list: typeof inDocument) => kind === null ? list : list.filter(match => match.copy.kind === kind);
+    const inGrade = ofKind(ofGrade);
     const byFolder = (list: typeof inDocument) => folders ? list.filter(match => folders.some(folder => inFolder(match.copy.relativePath, folder))) : list;
     const inFolders = byFolder(inGrade);
     // Folder counts ignore the folders chosen, and grade counts the grade, as each list shows what choosing another would list.
@@ -533,7 +611,8 @@ export function searchKnowledge(
       const seen = new Set<string>();
       for (const match of inGrade) for (const folder of questionFolderPaths(match.copy.relativePath)) seen.add(folder);
       for (const folder of seen) folderCounts.set(folder, (folderCounts.get(folder) ?? 0) + 1);
-      for (const value of new Set(byFolder(inDocument).flatMap(match => knowledgeGrades(match.copy)))) gradeCounts.set(value, (gradeCounts.get(value) ?? 0) + 1);
+      for (const value of new Set(byFolder(ofGrade).flatMap(match => match.copy.kind ?? []))) kindCounts.set(value, (kindCounts.get(value) ?? 0) + 1);
+      for (const value of new Set(byFolder(ofKind(inDocument)).flatMap(match => knowledgeGrades(match.copy)))) gradeCounts.set(value, (gradeCounts.get(value) ?? 0) + 1);
     }
     if (!inFolders.length) continue;
     counter?.add(topics);
@@ -563,7 +642,9 @@ export function searchKnowledge(
     facets: {
       ...(counter ? { tagTree: counter.counts([...usedTags]) } : {}),
       folders: [...new Set([...allFolders, ...(folders ?? [])])].sort(compareFolderPaths).map(value => ({ value, count: folderCounts.get(value) ?? 0 })),
-      grades: [...new Set([...gradeCounts.keys(), ...(grade == null ? [] : [grade])])].sort((left, right) => left - right).map(value => ({ value, count: gradeCounts.get(value) ?? 0 }))
+      grades: [...new Set([...gradeCounts.keys(), ...(grade == null ? [] : [grade])])].sort((left, right) => left - right).map(value => ({ value, count: gradeCounts.get(value) ?? 0 })),
+      kinds: [...new Set([...kindCounts.keys(), ...(kind === null ? [] : [kind])])].map(value => ({ value, count: kindCounts.get(value) ?? 0 }))
+        .sort((left, right) => right.count - left.count || collator.compare(left.value, right.value))
     },
     knowledgeCount: groups.size
   };
@@ -585,9 +666,9 @@ export function knowledgeTitleWords(title: string): string {
 }
 
 /** Each piece of knowledge a document holds now, marked or found, by its first and last block. */
-export function knowledgeRanges(document: ChalkLeeDocument, relativePath: string): Array<{ id: string; lastId: string; title: string; tags: string[] }> {
+export function knowledgeRanges(document: ChalkLeeDocument, relativePath: string): Array<{ id: string; lastId: string; title: string; tags: string[]; kind?: string }> {
   const blocks = document.content.content as unknown as JsonNode[];
   return runsOf(document, questionPaperTypeCourse(document, relativePath)).map(run => ({
-    id: String(run.start.attrs?.id ?? ""), lastId: String(blocks[run.end - 1]?.attrs?.id ?? ""), title: run.title, tags: runTags(blocks, run)
+    id: String(run.start.attrs?.id ?? ""), lastId: String(blocks[run.end - 1]?.attrs?.id ?? ""), title: run.title, tags: runTags(blocks, run), ...(run.kind ? { kind: run.kind } : {})
   })).filter(range => range.id && range.lastId);
 }

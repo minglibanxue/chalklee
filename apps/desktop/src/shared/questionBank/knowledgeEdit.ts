@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
 import { editCardAnchors, restoreCardAnchors, type CardAnchorChange } from "./cardSources";
 import { blocksContentKey, blocksCopyWithEdit, type QuestionAssetHashes, type QuestionContentNode, type QuestionPicture } from "./contentEdit";
-import { knowledgeRanges, knowledgeShownBlocks } from "./knowledge";
+import { knowledgeKindOf, knowledgeRanges, knowledgeShownBlocks } from "./knowledge";
 import { knowledgeMarksShown, knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "./knowledgeMarks";
 import { nodeText } from "./search";
 
@@ -43,6 +43,8 @@ export interface KnowledgeEditTarget {
   /** The document's knowledge as marks, unmarked pieces included as they are found. */
   marks: KnowledgeMarkState;
   mark: ChalkLeeKnowledgeMark;
+  /** A framed block that is knowledge by its kind: whatever is written, it stays that one block. */
+  block?: Block;
 }
 
 const STARTS = new Set(["heading", "paragraph", "box"]);
@@ -58,8 +60,10 @@ const withoutMark = (node: Block): Block => {
 };
 
 export function knowledgeEditTarget(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): KnowledgeEditTarget | null {
-  const marks = knowledgeMarksShown(document, relativePath);
-  const mark = marks.marks[knowledgeId];
+  const own = (document.content.content as unknown as Block[]).find(block => idOf(block) === knowledgeId);
+  const block = own && knowledgeKindOf(own) !== null ? own : undefined;
+  const marks = block ? knowledgeMarkState(document) : knowledgeMarksShown(document, relativePath);
+  const mark = marks.marks[knowledgeId] ?? (block ? {} : undefined);
   if (!mark) return null;
   const range = knowledgeRanges(withKnowledgeMarks(document, marks), relativePath).find(candidate => candidate.id === knowledgeId);
   const all = document.content.content as unknown as Block[];
@@ -67,7 +71,14 @@ export function knowledgeEditTarget(document: ChalkLeeDocument, relativePath: st
   const to = range ? all.findIndex(block => idOf(block) === range.lastId) : -1;
   if (from < 0 || to < from) return null;
   const blocks = all.slice(from, to + 1);
-  return { from, blocks, shown: knowledgeShownBlocks(blocks, mark.title) as Block[], marks, mark };
+  return { from, blocks, shown: knowledgeShownBlocks(blocks, mark.title) as Block[], marks, mark, ...(block ? { block } : {}) };
+}
+
+/** What was written for a framed block, as that block: text written after it on its card goes in at its end. */
+function asBlock(block: Block, blocks: readonly Block[]): Block[] {
+  const at = blocks.findIndex(candidate => idOf(candidate) === idOf(block));
+  const content = blocks.flatMap((candidate, index) => index === at || candidate.type === "box" ? candidate.content ?? [] : visible(candidate) ? [candidate] : []);
+  return [{ ...(at < 0 ? block : blocks[at]), type: "box", attrs: { ...block.attrs, ...(at < 0 ? {} : blocks[at].attrs) }, content }].map(withoutMark);
 }
 
 /** The document with a piece of knowledge's blocks replaced and its mark moved to its new first block. */
@@ -75,9 +86,9 @@ function replaced(document: ChalkLeeDocument, target: KnowledgeEditTarget, knowl
   const all = document.content.content as unknown as Block[];
   const content = [...all.slice(0, target.from), ...blocks, ...all.slice(target.from + target.blocks.length)];
   const { [knowledgeId]: _old, ...others } = target.marks.marks;
-  const mark: ChalkLeeKnowledgeMark = { ...target.mark, lastBlockId: idOf(blocks.at(-1)) };
+  const mark: ChalkLeeKnowledgeMark = { ...target.mark, ...(target.block ? {} : { lastBlockId: idOf(blocks.at(-1)) }) };
   if (renamed) delete mark.title;
-  const marks: KnowledgeMarkState = { marked: true, marks: { ...others, [idOf(blocks[0])]: mark } };
+  const marks: KnowledgeMarkState = { marked: target.block ? target.marks.marked : true, marks: { ...others, ...(Object.keys(mark).length ? { [idOf(blocks[0])]: mark } : {}) } };
   const next = withKnowledgeMarks({ ...document, content: { ...document.content, content: content as never } }, marks);
   const anchors = editCardAnchors(next, target.blocks, blocks);
   return { document: next, anchors, marks: { before: knowledgeMarkState(document), after: marks }, knowledgeId: idOf(blocks[0]) };
@@ -99,8 +110,9 @@ export function withEditedKnowledge(document: ChalkLeeDocument, relativePath: st
   const trailing = (list: readonly Block[]) => { let count = 0; while (count < list.length && !visible(list[list.length - 1 - count])) count++; return count; };
   blocks = blocks.slice(Math.max(0, leading(blocks) - leading(target.shown)));
   blocks = blocks.slice(0, blocks.length - Math.max(0, trailing(blocks) - trailing(target.shown)));
-  if (!blocks.some(visible)) throw new Error("知识不能为空；不需要这段时，在卡片上点“不是知识”。");
+  if (!blocks.some(visible)) throw new Error("知识不能为空；不需要这段时，在卡片上点“移出题库”。");
   if (blocks.some(holdsQuestion)) throw new Error("知识里不能放题目，请把题目放在知识后面。");
+  if (target.block) blocks = asBlock(target.block, blocks);
   if (!STARTS.has(String(blocks[0].type))) throw new Error("知识要以标题、段落或框开头。");
   const first = target.blocks[0];
   let renamed = false;
@@ -145,8 +157,9 @@ export function withKnowledgeCopyEdit(document: ChalkLeeDocument, relativePath: 
   if (!target) return null;
   const merged = blocksCopyWithEdit(edit.before, edit.after, target.blocks.map(withoutMark), sourceHashes, copyHashes, createId);
   if (!merged || !merged.blocks.length) return null;
-  const result = replaced(document, target, knowledgeId, merged.blocks, edit.renamed);
-  return { ...result, before: structuredClone(target.blocks).map(withoutMark), after: merged.blocks, pictures: merged.pictures };
+  const blocks = target.block ? asBlock(target.block, merged.blocks) : merged.blocks;
+  const result = replaced(document, target, knowledgeId, blocks, edit.renamed);
+  return { ...result, before: structuredClone(target.blocks).map(withoutMark), after: blocks, pictures: merged.pictures };
 }
 
 /** What a piece's blocks say, for telling whether a copy or a document still reads as it did. */

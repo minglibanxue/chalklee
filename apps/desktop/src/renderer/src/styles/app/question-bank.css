@@ -362,6 +362,7 @@
 /* A knowledge card: where it sits in its document on the left, the document in the middle, the actions on the right. */
 .knowledge-card .question-card-head { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
 .knowledge-card-trail { min-width: 0; }
+.knowledge-card-kind { flex: none; color: var(--cm-ui-text); font-style: normal; font-weight: 500; }
 .knowledge-card-trail > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cm-ui-subtle); }
 /* A knowledge point list or a long trail gives way, cut short; the row's name shows whole. */
 .question-library-settings .chalklee-property-count > small.question-library-knowledge-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -510,6 +511,8 @@
 .chalklee-paper.question-card-paper { --question-card-text-width: var(--chalklee-column-width); width: var(--question-card-text-width); margin: 0; }
 .chalklee-paper.question-card-paper:has(.chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group):not([data-inline-number="true"])) { --question-card-text-width: calc(var(--chalklee-column-width) - var(--chalklee-number-slot, 18pt)); }
 .question-card-paper .chalklee-editor-content { min-height: 0; }
+/* The document's cover and contents page take no room on a card. */
+.question-card-paper .chalklee-front-spacer { display: none; }
 /* Blank lines for writing belong to the page; words written on a line stay. */
 .question-card-paper .chalklee-answer-line:empty,
 .question-card-paper .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child),

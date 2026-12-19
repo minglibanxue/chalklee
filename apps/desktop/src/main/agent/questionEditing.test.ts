@@ -27,6 +27,8 @@ const changed = vi.fn();
 beforeEach(async () => {
   changed.mockClear(); root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-question-edit-"))); file = path.join(root, "试卷.chalklee");
   document = createEmptyChalkLeeDocument("试卷");
+  // A paper from before a new one was made knowing its knowledge.
+  delete document.metadata.knowledgeMarked;
   document.content.content = [paragraph("unrelated", "独立正文"), question("q1"), question("q2")];
   await writeFile(file, await createChalkLeeArchive(document));
   service = new AgentWorkspaceService({ workspace: async () => root, editorUrl: path => `http://127.0.0.1/?file=${path}`, changed });

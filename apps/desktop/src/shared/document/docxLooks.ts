@@ -203,6 +203,12 @@ export function docxBoxTitleLook(style: ChalkLeeBoxStyle): { label: DocxWords; n
   };
 }
 
+/** The lines a box's style draws in its own CSS where it has no border of its own: 方法总结's above and below. */
+export function docxBoxLines(style: ChalkLeeBoxStyle): Partial<Record<"top" | "left" | "bottom" | "right", DocxBorder>> {
+  const rule = chalkLeeCssDeclarations(style.css, ["[data-chalklee-box]"]);
+  return defined({ top: borderOf(rule.get("border-top"), 0, 10), left: borderOf(rule.get("border-left"), 0, 10), bottom: borderOf(rule.get("border-bottom"), 0, 10), right: borderOf(rule.get("border-right"), 0, 10) });
+}
+
 /**
  * A class's number drawn as one piece (色块, 双色, 斜标 …), as Word can: its words and its number each on a fill or in an
  * edge, in the class's colours or else the template's main and second ones. Null for a number written as words.

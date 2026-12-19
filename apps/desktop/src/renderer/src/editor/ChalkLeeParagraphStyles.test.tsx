@@ -97,15 +97,16 @@ describe("paragraph types under a look", () => {
 
   it("numbers a class on its own and sets its look part by part", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
-    show(editor, "题目", [["class.3", "三类题"]]);
-    // The row says how the class numbers.
-    expect(row("三类题").textContent).toBe("三类题练习1");
-    press(row("三类题"));
+    show(editor, "题目", [["class.3", "练习"]]);
+    // The row says how the kind numbers.
+    expect(row("练习").textContent).toBe("练习练习1");
+    press(row("练习"));
     // Its looks first, each a row: its frame, then its numbers; how they are written after them.
-    expect(groups()).toEqual(["题框", "题号", "编号", "答案解析", "各部分", "文字", "段落", "分页"]);
-    expect((page.querySelector("input[aria-label='题号前缀']") as HTMLInputElement).value).toBe("练习");
+    expect(groups()).toEqual(["外框", "题号", "编号", "答案解析", "各部分", "文字", "段落", "分页"]);
+    // What it prints before its numbers is changed on the paper, where it is read.
+    expect(page.querySelector("input[aria-label='题号前缀']")).toBeNull();
     // Its frame: none at first; one picked is copied into the document and drawn around every question of the class.
-    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题框'] .chalklee-box-style-thumb")];
+    const frames = () => [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='外框'] .chalklee-box-style-thumb")];
     const inUse = () => frames().find(item => item.getAttribute("aria-pressed") === "true")?.querySelector("small")?.textContent;
     expect(inUse()).toBe("无");
     const firstPreset = frames()[1];
@@ -117,7 +118,7 @@ describe("paragraph types under a look", () => {
     // No number goes on a frame: its title is the question's own, shown as 小标题.
     expect(frames()[1].querySelector(".chalklee-question-frame-label-text")?.textContent).toBe("小标题");
     // 全部 lays them out in their groups in place of the row, and 收起 brings the row back.
-    press([...page.querySelectorAll("[aria-label='题框'] button")].find(item => item.textContent === "全部")!);
+    press([...page.querySelectorAll("[aria-label='外框'] button")].find(item => item.textContent === "全部")!);
     expect(page.querySelector("[aria-label='预设样式'] .chalklee-box-style-thumb")).not.toBeNull();
     press([...page.querySelectorAll("button")].find(item => item.textContent === "收起")!);
     press(frames().find(item => item.textContent === "无")!);
@@ -139,29 +140,29 @@ describe("paragraph types under a look", () => {
     expect(layoutOf(editor)?.categories?.[3]).toEqual({ brackets: true });
     // The whole question first; its look is the class's own.
     toggle("加粗");
-    expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "三类题", look: { fontWeight: "bold" } });
-    // 二类、三类 are in every document: there is nothing to take off.
+    expect(layoutOf(editor)?.paragraphs["q.3"]).toEqual({ id: "q.3", name: "练习", look: { fontWeight: "bold" } });
+    // 例题 and 练习 are in every document: there is nothing to take off.
     expect([...page.querySelectorAll("button")].some(item => item.textContent?.startsWith("删除"))).toBe(false);
-    // Each part is a page of its own, one step down, saying whether it takes 一类题's look; back goes to the class.
+    // Each part is a page of its own, one step down, saying whether it takes 普通题's look; back goes to the class.
     const part = (name: string) => [...page.querySelectorAll<HTMLButtonElement>("[aria-label='各部分'] button")].find(item => item.textContent?.startsWith(name))!;
-    expect(part("答案").textContent).toBe("答案跟一类题");
+    expect(part("答案").textContent).toBe("答案同普通题");
     press(part("答案"));
-    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("三类题的答案");
+    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("练习的答案");
     expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs["q.3.answer"]?.look).toEqual({ fontWeight: "bold" });
     press(page.querySelector<HTMLButtonElement>(".inspector-subpage-back")!);
-    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("三类题");
+    expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("练习");
     expect(part("答案").textContent).toBe("答案已改");
   });
 
-  it("draws every 一类题 in a frame of its own when one is picked, its number staying before the stem", () => {
+  it("draws every 普通题 in a frame of its own when one is picked, its number staying before the stem", () => {
     const editor = fakeEditor({ boxStyles: {}, styles });
-    show(editor, "题目", [["class.1", "一类题"]]);
-    press(row("一类题"));
-    expect(groups()).toContain("题框");
+    show(editor, "题目", [["class.1", "普通题"]]);
+    press(row("普通题"));
+    expect(groups()).toContain("外框");
     // No number goes on its frame: the thumbnails show the question's own title.
-    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='题框'] .chalklee-box-style-thumb")][1];
+    const firstPreset = [...page.querySelectorAll<HTMLButtonElement>("[role='group'][aria-label='外框'] .chalklee-box-style-thumb")][1];
     expect(firstPreset.querySelector(".chalklee-question-frame-label-text")?.textContent).toBe("小标题");
     press(firstPreset);
     const ref = layoutOf(editor)?.categories?.[1]?.boxStyleRef;
@@ -170,12 +171,12 @@ describe("paragraph types under a look", () => {
     expect((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout).boxStyles[ref!]).toBeDefined();
   });
 
-  it("takes off a class added after 三类, its numbering and looks with it", () => {
+  it("takes off a kind added after 练习, its numbering and looks with it", () => {
     const editor = fakeEditor({ boxStyles: {}, styles: { ...styles, categories: { 4: { label: "变式" } } } });
-    show(editor, "题目", [["class.4", "四类题"]]);
-    expect(row("四类题").textContent).toBe("四类题变式1");
-    press(row("四类题"));
-    press([...page.querySelectorAll("button")].find(item => item.textContent === "删除四类题")!);
+    show(editor, "题目", [["class.4", "变式"]]);
+    expect(row("变式").textContent).toBe("变式变式1");
+    press(row("变式"));
+    press([...page.querySelectorAll("button")].find(item => item.textContent === "删除变式")!);
     expect(layoutOf(editor)?.categories).toBeUndefined();
   });
 

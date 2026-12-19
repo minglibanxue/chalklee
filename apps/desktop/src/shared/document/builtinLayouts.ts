@@ -332,7 +332,7 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
 ];
 
 /**
- * 二类、三类题 are drawn in the template's 例题 and 练习 frames, numbered before their stems as ever; a template without
+ * 例题 and 练习 are drawn in the template's 例题 and 练习 frames, numbered before their stems as ever; a template without
  * them numbers the classes in its own way. The template sets only the classes' frames and number looks: their
  * numbering stays the document's, and the paragraphs keep their own styles.
  */

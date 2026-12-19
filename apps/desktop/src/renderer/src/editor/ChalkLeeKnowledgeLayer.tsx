@@ -1,9 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { ListPlus, ShoppingBasket, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Library, ListPlus, Palette, ShoppingBasket, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
-import { useChalkLeePropertiesToggle } from "./inspectorContext";
+import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "./inspectorContext";
 import { chalkLeeKnowledgeAt, chalkLeeKnowledgeBounds, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 
 type Box = { top: number; left: number; width: number; height: number };
@@ -63,9 +63,10 @@ function framesOf(editor: Editor, span: ChalkLeeKnowledgePiece, paper: HTMLEleme
 /**
  * Knowledge on the paper, as questions show: the piece the caret is in framed, and beside the one under the pointer or
  * the caret, a tag in the right margin naming it 知识 that opens what can be done with it. The frames are drawn over
- * the paper and never move its text; they and the tag are not printed.
+ * the paper and never move its text; they and the tag are not printed. A block that is knowledge by its kind has a frame
+ * of its own, so only the tag is added to it, with its look.
  */
-export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef, onSelect, onDismiss, onPair, basket, onNotice }: {
+export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef, onSelect, onPair, basket, onNotice }: {
   editor: Editor;
   spans: readonly ChalkLeeKnowledgePiece[];
   scale: number;
@@ -73,7 +74,6 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   paperRef: RefObject<HTMLElement | null>;
   /** The piece chosen from its tag, for the properties. */
   onSelect(span: ChalkLeeKnowledgePiece): void;
-  onDismiss(span: ChalkLeeKnowledgePiece): void;
   /** Questions for it, chosen beside the paper; absent where the library cannot open beside it. */
   onPair?(span: ChalkLeeKnowledgePiece): void;
   /** The question basket as this paper offers it; absent outside a workspace. */
@@ -81,6 +81,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   onNotice(message: string): void;
 }) {
   const properties = useChalkLeePropertiesToggle();
+  const inspector = useChalkLeeInspector();
   const tagRef = useRef<HTMLDivElement>(null);
   const spansRef = useRef(spans);
   spansRef.current = spans;
@@ -120,7 +121,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
       const framed = framedId ? spansRef.current.find(span => span.id === framedId) : undefined;
       const tagged = taggedId ? spansRef.current.find(span => span.id === taggedId) : undefined;
       const frames = framed ? framesOf(editor, framed, paper, scale) : [];
-      setDrawn(framed && frames.length ? { id: framed.id, frames, whole: Boolean(caret?.whole) } : null);
+      setDrawn(framed && frames.length && !framed.kind ? { id: framed.id, frames, whole: Boolean(caret?.whole) } : null);
       const tagFrames = tagged ? tagged === framed ? frames : framesOf(editor, tagged, paper, scale) : [];
       const top = tagFrames[0];
       // Ride the top-left border of the knowledge frame, matching the question toolbar's placement and height.
@@ -165,8 +166,10 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
     onNotice("已删除这段知识，可撤销");
   };
 
+  const listed = Boolean(span && !span.unlisted);
+  const typeset = span?.kind ? inspector.typesetBox : undefined;
   const held = Boolean(span && basket?.hasKnowledge(span.id));
-  const hasTools = Boolean(basket || onPair || properties.propertiesAvailable !== false);
+  const hasTools = Boolean(typeset || basket || onPair || properties.propertiesAvailable !== false);
   if (!shown) return null;
   return <div className="chalklee-knowledge-layer" aria-hidden={drawn || mark ? undefined : true}>
     {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}${deletePreview ? " is-delete-preview" : ""}`} style={box} />)}
@@ -179,7 +182,10 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           onClick={run(piece => { const transaction = chalkLeeSelectKnowledgeTransaction(editor.state, piece); if (transaction) editor.view.dispatch(transaction); })}>知识</button>
         <i className="chalklee-question-bar-divider" aria-hidden="true" />
         {hasTools ? <>
-          {basket ? <button type="button" className={held ? "selected" : undefined}
+          {typeset ? <button type="button" title="排版这一种" aria-label="排版这一种"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(piece => { const bounds = chalkLeeKnowledgeBounds(editor.state.doc, piece); if (bounds) typeset(bounds.from); })}><Palette size={15} strokeWidth={1.9} /></button> : null}
+          {basket && listed ? <button type="button" className={held ? "selected" : undefined}
             title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
             aria-label={held ? "移出选题篮" : "加入选题篮"} aria-pressed={held}
             onMouseDown={(event) => event.preventDefault()}
@@ -189,6 +195,9 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           {onPair ? <button type="button" title="配题：在文档旁找题，插到它的例题后面" aria-label="为这段知识配题"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(onPair)}><ListPlus size={15} strokeWidth={1.9} /></button> : null}
+          {inspector.showKnowledgeInBank && listed ? <button type="button" title="在题库中查看" aria-label="在题库中查看"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => { event.preventDefault(); event.stopPropagation(); inspector.showKnowledgeInBank!(span.title); }}><Library size={15} strokeWidth={1.9} /></button> : null}
           {properties.propertiesAvailable !== false ? <button type="button"
             className={properties.shownTab === "knowledge" ? "selected" : undefined}
             title="知识属性" aria-label="知识属性" aria-pressed={properties.shownTab === "knowledge"}

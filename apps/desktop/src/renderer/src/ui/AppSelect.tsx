@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, Plus, X } from "lucide-react";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition, findAppSelectOption, nextAppSelectOption, type AppSelectOption } from "./appSelectBehavior";
 
 const OPEN_EVENT = APP_MENU_OPEN_EVENT;
@@ -51,6 +51,8 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   const [open, setOpen] = useState(false);
   const [filtering, setFiltering] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  // The option being written, by its value.
+  const [writing, setWriting] = useState<string | null>(null);
   const query = value.trim().toLocaleLowerCase();
   const visibleOptions = editable && filtering && query
     ? options.filter(option => option.action
@@ -68,7 +70,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     else groups.push({ label: option.group, indices: [index] });
   });
 
-  const closeMenu = () => { setOpen(false); setFiltering(false); };
+  const closeMenu = () => { setOpen(false); setFiltering(false); setWriting(null); };
   const show = (index?: number) => {
     if (triggerUnavailable || triggerRef.current?.matches(":disabled")) return;
     setFiltering(false);
@@ -82,6 +84,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
   const commit = (index: number) => {
     const option = visibleOptions[index];
     if (!option || option.disabled) return;
+    if (option.input) { setWriting(option.value); return; }
     if (option.toggle) {
       onChange(option.value);
       return;
@@ -155,19 +158,44 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     };
   }, [id, open]);
 
+  const write = (option: AppSelectOption, text: string) => {
+    const written = text.replace(/\s+/g, " ").trim();
+    if (!written) return;
+    closeMenu();
+    (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });
+    onChange(`${option.value}${written}`);
+  };
+
   const checkColumn = visibleOptions.some(option => !option.action);
   const renderOption = (index: number) => {
     const option = visibleOptions[index];
     // Selectable options align their icons after the check. Actions keep that column where the menu has a choice in
     // it, so every label starts at one edge; a menu of nothing but actions leaves it out.
     const icon = renderOptionIcon?.(option);
+    if (option.input && writing === option.value) {
+      return <span key={option.value} className="app-select-option app-select-writing" data-option-index={index}>
+        <Plus size={12} aria-hidden="true" />
+        <input type="text" aria-label={option.label} placeholder={option.input.placeholder} maxLength={option.input.maxLength} spellCheck={false} autoComplete="off"
+          ref={element => element?.focus({ preventScroll: true })}
+          onKeyDown={event => {
+            event.stopPropagation();
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Enter") { event.preventDefault(); write(option, event.currentTarget.value); }
+            else if (event.key === "Escape") {
+              event.preventDefault();
+              setWriting(null);
+              (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });
+            } else if (event.key === "Tab") closeMenu();
+          }} />
+      </span>;
+    }
     return <button key={option.value} type="button" role="option" id={`${id}-option-${index}`}
       className="app-select-option" aria-selected={isSelected(option)} disabled={option.disabled} tabIndex={-1}
       title={option.title}
       data-option-index={index} data-highlighted={index === activeIndex}
       onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }}
       onClick={event => { event.preventDefault(); event.stopPropagation(); commit(index); }}>
-      {!option.action ? <Check size={12} className="app-select-check" aria-hidden="true" />
+      {option.input ? <Plus size={12} aria-hidden="true" /> : !option.action ? <Check size={12} className="app-select-check" aria-hidden="true" />
         : checkColumn ? <span className="app-select-check-space" aria-hidden="true" /> : null}
       {icon != null ? <span className="app-select-option-icon" aria-hidden="true">{icon}</span> : null}
       <span style={option.style}>{option.label}</span>
@@ -262,7 +290,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
         : <span className="app-select-placeholder">{placeholder}</span>}<ChevronDown size={12} aria-hidden="true" /></>}
     </button>}
     {open ? <span ref={menuRef} id={`${id}-list`} className="app-select-menu" role="listbox" aria-label={`${label}选项`} aria-multiselectable={selectedValues ? true : undefined}
-      onMouseDown={event => event.preventDefault()}>
+      onMouseDown={event => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}>
       {groups.map(group => group.label !== undefined ? <span key={group.indices[0]} className="app-select-group" role="group" aria-label={group.label.trim() || undefined}>
         {group.label.trim() ? <span className="app-select-group-label" aria-hidden="true">{group.label}</span> : null}
         {group.indices.map(renderOption)}

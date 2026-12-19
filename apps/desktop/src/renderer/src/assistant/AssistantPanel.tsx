@@ -1610,7 +1610,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
           <span>{context.selectedQuestion.label ? assistantQuestionLabel(context.selectedQuestion.label) : "选中的题目"}</span>
           <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : !context.selectedQuestion && context.pointedAt && include.question ? <span className="assistant-context-chip">
-          <span>{context.pointedAt.kind === "box" ? context.pointedAt.label ? `“${context.pointedAt.label}”` : "选中的栏目" : "选中的内容"}</span>
+          <span>{context.pointedAt.kind === "box" ? context.pointedAt.label ? `“${context.pointedAt.label}”` : "选中的框" : "选中的内容"}</span>
           <button type="button" aria-label="不附带选中的内容" title="不附带选中的内容" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
         {pickedChip}

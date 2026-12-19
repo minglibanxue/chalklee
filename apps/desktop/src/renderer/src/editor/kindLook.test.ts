@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { chalkLeeExtensions } from "./editorSchema";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords, chalkLeeParagraphKindAt
+  chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction, chalkLeeParagraphKindAt
 } from "./kindLook";
 
 const schema = getSchema(chalkLeeExtensions);
@@ -111,8 +111,8 @@ describe("a question part's look", () => {
       question("a", 2, [words("例题一", [red])]), question("b", 2, [words("例题二", [red])]), question("c", null, [words("普通题", [red])])
     ]), "a_p");
     const offer = chalkLeeKindLookOffer(start);
-    expect(offer).toMatchObject({ key: "q.2.stem", label: "二类题的题干", spread: true });
-    expect(chalkLeeKindLookWords(offer!.label)).toMatchObject({ spread: "所有二类题的题干都改成这样", restore: "恢复成二类题题干的样子" });
+    expect(offer).toMatchObject({ key: "q.2.stem", label: "例题的题干", spread: true });
+    expect(chalkLeeKindLookWords(offer!.label)).toMatchObject({ spread: "所有例题的题干都改成这样", restore: "恢复成例题题干的样子" });
     const next = start.apply(chalkLeeKindLookTransaction(start, offer!.at)!.transaction);
     expect(stylesOf(next)?.paragraphs["q.2.stem"].look).toEqual({ color: "#c00000", fontSizePt: 12 });
     expect(textMarks(next, "b_p")).toEqual([]);
@@ -130,5 +130,41 @@ describe("恢复成正文的样子", () => {
     expect(textMarks(next, "one")).toEqual([]);
     expect(textMarks(next, "two")).toEqual([{ textStyle: expect.objectContaining({ color: "#c00000" }) }]);
     expect(stylesOf(next)).toBeUndefined();
+  });
+});
+
+describe("只这一处的标题", () => {
+  const start = () => paper([heading("one", 2, [words("要点"), words("梳理", [{ type: "textStyle", attrs: { color: "#c00000" } }])]), heading("two", 2, [words("例题")])],
+    { version: 1, paragraphs: { h2: { id: "h2", name: "标题 2", look: { fontSizePt: 14, color: "#1f5fbf" } } } });
+  const change = (state: EditorState, patch: Parameters<typeof chalkLeeOneHeadingLookTransaction>[2]) => state.apply(chalkLeeOneHeadingLookTransaction(state, positionOf(state, "one"), patch)!);
+
+  it("formats the one heading, its level and the others staying as they are", () => {
+    const state = start();
+    // A word set apart is not the heading's own look.
+    expect(chalkLeeOneHeadingLook(state, positionOf(state, "one"))).toEqual({ look: { fontSizePt: 14, color: "#1f5fbf" }, changed: false });
+    const next = change(state, { fontSizePt: 18, fontWeight: "normal", textAlign: "center", spaceBeforePt: 12 });
+    expect(chalkLeeOneHeadingLook(next, positionOf(next, "one"))).toEqual({
+      look: { fontSizePt: 18, color: "#1f5fbf", fontWeight: "normal", textAlign: "center", spaceBeforePt: 12 }, changed: true
+    });
+    expect(nodeOf(next, "two").eq(nodeOf(state, "two"))).toBe(true);
+    expect(stylesOf(next)).toEqual(stylesOf(state));
+    expect(nodeOf(next, "one").lastChild!.marks[0].attrs).toMatchObject({ color: "#c00000", fontSizePt: 18 });
+  });
+
+  it("changes one script's face and keeps the other, and takes a setting off again", () => {
+    const kai = change(start(), { fontFamilies: ["Times New Roman", "Kaiti SC", "KaiTi"] });
+    expect(chalkLeeOneHeadingLook(kai, positionOf(kai, "one"))!.look.fontFamilies).toEqual(["Times New Roman", "Kaiti SC", "KaiTi"]);
+    const back = change(kai, { fontFamilies: ["Times New Roman", "Songti SC"] });
+    expect(chalkLeeOneHeadingLook(back, positionOf(back, "one"))!.changed).toBe(false);
+  });
+
+  it("goes back to its level's look, or gives it to every heading of the level", () => {
+    const own = change(start(), { fontSizePt: 18, textAlign: "center" });
+    const restored = own.apply(chalkLeeKindLookRestoreTransaction(own, positionOf(own, "one"))!);
+    expect(chalkLeeOneHeadingLook(restored, positionOf(restored, "one"))).toMatchObject({ look: { fontSizePt: 14 }, changed: false });
+    const spread = own.apply(chalkLeeKindLookTransaction(own, positionOf(own, "one"))!.transaction);
+    expect(stylesOf(spread)?.paragraphs.h2.look).toEqual({ fontSizePt: 18, color: "#1f5fbf", textAlign: "center" });
+    expect(chalkLeeOneHeadingLook(spread, positionOf(spread, "two"))).toMatchObject({ look: { fontSizePt: 18 }, changed: false });
+    expect(chalkLeeOneHeadingLook(spread, 999)).toBeNull();
   });
 });

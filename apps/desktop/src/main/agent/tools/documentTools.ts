@@ -70,7 +70,7 @@ const Frame = Type.Object({
   labelPosition: Type.Optional(Type.Union(["top-left", "top-center", "left"].map(value => Type.Literal(value)))),
   labelStyle: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("filled")], { description: "filled 为色块标题，plain 为文字标题" })),
   accentColor: Type.Optional(Color),
-  numbered: Type.Optional(Type.Boolean({ description: "true：这种框按标题单独编号（方法1、方法2），标题写“方法”即可；false：老师关掉了单独编号。题目的题号由它是几类题定，不用框编" })),
+  numbered: Type.Optional(Type.Boolean({ description: "true：这种框按标题单独编号（方法1、方法2），标题写“方法”即可；false：老师关掉了单独编号。题目的题号由它的种类定，不用框编" })),
   numberStyle: Type.Optional(Type.Union(["arabic", "chinese", "sub"].map(value => Type.Literal(value)), { description: "单独编号的写法：arabic 方法1（默认）；chinese 题型一；sub 变式1-1，接着前一个单独编号的框编" })),
   numberBrackets: Type.Optional(Type.Boolean({ description: "true：单独编号的标题和编号印在【】里，如【例1】" }))
 }, strict);
@@ -178,17 +178,17 @@ const StyleUpdate = Type.Object({
     { description: "按名称新增或替换题目样式（只管题内间距、题前题后的空白和换页），再用 question_update 的 styleRef 给需要的题使用；null 删除未使用的样式" })),
   boxStyleRef: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "没有指定样式的框使用的样式名" })),
   paragraphStyles: Type.Optional(Type.Record(Type.String({ pattern: "^(body|h[1-6]|role\\.[A-Za-z0-9_-]{1,40}|q\\.(stem|option|answer|analysis)|q\\.[0-9]{1,2}(\\.(stem|option|answer|analysis))?)$" }),
-    Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1 大标题、role.subtitle 副标题、h2–h6 标题 1～标题 5、role.note 等特殊段落、q.stem/q.option/q.answer/q.analysis 一类题的题干选项答案解析、q.2 二类题整道题的文字、q.2.answer 二类题的答案……字段给 null 去掉，整项 null 恢复默认" })),
+    Type.Union([ParagraphLook, Type.Null()]), { description: "每种段落的样子，与排版面板相同，见 guide.paragraphStyles：body 正文、h1 大标题、role.subtitle 副标题、h2–h6 标题 1～标题 5、role.note 说明等、q.stem/q.option/q.answer/q.analysis 普通题的题干选项答案解析、q.2 例题整道题的文字、q.2.answer 例题的答案……字段给 null 去掉，整项 null 恢复默认" })),
   classes: Type.Optional(Type.Record(Type.String({ pattern: "^([1-9]|1[0-9]|20)$" }), Type.Union([Type.Object({
     label: Type.Optional(Type.Union([Type.String({ maxLength: 8 }), Type.Null()], { description: "题号前缀，如“例”“变式”“练习”，\"\" 不印前缀" })),
-    numberStyle: Type.Optional(Type.Union(["plain", "dot", "comma", "paren", "circle", "chinese", "sub"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "数字写法：plain 1、dot 1.、comma 1、、paren (1)、circle ①、chinese 一、sub 1-1（接着前面最近一道别类题的号数，如变式1-1）" })),
+    numberStyle: Type.Optional(Type.Union(["plain", "dot", "comma", "paren", "circle", "chinese", "sub"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "数字写法：plain 1、dot 1.、comma 1、、paren (1)、circle ①、chinese 一、sub 1-1（接着前面最近一道别种题的号数，如变式1-1）" })),
     brackets: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "用【】括起，如【例1】" })),
     numberLook: Type.Optional(Type.Union(["filled", "duo", "slash", "pill", "outline"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "题号画成一块：filled 色块、duo 双色（前缀在底色上、数字在白底上）、slash 斜标（前缀和数字各一种颜色）、pill 胶囊、outline 描边；null 是文字。画成一块时不加【】" })),
     color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
     labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
-    spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；一类的是全卷的，别的类不写时跟一类；null 回到默认" })),
-    frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这一类每道题外面画的框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
-  }, strict), Type.Null()]), { description: "一类、二类……题，按第几类写（\"2\"）；二类起各自编号。null 去掉这一类自己的设置。哪道题是几类用 question_update 的 category" })),
+    spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；普通题的是全卷的，别的种类不写时跟它；null 回到默认" })),
+    frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这种题每道题的外框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
+  }, strict), Type.Null()]), { description: "每种题目的题号和外框，键是 document_style_read 的 classes 中的数字（\"1\" 普通题、\"2\" 通常是例题，看 name）。null 去掉这种题自己的设置。一道题是哪一种用 question_update 的 category" })),
   headerFooter: Type.Optional(Type.Union([Type.Object({
     header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),
     differentFirstPage: Type.Optional(Type.Boolean({ description: "首页（如封面）不显示页眉页脚" })),
@@ -269,8 +269,8 @@ const StyleUpdate = Type.Object({
  */
 const Keyed = Type.Record(Type.String(), Type.Unknown()), LooseObject = Type.Union([Keyed, Type.Null()]);
 const StyleParts = {
-  classes: [LooseObject, "一类、二类……题的题号前缀、写法、颜色、题间距和外框，按第几类写（\"2\"）"],
-  paragraphStyles: [LooseObject, "每种段落的字体、字号、颜色、对齐、行距、缩进、底色和边框：body 正文、h1 大标题、h2–h6 标题 1～标题 5、role.* 特殊段落、q.* 题目各部分"],
+  classes: [LooseObject, "每种题目的题号前缀、写法、颜色、题间距和外框，键是 document_style_read 的 classes 中的数字"],
+  paragraphStyles: [LooseObject, "每种段落的字体、字号、颜色、对齐、行距、缩进、底色和边框：body 正文、h1 大标题、h2–h6 标题 1～标题 5、role.* 说明、引文等、q.* 题目各部分"],
   boxStyles: [LooseObject, "按名称新增或替换框样式，也可写预设名称（如“方格纸”），null 删除"],
   questionStyles: [LooseObject, "按名称新增或替换题目样式：题内间距、题前题后空白和换页"],
   headerFooter: [LooseObject, "完整替换页眉页脚的文字和外观；null 恢复标准，{} 不显示"],
@@ -425,7 +425,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_outline", label: "阅读文档结构", surfaces: BOTH, kind: "read",
-    description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、几类题 category（二类起才写）、分值、难度、标签、已写的答案解析与开头文字）；标出了知识的文档带 knowledgeMarked，知识开头那块带 knowledge（lastBlockId 是最后一块）。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
+    description: "读取 ChalkLee 的结构：标题、纸张设置和全部标题/段落/题目（含 id、题号、题型 questionType、种类 category（例题、练习等，普通题不写）、分值、难度、标签、已写的答案解析与开头文字）；带框的内容（box）带种类 kind（知识要点、方法、注意等是知识，说明、学习目标是正文）和印出的名称 label。插入、修改、删除、移动内容前用它确定位置。转换得到的文档还返回原稿位置（original）和每道题关联的转换提醒数（toCheck，详情用 document_questions 读取；界面上不再标出待核对的题）。已打开的文档读取编辑器中的最新内容（含未保存修改）。",
     notes: { assistant: "PDF/DOC/DOCX/EE/LaTeX 原稿用 document_preview 查看内容，需要编辑时用 conversion_start 转换。Markdown 用 document_preview 读取全文和 revision，再用 html_update 修改。", mcp: "PDF/DOC/DOCX/EE/LaTeX 原稿用 document_preview 查看内容；Markdown 用它读取全文和 revision，再用 html_update 修改。" },
     parameters: Type.Object({ path: PathParam }, strict),
     execute: async ({ path: candidate }, host) => {
@@ -476,11 +476,11 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             Type.Object({ mode: Type.Literal("fixed"), label: Type.String({ minLength: 1, maxLength: 80 }) }, strict),
             Type.Object({ mode: Type.Literal("continue") }, strict)
           ])),
-          styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。题目的框和题号前缀由 category（几类题）定，不要把一道题单独放进框" })),
+          styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。题目的外框和题号由 category（种类）定，不要把一道题单独放进框" })),
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
-          category: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 20 }), Type.Null()], { description: "几类题：null 或 1 是一类（普通题，按全卷编号），2 二类、3 三类……各类单独编号，题号前缀（默认二类“例”、三类“练习”）和题目的框由文档的那一类定，换模板时按第几类对应；讲义里的例题、变式、练习按老师的说法分到二类、三类，同一种题用同一类；小题跟着所在的大题，不单独设" })),
+          category: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "题目的种类，写名称：例题、练习、变式、典例、跟踪训练等，文档里没有的按这个名称新增；null 或“普通题”是普通题，按全卷编号，其他种类各自编号（例1、练习1）。题号前缀和外框由文档里这一种题定，换模板时按名称对应；同一种题用同一个名称；小题跟着所在的大题，不单独设" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" })),
-          title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这一类题的框上，二类起跟在题号后面（例1　整体代入求值），这一类不画框时不显示；null 或空字符串删除；小题没有" }))
+          title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这种题的外框上，例题、练习等跟在题号后面（例1　整体代入求值），这种题没有外框时不显示；null 或空字符串删除；小题没有" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
@@ -515,18 +515,19 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_update", label: "修改内容", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。框：{wrap:[ids], label?, style?} 把正文中相连的段落、公式、表格或图片原样放进一个框（讲义中的学习目标、定义、注意等），{id:框id, label?, style?} 改框标题或样式（null 恢复默认），{id:框id, unwrap:true} 取消框、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。表格：{id:表格id, tableStyle:{look?, color?, header?}} 单独改这张表格的样子，null 改回全文的样子。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。知识：{knowledge:[{start, end?, title?, points?}]} 标出这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}），老师在题库的“知识”中搜到后插进别的讲义再配题；整份替换原有的知识标记，[] 表示没有知识。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
+    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。知识和带框的正文：{wrap:[ids], kind?, label?, style?} 把正文中相连的段落、公式、表格或图片原样设为一块，kind 写种类：知识要点、方法、注意、易错提醒等是知识，能在题库中搜到，学习目标、说明是正文，不进题库，没有的种类按名称新增；label 是印出的名称，不写就印种类的名称，\"\" 不印；样子跟着文档里这一种的，文档还没有的按模板配，一般不写 style。{id:框id, kind?, label?, style?} 改种类、名称或样子（label、style 写 null 恢复默认），{id:框id, unwrap:true} 变回正文、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。表格：{id:表格id, tableStyle:{look?, color?, header?}} 单独改这张表格的样子，null 改回全文的样子。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。找出讲解设为知识：{knowledge:[{start, end?, title?, points?}]} 把这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}）设为“知识要点”，卷面上加浅底，老师在题库的“知识”中搜到后插进别的讲义再配题；标题和题目留在外面，原来的框和已有的知识块保留。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam, ...TagOptions,
       edits: Type.Array(Type.Union([
         Type.Object({ id: Type.String({ minLength: 1 }), block: Type.Record(Type.String(), Type.Unknown()) }, strict),
         Type.Object({ id: Type.Optional(Type.String({ minLength: 1 })), find: Type.String({ minLength: 1, maxLength: 2000 }), replace: Type.String({ maxLength: 2000 }) }, strict),
-        Type.Object({ wrap: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100, description: "正文中前后相连的段落、公式、表格、图片、图形或题目的 id，放进同一个框（如“随堂练习”框住几道题），原有内容和格式不变，题号照常连续" }),
-          label: Type.Optional(Type.String({ maxLength: 120 })), style: Type.Optional(Type.String({ description: "框样式名" })) }, strict),
+        Type.Object({ wrap: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100, description: "正文中前后相连的段落、公式、表格、图片或图形的 id，设为同一块，原有内容和格式不变；标题和题目不要放进来" }),
+          kind: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "种类：知识要点、方法、注意、学习目标、说明等" })),
+          label: Type.Optional(Type.String({ maxLength: 120, description: "印出的名称，省略时印种类的名称，\"\" 不印" })), style: Type.Optional(Type.String({ description: "框样式名" })) }, strict),
         Type.Object({ merge: Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 100, description: "正文中前后相连的材料和题目的 id（材料在前，以题目结尾），合成一道题；只有一段材料加一道题组时，材料并入该题组的材料" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
-        Type.Object({ id: Type.String({ minLength: 1, description: "框的 id" }), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
-          style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "取消框，内容留在原位" })),
+        Type.Object({ id: Type.String({ minLength: 1, description: "框的 id" }), kind: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "改成哪一种" })), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+          style: Type.Optional(Type.Union([Type.String(), Type.Null()])), unwrap: Type.Optional(Type.Boolean({ description: "变回正文，内容留在原位" })),
           role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })),
           tableStyle: Type.Optional(Type.Union([Type.Object({
             look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)))),
@@ -538,7 +539,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           end: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 start 这一块" })),
           title: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "这条知识讲什么；标题已点明具体内容时省略" })),
           points: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 20 }), { maxItems: 3, description: "标签，先用题目和标签树里已有的" }))
-        }, strict), { maxItems: 200, description: "这份文档的全部知识，整份替换原有标记；[] 表示没有知识" }) }, strict)
+        }, strict), { minItems: 1, maxItems: 200, description: "要设为知识的讲解，各成一块" }) }, strict)
       ]), { minItems: 1, maxItems: 100 })
     }, strict),
     execute: async ({ path: candidate, edits, expectedRevision, course, teacherTags }, host) => {

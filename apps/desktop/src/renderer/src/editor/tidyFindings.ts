@@ -2,11 +2,12 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import {
-  chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryNumberText, isChalkLeeCategory,
-  type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
+  chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryNumberText, isChalkLeeCategory,
+  type ChalkLeeDesign, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { markerExample, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
 import { importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../../shared/conversion/questionAnchors";
+import { chalkLeeQuestionKindEnsured } from "../../../shared/document/classLooks";
 import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeDocumentCategories } from "./questionCategories";
@@ -97,7 +98,7 @@ export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidy
 }
 
 /**
- * The class a writing stands for, by name: 例1． is 二类题 (it prints 例), 练1． 三类题, as conversion reads them;
+ * The kind a writing stands for, by name: 例1． is 例题 (it prints 例), 练1． 练习, as conversion reads them;
  * 练习1． or 跟踪训练1． the class printing that, or a usual word for it. A writing of a class the document does not
  * have yet (辨1．) says what the new class prints (辨析). Null for one that names none (A1．).
  */
@@ -112,9 +113,6 @@ export function chalkLeeTidyWritingCategory(writing: string, doc?: ProseMirrorNo
   const found = chalkLeeCategoryFromHeading(writing, doc ? chalkLeePrintedCategories(doc) : undefined);
   return found === null ? null : chalkLeeCategoryName(styles, found);
 }
-
-/** Whether a word a writing is set to is one of the document's classes (二类题), not the prefix of a new one. */
-export const chalkLeeTidyIsClassName = (word: string) => /^.+类题$/u.test(word);
 
 /** A word that names a class by itself, with no number after it: 【例题】, 练习：. 解方程： and 已知： open the words. */
 const CLASS_WORD = /^[【\[〔]?(?:典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|作业|辨析?|拓展?)[】\]〕]?[:：]?$/u;
@@ -173,7 +171,7 @@ function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string |
     const category = classOf(writing);
     const numbered = markerRuleFromExample("question", writing)?.number !== "none";
     if (!categories?.get(writing) && (numbered ? !category && count < 2 : !category || !CLASS_WORD.test(writing))) continue;
-    const rule = chalkLeeTidyRule(writing, category ?? "二类题");
+    const rule = chalkLeeTidyRule(writing, category ?? "例题");
     if (!rule) continue;
     for (const match of chalkLeeBasisMatches(doc, [rule])) {
       const node = doc.nodeAt(match.position);
@@ -217,13 +215,14 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
   // A name is the document's kind of that name, or takes a kind of its own (变式 the fourth) written into the sheet.
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const before = layout?.styles;
-  let styles = before;
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  let styles = before, css = design?.css ?? "";
   const taken = chalkLeeDocumentCategories(state.doc);
   const kinds = new Map<string, ChalkLeeQuestionCategory | null>();
   const kindOf = (name: string) => {
     if (!kinds.has(name)) {
-      const ensured = chalkLeeCategoryEnsured(styles, name, [...taken, ...[...kinds.values()].filter(kind => kind !== null)]);
-      if (ensured) styles = ensured.table;
+      const ensured = chalkLeeQuestionKindEnsured({ table: styles, css }, name, [...taken, ...[...kinds.values()].filter(kind => kind !== null)]);
+      if (ensured) ({ table: styles, css } = ensured);
       kinds.set(name, ensured?.category ?? null);
     }
     return kinds.get(name) ?? null;
@@ -288,7 +287,11 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
       ...(way.brackets * 2 > way.count ? { brackets: true } : {}),
       ...([...ways.values()].some(item => item.sub) ? { numberStyle: "sub" as const } : {})
     });
+    // 练1 is of 练习 whatever it prints.
+    const name = [...kinds].find(([, kind]) => kind === category)?.[0];
+    if (name && name !== chalkLeeCategoryName(styles, category) && !/^.+类题?$/u.test(name)) styles = chalkLeeCategoryNumberingWith(styles, category, { kind: name });
   }
+  if (design && css !== (design.css ?? "")) transaction.setDocAttribute("runtimeDesign", { ...design, css });
   const current = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (current && styles !== before) transaction.setDocAttribute("runtimeLayout", { ...current, ...(styles ? { styles } : {}) });
   // A question its class numbers as printed leaves the number to it, so one added later is counted in.

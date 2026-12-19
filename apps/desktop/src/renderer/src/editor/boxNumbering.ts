@@ -1,20 +1,17 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { chalkLeeCategoryEnsured, chalkLeeNumberingFrame, chalkLeeQuestionCounter, isChalkLeeCategory, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle } from "@chalklee/format";
-import { chalkLeeStyleCopy } from "../../../shared/document/numbering";
+import { chalkLeeNumberingFrame, chalkLeeQuestionCounter, isChalkLeeCategory, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeDesign } from "@chalklee/format";
+import { chalkLeeBoxTitleWord } from "../../../shared/document/blockKinds";
+import { chalkLeeQuestionKindEnsured } from "../../../shared/document/classLooks";
 import { chalkLeeBoxCssWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
+import { chalkLeeBoxKindReader } from "./boxKinds";
 import { chalkLeeBoxLabel, chalkLeeBoxStyle, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
-const NUMBERED_TITLE = /^(.*?[^\d\s-])\s*\d{1,3}(?:\s*-\s*\d{1,3})?$/;
+export { chalkLeeBoxTitleWord };
+
 const isQuestion = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
 const counted = (node: ProseMirrorNode, attrs: Record<string, unknown> = node.attrs) => ({ type: node.type.name, attrs });
 const contentOf = (node: ProseMirrorNode) => { const content: Array<ReturnType<typeof counted>> = []; node.forEach(child => { content.push(counted(child)); }); return content; };
-/** A title without the number written after it or the brackets around: 例3, 【例3】 and 变式1-2 are the titles 例 and 变式. */
-export const chalkLeeBoxTitleWord = (title: string) => {
-  const bare = title.trim().replace(/^【(.*)】$/, "$1").trim();
-  return (NUMBERED_TITLE.exec(bare)?.[1] ?? bare).trim();
-};
-
 /** Ids of the questions a box numbered by its title holds alone (例1): they take no place among the paper's numbers. */
 export function chalkLeeBoxNamedQuestionIds(doc: ProseMirrorNode): Set<string> {
   const ids = new Set<string>();
@@ -46,57 +43,93 @@ export function chalkLeeBoxNumbering(state: EditorState, boxId: string): { on: b
 
 type PlacedBox = { node: ProseMirrorNode; position: number };
 /** The names these changes give the copies they make of a style: box.example.numbered, box.example.solutions.2. */
-const DERIVED = /(\.(un)?numbered|\.numbers|\.solutions)(\.\d+)*$/;
+const DERIVED = /(\.(un)?numbered|\.numbers|\.solutions|\.look)(\.\d+)*$/;
+const lookOf = ({ basedOn: _basedOn, ...style }: ChalkLeeBoxStyle) => JSON.stringify(style);
 
 /**
- * The boxes a change to one box's style is for: those of its style with the same title (例题 and 例3 both being 例),
- * and where the changed style goes. The style itself changes when only these boxes use it; otherwise it is copied
- * with the change, so boxes of that style with other titles (注意) keep theirs, and so does the default style of boxes
- * added later.
+ * The blocks a change to one block's look is for, and where the changed look goes: all of its kind (例题 and 例3 both
+ * being 例) but those with a look of their own, or with `alone` just the one, which then has a look of its own. A
+ * style of the template's is never changed: the blocks take a copy with the change, which says what it was changed
+ * from, and only a copy no other block uses is changed in place. Blocks of the kind in different styles each keep
+ * the rest of theirs.
  */
-function styleChange(state: EditorState, boxId: string, change: (style: ChalkLeeBoxStyle, word: string) => ChalkLeeBoxStyle | null, copyName: string) {
+function styleChange(state: EditorState, boxId: string, change: (style: ChalkLeeBoxStyle, word: string) => ChalkLeeBoxStyle | null, copyName: string, alone = false) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!layout) return null;
   const boxes: PlacedBox[] = [];
   state.doc.forEach((node, position) => { if (node.type.name === "box") boxes.push({ node, position }); });
   const target = boxes.find(({ node }) => node.attrs.id === boxId);
   if (!target) return null;
-  const ref = chalkLeeBoxStyleName(layout, target.node.attrs.styleRef);
-  const style = chalkLeeBoxStyle(layout, target.node.attrs.styleRef);
   const word = chalkLeeBoxTitleWord(chalkLeeBoxLabel(layout, target.node.attrs));
-  const next = change(style, word);
-  if (!next) return null;
-  const members = boxes.filter(({ node }) => chalkLeeBoxStyleName(layout, node.attrs.styleRef) === ref && chalkLeeBoxTitleWord(chalkLeeBoxLabel(layout, node.attrs)) === word);
-  const memberSet = new Set(members.map(member => member.node));
-  const own = ref !== null && ref !== layout.boxStyleRef
-    && boxes.every(({ node }) => memberSet.has(node) || chalkLeeBoxStyleName(layout, node.attrs.styleRef) !== ref);
-  const base = (ref ?? "box.default").replace(DERIVED, "");
-  // A copy made by these changes that comes back to a style the document has (例1 again) gives way to it.
-  const same = own && DERIVED.test(ref!) ? Object.keys(layout.boxStyles).find(name => name !== ref && JSON.stringify(layout.boxStyles[name]) === JSON.stringify(next)) : undefined;
-  const copy = same ? { ref: same, added: false } : own ? { ref: ref!, added: true } : chalkLeeStyleCopy(layout.boxStyles, base, next, copyName);
-  return { layout, boxes, target, style, next, word, members, memberSet, copy, dropped: same ? ref : null };
+  const read = chalkLeeBoxKindReader(state.doc), { key } = read(target.node.attrs);
+  const shared = boxes.filter(({ node }) => node.attrs.ownStyle !== true && read(node.attrs).key === key);
+  const members = alone || !shared.length ? [target] : shared;
+  const groups = new Map<string | null, PlacedBox[]>();
+  for (const member of members) {
+    const ref = chalkLeeBoxStyleName(layout, member.node.attrs.styleRef);
+    groups.set(ref, [...groups.get(ref) ?? [], member]);
+  }
+  let styles = layout.boxStyles;
+  const refs = new Map<ProseMirrorNode, string>(), looks = new Map<ProseMirrorNode, ChalkLeeBoxStyle>();
+  for (const [ref, group] of groups) {
+    const style = chalkLeeBoxStyle(layout, group[0].node.attrs.styleRef);
+    const changed = change(style, word);
+    if (!changed) continue;
+    const copied = ref !== null && (Boolean(layout.boxStyles[ref]?.basedOn) || /^box\.(preset|mine)-/.test(ref) || DERIVED.test(ref));
+    const inGroup = new Set(group.map(member => member.node));
+    const own = copied && ref !== layout.boxStyleRef
+      && boxes.every(({ node }) => inGroup.has(node) || chalkLeeBoxStyleName(layout, node.attrs.styleRef) !== ref);
+    const { basedOn: from = ref, ...look } = changed;
+    // A copy made by these changes that comes back to a style the document has (例1 again) gives way to it.
+    const same = Object.keys(styles).find(name => name !== ref && lookOf(styles[name]) === lookOf(look));
+    const next: ChalkLeeBoxStyle = { ...look, ...from ? { basedOn: from } : {} };
+    const name = same ?? (own ? ref! : freeName(styles, `${(ref ?? "box.default").replace(DERIVED, "")}.${copyName}`));
+    if (own && same) styles = Object.fromEntries(Object.entries(styles).filter(([key]) => key !== ref));
+    else if (!same) styles = { ...styles, [name]: next };
+    for (const { node } of group) { refs.set(node, name); looks.set(node, changed); }
+  }
+  if (!refs.size) return null;
+  const taken = members.filter(({ node }) => refs.has(node));
+  return { layout, boxes, target, word, members: taken, memberSet: new Set(taken.map(member => member.node)), refs, looks, styles, alone };
+}
+
+function freeName(styles: Record<string, ChalkLeeBoxStyle>, base: string) {
+  let name = base;
+  for (let suffix = 2; styles[name]; suffix++) name = `${base}.${suffix}`;
+  return name;
 }
 
 /** Writes a style change: the boxes it is for take the changed style, and the box stays selected. */
 function restyled(state: EditorState, change: NonNullable<ReturnType<typeof styleChange>>, labels = new Map<ProseMirrorNode, string | null>(), transaction = state.tr) {
-  const { layout, members, copy, next, target, dropped } = change;
+  const { layout, members, refs, styles, target, alone } = change;
   for (const { node, position } of members) {
     const label = labels.has(node) ? labels.get(node) : node.attrs.label;
-    transaction.setNodeMarkup(position, undefined, { ...transaction.doc.nodeAt(position)!.attrs, styleRef: copy.ref, label: label ?? null });
+    transaction.setNodeMarkup(position, undefined, { ...transaction.doc.nodeAt(position)!.attrs, styleRef: refs.get(node), label: label ?? null, ...alone ? { ownStyle: true } : {} });
   }
-  if (copy.added) transaction.setDocAttribute("runtimeLayout", { ...layout, boxStyles: { ...layout.boxStyles, [copy.ref]: next } });
-  else if (dropped) transaction.setDocAttribute("runtimeLayout", { ...layout, boxStyles: Object.fromEntries(Object.entries(layout.boxStyles).filter(([name]) => name !== dropped)) });
+  if (styles !== layout.boxStyles) transaction.setDocAttribute("runtimeLayout", { ...layout, boxStyles: styles });
   return transaction.setSelection(NodeSelection.create(transaction.doc, target.position));
+}
+
+/**
+ * Changes part of how a framed block looks — its words' font, its colour — for all of its kind, or with `alone` for it
+ * alone. Null when nothing changes. One undoable step.
+ */
+export function chalkLeeBoxLookTransaction(state: EditorState, boxId: string, change: (style: ChalkLeeBoxStyle) => ChalkLeeBoxStyle, alone = false) {
+  const found = styleChange(state, boxId, style => {
+    const next = change(structuredClone(style));
+    return lookOf(next) === lookOf(style) ? null : next;
+  }, "look", alone);
+  return found ? restyled(state, found) : null;
 }
 
 /** How a numbered box writes its number: 例1, 【例1】, 例一 or 变式1-1. */
 export type ChalkLeeBoxNumberFormat = Pick<ChalkLeeBoxFrame, "numberStyle" | "numberBrackets">;
 
 /**
- * How the selected box's style writes its number, for boxes of the style with its title (see `styleChange`); the
+ * How the selected box's style writes its number, for boxes of its kind (see `styleChange`); the
  * style's numbering stays on. One undoable step.
  */
-export function chalkLeeBoxNumberFormatTransaction(state: EditorState, boxId: string, format: ChalkLeeBoxNumberFormat) {
+export function chalkLeeBoxNumberFormatTransaction(state: EditorState, boxId: string, format: ChalkLeeBoxNumberFormat, alone = false) {
   const change = styleChange(state, boxId, style => {
     if (!style.frame?.numbered) return null;
     const { numberStyle: _style, numberBrackets: _brackets, ...frame } = style.frame;
@@ -106,29 +139,28 @@ export function chalkLeeBoxNumberFormatTransaction(state: EditorState, boxId: st
       ...(format.numberBrackets ? { numberBrackets: true } : {})
     } };
     return JSON.stringify(next) === JSON.stringify(style) ? null : next;
-  }, "numbers");
+  }, "numbers", alone);
   return change ? restyled(state, change) : null;
 }
 
 /**
- * The look of answers and analyses in the selected box's style, for boxes of the style with its title (see
+ * The look of answers and analyses in the selected box's style, for boxes of its kind (see
  * `styleChange`): a preset, or null to follow the document. One undoable step.
  */
-export function chalkLeeBoxSolutionsTransaction(state: EditorState, boxId: string, preset: ChalkLeeSolutionPreset | null) {
+export function chalkLeeBoxSolutionsTransaction(state: EditorState, boxId: string, preset: ChalkLeeSolutionPreset | null, alone = false) {
   const change = styleChange(state, boxId, style => {
     const css = chalkLeeBoxCssWithSolutionPreset(style.css, preset);
     if (css === (style.css ?? "")) return null;
     const { css: _css, ...rest } = structuredClone(style);
     return css ? { ...rest, css } : rest;
-  }, "solutions");
+  }, "solutions", alone);
   return change ? restyled(state, change) : null;
 }
 
 /**
- * “单独编号” for a box: boxes of its style with the same title (例题 and 例3 both being 例) are numbered by that title
- * from 1 (例1, 例2), the single question each holds taking no place among the paper's numbers; or no longer are. The
- * style itself changes when only these boxes use it; otherwise it is copied with the change, so boxes of that style
- * with other titles (注意) keep theirs, and so does the default style of boxes added later. Turned on, titles
+ * “单独编号” for a box: boxes of its kind (例题 and 例3 both being 例) are numbered by that title
+ * from 1 (例1, 例2), the single question each holds taking no place among the paper's numbers; or no longer are. Only
+ * they change (see `styleChange`). Turned on, titles
  * written with their number (例1, 例2) become the style's title 例; turned off, each box keeps the title it showed and
  * numbers the paper would move stay as printed, so nothing on the paper changes but the order no longer renumbers
  * them. One undoable step; the box stays selected.
@@ -143,7 +175,7 @@ export function chalkLeeBoxNumberingTransaction(state: EditorState, boxId: strin
     : { ...structuredClone(style), frame: { ...(style.frame ?? { label: "" }), label: numbered ? word : style.frame?.label ?? "", numbered } },
   numbered ? "numbered" : "unnumbered");
   if (!change) return null;
-  const { boxes, members, memberSet, next, word } = change;
+  const { boxes, members, memberSet, looks, target, word } = change;
   const titles = new Map<ProseMirrorNode, string | null>();
   if (numbered) {
     // A title that is the style's own word, or that word with its number, now comes from the style.
@@ -164,7 +196,7 @@ export function chalkLeeBoxNumberingTransaction(state: EditorState, boxId: strin
   // Turned off, the questions take places among the paper's numbers again: automatic numbers they would move keep
   // the number they print, as a run the paper renumbers from then on.
   if (!numbered) {
-    const freed = { ...chalkLeeBoxStyleAppearance(next).runtimeFrame };
+    const freed = { ...chalkLeeBoxStyleAppearance(looks.get(target.node) ?? [...looks.values()][0]).runtimeFrame };
     for (const { node, position, label } of shiftedNumbers(state.doc, memberSet, freed)) {
       transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "fixed", label } });
     }
@@ -186,9 +218,11 @@ function withCategories(transaction: Transaction, members: readonly PlacedBox[],
   const layout = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const used: number[] = [];
   transaction.doc.descendants(node => { if (isChalkLeeCategory(node.attrs.category)) used.push(node.attrs.category); return !node.isTextblock; });
-  const ensured = layout ? chalkLeeCategoryEnsured(layout.styles, word, used) : null;
+  const design = transaction.doc.attrs.runtimeDesign as ChalkLeeDesign | null, css = design?.css ?? "";
+  const ensured = layout ? chalkLeeQuestionKindEnsured({ table: layout.styles, css }, word, used) : null;
   if (!ensured || !layout) return transaction;
   transaction.setDocAttribute("runtimeLayout", { ...layout, styles: ensured.table });
+  if (design && ensured.css !== css) transaction.setDocAttribute("runtimeDesign", { ...design, css: ensured.css });
   for (const at of loose) {
     const question = transaction.doc.nodeAt(at)!;
     transaction.setNodeMarkup(at, undefined, { ...question.attrs, category: ensured.category, number: { mode: "auto" } });

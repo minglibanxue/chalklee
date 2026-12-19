@@ -190,7 +190,7 @@ function painted<T>(value: T, colours: LookColours, paint: Paint, all = false, o
     })).join("");
   const visit = (item: unknown): unknown => typeof item === "string" ? write(item)
     : Array.isArray(item) ? item.map(visit)
-      : item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, key === "label" || key === "name" ? inner : visit(inner)])) : item;
+      : item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, ["label", "name", "kind", "appliesTo"].includes(key) ? inner : visit(inner)])) : item;
   return visit(value) as T;
 }
 

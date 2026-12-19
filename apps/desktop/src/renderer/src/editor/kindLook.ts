@@ -4,7 +4,8 @@ import {
   chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory,
   isChineseFontFamily, isLatinFontFamily, type ChalkLeeParagraphLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { documentFontParts } from "../../../shared/document/bodyFonts";
+import { chalkLeeChosenSpanFontFamily, documentFontParts, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { applyChalkLeeTextStyleAttributeToRange, type ChalkLeeTextStyleAttribute, type ChalkLeeTextStyleValue } from "./editing";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, type ChalkLeeStylePatch } from "./paragraphStyleEdits";
 
@@ -51,7 +52,7 @@ export function chalkLeeParagraphKindAt(doc: ProseMirrorNode, position: number):
         region = "stem";
       } else region = REGIONS[holder.type.name] ?? null;
     }
-    // 一类题 are drawn by every question's own looks (q.stem); a class after it by its own (q.2.stem).
+    // 普通题 are drawn by every question's own looks (q.stem); a class after it by its own (q.2.stem).
     if (category === null && QUESTIONS.has(holder.type.name) && isChalkLeeNumberedCategory(holder.attrs.category)) category = holder.attrs.category;
   }
   if (region) return category === null ? `q.${region}` : `q.${category}.${region}`;
@@ -249,6 +250,57 @@ export function chalkLeeKindLookRestoreTransaction(state: EditorState, at: numbe
   if (!Object.keys(hand.patch).length) return null;
   const transaction = state.tr;
   withoutHandLook(transaction, node, at, hand);
+  return transaction.docChanged ? transaction : null;
+}
+
+/**
+ * 只这一处 of a heading in 排版: what it looks like by its kind and the formatting given to all of it, and whether that
+ * formatting sets it apart. It is the formatting the toolbar gives, so either can change what the other did.
+ */
+export function chalkLeeOneHeadingLook(state: EditorState, at: number | null | undefined): { look: ChalkLeeParagraphLook; changed: boolean } | null {
+  const node = typeof at === "number" && at >= 0 && at < state.doc.content.size ? state.doc.nodeAt(at) : null;
+  if (node?.type.name !== "heading") return null;
+  const key = chalkLeeStyleKeyFor(node)!;
+  const shown = shownLook(state, key), fonts = shown.fontFamilies ?? bodyFonts(state);
+  const { patch } = handLookOf(node, key, fonts);
+  const table = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
+  return {
+    look: { ...chalkLeeParagraphLook(table, key), ...patch } as ChalkLeeParagraphLook,
+    changed: Object.keys(changedFrom(patch, shown, fonts)).length > 0
+  };
+}
+
+/** One heading formatted by itself, all of its words at once; `null` in the patch follows its kind again. */
+export function chalkLeeOneHeadingLookTransaction(state: EditorState, at: number, patch: ChalkLeeStylePatch): Transaction | null {
+  const node = state.doc.nodeAt(at);
+  if (node?.type.name !== "heading") return null;
+  const { bold, italic, underline, textStyle } = state.schema.marks;
+  const transaction = state.tr, from = at + 1, to = at + node.nodeSize - 1;
+  const words = (attribute: ChalkLeeTextStyleAttribute, value: ChalkLeeTextStyleValue) => applyChalkLeeTextStyleAttributeToRange(transaction, from, to, textStyle, attribute, value);
+  for (const field of HEADING_BLOCK_LOOK) if (patch[field] !== undefined) transaction.setNodeAttribute(at, field, patch[field]);
+  if (patch.fontFamilies) {
+    const before = chalkLeeOneHeadingLook(state, at)!.look.fontFamilies ?? bodyFonts(state);
+    const was = documentFontParts(before), next = documentFontParts(patch.fontFamilies);
+    // Each script's face by itself, as the toolbar sets it: the other keeps what it had.
+    for (const script of ["chinese", "latin"] as const) {
+      if (JSON.stringify(was[script]) === JSON.stringify(next[script])) continue;
+      const follows = JSON.stringify(next[script]) === JSON.stringify(documentFontParts(shownLook(state, chalkLeeStyleKeyFor(node)!).fontFamilies ?? bodyFonts(state))[script]);
+      const face = follows ? null : next[script].map(quoteCssFontFamily).join(", ");
+      words("fontFamily", current => chalkLeeChosenSpanFontFamily(typeof current?.fontFamily === "string" ? current.fontFamily : null, face, script));
+    }
+  }
+  if (patch.fontSizePt !== undefined) words("fontSizePt", patch.fontSizePt);
+  if (patch.color !== undefined) words("color", patch.color);
+  if (patch.fontWeight !== undefined) {
+    const plain = shownLook(state, chalkLeeStyleKeyFor(node)!).fontWeight === "normal";
+    transaction.removeMark(from, to, bold);
+    words("fontWeight", patch.fontWeight === "normal" && !plain ? "normal" : null);
+    if (patch.fontWeight === "bold" && plain) transaction.addMark(from, to, bold.create());
+  }
+  for (const [mark, on] of [[italic, patch.italic], [underline, patch.underline]] as const) {
+    if (on) transaction.addMark(from, to, mark.create());
+    else if (on !== undefined) transaction.removeMark(from, to, mark);
+  }
   return transaction.docChanged ? transaction : null;
 }
 
