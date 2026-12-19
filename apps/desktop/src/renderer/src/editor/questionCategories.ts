@@ -8,7 +8,7 @@ import {
 } from "@chalklee/format";
 import type { ChalkLeeDesign } from "@chalklee/format";
 import { chalkLeeClassStyleForKind, chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
-import { chalkLeeClassLookGap, chalkLeeQuestionKindEnsured, chalkLeeWithClassLook } from "../../../shared/document/classLooks";
+import { chalkLeeClassLookChanges, chalkLeeQuestionKindEnsured, chalkLeeWithClassLook } from "../../../shared/document/classLooks";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeClassSolutionPreset } from "../../../shared/document/solutionPresets";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -269,15 +269,30 @@ export function chalkLeeQuestionKindLookTransaction(state: EditorState, category
  * The template's style a kind of question is in, 二类, and whether the kind was changed since: the style it looks just as,
  * or, changed, the one the fewest settings away; of several, the one for its name, 普通题's being 一类.
  */
-export function chalkLeeQuestionKindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">): { from: ChalkLeeQuestionCategory; changed: boolean } {
+export function chalkLeeQuestionKindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: KindTemplate): { from: ChalkLeeQuestionCategory; changed: boolean } {
+  const { from, changes } = kindStyleOf(doc, category, template);
+  return { from, changed: changes.length > 0 };
+}
+
+/** The settings of its page a kind of question has been changed in since it took the template's style, by the titles they have there. */
+export function chalkLeeQuestionKindChangedParts(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: KindTemplate): Set<string> {
+  return new Set(kindStyleOf(doc, category, template).changes.map(key => PART_OF_SETTING[key] ?? PART_OF_SETTING[key.split(".")[0]!] ?? "文字"));
+}
+
+type KindTemplate = Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">;
+const PART_OF_SETTING: Record<string, string> = {
+  frame: "外框", numberLook: "题号", color: "题号", numberStyle: "编号", brackets: "编号", labelColor: "编号", solutions: "答案解析",
+  stem: "题干", option: "选项", answer: "答案", analysis: "解析", spaceBeforePt: "段落", ".lineHeight": "段落", ".pageBreakBefore": "分页"
+};
+
+function kindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: KindTemplate): { from: ChalkLeeQuestionCategory; changes: string[] } {
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, css = (doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
   const frames = { left: layout?.boxStyles, right: template.boxStyles };
   const labels = (text: string | undefined, kind: number) => { const own = chalkLeeClassSolutionPreset(text, kind); return own === null ? "custom" : own === "document" ? own : own.id; };
   const named = isChalkLeeNumberedCategory(category) ? chalkLeeClassStyleForKind(template.styles, chalkLeeCategoryNameIn(doc, category)) : null;
   const styles = [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)];
-  const gaps = styles.map(from => ({ from, gap: chalkLeeClassLookGap(layout?.styles, category, template.styles, from, frames) + (labels(css, category) === labels(template.design?.css, from) ? 0 : 1) }));
-  const nearest = gaps.reduce((best, item) => item.gap < best.gap ? item : best);
-  return { from: nearest.from, changed: nearest.gap > 0 };
+  return styles.map(from => ({ from, changes: [...chalkLeeClassLookChanges(layout?.styles, category, template.styles, from, frames), ...labels(css, category) === labels(template.design?.css, from) ? [] : ["solutions"]] }))
+    .reduce((best, item) => item.changes.length < best.changes.length ? item : best);
 }
 
 /** Takes a class off the document: its questions are ordinary again, numbered with the paper, and its looks go. */

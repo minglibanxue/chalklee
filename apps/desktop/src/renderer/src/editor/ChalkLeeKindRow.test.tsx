@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
-import { chalkLeeCategoryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeCategoryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys } from "@chalklee/format";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
@@ -15,8 +15,9 @@ import { chalkLeeBoxKinds } from "./boxKinds";
 import { ChalkLeeFramedKindRow, ChalkLeeQuestionKindRow } from "./ChalkLeeKindRow";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
-import { chalkLeeQuestionKindLookTransaction, chalkLeeQuestionKindStyleOf } from "./questionCategories";
+import { chalkLeeQuestionKindChangedParts, chalkLeeQuestionKindLookTransaction, chalkLeeQuestionKindStyleOf } from "./questionCategories";
+import { ChalkLeeCategoryDetail } from "./ChalkLeeParagraphStyles";
+import { chalkLeeCategoryNumberTransaction, chalkLeeStyleTransaction } from "./paragraphStyleEdits";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -69,6 +70,18 @@ describe("the template's style a kind of question is in", () => {
     expect(styleOf(editor, PRACTICE)).toEqual({ from: 3, changed: true });
     dispatch(editor, chalkLeeClassFrameTransaction(editor.state, PRACTICE, null));
     expect(styleOf(editor, PRACTICE)).toEqual({ from: 1, changed: false });
+  });
+});
+
+describe("the parts of a style changed since", () => {
+  it("names them as the kind's page does", () => {
+    const editor = fakeEditor(), parts = () => [...chalkLeeQuestionKindChangedParts(editor.state.doc, EXAMPLE, template)];
+    expect(parts()).toEqual([]);
+    dispatch(editor, chalkLeeCategoryNumberTransaction(editor.state, EXAMPLE, { numberLook: "filled", color: "#3b5b92" }));
+    expect(parts()).toEqual(["题号"]);
+    dispatch(editor, chalkLeeStyleTransaction(editor.state, "q.2.stem", { fontSizePt: 14 }));
+    dispatch(editor, chalkLeeStyleTransaction(editor.state, "q.2", { lineHeight: 2, fontWeight: "bold", pageBreakBefore: true }));
+    expect(new Set(parts())).toEqual(new Set(["题号", "题干", "段落", "文字", "分页"]));
   });
 });
 
@@ -145,6 +158,25 @@ describe("a kind's row", () => {
   });
   afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
   const said = () => container.querySelector(".chalklee-kind-style")?.getAttribute("title") ?? container.querySelector("[role=combobox]")?.getAttribute("title");
+
+  it("has the style's parts together on the kind's page, saying which were changed, and takes them back whole", () => {
+    const editor = fakeEditor();
+    dispatch(editor, chalkLeeCategoryNumberTransaction(editor.state, EXAMPLE, { numberLook: "filled" }));
+    const show = (look?: ChalkLeeLayout) => act(() => root.render(<ChalkLeeCategoryDetail key={look ? "template" : "none"} editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body}
+      category={EXAMPLE} look={look} onOpenPart={vi.fn()} onRemoved={vi.fn()} />));
+    const section = (name: string) => container.querySelector(`.chalklee-inspector-section[aria-label="${name}"]`);
+    const header = (name: string) => section(name)?.querySelector("header")?.textContent;
+    show(template);
+    expect(header("线框的样式")).toContain("已改");
+    expect(["外框", "题号", "答案解析", "文字"].map(name => Boolean(section("分项调整")!.querySelector(`[aria-label="${name}"]`)))).toEqual([true, true, true, true]);
+    expect([header("外框"), header("题号")].map(text => text?.includes("已改"))).toEqual([false, true]);
+    act(() => { section("分项调整")!.querySelector<HTMLButtonElement>("header > button")!.click(); });
+    expect(styleOf(editor, EXAMPLE)).toEqual({ from: 2, changed: false });
+    expect(header("分项调整")).toBe("分项调整");
+    // Without a template its settings are no parts of anything.
+    show();
+    expect([section("分项调整"), Boolean(section("外框"))]).toEqual([null, true]);
+  });
 
   it("says the style, and that it was changed", () => {
     const editor = fakeEditor(), opened = vi.fn();

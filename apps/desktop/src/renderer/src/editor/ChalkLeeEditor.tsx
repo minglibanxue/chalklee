@@ -5002,7 +5002,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给这张表格（id ${typesetTableId}）设计一个新样式：${wish}`)} /> : null}
             <ChalkLeeTableStyles key={typesetTableId} editor={editor} layout={layout} css={design?.css} tableId={typesetTableId} onPreview={() => undefined} />
           </div>
-          : typesetBoxId ? <ChalkLeeBoxProperties key={typesetBoxId} editor={editor} boxId={typesetAlone ? typesetBoxId : typesetKindBoxId ?? typesetBoxId} kind
+          : typesetBoxId ? <ChalkLeeBoxProperties key={typesetBoxId} editor={editor} boxId={typesetAlone ? typesetBoxId : typesetKindBoxId ?? typesetBoxId} kind templateName={documentTemplate?.name}
             scope={{ alone: typesetAlone, onAlone: setTypesetAlone }} body={bodyAppearance} css={design?.css}
             onOpenCategory={category => pickTypesetKind({ kind: chalkLeeClassKind(category), label: chalkLeeCategoryNameIn(editor.state.doc, category) })}
             onPreview={style => setBoxStylePreview(style ? { boxId: typesetBoxId, style, boxes: typesetAlone ? undefined : chalkLeeBoxKindPreview(editor.state, typesetBoxId, style) } : null)}

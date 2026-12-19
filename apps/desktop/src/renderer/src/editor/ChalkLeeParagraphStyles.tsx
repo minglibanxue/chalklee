@@ -6,7 +6,7 @@ import {
 } from "@chalklee/format";
 import { ChevronRight, Plus } from "lucide-react";
 import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf } from "@chalklee/format";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeHeadingLevelStyles } from "./ChalkLeeHeadingStyles";
 import { useChalkLeeShownLook } from "./shownLook";
@@ -18,7 +18,8 @@ import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { chalkLeeTypesetSelector } from "./typesetTargets";
 import { chalkLeeWithSampleKindQuestion, chalkLeeWithoutSampleKindQuestions } from "./templateBoxes";
 import { ChalkLeeQuestionKindRow } from "./ChalkLeeKindRow";
-import { ChalkLeeQuestionKindStyles } from "./ChalkLeeQuestionKindStyles";
+import { chalkLeeClassFrames, ChalkLeeQuestionKindStyles } from "./ChalkLeeQuestionKindStyles";
+import { ChalkLeePartHeader, ChalkLeeStyleParts } from "./ChalkLeeStyleParts";
 import { chalkLeeClassWords } from "../../../shared/document/blockKinds";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeRememberKind } from "./kindMemory";
@@ -37,7 +38,7 @@ import {
 } from "./paragraphStyleEdits";
 import {
   chalkLeeAddQuestionKindTransaction, chalkLeeCategoryCounts, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeClassKey, chalkLeeClassKind, chalkLeeClassOfKind, chalkLeeClassStyleName,
-  chalkLeeClassWordsTransaction, chalkLeeDocumentCategories, chalkLeeQuestionKindName, chalkLeeRemoveCategoryTransaction, chalkLeeRenameQuestionKindTransaction, type ChalkLeeClassPart
+  chalkLeeClassWordsTransaction, chalkLeeDocumentCategories, chalkLeeQuestionKindChangedParts, chalkLeeQuestionKindLookTransaction, chalkLeeQuestionKindName, chalkLeeQuestionKindStyleOf, chalkLeeRemoveCategoryTransaction, chalkLeeRenameQuestionKindTransaction, type ChalkLeeClassPart
 } from "./questionCategories";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { chalkLeeClassSolutionPreset } from "../../../shared/document/solutionPresets";
@@ -259,6 +260,8 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
   const keyOf = (of: ChalkLeeClassPart) => apart ? chalkLeeClassStyleKey(category, of) : chalkLeeQuestionStyleKeyOf(category, of);
   const name = template ? chalkLeeClassStyleName(stylesIn(editor), category) : chalkLeeCategoryNameIn(editor.state.doc, category);
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const frames = template ? layout : templateLook;
+  const classFrames = useMemo(() => frames ? chalkLeeClassFrames(frames) : undefined, [frames]);
   if (part) {
     const key = keyOf(part);
     const partName = `${name}的${CLASS_PARTS.find(item => item.part === part)?.name ?? ""}`;
@@ -285,22 +288,15 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
   const ordinaryName = template ? chalkLeeClassStyleName(stylesIn(editor), CHALKLEE_ORDINARY_CATEGORY) : chalkLeeCategoryNameIn(editor.state.doc, CHALKLEE_ORDINARY_CATEGORY);
   // 二类 and 三类 are a template's by their place; a kind added after them goes by its name, as a document's all do.
   const renamed = numbered && (!template || category > 3);
-  return <>
-    {scope}
-    {/* The whole kind described to ChalkLee AI: its numbers, its frame and its looks, as the rows below set them. */}
-    {askAssistant ? <div className="chalklee-style-detail-ask">
-      <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
-    </div> : null}
-    {template ? <ChalkLeeKindFits words={numbered ? chalkLeeClassWords(stylesIn(editor), category).words : null} {...(category > 3 ? { name } : {})}
-      onChange={words => chalkLeeApplyStyle(editor, chalkLeeClassWordsTransaction(editor.state, category, words))} /> : null}
-    {/* The template's looks first, then the parts a look is made of, each a row: the frame round each question, then
-        its number, before the stem; how 例题's numbers are written comes after them, then how its answers are labelled. */}
-    {templateLook && !template ? <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} /> : null}
-    <ChalkLeeFrameGallery editor={editor} current={chalkLeeClassFrameName(layout, category)}
+  // Of a template's style, the frame and the rest are its parts; without one, the kind's settings are all there is.
+  const style = templateLook && !template ? chalkLeeQuestionKindStyleOf(editor.state.doc, category, templateLook) : null;
+  const changedParts = style ? chalkLeeQuestionKindChangedParts(editor.state.doc, category, templateLook!) : null;
+  const settings = <>
+    <ChalkLeeFrameGallery editor={editor} current={chalkLeeClassFrameName(layout, category)} classFrames={classFrames}
       onPick={choice => chalkLeeApplyStyle(editor, chalkLeeClassFrameTransaction(editor.state, category, choice))} />
     {numbering ? <ChalkLeeCategoryNumberLooks category={category} look={numbering} css={css} ordinary={layout?.questionNumbering} onPick={badge => number({ numberLook: badge })} onColour={color => number({ color })} /> : numbers}
     {numbering ? <section className="chalklee-inspector-section" aria-label="编号">
-      <header><strong>编号</strong><span>{chalkLeeCategoryNumberText(numbering, 1, 1)}、{chalkLeeCategoryNumberText(numbering, 2, 1)}</span></header>
+      <ChalkLeePartHeader title="编号" detail={`${chalkLeeCategoryNumberText(numbering, 1, 1)}、${chalkLeeCategoryNumberText(numbering, 2, 1)}`} />
       <div className="chalklee-property-card">
         <div className="chalklee-property-row">
           <span>写法</span>
@@ -322,7 +318,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
           const own = chalkLeeStyleIsOwn(editor.state, key)
             || ((item.part === "answer" || item.part === "analysis") && apart && chalkLeeClassSolutionPreset((editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, category) !== "document");
           return <button key={item.part} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onOpenPart(item.part)}>
-            <span>{item.name}</span>{own ? <small>已改</small> : numbered && !ordinaryApart ? <small>同{ordinaryName}</small> : null}<ChevronRight size={14} aria-hidden="true" />
+            <span>{item.name}</span>{(changedParts ? changedParts.has(item.name) : own) ? <small>已改</small> : own ? null : numbered && !ordinaryApart ? <small>同{ordinaryName}</small> : null}<ChevronRight size={14} aria-hidden="true" />
           </button>;
         })}
       </div>
@@ -330,9 +326,23 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
     {/* 例题 and the rest: the look of the whole question, under what its parts set, with their 题间距. 普通题's 题间距 is
         the paper's, which the rest follow until given their own. */}
     {whole ? <ChalkLeeStyleDetail key={whole} editor={editor} body={body} css={css} styleKey={whole} ask={false} spacing={spacing} /> : <section className="chalklee-inspector-section" aria-label="段落">
-      <header><strong>段落</strong></header>
+      <ChalkLeePartHeader title="段落" />
       <div className="chalklee-property-card">{spacingRow(spacing, `class.${category}`)}</div>
     </section>}
+  </>;
+  return <>
+    {scope}
+    {/* The whole kind described to ChalkLee AI: its numbers, its frame and its looks, as the rows below set them. */}
+    {askAssistant ? <div className="chalklee-style-detail-ask">
+      <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${name}设计样式：${wish}`)} placeholders={CLASS_ASK_PLACEHOLDERS} />
+    </div> : null}
+    {template ? <ChalkLeeKindFits words={numbered ? chalkLeeClassWords(stylesIn(editor), category).words : null} {...(category > 3 ? { name } : {})}
+      onChange={words => chalkLeeApplyStyle(editor, chalkLeeClassWordsTransaction(editor.state, category, words))} /> : null}
+    {/* The template's looks first, then the parts a look is made of, each a row: the frame round each question, then
+        its number, before the stem; how 例题's numbers are written comes after them, then how its answers are labelled. */}
+    {templateLook && !template ? <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} /> : null}
+    {style ? <ChalkLeeStyleParts changed={changedParts} restore={style.changed ? { name: chalkLeeClassStyleName(templateLook!.styles, style.from),
+      onRestore: () => chalkLeeApplyStyle(editor, chalkLeeQuestionKindLookTransaction(editor.state, category, templateLook!, style.from)) } : null}>{settings}</ChalkLeeStyleParts> : settings}
     {/* The kind itself, apart from its look. 例题 and 练习 are always there, as 普通题 is; one added after them can go again. */}
     {renamed || numbered && category > 3 ? <section className="chalklee-inspector-section" aria-label="种类">
       <div className="chalklee-property-card">
@@ -375,9 +385,9 @@ function OneQuestionLook({ editor, body, css, category, name, look: templateLook
   const words: ChalkLeeBlockText = { ...chalkLeeParagraphLooks(layout?.styles, [chalkLeeClassStyleKey(category), "q.stem", chalkLeeClassStyleKey(category, "stem")]), ...own?.text };
   const shown = useChalkLeeShownLook(editor, `.chalklee-question-object[data-node-id="${question.id.replace(/["\\]/g, "\\$&")}"] :is([data-chalklee-region="stem"], [data-chalklee-region="material"]) p`);
   const write = (next: ChalkLeeWordsPatch) => { if (!chalkLeeStylePatchProblem(next)) patch({ text: chalkLeeBlockTextWith(own?.text, next) ?? null }); };
-  return <>
-    {templateLook ? <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} question={question} /> : null}
-    <ChalkLeeFrameGallery editor={editor} current={chalkLeeQuestionFrameName(layout, category, own)}
+  const classFrames = useMemo(() => templateLook ? chalkLeeClassFrames(templateLook) : undefined, [templateLook]);
+  const settings = <>
+    <ChalkLeeFrameGallery editor={editor} current={chalkLeeQuestionFrameName(layout, category, own)} classFrames={classFrames}
       onPick={choice => chalkLeeApplyStyle(editor, chalkLeeQuestionOwnLookTransaction(editor.state, question.id, {}, choice))} />
     {/* 普通题's numbers are the paper's: in words again, one has no look of its own unless its kind has. */}
     <ChalkLeeCategoryNumberLooks category={category} look={look} css={css} ordinary={layout?.questionNumbering}
@@ -405,6 +415,10 @@ function OneQuestionLook({ editor, body, css, category, name, look: templateLook
       </div>
     </section>
   </>;
+  return templateLook ? <>
+    <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} question={question} />
+    <ChalkLeeStyleParts>{settings}</ChalkLeeStyleParts>
+  </> : settings;
 }
 
 /** The four groups of choices one paragraph type has: 文字、段落、边框与底色、分页. */
@@ -459,17 +473,16 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, s
     {/* A heading level takes a look of its own, as the whole set of headings does. */}
     {headingLevel ? <ChalkLeeHeadingLevelStyles editor={editor} level={headingLevel} body={body} onPreview={onLookPreview} onNotice={onNotice} /> : null}
     <section className="chalklee-inspector-section" aria-label="文字">
-      <header>
-        <strong>文字</strong>
+      <ChalkLeePartHeader title="文字">
         {own ? <button type="button" className="chalklee-property-action" title={`去掉${name}的这些设置`}
           onClick={() => onApply(chalkLeeStyleResetTransaction(editor.state, styleKey))}>恢复默认</button> : null}
-      </header>
+      </ChalkLeePartHeader>
       <div className="chalklee-property-card">
         <ChalkLeeWordRows name={name} look={look} shown={shown} body={body} css={css} onPatch={onPatch} />
       </div>
     </section>
     <section className="chalklee-inspector-section" aria-label="段落">
-      <header><strong>段落</strong></header>
+      <ChalkLeePartHeader title="段落" />
       <div className="chalklee-property-card">
         {whole ? null : <AlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />}
         <ChalkLeeLineHeightRow name={name} look={look} shown={shown} onPatch={onPatch} />
@@ -498,7 +511,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, s
       </div>
     </section>}
     <section className="chalklee-inspector-section" aria-label="分页">
-      <header><strong>分页</strong></header>
+      <ChalkLeePartHeader title="分页" />
       <div className="chalklee-property-card">
         <ToggleRow label={whole ? "每道另起一页" : "段前分页"} checked={look.pageBreakBefore === true} onChange={on => onPatch({ pageBreakBefore: on ? true : null })} />
         {whole ? null : <ToggleRow label="与下段同页" checked={look.keepWithNext === true} onChange={on => onPatch({ keepWithNext: on ? true : null })} />}

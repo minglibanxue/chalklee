@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
+import { ChalkLeeChangedParts } from "./ChalkLeeStyleParts";
 import type { ChalkLeeColorScheme } from "./toolbarControls";
 
 /**
@@ -96,7 +97,7 @@ export interface ChalkLeeLookColour {
  */
 export function ChalkLeeLookChoices({ title, detail, label, current, all, colour, children }: {
   title: string;
-  /** Said beside the title, as 自定义 for a look none of these is. */
+  /** Said beside the title, as 自定义 for a look none of these is; 已改 for a part of a template's style changed since. */
   detail?: string | null;
   label: string;
   current?: unknown;
@@ -106,10 +107,12 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, colour
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const changed = useContext(ChalkLeeChangedParts)?.has(title);
+  const said = detail ?? (changed ? "已改" : null);
   return <section className="chalklee-inspector-section chalklee-look-choices-section" aria-label={title}>
     <header>
-      <strong>{title}</strong>
-      {detail ? <span>{detail}</span> : null}
+      <strong title={title}>{title}</strong>
+      {said ? <span>{said}</span> : null}
       <button type="button" className="chalklee-property-action chalklee-look-choices-toggle" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         {open ? <>收起<ChevronUp size={13} aria-hidden="true" /></> : <>全部<ChevronRight size={13} aria-hidden="true" /></>}
       </button>

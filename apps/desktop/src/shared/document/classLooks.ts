@@ -103,14 +103,17 @@ export function chalkLeeSameClassLook(left: ChalkLeeStyleTable | undefined, one:
   return sameChalkLeeValue(wholeClassLook(left, one, frames?.left), wholeClassLook(right, other, frames?.right));
 }
 
-/** How many settings two classes' looks differ in, a frame counting as one: the less, the likelier `one` was made from the other. */
-export function chalkLeeClassLookGap(left: ChalkLeeStyleTable | undefined, one: number, right: ChalkLeeStyleTable | undefined, other: number, frames?: ClassFrames): number {
+/**
+ * The settings two classes' looks differ in: `frame`, counting as one, `numberLook`, and a part's by the part,
+ * `stem.fontSizePt`, the whole question's `.fontSizePt`. The fewer, the likelier `one` was made from the other.
+ */
+export function chalkLeeClassLookChanges(left: ChalkLeeStyleTable | undefined, one: number, right: ChalkLeeStyleTable | undefined, other: number, frames?: ClassFrames): string[] {
   const settings = (table: ChalkLeeStyleTable | undefined, category: number, styles?: Record<string, unknown>) => {
     const { parts, ...rest } = wholeClassLook(table, category, styles, !isChalkLeeNumberedCategory(one));
     return new Map<string, unknown>([...Object.entries(rest), ...Object.entries(parts).flatMap(([part, look]) => Object.entries(look as object).map(([key, value]) => [`${part}.${key}`, value] as const))]);
   };
   const mine = settings(left, one, frames?.left), theirs = settings(right, other, frames?.right);
-  return [...new Set([...mine.keys(), ...theirs.keys()])].filter(key => !sameChalkLeeValue(mine.get(key), theirs.get(key))).length;
+  return [...new Set([...mine.keys(), ...theirs.keys()])].filter(key => !sameChalkLeeValue(mine.get(key), theirs.get(key)));
 }
 
 /** The classes a document's questions are of. */

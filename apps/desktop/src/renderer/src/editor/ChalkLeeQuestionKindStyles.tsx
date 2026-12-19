@@ -68,8 +68,16 @@ export function useChalkLeeQuestionKindLooks(editor: Editor, category: ChalkLeeQ
   return { looks, own, css, scope: `${GALLERY} ${scope}`, draw };
 }
 
+/** The frames a table's classes are drawn in, under the names of the classes, so a frame is called 二类 as the style it is of. */
+export function chalkLeeClassFrames({ styles, boxStyles }: Pick<ChalkLeeLayout, "styles" | "boxStyles">) {
+  return [CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(styles)].flatMap(category => {
+    const ref = styles?.categories?.[String(category)]?.boxStyleRef, style = ref ? boxStyles?.[ref] : undefined;
+    return style ? [{ name: chalkLeeClassStyleName(styles, category), style }] : [];
+  });
+}
+
 /**
- * 样式: the looks the document's template has for questions, the one this kind is drawn in among them. Taking one changes
+ * 线框的样式: the looks the document's template has for questions, the one this kind is drawn in among them. Taking one changes
  * all of the kind's look at once: its frame, number, words and answers; with a `question`, that one's alone.
  */
 export function ChalkLeeQuestionKindStyles({ editor, category, name, template, question }: {
@@ -83,11 +91,14 @@ export function ChalkLeeQuestionKindStyles({ editor, category, name, template, q
 }) {
   const { looks, css, scope, draw } = useChalkLeeQuestionKindLooks(editor, category, template);
   // A kind changed since stays at the style it is of, which taken again has it back whole.
-  const kind = question ? null : chalkLeeQuestionKindStyleOf(editor.state.doc, category, template);
-  const current = question ? chalkLeeOneQuestionLookOf(editor.state.doc, category, question.ownLook, template, name) : kind!.from;
+  const kind = chalkLeeQuestionKindStyleOf(editor.state.doc, category, template);
+  const alike = question ? chalkLeeOneQuestionLookOf(editor.state.doc, category, question.ownLook, template, name) : null;
+  // One with no look of its own is at its kind's style, changed or not.
+  const current = question?.ownLook ? alike : alike ?? kind.from;
+  const changed = question ? alike === null : kind.changed;
   return <div className={`${scope} chalklee-box-style-gallery chalklee-look-choices-host`}>
     <style>{css}</style>
-    <ChalkLeeLookChoices title="样式" detail={kind?.changed || current === null ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
+    <ChalkLeeLookChoices title={`${template.name}的样式`} detail={changed ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
       {looks.map(look => <button key={look.from} type="button" className="chalklee-box-style-thumb" aria-pressed={current === look.from}
         title={look.fits ? `${look.name}，适用于${look.fits}` : look.name}
         onClick={() => chalkLeeApplyStyle(editor, question ? chalkLeeOneQuestionLookTransaction(editor.state, question.id, template, look.from)
