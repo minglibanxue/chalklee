@@ -98,7 +98,7 @@ export function ChalkLeeQuestionKindStyles({ editor, category, name, template, q
   const changed = question ? alike === null : kind.changed;
   return <div className={`${scope} chalklee-box-style-gallery chalklee-look-choices-host`}>
     <style>{css}</style>
-    <ChalkLeeLookChoices title={`${template.name}的样式`} detail={changed ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
+    <ChalkLeeLookChoices whole title={`${template.name}的样式`} detail={changed ? "已改" : null} label={question ? "这道题的样式" : `${name}的样式`} current={current ?? ""}>
       {looks.map(look => <button key={look.from} type="button" className="chalklee-box-style-thumb" aria-pressed={current === look.from}
         title={look.fits ? `${look.name}，适用于${look.fits}` : look.name}
         onClick={() => chalkLeeApplyStyle(editor, question ? chalkLeeOneQuestionLookTransaction(editor.state, question.id, template, look.from)

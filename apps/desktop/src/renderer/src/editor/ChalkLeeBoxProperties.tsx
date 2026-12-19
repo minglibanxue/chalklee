@@ -374,7 +374,8 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
     </ChalkLeeLookChoices>
   </div>;
   const namePart = kind && !alone || numbering ? <section className="chalklee-inspector-section" aria-label="名称">
-    <header><strong>名称</strong></header>
+    {/* After the parts of a style a heading like theirs would make it one of them. */}
+    {looks.length ? null : <header><strong>名称</strong></header>}
     <div className="chalklee-property-card chalklee-box-numbering">
       {kind && !alone && boxKind ? <TypeNameRow value={boxKind.word} placeholder="名称" onChange={next => apply(chalkLeeRenameBoxKindTransaction(editor.state, boxKind.key, next))} /> : null}
       {numbering ? <>
@@ -429,7 +430,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       {/* The template's styles first, each the whole of a look, then what one is made of; what the kind is called is no part of it. */}
       {looks.length ? <>
         <div className={`${GALLERY} chalklee-look-choices-host`}>
-          <ChalkLeeLookChoices title={`${templateName ?? "模板"}的样式`} detail={currentLook ? styleChanged ? "已改" : null : "自定义"} label={`${name}的样式`} current={currentLook?.key ?? ""}>
+          <ChalkLeeLookChoices whole title={`${templateName ?? "模板"}的样式`} detail={currentLook ? styleChanged ? "已改" : null : "自定义"} label={`${name}的样式`} current={currentLook?.key ?? ""}>
             {looks.map(thumb => thumbOf(thumb, pick))}
           </ChalkLeeLookChoices>
         </div>

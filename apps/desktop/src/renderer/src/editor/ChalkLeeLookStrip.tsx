@@ -95,8 +95,10 @@ export interface ChalkLeeLookColour {
  * row of them, the one in use among them, as the templates are first in 排版; 全部 lays them all out, in their groups
  * where they come in groups (本文档、我的样式、预设), and a kind drawn in a colour has the colour under them.
  */
-export function ChalkLeeLookChoices({ title, detail, label, current, all, colour, children }: {
+export function ChalkLeeLookChoices({ title, whole = false, detail, label, current, all, colour, children }: {
   title: string;
+  /** The template's styles, over the parts one is made of (分项调整): a heading of the same level. */
+  whole?: boolean;
   /** Said beside the title, as 自定义 for a look none of these is; 已改 for a part of a template's style changed since. */
   detail?: string | null;
   label: string;
@@ -109,7 +111,7 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, colour
   const [open, setOpen] = useState(false);
   const changed = useContext(ChalkLeeChangedParts)?.has(title);
   const said = detail ?? (changed ? "已改" : null);
-  return <section className="chalklee-inspector-section chalklee-look-choices-section" aria-label={title}>
+  return <section className={`chalklee-inspector-section chalklee-look-choices-section${whole ? " chalklee-style-whole" : ""}`} aria-label={title}>
     <header>
       <strong title={title}>{title}</strong>
       {said ? <span>{said}</span> : null}

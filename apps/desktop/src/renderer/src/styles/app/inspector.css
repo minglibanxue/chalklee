@@ -656,16 +656,13 @@
    templates' do, and 全部 lays them out in their groups in its place. */
 .chalklee-look-choices-section > header > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chalklee-look-choices-section > header > span { flex: none; margin-left: auto; }
-/* 分项调整: what a template's style is made of, in one card under the styles. A line across the card parts them, a
-   shorter one the rows of each; their own cards are the card itself. */
-.chalklee-inspector-section:has(> .chalklee-style-parts) > header > .chalklee-property-action { height: 24px; margin: -3px -6px -3px 0; color: var(--cm-theme-accent-ink); font-weight: 400; }
-.chalklee-style-parts { display: flex; flex-direction: column; min-width: 0; border-radius: 10px; background: var(--cm-ui-group-surface); }
+/* A kind's page in a template's style has two levels of heading: the styles and 分项调整, what a style is made of, then
+   外框, 题号 and the rest, each over its own card as on every page. */
+.chalklee-inspector-section:is(.chalklee-style-whole, .chalklee-style-parts) > header > strong { color: var(--cm-ui-heading); font-size: var(--cm-font-size-body); font-weight: 600; line-height: 20px; }
+.chalklee-question-settings-panel:not(.chalklee-selection-properties) .chalklee-inspector-section.chalklee-style-parts { gap: 16px; margin-top: 16px; }
+.chalklee-style-parts > header { margin-bottom: -8px; }
+.chalklee-style-parts > header > .chalklee-property-action { margin-block: -2px; color: var(--cm-theme-accent-ink); font-weight: 400; }
 .chalklee-style-parts .chalklee-inspector-section { margin-top: 0; }
-.chalklee-style-parts > .chalklee-inspector-section, .chalklee-style-parts > .chalklee-look-choices-host > .chalklee-inspector-section { padding-top: 10px; }
-.chalklee-style-parts > .chalklee-inspector-section:not(:first-child) { border-top: .5px solid var(--cm-ui-divider); }
-.chalklee-style-parts .chalklee-property-card { background: transparent; }
-.chalklee-style-parts .chalklee-look-choices-all, .chalklee-style-parts .chalklee-look-choices-grid { padding: 0 10px 10px; }
-.chalklee-style-parts .chalklee-look-choices-all :is(.chalklee-inspector-section > header, .chalklee-box-style-group > small) { padding-inline: 0; }
 .chalklee-look-choices-section > header > .chalklee-look-choices-toggle { display: inline-flex; align-items: center; gap: 2px; width: auto; height: 24px; margin: -3px -6px -3px 0; color: var(--cm-theme-accent-ink); font-weight: 400; white-space: nowrap; }
 .chalklee-box-style-gallery.chalklee-look-choices-host { display: contents; }
 .chalklee-look-choices-all { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
