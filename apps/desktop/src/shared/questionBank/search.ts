@@ -10,6 +10,7 @@ import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { documentNote, questionNote } from "../document/note";
 import { questionCitation } from "../document/citation";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
+import { chalkLeeMarkMeanings } from "../document/textMarks";
 
 /**
  * A question's type as teachers name it (实验探究题, 单词拼写), from questionTypes.ts: the one set
@@ -652,15 +653,14 @@ function optionsOf(node: JsonNode): QuestionBankOption[] {
 // spacing, fonts, colors, image size) are left out: the editor normalizes them on
 // the first save of a converted paper, which must not flag untouched questions.
 const FINGERPRINT_ATTRS = new Set(["latex", "assetId", "label", "number", "score", "difficulty", "typeName", "tags", "colspan", "rowspan"]);
-const FINGERPRINT_MARKS = new Set(["bold", "italic", "underline", "strike", "superscript", "subscript"]);
 
 function questionFingerprint(node: unknown): unknown {
   if (!node || typeof node !== "object") return null;
-  const value = node as JsonNode & { text?: string; marks?: Array<{ type?: string }> };
+  const value = node as JsonNode & { text?: string; marks?: Array<{ type?: string; attrs?: Record<string, unknown> }> };
   const attrs = Object.entries(value.attrs ?? {})
     .filter(([key, attr]) => FINGERPRINT_ATTRS.has(key) && attr != null && attr !== "" && !(Array.isArray(attr) && !attr.length))
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-  const marks = (value.marks ?? []).map(mark => mark.type ?? "").filter(type => FINGERPRINT_MARKS.has(type)).sort();
+  const marks = chalkLeeMarkMeanings(value.marks);
   return [value.type ?? "", value.text ?? "", attrs, marks, (value.content ?? []).map(questionFingerprint)];
 }
 

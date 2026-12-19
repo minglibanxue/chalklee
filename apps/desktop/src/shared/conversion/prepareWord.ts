@@ -139,12 +139,13 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       const blank = !markdown && inline.text.match(/^\s*_{2,}\s*(\d{1,3})\s*_{2,}\s*$/);
       if (blank) { output.push({ type: "blank", attrs: { id: id(), label: blank[1], widthPt: Math.max(40, inline.text.trim().length * 5) } }); continue; }
       const marks: ChalkLeeMark[] = [];
-      for (const key of ["bold", "italic", "underline", "strike"] as const) if (inline.style[key]) marks.push({ type: key });
+      for (const key of ["bold", "italic", "underline", "strike"] as const) if (inline.style[key]) marks.push(key === "underline" && inline.style.wavy ? { type: key, attrs: { style: "wavy" } } : { type: key });
       if (inline.style.vertical) marks.push({ type: inline.style.vertical === "sub" ? "subscript" : "superscript" });
       const style = {
         ...(inline.style.font ? { fontFamily: inline.style.font } : {}),
         ...(inline.style.size ? { fontSizePt: inline.style.size * .75 } : {}),
-        ...(/^#[\da-f]{6}$/i.test(inline.style.color ?? "") ? { color: inline.style.color } : {})
+        ...(/^#[\da-f]{6}$/i.test(inline.style.color ?? "") ? { color: inline.style.color } : {}),
+        ...(inline.style.emphasis && inline.text.trim() ? { emphasis: "dot" as const } : {})
       };
       if (Object.keys(style).length) marks.push({ type: "textStyle", attrs: style });
       const text = (document.format === "doc" ? inline.text.replaceAll("〔配图或嵌入对象未显示〕", "[待核对]（配图或嵌入对象未提取）") : inline.text)

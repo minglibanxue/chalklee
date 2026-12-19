@@ -185,7 +185,7 @@ export function isPlausibleImportFormula(latex: string): boolean {
   // of a LaTeX command. Trimming then turns a broken \frac into plausible "rac".
   if (!latex.trim() || /[\u0000-\u0009\u000b-\u001f\u007f\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]|APAPAE.*[%!]/u.test(latex)) return false;
   // HTML styling inside LaTeX is printed as literal letters and brackets.
-  if (/<\/(?:u|b|strong|i|em|span)\s*>|<br\s*\/?>/i.test(latex)) return false;
+  if (/<\/(?:u|b|strong|i|em|span|wave|dot)\s*>|<br\s*\/?>/i.test(latex)) return false;
   let braces = 0;
   for (let index = 0; index < latex.length; index++) {
     if (latex[index] === "\\") { index++; continue; }

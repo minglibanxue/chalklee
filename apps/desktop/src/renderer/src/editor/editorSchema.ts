@@ -3,7 +3,9 @@ import { ChalkLeeGroupSolutionsExtension } from "./groupSolutions";
 import { Extension, Mark } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TextStyle } from "@tiptap/extension-text-style";
+import Underline from "@tiptap/extension-underline";
 import { chalkLeeSpanFontFamily } from "@chalklee/format";
+import { CHALKLEE_DOTS_STYLE, CHALKLEE_WAVY_STYLE } from "../../../shared/document/textMarks";
 import { chalkLeeToggleBold } from "./boldToggle";
 import Superscript from "@tiptap/extension-superscript";
 import Subscript from "@tiptap/extension-subscript";
@@ -44,7 +46,9 @@ const ChalkLeeTextStyle = TextStyle.extend({
       color: { default: null },
       backgroundColor: { default: null },
       // "normal": not bold where the text would be by default, as in a heading.
-      fontWeight: { default: null, parseHTML: element => /^(normal|400)$/.test(element.style.fontWeight) ? "normal" : null }
+      fontWeight: { default: null, parseHTML: element => /^(normal|400)$/.test(element.style.fontWeight) ? "normal" : null },
+      // "dot": 着重号, a dot under each character.
+      emphasis: { default: null, parseHTML: element => /dot|circle/.test(element.style.textEmphasisStyle) ? "dot" : null }
     };
   },
   renderHTML({ HTMLAttributes }) {
@@ -53,9 +57,23 @@ const ChalkLeeTextStyle = TextStyle.extend({
       HTMLAttributes.fontSizePt ? `font-size:${HTMLAttributes.fontSizePt}pt` : "",
       HTMLAttributes.color ? `color:${HTMLAttributes.color}` : "",
       HTMLAttributes.backgroundColor ? `background-color:${HTMLAttributes.backgroundColor}` : "",
-      HTMLAttributes.fontWeight === "normal" ? "font-weight:normal" : ""
+      HTMLAttributes.fontWeight === "normal" ? "font-weight:normal" : "",
+      HTMLAttributes.emphasis === "dot" ? CHALKLEE_DOTS_STYLE : ""
     ].filter(Boolean).join(";");
     return ["span", styles ? { style: styles } : {}, 0];
+  }
+});
+
+/** An underline, straight or a 波浪线. Underlining words with a 波浪线 makes it straight; it comes off from there. */
+const ChalkLeeUnderline = Underline.extend({
+  addAttributes: () => ({
+    style: {
+      default: null, parseHTML: element => element.style.textDecorationStyle === "wavy" ? "wavy" : null,
+      renderHTML: attributes => attributes.style === "wavy" ? { style: CHALKLEE_WAVY_STYLE } : {}
+    }
+  }),
+  addCommands() {
+    return { ...this.parent?.(), toggleUnderline: () => ({ commands }) => commands.toggleMark(this.name, { style: null }) };
   }
 });
 
@@ -111,8 +129,10 @@ export const chalkLeeExtensions = [
     code: false,
     horizontalRule: false,
     link: false,
+    underline: false,
     trailingNode: false
   }),
+  ChalkLeeUnderline,
   ChalkLeeBoldShortcut,
   ChalkLeeBlockStyleKeysExtension,
   ChalkLeeQuestionCategoryCursor,

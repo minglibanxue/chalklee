@@ -8,6 +8,7 @@ import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
 import { knowledgeKindForTitle, withKnowledgeBlocks } from "../questionBank/knowledgeBlocks";
 import { knowledgeItemsFrom, knowledgeOutline } from "../questionBank/knowledgeMarks";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
+import { chalkLeeMarksWith } from "../document/textMarks";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
 export type AgentContentPosition = { after: string } | { before: string } | { at: "start" | "end" };
@@ -357,7 +358,7 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
           const own: any[] = child.marks ?? [], parts: string[] = child.text.split(edit.find);
           count += parts.length - 1;
           const inserted = conciseInline(edit.replace, { text: (value, marks) => {
-            const all = [...own, ...marks.filter(mark => !own.some(existing => existing.type === mark.type))];
+            const all = marks.reduce<any[]>(chalkLeeMarksWith, own);
             return value ? [{ type: "text", text: value, ...(all.length ? { marks: all } : {}) }] : [];
           } });
           return parts.flatMap((part, index) => [...part ? [{ ...child, text: part }] : [], ...index < parts.length - 1 ? structuredClone(inserted) : []]);

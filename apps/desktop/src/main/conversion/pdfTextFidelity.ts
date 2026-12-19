@@ -486,7 +486,7 @@ export function applyScannedTextEdits(original: ImportTranscript, raw: string): 
     const line = original.markdown.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
     const offset = start - lineStart;
     const changed = line.slice(0, offset) + edit.after + line.slice(offset + edit.before.length);
-    if (Array.from(changed.matchAll(/(?<!\\)\$\$?([^$\n]+)\$\$?/g)).some(match => /<\/(?:u|b|strong|i|em|span)\s*>|<br\s*\/?>/i.test(match[1]))) {
+    if (Array.from(changed.matchAll(/(?<!\\)\$\$?([^$\n]+)\$\$?/g)).some(match => /<\/(?:u|b|strong|i|em|span|wave|dot)\s*>|<br\s*\/?>/i.test(match[1]))) {
       throw new Error("公式内部不能添加 HTML 样式标签；分式横线不是下划线，保留原有 LaTeX。确有公式强调时使用对应的 LaTeX 命令。");
     }
     const anchor = (text: string) => {

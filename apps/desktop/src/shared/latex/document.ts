@@ -466,9 +466,9 @@ class LatexConverter {
       else this.walk(content, output, { ...state, style: { ...state.style, underline: true } });
       return done();
     }
-    if (name === "uwave" || name === "CJKunderwave" || name === "CJKunderdot" || name === "underdot" || name === "dotemph" || name === "zhuozhong") {
-      this.warnings.add("加点字和波浪线暂时不能保留标记，已保留文字，请核对。");
-      this.walk(args.group() ?? "", output, state);
+    const wave = name === "uwave" || name === "CJKunderwave";
+    if (wave || name === "CJKunderdot" || name === "underdot" || name === "dotemph" || name === "zhuozhong") {
+      this.walk(args.group() ?? "", output, { ...state, style: { ...state.style, ...(wave ? { underline: true, wavy: true } : { emphasis: true }) } });
       return done();
     }
     if (name === "bfseries" || name === "bf") { state.style = { ...state.style, bold: true }; return done(); }

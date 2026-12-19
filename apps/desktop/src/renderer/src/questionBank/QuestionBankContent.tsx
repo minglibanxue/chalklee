@@ -81,6 +81,7 @@ type Node = { type?: string; text?: string; attrs?: Record<string, any>; marks?:
 
 const NEAR_BLACK = /^(#0{3}(0{3})?|black|rgb\(0,\s*0,\s*0\))$/i;
 /** The look a text run carries on the paper. Plain black follows the card, so it stays readable in dark appearance. */
+const WAVY: CSSProperties = { textDecoration: "underline wavy", textDecorationThickness: ".06em", textUnderlineOffset: ".16em" };
 function textRunStyle(attrs: Record<string, any> | undefined, bodySizePt: number | undefined): CSSProperties {
   const style: CSSProperties = {};
   if (attrs?.fontFamily) style.fontFamily = chalkLeeSpanFontFamily(String(attrs.fontFamily));
@@ -88,6 +89,7 @@ function textRunStyle(attrs: Record<string, any> | undefined, bodySizePt: number
   if (attrs?.fontSizePt && bodySizePt) style.fontSize = `${Number(attrs.fontSizePt) / bodySizePt}em`;
   if (attrs?.color && !NEAR_BLACK.test(String(attrs.color))) style.color = String(attrs.color);
   if (attrs?.backgroundColor) { style.backgroundColor = String(attrs.backgroundColor); style.color ??= "#000"; }
+  if (attrs?.emphasis === "dot") { style.textEmphasis = "filled dot"; style.textEmphasisPosition = "under right"; }
   return style;
 }
 const pt = (value: unknown) => typeof value === "number" && value !== 0 ? `${value}pt` : undefined;
@@ -162,7 +164,7 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
         for (const mark of node.marks ?? []) {
           if (mark.type === "bold") content = <strong>{content}</strong>;
           else if (mark.type === "italic") content = <em>{content}</em>;
-          else if (mark.type === "underline") content = <u>{content}</u>;
+          else if (mark.type === "underline") content = <u style={mark.attrs?.style === "wavy" ? WAVY : undefined}>{content}</u>;
           else if (mark.type === "strike") content = <s>{content}</s>;
           else if (mark.type === "superscript") content = <sup>{content}</sup>;
           else if (mark.type === "subscript") content = <sub>{content}</sub>;

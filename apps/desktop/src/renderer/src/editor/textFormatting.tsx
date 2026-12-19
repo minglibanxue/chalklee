@@ -81,6 +81,14 @@ export function setTextStyleAttribute(editor: Editor, attribute: ChalkLeeTextSty
   editor.view.focus();
 }
 
+/** Underlines that say different things: under one set of words one gives way to the other, and pressing it again takes it off. */
+export const chalkLeeUnderlineActive = (editor: Editor, wavy: boolean) => editor.isActive("underline", { style: wavy ? "wavy" : null });
+export const toggleChalkLeeWavyUnderline = (editor: Editor) => { editor.chain().focus().toggleMark("underline", { style: "wavy" }).run(); };
+
+/** 着重号: a dot under each selected character, on or off. */
+export const chalkLeeEmphasisActive = (editor: Editor) => editor.isActive("textStyle", { emphasis: "dot" });
+export const toggleChalkLeeEmphasis = (editor: Editor) => setTextStyleAttribute(editor, "emphasis", chalkLeeEmphasisActive(editor) ? null : "dot");
+
 /**
  * The toolbar's font for the selection, span by span as Word does: a Chinese face changes Chinese text, a Latin one
  * letters, each span keeping its face for the other; `null` puts that script back on the document's font.

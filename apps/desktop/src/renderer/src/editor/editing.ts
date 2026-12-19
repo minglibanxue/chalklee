@@ -89,7 +89,7 @@ export interface ChalkLeeInlineOptionSequence {
   options: ChalkLeeInlineOptionSlice[];
 }
 
-export type ChalkLeeTextStyleAttribute = "fontSizePt" | "fontFamily" | "color" | "backgroundColor" | "fontWeight";
+export type ChalkLeeTextStyleAttribute = "fontSizePt" | "fontFamily" | "color" | "backgroundColor" | "fontWeight" | "emphasis";
 
 export type ChalkLeeImageWidthPreset = "auto" | "small" | "medium" | "large" | "custom";
 
@@ -301,7 +301,8 @@ export function applyChalkLeeTextStyleAttributeToRange(
 ) {
   transaction.doc.nodesBetween(from, to, (node, position) => {
     // A formula in the line takes the face, size and color of the words around it, as its \text and Chinese show.
-    if (!node.isText && node.type.name !== "mathInline") return;
+    // Dots belong to words only.
+    if (!node.isText && (node.type.name !== "mathInline" || attribute === "emphasis")) return;
     const rangeFrom = Math.max(from, position);
     const rangeTo = Math.min(to, position + node.nodeSize);
     if (rangeFrom >= rangeTo) return;

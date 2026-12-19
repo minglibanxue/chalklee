@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeeStyleTable } from "@chalklee/format";
+import { chalkLeeMarksWithoutFont } from "./textMarks";
 
 /**
  * Paragraph formatting a style now owns. A paragraph that set any of these by hand wins over the style sheet with the
@@ -71,7 +72,7 @@ function takeWholeRunFont(node: Node): boolean {
   const key = JSON.stringify(first);
   if (!shared.every(mark => JSON.stringify(mark) === key)) return false;
   for (const run of runs) {
-    run.marks = (run.marks ?? []).filter(mark => (mark as { type?: unknown })?.type !== "textStyle");
+    run.marks = chalkLeeMarksWithoutFont((run.marks ?? []) as Array<{ type?: string; attrs?: Record<string, unknown> }>);
     // A run with no marks left says so by having none, as the editor writes it.
     if (!run.marks.length) delete run.marks;
   }

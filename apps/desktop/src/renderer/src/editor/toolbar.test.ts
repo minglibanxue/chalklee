@@ -108,6 +108,8 @@ describe("ChalkLee toolbar collapse levels", () => {
       ...metrics.itemWidths,
       italic: 30,
       underline: 30,
+      wavy: 30,
+      emphasis: 30,
       strike: 30,
       superscript: 30,
       subscript: 30,

@@ -1,14 +1,21 @@
 import type { ChalkLeeInlineNode, ChalkLeeMark } from "@chalklee/format";
+import { chalkLeeMarksWith } from "../document/textMarks";
 
 /**
  * The inline formatting of the concise content format that conversion transcripts and ChalkLee AI write
  * (main/agent/content.ts): $formula$, or $$formula$$ where it stands on a line of its own, bold as <b>, <strong> or **text**, italic as <i> or <em>, underline as <u>,
- * and <br> for a line break. Any other HTML stays text.
+ * a 波浪线 as <wave>, 着重号 as <dot>, and <br> for a line break. Any other HTML stays text.
  */
-const INLINE = /(?<!\\)(\$\$?)([^$\n]+)(?<!\\)\1|<(u|b|strong|i|em)>([\s\S]*?)<\/\3>|\*\*([^*\n]+)\*\*|(<br\s*\/?>)/g;
+const INLINE = /(?<!\\)(\$\$?)([^$\n]+)(?<!\\)\1|<(u|b|strong|i|em|wave|dot)>([\s\S]*?)<\/\3>|\*\*([^*\n]+)\*\*|(<br\s*\/?>)/g;
+
+/** What each tag says of the words in it. */
+export const CONCISE_MARKS: Readonly<Record<string, ChalkLeeMark>> = {
+  b: { type: "bold" }, strong: { type: "bold" }, i: { type: "italic" }, em: { type: "italic" }, u: { type: "underline" },
+  wave: { type: "underline", attrs: { style: "wavy" } }, dot: { type: "textStyle", attrs: { emphasis: "dot" } }
+};
 
 /** Whether text carries any of that formatting besides formulas. */
-export const hasConciseMarks = (text: string) => /<(u|b|strong|i|em)>[\s\S]*?<\/\1>|\*\*[^*\n]+\*\*|<br\s*\/?>/.test(text);
+export const hasConciseMarks = (text: string) => /<(u|b|strong|i|em|wave|dot)>[\s\S]*?<\/\1>|\*\*[^*\n]+\*\*|<br\s*\/?>/.test(text);
 
 export interface ConciseInlineOptions {
   /** Nodes for the plain text between the formatting, carrying the marks around it. */
@@ -25,8 +32,7 @@ export function conciseInline(text: string, options: ConciseInlineOptions, marks
     if (match[6]) output.push({ type: "hardBreak" });
     else if (match[1]) output.push({ type: "mathInline", attrs: { latex: match[1] === "$$" ? match[2].trim() : match[2] } });
     else {
-      const mark: ChalkLeeMark = { type: match[3] === "u" ? "underline" : match[3] === "i" || match[3] === "em" ? "italic" : "bold" };
-      output.push(...conciseInline(match[4] ?? match[5], options, marks.some(existing => existing.type === mark.type) ? marks : [...marks, mark]));
+      output.push(...conciseInline(match[4] ?? match[5], options, chalkLeeMarksWith(marks, CONCISE_MARKS[match[3] ?? "b"])));
     }
     end = match.index! + match[0].length;
   }

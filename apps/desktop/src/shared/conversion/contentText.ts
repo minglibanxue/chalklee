@@ -4,7 +4,7 @@ export function plainImportText(text: string): string {
   return text
     .replace(/&(?:nbsp|ensp|emsp|thinsp);|&#(?:160|819[2-9]|820[0-2]);|&#x(?:0*a0|200[0-9a]);/gi, " ")
     .replace(/<br\s*\/?\s*>/gi, "\n")
-    .replace(/<\/?(?:u|b|strong|i|em)>/gi, "")
+    .replace(/<\/?(?:u|b|strong|i|em|wave|dot)>/gi, "")
     .replace(/<div\s+style=["']text-align:\s*(?:left|center|right|justify);?["']\s*>([\s\S]*?)<\/div>/gi, "$1")
     .replace(/\*\*([^*\n]+)\*\*/g, "$1")
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")

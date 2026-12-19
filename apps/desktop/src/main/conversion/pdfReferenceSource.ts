@@ -15,6 +15,7 @@ import { cropImportFigure } from "./sharpFigures";
 import { pixelCropBox } from "./crop";
 import { restorePdfTextUnderlines } from "./pdfTextFormatting";
 import { QUESTION_CAPTION } from "./ocrTranscript";
+import { CONCISE_MARKS } from "../../shared/conversion/inlineText";
 
 // Printed numbers are source data. Markdown's list renumbering must not change them.
 const markdown = new MarkdownIt({ html: true, typographer: false }).use(markdownMath).disable("list");
@@ -129,13 +130,13 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
     };
     for (const token of tokens) {
       const style = token.type.match(/^(strong|em|s)_(open|close)$/);
-      const html = token.type === "html_inline" ? token.content.match(/^<(\/)?(u|b|strong|i|em|sup|sub)>$/i) : null;
+      const html = token.type === "html_inline" ? token.content.match(/^<(\/)?(u|b|strong|i|em|sup|sub|wave|dot)>$/i) : null;
       if (style || html) {
-        const type = style ? ({ strong: "bold", em: "italic", s: "strike" } as const)[style[1] as "strong" | "em" | "s"]
-          : ({ u: "underline", i: "italic", em: "italic", sup: "superscript", sub: "subscript" } as const)[html![2].toLowerCase() as "u"] ?? "bold";
+        const mark: ChalkLeeMark = style ? { type: ({ strong: "bold", em: "italic", s: "strike" } as const)[style[1] as "strong" | "em" | "s"] }
+          : CONCISE_MARKS[html![2].toLowerCase()] ?? { type: html![2].toLowerCase() === "sup" ? "superscript" : "subscript" };
         const closing = style ? style[2] === "close" : Boolean(html![1]);
-        if (closing) { const at = marks.map(mark => mark.type).lastIndexOf(type); if (at >= 0) marks.splice(at, 1); }
-        else marks.push({ type });
+        if (closing) { const at = marks.map(mark => mark.type).lastIndexOf(mark.type); if (at >= 0) marks.splice(at, 1); }
+        else marks.push(structuredClone(mark));
       } else if (token.type === "math_inline") result.push({ type: "mathInline", attrs: { latex: editorLatex(token.content) } });
       else if (token.type === "pdf_shape_blank") result.push({ type: "blank", attrs: { id: id(), shape: token.content as "box" | "circle" } });
       else if (token.type === "pdf_blank") result.push({ type: "blank", attrs: { id: id(), ...(token.content ? { label: token.content } : {}), widthPt: 60 } });

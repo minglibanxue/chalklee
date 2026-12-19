@@ -47,6 +47,7 @@ import { applyImportScores } from "./scores";
 import { applyExternalConversionTags, type EarlyTagging, type ExternalConversionTags, knowledgeVocabulary, placeConversionTags, placeKnowledgeTags, tagConvertedQuestions, type ConversionTagging } from "./tagging";
 import { tidyByRequirements } from "./requirements";
 import { recordDocumentVersion } from "../workspace/versions";
+import { chalkLeeMarksWithoutFont } from "../../shared/document/textMarks";
 
 const hash = (input: string | Uint8Array) => createHash("sha256").update(input).digest("hex");
 
@@ -284,7 +285,7 @@ function takePrintedAnswers(blocks: unknown[]): void {
  * A converted Word original takes ChalkLee's typography: fonts, sizes, colours,
  * line and paragraph spacing, indents and justification belong to the original's
  * layout and differ from paper to paper. Only what carries meaning stays:
- * emphasis, underlines and sub/superscripts, centred or right-aligned titles and
+ * emphasis, underlines, dots under words and sub/superscripts, centred or right-aligned titles and
  * signatures, and a reading passage's first-line indent (see keepPassageIndents).
  */
 function sourceFormatOnly(node: Record<string, any>): void {
@@ -294,7 +295,7 @@ function sourceFormatOnly(node: Record<string, any>): void {
       child.attrs = { id, ...(level !== undefined ? { level } : {}), ...(["center", "right"].includes(textAlign) ? { textAlign } : {}), ...(firstLineIndentPt > 0 ? { firstLineIndentPt } : {}) };
     }
     if (!Array.isArray(child.marks)) return;
-    child.marks = child.marks.filter((mark: { type: string }) => mark.type !== "textStyle");
+    child.marks = chalkLeeMarksWithoutFont(child.marks);
     if (!child.marks.length) delete child.marks;
   });
 }

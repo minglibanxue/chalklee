@@ -197,7 +197,7 @@ export function chalkLeeHeadingLevelLookOf(heading: ProseMirrorNode): ChalkLeeHe
   heading.descendants(node => { if (node.isText && node.text?.trim()) texts.push(node); });
   if (!texts.length) return null;
   const style = (node: ProseMirrorNode): Record<string, unknown> => node.marks.find(mark => mark.type.name === "textStyle")?.attrs ?? {};
-  const marked = (name: string) => texts.every(node => node.marks.some(mark => mark.type.name === name));
+  const marked = (name: string) => texts.every(node => node.marks.some(mark => mark.type.name === name && !mark.attrs.style));
   const look: ChalkLeeHeadingLevelLook = {};
   for (const key of STYLE_KEYS) {
     const value = style(texts[0])[key];

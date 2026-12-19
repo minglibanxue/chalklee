@@ -13,8 +13,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction, undoDepth } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, WandSparkles, X } from "lucide-react";
-import { DatabaseSearch } from "../ui/lucideBackports";
+import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, WandSparkles, X } from "lucide-react";
+import { DatabaseSearch, EmphasisDot } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
@@ -181,7 +181,7 @@ import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeExistingPictureEdit } from "./paragraphEdits";
 import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
-import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
+import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, chalkLeeEmphasisActive, chalkLeeUnderlineActive, toggleChalkLeeEmphasis, toggleChalkLeeWavyUnderline, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } from "./imageFiles";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
@@ -4964,7 +4964,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const activeBlock = editor ? currentTextBlock(editor) : null;
   const toolbarAlignment = editor ? activeTextAlignment(editor) : lastAlignmentAction;
   const markActive = (mark: string) => Boolean(caretPlaced && editor?.isActive(mark));
-  const additionalFontStyleActive = ["italic", "underline", "strike", "superscript", "subscript"].some(markActive);
+  const underlineActive = Boolean(caretPlaced && editor && chalkLeeUnderlineActive(editor, false));
+  const wavyActive = Boolean(caretPlaced && editor && chalkLeeUnderlineActive(editor, true));
+  const emphasisActive = Boolean(caretPlaced && editor && chalkLeeEmphasisActive(editor));
+  const additionalFontStyleActive = ["italic", "underline", "strike", "superscript", "subscript"].some(markActive) || emphasisActive;
   const activeLineHeight = activeBlock?.attrs.lineHeight == null
     ? ""
     : String(activeBlock.attrs.lineHeight);
@@ -5269,7 +5272,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             <ToolbarButton label="斜体" active={markActive("italic")} disabled={!editor} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolbarButton>
           ))}
           {flatSlot("underline", "fontSettings", 2, (
-            <ToolbarButton label="下划线" active={markActive("underline")} disabled={!editor} onClick={() => editor?.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolbarButton>
+            <ToolbarButton label="下划线" active={underlineActive} disabled={!editor} onClick={() => editor?.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolbarButton>
+          ))}
+          {flatSlot("wavy", "fontSettings", 2, (
+            <ToolbarButton label="波浪线" active={wavyActive} disabled={!editor} onClick={() => editor && toggleChalkLeeWavyUnderline(editor)}><SpellCheck2 size={15} /></ToolbarButton>
+          ))}
+          {flatSlot("emphasis", "fontSettings", 2, (
+            <ToolbarButton label="着重号" active={emphasisActive} disabled={!editor} onClick={() => editor && toggleChalkLeeEmphasis(editor)}><EmphasisDot size={15} /></ToolbarButton>
           ))}
           {flatSlot("strike", "fontSettings", 2, (
             <ToolbarButton label="删除线" active={markActive("strike")} disabled={!editor} onClick={() => editor?.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></ToolbarButton>
@@ -5305,7 +5314,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             {formatMenuOpen && editor ? (
               <div className="chalklee-font-settings-popover" role="menu" aria-label="更多字体设置">
                 <FontSettingMenuItem label="斜体" active={markActive("italic")} icon={<Italic size={15} />} onClick={() => editor.chain().focus().toggleItalic().run()} />
-                <FontSettingMenuItem label="下划线" active={markActive("underline")} icon={<UnderlineIcon size={15} />} onClick={() => editor.chain().focus().toggleUnderline().run()} />
+                <FontSettingMenuItem label="下划线" active={underlineActive} icon={<UnderlineIcon size={15} />} onClick={() => editor.chain().focus().toggleUnderline().run()} />
+                <FontSettingMenuItem label="波浪线" active={wavyActive} icon={<SpellCheck2 size={15} />} onClick={() => toggleChalkLeeWavyUnderline(editor)} />
+                <FontSettingMenuItem label="着重号" active={emphasisActive} icon={<EmphasisDot size={15} />} onClick={() => toggleChalkLeeEmphasis(editor)} />
                 <FontSettingMenuItem label="删除线" active={markActive("strike")} icon={<Strikethrough size={15} />} onClick={() => editor.chain().focus().toggleStrike().run()} />
                 <FontSettingMenuItem label="上标" active={markActive("superscript")} icon={<SuperscriptIcon size={15} />} onClick={() => editor.chain().focus().toggleSuperscript().run()} />
                 <FontSettingMenuItem label="下标" active={markActive("subscript")} icon={<SubscriptIcon size={15} />} onClick={() => editor.chain().focus().toggleSubscript().run()} />

@@ -40,3 +40,10 @@ export const DatabaseSearch = createLucideIcon("DatabaseSearch", [
   ["circle", { cx: "18", cy: "18", r: "3", key: "lens" }],
   ["ellipse", { cx: "12", cy: "5", rx: "9", ry: "3", key: "top" }]
 ]);
+
+/** 着重号: lucide's letter from `spell-check-2` over its `dot`. */
+export const EmphasisDot = createLucideIcon("EmphasisDot", [
+  ["path", { d: "m6 16 6-12 6 12", key: "letter" }],
+  ["path", { d: "M8 12h8", key: "bar" }],
+  ["circle", { cx: "12", cy: "20.5", r: "1", fill: "currentColor", key: "dot" }]
+]);

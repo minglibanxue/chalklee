@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { Bold, ChevronDown, Highlighter, Italic, Plus, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Underline as UnderlineIcon, Undo2 } from "lucide-react";
+import { Bold, ChevronDown, Highlighter, Italic, Plus, Redo2, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Underline as UnderlineIcon, Undo2 } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "../editor/boldToggle";
 import { insertTableAtCaret } from "../editor/caretInsertions";
@@ -7,7 +7,8 @@ import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "../editor/ChalkLe
 import { ChalkLeeTableSizePicker } from "../editor/ChalkLeeTableSizePicker";
 import { CHALKLEE_INSERT_COMMANDS, type ChalkLeeInsertCommandId } from "../editor/insertCommands";
 import { requestChalkLeeMathEdit } from "../editor/mathEditing";
-import { normalizeToolbarColor, setTextStyleAttribute } from "../editor/textFormatting";
+import { chalkLeeEmphasisActive, chalkLeeUnderlineActive, normalizeToolbarColor, setTextStyleAttribute, toggleChalkLeeEmphasis, toggleChalkLeeWavyUnderline } from "../editor/textFormatting";
+import { EmphasisDot } from "../ui/lucideBackports";
 import { ChalkLeeHighlightColorPalette, ChalkLeeTextColorPalette, ToolbarButton } from "../editor/toolbarControls";
 
 /**
@@ -18,10 +19,18 @@ const CARD_INSERT_COMMANDS = CHALKLEE_INSERT_COMMANDS.filter(command => ["math",
 const MARKS = [
   { mark: "italic", label: "斜体", Icon: Italic },
   { mark: "underline", label: "下划线", Icon: UnderlineIcon },
+  { mark: "wavy", label: "波浪线", Icon: SpellCheck2 },
+  { mark: "emphasis", label: "着重号", Icon: EmphasisDot },
   { mark: "strike", label: "删除线", Icon: Strikethrough },
   { mark: "superscript", label: "上标", Icon: SuperscriptIcon },
   { mark: "subscript", label: "下标", Icon: SubscriptIcon }
 ] as const;
+type CardMark = typeof MARKS[number]["mark"];
+const markActive = (editor: Editor, mark: CardMark) => mark === "wavy" || mark === "underline" ? chalkLeeUnderlineActive(editor, mark === "wavy")
+  : mark === "emphasis" ? chalkLeeEmphasisActive(editor) : editor.isActive(mark);
+const toggleMark = (editor: Editor, mark: CardMark) => mark === "wavy" ? toggleChalkLeeWavyUnderline(editor)
+  : mark === "underline" ? editor.chain().focus().toggleUnderline().run() : mark === "emphasis" ? toggleChalkLeeEmphasis(editor)
+  : editor.chain().focus().toggleMark(mark).run();
 type Menu = "insert" | "table" | "color" | "highlight" | null;
 
 /**
@@ -103,7 +112,7 @@ export function QuestionCardToolbar({ editor, label = "题目编辑工具栏", i
       <div className="chalklee-toolbar-group chalklee-toolbar-text-group">
         <ToolbarButton label="加粗" active={chalkLeeBoldActive(editor.state)} onClick={() => editor.chain().focus().command(({ state, dispatch }) => chalkLeeToggleBold(state, dispatch)).run()}><Bold size={15} /></ToolbarButton>
         {MARKS.map(({ mark, label, Icon }) => (
-          <ToolbarButton key={mark} label={label} active={editor.isActive(mark)} onClick={() => editor.chain().focus().toggleMark(mark).run()}><Icon size={15} /></ToolbarButton>
+          <ToolbarButton key={mark} label={label} active={markActive(editor, mark)} onClick={() => toggleMark(editor, mark)}><Icon size={15} /></ToolbarButton>
         ))}
       </div>
       <i className="chalklee-toolbar-separator" aria-hidden="true" />

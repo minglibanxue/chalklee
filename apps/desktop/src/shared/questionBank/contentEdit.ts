@@ -1,6 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { lonePicture, type CardAnchorChange } from "./cardSources";
 import { subQuestionRoleOf } from "./questionTypes";
+import { chalkLeeMarkMeanings } from "../document/textMarks";
 
 /** A question or a part of one, as saved in a document. */
 export interface QuestionContentNode {
@@ -63,7 +64,6 @@ export function questionPicturePath(id: string, mediaType: string): string {
 export interface QuestionContentSaveResult { papers: number; undoId: string | null; different: string[]; failed: string[]; error: string | null }
 
 const CONTENT_ATTRS = ["latex", "label", "answer", "colspan", "rowspan", "svg", "origin"];
-const CONTENT_MARKS = new Set(["bold", "italic", "underline", "strike", "superscript", "subscript"]);
 const FACE_REGIONS = ["questionMaterial", "questionStem", "optionGroup"];
 const SOLUTION_REGIONS = ["questionAnswer", "questionAnalysis"];
 const REGION_ORDER = ["questionMaterial", "questionStem", "optionGroup", "subQuestionList", ...SOLUTION_REGIONS];
@@ -91,14 +91,14 @@ function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes, re
   const assetId = node.attrs?.assetId;
   if (assetId) attrs.push(["asset", hashes.get(String(assetId)) ?? `id:${assetId}`]);
   if (redraws && node.attrs?.redraw) attrs.push(["redraw", node.attrs.redraw.svg]);
-  const marks = (node.marks ?? []).map(mark => mark.type ?? "").filter(type => CONTENT_MARKS.has(type)).sort();
+  const marks = chalkLeeMarkMeanings(node.marks);
   // Empty answer lines are page layout; only words written on them are content.
   const children = (node.type === "answerLines" ? (node.content ?? []).filter(hasContent) : node.content ?? []);
   const shaped: unknown[] = [];
   let run = null as { text: string; marks: string } | null;
   for (const child of children) {
     if (child.type === "text") {
-      const childMarks = (child.marks ?? []).map(mark => mark.type ?? "").filter(type => CONTENT_MARKS.has(type)).sort().join(" ");
+      const childMarks = chalkLeeMarkMeanings(child.marks).join(" ");
       if (run?.marks === childMarks) run.text += child.text ?? "";
       else { run = { text: child.text ?? "", marks: childMarks }; shaped.push(run); }
     } else { run = null; shaped.push(contentShape(child, hashes, redraws)); }

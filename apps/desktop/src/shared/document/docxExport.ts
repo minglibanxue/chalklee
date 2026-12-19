@@ -23,6 +23,7 @@ import {
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
+import { chalkLeeIsWavy } from "./textMarks";
 
 export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
@@ -185,18 +186,19 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       switch (mark.type) {
         case "bold": return ["<w:b/>"];
         case "italic": return ["<w:i/>"];
-        case "underline": return ['<w:u w:val="single"/>'];
+        case "underline": return [`<w:u w:val="${chalkLeeIsWavy(mark) ? "wave" : "single"}"/>`];
         case "strike": return ["<w:strike/>"];
         case "superscript": case "subscript": return [`<w:vertAlign w:val="${mark.type}"/>`];
         case "textStyle": {
-          const { fontFamily, fontSizePt, color: foreground, backgroundColor, fontWeight } = mark.attrs;
+          const { fontFamily, fontSizePt, color: foreground, backgroundColor, fontWeight, emphasis } = mark.attrs;
           return [
             fontFamily ? docxInlineRunFonts(fontFamily) : "",
             // "Not bold" turns off the bold a heading's style gives it.
             ...(fontWeight === "normal" ? ['<w:b w:val="0"/>', '<w:bCs w:val="0"/>'] : []),
             ...(fontSizePt ? [`<w:sz w:val="${Math.round(fontSizePt * 2)}"/>`, `<w:szCs w:val="${Math.round(fontSizePt * 2)}"/>`] : []),
             foreground ? `<w:color w:val="${color(foreground)}"/>` : "",
-            backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(backgroundColor, "FFFFFF")}"/>` : ""
+            backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(backgroundColor, "FFFFFF")}"/>` : "",
+            emphasis === "dot" ? '<w:em w:val="dot"/>' : ""
           ];
         }
         default: return [];

@@ -117,7 +117,7 @@ function handLookOf(node: ProseMirrorNode, key: string, fontsAround: readonly st
       const value = style(texts[0])[field];
       return value != null && value !== "" && texts.every(text => style(text)[field] === value) ? value : null;
     };
-    const marked = (name: string) => texts.every(text => text.marks.some(mark => mark.type.name === name));
+    const marked = (name: string) => texts.every(text => text.marks.some(mark => mark.type.name === name && !mark.attrs.style));
     const family = shared("fontFamily");
     const families = typeof family === "string" ? familiesOf(family, fontsAround) : null;
     if (families) { patch.fontFamilies = families; runs.styleFields.push("fontFamily"); }
