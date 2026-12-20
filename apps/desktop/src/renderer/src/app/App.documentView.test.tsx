@@ -22,7 +22,7 @@ vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, 
   useEffect(() => { if (active) { reportSaved = onSaved; reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
   useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
   return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button>
-    {split ? <button aria-label={split.shown ? "关闭分屏" : "分屏"} onClick={split.onToggle} /> : null}{libraryBeside ? <button aria-label="分屏搜索" onClick={libraryBeside.onToggle} /> : null}</div>;
+    {split ? <button aria-label={split.shown ? "关闭分屏" : "分屏"} onClick={split.onToggle} /> : null}{libraryBeside ? <button aria-label={libraryBeside.shown ? "关闭分屏搜索" : "分屏搜索"} onClick={libraryBeside.onToggle} /> : null}</div>;
 } }));
 vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
 vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width, page }: any) => <aside data-testid="inspector" data-page={page} style={{ width, display: hidden ? "none" : undefined }} /> }));
@@ -856,7 +856,7 @@ describe("independent browser document view", () => {
       await mount(false);
       await click(inEditor(target.path, "分屏搜索"));
       expect(strips()).toEqual([["另一个", "目标 文档"], ["全部题目"]]);
-      await click(inEditor(target.path, "关闭分屏"));
+      await click(inEditor(target.path, "关闭分屏搜索"));
       expect(strips()).toEqual([["另一个", "目标 文档"]]);
 
       await click(document.querySelector('.app-titlebar [aria-label="本地搜索"]'));
@@ -864,8 +864,24 @@ describe("independent browser document view", () => {
       expect(strips()).toEqual([["另一个", "目标 文档", "全部题目"]]);
       await click(inEditor(target.path, "分屏搜索"));
       expect(strips()).toEqual([["另一个", "目标 文档"], ["全部题目"]]);
-      await click(inEditor(target.path, "分屏搜索"));
+      await click(inEditor(target.path, "关闭分屏搜索"));
       expect([strips(), shown()]).toEqual([[["另一个", "目标 文档", "全部题目"]], [target.path]]);
+    });
+
+    it("lights one of 分屏 and 分屏搜索, for what is beside the document, and changes over when the other is pressed", async () => {
+      await mount(false);
+      const lit = () => ["分屏搜索", "分屏"].filter(name => inEditor(target.path, `关闭${name}`));
+      await click(inEditor(target.path, "分屏搜索"));
+      expect(lit()).toEqual(["分屏搜索"]);
+      await click(inEditor(target.path, "分屏"));
+      expect([lit(), strips()[1]]).toEqual([["分屏"], ["全部题目", "新标签页"]]);
+      await click(inEditor(target.path, "分屏搜索"));
+      expect([lit(), strips()[1]]).toEqual([["分屏搜索"], ["全部题目"]]);
+
+      await click(tabNamed("另一个").querySelector(".unified-tab-target"));
+      await click(inEditor(other.path, "关闭分屏搜索"));
+      expect([strips(), shown()]).toEqual([[["另一个", "目标 文档"]], [other.path]]);
+      expect(inEditor(other.path, "关闭分屏")).toBeNull();
     });
 
     it("brings searches back among the documents", async () => {

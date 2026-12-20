@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import {
-  areaTabs, changeArea, currentTabId, EMPTY_DOCUMENT_AREA, joinArea, moveInArea, reorderInArea, restoreArea, showDocumentInArea, showInArea, showSearchBesideInArea, showSearchInArea, tuckSearchInArea,
+  areaTabs, changeArea, currentTabId, EMPTY_DOCUMENT_AREA, joinArea, moveInArea, putSearchesAwayInArea, reorderInArea, restoreArea, showDocumentInArea, showInArea, showSearchBesideInArea, showSearchInArea, tuckSearchInArea,
   type DocumentArea
 } from "./documentArea";
 import { blankTabId, createTab, type OpenTab } from "./tabs";
@@ -156,6 +156,37 @@ describe("searches among the documents' tabs", () => {
     const alone = tuckSearchInArea(showSearchBesideInArea(areaOf(open("a.chalklee")), "s1"), "s1");
     expect(alone.view.shown).toEqual({ main: "a.chalklee", beside: null });
     expect(strip(alone)).toEqual(["a.chalklee", "s1"]);
+  });
+
+  it("puts every search beside the document away at once", () => {
+    const split = showInArea(areaOf(open("a.chalklee"), open("b.chalklee", "beside")), "a.chalklee");
+    const own = moveInArea(showSearchInArea(split, "s1"), "s1", "beside");
+    const covered = showSearchBesideInArea(showSearchBesideInArea(showInArea(own, "a.chalklee"), "s1"), "s2");
+    expect(covered.view.shown).toEqual({ main: "a.chalklee", beside: "s2" });
+    const back = putSearchesAwayInArea(covered, "beside");
+    expect(back.view).toMatchObject({ shown: { main: "a.chalklee", beside: "b.chalklee" }, focus: "main", current: "main" });
+    expect(strip(back, "beside")).toEqual(["b.chalklee", "s1"]);
+
+    const alone = showSearchBesideInArea(showSearchInArea(showInArea(areaOf(open("a.chalklee"), open("b.chalklee")), "a.chalklee"), "s1"), "s1");
+    const ended = putSearchesAwayInArea(showSearchBesideInArea(alone, "s2"), "beside");
+    expect(strip(ended)).toEqual(["a.chalklee", "b.chalklee", "s1"]);
+    expect(ended.view).toMatchObject({ shown: { main: "a.chalklee", beside: null }, focus: "main" });
+  });
+
+  it("ends the split around the document when the searches put away were on the main side", () => {
+    const area = showSearchBesideInArea(areaOf(open("a.chalklee", "main"), open("b.chalklee", "beside")), "s1");
+    const alone = changeArea(area, { tabs: area.tabs.slice(1) });
+    expect(alone.view.shown).toEqual({ main: "s1", beside: "b.chalklee" });
+    const ended = putSearchesAwayInArea(alone, "main");
+    expect(ended.searches).toEqual([]);
+    expect(ended.view).toMatchObject({ shown: { main: "b.chalklee", beside: null }, focus: "main", current: "main" });
+  });
+
+  it("takes the place of an empty tab beside the document", () => {
+    const split = changeArea(areaOf(open("a.chalklee")), { blanks: { main: false, beside: true } });
+    const searching = showSearchBesideInArea(showInArea(split, blankTabId("beside")), "s1");
+    expect(strip(searching, "beside")).toEqual(["s1"]);
+    expect(searching.view.shown).toEqual({ main: "a.chalklee", beside: "s1" });
   });
 
   it("stands alone when the document across from it closes", () => {

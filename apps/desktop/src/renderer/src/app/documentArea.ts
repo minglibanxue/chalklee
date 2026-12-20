@@ -184,9 +184,11 @@ export function showSearchInArea(area: DocumentArea, id: string, side?: SplitSid
 export function showSearchBesideInArea(area: DocumentArea, id: string): DocumentArea {
   const documentId = currentTabId(area), side = area.tabs.find(tab => tab.file.fileId === documentId)?.side;
   if (!side) return showSearchInArea(area, id);
-  const open = isSearch(area, id) ? moveInArea(area, id, otherSide(side), null, false)
-    : changeArea(area, { searches: [...area.searches, { id, side: otherSide(side), passing: true }] });
-  return showInArea(showInArea(open, documentId), id);
+  const across = otherSide(side), open = isSearch(area, id) ? moveInArea(area, id, across, null, false)
+    : changeArea(area, { searches: [...area.searches, { id, side: across, passing: true }] });
+  const shown = showInArea(showInArea(open, documentId), id);
+  // An empty tab in front there was to choose what goes beside the document, which is now this.
+  return area.view.shown[across] === blankTabId(across) ? changeArea(shown, { blanks: { ...shown.blanks, [across]: false } }) : shown;
 }
 
 /**
@@ -200,6 +202,19 @@ export function tuckSearchInArea(area: DocumentArea, id: string): DocumentArea {
   if (under !== null) return showInArea(area, under);
   const documentId = currentTabId(area), joined = moveInArea(area, id, otherSide(item.side));
   return documentId === null ? joined : showInArea(joined, documentId);
+}
+
+/**
+ * Puts away every search on a side, whose document comes back in front; with none there the split ends. Ones opened
+ * for the document across close and the teacher's own keep their tabs. The document across stays current.
+ */
+export function putSearchesAwayInArea(area: DocumentArea, side: SplitSide): DocumentArea {
+  const under = lastDocumentOn(area, side), across = otherSide(side);
+  const view = { ...area.view, focus: across, shown: { ...area.view.shown, [side]: under } };
+  return changeArea({ ...area, view }, {
+    searches: area.searches.flatMap(search => search.side !== side ? [search] : search.passing ? [] : [under === null ? { ...search, side: across } : search]),
+    ...(under === null ? { blanks: { ...area.blanks, [side]: false } } : {})
+  });
 }
 
 /**
@@ -253,6 +268,7 @@ export function useDocumentArea() {
       showSearch: (id: string, side?: SplitSide) => setArea(current => showSearchInArea(current, id, side)),
       showSearchBeside: (id: string) => setArea(current => showSearchBesideInArea(current, id)),
       tuckSearch: (id: string) => setArea(current => tuckSearchInArea(current, id)),
+      putSearchesAway: (side: SplitSide) => setArea(current => putSearchesAwayInArea(current, side)),
       closeSearches: (shouldClose: (search: AreaSearch) => boolean) => setArea(searchesWhere(search => !shouldClose(search))),
       /** A search opened for the split that the teacher has made their own stays once it ends. */
       claimSearches: (ids: readonly string[]) => setArea(current => current.searches.some(search => search.passing && ids.includes(search.id))

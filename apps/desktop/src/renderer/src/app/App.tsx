@@ -192,7 +192,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [connectRemoteOpen, setConnectRemoteOpen] = useState(false);
   /** The tree's context menu opens the header's workspace menu. */
   const [workspaceMenuRequest, setWorkspaceMenuRequest] = useState<number | null>(null);
-  const { area, areaRef, restore: restoreAreaTabs, setTabs, setSearches, setActiveTabId, setBlankTabOpen, showDocument, showSearch, showSearchBeside, tuckSearch, closeSearches, claimSearches, joinSides, pressSide, moveTab, reorderTab } = useDocumentArea();
+  const { area, areaRef, restore: restoreAreaTabs, setTabs, setSearches, setActiveTabId, setBlankTabOpen, showDocument, showSearch, showSearchBeside, tuckSearch, putSearchesAway, closeSearches, claimSearches, joinSides, pressSide, moveTab, reorderTab } = useDocumentArea();
   const tabs = area.tabs;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -2310,7 +2310,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     followUpPlaceRef.current = place;
   }, []);
 
-  // 分屏搜索 and 分屏 stay on the toolbar of either side; pressing one takes its side up first.
+  // 分屏搜索 and 分屏 stay on the toolbar of either side, and the one for what is beside the document is lit.
   const libraryBesideControl = useMemo(() => documentOnly ? undefined : { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() }, [documentOnly, bankShown]);
   /** The original beside the document, at the place being checked or else where the caret is. */
   function compareOriginal(original?: WorkspaceFileNode) {
@@ -2323,8 +2323,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (original && original.fileId !== file?.fileId) openSourceBeside(activeTab, original, {});
     else if (file) openSourceBeside(activeTab, file, checking ?? cursorPlace ?? {}, checking);
   }
-  /** 分屏 on the toolbar: an empty side to choose from, or both sides' documents back in one. */
+  /**
+   * 分屏 on the toolbar, for another document beside this one: an empty tab to choose it from, or, with a search there,
+   * the document behind it. Pressed again, the tabs of both sides go back in one strip.
+   */
   function toggleSplit() {
+    if (bankSide) {
+      const behind = lastDocumentOn(area, bankSide);
+      if (behind === null) { showBlankTab(bankSide); return; }
+      activateTab(behind);
+      setActiveTabId(activeTabId);
+      return;
+    }
     if (pairShown) { joinSides(); return; }
     if (!canFitSourceBeside(productBodyRef.current?.clientWidth ?? bodyWidth)) { notify("窗口太窄，放不下分屏，把窗口拉宽一些再试"); return; }
     if (!splitOpen) showBlankTab("beside");
@@ -2332,7 +2342,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
   const toggleSplitRef = useRef(toggleSplit);
   toggleSplitRef.current = toggleSplit;
-  const splitControl = useMemo(() => documentOnly || phone ? undefined : { shown: pairShown, onToggle: () => toggleSplitRef.current() }, [documentOnly, phone, pairShown]);
+  const splitControl = useMemo(() => documentOnly || phone ? undefined : { shown: pairShown && !bankShown, onToggle: () => toggleSplitRef.current() }, [documentOnly, phone, pairShown, bankShown]);
 
   useEffect(() => { setBankPlacedCards({}); setBankPlacedKnowledge({}); }, [workspace?.root.path]);
 
@@ -2386,7 +2396,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    */
   function toggleLibraryBeside() {
     const tab = activeTab;
-    if (bankShown) { closeBankBeside(); return; }
+    if (bankSide) {
+      const away = new Set(area.searches.filter(search => search.side === bankSide).map(search => search.id));
+      putSearchesAway(bankSide);
+      setReplacingSearches(current => new Set([...current].filter(id => !away.has(id))));
+      setBankPinned(null);
+      return;
+    }
     if (!tab) return;
     // One opened before comes over as it was left; more are started from an empty tab.
     const open = lastSearch(otherSide(currentSide)) ?? lastSearch();
