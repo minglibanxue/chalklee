@@ -308,6 +308,7 @@ const LAYOUT_ASSETS_WAIT_MS = 1500;
 /** The print preview mounts the editor without the desktop bridge. */
 const modAltKey = (key: number | string) => `${window.chalkLee?.platform === "darwin" ? "⌥⌘" : "Ctrl+Alt+"}${key}`;
 const typesetKey = () => modAltKey("L");
+const questionKindKey = (digit: number) => `${window.chalkLee?.platform === "darwin" ? "⌥" : "Alt+"}${digit}`;
 
 /** The parts of questions a selection is in, innermost first, as `questionParts` gives them. */
 function selectionQuestionParts(selection: EditorState["selection"]): QuestionPart[] {
@@ -5879,7 +5880,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           </div>
           {editor ? <ChalkLeeNumberPrefix editor={editor} paperRef={paperRef} active={active} /> : null}
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
-            shortcut={modAltKey} typesetKey={typesetKey()} onTypeset={typesetPick}
+            shortcut={modAltKey} kindShortcut={questionKindKey} typesetKey={typesetKey()} onTypeset={typesetPick}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}
         </div>
         {basketDropLine ? <div className="chalklee-basket-drop-line" style={basketDropLine} aria-hidden="true" /> : null}

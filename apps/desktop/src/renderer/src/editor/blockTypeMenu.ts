@@ -82,9 +82,10 @@ const frameOptions = (frames: readonly ChalkLeeBoxKindChoice[], more: boolean, o
 const newKind = (value: string, group: string, placeholder: string, maxLength: number): AppSelectOption => ({ value, label: "新种类", group, action: true, input: { placeholder, maxLength } });
 
 /** The document's kinds of question, those every document offers and those the teacher added; then ＋ 新种类. */
-function questionOptions(state: EditorState, remembered: readonly string[], valueOf: (category: number) => string, enabled: (category: number) => boolean): AppSelectOption[] {
-  const listed = chalkLeeDocumentCategories(state.doc).map(category => ({
-    value: valueOf(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: QUESTIONS, disabled: !enabled(category)
+function questionOptions(state: EditorState, remembered: readonly string[], valueOf: (category: number) => string, enabled: (category: number) => boolean, shortcut?: (digit: number) => string): AppSelectOption[] {
+  const listed = chalkLeeDocumentCategories(state.doc).map((category, place) => ({
+    value: valueOf(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: QUESTIONS, disabled: !enabled(category),
+    ...shortcut && place <= 9 ? { title: `快捷键 ${shortcut(place)}` } : {}
   }));
   const names = new Set(listed.map(option => option.label));
   const common = CHALKLEE_COMMON_QUESTION_KINDS.filter(kind => !names.has(kind.name));
@@ -167,14 +168,16 @@ export function chalkLeeQuestionTypeValue(category: unknown): string {
 }
 
 /** The choices for a whole question: each kind of question, and 正文 when it can go back to the words it was read from. */
-export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, look = null, typeset = null, kinds = [] }: {
+export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, look = null, typeset = null, kinds = [], shortcut }: {
   unmarkable: boolean; look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null; kinds?: readonly string[];
+  /** How the menu writes the key of a kind by its place, as ⌥1. */
+  shortcut?(digit: number): string;
 }): AppSelectOption[] {
   return [
     // The paragraph of the question the caret is in, formatted by hand: its part (题干, 答案…) can take its look.
     ...lookOptions(look),
     ...typesetOption(typeset),
-    ...questionOptions(state, kinds, chalkLeeQuestionTypeValue, () => true),
+    ...questionOptions(state, kinds, chalkLeeQuestionTypeValue, () => true, shortcut),
     { value: "paragraph", label: "正文", group: " ", disabled: !unmarkable, title: "不再算作题目，题号和内容留在原处" }
   ];
 }

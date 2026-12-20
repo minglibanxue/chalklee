@@ -100,5 +100,7 @@ describe("the type tag's menu for a question", () => {
     expect(labels(options)).toEqual(["普通题", "例题", "练习", "变式", "新种类", "正文"]);
     expect(options.find(option => option.label === "正文")?.disabled).toBe(true);
     expect(chalkLeeQuestionTypeOptions(state, { unmarkable: true }).find(option => option.label === "正文")?.disabled).toBe(false);
+    // Each kind the document has says its key; the common ones it does not have yet have none.
+    expect(chalkLeeQuestionTypeOptions(state, { unmarkable: true, shortcut: digit => `Alt+${digit}` }).map(option => option.title).slice(0, 4)).toEqual(["快捷键 Alt+0", "快捷键 Alt+1", "快捷键 Alt+2", undefined]);
   });
 });

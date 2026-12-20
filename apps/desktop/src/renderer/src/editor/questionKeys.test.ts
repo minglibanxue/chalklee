@@ -2,7 +2,7 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { history, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it, vi } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
@@ -34,7 +34,8 @@ function paper(...content: ProseMirrorNode[]) {
     composing: false, get state() { return state; }, dispatch: (transaction: Transaction) => { state = state.apply(transaction); },
     dom: { dispatchEvent: (event: CustomEvent) => { said.push(event.detail); return true; } }
   };
-  const config = (ChalkLeeQuestionKeysExtension as unknown as { config: { addKeyboardShortcuts(): Record<string, () => boolean> } }).config;
+  const config = (ChalkLeeQuestionKeysExtension as unknown as { config: { addKeyboardShortcuts(): Record<string, () => boolean>; addProseMirrorPlugins(): Array<{ props: { handleKeyDown(view: unknown, event: unknown): boolean } }> } }).config;
+  const plugin = config.addProseMirrorPlugins()[0];
   return {
     said,
     /** Puts the caret in one question, or selects from one to another. */
@@ -42,6 +43,8 @@ function paper(...content: ProseMirrorNode[]) {
       const start = find(state.doc, `${from}_text`).position + 1;
       state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, start, to ? find(state.doc, `${to}_text`).position + 2 : start)));
     },
+    selectWhole(id: string) { state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, find(state.doc, id).position))); },
+    press: (code: string, more: Record<string, unknown> = {}) => plugin.props.handleKeyDown(view, { code, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false, repeat: false, ...more }),
     clear: () => config.addKeyboardShortcuts.call({ editor: { view } } as never)["Mod-9"](),
     undo: () => undo(state, transaction => { state = state.apply(transaction); }),
     attrs: (id: string) => find(state.doc, id).node.attrs,
@@ -50,6 +53,54 @@ function paper(...content: ProseMirrorNode[]) {
 }
 
 vi.stubGlobal("CustomEvent", class { detail: unknown; constructor(_type: string, init: { detail: unknown }) { this.detail = init.detail; } });
+
+describe("设题目种类的快捷键", () => {
+  it("Alt+1 设为例题、Alt+2 设为练习、Alt+0 改回普通题，手动编号让给种类，一步可撤销", () => {
+    const page = paper(question("q1", fixed("12"), { ownLook: { numberLook: "pill" } }), question("q2", auto));
+    page.select("q1");
+    expect(page.press("Digit1")).toBe(true);
+    expect(page.attrs("q1")).toMatchObject({ category: 2, number: auto, ownLook: null });
+    expect(page.attrs("q2").category).toBeNull();
+    page.undo();
+    expect(page.attrs("q1")).toMatchObject({ category: null, number: fixed("12"), ownLook: { numberLook: "pill" } });
+    page.press("Digit2");
+    expect(page.attrs("q1").category).toBe(3);
+    page.press("Digit0");
+    expect(page.attrs("q1").category).toBeNull();
+  });
+
+  it("选中几道题一起设；已经是这一种的不变；小题里按的是整道题", () => {
+    const page = paper(question("q1", auto), question("q2", auto, { category: 2 }), group("g", auto, question("g1", auto), question("g2", auto)), question("q3", auto));
+    page.select("q1", "g1");
+    page.press("Digit1");
+    expect(["q1", "q2", "g", "g1", "q3"].map(id => page.attrs(id).category)).toEqual([2, 2, 2, null, null]);
+    page.undo();
+    page.select("g2");
+    page.press("Digit2");
+    expect(["g", "g2"].map(id => page.attrs(id).category)).toEqual([3, null]);
+    // 选中整道题后可以接着换。
+    page.selectWhole("q3");
+    page.press("Digit1");
+    page.press("Digit2");
+    expect(page.attrs("q3").category).toBe(3);
+    const before = page.state;
+    expect(page.press("Digit2")).toBe(true);
+    expect(page.state).toBe(before);
+  });
+
+  it("文档自己的种类接在后面；题外、没有这一种、小键盘和其他组合键照常输入", () => {
+    const page = paper(paragraph("p_text"), question("q1", auto), question("q2", auto, { category: 7 }));
+    page.select("q1");
+    expect(page.press("Digit3")).toBe(true);
+    expect(page.attrs("q1").category).toBe(7);
+    expect(page.press("Digit4")).toBe(false);
+    expect(page.press("Numpad1")).toBe(false);
+    for (const more of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { isComposing: true }, { altKey: false }]) expect(page.press("Digit1", more)).toBe(false);
+    expect(page.attrs("q1").category).toBe(7);
+    page.select("p");
+    expect(page.press("Digit1")).toBe(false);
+  });
+});
 
 describe("取消手动编号", () => {
   it("光标所在的题改回自动编号，不显示的不动，一步可撤销", () => {
