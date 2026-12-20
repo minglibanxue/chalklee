@@ -63,7 +63,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-conversion-fallback", "余额不足时自动切换", "转换模型或文字识别余额用完时，改用已添加的其他配置继续转换", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "换模型", "转换", "文字识别", "ocr"]),
   ai("ai-conversion-requirements", "转换要求", "选填，用自然语言写下额外要求，每次转换后自动按此整理", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "prompt"]),
   // Opens an empty AI model configuration at its provider dropdown.
-  { ...ai("ai-provider", "添加 AI 大模型配置", "DeepSeek、Kimi、智谱、MiniMax、OpenAI 等 AI 大模型", ["添加配置", "新增", "新建", "类型", "AI 大模型", "AI 模型", "大模型", "服务商", "provider", "OCR", "百度", "Claude", "GLM", "兼容服务", "命令行", "cli", "doubao", ...AI_PROVIDER_PRESETS.map(preset => preset.label)], "new"), id: "ai-add" },
+  { ...ai("ai-provider", "添加 AI 大模型配置", "DeepSeek、Kimi、智谱、MiniMax、OpenAI 等 AI 大模型", ["添加配置", "新增", "新建", "类型", "AI 大模型", "AI 模型", "大模型", "服务商", "provider", "OCR", "百度", "Claude", "GLM", "兼容服务", "命令行", "cli", "doubao", "agy", ...AI_PROVIDER_PRESETS.map(preset => preset.label)], "new"), id: "ai-add" },
   ai("ai-name", "配置名称", "选择模型时显示，默认使用提供商名称，手动输入后保持不变", ["名称", "重名", "改名"], "current"),
   ai("ai-provider", "提供商", "配置使用的服务商", ["服务商", "提供商", "provider", "切换"], "current"),
   { ...ai("ai-bailian-plan", "服务方案", "阿里云百炼按量付费或 Token Plan", ["百炼", "token plan", "套餐", "方案", "计费"], "current"),
@@ -75,7 +75,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-base-url", "接口地址", "Base URL，选择提供商后自动填好", ["endpoint", "base url", "url", "地址", "服务地址", "接口"], "current"),
   ai("ai-model", "模型", "配置使用的模型，需支持图片输入，可选择或直接填写模型 ID", ["model", "模型 ID", "模型id", "模型名称", "模型列表", "切换", "图像", "视觉", "识图", "截图", "图片"], "current"),
   ai("ai-api", "接口格式", "OpenAI 与 OpenAI Compatible 可选 Chat Completions 或 Responses，自定义服务也可选 Anthropic Messages", ["api", "协议", "兼容", "格式", "completions", "responses"], "current"),
-  ai("ai-command", "程序位置", "Claude Code、Codex 等命令行工具的安装位置，留空时自动查找", ["cli", "命令行", "路径", "安装位置", "可执行文件", "claude", "codex", "豆包 CLI", "doubao"], "current"),
+  ai("ai-command", "程序位置", "Claude Code、Codex 等命令行工具的安装位置，留空时自动查找", ["cli", "命令行", "路径", "安装位置", "可执行文件", "claude", "codex", "豆包 CLI", "doubao", "antigravity", "agy"], "current"),
   ai("ai-proxy", "网络代理", "不使用代理、跟随系统代理或自定义代理", ["proxy", "代理", "socks", "http", "vpn", "网络"], "current"),
   ai("ai-test", "测试连接", "向所选模型发送一条简短消息，检查 Key、地址和模型是否可用", ["测试", "连接", "检查", "test"], "current"),
   remote("remote-enabled", "允许其他设备访问", "同一局域网或 Tailscale 网络中的设备用浏览器打开这台电脑的工作区", ["远程", "远程访问", "局域网", "tailscale", "浏览器", "网页", "手机", "平板", "ipad", "其他设备", "另一台电脑", "开关"]),

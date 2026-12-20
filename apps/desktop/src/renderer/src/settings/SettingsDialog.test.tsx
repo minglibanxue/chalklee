@@ -1286,7 +1286,7 @@ describe("settings window", () => {
 
   it.each([
     ["codex", "Codex"], ["claude-code", "Claude Code"], ["codebuddy", "CodeBuddy"], ["doubao-cli", "豆包"],
-    ["opencode", "OpenCode"], ["cursor", "Cursor"], ["qoder", "Qoder"]
+    ["antigravity", "Antigravity"], ["opencode", "OpenCode"], ["cursor", "Cursor"], ["qoder", "Qoder"]
   ])("refreshes %s models on open and supports picking a model or following the CLI", async (provider, name) => {
     const follow = `跟随 ${name} 设置`;
     const { chalkLee } = await mount();

@@ -17,6 +17,7 @@ import openrouter from "../assets/ai-providers/openrouter.svg";
 import ollama from "../assets/ai-providers/ollama.svg";
 import claudeCode from "../assets/ai-providers/claudecode-color.svg";
 import codex from "../assets/ai-providers/codex-color.svg";
+import antigravity from "../assets/ai-providers/antigravity-color.svg";
 import codebuddy from "../assets/ai-providers/codebuddy-color.svg";
 import doubao from "../assets/external-apps/doubao-work.png";
 import opencode from "../assets/ai-providers/opencode.svg";
@@ -46,6 +47,7 @@ const LOGOS: Record<AiProviderId, { src: string; monochrome?: boolean } | null> 
   custom: null,
   "claude-code": { src: claudeCode },
   codex: { src: codex },
+  antigravity: { src: antigravity },
   codebuddy: { src: codebuddy },
   "doubao-cli": { src: doubao },
   opencode: { src: opencode, monochrome: true },

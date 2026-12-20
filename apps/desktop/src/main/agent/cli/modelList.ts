@@ -3,7 +3,7 @@ import { AI_API_THINKING_ORDER, type AiThinkingLevel } from "../../../shared/set
 
 export interface CliModelThinking {
   levels: AiThinkingLevel[];
-  /** Cursor selects reasoning by choosing a different, explicitly listed model ID. */
+  /** Some tools select reasoning by choosing a different, explicitly listed model ID. */
   modelByLevel?: Partial<Record<AiThinkingLevel, string>>;
 }
 
@@ -50,7 +50,7 @@ function openCode(catalog: CliCatalog, lines: string[]) {
 }
 
 /** Match only siblings the tool actually lists, never synthesize a model name from a chosen level. */
-function cursorVariants(catalog: CliCatalog) {
+function modelVariants(catalog: CliCatalog) {
   const families = new Map<string, Partial<Record<AiThinkingLevel, string>>>();
   for (const id of catalog.models.keys()) {
     // These clients take a model ID, so a level without a corresponding ID cannot be applied.
@@ -102,9 +102,19 @@ function parseRows(catalog: CliCatalog, lines: string[]) {
   }
 }
 
-export function parseModelList(catalog: CliCatalog, provider: "cursor" | "qoder" | "opencode" | "doubao-cli", output: string[]) {
+export function parseModelList(catalog: CliCatalog, provider: "cursor" | "qoder" | "opencode" | "doubao-cli" | "antigravity", output: string[]) {
   const lines = output.map(stripVTControlCharacters);
   if (provider === "opencode") return openCode(catalog, lines);
+  if (provider === "antigravity") {
+    // agy models prints one tab-separated ID and label per row. Settings store the label.
+    for (const line of lines) {
+      const [id, label] = line.trim().split(/\t+/);
+      if (!label) continue;
+      addModel(catalog, id);
+      if (catalog.current === label) catalog.current = id;
+    }
+    return modelVariants(catalog);
+  }
   if (provider === "doubao-cli") {
     for (const line of lines) {
       let reply;
@@ -122,5 +132,5 @@ export function parseModelList(catalog: CliCatalog, provider: "cursor" | "qoder"
     return;
   }
   parseRows(catalog, lines);
-  if (provider === "cursor") cursorVariants(catalog);
+  if (provider === "cursor") modelVariants(catalog);
 }

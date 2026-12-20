@@ -24,7 +24,7 @@ export interface CliImage { path: string; mimeType: string; data: string }
 export type CliBlock = { type: "text"; text: string } | { type: "image"; image: CliImage };
 
 export interface CliRunInput {
-  provider: Exclude<AiCliProviderId, "doubao-cli">;
+  provider: Exclude<AiCliProviderId, "doubao-cli" | "antigravity">;
   model: string;
   reasoning?: AiThinkingLevel;
   systemPrompt: string;

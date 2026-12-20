@@ -635,10 +635,12 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
     <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps, conversionHandOff) : undefined} />
     <SettingsGroup footnote={form.provider === "doubao-cli"
       ? "豆包可能保留对话和原稿内容，也可能读取工作区外的本机文件。"
-      : !service && isDeepSeekService(form.baseUrl)
-        ? "保存后会自动补齐 DeepSeek OCR 和 DeepSeek 搜索，可在“模型和服务”中分别修改或删除。"
-        : !service && isZhipuCnService(form.baseUrl)
-          ? "保存后会自动补齐智谱 GLM-OCR 和智谱联网搜索，可在“模型和服务”中分别修改或删除。" : undefined}>
+      : form.provider === "antigravity"
+        ? "Antigravity 可能保留对话和原稿内容。"
+        : !service && isDeepSeekService(form.baseUrl)
+          ? "保存后会自动补齐 DeepSeek OCR 和 DeepSeek 搜索，可在“模型和服务”中分别修改或删除。"
+          : !service && isZhipuCnService(form.baseUrl)
+            ? "保存后会自动补齐智谱 GLM-OCR 和智谱联网搜索，可在“模型和服务”中分别修改或删除。" : undefined}>
       <SettingsRow id="ai-provider" label="提供商">
         <AppSelect className="settings-select" label="提供商" value={providerOption} options={providerOptions("model")} menuWidth={260}
           renderOptionIcon={option => <ServiceIcon value={option.value} />}

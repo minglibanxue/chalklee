@@ -8,7 +8,7 @@ export type AiProviderId =
   | "ollama" | "openai-compatible" | "anthropic-compatible" | "custom" | AiCliProviderId;
 
 /** Coding tools installed on this computer that run ChalkLee AI's conversations with the account they are signed in to. */
-export type AiCliProviderId = "claude-code" | "codex" | "codebuddy" | "doubao-cli" | "opencode" | "cursor" | "qoder";
+export type AiCliProviderId = "claude-code" | "codex" | "codebuddy" | "doubao-cli" | "antigravity" | "opencode" | "cursor" | "qoder";
 
 /** Providers that run separate sites per region; keys from one site do not work on the other. */
 export interface AiProviderRegion {
@@ -217,6 +217,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     { id: "claude-code", label: "Claude Code CLI", mark: "C", description: "使用本机 Claude Code 登录的账号", cli: { programs: ["claude"], login: "claude", pictures: true } },
     { id: "codebuddy", label: "CodeBuddy CLI", mark: "B", description: "使用本机 CodeBuddy Code 登录的账号", cli: { programs: ["codebuddy", "cbc"], login: "codebuddy", pictures: true } },
     { id: "doubao-cli", label: "豆包 CLI", mark: "豆", description: "使用本机豆包 CLI 登录的账号", cli: { programs: ["doubao"], login: "doubao login", pictures: true } },
+    { id: "antigravity", label: "Antigravity CLI", mark: "A", description: "使用本机 Antigravity CLI 登录的账号", cli: { programs: ["agy"], login: "agy login", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
     { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli", "qoder"], login: "qodercli" } }

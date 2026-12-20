@@ -10,6 +10,7 @@ import { effectiveThinking } from "../modelThinking";
 import { serviceTurns } from "../../conversion/serviceTurns";
 import { appLog } from "../../diagnostics/log";
 import { cliErrorMessage, cliLaunch, readCodexServers, type CliBlock, type CliImage } from "./agents";
+import { runAntigravity } from "./antigravity";
 import { askDoubaoTask } from "./doubaoTasks";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
@@ -236,6 +237,13 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
       const execute = async () => {
         const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath };
         const signal = AbortSignal.any([outer, stopper.signal, quiet.signal, ...late ? [late] : []]);
+        if (setup.provider === "antigravity") {
+          return runAntigravity({ program, env, signal }, { ...input, blocks: request.blocks }, event => {
+            heard();
+            if (event.type === "usage") usage = { ...emptyUsage(), input: event.input, output: event.output, totalTokens: event.input + event.output };
+            handle(event);
+          });
+        }
         if (setup.provider === "doubao-cli") {
           try {
             const reply = await askDoubaoTask({ program, env, model: setup.model, reasoning: input.reasoning }, {

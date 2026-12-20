@@ -4,6 +4,7 @@ import path from "node:path";
 import { AI_CLI_DEFAULT_MODEL, AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId } from "../../../shared/settings/aiProviders";
 import { cliSearchPath, resolveCliProgram, runCliProcess, type CliProcessOptions } from "./process";
 import { cliErrorMessage } from "./agents";
+import { antigravityModel } from "./antigravity";
 import { addCodeBuddyModel, addModel, parseModelList, type CliCatalog, type CliModelThinking } from "./modelList";
 
 export type { CliModelThinking } from "./modelList";
@@ -127,9 +128,10 @@ async function readCatalog(provider: AiCliProviderId, command?: string): Promise
         if (size > 16 * 1024 * 1024) stop.abort();
         else lines.push(line);
       } });
-      let result = await list(provider === "opencode" ? ["models", "--verbose", "--pure"]
+      if (provider === "antigravity") catalog.current = await antigravityModel();
+      let result = await list(provider === "antigravity" ? ["models"] : provider === "opencode" ? ["models", "--verbose", "--pure"]
         : provider === "doubao-cli" ? ["model", "list", "--json"] : ["--list-models"]);
-      if (provider === "doubao-cli" && !result.aborted && result.code !== 0) {
+      if ((provider === "doubao-cli" || provider === "antigravity") && !result.aborted && result.code !== 0) {
         const error = json(lines.at(-1) ?? "")?.error;
         throw new Error(cliErrorMessage(provider, error?.message ?? (typeof error === "string" ? error : result.stderr)));
       }

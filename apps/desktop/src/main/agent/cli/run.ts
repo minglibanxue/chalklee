@@ -8,6 +8,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import type { ChalkLeeTool } from "../tools/toolKit";
 import { cliErrorMessage, cliLaunch, cliToolName, readCodexServers, type CliImage } from "./agents";
+import { runAntigravity } from "./antigravity";
 import { runDoubao } from "./doubao";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
@@ -154,6 +155,9 @@ export async function runCliTurn(options: CliTurnOptions): Promise<void> {
     };
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: searchPath };
     if (provider === "doubao-cli") return runDoubao({ program, env, signal }, { ...input, attachments }, handle);
+    if (provider === "antigravity") return runAntigravity({ program, env, signal }, {
+      ...input, blocks: [{ type: "text", text: input.prompt }, ...options.images]
+    }, handle);
     const images: CliImage[] = [];
     for (const [index, image] of options.images.entries()) {
       const file = path.join(directory, `picture-${index + 1}.${IMAGE_EXTENSIONS[image.mimeType] ?? "png"}`);
