@@ -523,6 +523,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [questionRevealRequest, setQuestionRevealRequest] = useState<{ fileId: string; questionId: string; terms?: QuestionBankHighlight } | null>(null);
   // A heading or box to go to once its document is open, as for a piece of knowledge from 本地搜索.
   const [blockRevealRequest, setBlockRevealRequest] = useState<{ fileId: string; nodeId: string } | null>(null);
+  // A document chosen in the tree to be kept as a template, asked for a name once it is open.
+  const [saveTemplateRequest, setSaveTemplateRequest] = useState<string | null>(null);
   // The library beside the paper listing questions for knowledge just put in, while it keeps that search.
   const [knowledgeBeside, setKnowledgeBeside] = useState<{ searchId: string; title: string; placed: readonly string[] } | null>(null);
   // Knowledge put on papers from the list beside them in this session: paper path -> first block id -> card key.
@@ -2696,6 +2698,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     window.setTimeout(() => controller.goToOutline(request.nodeId), 160);
   }, [blockRevealRequest, activeTabId, viewerOwnerId, viewerController, outline, previewState.pageCount]);
 
+  useEffect(() => {
+    if (!saveTemplateRequest) return;
+    // Turned away from before it opened, it is not asked when it is next looked at.
+    if (activeTabId !== saveTemplateRequest) { setSaveTemplateRequest(null); return; }
+    if (viewerOwnerId !== saveTemplateRequest || !viewerController?.saveAsTemplate || previewState.pageCount === 0) return;
+    setSaveTemplateRequest(null);
+    viewerController.saveAsTemplate();
+  }, [saveTemplateRequest, activeTabId, viewerOwnerId, viewerController, previewState.pageCount]);
+
   const workspaceRootPath = workspace?.root.path ?? null;
   const refreshRecentWorkspaces = useCallback(() => {
     if (documentOnly) return;
@@ -3914,7 +3925,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const release = await prepareWorkspaceEditors(path, true);
         release();
         return (await window.chalkLee.readDocument(path)).data;
-      }
+      },
+      onSaveAsTemplate: file => { openFile(file); setSaveTemplateRequest(file.fileId); showPlace("documents"); }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onOpenBeside: phone ? undefined : openFileBeside,

@@ -357,6 +357,8 @@ export interface PreviewController {
   captureDormantView?(): DormantPaperView | null;
   /** ChalkLee editors only: select a question, mark the search terms in it and bring the first match into view. */
   revealQuestion?(questionId: string, terms?: { words: readonly string[]; tokens: readonly string[] }): void;
+  /** ChalkLee editors only: ask for a name to keep the document's look under, as a template of the teacher's own. */
+  saveAsTemplate?(): void;
   /** ChalkLee editors only: a question's topics and type as the paper has them now, for the library beside it. */
   questionReplaceRequest?(questionId: string): import("../editor/questionReplace").QuestionReplaceRequest | null;
   /** ChalkLee editors only: go to a place a conversion left to check, a numbered question or a page kept as an image; false when it is gone. */

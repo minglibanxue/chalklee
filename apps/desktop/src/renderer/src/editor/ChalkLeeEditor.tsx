@@ -149,7 +149,7 @@ import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, c
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
 import { chalkLeeTableStyleAttributes } from "../../../shared/document/tableLooks";
-import type { ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
+import { ChalkLeeSaveAsTemplate, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeFollowsLayout, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeRestoresLayout, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeTakenTemplate, useChalkLeeSavedLayouts } from "./savedLayouts";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -1552,6 +1552,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     window.addEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, follow);
     return () => window.removeEventListener(CHALKLEE_LAYOUT_SAVED_EVENT, follow);
   }, [editor, isSample, applyLayout, followsTemplate, inPalette, filePath]);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   // Which style each kind of block is drawn in is said by the blocks, not the layout.
   const kindLooks = editor ? JSON.stringify(chalkLeeBoxKinds(editor.state.doc).map(kind => [kind.key, kind.style])) : "";
   const looks = useMemo<ChalkLeeDocumentLooks | undefined>(() => editor ? {
@@ -4698,6 +4699,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       scroller.scrollTo({ top: Math.max(0, pageTopInScroll - 14), behavior: "smooth" });
     },
     revealQuestion,
+    ...(isSample ? {} : { saveAsTemplate: () => setSavingTemplate(true) }),
     questionReplaceRequest: (questionId: string) => editor && !editor.isDestroyed ? chalkLeeQuestionReplaceRequest(editor.state, questionId) : null,
     knowledgeReplaceRequest: (knowledgeId: string) => {
       const span = knowledgeSpansRef.current.find(item => item.id === knowledgeId);
@@ -5639,6 +5641,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
+      {looks && savingTemplate ? <ChalkLeeSaveAsTemplate looks={looks} onClose={() => setSavingTemplate(false)} /> : null}
       {editor && figureRedraws && visible ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
       </div>
       {shownOriginal && visible ? <PictureOriginalPanel key={shownOriginal.id} read={readShownOriginal} area={scrollerRef} onAsk={checkShownOriginal} onClose={() => setShownOriginal(null)} /> : null}

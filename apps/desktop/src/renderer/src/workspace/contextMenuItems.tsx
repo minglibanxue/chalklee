@@ -30,6 +30,8 @@ export interface WorkspaceTreeFileActions {
   onMerge?(files: WorkspaceFileNode[]): void;
   /** Set by the tree: asks where to split, then splits. */
   onSplit?(file: WorkspaceFileNode): void;
+  /** Opens the document, whose editor alone knows how it looks, and asks for a name to keep that look under. */
+  onSaveAsTemplate?(file: WorkspaceFileNode): void;
 }
 
 /** PDFs and ChalkLee can be merged and split: their pages and questions come apart exactly. */
@@ -141,6 +143,8 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
       { value: "rename", label: "重命名", icon: <Pencil size={14} />, shortcut: "F2", disabled: editing, onSelect: () => fileActions.onRename(node) }
     );
     if (fileActions.onSplit && combinableFile(node)) contextItems.push({ value: "split", label: "拆分", icon: <SquareSplitVertical size={14} />, disabled: editing, onSelect: () => fileActions.onSplit!(node) });
+    if (fileActions.onSaveAsTemplate && node.kind === "file" && node.extension === "chalklee") contextItems.push({ value: "save-as-template", label: "存为模板…", icon: <LayoutTemplate size={14} />,
+      disabled: editing, onSelect: () => fileActions.onSaveAsTemplate!(node) });
   }
   // Where this computer offers its file manager, another device saves the files themselves.
   if (onDownload) {

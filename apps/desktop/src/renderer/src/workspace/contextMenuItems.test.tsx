@@ -31,6 +31,19 @@ describe("文件树的用模板新建", () => {
 
   it("leaves a document's own menu as it was", () => {
     expect(labels(menu(document))).not.toContain("用模板新建…");
-    expect(labels(menu(document))).not.toContain("另存为模板…");
+  });
+});
+
+describe("文件树的存为模板", () => {
+  const menuWith = (node: WorkspaceFileNode | WorkspaceDirectoryNode, extra: Partial<WorkspaceTreeFileActions>) =>
+    workspaceContextMenuItems({ root, node, fileActions: { ...actions(), ...extra }, onOpen: vi.fn() });
+  it("offers a ChalkLee document, and only one, to be kept as a template", () => {
+    const onSaveAsTemplate = vi.fn();
+    menuWith(document, { onSaveAsTemplate }).find(item => item.label === "存为模板…")!.onSelect();
+    expect(onSaveAsTemplate).toHaveBeenCalledWith(document);
+    for (const node of [folder, { ...document, name: "原稿.pdf", extension: "pdf" } as WorkspaceFileNode]) {
+      expect(menuWith(node, { onSaveAsTemplate }).map(item => item.label)).not.toContain("存为模板…");
+    }
+    expect(menuWith(document, { onSaveAsTemplate, busy: true }).find(item => item.label === "存为模板…")!.disabled).toBe(true);
   });
 });

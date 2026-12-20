@@ -138,6 +138,19 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
   );
 }
 
+/** 存为模板 chosen for a document in the file tree: its naming dialog alone, whatever the panels beside the paper show. */
+export function ChalkLeeSaveAsTemplate({ looks, onClose }: { looks: ChalkLeeDocumentLooks; onClose(): void }) {
+  const { saved, save, dialog } = useChalkLeeTemplateLibrary(looks, onClose);
+  const asked = useRef(false);
+  useEffect(() => {
+    // The teacher's templates are known by then, so the name suggested is not one of theirs.
+    if (!saved || asked.current) return;
+    asked.current = true;
+    save();
+  });
+  return dialog;
+}
+
 type Tile = { layout: ChalkLeeLayout; saved: boolean };
 
 /**
@@ -150,7 +163,7 @@ type Tile = { layout: ChalkLeeLayout; saved: boolean };
  * The teacher's templates as the document sees them: which one it took and whether it was changed since, and keeping
  * its look as a new template or writing it back into its own. The gallery and 排版's toolbar both use it.
  */
-export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
+export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks, onSaveClosed?: () => void) {
   const library = window.chalkLee;
   const [saved, setSaved] = useChalkLeeSavedLayouts();
   // 存为模板先起名字，可以连文档内容一起存：用它新建的文档从这些内容开始。
@@ -167,7 +180,7 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
   // A look not in the gallery as it is, or in other colours, can be kept for later papers.
   const canSave = Boolean(library && saved && (!taken || changed || palette && looks.coloured));
   const save = () => {
-    const base = !looks.current ? "我的模板" : taken ? `${looks.current} 副本` : looks.current;
+    const base = !looks.current || looks.current === CHALKLEE_NO_LAYOUT ? "我的模板" : taken ? `${looks.current} 副本` : looks.current;
     let name = base.slice(0, NAME_LIMIT);
     for (let index = 2; names.has(name); index++) name = `${base.slice(0, NAME_LIMIT - 4)}（${index}）`;
     const withContent = looks.withContent?.();
@@ -175,6 +188,7 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
   };
   const savedAs = (name: string) => {
     setSaving(null);
+    onSaveClosed?.();
     library?.listLayouts?.().then(setSaved).catch(() => undefined);
     looks.adopt(name);
     looks.notice(`已存为我的模板“${name}”`);
@@ -186,7 +200,7 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
       .catch(fail("更新"));
   };
   const dialog = saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
-    onSaved={savedAs} onClose={() => setSaving(null)} /> : null;
+    onSaved={savedAs} onClose={() => { setSaving(null); onSaveClosed?.(); }} /> : null;
   // What can be done with one template, from the row in 排版 as from the gallery. The teacher's own can be edited, renamed
   // and deleted; a built-in one copied to edit, except 无, which has nothing to copy.
   const [menuAt, setMenuAt] = useState<{ layout: ChalkLeeLayout; x: number; y: number } | null>(null);

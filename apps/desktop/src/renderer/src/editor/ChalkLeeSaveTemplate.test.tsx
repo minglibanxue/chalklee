@@ -1,9 +1,10 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChalkLeeRootNode } from "@chalklee/format";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
+import { ChalkLeeSaveAsTemplate, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
 
 let root: Root;
@@ -94,3 +95,19 @@ describe("存为模板", () => {
   });
 });
 
+describe("存为模板 from the file tree", () => {
+  it("asks once for a name not yet taken, and says when it is done with", async () => {
+    const onClose = vi.fn(), adopt = vi.fn(), kept = vi.fn(() => ({ name: "无" }));
+    const looks = { current: "无", own: { name: "无" }, kept, palette: null, coloured: false, looksLike: () => true, adopt, notice: vi.fn() } as unknown as ChalkLeeDocumentLooks;
+    await act(async () => { root.render(<StrictMode><ChalkLeeSaveAsTemplate looks={looks} onClose={onClose} /></StrictMode>); });
+    // A document in no template is not a copy of one called 无.
+    expect(input().value).toBe("我的模板（2）");
+    expect(kept).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    await proceed();
+    expect(saveLayout).toHaveBeenCalledWith({ name: "我的模板（2）" });
+    expect(adopt).toHaveBeenCalledWith("我的模板（2）");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(panel()).toBeNull();
+  });
+});
