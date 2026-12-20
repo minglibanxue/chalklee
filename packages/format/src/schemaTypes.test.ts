@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import schema from "../schema/document.schema.json";
+import type { ChalkLeeBorderSide } from "./styleTable";
 import type * as Format from "./types";
 
 // The types and the schema are written by hand. Each list below names every member of a type's union, which
@@ -53,7 +54,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("boxFrame", "labelStyle"), every<Defined<Format.ChalkLeeBoxFrame["labelStyle"]>>()(["plain", "filled"])],
     [allowed("boxFrame", "numberStyle"), every<Defined<Format.ChalkLeeBoxFrame["numberStyle"]>>()(["arabic", "chinese", "sub"])],
     [allowed("optionStyle", "marker"), every<Format.ChalkLeeOptionStyle["marker"]>()(["label", "circle", "square", "square-after", "none"])],
-    [allowed("paragraphLook", "borderSides", "[]"), every<Format.ChalkLeeBorderSide>()(["top", "right", "bottom", "left"])],
+    [allowed("paragraphLook", "borderSides", "[]"), every<ChalkLeeBorderSide>()(["top", "right", "bottom", "left"])],
     [allowed("border", "style"), every<Format.ChalkLeeBorder["style"]>()(["none", "solid", "dashed", "dotted"])],
     [allowed("paint", "type"), every<Format.ChalkLeePaint["type"]>()(["solid", "image"])],
     [allowed("paint", "fit"), every<Extract<Format.ChalkLeePaint, { type: "image" }>["fit"]>()(["cover", "contain", "stretch", "tile"])],
