@@ -700,7 +700,7 @@
 .chalklee-layout-gallery-palettes > .chalklee-palettes { border-top: 0; }
 .chalklee-palettes-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--cm-ui-heading); }
 .chalklee-palettes-own { display: inline-flex; align-items: center; gap: 4px; }
-.chalklee-palettes-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px -2px 0; }
+.chalklee-palettes-row { display: flex; flex-wrap: wrap; gap: 4px 2px; margin: 2px -2px 0; }
 .chalklee-palette-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 2px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .chalklee-palette-swatch > span {
   display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #ffffff;

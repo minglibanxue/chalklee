@@ -54,7 +54,7 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
       {looks.coloured ? <ChalkLeePalettes palette={palette} native={native} current={current}
         onPreview={chosen => previewPalette(chosen, template)} onPick={chosen => applyPalette(chosen, template)} /> : null}
       {canSave ? <div className="chalklee-property-row chalklee-typeset-look-keep">
-        <span>{template && template.name !== CHALKLEE_NO_LAYOUT && (changed || palette) ? `${chalkLeeTemplateCalled(template.name)}已修改` : "当前样子"}</span>
+        <span>{template && template.name !== CHALKLEE_NO_LAYOUT && (changed || palette) ? `${chalkLeeTemplateCalled(template.name)}${changed ? "已修改" : "换了配色"}` : "当前样子"}</span>
         {updatable ? <button type="button" className="chalklee-property-action" title={`把“${template!.name}”更新为现在的样子`} onClick={() => void update(template!)}>更新模板</button> : null}
         <button type="button" className="chalklee-property-action" title="把现在的样子存为我的模板，任何文档都能用" onClick={save}>{updatable ? "存为新模板" : "存为模板"}</button>
       </div> : null}

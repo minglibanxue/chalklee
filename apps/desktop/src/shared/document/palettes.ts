@@ -15,25 +15,32 @@ export interface ChalkLeePalette {
   secondary: ChalkLeeColorRole;
 }
 
-// Radix Colors, light: step 11 (12 for 藏青 and 墨) fills shapes and writes words, 7 draws lines, 3 and 2 tint.
+// Radix Colors, light: step 11 (12 for 藏青, 棕 and 墨, 10 for the bright 橙) fills shapes and writes words, 7 draws
+// lines, 3 and 2 tint.
 const role = (strong: string, line: string, soft: string, faint: string): ChalkLeeColorRole => ({ strong, line, soft, faint });
 const blue = role("#0d74ce", "#8ec8f6", "#e6f4fe", "#f4faff");
 const teal = role("#008573", "#83cdc1", "#e0f8f3", "#f3fbf9");
 const cyan = role("#107d98", "#7dcedc", "#def7f9", "#f2fafb");
 const orange = role("#cc4e00", "#f5ae73", "#ffefd6", "#fff7ed");
+const bright = role("#ef5f00", "#f5ae73", "#ffefd6", "#fff7ed");
 const violet = role("#6550b9", "#c2b5f5", "#f4f0fe", "#faf8ff");
-const green = role("#218358", "#8eceaa", "#e6f6eb", "#f4fbf6");
+const navy = role("#1f2d5c", "#abbdf9", "#edf2fe", "#f7f9ff");
+const amber = role("#ab6400", "#e9c162", "#ffefd6", "#fff7ed");
+const red = role("#ce2c31", "#f4a9aa", "#feebec", "#fff7f7");
+const rose = role("#cb1d63", "#eaacc3", "#ffe9f0", "#fef7f9");
 
 export const CHALKLEE_PALETTES: readonly ChalkLeePalette[] = [
   { id: "sky", name: "天蓝", primary: blue, secondary: teal },
-  { id: "navy", name: "藏青", primary: role("#1f2d5c", "#abbdf9", "#edf2fe", "#f7f9ff"), secondary: orange },
+  { id: "navy", name: "藏青", primary: navy, secondary: orange },
+  { id: "indigo", name: "靛蓝", primary: role("#3a5bc7", "#abbdf9", "#edf2fe", "#f7f9ff"), secondary: role("#c2298a", "#e7acd0", "#fee9f5", "#fef7fb") },
   { id: "violet", name: "紫", primary: violet, secondary: cyan },
-  { id: "rose", name: "玫红", primary: role("#cb1d63", "#eaacc3", "#ffe9f0", "#fef7f9"), secondary: violet },
-  { id: "red", name: "朱红", primary: role("#ce2c31", "#f4a9aa", "#feebec", "#fff7f7"), secondary: role("#7d5e54", "#d3bcb3", "#f6edea", "#fdf7f5") },
-  { id: "orange", name: "橙", primary: orange, secondary: teal },
-  { id: "brown", name: "棕", primary: role("#815e46", "#dcbc9f", "#f6eee7", "#fcf9f6"), secondary: green },
-  { id: "green", name: "绿", primary: green, secondary: cyan },
+  { id: "rose", name: "玫红", primary: rose, secondary: violet },
+  { id: "red", name: "朱红", primary: red, secondary: navy },
+  { id: "orange", name: "橙", primary: bright, secondary: teal },
+  { id: "brown", name: "棕", primary: role("#4f3422", "#dcbc9f", "#f6eee7", "#fcf9f6"), secondary: amber },
+  { id: "green", name: "绿", primary: role("#2a7e3b", "#94ce9a", "#e9f6e9", "#f5fbf5"), secondary: bright },
   { id: "teal", name: "青", primary: teal, secondary: blue },
+  { id: "lake", name: "湖蓝", primary: cyan, secondary: bright },
   // One ink, for a paper printed in black and white.
   { id: "ink", name: "墨", primary: role("#1c2024", "#b9bbc6", "#f0f0f3", "#f9f9fb"), secondary: role("#60646c", "#cdced6", "#e8e8ec", "#fcfcfd") }
 ];
@@ -121,7 +128,8 @@ export interface ChalkLeeColouredLook {
   pageDecorations?: ChalkLeePageDecoration[];
 }
 
-type Slot = { which: "primary" | "secondary"; strength: keyof ChalkLeeColorRole };
+/** `lift`: how much lighter it is than the look's own strong colour, where a look fills shapes in two shades of one. */
+type Slot = { which: "primary" | "secondary"; strength: keyof ChalkLeeColorRole; lift?: number };
 const STRENGTHS: readonly (keyof ChalkLeeColorRole)[] = ["strong", "line", "soft", "faint"];
 
 /** The two colours a look is drawn in, and which of them, how strong, each of its colours is. */
@@ -134,13 +142,29 @@ function coloursOf(look: ChalkLeeColouredLook): LookColours | null {
   const exact = new Map<string, Slot>();
   const primary = declared("primary") ?? palette?.primary.strong ?? mostUsed(look);
   if (!primary) return null;
-  const secondary = declared("secondary") ?? palette?.secondary.strong ?? null, soft = declared("soft");
+  const named = declared("secondary") ?? palette?.secondary.strong ?? null, soft = declared("soft");
+  const secondary = !palette && named && oneHue(named, primary) ? colourBeside(look, primary) ?? named : named;
   // What the look says of itself comes last, over what its palette would: a palette's own colours are told apart exactly.
   if (palette) for (const which of ["secondary", "primary"] as const) for (const strength of STRENGTHS) exact.set(palette[which][strength], { which, strength });
   if (soft) exact.set(soft, { which: "primary", strength: "soft" });
   if (secondary) exact.set(secondary, { which: "secondary", strength: "strong" });
   exact.set(primary, { which: "primary", strength: "strong" });
   return { primary, secondary, exact, palette };
+}
+
+const oneHue = (left: string, right: string) => {
+  const [a, b] = [left, right].map(chalkLeeColorOf);
+  return !isNeutral(a) && !isNeutral(b) && apart(a.hue, b.hue) <= SAME_HUE;
+};
+
+/** The second colour of a look that names two shades of one: what its boxes and kinds of question are drawn in beside it. */
+function colourBeside(look: ChalkLeeColouredLook, primary: string): string | null {
+  const counts = new Map<string, number>();
+  for (const found of JSON.stringify([Object.values(look.boxStyles ?? {}).filter(style => !isWarning(style)), look.styles?.categories]).match(HEX) ?? []) {
+    const hex = full(found), color = chalkLeeColorOf(hex);
+    if (!isNeutral(color) && strengthOf(color.light) === "strong" && !oneHue(hex, primary)) counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  return [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
 }
 
 /** The colour a look without named ones uses most for words and shapes, as one written by hand or by ChalkLee AI. */
@@ -168,12 +192,23 @@ function slotOf(hex: string, colours: LookColours, all: boolean): Slot | null {
   const first = near(colours.primary), second = near(colours.secondary);
   // A tint is so pale that its hue strays; and of two blues the look's own takes what either could.
   const reach = color.light > .9 ? SAME_HUE * 1.6 : SAME_HUE;
-  if (first <= reach && first <= second + 12) return { which: "primary", strength };
+  if (first <= reach && first <= second + 12) {
+    const lift = strength === "strong" ? color.light - chalkLeeColorOf(colours.primary).light : 0;
+    return { which: "primary", strength, ...lift > .1 ? { lift } : {} };
+  }
   if (second <= reach || all) return { which: "secondary", strength };
   return null;
 }
 
 type Paint = (slot: Slot) => string | undefined;
+
+/** A palette's colour for a slot; a lighter shade of a strong one only as far as white words can still be read on it. */
+const paletteColour = (palette: ChalkLeePalette, { which, strength, lift }: Slot) => {
+  let color = palette[which][strength];
+  const light = lift ? Math.min(chalkLeeColorOf(color).light + lift, .64) : 0;
+  for (let step = 0; step < 20 && chalkLeeColorOf(color).light < light; step++) color = mixed(color, "#ffffff", .95);
+  return color;
+};
 
 /** Every colour in a value — CSS, a drawing, a style's fields — painted anew. */
 function painted<T>(value: T, colours: LookColours, paint: Paint, all = false, only?: ReadonlySet<string>): T {
@@ -202,17 +237,39 @@ function isWarning(style: ChalkLeeBoxStyle): boolean {
   return Boolean(color && !isNeutral(color) && (color.hue < 95 || color.hue > 350));
 }
 
+/** The colours a warning can be in, the first that fits chosen. */
+const WARNINGS: readonly ChalkLeeColorRole[] = [red, orange, amber, rose];
+/** How unlike two colours are, apart from how light: red and orange are .06, red and amber .12. */
+const unlike = (left: string, right: string) => {
+  const [a, b] = [left, right].map(hex => { const { chroma, hue } = chalkLeeColorOf(hex), at = hue * Math.PI / 180; return [chroma * Math.cos(at), chroma * Math.sin(at)]; });
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+};
+
+/** 注意 in a look's new colours: as it is, unless it would look like everything else there, as red among red. */
+function warningBeside(style: ChalkLeeBoxStyle, primary: string, secondary: string): ChalkLeeBoxStyle {
+  const own = chalkLeeMainColour(style);
+  const apartBy = (color: string) => Math.min(unlike(color, primary), unlike(color, secondary));
+  if (!own || apartBy(own) >= .09) return style;
+  const other = WARNINGS.find(item => apartBy(item.strong) >= .09) ?? [...WARNINGS].sort((left, right) => apartBy(right.strong) - apartBy(left.strong))[0];
+  return painted(style, { primary: own, secondary: null, exact: new Map([[own, { which: "primary", strength: "strong" }]]), palette: null }, ({ strength }) => other[strength], true);
+}
+
 const hexesIn = (...values: unknown[]) => new Set((JSON.stringify(values).match(HEX) ?? []).map(full));
 
 function paintLook(look: ChalkLeeColouredLook, colours: LookColours, paint: Paint): ChalkLeeColouredLook {
   const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations } = look;
   // A colour a teacher picked for one kind of paragraph is theirs, unless it is one of the look's own.
   const own = hexesIn(design?.css, boxStyles, [...colours.exact.keys()]);
+  const [first, second] = (["primary", "secondary"] as const).map(which => paint({ which, strength: "strong" })!);
+  const asDrawn = first === colours.primary && second === colours.secondary;
+  // A grey second colour is one for frames and numbers; the same grey in running words and titles is only grey.
+  const plain = !colours.palette && colours.secondary && isNeutral(chalkLeeColorOf(colours.secondary)) && colours.secondary !== colours.primary
+    ? { ...colours, exact: new Map([...colours.exact].filter(([hex]) => hex !== colours.secondary)) } : colours;
   return {
-    ...(design ? { design: { ...design, css: painted(design.css, colours, paint) } } : {}),
+    ...(design ? { design: { ...design, css: painted(design.css, plain, paint).replace(/(--design-secondary:\s*)#[0-9a-f]{3,6}\b/i, `$1${second}`) } } : {}),
     ...(boxStyles ? { boxStyles: Object.fromEntries(Object.entries(boxStyles).map(([name, style]) =>
-      [name, isWarning(style) ? style : painted(style, colours, paint, true)])) } : {}),
-    ...(headerFooter ? { headerFooter: painted(headerFooter, colours, paint, true) } : {}),
+      [name, isWarning(style) ? asDrawn ? style : warningBeside(style, first, second) : painted(style, colours, paint, true)])) } : {}),
+    ...(headerFooter ? { headerFooter: painted(headerFooter, plain, paint, true) } : {}),
     ...(questionNumbering ? { questionNumbering: painted(questionNumbering, colours, paint, true) } : {}),
     ...(styles ? { styles: painted(styles, colours, paint, false, own) } : {}),
     ...(pageDecorations ? { pageDecorations: painted(pageDecorations, colours, paint) } : {})
@@ -277,7 +334,7 @@ export function chalkLeeLookPalette(css: string | undefined): ChalkLeePalette {
 export function chalkLeeLookInPalette(look: ChalkLeeColouredLook, palette: ChalkLeePalette): ChalkLeeColouredLook {
   const colours = coloursOf(look);
   if (!colours || !look.design) return look;
-  const next = paintLook(look, colours, ({ which, strength }) => palette[which][strength]);
+  const next = paintLook(look, colours, slot => paletteColour(palette, slot));
   return { ...next, design: { ...next.design!, css: paletteMarked(next.design!.css, palette) } };
 }
 

@@ -162,7 +162,7 @@ const tightBox = (label: string, widthPt = .5) => box({
 
 const blue = "#1d4f91", green = "#2e7d4f", orange = "#d9822b";
 const indigo = "#1f2d5c", ember = "#cc4e00", alarm = "#ce2c31";
-const sky = "#0d74ce", skyTeal = "#0d8a7c", skyRed = "#ce2c31";
+const sky = "#0d74ce", skyTeal = "#008573", skyRed = "#ce2c31";
 const navy = "#1e3a6e", navyBlue = "#2f6db5", navyTeal = "#0f766e", navyWarm = "#c2410c";
 const amber = "#e8710a", amberTeal = "#0e8a8a", amberRed = "#d9342b";
 const leaf = "#2b8a5e", leafTeal = "#2c7a7b", leafWarm = "#c97a08";
@@ -279,7 +279,7 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
       "box.quiet": quietBox(""),
       "box.goal": quietBox("学习目标"),
       "box.knowledge": quietBox("知识要点"),
-      "box.note": box({ border: solid("#6b7280", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(25, 16, 11, 16), frame: frame(grey, "注意"), css: insideLabel("8pt", "16pt", "font-size: 10pt; letter-spacing: .06em;") }),
+      "box.note": box({ border: solid("#9ca3af", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(25, 16, 11, 16), frame: frame(grey, "注意"), css: insideLabel("8pt", "16pt", "font-size: 10pt; letter-spacing: .06em;") }),
       "box.method": rulesBox(grey, "方法总结"),
       "box.example": framed({ border: solid("#9ca3af"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "例题") }),
       "box.practice": framed({ border: solid("#9ca3af", .75, "dashed"), borderRadiusPt: 4, paddingPt: pad(15, 14, 10, 14), frame: frame(grey, "变式训练") })
@@ -460,14 +460,14 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
   },
   {
     name: "胶囊",
-    design: { css: design({ primary: sky, secondary: "#0090ff", soft: "#e6f4fe" }, "capsule", { lineHeight: 1.65, solutions: "red" }) },
+    design: { css: design({ primary: sky, secondary: skyTeal, soft: "#e6f4fe" }, "capsule", { lineHeight: 1.65, solutions: "red" }) },
     page: { printBackground: true },
     boxStyles: {
       "box.sky": cardBox(sky, "#8ec8f6", "#eef6fd", ""),
       "box.goal": cardBox(sky, "#8ec8f6", "#eef6fd", "学习目标"),
       "box.knowledge": cardBox(sky, "#8ec8f6", "#eef6fd", "知识要点"),
       "box.note": cardBox(skyRed, "#f4a9aa", "#fff7f7", "注意"),
-      "box.method": cardBox(skyTeal, "#8bd1c4", "#f1faf8", "方法总结"),
+      "box.method": cardBox(skyTeal, "#83cdc1", "#f3fbf9", "方法总结"),
     },
     styles: classNumbers({ numberLook: "duo" }, { numberLook: "duo", color: skyTeal }),
     boxStyleRef: "box.sky",
