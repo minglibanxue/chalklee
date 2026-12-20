@@ -135,9 +135,9 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     doc.descendants(node => { if (found) return false; if (node.type.name === "table") { found = true; return false; } return !node.isTextblock; });
     return found;
   }, [doc, template]);
-  const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode, shared?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
+  const styleRows = (title: string, keys: readonly string[], lead?: ReactNode, addCategory = false, trail?: ReactNode) => <ChalkLeeStyleRows editor={editor} body={documentBody} css={design?.css} title={title}
     items={keys.map(key => ({ key, name: template && chalkLeeClassOfKind(key) ? chalkLeeClassStyleName(layout?.styles, chalkLeeClassOfKind(key)!.category) : chalkLeeStyleKeyLabel(key, layout?.styles),
-      ...present && !present.has(key) ? { none: true } : {} }))} look={look} lead={lead} trail={trail} shared={shared} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
+      ...present && !present.has(key) ? { none: true } : {} }))} look={look} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
     onLookPreview={onHeadingPreview} onNotice={onNotice}
     numbers={addCategory ? <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} row /> : undefined} />;
   const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
@@ -230,12 +230,18 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
   // analyses; 普通题's are the paper's own, which the others start from. How parts are numbered, options laid out and what
   // is printed after a number is set for all of them together under these.
-  const questionRows = styleRows("题目", categories, undefined, true, undefined, <>
-    <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
-    {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
-    {printed ? (["citations", "difficulty"] as const).map(element =>
-      <ChalkLeePaperElementRow key={element} element={element} elements={printed.elements} labels={printed.labels} onOpen={printed.open} />) : null}
-  </>);
+  const questionRows = <>
+    {styleRows("题目", categories, undefined, true)}
+    <section className="chalklee-inspector-section" aria-label="题目通用">
+      <header><strong>题目通用</strong></header>
+      <div className="chalklee-property-card">
+        <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
+        {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
+        {printed ? (["citations", "difficulty"] as const).map(element =>
+          <ChalkLeePaperElementRow key={element} element={element} elements={printed.elements} labels={printed.labels} onOpen={printed.open} />) : null}
+      </div>
+    </section>
+  </>;
   const knowledge = <section className="chalklee-inspector-section" aria-label="知识">
     <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
     <div className="chalklee-property-card">

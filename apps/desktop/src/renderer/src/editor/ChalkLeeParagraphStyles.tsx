@@ -79,7 +79,7 @@ const stylesIn = (editor: Editor) => (editor.state.doc.attrs.runtimeLayout as Ch
  * on a page of its own over the look's page. A style is written into the document's style sheet, so every paragraph of
  * that type changes at once, as on a paper: one undoable step each.
  */
-export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail, shared, onPick, addCategory = false, look, openRequest, numbers, onLookPreview, onNotice }: {
+export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail, onPick, addCategory = false, look, openRequest, numbers, onLookPreview, onNotice }: {
   editor: Editor;
   /** The body text as shown, which a style choosing no face of its own follows. */
   body: ChalkLeeTextAppearance;
@@ -92,8 +92,6 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
   lead?: ReactNode;
   /** Rows after its kinds in the same card: the framed types after 副标题 and the like. */
   trail?: ReactNode;
-  /** A card of its own under the kinds, for what they share. */
-  shared?: ReactNode;
   /** 排版: a kind's row picks the kind as a click on the paper does, so the paper shows every place of it; without it the row opens a page of its own. */
   onPick?(key: string, name: string): void;
   /** 题目: a row at the end adds a kind. */
@@ -175,7 +173,6 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
         moved.current = "in"; setOpen(chalkLeeClassKey(added));
       }} /> : null}
     </div>
-    {shared ? <div className="chalklee-property-card">{shared}</div> : null}
     {shown ? <InspectorSubpage ref={subpage} page="document"
       title={category !== null && openPart ? `${shown.name}的${CLASS_PARTS.find(item => item.part === openPart)!.name}` : shown.name}
       onBack={() => {
