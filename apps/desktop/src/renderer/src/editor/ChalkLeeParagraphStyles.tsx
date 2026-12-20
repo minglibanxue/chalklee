@@ -207,9 +207,10 @@ function KindSample({ editor, styleKey }: { editor: Editor; styleKey: string }) 
 
 /**
  * 正文's own paragraph choices beyond its face and size: alignment and indents, written into the style sheet's 正文,
- * the rest of 正文 (faces, size, line spacing, space after) staying where 正文 keeps it.
+ * the rest of 正文 (faces, size, line spacing, space after) staying where 正文 keeps it. Those two of them that are about
+ * the paragraph come as rows to stand where every kind's page has them.
  */
-export function ChalkLeeBodyParagraph({ editor }: { editor: Editor }) {
+export function ChalkLeeBodyParagraph({ editor, lineHeight, spaceAfter }: { editor: Editor; lineHeight: ReactNode; spaceAfter: ReactNode }) {
   useChalkLeeStyleRevision(editor);
   const look = chalkLeeStyleLookIn(editor.state, "body");
   const patch = (next: ChalkLeeStylePatch) => { if (!chalkLeeStylePatchProblem(next)) chalkLeeApplyStyle(editor, chalkLeeStyleTransaction(editor.state, "body", next)); };
@@ -217,7 +218,9 @@ export function ChalkLeeBodyParagraph({ editor }: { editor: Editor }) {
     <header><strong>段落</strong></header>
     <div className="chalklee-property-card">
       <AlignRow name="正文" look={look} onPatch={patch} />
+      {lineHeight}
       <NumberRow label="段前" styleKey="body" field="spaceBeforePt" value={look.spaceBeforePt} onPatch={patch} />
+      {spaceAfter}
       <NumberRow label="首行缩进" styleKey="body" field="firstLineIndentPt" value={look.firstLineIndentPt} onPatch={patch} allowNegative />
       <NumberRow label="左缩进" styleKey="body" field="indentLeftPt" value={look.indentLeftPt} onPatch={patch} />
       <NumberRow label="右缩进" styleKey="body" field="indentRightPt" value={look.indentRightPt} onPatch={patch} />
@@ -430,6 +433,7 @@ function QuestionWords({ editor, body, css, name, styleKey, parts, onOpenPart, o
 function OneQuestionLook({ editor, body, css, category, name, look: templateLook, question }: {
   editor: Editor; body: ChalkLeeTextAppearance; css?: string; category: ChalkLeeQuestionCategory; name: string; look?: ChalkLeeLayout; question: ChalkLeeOneQuestion;
 }) {
+  const { askAssistant } = useChalkLeeInspector();
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const own = question.ownLook;
   const numbered = isChalkLeeNumberedCategory(category);
@@ -469,6 +473,9 @@ function OneQuestionLook({ editor, body, css, category, name, look: templateLook
     </section> } }
   ];
   return <>
+    {askAssistant ? <div className="chalklee-style-detail-ask">
+      <ChalkLeeStyleAsk onAsk={wish => askAssistant(`只给这道题设计样式：${wish}`)} />
+    </div> : null}
     {templateLook ? <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} question={question} /> : null}
     <ChalkLeeStyleParts label={templateLook ? "分项调整" : null} parts={settings} ask={false}>
       {spacingRow({ value: own?.spaceBeforePt ?? null, shown: kindSpace, onValue: value => patch({ spaceBeforePt: value }) }, `class.${category}`)}
@@ -583,11 +590,15 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
 function OneHeading({ editor, body, css, name, at, kind, styleKey }: {
   editor: Editor; body: ChalkLeeTextAppearance; css?: string; name: string; at: number; kind: ChalkLeeParagraphLook; styleKey: string;
 }) {
+  const { askAssistant } = useChalkLeeInspector();
   const look = chalkLeeOneHeadingLook(editor.state, at)?.look ?? kind;
   const id = String(editor.state.doc.nodeAt(at)?.attrs.id ?? "");
   const shown = useChalkLeeShownLook(editor, `[data-pstyle][data-node-id="${id.replace(/["\\]/g, "\\$&")}"]`);
   const onPatch = (next: ChalkLeeStylePatch) => { if (!chalkLeeStylePatchProblem(next)) chalkLeeApplyStyle(editor, chalkLeeOneHeadingLookTransaction(editor.state, at, next)); };
   return <>
+    {askAssistant ? <div className="chalklee-style-detail-ask">
+      <ChalkLeeStyleAsk onAsk={wish => askAssistant(`只给这个标题设计样式：${wish}`)} />
+    </div> : null}
     <section className="chalklee-inspector-section" aria-label="文字">
       <header><strong>文字</strong></header>
       <div className="chalklee-property-card">

@@ -424,7 +424,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       {kind && scope && (members > 1 || changed) ? <ChalkLeeKindScope name={name} one="只这一处" alone={alone} changed={changed} onAlone={scope.onAlone}
         onRestore={() => apply(chalkLeeRestoreBoxLookTransaction(editor.state, boxId))}
         onForAll={() => { apply(chalkLeeBoxLookForKindTransaction(editor.state, boxId)); scope.onAlone(false); }} /> : null}
-      {inspector.askAssistant && !alone ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${kind ? `文档里所有“${name}”` : `“${name}”`}设计一个新样式：${wish}`)} /> : null}
+      {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(alone ? `只给这一处“${name}”设计样式：${wish}` : `给${kind ? `文档里所有“${name}”` : `“${name}”`}设计一个新样式：${wish}`)} /> : null}
       {galleryCss ? <style>{galleryCss}</style> : null}
       {/* The template's styles first, each the whole of a look, then what one is made of; what the kind is called is no part of it. */}
       {looks.length ? <div className={`${GALLERY} chalklee-look-choices-host`}>

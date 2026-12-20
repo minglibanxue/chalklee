@@ -1,8 +1,10 @@
 import { chalkLeeFamiliesWithLatin, CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeTextAppearance } from "@chalklee/format";
+import type { Editor } from "@tiptap/core";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { CHALKLEE_BODY_SPACES_AFTER, chalkLeeBodySpaceLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
 import { ChalkLeeFontSizeSelect, ChalkLeeLineHeightSelect } from "./ChalkLeeMeasureSelects";
+import { ChalkLeeBodyParagraph } from "./ChalkLeeParagraphStyles";
 import { ColorRow } from "./ChalkLeeWordRows";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import {
@@ -23,10 +25,11 @@ const withCurrent = (options: AppSelectOption[], current: string, label: string)
 /**
  * “正文” in the document properties' “样式”: the Chinese and Latin faces, size, colour, line height and space after of every
  * paragraph that sets none of its own, as one undoable step each. A template keeps them, so a teacher's own template
- * brings its body text too. Each face offers what 设置's 文档默认字体 does, with 默认 first: that part then follows
+ * brings its body text too. 文字 and 段落 hold the same rows, in the same order, as every other kind's page. Each face offers what 设置's 文档默认字体 does, with 默认 first: that part then follows
  * the face set there for every document; a face chosen here is this document's and wins over it.
  */
-export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
+export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }: {
+  editor: Editor;
   body: ChalkLeeTextAppearance;
   /** The fonts a body choosing none of its own is shown in here, to say what 默认 is now, also once a face is chosen. */
   defaultFonts: readonly string[];
@@ -54,33 +57,37 @@ export function ChalkLeeBodyStyles({ body, defaultFonts, css, onChange }: {
     { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(defaultFonts), style: { fontFamily: quoteCssFontFamily(defaultFonts[0] ?? "") } },
     ...latinFontOptions(localFamilies).filter(option => option.value !== "auto").map(({ meta: _meta, ...option }) => option)
   ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认");
-  return <div className="chalklee-property-card" role="group" aria-label="正文">
-    <div className="chalklee-property-row">
-      <span>中文字体</span>
-      <AppSelect className="chalklee-property-select" label="正文中文字体" menuWidth={240} menuAlign="end" value={chineseValue}
-        options={chineseOptions} onOpen={loadLocalFonts}
-        onChange={value => value !== CSS && onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { chinese: value === "default" ? null : value }) })} />
-    </div>
-    <div className="chalklee-property-row">
-      <span>英文字体</span>
-      <AppSelect className="chalklee-property-select" label="正文英文字体" menuWidth={240} menuAlign="end" value={latinValue}
-        options={latinOptions} onOpen={loadLocalFonts}
-        onChange={value => value !== CSS && onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { latin: value === "default" ? null : value }) })} />
-    </div>
-    <div className="chalklee-property-row">
-      <span>字号</span>
-      <ChalkLeeFontSizeSelect label="正文字号" value={shown.fontSizePt} unset="自定义" onChange={fontSizePt => onChange({ fontSizePt })} />
-    </div>
-    <ColorRow label="字色" value={shown.color.toLowerCase() === STANDARD_COLOR.toLowerCase() ? null : shown.color} shown={STANDARD_COLOR} auto="自动" onChange={color => onChange({ color: color ?? STANDARD_COLOR })} />
-    <div className="chalklee-property-row">
+  return <>
+    <section className="chalklee-inspector-section" aria-label="文字">
+      <header><strong>文字</strong></header>
+      <div className="chalklee-property-card">
+        <div className="chalklee-property-row">
+          <span>中文字体</span>
+          <AppSelect className="chalklee-property-select" label="正文中文字体" menuWidth={240} menuAlign="end" value={chineseValue}
+            options={chineseOptions} onOpen={loadLocalFonts}
+            onChange={value => value !== CSS && onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { chinese: value === "default" ? null : value }) })} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>英文字体</span>
+          <AppSelect className="chalklee-property-select" label="正文英文字体" menuWidth={240} menuAlign="end" value={latinValue}
+            options={latinOptions} onOpen={loadLocalFonts}
+            onChange={value => value !== CSS && onChange({ fontFamilies: chalkLeeDocumentFontFamilies(body.fontFamilies, { latin: value === "default" ? null : value }) })} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>字号</span>
+          <ChalkLeeFontSizeSelect label="正文字号" value={shown.fontSizePt} unset="自定义" onChange={fontSizePt => onChange({ fontSizePt })} />
+        </div>
+        <ColorRow label="字色" value={shown.color.toLowerCase() === STANDARD_COLOR.toLowerCase() ? null : shown.color} shown={STANDARD_COLOR} auto="自动" onChange={color => onChange({ color: color ?? STANDARD_COLOR })} />
+      </div>
+    </section>
+    <ChalkLeeBodyParagraph editor={editor} lineHeight={<div className="chalklee-property-row">
       <span>行距</span>
       <ChalkLeeLineHeightSelect label="正文行距" value={shown.lineHeight} unset="自定义" fontSizePt={shown.fontSizePt ?? body.fontSizePt} onChange={lineHeight => onChange({ lineHeight })} />
-    </div>
-    <div className="chalklee-property-row">
+    </div>} spaceAfter={<div className="chalklee-property-row">
       <span>段后</span>
       <AppSelect className="chalklee-property-select" label="段后间距" menuWidth="fit" menuAlign="end" value={space}
         options={withCurrent(CHALKLEE_BODY_SPACES_AFTER.map(value => ({ value: String(value), label: chalkLeeBodySpaceLabel(value) })), space, chalkLeeBodySpaceLabel(Number(space)))}
         onChange={value => onChange({ paragraphSpaceAfterPt: Number(value) })} />
-    </div>
-  </div>;
+    </div>} />
+  </>;
 }

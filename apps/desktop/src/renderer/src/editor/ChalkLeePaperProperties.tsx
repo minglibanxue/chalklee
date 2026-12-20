@@ -7,11 +7,6 @@ import { AppSelect } from "../ui/AppSelect";
 const mm = (pt: number) => Math.round(pt * 254 / 72) / 10;
 const columnLabels = ["单栏", "双栏", "三栏", "四栏", "五栏", "六栏", "七栏", "八栏", "九栏", "十栏", "十一栏", "十二栏"];
 
-/** The paper in a few words for its row, as “A4 纵向” or “A3 横向 双栏”: its size, orientation, and columns when more than one. */
-export function chalkLeePaperSummary(page: ChalkLeePageAppearance) {
-  const columns = chalkLeeColumnLayout(page).count;
-  return [chalkLeePaperOf(page)?.label ?? "自定义", page.orientation === "landscape" ? "横向" : "纵向", columns > 1 ? columnLabels[columns - 1] : ""].filter(Boolean).join(" ");
-}
 export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePageAppearance; onChange?(patch: ChalkLeePagePatch): void }) {
   const [customMargins, setCustomMargins] = useState(false);
   // A paper with a name shows no sizes to type until 自定义 is chosen.

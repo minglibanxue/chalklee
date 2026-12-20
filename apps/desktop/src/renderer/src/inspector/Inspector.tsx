@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { ChevronDown, ChevronUp, SlidersHorizontal, WandSparkles, X } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
@@ -6,14 +6,12 @@ import { detectedPaperCitation, questionPaperDetected } from "../../../shared/qu
 import type { OutlineItem } from "../viewers/types";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
-import { activeChalkLeeInspectorTarget, chalkLeeInspectorPane, useChalkLeeInspector, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { activeChalkLeeInspectorTarget, CHALKLEE_LAY_PAGES, chalkLeeInspectorPane, useChalkLeeInspector, type ChalkLeeLayPage, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties";
 import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
 const TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { document: "文档", question: "题目", box: "样式", knowledge: "知识" };
-/** On a template's sample paper the document's page is the template's. */
-const TEMPLATE_TAB_NAMES: Record<ChalkLeeInspectorTab, string> = { ...TAB_NAMES, document: "模板" };
 
 interface InspectorProps {
   width?: number;
@@ -56,8 +54,9 @@ interface InspectorProps {
  * showed, shows the one in view without moving the caret. A row that opens many choices, such as the document's heading looks, opens them on a page of their own
  * over its page, with a way back to the row; a cover, contents, header or footer selected opens so too.
  *
- * A template's sample paper shows only what the template keeps: its looks, paper, header and footer, and its boxes.
- * Its questions are sample text, so they have no page, and it has no file to have a record or versions of.
+ * 排版 has two pages of its own, 样式 and 版面, switched in the title as these are; what is picked on the paper opens
+ * over the page it belongs to. A template's sample paper shows the same two, with only what the template keeps: its
+ * questions are sample text, so they have no page, and it has no file to have a record or versions of.
  */
 export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "document", onPageChange, onDocumentPageUse, relativePath, outline, onOutline, onSelect, rowHosts, conversions, onOpenFile }: InspectorProps) {
   const id = useId();
@@ -69,11 +68,9 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
   const detectedCitation = useMemo(() => paperLead == null ? undefined : detectedPaperCitation(paperLead, relativePath ?? file?.name ?? ""), [paperLead, relativePath, file?.name]);
   const isChalkLee = file?.extension === "chalklee";
   const template = Boolean(file && isLayoutSamplePath(file.path));
-  const tabNames = template ? TEMPLATE_TAB_NAMES : TAB_NAMES;
   const paged = Boolean(isChalkLee && target);
   const heldQuestion = target?.question ?? null, heldBox = target?.box ?? null, heldKnowledge = target?.knowledge ?? null;
   const boxes = target?.boxes ?? NO_BOXES, knowledgePieces = target?.knowledgePieces ?? NO_BOXES;
-  // A template's sample paper puts its looks, boxes and page layout in one single-page overview.
   // 排版 is a pane of its own: the properties of what is selected come back once the paper is written again.
   const laying = Boolean(target?.typeset?.on);
   const tabs: ChalkLeeInspectorTab[] = paged ? template || laying ? ["document"] : ["document",
@@ -81,6 +78,12 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
     // A box has no properties of its own: its look is laid out in 排版, for all boxes of its kind.
     ...(knowledgePieces.length || heldKnowledge ? ["knowledge" as const] : [])] : ["document"];
   const shownTab: ChalkLeeInspectorTab = tabs.includes(page) ? page : "document";
+  const laid = paged && (template || laying), opened = laid ? target?.layPage ?? null : null;
+  const [chosenLayPage, setChosenLayPage] = useState<ChalkLeeLayPage>("styles");
+  // Settings opened from the paper show over their own page, which is the one found under them on the way back.
+  const layPage = opened ?? chosenLayPage;
+  useLayoutEffect(() => setChosenLayPage("styles"), [file?.path, laid]);
+  useLayoutEffect(() => { if (opened) setChosenLayPage(opened); }, [opened]);
   const shownPage = chalkLeeInspectorPane(shownTab);
   const questionStepsShown = shownTab === "question" && heldQuestion ? questionSteps(outline, heldQuestion.id) : null;
   // A box and a piece of knowledge step through the paper's others of their kind.
@@ -90,15 +93,18 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
   const detail = questionStepsShown ? heldQuestion?.label : listedSteps ? listed?.held?.label : null;
   // Each page keeps its own place, also when a selection turns the page; going back finds it where it was left.
   const scrollers = useRef<Record<ChalkLeeInspectorPage, HTMLElement | null>>({ document: null, selection: null });
-  const scrollTops = useRef<Record<ChalkLeeInspectorTab, number>>({ document: 0, question: 0, box: 0, knowledge: 0 });
+  const scrollTops = useRef<Record<ChalkLeeInspectorTab | ChalkLeeLayPage, number>>({ document: 0, question: 0, box: 0, knowledge: 0, styles: 0, page: 0 });
   const shownTabRef = useRef(shownTab);
   shownTabRef.current = shownTab;
+  const place = laid ? layPage : shownTab;
+  const placeRef = useRef(place);
+  placeRef.current = place;
   useEffect(() => {
     const stops = (["document", "selection"] as const).map(name => {
       const scroller = scrollers.current[name];
       const keep = () => {
         if (!scroller || scroller.closest("[hidden]")) return;
-        scrollTops.current[name === "document" ? "document" : shownTabRef.current === "document" ? "question" : shownTabRef.current] = scroller.scrollTop;
+        scrollTops.current[name === "selection" && shownTabRef.current === "document" ? "question" : placeRef.current] = scroller.scrollTop;
       };
       scroller?.addEventListener("scroll", keep, { passive: true });
       return () => scroller?.removeEventListener("scroll", keep);
@@ -108,8 +114,8 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
   const choosePage = (next: ChalkLeeInspectorTab) => { if (next !== shownTab) onPageChange?.(next); };
   useLayoutEffect(() => {
     const scroller = scrollers.current[shownPage];
-    if (scroller && scroller.scrollTop !== scrollTops.current[shownTab]) scroller.scrollTop = scrollTops.current[shownTab];
-  }, [shownTab, shownPage]);
+    if (scroller && scroller.scrollTop !== scrollTops.current[place]) scroller.scrollTop = scrollTops.current[place];
+  }, [place, shownPage]);
   const documentPage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = documentPage.current;
@@ -126,13 +132,9 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
     if (next !== "document") onSelect?.(next);
     choosePage(next);
   };
-  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const next = tabs[(tabs.indexOf(shownTab) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
-    openPage(next);
-    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-page="${next}"]`)?.focus();
-  };
+  // Chosen, a page of 排版 shows itself: settings open over either of them close.
+  const openLayPage = (next: ChalkLeeLayPage) => { target?.closeLayPages?.(); setChosenLayPage(next); };
+  const paneName = laid ? template ? "模板" : "排版" : "属性";
   const step = (target: OutlineItem | { id: string } | null) => {
     if (!target) return;
     if ("target" in target) onOutline(target);
@@ -160,16 +162,13 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
       <section className="inspector-section">
         <h2 className="inspector-section-heading">
           <span id={`${id}-heading`} className={`inspector-section-toggle${tabs.length > 2 ? " three-pages" : ""}${tabs.length > 3 ? " four-pages" : ""}`}>
-            {laying ? <WandSparkles className="inspector-section-icon" size={15} aria-hidden="true" />
+            {laid ? <WandSparkles className="inspector-section-icon" size={15} aria-hidden="true" />
               : <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />}
-            {tabs.length > 1 ? <span className="inspector-section-title inspector-pages-title" aria-hidden="true">属性</span> : null}
-            {tabs.length > 1 ? <span className="inspector-pages" role="tablist" aria-label="属性">
-              {tabs.map(tab => {
-                const pane = chalkLeeInspectorPane(tab);
-                return <button key={tab} type="button" role="tab" data-page={tab} id={`${id}-${tab}-tab`} aria-controls={`${id}-${pane}`} aria-selected={shownTab === tab}
-                  tabIndex={shownTab === tab ? 0 : -1} onClick={() => openPage(tab)} onKeyDown={onTabKey}>{tabNames[tab]}</button>;
-              })}
-            </span> : <span className="inspector-section-title">{template ? "模板属性" : laying ? "排版" : "文档属性"}</span>}
+            {laid || tabs.length > 1 ? <>
+              <span className="inspector-section-title inspector-pages-title" aria-hidden="true">{paneName}</span>
+              {laid ? <PageTabs label={paneName} pages={CHALKLEE_LAY_PAGES} shown={layPage} tabId={page => `${id}-${page}-tab`} controls={() => `${id}-document`} onOpen={openLayPage} />
+                : <PageTabs label={paneName} pages={tabs.map(tab => ({ id: tab, name: TAB_NAMES[tab] }))} shown={shownTab} tabId={tab => `${id}-${tab}-tab`} controls={tab => `${id}-${chalkLeeInspectorPane(tab)}`} onOpen={openPage} />}
+            </> : <span className="inspector-section-title">文档属性</span>}
             {laying ? <span className="sidebar-pane-actions inspector-typeset-close">
               <button type="button" title="结束排版（Esc）" aria-label="结束排版" onClick={() => target?.typeset?.set(false)}><X size={15} aria-hidden="true" /></button>
             </span> : null}
@@ -188,13 +187,12 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
             </SidebarOverlayScrollArea>
             <div ref={questionInspector.setSubpageHosts?.selection} className="inspector-subpage-host" />
           </div> : null}
-          <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={tabs.length > 1 ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
+          <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={laid || tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={laid ? `${id}-${layPage}-tab` : tabs.length > 1 ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
-              {isChalkLee ? (target ? template ? <ChalkLeeDocumentProperties key={file?.path} template page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements}
-                paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
-                : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} onElementsChange={target.changePaperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement}
+              {isChalkLee ? (target ? template ? <ChalkLeeDocumentProperties key={file?.path} template layPage={layPage} page={target.page} onPageChange={target.changePage}
+                elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
+                : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} layPage={layPage} page={target.page} onPageChange={target.changePage}
+                elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement}
                 stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
                 paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
@@ -213,6 +211,28 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
 }
 
 const NO_BOXES: readonly { id: string; label: string }[] = [];
+
+/** The pages of the pane, switched in its title. */
+function PageTabs<Page extends string>({ label, pages, shown, tabId, controls, onOpen }: {
+  label: string;
+  pages: ReadonlyArray<{ id: Page; name: string }>;
+  shown: Page;
+  tabId(page: Page): string;
+  controls(page: Page): string;
+  onOpen(page: Page): void;
+}) {
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const at = pages.findIndex(page => page.id === shown), next = pages[(at + (event.key === "ArrowRight" ? 1 : -1) + pages.length) % pages.length].id;
+    onOpen(next);
+    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-page="${next}"]`)?.focus();
+  };
+  return <span className="inspector-pages" role="tablist" aria-label={label}>
+    {pages.map(({ id, name }) => <button key={id} type="button" role="tab" data-page={id} id={tabId(id)} aria-controls={controls(id)} aria-selected={shown === id}
+      tabIndex={shown === id ? 0 : -1} onClick={() => onOpen(id)} onKeyDown={onKeyDown}>{name}</button>)}
+  </span>;
+}
 
 /**
  * The outline questions before and after the selected one. A subquestion steps from its numbered group; a passage

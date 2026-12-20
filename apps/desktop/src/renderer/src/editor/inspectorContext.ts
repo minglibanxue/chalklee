@@ -23,6 +23,15 @@ export type ChalkLeeInspectorSubject =
 export type ChalkLeeInspectorTab = "document" | "question" | "box" | "knowledge";
 /** Where a page shows: the document's own pane, or the selection's, which the question, box and knowledge pages share. */
 export type ChalkLeeInspectorPage = "document" | "selection";
+/**
+ * The two pages of 排版, and of a template's sample paper: 样式, the template and the look of each kind of content; and
+ * 版面, the sheet with what goes on it whatever is written. Each is one click from the other, however long the first is.
+ */
+export type ChalkLeeLayPage = "styles" | "page";
+export const CHALKLEE_LAY_PAGES: ReadonlyArray<{ id: ChalkLeeLayPage; name: string }> = [{ id: "styles", name: "样式" }, { id: "page", name: "版面" }];
+/** The page a part of the paper is set on: what is printed after a question's number is with the questions. */
+export const chalkLeeLayPageOf = (element: ChalkLeePaperElement): ChalkLeeLayPage => element === "citations" || element === "difficulty" ? "styles" : "page";
+
 export const chalkLeeInspectorPane = (tab: ChalkLeeInspectorTab): ChalkLeeInspectorPage => tab === "document" ? "document" : "selection";
 
 /** The names of a cover, contents, header and footer, as their pages over the document's are titled. */
@@ -65,6 +74,10 @@ export interface ChalkLeeInspectorTarget {
   /** The look each part of the paper is in, by its preset's name (null for one of its own), in 排版 and template editing. */
   paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
+  /** The page of 排版 whose settings are open over it, as after picking a heading or the header on the paper; null with none open. */
+  layPage?: ChalkLeeLayPage | null;
+  /** Closes whatever settings are open over 排版's pages, as a page is chosen. */
+  closeLayPages?(): void;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
@@ -104,8 +117,8 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.knowledge?.id === next.knowledge?.id && current.knowledge?.label === next.knowledge?.label && current.knowledgePieces === next.knowledgePieces
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
-    && (["cover", "toc", "header", "footer", "seal", "watermark", "decoration"] as const).every(element => current.paperLabels?.[element] === next.paperLabels?.[element])
-    && current.openPaperElement === next.openPaperElement
+    && (Object.keys(CHALKLEE_PAPER_ELEMENT_NAMES) as ChalkLeePaperElement[]).every(element => current.paperLabels?.[element] === next.paperLabels?.[element])
+    && current.openPaperElement === next.openPaperElement && current.layPage === next.layPage && current.closeLayPages === next.closeLayPages
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout

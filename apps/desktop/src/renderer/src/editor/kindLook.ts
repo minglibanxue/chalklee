@@ -1,5 +1,5 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import {
   chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, CHALKLEE_ORDINARY_CATEGORY,
   isChineseFontFamily, isLatinFontFamily, type ChalkLeeParagraphLook, type ChalkLeeTextAppearance
@@ -309,4 +309,12 @@ export function chalkLeeOneHeadingLookTransaction(state: EditorState, at: number
 export function chalkLeeCaretKindLookTransaction(state: EditorState) {
   const at = caretParagraph(state);
   return at === null ? null : chalkLeeKindLookTransaction(state, at);
+}
+
+/** The caret for what was picked at a place: in its first words, or none where it already is, or where nothing is typed. */
+export function chalkLeeCaretIn(state: EditorState, at: number): Selection | null {
+  const node = at >= 0 && at < state.doc.content.size ? state.doc.nodeAt(at) : null, end = at + (node?.nodeSize ?? 0);
+  if (!node || node.isText || state.selection.from > at && state.selection.to < end) return null;
+  const caret = Selection.near(state.doc.resolve(Math.min(at + 1, end)), 1);
+  return caret.from > at && caret.to < end ? caret : null;
 }

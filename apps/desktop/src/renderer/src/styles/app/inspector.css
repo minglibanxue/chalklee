@@ -21,7 +21,8 @@
 .workspace-inspector .inspector-section-content { font-size: var(--cm-font-size-small); }
 .workspace-inspector :is(input, textarea)::placeholder { color: var(--cm-ui-subtle); }
 /* Document properties: titled groups of light cards; each row puts its name on the left and its value on the right. */
-.chalklee-document-settings { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.chalklee-document-settings, .chalklee-lay-page { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.chalklee-lay-page[hidden] { display: none; }
 /* A page's or note's version history, under its file overview. */
 .inspector-versions { margin-top: 16px; }
 .inspector-versions:has(> .chalklee-property-card:empty) { display: none; }
@@ -90,7 +91,7 @@
 /* Too narrow for two fields a row to show a margin in full: one a row. */
 @container (max-width: 175px) { .chalklee-margin-inputs { grid-template-columns: minmax(0, 1fr); } }
 /* Cover, contents, header and footer: all property row icons share --cm-ui-subtle; only the switch carries the theme color. */
-.chalklee-paper-element-row:not([data-on="true"]) { color: var(--cm-ui-muted); }
+.chalklee-paper-element-row:not([data-on="true"]), .chalklee-property-row[data-none="true"] { color: var(--cm-ui-muted); }
 /* Switches in property rows are sized to the row's small text. */
 .chalklee-property-row > .settings-switch { width: 28px; height: 16px; background: var(--cm-neutral-step-8); box-shadow: inset 0 .5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .14); }
 .chalklee-property-row > .settings-switch > span { width: 12px; height: 12px; box-shadow: 0 .5px 2px rgb(var(--cm-theme-shadow-rgb) / .28); }

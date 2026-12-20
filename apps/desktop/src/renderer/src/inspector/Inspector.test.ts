@@ -7,7 +7,8 @@ import { Inspector, questionSteps } from "./Inspector";
 import { ChalkLeePaperProperties } from "../editor/ChalkLeePaperProperties";
 import { parseHTML } from "linkedom";
 import type { OutlineItem } from "../viewers/types";
-import type { ChalkLeeInspectorBox, ChalkLeeInspectorSubject, ChalkLeeInspectorTab } from "../editor/inspectorContext";
+import { chalkLeeLayPageOf, type ChalkLeeInspectorBox, type ChalkLeeInspectorSubject, type ChalkLeeInspectorTab, type ChalkLeeLayPage } from "../editor/inspectorContext";
+import { chalkLeePaperElements } from "../editor/paperElements";
 
 describe("stepping through questions", () => {
   const outline: OutlineItem[] = [
@@ -31,13 +32,14 @@ describe("contextual properties presentation", () => {
   const file = { path: "/lesson.chalklee", extension: "chalklee", status: "editable", size: 2048, modifiedAt: 0 } as WorkspaceFileNode;
   const page: ChalkLeePageAppearance = { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 42, bottom: 48, left: 54 }, background: { type: "solid", color: "#ffffff" }, printBackground: false };
   function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null, note: null as string | null }, relativePath = "lesson.chalklee",
-    options: { page?: ChalkLeeInspectorTab; subject?: ChalkLeeInspectorSubject | null; questions?: number; box?: ChalkLeeInspectorBox | null; boxes?: ChalkLeeInspectorBox[] } = {}) {
+    options: { page?: ChalkLeeInspectorTab; laying?: boolean; layPage?: ChalkLeeLayPage; subject?: ChalkLeeInspectorSubject | null; questions?: number; box?: ChalkLeeInspectorBox | null; boxes?: ChalkLeeInspectorBox[] } = {}) {
     const subject = options.subject !== undefined ? options.subject : questionId ? { kind: "question" as const, id: questionId, label: "第 2 题" } : null;
     const total = options.questions ?? 0;
     return renderToStaticMarkup(createElement(Inspector, {
       inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId, questionLabel: questionId ? "第 2 题" : null, subject, page: currentPage, changePage: () => undefined,
         question: questionId ? { id: questionId, label: "第 2 题" } : null, box: options.box ?? null, boxes: options.boxes ?? [],
         questionStats: total ? { total, withAnswer: total, withAnalysis: total, withoutAnswer: 0, withoutAnalysis: 0, ids: [], withoutAnswerIds: [], withoutAnalysisIds: [] } : undefined,
+        ...(options.laying ? { paperElements: chalkLeePaperElements(null), paperLabels: {}, openPaperElement: () => undefined, layPage: options.layPage ?? null, typeset: { on: true, set: () => undefined } } : {}),
         paper, paperLead: "期中考试", changePaper: () => undefined },
       file: currentFile, relativePath, onOutline: () => undefined, page: options.page,
       outline: [{ id: "q1", label: "第 1 题 · 函数", level: 1, kind: "question", target: "q1" }, { id: "q2", label: "第 2 题", level: 1, kind: "question", target: "q2" }]
@@ -50,7 +52,7 @@ describe("contextual properties presentation", () => {
     const html = render("q2");
     expect(tabs(html)).toEqual([["文档", "true", false], ["题目", "false", false]]);
     // The document's properties show; the question's number and steps belong to its own page.
-    expect(html).toContain('aria-label="版面"');
+    expect(html).toContain('aria-label="信息"');
     expect(html).not.toContain('aria-label="上一题"');
     expect(html).not.toContain("data-outline-id");
   });
@@ -65,7 +67,7 @@ describe("contextual properties presentation", () => {
     expect(html).not.toContain("第 2 题 · 属性");
     expect(html).not.toContain('role="dialog"');
     // The document's page stays mounted behind it, keeping its place.
-    expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="版面"]')).not.toBeNull();
+    expect(document.querySelector('[role="tabpanel"][hidden] [aria-label="信息"]')).not.toBeNull();
   });
 
   it("offers the question page on a paper with questions, and no page for boxes, whose looks are laid out in 排版", () => {
@@ -86,8 +88,7 @@ describe("contextual properties presentation", () => {
 
   it("keeps paper inside document properties without subject or document tag controls", () => {
     const html = render(null);
-    // A row of 版面 naming the paper, its settings on a page of their own.
-    expect(html).toContain("<span>纸张</span><small>A4 纵向</small>");
+    // The paper is set in 排版.
     expect(html).not.toContain("210 × 297 mm");
     const settings = renderToStaticMarkup(createElement(ChalkLeePaperProperties, { page, onChange: () => undefined }));
     for (const value of ["纸张属性", "A4", "纵向", "210 × 297 mm", "页边距", 'aria-label="上页边距（毫米）"', 'value="12.7"', 'value="16.9"']) expect(settings).toContain(value);
@@ -98,6 +99,20 @@ describe("contextual properties presentation", () => {
     expect(html).not.toContain('aria-label="文档学科"');
     expect(html).not.toContain('aria-label="文档标签"');
     expect(html).not.toContain('aria-label="添加题目标签"');
+  });
+
+  it("has 样式 and 版面 in 排版, each a page of its own, with what is picked on the paper opening over the one it belongs to", () => {
+    const laid = (layPage?: ChalkLeeLayPage) => render(null, file, page, undefined, undefined, { questions: 3, laying: true, layPage });
+    const shown = (html: string) => Array.from(parseHTML(html).document.querySelectorAll('.chalklee-lay-page:not([hidden]) section')).map(section => section.getAttribute("aria-label"));
+    expect(tabs(laid())).toEqual([["样式", "true", false], ["版面", "false", false]]);
+    expect(shown(laid())).toEqual([]);
+    const sheet = laid("page");
+    expect(tabs(sheet)).toEqual([["样式", "false", false], ["版面", "true", false]]);
+    expect(shown(sheet)).toEqual(["纸张", "版面"]);
+    expect(sheet).toContain("210 × 297 mm");
+    expect(Array.from(parseHTML(sheet).document.querySelectorAll(".chalklee-paper-element-row > span")).map(row => row.textContent))
+      .toEqual(["页眉", "页脚", "封面", "目录", "密封线", "水印", "装饰"]);
+    expect([chalkLeeLayPageOf("header"), chalkLeeLayPageOf("citations")]).toEqual(["page", "styles"]);
   });
 
   it("shows the paper's year and grade as read from its folders until the teacher picks one", () => {
@@ -121,7 +136,6 @@ describe("contextual properties presentation", () => {
 
   it("keeps saved landscape dimensions and background appearance without background controls", () => {
     const custom: ChalkLeePageAppearance = { ...page, size: "custom", widthPt: 360, heightPt: 720, orientation: "landscape", background: { type: "image", assetId: "paper", fit: "cover", opacity: 1, fallbackColor: "#fffaf0" }, printBackground: true };
-    expect(render(null, file, custom)).toContain("<small>自定义 横向</small>");
     const html = renderToStaticMarkup(createElement(ChalkLeePaperProperties, { page: custom, onChange: () => undefined }));
     for (const value of ["自定义", "横向", "254 × 127 mm", "background:#fffaf0"]) expect(html).toContain(value);
     for (const value of ["图片背景", "打印底色", 'type="color"', 'role="switch"']) expect(html).not.toContain(value);

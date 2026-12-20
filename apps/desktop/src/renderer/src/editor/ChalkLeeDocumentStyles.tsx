@@ -19,7 +19,9 @@ import { ChalkLeeHeadingNumberingRows, ChalkLeeHeadingStyles } from "./ChalkLeeH
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
 import type { ChalkLeePalette } from "../../../shared/document/palettes";
-import { ChalkLeeBodyParagraph, ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
+import { ChalkLeePaperElementRow } from "./ChalkLeePaperElementRow";
+import type { ChalkLeePaperElement, ChalkLeePaperElements } from "./paperElements";
+import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
@@ -58,7 +60,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * in. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's styles with the names
  * each is for, with a way to add one.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, printed, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -75,6 +77,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   looks?: ChalkLeeDocumentLooks;
   /** 排版 lists the templates first on its pane, so they take no row here; their page opens over this. */
   templateListed?: boolean;
+  /** 题目出处 and 题目难度, printed after the questions' numbers: whether each is, its look, and the way to its settings. */
+  printed?: { elements: ChalkLeePaperElements; labels?: Partial<Record<ChalkLeePaperElement, string | null>>; open(element: ChalkLeePaperElement): void };
   /** A template being edited: its colours, all changed together. */
   palettes?: { palette: ChalkLeePalette | null; preview(palette: ChalkLeePalette | null | undefined): void; apply(palette: ChalkLeePalette | null): void };
   /** Question numbers and answers only matter to a document with questions. */
@@ -147,8 +151,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     body: { name: "正文", Icon: Pilcrow, current: bodySummary,
       choices: () => withAsk("正文", <>
-        <ChalkLeeBodyStyles body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
-        <ChalkLeeBodyParagraph editor={editor} />
+        <ChalkLeeBodyStyles editor={editor} body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
       </>) },
     tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? chalkLeeTableStyleChoice(layout.tableStyle).name : "暂无",
       choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} onPreview={onTablePreview} />) },
@@ -225,11 +228,13 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last.
   const wordRows = styleRows("正文和其他", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}</>);
   // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
-  // analyses; 普通题's are the paper's own, which the others start from. How parts are numbered and options laid out is
-  // set for all of them together under these.
+  // analyses; 普通题's are the paper's own, which the others start from. How parts are numbered, options laid out and what
+  // is printed after a number is set for all of them together under these.
   const questionRows = styleRows("题目", categories, undefined, true, undefined, <>
     <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
     {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
+    {printed ? (["citations", "difficulty"] as const).map(element =>
+      <ChalkLeePaperElementRow key={element} element={element} elements={printed.elements} labels={printed.labels} onOpen={printed.open} />) : null}
   </>);
   const knowledge = <section className="chalklee-inspector-section" aria-label="知识">
     <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
@@ -246,7 +251,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         onAsk={wish => askAssistant(`调整当前模板样式：${wish}`)} />
     </div> : null}
     {/* What the whole of the document takes, then every kind with a look of its own, one step from here, in the groups
-        the margin tag lists them in. */}
+        of the margin tag. */}
     {parts.layout && !templateListed || palettes ? <section className="chalklee-property-group chalklee-document-styles" aria-label="全文">
       <header>全文</header>
       <div className="chalklee-property-card">
@@ -255,9 +260,9 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       </div>
     </section> : null}
     {shown ? <InspectorSubpage ref={subpage} page="document" title={parts[shown]!.title ?? parts[shown]!.name} action={parts[shown]!.action} onBack={back}>{parts[shown]!.choices()}</InspectorSubpage> : null}
-    {/* 排版 starts from the template: next under it, what it made of each kind of question and knowledge in the paper. A
-        template's own page keeps the order the margin tag lists the groups in. */}
-    {templateListed ? <>{questionRows}{knowledge}{headingRows}{wordRows}</> : <>{headingRows}{wordRows}{questionRows}{knowledge}</>}
+    {/* What teachers set most comes first: questions and knowledge, then headings and the words; a template's own page
+        has them in the same order. */}
+    {questionRows}{knowledge}{headingRows}{wordRows}
     {openBox ? <InspectorSubpage ref={boxSubpage} page="document" title={openBox.label} onBack={backBox}>
       <ChalkLeeKindFits key={`fits-${openBox.id}`} name={openBox.label} words={openBox.isDefault ? null : openBox.keywords}
         onChange={onChangeTemplateBoxKeywords ? next => onChangeTemplateBoxKeywords(openBox.id, next) : undefined} />
