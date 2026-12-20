@@ -275,10 +275,34 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
   const anchors = [...ours.document.provenance?.anchors ?? [], ...(theirs.document.provenance?.anchors ?? []).map(item => ({ ...item, nodeId: ids.get(item.nodeId) ?? item.nodeId }))]
     .filter((item, index, all) => resultIds.has(item.nodeId) && all.findIndex(other => other.nodeId === item.nodeId) === index);
   // The proofread may adjust the paper's layout, unless the teacher already did.
-  const appearance = objectCovers(base.document.appearance, ours.document.appearance) ? theirs.document.appearance : ours.document.appearance;
+  const appearance = objectCovers(base.document.appearance, ours.document.appearance)
+    ? withStylesUsed(theirs.document.appearance, ours.document.appearance, content) : withStylesUsed(ours.document.appearance, theirs.document.appearance, content);
   const document: ChalkLeeDocument = { ...ours.document, appearance, content: { ...ours.document.content, content },
     ...(ours.document.provenance ? { provenance: { ...ours.document.provenance, anchors } } : {}) };
   return { document, assets, applied, kept: teacherKept, ids };
+}
+
+/** A conversion's variants of a question style: kept on one page, whole or with its figure. */
+const STYLE_VARIANT = /\.(?:keep-together|with-figure)$/;
+/**
+ * The layout a merged paper takes, with the styles its blocks from the other side name and it does not have: without
+ * them the paper could not be saved. A variant of a style the layout has follows that style.
+ */
+function withStylesUsed(own: ChalkLeeDocument["appearance"], other: ChalkLeeDocument["appearance"], content: readonly Node[]): ChalkLeeDocument["appearance"] {
+  const used = new Set<string>();
+  for (const block of content) walk(block, node => { if (typeof node.attrs?.styleRef === "string") used.add(node.attrs.styleRef); });
+  const appearance = { ...own } as Record<string, any>, source = other as Record<string, any>;
+  for (const table of ["questionStyles", "optionStyles", "answerStyles", "analysisStyles", "boxStyles"]) {
+    const missing = [...used].filter(name => !appearance[table]?.[name] && source[table]?.[name]);
+    if (!missing.length) continue;
+    const styles = { ...appearance[table] };
+    for (const name of missing) {
+      const from = STYLE_VARIANT.test(name) && styles[name.replace(STYLE_VARIANT, "")];
+      styles[name] = from ? { ...from, breakInside: source[table][name].breakInside } : source[table][name];
+    }
+    appearance[table] = styles;
+  }
+  return appearance as ChalkLeeDocument["appearance"];
 }
 
 /** Where a proofread lands: the teacher's copy of the draft, live in any open editor. `by` proofread it: "ChalkLee AI" or the agent's name. */

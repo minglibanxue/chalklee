@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import type { ImportRecord } from "../../shared/conversion/types";
@@ -41,6 +41,32 @@ describe("merging a proofread into the teacher's draft", () => {
     expect(merge).toMatchObject({ applied: 3, kept: [] });
     expect(merge.ids.get("t-q1")).toBe("q1"); expect(merge.ids.get("t-q2")).toBe("q2");
     expect(merge.document.appearance.body.fontSizePt).toBe(12);
+  });
+
+  it("brings the styles new questions are set in, where the teacher has a layout of their own", () => {
+    const draft = paper([question("q1", "1", "第一题")]), teacher = structuredClone(draft);
+    const name = draft.appearance.defaults.questionStyleRef, kept = `${name}.keep-together`;
+    teacher.appearance.questionStyles[name] = { ...teacher.appearance.questionStyles[name], spaceAfterPt: 33 };
+    teacher.appearance.body = { ...teacher.appearance.body, fontSizePt: 17 };
+    const proofread = paper([question("t-q1", "1", "第一题"), question("t-q2", "2", "第二题")]);
+    proofread.appearance.questionStyles[kept] = { ...proofread.appearance.questionStyles[name], breakInside: "avoid" };
+    blocks(proofread)[1].attrs.styleRef = kept;
+    const { document } = mergeProofread(side(draft), side(proofread), side(teacher));
+    expect(validateChalkLeeSemantics(document)).toEqual([]);
+    expect(document.appearance.questionStyles[kept]).toMatchObject({ breakInside: "avoid", spaceAfterPt: 33 });
+  });
+
+  it("keeps the styles of the teacher's questions, where the paper takes the conversion's layout", () => {
+    const draft = paper([question("q1", "1", "第一题"), question("q2", "2", "第二题")]);
+    const name = draft.appearance.defaults.questionStyleRef, kept = `${name}.keep-together`;
+    draft.appearance.questionStyles[kept] = { ...draft.appearance.questionStyles[name], breakInside: "avoid" };
+    blocks(draft)[1].attrs.styleRef = kept;
+    const teacher = structuredClone(draft);
+    blocks(teacher)[1].content[0].content[0].content[0].text = "第二题（老师改过）";
+    const proofread = paper([question("t-q1", "1", "第一题。"), question("t-q2", "2", "第二题。")]);
+    const { document } = mergeProofread(side(draft), side(proofread), side(teacher));
+    expect(stemText(blocks(document)[1])).toBe("第二题（老师改过）");
+    expect(validateChalkLeeSemantics(document)).toEqual([]);
   });
 
   it("keeps a question the teacher changed, without mistaking the editor's own normalisation for an edit", () => {
