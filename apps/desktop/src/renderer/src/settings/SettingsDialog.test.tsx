@@ -1329,43 +1329,30 @@ describe("settings window", () => {
     expect(menuOptions().find(item => item.getAttribute("aria-selected") === "true")?.textContent).toBe(label);
   });
 
-  it("offers command-line tools detected on this computer when adding a configuration", async () => {
+  it("lists the command-line tools on this computer first among the providers", async () => {
+    const groups = () => Array.from(container.querySelectorAll('.app-select-menu [role="group"]')).map(group => [group.getAttribute("aria-label"), Array.from(group.querySelectorAll(".app-select-option")).map(item => item.textContent)] as const);
     const chalkLee = api();
-    chalkLee.detectAiClis.mockResolvedValue([
-      { provider: "claude-code", program: "/opt/tools/claude" },
-      { provider: "qoder", program: "C:\\tools\\qodercn.cmd" }
-    ]);
+    chalkLee.detectAiClis.mockResolvedValue([{ provider: "codex", program: "/bin/codex" }, { provider: "opencode", program: "/bin/opencode" }, { provider: "qoder", program: "/bin/qodercn" }]);
+    const listed = await chalkLee.listAiServices();
+    chalkLee.listAiServices.mockResolvedValue({ ...listed, services: [...listed.services, { ...listed.services[0], id: "codex", provider: "codex", name: "Codex CLI" }] });
     await mount(chalkLee);
     await addFromMenu();
-
-    const choices = Array.from(container.querySelectorAll('[data-setting-id="ai-detected-clis"] button'));
-    expect(choices.map(item => item.textContent)).toEqual(["Claude Code", "Qoder"]);
-    expect(choices.map(item => item.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
-    expect((await menu("ai-provider")).filter(item => item.includes("已安装"))).toHaveLength(2);
-    await click(trigger("ai-provider"));
-
-    await click(choices[1]);
-    expect(choices.map(item => item.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    await menu("ai-provider");
+    expect(groups().map(([label]) => label)).toEqual(["本机已安装", "模型服务", "其他命令行工具"]);
+    expect(groups()[0][1]).toEqual(["Codex CLI已添加", "OpenCode CLI", "Qoder CLI"]);
+    expect(groups()[2][1]).not.toContain("Qoder CLI");
+    await pick("Qoder CLI");
     expect(trigger("ai-provider").textContent).toContain("Qoder CLI");
     // Where it is stays blank, so another tool chosen afterwards is not started with this one's program.
     await click(button("保存"));
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "qoder" }));
     expect(chalkLee.saveAiService.mock.calls[0][0].command).toBeFalsy();
-  });
 
-  it("marks the installed tools added already, and for converting lists only those that can", async () => {
-    const choices = () => Array.from(container.querySelectorAll('[data-setting-id="ai-detected-clis"] button')).map(item => item.textContent);
-    const chalkLee = api();
-    chalkLee.detectAiClis.mockResolvedValue([{ provider: "codex", program: "/bin/codex" }, { provider: "claude-code", program: "/bin/claude" }, { provider: "opencode", program: "/bin/opencode" }]);
-    const listed = await chalkLee.listAiServices();
-    chalkLee.listAiServices.mockResolvedValue({ ...listed, services: [...listed.services, { ...listed.services[0], id: "codex", provider: "codex", name: "Codex CLI" }] });
-    await mount(chalkLee);
-    await addFromMenu();
-    expect(choices()).toEqual(["Codex已添加", "Claude Code", "OpenCode"]);
     act(() => root.render(null));
     await mount(chalkLee, vi.fn(), "ai", appearance(), true);
     await addFromMenu();
-    expect(choices()).toEqual(["Codex已添加", "Claude Code"]);
+    await menu("ai-provider");
+    expect(groups()[0][1]).toEqual(["Codex CLI已添加", "OpenCode CLI不能转换原稿", "Qoder CLI不能转换原稿"]);
   });
 
   it("keeps a typed model when the configured CodeBuddy cannot return its list", async () => {

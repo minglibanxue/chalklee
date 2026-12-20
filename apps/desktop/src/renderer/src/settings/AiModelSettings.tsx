@@ -77,7 +77,7 @@ export function AiModelSettings({ workspaceRoot, services, loadError, route, con
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const listed = route.view === "list", adding = route.view === "new";
   const [installed, setInstalled] = useState<readonly AiCliInstallation[]>([]);
-  // Looked up while the list is shown, so a new model's form opens with them, and again with the form for one installed since.
+  // Looked up while the list is shown, so a form opens with them, and again with a new model's form for one installed since.
   useEffect(() => {
     let current = true;
     window.chalkLee.detectAiClis().then(items => { if (current) setInstalled(items); }, () => undefined);
@@ -133,7 +133,7 @@ export function AiModelSettings({ workspaceRoot, services, loadError, route, con
       : add(`${SEARCH_PREFIX}${DEFAULT_SEARCH_PROVIDER}`);
   }
   const service = route.view === "edit" ? services.services.find(item => item.id === route.serviceId) : undefined;
-  if (service) return <ConfigForm key={service.id} service={service} services={services.services} initialProvider={service.provider} conversionGuide={conversionGuide} onExternalApps={onExternalApps} conversionHandOff={conversionHandOff} jobs={jobsOf("model", service.id)}
+  if (service) return <ConfigForm key={service.id} service={service} services={services.services} installed={installed} initialProvider={service.provider} conversionGuide={conversionGuide} onExternalApps={onExternalApps} conversionHandOff={conversionHandOff} jobs={jobsOf("model", service.id)}
     onBack={back} onServices={onServices} onSaved={onSaved} onNotice={setSaveNotice} leaveGuard={leaveGuard} />;
   return <Overview workspaceRoot={workspaceRoot} services={services} ocr={ocr} search={search} errors={addedError} conversionGuide={conversionGuide} saveNotice={saveNotice}
     onExternalApps={onExternalApps} conversionHandOff={conversionHandOff}
@@ -434,11 +434,11 @@ function providerFields(provider: AiProviderId, region: "cn" | "global" = "cn"):
   return { provider: preset.id, baseUrl, api: preset.apis[0], models: model ? [model] : [] };
 }
 
-function ConfigForm({ service, services, installed = [], initialProvider, conversionGuide, onExternalApps, conversionHandOff, jobs, onBack, onServices, onSaved, onNotice, leaveGuard }: {
+function ConfigForm({ service, services, installed, initialProvider, conversionGuide, onExternalApps, conversionHandOff, jobs, onBack, onServices, onSaved, onNotice, leaveGuard }: {
   service?: AiServiceView;
   services: readonly AiServiceView[];
-  /** Command-line tools on this computer, offered when adding a model. */
-  installed?: readonly AiCliInstallation[];
+  /** Command-line tools on this computer, listed first among the providers. */
+  installed: readonly AiCliInstallation[];
   initialProvider: AiProviderId;
   conversionGuide: boolean;
   onExternalApps?(): void; conversionHandOff?(): Promise<void>;
@@ -505,11 +505,14 @@ function ConfigForm({ service, services, installed = [], initialProvider, conver
     setForm(current => withAutoName({ ...current, ...providerFields(provider, region) }));
     changed();
   };
-  const installedPrograms = new Map<string, string>(installed.map(item => [item.provider, item.program]));
-  const providerChoices = providerOptions("model").map(option => installedPrograms.has(option.value) ? { ...option, meta: "已安装", title: installedPrograms.get(option.value) } : option);
-  // While a model for converting is asked for, only the ones that can be. One added already is listed too, or it would seem not to be found.
-  const offered = service ? [] : installed.filter(item => !conversionGuide || aiConvertsOriginals(item.provider));
-  const offeredLabel = conversionGuide ? "本机可转换原稿的命令行工具" : "本机已安装的命令行工具";
+  // Tools on this computer come first, apart: whoever has one has an account for it already.
+  const programs = new Map<string, string>(installed.map(item => [item.provider, item.program]));
+  const installedNote = (id: string) => conversionGuide && !aiConvertsOriginals(id) ? "不能转换原稿" : others.some(item => item.provider === id) ? "已添加" : undefined;
+  const everyProvider = providerOptions("model");
+  const providerChoices = [
+    ...everyProvider.filter(option => programs.has(option.value)).map(option => ({ ...option, group: "本机已安装", title: programs.get(option.value), meta: installedNote(option.value) })),
+    ...everyProvider.filter(option => !programs.has(option.value)).map(option => programs.size && isAiCliProvider(option.value) ? { ...option, group: "其他命令行工具" } : option)
+  ];
   const chooseRegion = (regionId: "cn" | "global") => {
     setForm(current => {
       const baseUrl = presetBaseUrl(preset, regionId);
@@ -660,14 +663,6 @@ function ConfigForm({ service, services, installed = [], initialProvider, conver
           renderOptionIcon={option => <ServiceIcon value={option.value} />}
           onChange={value => chooseProvider(value as AiProviderId)} />
       </SettingsRow>
-      {offered.length ? <SettingsRow id="ai-detected-clis" label={offeredLabel} stacked>
-        <div className="settings-detected-clis" role="group" aria-label={offeredLabel}>
-          {/* Where it is stays blank, to be found again each time: an update can move it. */}
-          {offered.map(item => <button key={item.provider} type="button" className="settings-secondary" aria-pressed={form.provider === item.provider} title={item.program} onClick={() => chooseProvider(item.provider)}>
-            <ServiceIcon value={item.provider} />{aiProviderPreset(item.provider).label.replace(/ CLI$/, "")}{services.some(other => other.provider === item.provider) ? <small>已添加</small> : null}
-          </button>)}
-        </div>
-      </SettingsRow> : null}
       {planProvider ? <SettingsRow id={`ai-${planProvider}-plan`} label="服务方案" hint="两种方案的 Key 和地址不同">
         <AppSelect className="settings-select" label="服务方案" value={form.provider} options={planOptions(planProvider)}
           onChange={value => choosePlan(value as AiProviderId)} />
