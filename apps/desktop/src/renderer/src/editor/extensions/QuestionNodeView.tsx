@@ -7,7 +7,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
-import { observePaperQuestionViewport } from "../questionStripes";
+import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
@@ -19,7 +19,7 @@ import { chalkLeeQuestionReplaceRequest, useChalkLeeQuestionReplace } from "../q
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
-import { chalkLeePressOnQuestionNumber } from "../questionDrag";
+import { chalkLeeNumberHang, chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
@@ -216,6 +216,19 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     if (wrapper) return observePaperQuestionViewport(editor, wrapper, getPos);
   }, [editor, getPos]);
   useEffect(() => observeActiveQuestion(editor.view.dom, String(node.attrs.id), setEditing), [editor, node.attrs.id]);
+  // A number the document's CSS has out in the page margin: what is drawn around the question reaches out to it.
+  const [numberHang, setNumberHang] = useState(0);
+  const framed = barShown || deletePreview;
+  useLayoutEffect(() => {
+    const question = controlsRef.current?.parentElement;
+    if (!question || inCard || !(framed || picking)) { setNumberHang(0); return; }
+    const measure = () => setNumberHang(chalkLeeNumberHang(question));
+    // Ticking shows a box on every question of the paper at once: those far off wait until they come near.
+    if (!framed) return question.parentElement ? whenPaperQuestionNearby(editor, question.parentElement, measure) : undefined;
+    measure();
+    editor.on("transaction", measure);
+    return () => { editor.off("transaction", measure); };
+  }, [editor, framed, picking, inCard]);
   // Pin the active question's top bar near the top of the scroll area while scrolling a tall question.
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -449,7 +462,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
       data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || isChalkLeeNumberedCategory(node.attrs.category) ? "true" : undefined}
       data-untitled={untitled ? "true" : undefined}
-      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined }}
+      data-number-hangs={numberHang ? "true" : undefined}
+      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined, ...numberHang ? { "--chalklee-number-hang": `${numberHang}px` } : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
         if (event.target !== event.currentTarget) return;

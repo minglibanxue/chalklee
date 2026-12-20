@@ -2,11 +2,11 @@ import type { Editor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import { parseHTML } from "linkedom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { paperRange } from "./paperRange";
 import {
   chalkLeeDocumentHasStripeChoice, ChalkLeeQuestionStripesExtension, chalkLeeQuestionStripes,
-  observePaperQuestionViewport, setChalkLeeQuestionStripes
+  observePaperQuestionViewport, setChalkLeeQuestionStripes, whenPaperQuestionNearby
 } from "./questionStripes";
 
 const schema = new Schema({
@@ -79,6 +79,26 @@ describe("question stripes", () => {
     expect(wrapper.hasAttribute("data-question-stripe")).toBe(true);
     expect(wrapper.hasAttribute("data-stripe-top")).toBe(false);
     unregister?.();
+  });
+
+  it("holds back what a far question waits for until it comes near, once, and drops it when no longer wanted", () => {
+    let seen: (entries: { target: unknown; isIntersecting: boolean }[]) => void = () => undefined;
+    vi.stubGlobal("IntersectionObserver", class { constructor(callback: typeof seen) { seen = callback; } observe() {} unobserve() {} disconnect() {} });
+    const editor = { state: { doc: schema.nodeFromJSON({ type: "doc", content: [question("q1"), question("q2")] }) } } as Editor;
+    const { document } = parseHTML('<div class="chalklee-editor-scroll"><p></p><p></p></div>');
+    const [first, second] = Array.from(document.querySelectorAll("p")) as unknown as HTMLElement[];
+    const unregister = [first, second].map(wrapper => observePaperQuestionViewport(editor, wrapper, () => 0));
+    const ran: string[] = [];
+    whenPaperQuestionNearby(editor, first, () => ran.push("first"));
+    whenPaperQuestionNearby(editor, second, () => ran.push("second"))?.();
+    expect(ran).toEqual([]);
+    seen([{ target: first, isIntersecting: true }, { target: second, isIntersecting: true }]);
+    seen([{ target: first, isIntersecting: false }, { target: first, isIntersecting: true }]);
+    expect(ran).toEqual(["first"]);
+    whenPaperQuestionNearby(editor, second, () => ran.push("second, near"));
+    expect(ran).toEqual(["first", "second, near"]);
+    unregister.forEach(stop => stop?.());
+    vi.unstubAllGlobals();
   });
 
   it("hides the toggle when fewer than two top-level questions exist", () => {

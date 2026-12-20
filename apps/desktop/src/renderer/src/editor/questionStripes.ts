@@ -80,6 +80,7 @@ class PaperStripes {
   private observer?: IntersectionObserver;
   private readonly questions = new Map<HTMLElement, () => number | undefined>();
   private readonly nearby = new Set<HTMLElement>();
+  private readonly awaited = new Map<HTMLElement, () => void>();
 
   private paint(question: HTMLElement) {
     const position = this.positions && this.questions.get(question)?.();
@@ -117,6 +118,8 @@ class PaperStripes {
           if (isIntersecting) {
             this.nearby.add(host);
             if (this.positions) this.paint(host);
+            this.awaited.get(host)?.();
+            this.awaited.delete(host);
           } else {
             this.nearby.delete(host);
             host.removeAttribute("data-question-stripe");
@@ -143,8 +146,15 @@ class PaperStripes {
     };
   }
 
+  whenNearby(question: HTMLElement, run: () => void) {
+    if (!this.questions.has(question) || this.nearby.has(question)) { run(); return; }
+    this.awaited.set(question, run);
+    return () => { this.awaited.delete(question); };
+  }
+
   destroy() {
     this.observer?.disconnect();
+    this.awaited.clear();
     this.questions.clear();
     this.nearby.clear();
   }
@@ -162,6 +172,11 @@ function paperStripes(editor: Editor) {
 export function observePaperQuestionViewport(editor: Editor, wrapper: HTMLElement, getPos: () => number | undefined) {
   if (wrapper.parentElement?.closest(".chalklee-question-object")) return;
   return paperStripes(editor).register(wrapper, getPos, !!paperRangeOrigin(editor.state.doc));
+}
+
+/** Runs now for a question in or near the window, and for one further off once it comes near. */
+export function whenPaperQuestionNearby(editor: Editor, wrapper: HTMLElement, run: () => void) {
+  return paperStripes(editor).whenNearby(wrapper, run);
 }
 
 export const ChalkLeeQuestionStripesExtension = Extension.create({

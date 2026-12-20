@@ -7,7 +7,7 @@ describe("ChalkLee focused question frame", () => {
   it("uses a clear rounded frame with a soft halo without changing question layout", () => {
     const frame = /\.chalklee-question-object::before\s*\{([^}]*)\}/s.exec(css)?.[1] ?? "";
     expect(frame).toMatch(/position:\s*absolute;/);
-    expect(frame).toMatch(/inset:\s*calc\(var\(--chalklee-question-spacing, 6pt\) \/ -2\) -10px;/);
+    expect(frame).toMatch(/inset:\s*calc\(var\(--chalklee-question-spacing, 6pt\) \/ -2\) -10px calc\(var\(--chalklee-question-spacing, 6pt\) \/ -2\) calc\(-10px - var\(--chalklee-number-hang\)\);/);
     expect(frame).toMatch(/box-sizing:\s*border-box;/);
     expect(frame).toMatch(/border:\s*2px solid rgb\(var\(--cm-theme-accent-rgb\) \/ \.46\);/);
     expect(frame).toMatch(/border-radius:\s*10px;/);

@@ -6,7 +6,7 @@
   position: absolute;
   z-index: 10;
   top: 0;
-  left: -40px;
+  left: calc(-40px - var(--chalklee-number-hang, 0px));
   width: 24px;
   height: 24px;
   display: grid;
@@ -37,7 +37,7 @@
 .chalklee-question-pick-tint {
   position: absolute;
   z-index: 1;
-  inset: calc(var(--chalklee-question-spacing, 6pt) / -2) -10px;
+  inset: calc(var(--chalklee-question-spacing, 6pt) / -2) -10px calc(var(--chalklee-question-spacing, 6pt) / -2) calc(-10px - var(--chalklee-number-hang, 0px));
   border-radius: 10px;
   background: rgb(var(--cm-theme-accent-rgb) / .08);
   box-shadow: inset 0 0 0 .5px rgb(var(--cm-theme-accent-rgb) / .3);

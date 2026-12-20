@@ -338,6 +338,8 @@ img.ProseMirror-separator {
   --chalklee-question-padding-left: 0pt;
   --chalklee-question-padding-right: 0pt;
   --chalklee-question-padding-bottom: 0pt;
+  /* How far the number hangs out of the question on the left, measured while something is drawn around it. */
+  --chalklee-number-hang: 0px;
   position: relative;
   display: block;
   margin: 0;
@@ -390,6 +392,10 @@ img.ProseMirror-separator {
   box-shadow: none;
   outline: none;
 }
+/* The tint goes out to a number that hangs as well: a shadow is drawn only outside the question, so none of it is tinted twice. */
+.chalklee-question-object.selected.is-editing[data-number-hangs] {
+  box-shadow: calc(-1 * var(--chalklee-number-hang)) 0 rgb(var(--cm-theme-accent-rgb) / .045);
+}
 
 /* Keep questions out of their own stacking context so an adjacent hovered question's
    body text never paints above the active question's floating bars. Layering lives on
@@ -410,7 +416,7 @@ img.ProseMirror-separator {
   position: absolute;
   z-index: 1;
   /* Vertically the frame sits in the middle of the spacing between questions. */
-  inset: calc(var(--chalklee-question-spacing, 6pt) / -2) -10px;
+  inset: calc(var(--chalklee-question-spacing, 6pt) / -2) -10px calc(var(--chalklee-question-spacing, 6pt) / -2) calc(-10px - var(--chalklee-number-hang));
   box-sizing: border-box;
   border: 2px solid rgb(var(--cm-theme-accent-rgb) / .46);
   border-radius: 10px;
@@ -459,7 +465,8 @@ img.ProseMirror-separator {
 
 /* Outline follows every native fragment; an absolute pseudo-element would
    cover the union of unrelated columns when a long question is active. */
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object::before { display: none; }
+/* Its edge is still where the tag in the margin goes: past the outline, which takes a number that hangs in itself. */
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object::before { left: -10px; display: none; }
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-editing:not(.selected):not([data-question-drop]) {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
   outline-offset: 3px;
@@ -472,6 +479,12 @@ img.ProseMirror-separator {
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-delete-preview:not([data-question-drop]) {
   outline: 2px solid var(--cm-ui-danger-border);
   outline-offset: 3px;
+}
+/* An outline goes around the border box: an empty border takes it out to a number that hangs, the words staying put. */
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object[data-number-hangs]:is(.is-editing, .selected, .is-replace-target, .is-delete-preview) {
+  margin-left: calc(-1 * var(--chalklee-number-hang));
+  border-left: var(--chalklee-number-hang) solid transparent;
+  box-shadow: none;
 }
 
 
