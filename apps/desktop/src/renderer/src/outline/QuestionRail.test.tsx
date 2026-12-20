@@ -380,6 +380,32 @@ describe("outline rail on the paper's edge", () => {
     expect(marks.filter(mark => mark.classList.contains("is-heading")).map(mark => mark.className)).toEqual(Array(3).fill("question-rail-mark is-heading level-2"));
   });
 
+  it("keeps to the headings when asked, each standing for the questions under it", () => {
+    let saved: string | null = null;
+    vi.stubGlobal("localStorage", { getItem: () => saved });
+    const paper: OutlineItem[] = [...outline, { id: "h2", label: "二、解答题", level: 2, kind: "heading" }, { id: "q4", label: "第 4 题", level: 3, kind: "question", parentId: "h2" }];
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 200 }) as DOMRect;
+    const question = document.createElement("div");
+    question.dataset.nodeId = "q4";
+    question.getBoundingClientRect = () => ({ top: 50, bottom: 100, height: 50 }) as DOMRect;
+    scroller.appendChild(question);
+    const { track, card, entry } = mount({ outline: paper, currentQuestionId: "q2" });
+    act(() => track().click());
+    const choose = (depth: string) => {
+      saved = depth;
+      act(() => { window.dispatchEvent(Object.assign(new window.Event("storage"), { key: "chalklee.outline.depth" })); });
+      return card().querySelector(".question-rail-depth > button")!.getAttribute("aria-label");
+    };
+    expect(choose("headings")).toBe("显示：所有标题");
+    const marks = () => [...track().children].map(mark => [mark.className, mark.hasAttribute("data-in-view")]);
+    expect(marks()).toEqual([["question-rail-mark is-heading level-2 is-current", false], ["question-rail-mark is-heading level-2", true]]);
+    expect([...card().querySelectorAll<HTMLElement>(".outline-entry")].map(item => item.dataset.outlineId)).toEqual(["h1", "h2"]);
+    expect([entry("h1").getAttribute("aria-current"), entry("h2").getAttribute("aria-current")]).toEqual(["true", null]);
+    expect(choose("questions")).toBe("显示：标题和题目");
+    expect(marks()).toHaveLength(paper.length);
+    expect(entry("h1").getAttribute("aria-current")).toBeNull();
+  });
+
   it("shows question preview instead of repeating the numbered title", () => {
     expect(questionOutlinePresentation("第 1 题 · 几何模型")).toEqual({ index: "1", text: "几何模型", unnumbered: false });
     expect(questionOutlinePresentation("题组 A · 阅读材料")).toEqual({ index: "A", text: "阅读材料", unnumbered: false });

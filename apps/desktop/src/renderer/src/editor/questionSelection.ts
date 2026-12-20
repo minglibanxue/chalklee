@@ -75,7 +75,7 @@ export function trackChalkLeeQuestionSelection(
     inspectorHost()?.closest(".workspace-inspector")?.contains(element)
     || element.closest(".assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer, .question-bank-beside-frame")
     || (pane?.contains(element) && (
-      !element.closest(".chalklee-editor-scroll-shell") || Boolean(element.closest(".chalklee-line-insert, .chalklee-question-merge, .chalklee-block-type-tag"))
+      !element.closest(".chalklee-editor-scroll-shell") || Boolean(element.closest(".chalklee-line-insert, .chalklee-question-merge, .chalklee-block-type-tag, .question-rail-depth"))
     ))
   );
   const sync = () => {
@@ -102,7 +102,7 @@ export function trackChalkLeeQuestionSelection(
       dismissed = false;
       publish(outlineQuestionId);
     } else if (isControl(element)) {
-      // Inspector, sidebar layout controls, toolbar, empty-line controls and the indent ruler retain the caret.
+      // Inspector, sidebar layout controls, toolbar, empty-line controls and the outline's depth retain the caret.
       dismissed = false;
     } else {
       clear();

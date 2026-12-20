@@ -37,7 +37,7 @@ function setup() {
       </div><div class="chalklee-line-insert">
         <button id="line-plus"><svg id="line-plus-icon"></svg></button>
         <div class="chalklee-line-insert-menu"><button id="line-heading">标题 1</button></div>
-      </div></div>
+      </div><div class="question-rail"><span class="question-rail-depth"><button id="outline-depth"></button></span></div></div>
     </section>
     <div id="left-resizer" class="workspace-pane-resizer left" role="separator" tabindex="0"><span id="left-resizer-grip" /></div>
     <div id="right-resizer" class="workspace-pane-resizer right" role="separator" tabindex="0"><span id="right-resizer-grip" /></div>
@@ -132,10 +132,10 @@ describe("visible question selection and paper inspector", () => {
     h.dispose();
   });
 
-  it("keeps the blue-frame owner while using sidebar and toolbar controls", async () => {
+  it("keeps the blue-frame owner while using sidebar, toolbar and outline controls", async () => {
     const h = setup();
     await h.clickQuestion("q1");
-    for (const selector of ["#property", "#font"]) {
+    for (const selector of ["#property", "#font", "#outline-depth"]) {
       h.send(selector, "pointerdown");
       await h.focus(selector);
       h.emit("update");

@@ -4932,7 +4932,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </section>
           {documentsSection && !libraryInSight && side === (pairShown ? currentSide : soloSide) ? pickBar : null}
           {!documentOnly && tab && (tab.file.extension === "chalklee" || isMarkdownKind(tab.file.extension) && !tab.original) ? <QuestionRail scroller={runtime?.controller?.scrollElement?.() ?? null} outline={runtime?.outline ?? EMPTY_OUTLINE}
-            basketQuestionIds={current ? basketQuestionIds : NO_QUESTIONS} currentQuestionId={current ? inspectorTarget?.questionId ?? null : null}
+            basketQuestionIds={current ? basketQuestionIds : NO_QUESTIONS} currentQuestionId={current ? inspectorTarget?.questionId ?? null : null} markdown={isMarkdownKind(tab.file.extension)}
             onOutline={item => runtime?.controller?.goToOutline(item.target)} /> : null}
           {tools ? <>
               {sourceCaptureActive && besidePdf?.sourceFrameLayers ? (

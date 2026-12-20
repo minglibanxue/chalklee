@@ -1,9 +1,11 @@
 import { OutlineRows } from "./OutlineRows";
-import { List } from "lucide-react";
+import { List, ListFilter } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { OutlineItem } from "../viewers/types";
+import { AppSelect } from "../ui/AppSelect";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
+import { outlineAtDepth, outlineDepthChoice, outlineDepthChoices, useOutlineDepth } from "./outlineDepth";
 
 interface QuestionRailProps {
   /** The paper's scroll area; the rail floats over its right edge. */
@@ -12,6 +14,8 @@ interface QuestionRailProps {
   /** Questions of the open file that sit in the basket; the outline marks their numbers. */
   basketQuestionIds?: ReadonlySet<string>;
   currentQuestionId: string | null;
+  /** A Markdown file counts its headings from 标题 1, with no 大标题 above them. */
+  markdown?: boolean;
   onOutline(item: OutlineItem): void | Promise<void>;
 }
 
@@ -37,14 +41,22 @@ interface RailMeasurement {
  * The outline as a column of short lines on the paper's right edge: headings long, questions short, the part in view
  * darker and the selected question in the accent colour. Pointing at it opens the whole outline beside it, so moving
  * around the paper never takes the properties out of the right pane. Where a question's own margin controls come
- * over it, the rail fades out of their way until they go.
+ * over it, the rail fades out of their way until they go. The teacher can keep both to the headings, or to the upper
+ * levels of them; a line then stands for everything under its heading.
  */
-export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, onOutline }: QuestionRailProps) {
+export function QuestionRail({ scroller, outline, basketQuestionIds, currentQuestionId, markdown = false, onOutline }: QuestionRailProps) {
   const host = scroller?.parentElement ?? null;
   const [open, setOpen] = useState(false);
   const [openedPapers] = useState(() => new WeakSet<HTMLElement>());
+  const [depth, setDepth] = useOutlineDepth();
+  const choices = useMemo(() => outlineDepthChoices(outline, markdown), [outline, markdown]);
+  const choice = outlineDepthChoice(choices, depth, markdown);
+  const shown = useMemo(() => outlineAtDepth(outline, choice), [outline, choice]);
+  // A list of headings alone is stepped in by level; among question numbers they keep one edge.
+  const steps = useMemo(() => shown.some(item => item.kind === "question") ? null
+    : [...new Set(shown.map(item => item.level))].sort((a, b) => a - b), [shown]);
   // Changing tabs moves the portal. Build the outline list the first time it opens on that paper.
-  const windowed = outline.length > 300;
+  const windowed = shown.length > 300;
   const showEntries = open || (!windowed && Boolean(scroller && openedPapers.has(scroller)));
   const [status, setStatus] = useState("");
   const navigation = useRef(0);
@@ -76,12 +88,19 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const measurementRef = useRef<RailMeasurement | null>(null);
   const scheduleRef = useRef<(() => void) | null>(null);
   const hasOutline = outline.length > 0;
-  const marks = useMemo(() => railMarks(outline, available / MIN_STEP || (windowed ? 1 : 0)), [outline, available]);
+  const marks = useMemo(() => railMarks(shown, available / MIN_STEP || (windowed ? 1 : 0)), [shown, available]);
   const lineById = useMemo(() => {
     const lines = new Map<string, number>();
     marks.forEach((mark, index) => { for (const item of mark.items) lines.set(item.id, index); });
+    // What is left out counts for the line of the heading it comes under.
+    let under: number | undefined;
+    if (shown !== outline) for (const item of outline) {
+      const own = lines.get(item.id);
+      if (own !== undefined) under = own;
+      else if (under !== undefined) lines.set(item.id, under);
+    }
     return lines;
-  }, [marks]);
+  }, [marks, outline, shown]);
   const linesRef = useRef(lineById);
   const step = railStep(available, marks.reduce((sum, mark) => sum + (mark.heading ? HEADING_WEIGHT : 1), 0));
   const openTimer = useRef<number | null>(null);
@@ -90,6 +109,8 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const trackRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const restoreTrackFocus = useRef(false);
+  // A shorter list keeps the card where it is, under the pointer, until it closes.
+  const [keptHeight, setKeptHeight] = useState<number>();
   const cardId = useId();
 
   const clearTimers = () => {
@@ -98,6 +119,9 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     openTimer.current = closeTimer.current = null;
   };
   useEffect(() => clearTimers, []);
+  useLayoutEffect(() => {
+    if (open) setKeptHeight(undefined);
+  }, [open]);
   useLayoutEffect(() => {
     if (open || !restoreTrackFocus.current) return;
     restoreTrackFocus.current = false;
@@ -114,7 +138,10 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
     hovered.current = false;
     clearTimers();
     closeTimer.current = window.setTimeout(() => {
-      if (!cardRef.current?.contains(document.activeElement)) setOpen(false);
+      const focused = document.activeElement;
+      // Choosing the depth with the pointer leaves the focus on its button, which is no reason to stay open.
+      const picked = focused?.closest(".question-rail-depth") && focused.getAttribute("aria-expanded") !== "true" && !focused.matches(":focus-visible");
+      if (picked || !cardRef.current?.contains(focused)) setOpen(false);
     }, CLOSE_DELAY_MS);
   };
 
@@ -194,9 +221,14 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const isCurrent = (item: OutlineItem) => Boolean(item.kind === "question" && currentQuestionId
     && (item.id === currentQuestionId || item.groupId === currentQuestionId || item.childQuestionIds?.includes(currentQuestionId)));
   const inView = measurementRef.current?.inView ?? EMPTY_OUTLINE_IDS;
-  const initial = open && windowed ? outline.find(item => inView.has(item.id) && isCurrent(item))
-    ?? outline.find(item => item.kind === "question" && inView.has(item.id))
-    ?? outline.findLast(item => inView.has(item.id)) : undefined;
+  const initial = open && windowed ? shown.find(item => inView.has(item.id) && isCurrent(item))
+    ?? shown.find(item => item.kind === "question" && inView.has(item.id))
+    ?? shown.findLast(item => inView.has(item.id)) : undefined;
+  const current = currentQuestionId ? outline.filter(isCurrent) : [];
+  const currentLines = new Set(current.map(item => lineById.get(item.id)));
+  // With the questions left out, the heading over the selected one stands for it.
+  const currentHeading = choice && shown !== outline && current.length
+    ? outline.slice(0, outline.indexOf(current[0])).findLast(item => item.kind !== "question" && item.level <= choice.level) : undefined;
   const entry = (item: OutlineItem) => {
     const question = item.kind === "question" ? questionOutlinePresentation(item.label, item.number) : null;
     const level = Math.min(3, Math.max(1, item.level || 1));
@@ -209,10 +241,11 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
         className={`outline-entry level-${level}${question ? " question-entry" : " heading-entry"}${question?.unnumbered ? " is-unnumbered" : ""}${inBasket ? " in-basket" : ""}`}
         data-outline-kind={item.kind ?? "heading"}
         data-outline-id={item.id}
+        style={steps ? { "--outline-step": steps.indexOf(item.level) } as CSSProperties : undefined}
         title={tooltip}
         aria-label={question ? tooltip : undefined}
-        aria-current={isCurrent(item) ? "true" : undefined}
-        data-in-view={question && measurementRef.current?.inView.has(item.id) ? "" : undefined}
+        aria-current={item === currentHeading || isCurrent(item) ? "true" : undefined}
+        data-in-view={inView.has(item.id) ? "" : undefined}
         onClick={() => void navigate(item)}
       >
         {question ? <span className="outline-index">{question.index}</span> : null}
@@ -223,7 +256,8 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   };
   const focusEntry = () => {
     const card = cardRef.current;
-    (card?.querySelector<HTMLElement>('.outline-entry[aria-current="true"]') ?? card?.querySelector<HTMLElement>(".outline-entry[data-in-view]") ?? card?.querySelector<HTMLElement>(".outline-entry"))?.focus();
+    (card?.querySelector<HTMLElement>('.outline-entry[aria-current="true"]') ?? card?.querySelector<HTMLElement>(".question-entry[data-in-view]")
+      ?? [...card?.querySelectorAll<HTMLElement>(".outline-entry[data-in-view]") ?? []].at(-1) ?? card?.querySelector<HTMLElement>(".outline-entry"))?.focus();
   };
   const onCardKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -237,16 +271,26 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
       <button ref={trackRef} type="button" className="question-rail-track" aria-label="章节目录" aria-haspopup="dialog" aria-expanded={open} aria-controls={cardId}
         onMouseEnter={() => enter(OPEN_DELAY_MS)} onMouseLeave={leave}
         onClick={() => { enter(0); window.requestAnimationFrame(focusEntry); }}>
-        {marks.map(mark => {
-          return <i key={mark.key} className={`question-rail-mark${!mark.heading ? " is-question" : ` is-heading level-${Math.min(3, Math.max(1, mark.level || 1))}`}${mark.items.some(isCurrent) ? " is-current" : ""}`} />;
+        {marks.map((mark, index) => {
+          return <i key={mark.key} className={`question-rail-mark${!mark.heading ? " is-question" : ` is-heading level-${Math.min(3, Math.max(1, mark.level || 1))}`}${currentLines.has(index) ? " is-current" : ""}`} />;
         })}
       </button>
       <div ref={cardRef} id={cardId} className="question-rail-card" role="dialog" aria-label="章节目录"
+        style={keptHeight ? { minHeight: `min(${keptHeight}px, calc(100% - 16px))` } : undefined}
         onMouseEnter={() => enter(0)} onMouseLeave={leave} onKeyDown={onCardKeyDown}
         onBlur={event => { if (!hovered.current && !event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
-        <h2 className="question-rail-heading"><List size={15} aria-hidden="true" /><span>章节目录</span>{status && <span role="status">{status}</span>}</h2>
-        {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${outline.some(item => item.kind === "question") ? " chalklee-mixed-outline" : ""}`} ariaLabel="当前文档目录">
-          {windowed ? <OutlineRows items={outline} initialId={initial?.id}>{entry}</OutlineRows> : outline.map(entry)}
+        <div className="question-rail-heading">
+          <List size={15} aria-hidden="true" /><h2>章节目录</h2>{status && <span role="status">{status}</span>}
+          {choice && choices.length > 1 ? <AppSelect className={`question-rail-depth${choice === choices[0] ? "" : " is-active"}`}
+            label={`显示：${choice.label}`} title={`显示：${choice.label}`} triggerIcon={<ListFilter size={14} aria-hidden="true" />}
+            menuWidth="fit" menuAlign="end" value={String(choice.value)} options={choices.map(({ value, label }) => ({ value: String(value), label }))}
+            onChange={value => {
+              setKeptHeight(cardRef.current?.offsetHeight);
+              setDepth(choices.find(option => String(option.value) === value)!.value);
+            }} /> : null}
+        </div>
+        {showEntries ? <SidebarOverlayScrollArea as="nav" className={`document-outline-tree traditional-outline${steps ? "" : " chalklee-mixed-outline"}`} ariaLabel="当前文档目录">
+          {windowed ? <OutlineRows items={shown} initialId={initial?.id}>{entry}</OutlineRows> : shown.map(entry)}
         </SidebarOverlayScrollArea> : null}
       </div>
     </div>,
@@ -333,7 +377,7 @@ function paintRailVisibility(
     for (let i = 0; i < children.length; i++) children[i].toggleAttribute("data-in-view", lit.has(i));
   }
   if (card) {
-    for (const entry of card.getElementsByClassName("question-entry")) {
+    for (const entry of card.getElementsByClassName("outline-entry")) {
       entry.toggleAttribute("data-in-view", inView.has((entry as HTMLElement).dataset.outlineId!));
     }
   }

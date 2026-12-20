@@ -142,7 +142,7 @@
     .question-library-option[aria-pressed="true"]:not(.is-all),
     .question-basket-filter[aria-pressed="true"],
     .tag-preset-option.selected,
-    .outline-entry.question-entry[aria-current="true"]
+    .outline-entry[aria-current="true"]
   ):hover {
     background: var(--cm-ui-selected-bg);
   }
@@ -158,6 +158,8 @@
     .question-library-sort-select.is-sorted > .app-select-trigger,
     .question-library-sort-select > .app-select-trigger[aria-expanded="true"],
     .question-library-display-select.is-active > .app-select-trigger,
+    .question-rail-depth.is-active > .app-select-trigger,
+    .question-rail-depth > .app-select-trigger[aria-expanded="true"],
     .question-library-display-select > .app-select-trigger[aria-expanded="true"],
     .chalklee-paper-view-details.is-customized > .chalklee-paper-view-details-trigger,
     .chalklee-paper-view-details-trigger[aria-expanded="true"],

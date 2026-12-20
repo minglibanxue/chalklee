@@ -333,7 +333,8 @@
 .question-rail-mark.is-heading.level-3 { width: 11px; }
 .question-rail-mark[data-in-view] { --question-rail-mark-color: var(--cm-neutral-step-11); }
 .question-rail-mark.is-heading[data-in-view] { --question-rail-mark-color: var(--cm-neutral-step-12); }
-.question-rail-mark.is-current { width: 14px; --question-rail-mark-color: var(--cm-theme-accent); }
+.question-rail-mark.is-question.is-current { width: 14px; }
+.question-rail-mark:is(.is-question, .is-heading).is-current { --question-rail-mark-color: var(--cm-theme-accent); }
 .question-rail-card {
   position: absolute;
   top: 50%;
@@ -374,11 +375,27 @@
   line-height: 20px;
 }
 .question-rail-heading > svg { flex: none; color: var(--cm-theme-accent-ink); }
+.question-rail-heading > h2 { margin: 0; font: inherit; }
 .question-rail-heading > [role="status"] {
-  margin-left: auto;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--cm-ui-muted);
   font-size: var(--cm-font-size-small);
   font-weight: 400;
+}
+/* How far down the outline goes: 7px in from the card's corner on both sides, so the two round off together. */
+.app-shell .question-rail-depth { flex: none; width: 24px; height: 24px; margin: 0 -5px 0 auto; }
+.app-shell .question-rail-depth > .app-select-trigger {
+  width: 100%; height: 100%; justify-content: center; padding: 0; border: 0; border-radius: 5px; color: var(--cm-ui-muted); background: transparent;
+}
+.app-shell .question-rail-depth > .app-select-trigger > svg { color: inherit; }
+.app-shell .question-rail-depth.is-active > .app-select-trigger,
+.app-shell .question-rail-depth > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
 .question-rail-card .outline-rows { position: relative; width: 100%; }
 .question-rail-card .outline-row { position: absolute; inset-inline: 0; display: flex; gap: 4px; }
@@ -391,6 +408,15 @@
 /* Numbers on screen get a slightly firmer edge than the rest. */
 .app-shell .question-rail-card .chalklee-mixed-outline .outline-entry.question-entry[data-in-view]:not(:hover, :focus-visible, [aria-current="true"]) {
   box-shadow: inset 0 0 0 1px var(--cm-ui-border-strong), 0 1px 2px rgb(var(--cm-theme-shadow-rgb) / .06);
+}
+
+.app-shell .question-rail-card .traditional-outline:not(.chalklee-mixed-outline) .heading-entry { padding-left: calc(8px + var(--outline-step, 0) * 12px); }
+/* Headings by themselves mark the place too: those on screen firmer, the one over the selected question as current. */
+.app-shell .question-rail-card .traditional-outline:not(.chalklee-mixed-outline) .heading-entry[data-in-view]:not(:hover, :focus-visible, [aria-current="true"]) {
+  color: var(--cm-ui-heading);
+}
+.app-shell .question-rail-card .traditional-outline .outline-entry.heading-entry[aria-current="true"] {
+  color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {
