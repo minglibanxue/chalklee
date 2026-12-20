@@ -2310,7 +2310,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     followUpPlaceRef.current = place;
   }, []);
 
-  // 分屏搜索 and 分屏 stay on the toolbar of either side, and the one for what is beside the document is lit.
+  // 分屏搜索 and 分屏文档 stay on the toolbar of either side, and the one for what is beside the document is lit.
   const libraryBesideControl = useMemo(() => documentOnly ? undefined : { shown: bankShown, onToggle: () => toggleLibraryBesideRef.current() }, [documentOnly, bankShown]);
   /** The original beside the document, at the place being checked or else where the caret is. */
   function compareOriginal(original?: WorkspaceFileNode) {
@@ -2324,7 +2324,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     else if (file) openSourceBeside(activeTab, file, checking ?? cursorPlace ?? {}, checking);
   }
   /**
-   * 分屏 on the toolbar, for another document beside this one: an empty tab to choose it from, or, with a search there,
+   * 分屏文档 on the toolbar, for another document beside this one: an empty tab to choose it from, or, with a search there,
    * the document behind it. Pressed again, the tabs of both sides go back in one strip.
    */
   function toggleSplit() {

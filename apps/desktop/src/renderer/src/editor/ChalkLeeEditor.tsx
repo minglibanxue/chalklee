@@ -5570,9 +5570,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <button
                 type="button"
                 className={`chalklee-toolbar-source-trigger${typesetting ? " active" : ""}`}
-                aria-label={typesetting ? "结束排版" : "排版"}
+                aria-label={typesetting ? "退出排版模式" : "排版模式"}
                 aria-pressed={typesetting}
-                title={typesetting ? `结束排版（Esc 或 ${typesetKey()}）` : `排版（${typesetKey()}）`}
+                title={typesetting ? `退出排版模式（Esc 或 ${typesetKey()}）` : `排版模式（${typesetKey()}）`}
                 disabled={!editor}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => changeTypesetting(!typesetting)}
@@ -5597,9 +5597,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <button
                 type="button"
                 className={`chalklee-toolbar-source-trigger${split.shown ? " active" : ""}`}
-                aria-label={split.shown ? "关闭分屏" : "分屏"}
+                aria-label={split.shown ? "关闭分屏" : "分屏文档"}
                 aria-pressed={split.shown}
-                title={split.shown ? "关闭分屏" : "分屏"}
+                title={split.shown ? "关闭分屏" : "分屏文档"}
                 onMouseDown={event => event.preventDefault()}
                 onClick={split.onToggle}
               >

@@ -32,7 +32,7 @@ export const CHALKLEE_TYPE_TYPESET = "typeset";
 /** The last choice while writing: this kind's look, in 排版. `shortcut` is how its key is written. */
 export type ChalkLeeTypesetOffer = { shortcut?: string };
 const typesetOption = (offer: ChalkLeeTypesetOffer | null | undefined): AppSelectOption[] => offer ? [{
-  value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: ACTIONS, action: true, title: "进入排版，改全文这一类的样子"
+  value: CHALKLEE_TYPE_TYPESET, label: "调整样式", meta: offer.shortcut, group: ACTIONS, action: true, title: "进入排版模式，改全文这一类的样子"
 }] : [];
 
 /** The groups of the menu, named as they are in 排版 and in a template. */

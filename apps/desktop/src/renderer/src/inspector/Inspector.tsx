@@ -170,7 +170,7 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
                 : <PageTabs label={paneName} pages={tabs.map(tab => ({ id: tab, name: TAB_NAMES[tab] }))} shown={shownTab} tabId={tab => `${id}-${tab}-tab`} controls={tab => `${id}-${chalkLeeInspectorPane(tab)}`} onOpen={openPage} />}
             </> : <span className="inspector-section-title">文档属性</span>}
             {laying ? <span className="sidebar-pane-actions inspector-typeset-close">
-              <button type="button" title="结束排版（Esc）" aria-label="结束排版" onClick={() => target?.typeset?.set(false)}><X size={15} aria-hidden="true" /></button>
+              <button type="button" title="退出排版模式（Esc）" aria-label="退出排版模式" onClick={() => target?.typeset?.set(false)}><X size={15} aria-hidden="true" /></button>
             </span> : null}
             {steps && detail ? <span className="inspector-section-detail" aria-live="polite">{detail}</span> : null}
             {steps ? <span className="sidebar-pane-actions inspector-question-steps">
