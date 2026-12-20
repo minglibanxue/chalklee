@@ -389,7 +389,8 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
       observer.disconnect(); window.removeEventListener("resize", relayout); paper?.removeEventListener("chalklee:viewport-change", relayout); scroller?.removeEventListener("scroll", scrolled);
       for (const bar of covered) delete bar.dataset.underImageTools;
     };
-  }, [editable, crop !== null, node.attrs.textAlign, node.attrs.insetPt, node.attrs.offsetYPt, slot, layout]);
+    // A picture on a line of its own is aligned by its paragraph: `placement` is what moves it.
+  }, [editable, crop !== null, placement, node.attrs.textAlign, node.attrs.insetPt, node.attrs.offsetYPt, slot, layout]);
 
   const content = <>
       <span className="chalklee-image-surface" style={{ marginLeft: alignment === "left" ? undefined : "auto", marginRight: alignment === "right" ? undefined : "auto" }}>
