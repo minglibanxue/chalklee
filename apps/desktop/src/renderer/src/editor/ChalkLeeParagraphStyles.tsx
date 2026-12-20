@@ -207,22 +207,26 @@ function KindSample({ editor, styleKey }: { editor: Editor; styleKey: string }) 
  * the rest of 正文 (faces, size, line spacing, space after) staying where 正文 keeps it. Those two of them that are about
  * the paragraph come as rows to stand where every kind's page has them.
  */
-export function ChalkLeeBodyParagraph({ editor, lineHeight, spaceAfter }: { editor: Editor; lineHeight: ReactNode; spaceAfter: ReactNode }) {
+export function ChalkLeeBodyParagraph({ editor, css, lineHeight, spaceAfter }: { editor: Editor; css?: string; lineHeight: ReactNode; spaceAfter: ReactNode }) {
   useChalkLeeStyleRevision(editor);
   const look = chalkLeeStyleLookIn(editor.state, "body");
+  const shown = useChalkLeeShownLook(editor, chalkLeeStyleSelector("body"));
   const patch = (next: ChalkLeeStylePatch) => { if (!chalkLeeStylePatchProblem(next)) chalkLeeApplyStyle(editor, chalkLeeStyleTransaction(editor.state, "body", next)); };
-  return <section className="chalklee-inspector-section" aria-label="段落">
-    <header><strong>段落</strong></header>
-    <div className="chalklee-property-card">
-      <AlignRow name="正文" look={look} onPatch={patch} />
-      {lineHeight}
-      <NumberRow label="段前" styleKey="body" field="spaceBeforePt" value={look.spaceBeforePt} onPatch={patch} />
-      {spaceAfter}
-      <NumberRow label="首行缩进" styleKey="body" field="firstLineIndentPt" value={look.firstLineIndentPt} onPatch={patch} allowNegative />
-      <NumberRow label="左缩进" styleKey="body" field="indentLeftPt" value={look.indentLeftPt} onPatch={patch} />
-      <NumberRow label="右缩进" styleKey="body" field="indentRightPt" value={look.indentRightPt} onPatch={patch} />
-    </div>
-  </section>;
+  return <>
+    <section className="chalklee-inspector-section" aria-label="段落">
+      <header><strong>段落</strong></header>
+      <div className="chalklee-property-card">
+        <AlignRow name="正文" look={look} onPatch={patch} />
+        {lineHeight}
+        <NumberRow label="段前" styleKey="body" field="spaceBeforePt" value={look.spaceBeforePt} onPatch={patch} />
+        {spaceAfter}
+        <NumberRow label="首行缩进" styleKey="body" field="firstLineIndentPt" value={look.firstLineIndentPt} onPatch={patch} allowNegative />
+        <NumberRow label="左缩进" styleKey="body" field="indentLeftPt" value={look.indentLeftPt} onPatch={patch} />
+        <NumberRow label="右缩进" styleKey="body" field="indentRightPt" value={look.indentRightPt} onPatch={patch} />
+      </div>
+    </section>
+    <FrameSection name="正文" styleKey="body" look={look} shown={shown} css={css} onPatch={patch} />
+  </>;
 }
 
 const CLASS_ASK_PLACEHOLDERS = ["描述这一种题的样子，如蓝色标题条、题号加粗", "描述这一种题的样子", "描述样子"];
@@ -481,6 +485,47 @@ function OneQuestionLook({ editor, body, css, category, name, look: templateLook
   </>;
 }
 
+const FRAME_ROOM = { top: 4, right: 4, bottom: 4, left: 4 };
+
+/** 边框与底色 of one kind of paragraph, 正文 among them: each paragraph of it is drawn on its own fill, in its own frame. */
+function FrameSection({ name, styleKey, look, shown, css, onPatch }: {
+  name: string; styleKey: string; look: ChalkLeeParagraphLook; shown: ReturnType<typeof useChalkLeeShownLook>; css?: string; onPatch(patch: ChalkLeeStylePatch): void;
+}) {
+  const border = look.border && look.border.style !== "none" ? look.border : null;
+  const sides = chalkLeeBorderSides(look).join();
+  const padding = look.paddingPt;
+  // A frame comes with room between its line and the words, and takes it away again; a heading's is its template's.
+  const roomy = !/^h[1-6]$/.test(styleKey);
+  const paddingValue = padding ? (padding.top === padding.bottom && padding.left === padding.right && padding.top === padding.left ? padding.top : null) : 0;
+  return <section className="chalklee-inspector-section" aria-label="边框与底色">
+    <header><strong>边框与底色</strong></header>
+    <div className="chalklee-property-card">
+      <ColorRow label="底色" value={look.background ?? null} shown={shown?.background} auto="无" reset={css?.trim() ? "随模板" : "无"} onChange={background => onPatch({ background })} />
+      <ToggleRow label="边框" checked={Boolean(border)} onChange={on => onPatch(on
+        ? { border: { style: "solid", widthPt: .75, color: "#c9ccd2" }, ...(roomy && !padding ? { paddingPt: FRAME_ROOM } : {}) }
+        : { border: null, borderSides: null, ...(roomy && paddingValue === FRAME_ROOM.top ? { paddingPt: null } : {}) })} />
+      {border ? <>
+        <div className="chalklee-property-row">
+          <span>位置</span>
+          <AppSelect className="chalklee-property-select" label={`${name}边框位置`} menuWidth="fit" menuAlign="end" value={sides} valueLabel={BORDER_SIDES.some(item => item.value === sides) ? undefined : "自定义"}
+            options={BORDER_SIDES} onChange={value => onPatch({ borderSides: value === BORDER_SIDES[0].value ? null : value.split(",") as ChalkLeeBorderSide[] })} />
+        </div>
+        <div className="chalklee-property-row">
+          <span>线型</span>
+          <AppSelect className="chalklee-property-select" label={`${name}边框线型`} menuWidth="fit" menuAlign="end" value={border.style}
+            options={BORDER_STYLES} onChange={value => onPatch({ border: { ...border, style: value as typeof border.style } })} />
+        </div>
+        <NumberRow label="粗细" styleKey={styleKey} field="borderWidth" value={border.widthPt} onPatch={onPatch}
+          onChange={value => onPatch({ border: { ...border, widthPt: value } })} />
+        <ColorRow label="线色" value={border.color} onChange={color => { if (color) onPatch({ border: { ...border, color } }); }} />
+      </> : null}
+      <NumberRow label="内边距" styleKey={styleKey} field="padding" value={paddingValue} onPatch={onPatch}
+        onChange={value => onPatch({ paddingPt: { top: value, right: value, bottom: value, left: value } })} />
+      <NumberRow label="圆角" styleKey={styleKey} field="borderRadiusPt" value={look.borderRadiusPt} onPatch={onPatch} />
+    </div>
+  </section>;
+}
+
 /** The four groups of choices one paragraph type has: 文字、段落、边框与底色、分页. */
 export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, one, onLookPreview, onNotice }: {
   editor: Editor;
@@ -508,10 +553,6 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
     onRestore={() => chalkLeeApplyStyle(editor, chalkLeeKindLookRestoreTransaction(editor.state, one.at))}
     onForAll={() => { chalkLeeApplyStyle(editor, chalkLeeKindLookTransaction(editor.state, one.at)?.transaction ?? null); one.onAlone(false); }} /> : null;
   if (one?.alone) return <>{scope}<OneHeading editor={editor} body={body} css={css} name={name} at={one.at} kind={look} styleKey={styleKey} /></>;
-  const border = look.border && look.border.style !== "none" ? look.border : null;
-  const sides = chalkLeeBorderSides(look).join();
-  const padding = look.paddingPt;
-  const paddingValue = padding ? (padding.top === padding.bottom && padding.left === padding.right && padding.top === padding.left ? padding.top : null) : 0;
   const role = /^role\.(.+)$/.exec(styleKey)?.[1];
   const headingLevel = Number(/^h([1-6])$/.exec(styleKey)?.[1] ?? 0);
   return <>
@@ -541,31 +582,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
         <ParagraphRoomRows styleKey={styleKey} look={look} onPatch={onPatch} />
       </div>
     </section>
-    <section className="chalklee-inspector-section" aria-label="边框与底色">
-      <header><strong>边框与底色</strong></header>
-      <div className="chalklee-property-card">
-        <ColorRow label="底色" value={look.background ?? null} shown={shown?.background} auto="无" reset={css?.trim() ? "随模板" : "无"} onChange={background => onPatch({ background })} />
-        <ToggleRow label="边框" checked={Boolean(border)} onChange={on => onPatch(on ? { border: { style: "solid", widthPt: .75, color: "#c9ccd2" } } : { border: null, borderSides: null })} />
-        {border ? <>
-          <div className="chalklee-property-row">
-            <span>位置</span>
-            <AppSelect className="chalklee-property-select" label={`${name}边框位置`} menuWidth="fit" menuAlign="end" value={sides} valueLabel={BORDER_SIDES.some(item => item.value === sides) ? undefined : "自定义"}
-              options={BORDER_SIDES} onChange={value => onPatch({ borderSides: value === BORDER_SIDES[0].value ? null : value.split(",") as ChalkLeeBorderSide[] })} />
-          </div>
-          <div className="chalklee-property-row">
-            <span>线型</span>
-            <AppSelect className="chalklee-property-select" label={`${name}边框线型`} menuWidth="fit" menuAlign="end" value={border.style}
-              options={BORDER_STYLES} onChange={value => onPatch({ border: { ...border, style: value as typeof border.style } })} />
-          </div>
-          <NumberRow label="粗细" styleKey={styleKey} field="borderWidth" value={border.widthPt} onPatch={onPatch}
-            onChange={value => onPatch({ border: { ...border, widthPt: value } })} />
-          <ColorRow label="线色" value={border.color} onChange={color => { if (color) onPatch({ border: { ...border, color } }); }} />
-        </> : null}
-        <NumberRow label="内边距" styleKey={styleKey} field="padding" value={paddingValue} onPatch={onPatch}
-          onChange={value => onPatch({ paddingPt: { top: value, right: value, bottom: value, left: value } })} />
-        <NumberRow label="圆角" styleKey={styleKey} field="borderRadiusPt" value={look.borderRadiusPt} onPatch={onPatch} />
-      </div>
-    </section>
+    <FrameSection name={name} styleKey={styleKey} look={look} shown={shown} css={css} onPatch={onPatch} />
     <section className="chalklee-inspector-section" aria-label="分页">
       <header><strong>分页</strong></header>
       <div className="chalklee-property-card">
