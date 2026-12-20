@@ -1353,14 +1353,19 @@ describe("settings window", () => {
     expect(chalkLee.saveAiService.mock.calls[0][0].command).toBeFalsy();
   });
 
-  it("offers only tools not added yet, and for converting only those that can", async () => {
+  it("marks the installed tools added already, and for converting lists only those that can", async () => {
+    const choices = () => Array.from(container.querySelectorAll('[data-setting-id="ai-detected-clis"] button')).map(item => item.textContent);
     const chalkLee = api();
     chalkLee.detectAiClis.mockResolvedValue([{ provider: "codex", program: "/bin/codex" }, { provider: "claude-code", program: "/bin/claude" }, { provider: "opencode", program: "/bin/opencode" }]);
     const listed = await chalkLee.listAiServices();
     chalkLee.listAiServices.mockResolvedValue({ ...listed, services: [...listed.services, { ...listed.services[0], id: "codex", provider: "codex", name: "Codex CLI" }] });
+    await mount(chalkLee);
+    await addFromMenu();
+    expect(choices()).toEqual(["Codex已添加", "Claude Code", "OpenCode"]);
+    act(() => root.render(null));
     await mount(chalkLee, vi.fn(), "ai", appearance(), true);
     await addFromMenu();
-    expect(Array.from(container.querySelectorAll('[data-setting-id="ai-detected-clis"] button')).map(item => item.textContent)).toEqual(["Claude Code"]);
+    expect(choices()).toEqual(["Codex已添加", "Claude Code"]);
   });
 
   it("keeps a typed model when the configured CodeBuddy cannot return its list", async () => {

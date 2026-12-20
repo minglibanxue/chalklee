@@ -507,8 +507,9 @@ function ConfigForm({ service, services, installed = [], initialProvider, conver
   };
   const installedPrograms = new Map<string, string>(installed.map(item => [item.provider, item.program]));
   const providerChoices = providerOptions("model").map(option => installedPrograms.has(option.value) ? { ...option, meta: "已安装", title: installedPrograms.get(option.value) } : option);
-  // Those not added yet; while a model for converting is asked for, only the ones that can be.
-  const offered = installed.filter(item => !services.some(other => other.provider === item.provider) && (!conversionGuide || aiConvertsOriginals(item.provider)));
+  // While a model for converting is asked for, only the ones that can be. One added already is listed too, or it would seem not to be found.
+  const offered = service ? [] : installed.filter(item => !conversionGuide || aiConvertsOriginals(item.provider));
+  const offeredLabel = conversionGuide ? "本机可转换原稿的命令行工具" : "本机已安装的命令行工具";
   const chooseRegion = (regionId: "cn" | "global") => {
     setForm(current => {
       const baseUrl = presetBaseUrl(preset, regionId);
@@ -659,11 +660,11 @@ function ConfigForm({ service, services, installed = [], initialProvider, conver
           renderOptionIcon={option => <ServiceIcon value={option.value} />}
           onChange={value => chooseProvider(value as AiProviderId)} />
       </SettingsRow>
-      {offered.length ? <SettingsRow id="ai-detected-clis" label="本机已安装的命令行工具" stacked>
-        <div className="settings-detected-clis" role="group" aria-label="本机已安装的命令行工具">
+      {offered.length ? <SettingsRow id="ai-detected-clis" label={offeredLabel} stacked>
+        <div className="settings-detected-clis" role="group" aria-label={offeredLabel}>
           {/* Where it is stays blank, to be found again each time: an update can move it. */}
           {offered.map(item => <button key={item.provider} type="button" className="settings-secondary" aria-pressed={form.provider === item.provider} title={item.program} onClick={() => chooseProvider(item.provider)}>
-            <ServiceIcon value={item.provider} />{aiProviderPreset(item.provider).label.replace(/ CLI$/, "")}
+            <ServiceIcon value={item.provider} />{aiProviderPreset(item.provider).label.replace(/ CLI$/, "")}{services.some(other => other.provider === item.provider) ? <small>已添加</small> : null}
           </button>)}
         </div>
       </SettingsRow> : null}
