@@ -5,7 +5,8 @@
   --chalklee-question-padding-right: 14pt;
   --chalklee-question-padding-bottom: 10pt;
   position: relative;
-  display: block;
+  /* 框包住框里的环绕图；框外前面有环绕图时排在图旁边，底色不盖住图。 */
+  display: flow-root;
   margin: 12pt 0;
   padding: 12pt 14pt 10pt;
   box-sizing: border-box;

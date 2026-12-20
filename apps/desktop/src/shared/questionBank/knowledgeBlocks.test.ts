@@ -37,6 +37,14 @@ describe("explanations set as blocks of knowledge", () => {
     expect(shape(made)).toEqual(["h1", "bar", "b1=知识要点/(b1_p)", "bar2", "q1"]);
   });
 
+  it("prints the name of a block whose style draws nothing to see it by", () => {
+    const document = paper(h("h1", 1, "性质"), p("a", "内角和为 180°"));
+    document.appearance.boxStyles = { "box.plain": { frame: { label: "要点" } } };
+    expect(shape(withKnowledgeBlocks(document, [{ id: "h1", lastBlockId: "a" }]))).toEqual(["h1", "a_knowledge=知识要点/知识要点(a)"]);
+    document.appearance.boxStyles["box.plain"].backgroundColor = "#eeeeee";
+    expect(shape(withKnowledgeBlocks(document, [{ id: "h1", lastBlockId: "a" }]))).toEqual(["h1", "a_knowledge=知识要点/(a)"]);
+  });
+
   it("keeps a frame of the original as the block, its kind by the title it prints", () => {
     const made = withKnowledgeBlocks(paper(h("h1", 1, "要点"), box("b1", "内角和为 180°"), box("b2", "大角对大边", "考点一 边角关系"), box("b3", "别漏解", "易错警示"),
       box("b4", "山上路窄", "记忆口诀"), q("q1"), box("b5", "左脚先迈", "记忆口诀"), box("b6", "会用性质", "学习目标"), box("b7", "阅读后回答")),

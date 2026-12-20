@@ -18,6 +18,8 @@ import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
 import { chalkLeeBoxStyleShows, chalkLeeBoxTitleWord, chalkLeeKindName, CHALKLEE_KNOWLEDGE_KIND } from "../../../../shared/document/blockKinds";
 import { chalkLeeBoxKindMembers, chalkLeeBoxKindOfKey, chalkLeeBoxKindReader, chalkLeeIsKnowledgeBlock, chalkLeeStyleForBoxKind } from "../boxKinds";
+import { knowledgeOnceFramed } from "../../../../shared/questionBank/knowledgeBlocks";
+import { chalkLeeKnowledgeDocument } from "../knowledgePieces";
 import { chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeLiteralNumberSource } from "../numberedBlocks";
 
@@ -300,15 +302,18 @@ export function chalkLeeFrameAsTypeTransaction(state: EditorState, word: string)
   if (whole && nodes.some(node => node.type.name === "box")) return null;
   const attrs = kindAttrs(state.doc, word);
   /** The blocks as they will be: each run framed, with its block's id, and what stays between them. */
-  const runs: Array<{ id: string | null; nodes: ProseMirrorNode[] }> = [];
-  for (const node of nodes) {
+  const runs: Array<{ id: string | null; from: number; nodes: ProseMirrorNode[] }> = [];
+  nodes.forEach((node, index) => {
     const framed = whole || held(node), open = runs[runs.length - 1];
     if (framed && open?.id) open.nodes.push(node);
-    else runs.push({ id: framed ? `node_${crypto.randomUUID()}` : null, nodes: [node] });
-  }
+    else runs.push({ id: framed ? `node_${crypto.randomUUID()}` : null, from: first + index, nodes: [node] });
+  });
+  // Older knowledge, marked from its heading on, is these blocks now: its name and knowledge points go with its words.
+  const marks = knowledgeOnceFramed(chalkLeeKnowledgeDocument(state.doc, "").content.content as never,
+    runs.flatMap(run => run.id === null ? [] : [{ id: run.id, from: run.from, to: run.from + run.nodes.length - 1 }]), word);
   const paragraph = state.schema.nodes.paragraph;
   // 正文 inside the frame; a number the heading's words begin with stays words, as when it is made 正文. A mark of
-  // knowledge is the top level's, so the block carries the one its first paragraph had.
+  // knowledge is the top level's.
   const plain = (node: ProseMirrorNode) => node.type.name === "heading" || node.attrs.role ? paragraph.create({
     ...node.attrs, role: null, knowledge: null, runtimeAuthoringSource: node.type.name === "heading" ? chalkLeeLiteralNumberSource(node.textContent) : node.attrs.runtimeAuthoringSource
   }, node.content, node.marks) : node.attrs.knowledge ? node.type.create({ ...node.attrs, knowledge: null }, node.content, node.marks) : node;
@@ -316,11 +321,10 @@ export function chalkLeeFrameAsTypeTransaction(state: EditorState, word: string)
   for (let index = 0; index < first; index++) start += state.doc.child(index).nodeSize;
   const end = start + nodes.reduce((size, node) => size + node.nodeSize, 0);
   const transaction = state.tr.replaceWith(start, end, runs.flatMap(run => run.id === null ? run.nodes
-    : [state.schema.nodes.box.create({ id: run.id, ...attrs, knowledge: run.nodes[0].attrs.knowledge ?? null }, run.nodes.map(plain))]));
-  const framedIn = new Map(runs.flatMap(run => run.id === null ? [] : run.nodes.map(node => [String(node.attrs.id), run.id!] as const)));
+    : [state.schema.nodes.box.create({ id: run.id, ...attrs, knowledge: marks.frames.get(run.id) ?? null }, run.nodes.map(plain))]));
   transaction.doc.forEach((node, position) => {
-    const ends = framedIn.get(String(node.attrs.knowledge?.lastBlockId ?? ""));
-    if (ends) transaction.setNodeMarkup(position, undefined, { ...node.attrs, knowledge: { ...node.attrs.knowledge, lastBlockId: ends } });
+    const mark = marks.starts.get(String(node.attrs.id));
+    if (mark !== undefined) transaction.setNodeAttribute(position, "knowledge", mark);
   });
   // The caret, or what was selected, stays on the same words: one place in, and two on for each frame before them.
   const inside = (position: number) => {

@@ -1,9 +1,12 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { NodeRange } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { sameChalkLeeValue, type ChalkLeeDocument } from "@chalklee/format";
 import { knowledgeKindOf, knowledgeMarkOf, knowledgeOwnGrades, knowledgeRanges, knowledgeRemoved } from "../../../shared/questionBank/knowledge";
+import { KNOWLEDGE_HOLDS, knowledgeBlockStands, withKnowledgeBlocks } from "../../../shared/questionBank/knowledgeBlocks";
 import { isQuestionContextTag } from "../../../shared/questionBank/search";
 import { knowledgeInsertLevel, knowledgeMarksShown, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
+import { chalkLeeBoxLabel, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 
 /** A piece of knowledge on the paper, by its first and last top-level block. */
@@ -234,4 +237,67 @@ export function chalkLeeKnowledgeReplacePlan(doc: ProseMirrorNode, title: string
   const level = first.type.name === "heading" ? Math.max(1, Math.min(6, Number(first.attrs.level) || 1))
     : knowledgeInsertLevel(paper.content.content as never, span.from, new Set(Object.keys(others)), lastIds);
   return { ...bounds, marks: others, level };
+}
+
+/**
+ * The pieces whose words stand on the paper without a frame, so nothing but the bar beside the caret tells they are
+ * knowledge and 排版 has no look for them: those of an older document, or put in from one.
+ */
+export const chalkLeeUnframedKnowledge = (doc: ProseMirrorNode, spans: readonly ChalkLeeKnowledgePiece[]) => spans.filter(span => {
+  if (span.kind) return false;
+  for (let at = span.from; at <= span.to && at < doc.childCount; at++) {
+    const node = doc.child(at);
+    if (KNOWLEDGE_HOLDS.has(node.type.name) && knowledgeBlockStands(node.toJSON())) return true;
+  }
+  return false;
+});
+
+/**
+ * The paper's older knowledge made blocks of 知识要点, as one step: the words of each piece framed where they stand, the
+ * headings over them the paper's own, and its name and knowledge points kept. A frame a piece had already becomes the
+ * kind its title says. From then on the paper's knowledge is its blocks; a heading with nothing under it, or only a
+ * picture for what follows to run round, is not knowledge any more.
+ */
+export function chalkLeeFrameKnowledgeTransaction(state: EditorState, title: string, relativePath: string): Transaction | null {
+  const { doc, schema } = state;
+  const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const paper = chalkLeeKnowledgeDocument(doc, title);
+  const blocks = paper.content.content as unknown as JsonNode[];
+  const items = chalkLeeKnowledgePieces(doc, title, relativePath).filter(piece => !piece.kind).map(piece => {
+    const tags = paper.metadata.knowledgeMarked ? knowledgeMarkOf(blocks[piece.from])?.tags : undefined;
+    return { id: piece.id, lastBlockId: piece.lastId, ...(piece.ownTitle ? { title: piece.ownTitle } : {}), ...(tags?.length ? { tags } : {}) };
+  });
+  // Each block by its place, so the paper's own blocks stay as they are and only what becomes of them is read back.
+  const placed = blocks.map((block, index) => ({ ...block, attrs: { ...block.attrs, place: index,
+    ...(block.type === "box" ? { label: chalkLeeBoxLabel(layout, block.attrs ?? {}) } : {}) } }));
+  const made = withKnowledgeBlocks({ ...paper, appearance: { boxStyles: layout?.boxStyles ?? {}, defaults: layout?.boxStyleRef ? { boxStyleRef: layout.boxStyleRef } : {} },
+    content: { type: "doc", content: placed } } as unknown as ChalkLeeDocument, items, { rest: "keep", pictures: true });
+  const starts: number[] = [];
+  doc.forEach((_node, position) => { starts.push(position); });
+  const transaction = state.tr;
+  const set = (at: number, name: string, value: unknown) => {
+    if (name in doc.child(at).attrs && !sameChalkLeeValue(doc.child(at).attrs[name] ?? null, value ?? null)) transaction.setNodeAttribute(starts[at], name, value ?? null);
+  };
+  const frames: Array<{ from: number; to: number; attrs: Record<string, unknown> }> = [];
+  for (const block of made.content.content as unknown as JsonNode[]) {
+    const place = block.attrs?.place as number | undefined;
+    if (place !== undefined) {
+      set(place, "knowledge", block.attrs!.knowledge);
+      if (block.type === "box") set(place, "kind", block.attrs!.kind);
+      continue;
+    }
+    const held = block.content!.map(child => child.attrs!.place as number);
+    for (const at of held) set(at, "knowledge", null);
+    frames.push({ from: held[0], to: held[held.length - 1], attrs: { ...block.attrs, id: `node_${crypto.randomUUID()}` } });
+  }
+  if (!frames.length) return null;
+  // Wrapped where they stand, the last first, so the caret and what is selected stay on the same words.
+  for (const { from, to, attrs } of frames.reverse()) {
+    const end = starts[to] + doc.child(to).nodeSize;
+    transaction.wrap(new NodeRange(transaction.doc.resolve(starts[from]), transaction.doc.resolve(end), 0), [{ type: schema.nodes.box, attrs }]);
+  }
+  if (!sameChalkLeeValue(layout?.boxStyles ?? {}, made.appearance.boxStyles ?? {})) transaction.setDocAttribute("runtimeLayout", { ...layout, boxStyles: made.appearance.boxStyles });
+  const settings = doc.attrs.runtimeMetadata as ChalkLeePaperSettings | null;
+  if (!settings?.knowledgeMarked) transaction.setDocAttribute("runtimeMetadata", { ...settings ?? { year: null, grade: null, note: null, citation: null, subject: null }, knowledgeMarked: true });
+  return transaction;
 }

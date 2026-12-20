@@ -138,6 +138,12 @@ describe("agent document structure editing", () => {
     (marked.content.content[1].attrs as Record<string, unknown>).knowledge = { title: "动态电路分析", lastBlockId: "method" };
     const [heading] = agentContentBlocks([{ type: "heading", level: 2, text: "考点一" }]);
     expect((updateAgentBlocks(marked, [{ id: "h1", block: heading }]).document.content.content[1].attrs as Record<string, unknown>).knowledge).toEqual({ title: "动态电路分析", lastBlockId: "method" });
+
+    // Its words put into a frame, the piece is the frame, under the name and knowledge points it had.
+    Object.assign((marked.content.content[1].attrs as any).knowledge, { tags: ["动态电路"] });
+    const attrs = updateAgentBlocks(marked, [{ wrap: ["method"], kind: "知识要点" }]).document.content.content.map(node => node.attrs as Record<string, any>);
+    expect(attrs[1].knowledge).toBeUndefined();
+    expect(attrs[2]).toMatchObject({ kind: "知识要点", knowledge: { title: "动态电路分析", tags: ["动态电路"] } });
   });
 
   it("names the kind of a block, which changes with its look and leaves a title of its own", () => {

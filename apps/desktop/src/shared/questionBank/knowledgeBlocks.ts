@@ -1,7 +1,7 @@
 import type { ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
-import { CHALKLEE_KNOWLEDGE_KIND, chalkLeeBoxGroup, chalkLeeBoxStyleForKind, chalkLeeBoxTitleWord, chalkLeeKindName } from "../document/blockKinds";
+import { CHALKLEE_KNOWLEDGE_KIND, chalkLeeBoxGroup, chalkLeeBoxStyleForKind, chalkLeeBoxStyleShows, chalkLeeBoxTitleWord, chalkLeeKindName } from "../document/blockKinds";
 import { CHALKLEE_BOX_PRESETS, CHALKLEE_KNOWLEDGE_BOX_PRESET, chalkLeeBoxPresetStyleName } from "../document/boxPresets";
-import { knowledgeKindOf, knowledgeRanges } from "./knowledge";
+import { knowledgeKindOf, knowledgeMarkOf, knowledgeRangeEnd, knowledgeRanges } from "./knowledge";
 import type { KnowledgeMarkItem } from "./knowledgeMarks";
 import { nodeText } from "./search";
 
@@ -14,11 +14,14 @@ import { nodeText } from "./search";
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
 /** What a block of knowledge may hold beside a frame's own questions, which are never put in one. */
-const HOLDS = new Set(["paragraph", "blockMath", "image", "graphic", "table"]);
+export const KNOWLEDGE_HOLDS: ReadonlySet<string> = new Set(["paragraph", "blockMath", "image", "graphic", "table"]);
 const SHOWN = new Set(["image", "imageInline", "graphic", "table", "blockMath", "mathInline"]);
+/** Whether a block has anything to see: words, a formula, a picture or a table. */
 const shows = (node: JsonNode): boolean => SHOWN.has(node.type ?? "") || (node.type === "text" ? Boolean(node.text?.trim()) : (node.content ?? []).some(shows));
 /** Whether it has words, formulas or a table, not pictures alone. */
 const says = (node: JsonNode): boolean => ["table", "blockMath", "mathInline"].includes(node.type ?? "") || (node.type === "text" ? Boolean(node.text?.trim()) : (node.content ?? []).some(says));
+/** Whether a block is seen by itself: a picture set for words to run round belongs to the words beside it. */
+export const knowledgeBlockStands = (node: JsonNode): boolean => shows(node) && !(node.type === "image" && String(node.attrs?.layout ?? "").startsWith("wrap-"));
 const holdsQuestion = (node: JsonNode): boolean => node.type === "question" || node.type === "questionGroup" || (node.content ?? []).some(holdsQuestion);
 const words = (node: JsonNode) => nodeText(node).replace(/\s+/g, "");
 
@@ -58,9 +61,10 @@ const blockIdFor = (first: JsonNode, taken: ReadonlySet<string>) => {
  * The document with these pieces as blocks of knowledge, and nothing else in it taken for one but the blocks that
  * already are. `marks` false leaves the names and knowledge points off, for the copy a later conversion compares with.
  * A frame outside them is 正文 with a frame, as 说明, unless its title names a kind of knowledge. With `rest` kept, as
- * when pieces are added to a paper in use, everything outside them stays as it is.
+ * when pieces are added to a paper in use, everything outside them stays as it is. With `pictures`, a piece that is only a
+ * picture on its own line becomes a block too: a teacher has it as knowledge already, so it is no title drawn as one.
  */
-export function withKnowledgeBlocks<T extends ChalkLeeDocument>(document: T, items: readonly KnowledgeMarkItem[], options: { marks?: boolean; rest?: "keep" } = {}): T {
+export function withKnowledgeBlocks<T extends ChalkLeeDocument>(document: T, items: readonly KnowledgeMarkItem[], options: { marks?: boolean; rest?: "keep"; pictures?: boolean } = {}): T {
   const blocks = document.content.content as unknown as JsonNode[];
   const at = new Map(blocks.map((block, index) => [String(block.attrs?.id ?? ""), index]));
   const taken = new Set<string>();
@@ -99,12 +103,14 @@ export function withKnowledgeBlocks<T extends ChalkLeeDocument>(document: T, ite
     while (from < to && !shows(held[from])) from++;
     while (to > from && !shows(held[to - 1])) to--;
     // A picture alone, as a title drawn as one, explains nothing by itself.
-    if (from === to || !item || !held.some(says)) { content.push(...held.map(unmarked)); return; }
+    if (from === to || !item || !held.some(options.pictures ? knowledgeBlockStands : says)) { content.push(...held.map(unmarked)); return; }
     if (wordsRef === undefined) { const style = styleForWords(appearance); wordsRef = style.ref; appearance = style.appearance; }
     const id = blockIdFor(held[from], taken);
     taken.add(id);
     const knowledge = markFor(item, apart);
-    content.push(...held.slice(0, from), { type: "box", attrs: { id, kind: CHALKLEE_KNOWLEDGE_KIND, label: "", ...(wordsRef ? { styleRef: wordsRef } : {}), ...(knowledge ? { knowledge } : {}) },
+    // No name is printed on it, but where its style draws nothing else to see it by.
+    const label = chalkLeeBoxStyleShows(appearance.boxStyles?.[wordsRef ?? appearance.defaults?.boxStyleRef ?? ""]) ? "" : CHALKLEE_KNOWLEDGE_KIND;
+    content.push(...held.slice(0, from), { type: "box", attrs: { id, kind: CHALKLEE_KNOWLEDGE_KIND, label, ...(wordsRef ? { styleRef: wordsRef } : {}), ...(knowledge ? { knowledge } : {}) },
       content: held.slice(from, to).map(unmarked) }, ...held.slice(to));
     apart = false;
   };
@@ -112,7 +118,7 @@ export function withKnowledgeBlocks<T extends ChalkLeeDocument>(document: T, ite
     const item = itemAt.get(index);
     if (item !== of) { flush(); of = item; apart = false; }
     if (!item && options.rest === "keep") { content.push(block); return; }
-    if (item && HOLDS.has(block.type ?? "")) { run.push(block); return; }
+    if (item && KNOWLEDGE_HOLDS.has(block.type ?? "")) { run.push(block); return; }
     flush();
     if (block.type === "heading") apart = true;
     if (block.type !== "box" || holdsQuestion(block)) { content.push(unmarked(block)); return; }
@@ -139,6 +145,38 @@ function unmarked(block: JsonNode): JsonNode {
   if (!block.attrs?.knowledge) return block;
   const { knowledge: _mark, ...attrs } = block.attrs;
   return { ...block, attrs };
+}
+
+/**
+ * What becomes of older knowledge, marked from its heading on, when some of its blocks are framed as a kind: `runs` are
+ * the blocks about to be framed, each with its frame's id. A piece with nothing left outside its frames but headings and
+ * a picture its words run round is those frames from then on, its name on the first and its knowledge points on each, and
+ * its own mark goes, so it neither stays in the bank beside them nor comes back when a frame is taken off; framed as
+ * 学习目标 or 说明 it is no knowledge any more. One with words left keeps its name and its mark, up to the frame where its
+ * last block went in.
+ */
+export function knowledgeOnceFramed(blocks: readonly JsonNode[], runs: ReadonlyArray<{ id: string; from: number; to: number }>, kind: string) {
+  /** The marks of the frames, by their ids, and of the blocks older pieces begin with: null where it goes. */
+  const frames = new Map<string, ChalkLeeKnowledgeMark>(), starts = new Map<string, ChalkLeeKnowledgeMark | null>();
+  const runAt = (index: number) => runs.find(run => index >= run.from && index <= run.to);
+  blocks.forEach((block, start) => {
+    const mark = knowledgeKindOf(block) === null ? knowledgeMarkOf(block) : null;
+    if (!mark) return;
+    const end = knowledgeRangeEnd(blocks, start, mark.lastBlockId);
+    const taken = runs.filter(run => run.from < end && run.to >= start);
+    if (!taken.length) return;
+    const left = blocks.slice(start, end).some((other, index) => other.type !== "heading" && !runAt(start + index) && knowledgeKindOf(other) === null && knowledgeBlockStands(other));
+    const whole = !left || runAt(start) !== undefined;
+    if (chalkLeeBoxGroup(kind) === "knowledge") taken.forEach((run, index) => {
+      const own = frames.get(run.id), title = own?.title ?? (whole && index === 0 ? mark.title : undefined);
+      const tags = [...new Set([...own?.tags ?? [], ...mark.tags ?? []])];
+      if (title || tags.length) frames.set(run.id, { ...(title ? { title } : {}), ...(tags.length ? { tags } : {}) });
+    });
+    const last = mark.lastBlockId ? runAt(blocks.findIndex(other => other.attrs?.id === mark.lastBlockId)) : undefined;
+    if (whole) starts.set(String(block.attrs?.id), null);
+    else if (last) starts.set(String(block.attrs?.id), { ...block.attrs!.knowledge, lastBlockId: last.id });
+  });
+  return { frames, starts };
 }
 
 /** Framed words that teach: points numbered one after another, or the words explanations are written in; not how to answer a paper. */
@@ -177,10 +215,10 @@ export function withKnowledgeBlocksOf<T extends ChalkLeeDocument>(document: T, f
     const ids = new Set((block.content ?? []).map(child => String(child.attrs?.id ?? "")).filter(Boolean));
     const texts = new Set((block.content ?? []).map(words).filter(text => text.length >= 8));
     const holds = (candidate: JsonNode) => candidate.attrs?.id === block.attrs?.id || ids.has(String(candidate.attrs?.id ?? "")) || texts.has(words(candidate));
-    const from = blocks.findIndex((candidate, index) => index >= after && holds(candidate) && (HOLDS.has(candidate.type ?? "") || candidate.type === "box"));
+    const from = blocks.findIndex((candidate, index) => index >= after && holds(candidate) && (KNOWLEDGE_HOLDS.has(candidate.type ?? "") || candidate.type === "box"));
     if (from < 0) continue;
     let to = from;
-    for (let index = from + 1; index < blocks.length && HOLDS.has(blocks[index].type ?? ""); index++) if (holds(blocks[index])) to = index;
+    for (let index = from + 1; index < blocks.length && KNOWLEDGE_HOLDS.has(blocks[index].type ?? ""); index++) if (holds(blocks[index])) to = index;
     after = to + 1;
     if (!blocks[from].attrs?.id || !blocks[to].attrs?.id) continue;
     items.push({ id: String(blocks[from].attrs!.id), lastBlockId: String(blocks[to].attrs!.id) });

@@ -6,7 +6,7 @@ import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
 import { enterSection, nearestSections, questionShapeOf, questionTypeOf, readSectionLine } from "../questionBank/questionTypes";
-import { knowledgeKindForTitle, withKnowledgeBlocks } from "../questionBank/knowledgeBlocks";
+import { knowledgeKindForTitle, knowledgeOnceFramed, withKnowledgeBlocks } from "../questionBank/knowledgeBlocks";
 import { knowledgeItemsFrom, knowledgeOutline } from "../questionBank/knowledgeMarks";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
 import { chalkLeeMarksWith } from "../document/textMarks";
@@ -490,7 +490,14 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; kind?:
   const box: any = { type: "box", attrs: { id: `node_${crypto.randomUUID()}` }, content: nodes.slice(first, last + 1) };
   const label = typeof edit.label === "string" ? edit.label.slice(0, 120) : undefined;
   if (box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) { if (label !== undefined) box.attrs.label = label; }
-  else Object.assign(box.attrs, boxKindAttrs(document, edit.kind, label));
+  else {
+    Object.assign(box.attrs, boxKindAttrs(document, edit.kind, label));
+    // Older knowledge marked from its heading on is the box now, named and tagged as it was.
+    const { frames, starts } = knowledgeOnceFramed(nodes, [{ id: box.attrs.id, from: first, to: last }], box.attrs.kind ?? "");
+    const marked = (node: any, mark: unknown) => { const { knowledge: _old, ...attrs } = node.attrs; node.attrs = mark ? { ...attrs, knowledge: mark } : attrs; };
+    for (const node of nodes) if (starts.has(node.attrs?.id)) marked(node, starts.get(node.attrs.id));
+    if (frames.has(box.attrs.id)) box.attrs.knowledge = frames.get(box.attrs.id);
+  }
   nodes.splice(first, last - first + 1, box);
   if (edit.style) setAgentBoxLook(document, box, edit.style);
 }

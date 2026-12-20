@@ -3,15 +3,15 @@ import StarterKit from "@tiptap/starter-kit";
 import { history, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { ChalkLeeBoxNode } from "./extensions/boxNodes";
+import { ChalkLeeBoxNode, chalkLeeFrameAsTypeTransaction } from "./extensions/boxNodes";
 import { withKnowledgeDetails, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction } from "./knowledgePieces";
+import { chalkLeeFrameKnowledgeTransaction, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeUnframedKnowledge } from "./knowledgePieces";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
-  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
 ]);
 const LONG = "串联电路中电阻大的分得电压大，滑片移动时先看接入电阻的变化，再看总电流和各部分电压。";
 const heading = (id: string, level: number, text: string) => schema.nodes.heading.create({ id, level }, schema.text(text));
@@ -176,5 +176,85 @@ describe("knowledge on the paper", () => {
     const bare = EditorState.create({ doc: schema.nodes.doc.create({}, [heading("title", 1, "讲义"), heading("k", 2, "考点"), paragraph("kp", LONG), heading("next", 2, "下一节")]) });
     const [piece] = chalkLeeKnowledgePieces(bare.doc, "讲义", "讲义.chalklee");
     expect(chalkLeeKnowledgeAfter(bare.doc, piece)).toBe("kp");
+  });
+
+  const marked = (id: string, level: number, text: string, knowledge: Record<string, unknown>) => schema.nodes.heading.create({ id, level, knowledge }, schema.text(text));
+  const blank = (id: string) => schema.nodes.paragraph.create({ id });
+  const picture = (id: string, layout = "block") => schema.nodes.image.create({ id, assetId: "a", layout });
+  /** As version 0.6 marked a handout: each piece from its heading to a last block. */
+  function older(attrs: Record<string, unknown> = {}) {
+    const doc = schema.nodes.doc.create({ runtimeMetadata: { year: null, grade: 9, note: null, citation: null, subject: "数学", knowledgeMarked: true }, ...attrs }, [
+      heading("title", 1, "第16讲 相似模型"),
+      marked("a", 2, "知识点1 斜射影", { lastBlockId: "a3", title: "斜射影相似", tags: ["相似三角形", "九年级"] }), paragraph("a1", "条件：公共角与一组等角"), paragraph("a2", "结论：两个三角形相似"), blank("a3"),
+      question("q1", "求证……", []),
+      marked("b", 2, "专题二 一线三等角", { lastBlockId: "b" }),
+      marked("c", 3, "考点1 三个等角", { lastBlockId: "c1" }), picture("c1"),
+      marked("d", 3, "归纳", { lastBlockId: "d2" }), paragraph("d1", "先找等角"), schema.nodes.box.create({ id: "d2", label: "易错提醒" }, [paragraph("d2p", "别漏掉对应关系")]),
+      marked("e", 3, "考点2 旋转", { lastBlockId: "e1" }), picture("e1", "wrap-left"),
+      marked("f", 4, "知识点2 条件", { lastBlockId: "f2" }), picture("f1", "wrap-left"), paragraph("f2", "条件：两组边成比例"),
+      question("q2", "求长……", [])
+    ]);
+    return EditorState.create({ doc, plugins: [history()] });
+  }
+  const listed = (state: EditorState) => chalkLeeKnowledgePieces(state.doc, "第16讲", "数学/第16讲.chalklee");
+  const tops = (state: EditorState) => { const out: string[] = []; state.doc.forEach(node => out.push(node.type.name === "box" ? `${node.attrs.kind}(${Array.from({ length: node.childCount }, (_, at) => node.child(at).attrs.id)})` : node.attrs.id)); return out; };
+
+  it("frames older knowledge where it stands, headings outside, names and knowledge points kept, in one step", () => {
+    const before = older();
+    // A heading with nothing under it has nothing to frame, nor one over a picture the next words run round.
+    expect(chalkLeeUnframedKnowledge(before.doc, chalkLeeKnowledgeSpans(before.doc, listed(before))).map(piece => piece.id)).toEqual(["a", "c", "d", "f"]);
+    const caret = before.apply(before.tr.setSelection(TextSelection.create(before.doc, 25)));
+    const after = caret.apply(chalkLeeFrameKnowledgeTransaction(caret, "第16讲", "数学/第16讲.chalklee")!);
+    after.doc.check();
+    expect(tops(after)).toEqual(["title", "a", "知识要点(a1,a2)", "a3", "q1", "b", "c", "知识要点(c1)", "d", "知识要点(d1)", "易错提醒(d2p)", "e", "e1", "f", "知识要点(f1,f2)", "q2"]);
+    expect(after.selection.$from.parent.attrs.id).toBe(caret.selection.$from.parent.attrs.id);
+    expect(after.selection.$from.parentOffset).toBe(caret.selection.$from.parentOffset);
+    expect(listed(after).map(piece => [piece.title, piece.kind, piece.ownTags, piece.grades])).toEqual([
+      ["斜射影相似", "知识要点", true, [9]], ["考点1 三个等角", "知识要点", false, []], ["归纳", "知识要点", false, []], ["归纳", "易错提醒", false, []], ["知识点2 条件", "知识要点", false, []]]);
+    after.doc.forEach(node => { if (node.type.name !== "box") expect(node.attrs.knowledge ?? null).toBeNull(); });
+    // Seen on the paper: a light fill is added where the document has no style of its own for it.
+    expect(after.doc.child(2).attrs).toMatchObject({ styleRef: "box.preset-shade", label: "" });
+    expect(after.doc.attrs.runtimeLayout.boxStyles["box.preset-shade"].backgroundColor).toBeTruthy();
+    expect(chalkLeeUnframedKnowledge(after.doc, chalkLeeKnowledgeSpans(after.doc, listed(after)))).toEqual([]);
+    expect(chalkLeeFrameKnowledgeTransaction(after, "第16讲", "数学/第16讲.chalklee")).toBeNull();
+    let back = after;
+    undo(back, tr => { back = back.apply(tr); });
+    expect(back.doc.eq(before.doc)).toBe(true);
+  });
+
+  it("frames knowledge found by its headings too, and reads only the blocks from then on", () => {
+    const before = handout();
+    const after = before.apply(chalkLeeFrameKnowledgeTransaction(before, "第03讲 动态电路", "物理/第03讲.chalklee")!);
+    expect(tops(after)).toEqual(["title", "k1", "知识要点(k1p)", "q1", "k2", "知识要点(k2p,k2q)", "q2"]);
+    expect(after.doc.attrs.runtimeMetadata.knowledgeMarked).toBe(true);
+    expect(pieces(after).map(piece => piece[1])).toEqual(["【考点一】滑动变阻器", "【考点二】开关通断"]);
+  });
+
+  const framed = (state: EditorState, from: string, to: string, kind: string) => {
+    let start = 0, end = 0;
+    state.doc.forEach((node, position) => { if (node.attrs.id === from) start = position + 1; if (node.attrs.id === to) end = position + node.nodeSize - 1; });
+    const chosen = state.apply(state.tr.setSelection(TextSelection.create(state.doc, start, end)));
+    return chosen.apply(chalkLeeFrameAsTypeTransaction(chosen, kind)!);
+  };
+
+  it("keeps the name and knowledge points of older knowledge whose words are framed by hand, and does not list it twice", () => {
+    for (const from of ["a", "a1"]) {
+      const after = framed(older(), from, "a2", "知识要点");
+      expect(tops(after).slice(0, 5)).toEqual(["title", "a", "知识要点(a1,a2)", "a3", "q1"]);
+      expect(after.doc.child(1).attrs.knowledge).toBeNull();
+      expect(after.doc.child(2).attrs.knowledge).toEqual({ title: "斜射影相似", tags: ["相似三角形", "九年级"] });
+      expect(listed(after).map(piece => piece.title)).toEqual(["斜射影相似", "专题二 一线三等角", "考点1 三个等角", "归纳", "考点2 旋转", "知识点2 条件"]);
+    }
+    // A picture the words framed run round, left outside, is no piece by itself.
+    const beside = framed(older(), "f2", "f2", "知识要点");
+    expect([beside.doc.child(14).attrs.id, beside.doc.child(14).attrs.knowledge]).toEqual(["f", null]);
+    // With words left outside, they stay the piece under its name, and the block has its knowledge points.
+    const part = framed(older(), "a2", "a2", "方法");
+    expect(part.doc.child(1).attrs.knowledge).toEqual({ lastBlockId: "a3", title: "斜射影相似", tags: ["相似三角形", "九年级"] });
+    expect(part.doc.child(3).attrs.knowledge).toEqual({ tags: ["相似三角形", "九年级"] });
+    // 学习目标 is no knowledge, so neither is what was one and is it now.
+    const goal = framed(older(), "a1", "a3", "学习目标");
+    expect([goal.doc.child(1).attrs.knowledge, goal.doc.child(2).attrs.knowledge]).toEqual([null, null]);
+    expect(listed(goal).map(piece => piece.title)).not.toContain("斜射影相似");
   });
 });

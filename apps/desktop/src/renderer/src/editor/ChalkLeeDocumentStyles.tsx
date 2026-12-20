@@ -8,7 +8,7 @@ import { CHALKLEE_STANDARD_SAMPLE_BOXES } from "../../../shared/document/layoutS
 import { chalkLeeCurrentQuestionNumberingPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeBoxKinds } from "./boxKinds";
-import { chalkLeeBoxGroup } from "../../../shared/document/blockKinds";
+import { CHALKLEE_KNOWLEDGE_KIND, chalkLeeBoxGroup } from "../../../shared/document/blockKinds";
 import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
 import { ChalkLeeFramedKindRow } from "./ChalkLeeKindRow";
 import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
@@ -60,7 +60,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * in. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's styles with the names
  * each is for, with a way to add one.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, printed, palettes, hasQuestions, open, onOpenChange, onPickKind, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, printed, palettes, hasQuestions, open, onOpenChange, onPickKind, unframed, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -88,6 +88,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   onOpenChange(open: ChalkLeeDocumentStylePart | null): void;
   /** 排版: a kind chosen from the list is picked as a click on the paper picks it; a box kind at its first box. */
   onPickKind?(kind: string, label: string, at?: number): void;
+  /** 排版: knowledge with no frame to be given a look, how many pieces of it, and the way to frame them all. */
+  unframed?: { count: number; frame(): void };
   /** A kind to open, as a click on a class's question on a template's sample paper asks; a new object each time. */
   openKind?: { key: string | null } | null;
   onHeadingPreview(css: string | null): void;
@@ -247,8 +249,13 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     <header><strong>知识</strong>{onPickKind && look && !template && knowledgeRows.length ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
     <div className="chalklee-property-card">
       {knowledgeRows}
+      {/* Knowledge of an older document has no look until it is framed, which changes the paper, so the teacher asks for it. */}
+      {unframed ? <div className="chalklee-property-row">
+        <span>没有外框的 {unframed.count} 处</span>
+        <button type="button" className="chalklee-property-action" title="给这些内容加上外框，标题留在外面" onClick={unframed.frame}>改成{CHALKLEE_KNOWLEDGE_KIND}</button>
+      </div> : null}
       {/* A document names its own kinds of knowledge, so with none there is nothing to list by name. */}
-      {template || knowledgeRows.length ? null : <div className="chalklee-property-row chalklee-property-none">本文档暂无</div>}
+      {template || knowledgeRows.length || unframed ? null : <div className="chalklee-property-row chalklee-property-none">本文档暂无</div>}
       {onAddTemplateBox ? <TemplateBoxCreator existingLabels={existingBoxLabels} onAdd={onAddTemplateBox} /> : null}
     </div>
   </section>;

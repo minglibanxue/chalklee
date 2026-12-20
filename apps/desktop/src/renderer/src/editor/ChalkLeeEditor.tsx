@@ -79,7 +79,7 @@ import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT } from "./ChalkLeeFrameLabel";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
-import { chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { chalkLeeFrameKnowledgeTransaction, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeUnframedKnowledge, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRemoved, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
@@ -1793,6 +1793,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const dismissKnowledge = useCallback((span: ChalkLeeKnowledgePiece) => {
     applyKnowledgeMarks(document => withoutKnowledge(document, knowledgePath, span.id), "已移出题库，内容留在原处，可撤销");
   }, [applyKnowledgeMarks, knowledgePath]);
+  // Knowledge with no frame, as an older document has it: 排版 says how many and frames them all.
+  const unframedKnowledge = useMemo(() => editor && typesetting && !isSample ? chalkLeeUnframedKnowledge(editor.state.doc, knowledgeSpans).length : 0, [editor, typesetting, isSample, knowledgeSpans]);
+  const frameKnowledge = useCallback(() => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const transaction = chalkLeeFrameKnowledgeTransaction(editor.state, knowledgeTitle, knowledgePath);
+    if (!transaction) return;
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    readKnowledge();
+    setEditorNotice("已改成知识要点，标题留在外面，可撤销");
+  }, [editor, knowledgeTitle, knowledgePath, readKnowledge]);
   const restoreKnowledge = useCallback((span: ChalkLeeKnowledgePiece) => {
     applyKnowledgeMarks(document => withKnowledgeRemoved(document, [span.id], false), "已放回题库");
   }, [applyKnowledgeMarks]);
@@ -5117,6 +5128,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           palettes={isSample && chalkLeeLookHasColours({ ...(design ? { design } : {}) }) ? { palette, preview: previewPalette, apply: applyPalette } : undefined}
           open={openDocumentStyles} onOpenChange={isSample ? openTemplateStylePart : setOpenDocumentStyles}
           onPickKind={typesetting && !isSample ? (kind, label, at) => pickTypesetKind({ kind, label, at }) : undefined}
+          unframed={unframedKnowledge ? { count: unframedKnowledge, frame: frameKnowledge } : undefined}
           openKind={sampleKind}
           onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}
