@@ -1,4 +1,5 @@
 import { chalkLeePaperMarks, chalkLeePaperMarksRedrawn } from "../../../shared/document/paperMarks";
+import { CHALKLEE_PAPERS, chalkLeeMmToPt as mmToPt, chalkLeePaperSize as paperSize } from "../../../shared/document/papers";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { EditorState } from "@tiptap/pm/state";
 import { chalkLeePortraitPageSize, type ChalkLeePageAppearance } from "@chalklee/format";
@@ -18,24 +19,10 @@ export function chalkLeeMarginPreset(page: ChalkLeePageAppearance) {
   return chalkLeeMarginPresets.find(preset => Object.values(page.marginsPt).every(value => Math.abs(value - preset.pt) < .05))?.id ?? "custom";
 }
 
-const mmToPt = (mm: number) => Math.round(mm * 72 / 25.4 * 100) / 100;
-
-/**
- * The papers to choose from. Those the format has no name for (B4, 8 开) are kept by their size alone, which any
- * version opens, and are called by name again wherever a document has that size.
- */
-export const CHALKLEE_PAPERS: ReadonlyArray<{ id: string; label: string; size: ChalkLeePageAppearance["size"]; mm?: readonly [width: number, height: number] }> = [
-  { id: "A4", label: "A4", size: "A4" }, { id: "A3", label: "A3", size: "A3" },
-  { id: "B4", label: "B4", size: "custom", mm: [257, 364] }, { id: "B5", label: "B5", size: "custom", mm: [182, 257] },
-  { id: "8k", label: "8 开", size: "custom", mm: [260, 368] }, { id: "16k", label: "16 开", size: "custom", mm: [184, 260] },
-  { id: "16k-large", label: "大 16 开", size: "custom", mm: [210, 285] },
-  { id: "Letter", label: "Letter", size: "Letter" }, { id: "slide", label: "课件 16:9", size: "slide" }
-];
+export { CHALKLEE_PAPERS };
 export const CHALKLEE_CUSTOM_PAPER = "custom";
 /** A side of a paper typed in, in millimetres: from a small card up to an unfolded sheet. */
 export const CHALKLEE_PAPER_SIDE_MM = [80, 1200] as const;
-
-const paperSize = (paper: typeof CHALKLEE_PAPERS[number]) => paper.mm ? { width: mmToPt(paper.mm[0]), height: mmToPt(paper.mm[1]) } : chalkLeePortraitPageSize({ size: paper.size });
 
 /** The paper a page is, by its name or its size, within the millimetre a file made elsewhere rounds to. */
 export function chalkLeePaperOf(page: ChalkLeePageAppearance) {

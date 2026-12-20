@@ -1,38 +1,16 @@
 import type { EditorState } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeClassStyleKey, chalkLeeParagraphLook,
-  chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, isChalkLeeOrdinaryApart, sameChalkLeeValue, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook,
-  type ChalkLeeStyleTable
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, isChalkLeeOrdinaryApart, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { CHALKLEE_ROLE_NAMES, chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
+import { CHALKLEE_ROLE_NAMES } from "../../../shared/document/specialParagraphs";
+import { chalkLeeIsRenamedRole, chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, chalkLeeStyleTableWithOrdinary, type ChalkLeeStylePatch } from "../../../shared/document/styleEdits";
 
-/** What a style's own entry sets; `null` takes the field off again, so the style follows what it is based on. */
-export type ChalkLeeStylePatch = { [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null };
+export { chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, type ChalkLeeStylePatch };
 
 /** The uses a paragraph can be marked with, by the names a teacher knows them by; another use keeps the name it was given. */
 export { CHALKLEE_ROLE_NAMES };
-
-/** The name the panel shows for a key, and the name a style saved under it carries. */
-export function chalkLeeStyleKeyLabel(key: string, styles?: ChalkLeeStyleTable): string {
-  const heading = /^h([1-6])$/.exec(key);
-  if (heading) return chalkLeeHeadingLevelName(Number(heading[1]));
-  // A class picked whole in 排版 (class.2) is called by its name: 例题.
-  const whole = /^class\.([0-9]+)$/.exec(key);
-  if (whole) return chalkLeeCategoryName(styles, Number(whole[1]));
-  // A class's own looks: 例题, and 例题的题干.
-  const category = chalkLeeCategoryStyleKey(key);
-  if (category) {
-    const name = chalkLeeCategoryName(styles, category.category);
-    const region = category.region ? CHALKLEE_QUESTION_REGIONS.find(item => item.id === category.region)?.name : null;
-    return region ? `${name}的${region}` : name;
-  }
-  // A special paragraph goes by the name the teacher or the template gave it: 说明 renamed 提示.
-  const role = /^role\.(.+)$/.exec(key)?.[1];
-  if (role) return styles?.paragraphs?.[key]?.name?.trim() || (CHALKLEE_ROLE_NAMES[role] ?? role);
-  return ({ body: "正文", "q.stem": "题干", "q.option": "选项", "q.answer": "答案", "q.analysis": "解析" } as Record<string, string>)[key] ?? key;
-}
 
 /** The look a key shows now: what its style sets, over whatever it is based on. */
 export function chalkLeeStyleLookIn(state: EditorState, key: string): ChalkLeeParagraphLook {
@@ -95,24 +73,6 @@ export function chalkLeeStyleFieldLabel(field: keyof ChalkLeeParagraphLook): str
   } as Record<keyof ChalkLeeParagraphLook, string>)[field];
 }
 
-/** The table with one key's look written, or with the key taken out when nothing is left to say. */
-export function chalkLeeStyleTableWith(table: ChalkLeeStyleTable | undefined, key: string, patch: ChalkLeeStylePatch): ChalkLeeStyleTable | undefined {
-  const current = table ?? { version: 1, paragraphs: {} };
-  const own = current.paragraphs[key];
-  const look: Record<string, unknown> = { ...(own?.look ?? {}) };
-  for (const [field, value] of Object.entries(patch)) {
-    if (value === null) delete look[field];
-    else if (value !== undefined) look[field] = value;
-  }
-  const paragraphs = { ...current.paragraphs };
-  // A style based on another still says something with no fields of its own: it is that style, under its own name; so
-  // does a special paragraph given a name of its own.
-  if (Object.keys(look).length || own?.basedOn || renamedRole(key, own?.name)) paragraphs[key] = { id: key, name: own?.name ?? chalkLeeStyleKeyLabel(key, table), ...(own?.basedOn ? { basedOn: own.basedOn } : {}), look };
-  else delete paragraphs[key];
-  // The 题类 a sheet lists stay with it when its last look goes.
-  return chalkLeeStyleTableIsEmpty({ ...current, paragraphs }) ? undefined : { ...current, paragraphs };
-}
-
 /**
  * A style edit is a document step, so it shares undo, autosave and the template's changes with the rest. The document
  * draws every paragraph of that key from the style sheet, so one edit changes them all at once.
@@ -134,25 +94,10 @@ export function chalkLeeStyleTransaction(state: EditorState, key: string, patch:
 export function chalkLeeOrdinaryWholeTransaction(state: EditorState, patch: ChalkLeeStylePatch): Transaction | null {
   const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!current || chalkLeeStylePatchProblem(patch)) return null;
-  const whole = chalkLeeClassStyleKey(CHALKLEE_ORDINARY_CATEGORY);
-  const parts = CHALKLEE_QUESTION_REGIONS.filter(item => item.id).map(item => ({ all: `q.${item.id}`, own: chalkLeeClassStyleKey(CHALKLEE_ORDINARY_CATEGORY, item.id) }));
-  let styles = current.styles;
-  if (!isChalkLeeOrdinaryApart(styles)) for (const { all, own } of parts) if (Object.keys(chalkLeeParagraphLook(styles, all)).length) styles = chalkLeeStyleTableWith(styles, own, chalkLeeParagraphLook(styles, all));
-  styles = chalkLeeStyleTableWith(styles, whole, patch);
-  if (styles && !styles.paragraphs[whole] && !styles.categories?.[String(CHALKLEE_ORDINARY_CATEGORY)]?.apart
-    && parts.every(({ all, own }) => sameChalkLeeValue(chalkLeeParagraphLook(styles, own), styles?.paragraphs[own] ? chalkLeeParagraphLook(styles, all) : {}))) {
-    const paragraphs = Object.fromEntries(Object.entries(styles.paragraphs).filter(([key]) => !parts.some(part => part.own === key)));
-    styles = chalkLeeStyleTableIsEmpty({ ...styles, paragraphs }) ? undefined : { ...styles, paragraphs };
-  }
+  const styles = chalkLeeStyleTableWithOrdinary(current.styles, "", patch);
   if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
   const { styles: _styles, ...rest } = current;
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
-}
-
-/** Whether a special paragraph's style is named other than the paragraph use is: 说明 renamed 提示. */
-function renamedRole(key: string, name: string | undefined): boolean {
-  const role = /^role\.(.+)$/.exec(key)?.[1];
-  return Boolean(role && name?.trim() && name.trim() !== (CHALKLEE_ROLE_NAMES[role] ?? role));
 }
 
 /**
@@ -167,7 +112,7 @@ export function chalkLeeStyleRenameTransaction(state: EditorState, key: string, 
   const own = table.paragraphs[key];
   const next = name.trim().slice(0, 20) || (CHALKLEE_ROLE_NAMES[role] ?? role);
   const paragraphs = { ...table.paragraphs };
-  if (Object.keys(own?.look ?? {}).length || own?.basedOn || renamedRole(key, next)) paragraphs[key] = { ...(own ?? { id: key, look: {} }), id: key, name: next };
+  if (Object.keys(own?.look ?? {}).length || own?.basedOn || chalkLeeIsRenamedRole(key, next)) paragraphs[key] = { ...(own ?? { id: key, look: {} }), id: key, name: next };
   else delete paragraphs[key];
   const styles = chalkLeeStyleTableIsEmpty({ ...table, paragraphs }) ? undefined : { ...table, paragraphs };
   if (JSON.stringify(styles ?? null) === JSON.stringify(current.styles ?? null)) return null;
@@ -181,7 +126,7 @@ export function chalkLeeStyleResetTransaction(state: EditorState, key: string): 
   const own = current?.styles?.paragraphs?.[key];
   if (!current?.styles || !own) return null;
   const paragraphs = { ...current.styles.paragraphs };
-  if (renamedRole(key, own.name)) {
+  if (chalkLeeIsRenamedRole(key, own.name)) {
     if (!Object.keys(own.look ?? {}).length && !own.basedOn) return null;
     paragraphs[key] = { id: key, name: own.name, look: {} };
   } else delete paragraphs[key];

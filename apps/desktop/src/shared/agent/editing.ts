@@ -6,6 +6,8 @@ import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { questionCategoryByName, questionPaperTypeCourse } from "../questionBank/search";
 import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
+import type { ChalkLeeLayout } from "../document/layouts";
+import { setAgentQuestionLook, type AgentQuestionLook } from "./looks";
 
 export type AgentQuestion = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
 export type AgentRegionContent = Array<string | ChalkLeeQuestionContentBlock>;
@@ -18,6 +20,8 @@ export interface AgentQuestionPatch {
   analysis?: AgentRegionContent;
   /** How the options sit on the page, as the inspector's 选项排列. */
   optionLayout?: AgentOptionLayout;
+  /** 只这一道: the question drawn its own way, over its kind's look; null has it look as its kind again. */
+  look?: AgentQuestionLook | null;
   /**
    * The answer and analysis written are the teacher's or the original's, moved or copied as they are. Without it they
    * are ChalkLee AI's own and show as “答案（AI）” until the teacher has checked them.
@@ -170,7 +174,7 @@ export function agentReadableContent<T>(content: T): T {
 }
 
 /** Only supplied regions are replaced; all other content, IDs and resources survive. */
-export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQuestionEdit[], createId = () => `node_${crypto.randomUUID()}`): ChalkLeeDocument {
+export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQuestionEdit[], createId = () => `node_${crypto.randomUUID()}`, template?: ChalkLeeLayout): ChalkLeeDocument {
   if (!edits.length || edits.length > 30 || new TextEncoder().encode(JSON.stringify(edits)).byteLength > 500_000) throw new Error("每批修改 1–30 道题，内容不超过 500 KB。");
   const next = structuredClone(document), questions = agentQuestionInventory(next), seen = new Set<string>();
   const images = new Map<string, any>();
@@ -234,6 +238,10 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
         : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? Array.from(value.replace(/\s+/g, " ").trim()).slice(0, CHALKLEE_QUESTION_TITLE_MAX_LENGTH).join("") : null) : value;
       if (kept === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(kept);
+    }
+    if (patch.look !== undefined) {
+      if (matches[0].parentId) throw new Error("小题跟着所在的大题，单独的样子请设在题组上。");
+      setAgentQuestionLook(next, question as never, patch.look, template);
     }
     const regions: any[] = question.content;
     const region = (type: string, content: any[], required = false) => {

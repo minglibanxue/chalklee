@@ -90,9 +90,11 @@ export function chalkLeeAgentQuestionTransaction(state: EditorState, document: C
     if (!old.eq(next)) transaction.replaceWith(position, position + old.nodeSize, next);
   }
   const layout = state.doc.attrs.runtimeLayout as ReturnType<typeof chalkLeeEditorLayout> | null, styles = document.appearance.styles;
-  if (!sameChalkLeeValue(layout?.styles ?? null, styles ?? null)) {
+  // So does a frame given to one question alone.
+  const boxStyles = document.appearance.boxStyles ?? {};
+  if (!sameChalkLeeValue(layout?.styles ?? null, styles ?? null) || !sameChalkLeeValue(layout?.boxStyles ?? {}, boxStyles)) {
     const { styles: _styles, ...rest } = layout ?? {};
-    transaction.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+    transaction.setDocAttribute("runtimeLayout", { ...rest, boxStyles, ...(styles ? { styles } : {}) });
     if (!sameChalkLeeValue(state.doc.attrs.runtimeDesign ?? null, document.appearance.design ?? null)) transaction.setDocAttribute("runtimeDesign", document.appearance.design ?? null);
   }
   const selected = selectedChalkLeeQuestionContext(state);

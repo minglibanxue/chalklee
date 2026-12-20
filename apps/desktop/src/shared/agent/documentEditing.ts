@@ -9,6 +9,7 @@ import { knowledgeKindForTitle, withKnowledgeBlocks } from "../questionBank/know
 import { knowledgeItemsFrom, knowledgeOutline } from "../questionBank/knowledgeMarks";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
 import { chalkLeeMarksWith } from "../document/textMarks";
+import { setAgentBlockLook, setAgentBoxLook, type AgentBlockLook } from "./looks";
 
 /** Where new or moved content goes: next to an existing block or question, or at either end. */
 export type AgentContentPosition = { after: string } | { before: string } | { at: "start" | "end" };
@@ -291,7 +292,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { wrap: string[]; kind?: string; label?: string; style?: string }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }
+  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; look?: AgentBlockLook | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
@@ -429,8 +430,8 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; kind?:
   const label = typeof edit.label === "string" ? edit.label.slice(0, 120) : undefined;
   if (box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) { if (label !== undefined) box.attrs.label = label; }
   else Object.assign(box.attrs, boxKindAttrs(document, edit.kind, label));
-  if (edit.style) box.attrs.styleRef = edit.style;
   nodes.splice(first, last - first + 1, box);
+  if (edit.style) setAgentBoxLook(document, box, edit.style);
 }
 
 const agentId = () => `node_${crypto.randomUUID()}`;
@@ -474,7 +475,7 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null }) {
+function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; look?: AgentBlockLook | null }) {
   if (edit.tableStyle !== undefined) {
     // One table drawn its own way, wherever it is: in the body, a box, a question. What is not written stays as it is
     // drawn now; the document's look itself leaves the table following the document.
@@ -485,6 +486,15 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
     const own = edit.tableStyle && chalkLeeTableOwnStyle({ ...table.attrs.style ?? document.appearance.tableStyle, ...edit.tableStyle }, document.appearance.tableStyle);
     if (own) table.attrs.style = own;
     else delete table.attrs.style;
+    if (edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) return;
+  }
+  if (edit.look !== undefined) {
+    // One heading or paragraph formatted by itself, wherever it is: in the body, a box, a question.
+    let block: any;
+    const visit = (node: any) => { for (const child of node.content ?? []) { if (block) return; if (["heading", "paragraph"].includes(child.type) && child.attrs?.id === edit.id) block = child; else if (child.content) visit(child); } };
+    visit(document.content);
+    if (!block) throw new Error(`${edit.id} 不是标题或段落，不能设置 look；一道题用 question_update 的 look，一张表格用 tableStyle，一块知识用 style。`);
+    setAgentBlockLook(block, edit.look);
     if (edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) return;
   }
   if (edit.role !== undefined) {
@@ -512,6 +522,5 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
   }
   if (edit.label === null) delete box.attrs.label;
   else if (edit.label !== undefined) box.attrs.label = edit.label.slice(0, 120);
-  if (edit.style === null) delete box.attrs.styleRef;
-  else if (edit.style !== undefined) box.attrs.styleRef = edit.style;
+  if (edit.style !== undefined) setAgentBoxLook(document, box, edit.style);
 }

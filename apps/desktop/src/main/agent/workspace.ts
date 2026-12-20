@@ -14,7 +14,7 @@ import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, ag
 import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeKindsOfQuestion } from "../../shared/document/blockKinds";
-import { chalkLeeUsedClasses } from "../../shared/document/classLooks";
+import { chalkLeeClassStyleName, chalkLeeClassStyleOf, chalkLeeUsedClasses } from "../../shared/document/classLooks";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { documentNote, documentSearchWords, matchDocumentSearch } from "../../shared/document/note";
@@ -23,7 +23,11 @@ import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { CHALKLEE_PALETTES, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "../../shared/document/palettes";
 import { chalkLeePaperMarks, isChalkLeeSeal, isChalkLeeWatermark } from "../../shared/document/paperMarks";
-import { chalkLeePagePictureOf, isChalkLeePagePicture } from "../../shared/document/pagePictures";
+import { isChalkLeePagePicture } from "../../shared/document/pagePictures";
+import { chalkLeeDecorationPresetOf } from "../../shared/document/decorationPresets";
+import { chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset } from "../../shared/document/headingPresets";
+import { chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset } from "../../shared/document/solutionPresets";
+import { agentBlockKinds, agentDecorationsOn, agentTemplateClasses } from "../../shared/agent/looks";
 import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
@@ -621,13 +625,15 @@ export class AgentWorkspaceService {
     });
     let replaced = 0;
     // A block set as a kind may bring the kind's style, which an open paper takes and undoes with it.
-    const mutation = !isLayoutSamplePath(candidate) && prepared.some(edit => "knowledge" in edit || "wrap" in edit || "kind" in edit) ? "document" : "content";
+    const mutation = !isLayoutSamplePath(candidate) && prepared.some(edit => "knowledge" in edit || "wrap" in edit || "kind" in edit || "style" in edit) ? "document" : "content";
     return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], mutation, assets)
       .then(result => ({ ...result, replaced }));
   }
   async updateQuestions(candidate: string, expectedRevision: string | undefined, input: AgentQuestionEdit[], pictures?: ImagePictures) {
     const { value: edits, assets } = await this.withImages(input, pictures);
-    return this.updateDocument(candidate, expectedRevision, document => patchAgentQuestions(document, edits), edits.map(edit => edit.questionId), undefined, assets);
+    // 只这一道 as one of the template's classes needs the template they are in.
+    const template = edits.some(edit => edit.patch.look?.style || typeof edit.patch.look?.frame === "string") ? await this.templateOn(candidate) : undefined;
+    return this.updateDocument(candidate, expectedRevision, document => patchAgentQuestions(document, edits, undefined, template), edits.map(edit => edit.questionId), undefined, assets);
   }
   /** The content an edit would start from: the open editor's, unsaved changes included, else the file's. */
   readCurrent(candidate: string) {
@@ -1038,22 +1044,30 @@ export class AgentWorkspaceService {
     return this.run(async () => {
       const current = await this.currentDocument(candidate);
       const { appearance } = current.document;
-      const layouts = await this.options.layouts?.list().catch(() => []) ?? [];
+      const layouts = await this.options.layouts?.list().catch(() => []) ?? [], css = appearance.design?.css;
+      const { parent: template } = await this.templateOf(current.document).catch(() => ({ parent: undefined }));
       return { path: current.info.path, revision: current.revision, source: current.source, design: appearance.design ?? null,
         page: appearance.page, body: appearance.body,
         paragraphStyles: Object.fromEntries(Object.entries(appearance.styles?.paragraphs ?? {}).map(([key, style]) => [key, style.look])),
         // Every kind of question the paper has, by name: what it prints and how it looks is written to its number.
         classes: Object.fromEntries(chalkLeeKindsOfQuestion(appearance.styles, chalkLeeUsedClasses(current.document)).map(category => {
-          const { kind: _kind, ...look } = appearance.styles?.categories?.[String(category)] ?? {};
-          return [category, { name: chalkLeeCategoryName(appearance.styles, category), ...look }];
+          const { kind: _kind, ...settings } = appearance.styles?.categories?.[String(category)] ?? {};
+          const own = chalkLeeClassSolutionPreset(css, category), style = template && chalkLeeClassStyleOf({ table: appearance.styles, css: css ?? "", boxStyles: appearance.boxStyles ?? {} }, category,
+            { table: template.styles, css: template.design?.css ?? "", boxStyles: template.boxStyles ?? {} });
+          return [category, { name: chalkLeeCategoryName(appearance.styles, category), ...(style ? { look: chalkLeeClassStyleName(template.styles, style.from), ...(style.changes.length ? { changed: true } : {}) } : {}),
+            ...(own !== "document" ? { solutionLook: own?.name ?? "自定义" } : {}), ...settings }];
         })),
+        // The template the document is in and the styles it offers a kind of question; what it is in by name, null where it was written by hand.
+        template: template ? { name: template.name, classes: agentTemplateClasses(template) } : null,
+        headingLook: chalkLeeCurrentHeadingPreset(css)?.name ?? Object.fromEntries([1, 2, 3, 4].map(level => [`h${level}`, chalkLeeCurrentHeadingLevelPreset(css, level)?.name ?? null])),
+        solutionLook: chalkLeeCurrentSolutionPreset(css)?.name ?? null, kinds: agentBlockKinds(current.document),
         boxStyles: appearance.boxStyles ?? {}, boxStyleRef: appearance.defaults.boxStyleRef ?? null,
         questionStyles: appearance.questionStyles, questionStyleRef: appearance.defaults.questionStyleRef,
         headerFooter: appearance.headerFooter ?? null, headingNumbering: appearance.headingNumbering ?? null, questionNumbering: appearance.questionNumbering ?? null,
         cover: appearance.cover ?? null, tableOfContents: appearance.tableOfContents ?? null,
-        // The seal and watermark are read as their settings below; the teacher's pictures by where they are, not their data.
-        pageDecorations: (appearance.pageDecorations ?? []).filter(item => !isChalkLeeSeal(item) && !isChalkLeeWatermark(item) && !isChalkLeePagePicture(item)),
-        pagePictures: (appearance.pageDecorations ?? []).flatMap(item => { const picture = chalkLeePagePictureOf(item); return picture ? [{ x: picture.x, y: picture.y, size: picture.size, pages: picture.pages }] : []; }),
+        // The seal and watermark are read as their settings below, what is in 装饰 by name and setting, not as drawings.
+        pageDecorations: (appearance.pageDecorations ?? []).filter(item => !isChalkLeeSeal(item) && !isChalkLeeWatermark(item) && !isChalkLeePagePicture(item) && chalkLeeDecorationPresetOf(item) === null),
+        decorations: agentDecorationsOn(current.document).map(({ index: _index, ...item }) => item),
         coverArea: (({ width, height }) => ({ widthPt: Math.round(width * 10) / 10, heightPt: Math.round(height * 10) / 10 }))(chalkLeePageSize(appearance.page)),
         decorationAreas: Object.fromEntries((["left", "right", "content", "page"] as const).map(place => {
           const area = chalkLeePageDecorationArea(appearance.page, place);
@@ -1071,6 +1085,10 @@ export class AgentWorkspaceService {
   private async templateOf(document: ChalkLeeDocument): Promise<{ parent?: ChalkLeeLayout }> {
     const name = chalkLeeLayoutName(document), template = name ? await this.options.layouts?.find(name) : undefined;
     return template ? { parent: chalkLeeTemplateInPalette(template, chalkLeePaletteOf(document.appearance.design?.css)) } : {};
+  }
+  /** That template, for the document at a path. */
+  private async templateOn(candidate: string) {
+    return (await this.templateOf((await this.run(() => this.currentDocument(candidate))).document)).parent;
   }
   async updateStyle(candidate: string, expectedRevision: string | undefined, patch: AgentDesignPatch, layout?: { name: string } | { from: string }, saveLayoutAs?: string) {
     let resolved: ChalkLeeLayout | undefined;
@@ -1091,10 +1109,13 @@ export class AgentWorkspaceService {
       if (resolved && layout && "name" in layout && patch.palette === undefined) resolved = chalkLeeTemplateInPalette(resolved, chalkLeePaletteOf(current.document.appearance.design?.css));
     }
     // A new layout can give boxes other styles, and a changed question style respaces its questions: the edit then
-    // covers the content as well as the look.
-    const content = Boolean(resolved || patch.questionStyles);
+    // covers the content as well as the look. So does what is written to the questions and blocks themselves, and
+    // automatic numbers, which typed ones give way to.
+    const classes = Object.values(patch.classes ?? {});
+    const content = Boolean(resolved || patch.questionStyles || patch.optionLayout || patch.kinds || patch.headingLook || patch.headingNumbering || classes.some(change => change?.remove || change?.optionLayout));
+    const template = !resolved && (patch.kinds || classes.some(change => change?.look !== undefined)) ? await this.templateOn(candidate) : undefined;
     const changed = Object.keys(patch).length || resolved
-      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}) }), [], content ? "document" : "appearance")
+      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}), ...(template ? { template } : {}) }), [], content ? "document" : "appearance")
       : null;
     if (!saveLayoutAs) {
       if (!changed) throw new Error("请提供要修改的样式，或用 saveLayoutAs 保存当前样式。");

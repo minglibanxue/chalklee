@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import { chalkLeeCategoryName, chalkLeeCategoryNumbering, type ChalkLeeDocument } from "@chalklee/format";
+import { createQuestionTemplate } from "../../renderer/src/editor/editing";
+import { assertImportDocument } from "../conversion/importDocument";
+import { CHALKLEE_BUILTIN_LAYOUTS } from "../document/builtinLayouts";
+import { chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset } from "../document/headingPresets";
+import { createEmptyChalkLeeDocument } from "../document/newDocument";
+import { chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset } from "../document/solutionPresets";
+import { patchAgentDesign } from "./design";
+import { updateAgentBlocks } from "./documentEditing";
+import { patchAgentQuestions } from "./editing";
+import { agentBlockKinds, agentDecorationsOn } from "./looks";
+
+const template = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!;
+const question = (id: string, category?: number) => { const node = createQuestionTemplate("free-response"); Object.assign(node.attrs!, { id }, category ? { category } : {}); return node; };
+function handout(): ChalkLeeDocument {
+  const document = createEmptyChalkLeeDocument("讲义");
+  document.content.content = [
+    { type: "heading", attrs: { id: "h_1", level: 2 }, content: [{ type: "text", text: "一、要点梳理" }] },
+    { type: "box", attrs: { id: "box_1", kind: "方法" }, content: [{ type: "paragraph", attrs: { id: "p_1" }, content: [{ type: "text", text: "先化简" }] }] },
+    { type: "box", attrs: { id: "box_2", kind: "方法" }, content: [{ type: "paragraph", attrs: { id: "p_2" }, content: [{ type: "text", text: "再代入" }] }] },
+    { type: "heading", attrs: { id: "h_2", level: 2 }, content: [{ type: "text", text: "二、例题精讲" }] },
+    question("q_1", 2), question("q_2", 2), question("q_3")
+  ] as never;
+  return document;
+}
+const nodeOf = (document: ChalkLeeDocument, id: string) => {
+  let found: any;
+  const visit = (node: any) => { if (node.attrs?.id === id) found ??= node; for (const child of node.content ?? []) visit(child); };
+  visit(document.content);
+  return found;
+};
+
+describe("built-in looks by name", () => {
+  it("gives headings a look, one level another, and a level a colour of its own", () => {
+    const all = patchAgentDesign(handout(), { headingLook: "胶囊" });
+    expect(chalkLeeCurrentHeadingPreset(all.appearance.design?.css)?.name).toBe("胶囊");
+    const one = patchAgentDesign(all, { headingLook: { h2: { look: "双线", color: "#1565c0" } } });
+    expect(chalkLeeCurrentHeadingLevelPreset(one.appearance.design?.css, 2)?.name).toBe("双线");
+    expect(chalkLeeCurrentHeadingLevelPreset(one.appearance.design?.css, 3)?.name).not.toBe("双线");
+    expect(one.appearance.design?.css).toContain("#1565c0");
+    expect(() => patchAgentDesign(handout(), { headingLook: "好看一点" })).toThrow("胶囊");
+  });
+
+  it("gives answers a look, for the document or one kind of question", () => {
+    const names = ["标签"].map(name => patchAgentDesign(handout(), { solutionLook: name }));
+    expect(chalkLeeCurrentSolutionPreset(names[0].appearance.design?.css)?.name).toBe("标签");
+    const kind = patchAgentDesign(handout(), { classes: { 2: { solutionLook: "标签" } } });
+    expect(chalkLeeClassSolutionPreset(kind.appearance.design?.css, 2)).toMatchObject({ name: "标签" });
+    expect(chalkLeeClassSolutionPreset(kind.appearance.design?.css, 3)).toBe("document");
+    expect(chalkLeeClassSolutionPreset(patchAgentDesign(kind, { classes: { 2: { solutionLook: null } } }).appearance.design?.css, 2)).toBe("document");
+  });
+
+  it("puts decorations on, sets and takes them off, leaving what was drawn by hand and a teacher's picture", () => {
+    const base = handout();
+    base.appearance.pageDecorations = [{ place: "content", pages: "all", svg: "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"100%\" height=\"100%\" fill=\"none\" stroke=\"#ccc\"/></svg>" }];
+    const on = patchAgentDesign(base, { decorations: { 角线: true, 点阵: { opacity: .5, pages: "first" } } });
+    expect(agentDecorationsOn(on)).toEqual(expect.arrayContaining([expect.objectContaining({ name: "角线" }), expect.objectContaining({ name: "点阵", pages: "first", opacity: .5 })]));
+    const redrawn = patchAgentDesign(on, { pageDecorations: null });
+    expect(agentDecorationsOn(redrawn)).toHaveLength(2);
+    expect(redrawn.appearance.pageDecorations).toHaveLength(2);
+    expect(agentDecorationsOn(patchAgentDesign(on, { decorations: { 角线: false } })).map(item => item.name)).toEqual(["点阵"]);
+    expect(() => patchAgentDesign(base, { decorations: { 图片1: false } })).toThrow("图片1");
+  });
+});
+
+describe("paper sizes by name", () => {
+  it("keeps a size the format has no name for, and goes back to A4 without it", () => {
+    const large = patchAgentDesign(handout(), { page: { size: "8开" } });
+    expect(large.appearance.page.size).toBe("custom");
+    expect(large.appearance.page.widthPt).toBeGreaterThan(700);
+    const back = patchAgentDesign(large, { page: { size: "A4" } });
+    expect(back.appearance.page).toMatchObject({ size: "A4", marginsPt: handout().appearance.page.marginsPt });
+    expect(back.appearance.page).not.toHaveProperty("widthPt");
+    expect(() => patchAgentDesign(handout(), { page: { size: "信纸" } })).toThrow("16开");
+  });
+});
+
+describe("heading numbers", () => {
+  it("take the place of the ones typed", () => {
+    const next = patchAgentDesign(handout(), { headingNumbering: { style: "chinese" } });
+    expect(nodeOf(next, "h_1").content[0].text).toBe("要点梳理");
+    expect(nodeOf(next, "h_2").content[0].text).toBe("例题精讲");
+  });
+});
+
+describe("kinds of question", () => {
+  it("take a class of the template whole, keeping their name and prefix", () => {
+    const before = chalkLeeCategoryNumbering(handout().appearance.styles, 2);
+    const next = patchAgentDesign(handout(), { classes: { 2: { look: "三类" } }, template });
+    expect(chalkLeeCategoryName(next.appearance.styles, 2)).toBe("例题");
+    expect(chalkLeeCategoryNumbering(next.appearance.styles, 2)?.label).toBe(before?.label);
+    expect(next.appearance.styles?.categories?.["2"]).toMatchObject({ numberLook: template.styles!.categories!["3"].numberLook });
+    expect(() => patchAgentDesign(handout(), { classes: { 2: { look: "九类" } }, template })).toThrow("一类");
+    expect(() => assertImportDocument(next)).not.toThrow();
+  });
+
+  it("are renamed with the prefix that was their name, never to one the document has", () => {
+    const next = patchAgentDesign(handout(), { classes: { 3: { name: "跟踪训练" } } });
+    expect(chalkLeeCategoryName(next.appearance.styles, 3)).toBe("跟踪训练");
+    expect(() => patchAgentDesign(next, { classes: { 2: { name: "跟踪训练" } } })).toThrow("已经有");
+    expect(() => patchAgentDesign(next, { classes: { 1: { name: "习题" } } })).toThrow("普通题");
+  });
+
+  it("give their questions back to 普通题 when taken off", () => {
+    const next = patchAgentDesign(handout(), { classes: { 2: { remove: true } } });
+    expect(nodeOf(next, "q_1").attrs.category).toBeUndefined();
+    expect(nodeOf(next, "q_1").content).toEqual(nodeOf(handout(), "q_1").content.map((node: any) => expect.objectContaining({ type: node.type })));
+  });
+
+  it("lay out their own options, the rest as they were", () => {
+    const choices = handout();
+    choices.content.content = [2, undefined].map((category, index) => { const node = createQuestionTemplate("single-choice"); Object.assign(node.attrs!, { id: `c_${index}` }, category ? { category } : {}); return node; }) as never;
+    const next = patchAgentDesign(choices, { classes: { 2: { optionLayout: "two-column" } } });
+    expect(JSON.stringify(nodeOf(next, "c_0"))).not.toBe(JSON.stringify(nodeOf(choices, "c_0")));
+    expect(nodeOf(next, "c_1")).toEqual(nodeOf(choices, "c_1"));
+  });
+
+  it("leave the other kinds alone when 普通题 is set apart", () => {
+    const apart = patchAgentDesign(handout(), { paragraphStyles: { "q.1": { color: "#1565c0" } } });
+    expect(apart.appearance.styles?.paragraphs["q.1"]?.look.color).toBe("#1565c0");
+    expect(apart.appearance.styles?.paragraphs["q.2"]?.look.color).toBeUndefined();
+  });
+
+  it("rename a special paragraph", () => {
+    const next = patchAgentDesign(handout(), { paragraphStyles: { "role.note": { name: "提示", color: "#5f6368" } } });
+    expect(next.appearance.styles?.paragraphs["role.note"]).toMatchObject({ name: "提示", look: { color: "#5f6368" } });
+    expect(patchAgentDesign(next, { paragraphStyles: { "role.note": { name: null, color: null } } }).appearance.styles?.paragraphs["role.note"]).toBeUndefined();
+    expect(() => patchAgentDesign(handout(), { paragraphStyles: { h2: { name: "章" } } })).toThrow("role.");
+  });
+});
+
+describe("kinds of knowledge", () => {
+  it("take a style whole, but for the one changed alone", () => {
+    const styled = patchAgentDesign(handout(), { kinds: { 方法: "方格纸" } });
+    expect(nodeOf(styled, "box_1").attrs.styleRef).toBe(nodeOf(styled, "box_2").attrs.styleRef);
+    const alone = updateAgentBlocks(styled, [{ id: "box_2", style: "便签" }]).document;
+    expect(nodeOf(alone, "box_2").attrs.ownStyle).toBe(true);
+    expect(nodeOf(alone, "box_1")).toEqual(nodeOf(styled, "box_1"));
+    const again = patchAgentDesign(alone, { kinds: { 方法: "方格纸" } });
+    expect(nodeOf(again, "box_2")).toEqual(nodeOf(alone, "box_2"));
+    expect(agentBlockKinds(again).map(kind => kind.name)).toContain("方法");
+    const back = updateAgentBlocks(again, [{ id: "box_2", style: null }]).document;
+    expect(nodeOf(back, "box_2").attrs.ownStyle).toBeUndefined();
+    expect(nodeOf(back, "box_2").attrs.styleRef).toBe(nodeOf(back, "box_1").attrs.styleRef);
+    expect(() => patchAgentDesign(handout(), { kinds: { 口诀: "方格纸" } })).toThrow("口诀");
+  });
+});
+
+describe("one place alone", () => {
+  it("draws one question its own way and back, the others of its kind as they were", () => {
+    const before = handout();
+    const next = patchAgentQuestions(before, [{ questionId: "q_1", patch: { look: { frame: "方格纸", numberLook: "pill", color: "#1565c0", spaceBeforePt: 18, text: { fontSizePt: 12 } } } }]);
+    expect(nodeOf(next, "q_1").attrs.ownLook).toMatchObject({ numberLook: "pill", color: "#1565c0", spaceBeforePt: 18, text: { fontSizePt: 12 } });
+    expect(next.appearance.boxStyles?.[nodeOf(next, "q_1").attrs.ownLook.boxStyleRef]).toBeDefined();
+    expect(nodeOf(next, "q_2")).toEqual(nodeOf(before, "q_2"));
+    expect(() => assertImportDocument(next)).not.toThrow();
+    const plain = patchAgentQuestions(next, [{ questionId: "q_1", patch: { look: { frame: false, text: null } } }]);
+    expect(nodeOf(plain, "q_1").attrs.ownLook).toMatchObject({ boxStyleRef: "", numberLook: "pill" });
+    expect(nodeOf(plain, "q_1").attrs.ownLook).not.toHaveProperty("text");
+    expect(nodeOf(patchAgentQuestions(plain, [{ questionId: "q_1", patch: { look: null } }]), "q_1")).toEqual(nodeOf(before, "q_1"));
+  });
+
+  it("draws one question as a class of the template is", () => {
+    const next = patchAgentQuestions(handout(), [{ questionId: "q_3", patch: { look: { style: "三类" } } }], undefined, template);
+    expect(nodeOf(next, "q_3").attrs.ownLook).toMatchObject({ numberLook: template.styles!.categories!["3"].numberLook });
+    expect(nodeOf(next, "q_3").attrs.category).toBeUndefined();
+    expect(() => assertImportDocument(next)).not.toThrow();
+  });
+
+  it("formats one heading or a line in a box, words kept, and back", () => {
+    const before = handout();
+    const next = updateAgentBlocks(before, [{ id: "h_1", look: { textAlign: "center", color: "#c62828", fontSizePt: 18 } }, { id: "p_1", look: { fontWeight: "bold" } }]).document;
+    expect(nodeOf(next, "h_1")).toMatchObject({ attrs: { textAlign: "center" }, content: [{ text: "一、要点梳理", marks: [{ type: "textStyle", attrs: { color: "#c62828", fontSizePt: 18 } }] }] });
+    expect(nodeOf(next, "p_1").content[0].marks).toContainEqual({ type: "bold" });
+    expect(nodeOf(next, "h_2")).toEqual(nodeOf(before, "h_2"));
+    expect(() => assertImportDocument(next)).not.toThrow();
+    expect(updateAgentBlocks(next, [{ id: "h_1", look: null }, { id: "p_1", look: null }]).document.content).toEqual(before.content);
+    expect(() => updateAgentBlocks(before, [{ id: "q_1", look: { color: "#c62828" } }])).toThrow("question_update");
+  });
+});

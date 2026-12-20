@@ -7,7 +7,17 @@ import { chalkLeeTableStyleSettled } from "../document/tableLooks";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
+import { chalkLeeDecorationPresetOf } from "../document/decorationPresets";
 import { isChalkLeePagePicture } from "../document/pagePictures";
+import { chalkLeePaperNamed, chalkLeePaperSize } from "../document/papers";
+import { chalkLeeIsRenamedRole, chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, chalkLeeStyleTableWithOrdinary, type ChalkLeeStylePatch } from "../document/styleEdits";
+import { chalkLeeKindName, chalkLeeKindsOfQuestion, normalizeChalkLeeBoxKeywords } from "../document/blockKinds";
+import { chalkLeeUsedClasses } from "../document/classLooks";
+import type { AgentOptionLayout } from "./editing";
+import {
+  setAgentBlockKindStyles, setAgentClassLook, setAgentDecorations, setAgentHeadingLook, setAgentHeadingNumbering, setAgentOptionLayout, setAgentSolutionLook, withoutAgentQuestionKind,
+  type AgentDecorationPatch, type AgentHeadingLook
+} from "./looks";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookHasColours, chalkLeePaletteNamed } from "../document/palettes";
 import {
   chalkLeePageWithSealRoom, isChalkLeeSeal, isChalkLeeWatermark, chalkLeePaperMarksRedrawn, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
@@ -19,10 +29,10 @@ import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChal
 import { chalkLeeDifficultyStyleSettled } from "../document/printedDifficulty";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
-  chalkLeeCategoryFromText, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
+  chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues,
+  isChalkLeeNumberedCategory, isChalkLeeStyleKey,
   type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
-import { CHALKLEE_ROLE_NAMES, chalkLeeHeadingLevelName } from "../document/specialParagraphs";
 
 export type AgentBodyPatch = {
   /** Chinese body face (e.g. "宋体", "楷体", "仿宋", "黑体", "微软雅黑", a local font name), or null for default. */
@@ -41,7 +51,8 @@ export type AgentDesignPatch = {
   cssEdits?: Array<{ find: string; replace: string }>;
   /** Rules added after the current CSS, so they win over earlier ones. */
   appendCss?: string;
-  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
+  /** `size` also takes a paper by name that the format keeps by its size: B4, 8开, 大16开. */
+  page?: { size?: ChalkLeePageAppearance["size"] | string } & Partial<Pick<ChalkLeePageAppearance, "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
   /** Document-wide body text appearance (matches “样式 › 正文”), kept in templates and Word export. */
   body?: AgentBodyPatch;
   /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
@@ -64,7 +75,7 @@ export type AgentDesignPatch = {
    * The looks of kinds of paragraph, as 排版 sets them: body, h1…h6, role.note, q.stem…, q.2, q.2.answer. A field given
    * null is taken off; a kind given null goes back to its default look (a special paragraph keeps a name of its own).
    */
-  paragraphStyles?: Record<string, { [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null } | null>;
+  paragraphStyles?: Record<string, ({ [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null } & { name?: string | null }) | null>;
   /**
    * The kinds of question by their place in the styles ("2" 例题): what each prints before its numbers, how, in what colours, and the frame drawn
    * around each of its questions — a box style's name, a preset's name or a style of its own. null takes the kind's
@@ -90,13 +101,36 @@ export type AgentDesignPatch = {
   watermark?: string | ChalkLeeWatermarkPatch;
   /** The look in other colours: a palette's name or #RRGGBB; null is the template's own. Applied after `layout`, before the rest. */
   palette?: string | null;
+  /** 标题's styles by name: one for every level, or each level's own (h2 标题 1) with its colour. */
+  headingLook?: AgentHeadingLook;
+  /** 答案解析's style by name, for the whole document; a kind of question's own is in `classes`. */
+  solutionLook?: string;
+  /** 装饰 by name: a built-in one put on, changed or taken off, or the teacher's 图片1 moved, resized or taken off. */
+  decorations?: Record<string, AgentDecorationPatch>;
+  /** 选项排列 of every question; one kind's is in `classes`, one question's in `question_update`. */
+  optionLayout?: AgentOptionLayout;
+  /** The style each kind of 知识 or 正文 (方法, 学习目标) is in, all its blocks but those with a look of their own. */
+  kinds?: Record<string, string>;
   /** Another layout as a whole, applied before the other changes. */
   layout?: ChalkLeeLayout;
+  /** The template the document is in, in its colours, whose 一类, 二类, 三类 a kind of question may take. */
+  template?: ChalkLeeLayout;
   /** The template the document is in, when `layout` replaces it: what it set and is still so goes (see `chalkLeeLayoutAppliedBody`). */
   previousLayout?: ChalkLeeLayout;
 };
 
 export type AgentClassPatch = {
+  /** What the kind is called. */
+  name?: string;
+  /** Drawn as one of the template's classes: 一类, 二类, 三类; the other fields are written over it. */
+  look?: string;
+  /** Its own 答案解析 style by name; null follows the document. */
+  solutionLook?: string | null;
+  optionLayout?: AgentOptionLayout;
+  /** In a template, the names of the kinds that take this look. */
+  appliesTo?: string[];
+  /** Takes the kind off the document: its questions are 普通题 again. */
+  remove?: boolean;
   label?: string | null;
   numberStyle?: ChalkLeeCategoryNumbering["numberStyle"] | null;
   brackets?: boolean | null;
@@ -139,13 +173,13 @@ export const AGENT_DESIGN_GUIDE = {
   },
   /** Class names that are not part of the promise above; CSS written with them may stop matching after an update. */
   internalSelector: "只用上面这些选择器：它们是稳定的约定，应用升级后照常有效。以 .chalklee- 开头的类名是内部结构，升级后可能失效。",
-  pageDecorations: "页面装饰画在纸张本身上，不是正文，用 pageDecorations 设置（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd、even（content 和 page 只能 all 或 first）。pageDecorations 不含密封线、水印和老师在“装饰”中贴的图片，写入时它们原样保留；老师贴的图片只能由老师在“装饰”中增删。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
-  boxStyle: `设计框样式（老师在框属性点“用 ChalkLee AI 设计”，或说“给这个框换个样式”）：消息附带的框就是要换样式的那个。先 document_style_read 看现有 boxStyles，再用 document_style_update 的 boxStyles 新增一个样式（键名用 box. 开头的英文，如 box.leaf；name 写老师看到的中文名，如“树叶便签”），然后用 content_update 的 {id:框id, style:键名} 只给这个框换上；老师说“全部框”时再设 boxStyleRef 并给其他框换上。样式分两部分。字段：border、backgroundColor、borderRadiusPt、paddingPt、spaceBeforePt、spaceAfterPt 和标题 frame（label 写 "" 让框保留自己的标题；design、labelPosition、labelStyle、accentColor）。装饰写在 css，每个选择器以 [data-chalklee-box] 开头：[data-chalklee-box] 是框本身（背景图案、阴影、文字颜色）；[data-chalklee-box] > [data-chalklee-frame-label] 是标题（位置、字体、边框，::before 放小图标）；[data-chalklee-box] > [data-chalklee-frame-decoration] 是覆盖整个框的装饰层，用它的 background 和 ::before、::after 画胶带、角饰、斜纹、对话尾巴等；[data-chalklee-box] p 是框里的段落。字段生成的边框、底色、内边距和圆角写在框元素上，CSS 要改它们时加 !important。标题默认跨在上边线上，放进框内时设 top、left、transform:none、padding:0、background:transparent。图案和图标用 url("data:image/svg+xml,…")（encodeURIComponent 编码，SVG 属性用单引号）。规则同文档 CSS：不能有网址、动画、转义和 :root。黑白打印要清楚：浅底配深色边线，图案要淡；大面积深色只适合投屏，完成后提醒老师。预设样式可以直接用名称作为样式值，如 boxStyles:{"box.preset-grid":"方格纸"}；可用的预设：${CHALKLEE_BOX_PRESETS.map(preset => `${preset.name}（${preset.group}）`).join("、")}。完成后用 document_preview 看效果，告诉老师样式名，并提示可以在框样式中“保存当前”，以后在其他文档里也能用。`,
-  paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（普通题，也是各种题的默认）、q.2 例题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 例题的各部分（练习 q.3…，数字是这种题在 classes 里的键）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentPt、indentLeftPt、indentRightPt、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext；字段说不了的装饰写在 css（CSS 声明，不带选择器）。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。消息说“给例题的答案设计样式：……”时就写 q.2.answer。",
-  classes: "每种题目（普通题、例题、练习、变式……）的样子用 classes 写，键是数字，对应哪种题看 document_style_read 的 classes 中各键的 name（1 总是普通题，2、3 通常是例题、练习）：label 题号前缀（例题默认“例”，\"\" 不印；只在老师要求时改，换模板、换样子都不动它），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这种题每道题的外框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的种类不写时跟它。老师要给每道普通题加外框时写 classes.1.frame。消息说“给例题设计样式：……”时按 name 找到例题的键，写它的题号、外框和 paragraphStyles。",
-  headings: "标题的样子（老师说“标题换个样子”“标题做成色块”，或在样式的“标题”页写一句想要的样子，消息是“给标题设计一个新样式：……”）是整份文档的一项设置，各级标题一起变。只改标题，不动正文、题号、答案解析和框：把 /* chalklee-headings: id */ 到 /* end chalklee-headings */ 的一段（没有时连同块外的标题规则）整段换成以 /* chalklee-headings: custom */ 开头、/* end chalklee-headings */ 结尾的一段，所有标题规则都写在里面，用 h1、h2、h3 等选择器（自动编号在 h2::before、h3::before，开关用 headingNumbering），不要在块外另写标题规则。颜色沿用文档已有的 --design-primary 等变量，没有时自己定；色块、底色要 page.printBackground 为 true 才能印出，黑白打印也要看得出层级。界面显示为“自定义”，老师之后在“标题”页点任一预设，会整段换掉。完成后用 document_preview 看效果，告诉老师改了什么。",
+  pageDecorations: "页面装饰画在纸张本身上，不是正文。老师说“加点装饰”“页角加个花边”“星星去掉”时先用 decorations 挑内置图案，与排版面板的“装饰”相同，跟随配色，老师点一下就能去掉；里面的图片1、图片2 是老师贴的，可以移动、缩放、调深浅和去掉，新图片请老师在“装饰”里选。内置的不合适、要自己画时才用 pageDecorations（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd、even（content 和 page 只能 all 或 first）。pageDecorations 不含密封线、水印和“装饰”里的图案、图片，写入时它们原样保留。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
+  boxStyle: `设计框样式（老师在框属性点“用 ChalkLee AI 设计”，或说“给这个框换个样式”）：消息附带的框就是要换样式的那个。先 document_style_read 看现有 boxStyles，再用 document_style_update 的 boxStyles 新增一个样式（键名用 box. 开头的英文，如 box.leaf；name 写老师看到的中文名，如“树叶便签”），然后用 content_update 的 {id:框id, style:键名} 只给这个框换上，同种的其他框不变；老师说的是一种（“方法都……”“所有注意……”）时用 document_style_update 的 kinds 整种换上，如 {"方法":"box.leaf"}；老师说“全部框”时再设 boxStyleRef 并给其他框换上。样式分两部分。字段：border、backgroundColor、borderRadiusPt、paddingPt、spaceBeforePt、spaceAfterPt、框里文字 text（字体、字号、字色、行距等）和标题 frame（label 写 "" 让框保留自己的标题；design、labelPosition、labelStyle、accentColor）。装饰写在 css，每个选择器以 [data-chalklee-box] 开头：[data-chalklee-box] 是框本身（背景图案、阴影、文字颜色）；[data-chalklee-box] > [data-chalklee-frame-label] 是标题（位置、字体、边框，::before 放小图标）；[data-chalklee-box] > [data-chalklee-frame-decoration] 是覆盖整个框的装饰层，用它的 background 和 ::before、::after 画胶带、角饰、斜纹、对话尾巴等；[data-chalklee-box] p 是框里的段落。字段生成的边框、底色、内边距和圆角写在框元素上，CSS 要改它们时加 !important。标题默认跨在上边线上，放进框内时设 top、left、transform:none、padding:0、background:transparent。图案和图标用 url("data:image/svg+xml,…")（encodeURIComponent 编码，SVG 属性用单引号）。规则同文档 CSS：不能有网址、动画、转义和 :root。黑白打印要清楚：浅底配深色边线，图案要淡；大面积深色只适合投屏，完成后提醒老师。预设样式可以直接用名称作为样式值，如 boxStyles:{"box.preset-grid":"方格纸"}；可用的预设：${CHALKLEE_BOX_PRESETS.map(preset => `${preset.name}（${preset.group}）`).join("、")}。完成后用 document_preview 看效果，告诉老师样式名，并提示可以在框样式中“保存当前”，以后在其他文档里也能用。`,
+  paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（普通题，也是各种题的默认）、q.2 例题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 例题的各部分（练习 q.3…，数字是这种题在 classes 里的键）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentPt、indentLeftPt、indentRightPt、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext；字段说不了的装饰写在 css（CSS 声明，不带选择器）。role.* 还可以写 name 改名。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。只改一个标题或一段时用 content_update 的 {id, look}，不写在这里。消息说“给例题的答案设计样式：……”时就写 q.2.answer。",
+  classes: "每种题目（普通题、例题、练习、变式……）的样子用 classes 写，键是数字，对应哪种题看 document_style_read 的 classes 中各键的 name（1 总是普通题，2、3 通常是例题、练习）：label 题号前缀（例题默认“例”，\"\" 不印；只在老师要求时改，换模板、换样子都不动它），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这种题每道题的外框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。look 整套换成模板的某类样式（一类、二类、三类，见 template.classes），老师说“例题用三类的样子”“练习换个样式”时先用它；各键里的 look 是它现在像哪一类，changed 表示改过。solutionLook、optionLayout 是这种题自己的答案解析样式和选项排列，name 改这一种的名字。只改一道题时用 question_update 的 look，不写在这里。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的种类不写时跟它。老师要给每道普通题加外框时写 classes.1.frame。消息说“给例题设计样式：……”时按 name 找到例题的键，写它的题号、外框和 paragraphStyles。",
+  headings: "标题的样子先用 headingLook 按名称挑内置样式：各级一起换写名称，只换一级写 {h2:名称}（老师说“标题 1 换成胶囊”就是 h2），一级单独的颜色写 {h2:{color}}，老师在面板上看得到选中的是哪一种。内置的都不合适，或老师具体描述了想要的样子，才自己写 CSS（老师说“标题换个样子”“标题做成色块”，或在样式的“标题”页写一句想要的样子，消息是“给标题设计一个新样式：……”）是整份文档的一项设置，各级标题一起变。只改标题，不动正文、题号、答案解析和框：把 /* chalklee-headings: id */ 到 /* end chalklee-headings */ 的一段（没有时连同块外的标题规则）整段换成以 /* chalklee-headings: custom */ 开头、/* end chalklee-headings */ 结尾的一段，所有标题规则都写在里面，用 h1、h2、h3 等选择器（自动编号在 h2::before、h3::before，开关用 headingNumbering），不要在块外另写标题规则。颜色沿用文档已有的 --design-primary 等变量，没有时自己定；色块、底色要 page.printBackground 为 true 才能印出，黑白打印也要看得出层级。界面显示为“自定义”，老师之后在“标题”页点任一预设，会整段换掉。完成后用 document_preview 看效果，告诉老师改了什么。",
   questionNumbering: `题号（老师说“题号加粗”“题号改成圆圈”“题号换个颜色”，或在样式的“题号”页写一句想要的样子，消息是“给题号设计一个新样式：……”）是整份文档的一项设置，全卷题号一起变，不按单题设置，也不要把题号写进题干。用 document_style_update 的 questionNumbering：style 为大题号写法（dot 1.、comma 1、、paren (1)、circle ①、plain 只写数字），subStyle 为题组中的小题号（paren (1)、dot 1.、circle ①），fontWeight（normal、bold，默认 bold）、color（#RRGGBB）、frame（true 时数字放在细框里，配 style:plain）；也可以直接写预设名：${CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => preset.name).join("、")}；null 恢复标准（深蓝加粗的“1.”，小题“(1)”）。手动编号只是一个数字（如 3、(3)、③）时按写法显示，带字母或文字的（如“例1”）按原样显示。底色块、圆角等更多装饰在设计 CSS 中用变量：:root、[data-question-style] 或 [data-chalklee-subquestions] 上设 --design-number-color、--design-number-weight、--design-number-background、--design-number-border、--design-number-radius、--design-number-box（题号框宽度，如 1.7em）、--design-number-align；题号没有可以直接选中的元素。老师之后在“题号”页点任一预设，会换掉写法并去掉这些变量。Word 保留写法、字重、颜色和细框。`,
-  solutions: `答案和解析的样子（老师说“答案换成标签样式”“解析加个底色”“答案解析印成黑白”，或在样式的“答案解析”页写一句想要的样子，消息是“给答案和解析设计一个新样式：……”）是整份文档的一项设置，全卷一起变。在设计 CSS 的 :root 上设变量：--design-solution-color（答案标签的颜色，默认用 --design-primary，没有时为蓝色）、--design-solution-analysis-color（解析标签颜色，默认同答案）、--design-solution-text（答案和解析文字的颜色，默认同正文，红字解析时设成红色）、--design-solution-label-background、--design-solution-label-text、--design-solution-label-radius、--design-solution-label-padding（标签填色时用，如 0 .45em）、--design-solution-divider（标签细线框的颜色，默认取标签颜色调淡，transparent 去掉）、--design-solution-background、--design-solution-border（题后答案块的底色和圆角细线框）。题目属性“答案解析样式”里的预设写成 /* chalklee-solutions: 名称 */ 到 /* end chalklee-solutions */ 之间的一段，老师再选预设时整段替换。要预设之外的样子或改预设里的值时，把这一段整段换成以 /* chalklee-solutions: custom */ 开头、/* end chalklee-solutions */ 结尾的一段，变量和针对 [data-chalklee-region="answer"]、[data-chalklee-region="analysis"] 的规则都写在里面，不要另写一段（界面显示为“自定义”，老师之后点预设会整段换掉）。填色的样子需要 page.printBackground 为 true 才能印出。`,
+  solutions: `答案和解析的样子先用 solutionLook 按名称挑内置样式（某一种题单独换写 classes 的 solutionLook），老师在面板上看得到选中的是哪一种。内置的都不合适时才自己写 CSS（老师说“答案换成标签样式”“解析加个底色”“答案解析印成黑白”，或在样式的“答案解析”页写一句想要的样子，消息是“给答案和解析设计一个新样式：……”）是整份文档的一项设置，全卷一起变。在设计 CSS 的 :root 上设变量：--design-solution-color（答案标签的颜色，默认用 --design-primary，没有时为蓝色）、--design-solution-analysis-color（解析标签颜色，默认同答案）、--design-solution-text（答案和解析文字的颜色，默认同正文，红字解析时设成红色）、--design-solution-label-background、--design-solution-label-text、--design-solution-label-radius、--design-solution-label-padding（标签填色时用，如 0 .45em）、--design-solution-divider（标签细线框的颜色，默认取标签颜色调淡，transparent 去掉）、--design-solution-background、--design-solution-border（题后答案块的底色和圆角细线框）。题目属性“答案解析样式”里的预设写成 /* chalklee-solutions: 名称 */ 到 /* end chalklee-solutions */ 之间的一段，老师再选预设时整段替换。要预设之外的样子或改预设里的值时，把这一段整段换成以 /* chalklee-solutions: custom */ 开头、/* end chalklee-solutions */ 结尾的一段，变量和针对 [data-chalklee-region="answer"]、[data-chalklee-region="analysis"] 的规则都写在里面，不要另写一段（界面显示为“自定义”，老师之后点预设会整段换掉）。填色的样子需要 page.printBackground 为 true 才能印出。`,
   paperElements: `页眉、页脚的外观（老师在它们的样式面板写一句想要的样子，消息是“给页眉／页脚设计一个新样式：……”，或在对话里说“页眉换成双线”）：只改这一个元素的外观，不改文字和左中右位置，除非老师同时要求。先 document_style_read 看现有 headerFooter，再用 document_style_update 写回完整的 headerFooter，保留原有文字。页眉页脚的样式写在 header.style 或 footer.style：fontSizePt、color、fontWeight（normal、bold）、letterSpacingEm 和 rule（style 为 solid、dashed、dotted、double，widthPt、color，bothSides:true 时文字上下各一条线）；打印时页眉页脚只能印出文字和线条，不能有底色、图片和其他装饰。可以直接用预设名作为 style 的值。页眉页脚预设：${CHALKLEE_RUNNING_PRESETS.map(preset => preset.name).join("、")}。黑白打印要清楚。完成后用 document_preview 看效果，告诉老师改了什么。`,
   cover: `封面用 cover（老师说“加个封面”“做个封面”，或在封面样式面板写一句想要的样子，消息是“给封面设计一个新样式：……”）：{} 是标准样子，null 去掉。封面单独占第一页，不显示页眉页脚，正文页码从 1 起算；不要在正文开头另画封面图形，也不要为它插分页符。文字字段 title（省略时用文档标题，"" 不显示）、subtitle、subject（学科年级）、author（学校或教师）、date，没写的不显示；每次给出完整的 cover，保留原有文字。style：align（center、left）、titleTop（标题在页面高度的位置，0.08–0.8，默认 0.34）、titleSizePt（12–72，默认 30）、titleWeight、titleColor、color（其他文字）、fontFamilies（标题字体）、svg（铺满整张纸、在文字下方的底图，规则同 pageDecorations，用百分比布局以适应各种纸张；document_style_read 的 coverArea 给出整页大小 pt）；也可以写预设名：${CHALKLEE_COVER_PRESETS.map(item => item.name).join("、")}。底图避开标题和底部信息所在的位置，深色底图配浅色文字；完成后用 document_preview 看第一页。`,
   tableOfContents: `目录用 tableOfContents（老师说“加个目录”“生成目录”，或在目录样式面板写一句想要的样子，消息是“给目录设计一个新样式：……”）：{} 是标准样子，null 去掉。目录排在封面之后、正文之前，单独占页，按正文的标题自动生成并带页码，正文变了自动更新，不要手写目录内容，也不要为它插分页符。只单独作为文档标题的那个一级标题不列。levels 为列出的标题级数（1–3，默认 2，从列出的最高一级算起）；title 默认“目录”，"" 不显示。每次给出完整的 tableOfContents。style：leader（dots 点线、line 细线、none 无）、titleAlign（center、left）、firstLevelBold（默认 true）、color（条目和页码）、accentColor（标题和一级条目）、fontFamilies；也可以写预设名：${CHALKLEE_TOC_PRESETS.map(item => item.name).join("、")}。`,
@@ -168,10 +202,13 @@ export function agentDesignInternalSelectors(css: string | undefined): string[] 
   return [...found];
 }
 
+/** Checked by themselves, or not a change. */
+const NOT_LAYOUT = new Set(["design", "cssEdits", "appendCss", "page", "body", "metadata", "template", "previousLayout"]);
+
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
-  const layoutChange = patch.boxStyles !== undefined || patch.questionStyles !== undefined || patch.paragraphStyles !== undefined || patch.classes !== undefined || patch.boxStyleRef !== undefined || patch.headerFooter !== undefined || patch.headingNumbering !== undefined || patch.questionNumbering !== undefined || patch.layout !== undefined || patch.pageDecorations !== undefined || patch.cover !== undefined || patch.tableOfContents !== undefined || patch.hideCitations !== undefined || patch.showDifficulty !== undefined || patch.difficultyStyle !== undefined || patch.citationStyle !== undefined || patch.tableStyle !== undefined || patch.palette !== undefined || patch.sealLine !== undefined || patch.watermark !== undefined;
-  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、pageDecorations、sealLine、watermark、palette 或 layout 修改。");
+  const layoutChange = Object.entries(patch).some(([field, value]) => value !== undefined && !NOT_LAYOUT.has(field));
+  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、kinds、headingLook、solutionLook、optionLayout、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、decorations、pageDecorations、sealLine、watermark、palette 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout, patch.previousLayout) : structuredClone(document);
   if (patch.palette !== undefined) {
@@ -181,7 +218,6 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     next.appearance = chalkLeeDocumentInPalette(next, palette, patch.layout ?? patch.previousLayout).appearance;
   }
   patchAgentLayout(next, patch);
-  if (patch.paragraphStyles || patch.classes) patchAgentStyles(next, patch);
   if (patch.body) {
     const body = { ...next.appearance.body };
     const clearCss: string[] = [];
@@ -240,8 +276,20 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     validateChalkLeeDesign(css);
     next.appearance.design = { ...next.appearance.design, css };
   }
+  // Over the CSS as it now is, which some of them are written in.
+  if (patch.headingLook !== undefined) setAgentHeadingLook(next, patch.headingLook);
+  if (patch.solutionLook !== undefined) setAgentSolutionLook(next, patch.solutionLook);
+  if (patch.paragraphStyles || patch.classes) patchAgentStyles(next, patch);
+  if (patch.kinds) setAgentBlockKindStyles(next, patch.kinds, patch.layout ?? patch.template);
   if (patch.page) {
-    const page = { ...next.appearance.page, ...patch.page, marginsPt: { ...next.appearance.page.marginsPt, ...patch.page.marginsPt } };
+    const { size, ...settings } = patch.page, { widthPt: _width, heightPt: _height, ...unsized } = next.appearance.page;
+    const paper = size === undefined || size === "custom" ? null : chalkLeePaperNamed(size);
+    if (size !== undefined && size !== "custom" && !paper) throw new Error(`没有“${size.slice(0, 20)}”这种纸张：用 A4、A3、B4、B5、8开、16开、大16开、Letter、slide，或 custom 加 widthPt、heightPt。`);
+    const stands = paper ? chalkLeePaperSize(paper) : null;
+    const page: ChalkLeePageAppearance = { ...paper ? unsized : next.appearance.page, ...(size === "custom" ? { size } : {}),
+      // A paper the format has no name for is kept by its size; leaving slides, paper stands upright again.
+      ...(paper ? { size: paper.size, ...(paper.mm ? { widthPt: stands!.width, heightPt: stands!.height } : {}), ...(next.appearance.page.size === "slide" && paper.size !== "slide" ? { orientation: "portrait" as const } : {}) } : {}),
+      ...settings, marginsPt: { ...next.appearance.page.marginsPt, ...settings.marginsPt } };
     const { width, height } = chalkLeePageSize(page);
     const m = page.marginsPt, count = page.columnCount ?? 1, gap = page.columnGapPt ?? 24;
     if (![width, height].every(v => Number.isFinite(v) && v >= 144 && v <= 14400)
@@ -270,6 +318,8 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     if (decorations.length) next.appearance.pageDecorations = decorations;
     else delete next.appearance.pageDecorations;
   }
+  if (patch.decorations) setAgentDecorations(next, patch.decorations);
+  if (patch.optionLayout !== undefined) setAgentOptionLayout(next, patch.optionLayout);
   if (patch.metadata) {
     const { year, grade } = patch.metadata;
     if (year != null && !(Number.isInteger(year) && year >= 1990 && year <= 2100)) throw new Error("年份无效：请填写 1990–2100 之间的年份。");
@@ -342,12 +392,13 @@ function agentBoxStyle(name: string, value: ChalkLeeBoxStyle | string): ChalkLee
   return style;
 }
 
-/** The name a kind's style is saved under; a special paragraph's is the name teachers see it by. */
-function agentStyleName(key: string): string {
-  const role = /^role\.(.+)$/.exec(key)?.[1];
-  if (role) return CHALKLEE_ROLE_NAMES[role] ?? role;
-  const heading = /^h([1-6])$/.exec(key);
-  return heading ? chalkLeeHeadingLevelName(Number(heading[1])) : key === "body" ? "正文" : key;
+/** A kind of question called something else, its prefix with it where that is its name: 练习 printing 练习1 is then 作业1. */
+function withKindNamed(next: ChalkLeeDocument, table: ChalkLeeStyleTable | undefined, category: number, raw: string) {
+  const name = chalkLeeKindName(raw), was = chalkLeeCategoryName(table, category);
+  if (!isChalkLeeNumberedCategory(category)) throw new Error("普通题的名字不能改。");
+  if (!name) throw new Error("种类的名字用 1–20 个字，如 例题、跟踪训练。");
+  if (chalkLeeKindsOfQuestion(table, chalkLeeUsedClasses(next)).some(other => other !== category && chalkLeeCategoryName(table, other) === name)) throw new Error(`文档里已经有“${name}”：把题目改成那一种用 question_update 的 category。`);
+  return chalkLeeCategoryNumberingWith(table, category, { kind: name, ...(chalkLeeCategoryNumbering(table, category)?.label === was ? { label: name } : {}) });
 }
 
 /** The kinds' looks and the classes, written as 排版 writes them, so the panel shows and undoes what was asked for. */
@@ -356,19 +407,20 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   let table: ChalkLeeStyleTable | undefined = appearance.styles ? structuredClone(appearance.styles) : undefined;
   for (const [key, look] of Object.entries(patch.paragraphStyles ?? {})) {
     if (!isChalkLeeStyleKey(key)) throw new Error(`“${key}”不是能设样式的段落，可用 body、h1…h6、role.用途、q.stem、q.option、q.answer、q.analysis、q.2、q.2.answer 等。`);
-    const current: ChalkLeeStyleTable = table ?? { version: 1, paragraphs: {} };
-    const own = current.paragraphs[key];
-    const fields: Record<string, unknown> = look === null ? {} : { ...(own?.look ?? {}) };
-    if (look) for (const [field, value] of Object.entries(look)) {
-      if (value === null) delete fields[field];
-      else if (value !== undefined) fields[field] = structuredClone(value);
+    const { name, ...fields } = look ?? {};
+    // null takes off all the kind's own style says.
+    const change = (look === null ? Object.fromEntries(Object.keys(table?.paragraphs[key]?.look ?? {}).map(field => [field, null])) : fields) as ChalkLeeStylePatch;
+    const ordinary = chalkLeeCategoryStyleKey(key)?.category === 1 ? chalkLeeCategoryStyleKey(key)!.region : null;
+    // 普通题 set apart leaves the other kinds as they are, which start from the same stems and options.
+    table = ordinary === null ? chalkLeeStyleTableWith(table, key, change) : chalkLeeStyleTableWithOrdinary(table, ordinary, change);
+    if (name !== undefined) {
+      if (!key.startsWith("role.")) throw new Error(`只有说明、引文等（role. 开头的键）能改名字，“${key}”不能。`);
+      const current: ChalkLeeStyleTable = table ?? { version: 1, paragraphs: {} }, paragraphs = { ...current.paragraphs };
+      const label = name?.trim().slice(0, 20) || chalkLeeStyleKeyLabel(key);
+      if (paragraphs[key] || chalkLeeIsRenamedRole(key, label)) paragraphs[key] = { ...(paragraphs[key] ?? { look: {} }), id: key, name: label };
+      if (paragraphs[key] && !Object.keys(paragraphs[key].look).length && !paragraphs[key].basedOn && !chalkLeeIsRenamedRole(key, label)) delete paragraphs[key];
+      table = chalkLeeStyleTableIsEmpty({ ...current, paragraphs }) ? undefined : { ...current, paragraphs };
     }
-    const paragraphs = { ...current.paragraphs };
-    const name = own?.name ?? agentStyleName(key);
-    if (Object.keys(fields).length || own?.basedOn || (key.startsWith("role.") && name !== agentStyleName(key))) {
-      paragraphs[key] = { id: key, name, ...(own?.basedOn ? { basedOn: own.basedOn } : {}), look: fields as ChalkLeeParagraphLook };
-    } else delete paragraphs[key];
-    table = chalkLeeStyleTableIsEmpty({ ...current, paragraphs }) ? undefined : { ...current, paragraphs };
   }
   for (const [place, change] of Object.entries(patch.classes ?? {})) {
     const category = chalkLeeCategoryFromText(place);
@@ -377,7 +429,10 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
       continue;
     }
-    const { frame, label, ...numbering } = change;
+    const { frame, label, name, look, solutionLook, optionLayout, appliesTo, remove, ...numbering } = change;
+    if (remove) { table = withoutAgentQuestionKind(next, table, category); continue; }
+    if (look !== undefined) table = setAgentClassLook(next, table, category, look, patch.layout ?? patch.template);
+    if (name !== undefined) table = withKindNamed(next, table, category, name);
     // What it prints may change, the kind's name stays: 例题 printing 典例 is 例题 to the menu and to templates.
     if (label !== undefined) table = chalkLeeCategoryRelabeled(table, category, label);
     let boxStyleRef: string | null | undefined;
@@ -388,7 +443,9 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       appearance.boxStyles = { ...appearance.boxStyles, [ref]: agentBoxStyle(ref, frame) };
       boxStyleRef = ref;
     }
-    table = chalkLeeCategoryNumberingWith(table, category, { ...numbering, ...(boxStyleRef !== undefined ? { boxStyleRef } : {}) });
+    table = chalkLeeCategoryNumberingWith(table, category, { ...numbering, ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(appliesTo ? { appliesTo: normalizeChalkLeeBoxKeywords(appliesTo) } : {}) });
+    if (solutionLook !== undefined) setAgentSolutionLook(next, solutionLook, category);
+    if (optionLayout !== undefined) setAgentOptionLayout(next, optionLayout, category);
   }
   const issues = chalkLeeStyleTableIssues(table);
   if (issues.length) throw new Error(`样式无效：${issues.slice(0, 3).join("；")}。`);
@@ -411,7 +468,11 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       if (style === null) {
         if (used.has(name)) throw new Error(`框样式 ${name} 仍在使用，请先给这些框换样式。`);
         delete styles[name];
-      } else styles[name] = agentBoxStyle(name, style);
+      } else {
+        // Written again whole, it stays the same kind's and for the same names unless they are written too.
+        const { basedOn, appliesTo } = styles[name] ?? {};
+        styles[name] = { ...(typeof style === "string" ? {} : { ...(appliesTo ? { appliesTo } : {}), ...(basedOn ? { basedOn } : {}) }), ...agentBoxStyle(name, style) };
+      }
     }
     if (Object.keys(styles).length) appearance.boxStyles = styles;
     else delete appearance.boxStyles;
@@ -461,15 +522,14 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     appearance.tableOfContents = resolved && Object.keys(resolved).length ? { ...toc, style: resolved } : toc;
   }
   if (patch.pageDecorations !== undefined) {
-    // The seal and watermark have settings of their own, and the 装饰 pictures are the teacher's: they stay.
-    const own = (item: ChalkLeePageDecoration) => isChalkLeeSeal(item) || isChalkLeeWatermark(item) || isChalkLeePagePicture(item);
+    // The seal and watermark have settings of their own, and what is in 装饰 is in `decorations`: they stay.
+    const own = (item: ChalkLeePageDecoration) => isChalkLeeSeal(item) || isChalkLeeWatermark(item) || isChalkLeePagePicture(item) || chalkLeeDecorationPresetOf(item) !== null;
     const decorations = [...structuredClone(patch.pageDecorations ?? []).filter(item => !own(item)), ...(appearance.pageDecorations ?? []).filter(own)];
-    if (decorations.length > CHALKLEE_PAGE_DECORATION_LIMIT) throw new Error(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个，密封线、水印和老师贴的装饰图片也算在内：请少画几个。`);
+    if (decorations.length > CHALKLEE_PAGE_DECORATION_LIMIT) throw new Error(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个，密封线、水印和“装饰”里的也算在内：请少画几个。`);
     if (decorations.length) appearance.pageDecorations = decorations;
     else delete appearance.pageDecorations;
   }
-  if (patch.headingNumbering === null) delete appearance.headingNumbering;
-  else if (patch.headingNumbering !== undefined) appearance.headingNumbering = { ...patch.headingNumbering };
+  if (patch.headingNumbering !== undefined) setAgentHeadingNumbering(next, patch.headingNumbering);
   if (patch.hideCitations === true) appearance.hideCitations = true;
   else if (patch.hideCitations === false) delete appearance.hideCitations;
   if (patch.tableStyle !== undefined) {

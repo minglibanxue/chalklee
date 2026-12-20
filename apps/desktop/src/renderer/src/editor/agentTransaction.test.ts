@@ -46,6 +46,19 @@ describe("agent question editor transactions", () => {
     expect(redo(state, tr => { state = state.apply(tr); })).toBe(true);
     expect(state.doc.textContent).toContain("新的子题答案");
   });
+  it("takes the frame given to one question alone with it, and lets both go in one undo", () => {
+    const document = createEmptyChalkLeeDocument("讲义"), question = createQuestionTemplate("free-response");
+    question.attrs!.id = "q";
+    document.content = sanitizeChalkLeeEditorJson({ type: "doc", content: [question] }) as any;
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON({ ...projectChalkLeeGroupSolutions(document.content), attrs: { runtimeLayout: chalkLeeEditorLayout(document) } }), plugins: [history()] });
+    const original = state.doc, next = patchAgentQuestions(document, [{ questionId: "q", patch: { look: { frame: "方格纸" } } }]);
+    const { boxStyleRef } = (next.content.content[0].attrs as any).ownLook;
+    state = state.apply(chalkLeeAgentQuestionTransaction(state, next, ["q"], nodes => nodes.map(node => projectChalkLeeGroupSolutions(node)))); state = state.apply(closeHistory(state.tr));
+    expect(state.doc.firstChild!.attrs.ownLook).toEqual({ boxStyleRef });
+    expect(state.doc.attrs.runtimeLayout.boxStyles[boxStyleRef]).toEqual(next.appearance.boxStyles![boxStyleRef]);
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(original)).toBe(true);
+  });
   it("takes a kind of question added by name with the question, and lets both go in one undo", () => {
     const document = createEmptyChalkLeeDocument("讲义"), question = createQuestionTemplate("free-response");
     question.attrs!.id = "q";

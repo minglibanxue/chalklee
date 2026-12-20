@@ -7,12 +7,13 @@ import {
   chalkLeeStyleTableWithoutCategory, isChalkLeeCategory, isChalkLeeNumberedCategory, sameChalkLeeValue, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeDesign } from "@chalklee/format";
-import { chalkLeeClassStyleForKind, chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
-import { chalkLeeClassLookChanges, chalkLeeQuestionKindEnsured, chalkLeeWithClassLook } from "../../../shared/document/classLooks";
+import { chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
+import { chalkLeeClassStyleName, chalkLeeClassStyleOf, chalkLeeQuestionKindEnsured, chalkLeeWithFramedClassLook } from "../../../shared/document/classLooks";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeeClassSolutionPreset } from "../../../shared/document/solutionPresets";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeSetBlockStyleTransaction } from "./numberedBlocks";
+
+export { chalkLeeClassStyleName };
 
 /** The value the paragraph type menu gives a class of question, beside 正文 and the headings. */
 export const CHALKLEE_CATEGORY_VALUE = "category:";
@@ -215,10 +216,6 @@ export function chalkLeeClassWordsTransaction(state: EditorState, category: Chal
   return transaction.docChanged ? transaction : null;
 }
 
-/** What a template's class of question is called by its place: 一类, 二类, 三类, and those added after them by their names. */
-export const chalkLeeClassStyleName = (styles: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory) =>
-  ["一类", "二类", "三类"][category - 1] ?? chalkLeeCategoryName(styles, category);
-
 /** The kind a menu's choice names — one of the document's (`category:2`) or one by its name, added with the choice. */
 export function chalkLeeQuestionKindOfChoice(state: EditorState, choice: string): { state: EditorState; first: Transaction | null; category: ChalkLeeQuestionCategory } | null {
   if (choice === "question") return { state, first: null, category: CHALKLEE_ORDINARY_CATEGORY };
@@ -248,21 +245,13 @@ export function chalkLeeQuestionKindChoiceTransaction(state: EditorState, choice
 export function chalkLeeQuestionKindLookTransaction(state: EditorState, category: ChalkLeeQuestionCategory, template: Pick<ChalkLeeLayout, "styles" | "design" | "boxStyles">, from: ChalkLeeQuestionCategory): Transaction | null {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
   if (!layout) return null;
-  const next = chalkLeeWithClassLook({ table: layout.styles, css: design?.css ?? "" }, category, { table: template.styles, css: template.design?.css ?? "" }, from);
-  // The class's frame comes with it, under a name of its own where the document has another by that name.
-  const ref = next.table?.categories?.[String(category)]?.boxStyleRef, frame = ref ? template.boxStyles?.[ref] : undefined;
-  let boxStyles = layout.boxStyles, table = next.table;
-  if (ref && frame) {
-    let key = ref;
-    for (let index = 2; boxStyles[key] && !sameChalkLeeValue(boxStyles[key], frame); index += 1) key = `${ref}.${index}`;
-    if (!boxStyles[key]) boxStyles = { ...boxStyles, [key]: structuredClone(frame) };
-    if (key !== ref) table = chalkLeeCategoryNumberingWith(table, category, { boxStyleRef: key });
-  }
+  const { table, boxStyles, css } = chalkLeeWithFramedClassLook({ table: layout.styles, css: design?.css ?? "", boxStyles: layout.boxStyles }, category,
+    { table: template.styles, css: template.design?.css ?? "", boxStyles: template.boxStyles ?? {} }, from);
   const { styles: _styles, ...rest } = layout;
   const written = { ...rest, boxStyles, ...(table ? { styles: table } : {}) };
   const transaction = closeHistory(state.tr);
   if (!sameChalkLeeValue(written, layout)) transaction.setDocAttribute("runtimeLayout", written);
-  if (design && next.css !== design.css) transaction.setDocAttribute("runtimeDesign", { ...design, css: next.css });
+  if (design && css !== design.css) transaction.setDocAttribute("runtimeDesign", { ...design, css });
   return transaction.docChanged ? transaction : null;
 }
 
@@ -286,15 +275,11 @@ const PART_OF_SETTING: Record<string, string> = {
   stem: "题干", option: "选项", answer: "答案", analysis: "解析", spaceBeforePt: "题间距", ".pageBreakBefore": "每道另起一页"
 };
 
-function kindStyleOf(doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: KindTemplate): { from: ChalkLeeQuestionCategory; changes: string[] } {
+const kindStyleOf = (doc: ProseMirrorNode, category: ChalkLeeQuestionCategory, template: KindTemplate) => {
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, css = (doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
-  const frames = { left: layout?.boxStyles, right: template.boxStyles };
-  const labels = (text: string | undefined, kind: number) => { const own = chalkLeeClassSolutionPreset(text, kind); return own === null ? "custom" : own === "document" ? own : own.id; };
-  const named = isChalkLeeNumberedCategory(category) ? chalkLeeClassStyleForKind(template.styles, chalkLeeCategoryNameIn(doc, category)) : null;
-  const styles = [...named === null ? [] : [named], CHALKLEE_ORDINARY_CATEGORY, ...chalkLeeClassStyles(template.styles)];
-  return styles.map(from => ({ from, changes: [...chalkLeeClassLookChanges(layout?.styles, category, template.styles, from, frames), ...labels(css, category) === labels(template.design?.css, from) ? [] : ["solutions"]] }))
-    .reduce((best, item) => item.changes.length < best.changes.length ? item : best);
-}
+  return chalkLeeClassStyleOf({ table: layout?.styles, css: css ?? "", boxStyles: layout?.boxStyles ?? {} }, category,
+    { table: template.styles, css: template.design?.css ?? "", boxStyles: template.boxStyles ?? {} }, chalkLeeCategoryNameIn(doc, category));
+};
 
 /** Takes a class off the document: its questions are ordinary again, numbered with the paper, and its looks go. */
 export function chalkLeeRemoveCategoryTransaction(state: EditorState, category: ChalkLeeQuestionCategory, prepare?: (transaction: Transaction) => Transaction): Transaction | null {

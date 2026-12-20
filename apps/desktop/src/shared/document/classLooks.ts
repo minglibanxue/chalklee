@@ -1,6 +1,6 @@
 import {
   CHALKLEE_CATEGORY_LIMIT, chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeClassSpacePt, chalkLeeStyleTableCategories, chalkLeeStyleTableIsEmpty, isChalkLeeCategory, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, sameChalkLeeValue,
-  type ChalkLeeCategoryNumbering, type ChalkLeeDocument, type ChalkLeeParagraphStyle, type ChalkLeeStyleTable
+  type ChalkLeeBoxStyle, type ChalkLeeCategoryNumbering, type ChalkLeeDocument, type ChalkLeeParagraphStyle, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { chalkLeeClassSolutionPreset, chalkLeeDesignWithClassSolutionPreset } from "./solutionPresets";
 import { CHALKLEE_COMMON_QUESTION_KINDS, chalkLeeClassStyleForKind, chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindsOfQuestion } from "./blockKinds";
@@ -325,4 +325,32 @@ export function chalkLeeClassesForTemplate(document: ChalkLeeDocument, own: Chal
 /** The words written for a class of a table, or the common ones it goes by, so adding a name to them keeps those. */
 function chalkLeeAppliesTo(table: ChalkLeeStyleTable | undefined, category: number): readonly string[] {
   return chalkLeeClassWords(table, category).words;
+}
+
+type Framed = ChalkLeeClassed & { boxStyles: Record<string, ChalkLeeBoxStyle> };
+/** A kind drawn as a template's class, its frame coming with it, under a name of its own where the document has another by that name. */
+export function chalkLeeWithFramedClassLook(own: Framed, category: number, source: Framed, from: number): Framed {
+  const next = chalkLeeWithClassLook(own, category, source, from);
+  const ref = next.table?.categories?.[String(category)]?.boxStyleRef, frame = ref ? source.boxStyles[ref] : undefined;
+  if (!ref || !frame) return { ...next, boxStyles: own.boxStyles };
+  let key = ref;
+  for (let index = 2; own.boxStyles[key] && !sameChalkLeeValue(own.boxStyles[key], frame); index += 1) key = `${ref}.${index}`;
+  return {
+    css: next.css, table: key === ref ? next.table : chalkLeeCategoryNumberingWith(next.table, category, { boxStyleRef: key }),
+    boxStyles: own.boxStyles[key] ? own.boxStyles : { ...own.boxStyles, [key]: structuredClone(frame) }
+  };
+}
+
+const CLASS_STYLE_NAMES = ["一类", "二类", "三类"];
+/** What a template's class of question is called by its place: 一类, 二类, 三类, and those added after them by their names. */
+export const chalkLeeClassStyleName = (styles: ChalkLeeStyleTable | undefined, category: number) => CLASS_STYLE_NAMES[category - 1] ?? chalkLeeCategoryName(styles, category);
+
+/** The template's class a kind of question looks most like, its own by name first, and the settings it was changed in since. */
+export function chalkLeeClassStyleOf(own: Framed, category: number, template: Framed, name = chalkLeeCategoryName(own.table, category)): { from: number; changes: string[] } {
+  const frames = { left: own.boxStyles, right: template.boxStyles };
+  const labels = (css: string, kind: number) => { const look = chalkLeeClassSolutionPreset(css, kind); return look === null ? "custom" : look === "document" ? look : look.id; };
+  const called = isChalkLeeNumberedCategory(category) ? chalkLeeClassStyleForKind(template.table, name) : null;
+  return [...called === null ? [] : [called], 1, ...chalkLeeClassStyles(template.table)]
+    .map(from => ({ from, changes: [...chalkLeeClassLookChanges(own.table, category, template.table, from, frames), ...labels(own.css, category) === labels(template.css, from) ? [] : ["solutions"]] }))
+    .reduce((best, item) => item.changes.length < best.changes.length ? item : best);
 }

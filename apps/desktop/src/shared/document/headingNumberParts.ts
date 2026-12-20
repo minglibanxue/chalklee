@@ -19,13 +19,16 @@ export function chalkLeeHeadingTypedNumber(text: string): { from: number; to: nu
  * apart draws as it would draw an automatic one.
  */
 export function chalkLeeHeadingsHaveTypedNumbers(doc: ProseMirrorNode, levels: (level: number) => boolean): boolean {
-  let headings = 0, typed = 0;
-  doc.forEach(node => {
-    if (node.type.name !== "heading" || !levels(Number(node.attrs.level)) || !node.textContent.trim()) return;
-    headings += 1;
-    // One the teacher split by hand has its number in its words too; one set to draw none apart has none.
-    const split = node.attrs.numberLength;
-    if (typeof split === "number" ? split > 0 : chalkLeeHeadingTypedNumber(node.textContent)) typed += 1;
-  });
-  return headings > 0 && typed * 2 >= headings;
+  const headings: TypedHeading[] = [];
+  doc.forEach(node => { if (node.type.name === "heading") headings.push({ level: Number(node.attrs.level), text: node.textContent, split: node.attrs.numberLength }); });
+  return chalkLeeMostHeadingsTyped(headings, levels);
+}
+
+/** A heading's words, and where the teacher split its number from them by hand. */
+type TypedHeading = { level: number; text: string; split?: unknown };
+export function chalkLeeMostHeadingsTyped(all: readonly TypedHeading[], levels: (level: number) => boolean): boolean {
+  const headings = all.filter(heading => levels(heading.level) && heading.text.trim());
+  // One the teacher split by hand has its number in its words too; one set to draw none apart has none.
+  const typed = headings.filter(({ text, split }) => typeof split === "number" ? split > 0 : chalkLeeHeadingTypedNumber(text));
+  return headings.length > 0 && typed.length * 2 >= headings.length;
 }

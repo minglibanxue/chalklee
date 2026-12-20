@@ -317,6 +317,24 @@ describe("AgentWorkspaceService content edits", () => {
     await expect(styled.updateStyle("期中试卷.chalklee", undefined, { palette: "彩虹" })).rejects.toThrow("天蓝");
   });
 
+  it("gives a kind of question and one question alone a class of the template the paper is in, and reads back which", async () => {
+    const layouts = { list: async () => CHALKLEE_BUILTIN_LAYOUTS.map(layout => ({ ...layout, builtIn: true })), find: async (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === name) ?? null, save: async () => undefined };
+    const styled = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, layouts });
+    await expect(styled.updateStyle("期中试卷.chalklee", undefined, { classes: { 2: { look: "三类" } } })).rejects.toThrow("模板");
+    await styled.updateStyle("期中试卷.chalklee", undefined, { headingLook: "胶囊", decorations: { 角线: true } }, { name: "斜标" });
+    await styled.updateStyle("期中试卷.chalklee", undefined, { classes: { 2: { look: "三类" } }, page: { size: "16开" } });
+    expect(await styled.readStyle("期中试卷.chalklee")).toMatchObject({
+      template: { name: "斜标", classes: expect.arrayContaining([expect.objectContaining({ name: "三类" })]) }, headingLook: "胶囊", decorations: [{ name: "角线" }], pageDecorations: [],
+      classes: { 2: { name: "例题", look: "三类" } }, page: { size: "custom" }
+    });
+    const before = await saved();
+    await styled.updateQuestions("期中试卷.chalklee", undefined, [{ questionId: "q1", patch: { look: { style: "三类" } } }]);
+    const after = await saved();
+    expect((after.content.content.find(node => node.attrs?.id === "q1") as any).attrs.ownLook).toMatchObject({ numberLook: expect.any(String) });
+    expect(after.content.content.find(node => node.attrs?.id === "q2")).toEqual(before.content.content.find(node => node.attrs?.id === "q2"));
+    await expect(styled.updateQuestions("期中试卷.chalklee", undefined, [{ questionId: "s1", patch: { look: { frame: "方格纸" } } }])).rejects.toThrow("小题");
+  });
+
   it("says what a deletion removed, and lets a box name a style a layout brings later", async () => {
     const removed = await service.removeContent("期中试卷.chalklee", ["h1", "q2"]);
     expect(removed.removedItems.map(item => item.label)).toEqual(["“一、选择题”", "第 2 题"]);
