@@ -8,7 +8,7 @@ import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   chalkLeeAddQuestionKindTransaction, chalkLeeCategoryAtSelection, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories, chalkLeePrefixOwner,
-  chalkLeeQuestionKindChoiceTransaction, chalkLeeQuestionPrefixTransaction, chalkLeeRemoveCategoryTransaction, chalkLeeRenameQuestionKindTransaction,
+  chalkLeeQuestionKindChoiceTransaction, chalkLeeQuestionPrefixTransaction, chalkLeeQuestionsOfKindTransaction, chalkLeeRemoveCategoryTransaction, chalkLeeRenameQuestionKindTransaction,
   chalkLeeSetCategoryTransaction, chalkLeeSetQuestionsCategoryTransaction
 } from "./questionCategories";
 
@@ -123,8 +123,13 @@ describe("a document's kinds of question", () => {
     const bare = before.apply(chalkLeeQuestionPrefixTransaction(before, 2, "")!);
     expect([chalkLeeCategoryNameIn(bare.doc, 2), chalkLeeCategoryFirstNumber(bare.doc, 2)]).toEqual(["例题", "1"]);
     // Two kinds printing one prefix would both count a 练习1.
-    expect(chalkLeePrefixOwner(before, 2, "练习")).toBe("练习");
+    expect(chalkLeePrefixOwner(before, 2, "练习")).toBe(3);
     expect(chalkLeePrefixOwner(before, 2, "典例")).toBeNull();
+    // Those questions can all be made that kind instead, the others left as they are.
+    const some = paper([question("a", 2), question("b"), question("c", 2, { mode: "fixed", label: "例5" }), question("d", 3)]);
+    const joined = some.apply(chalkLeeQuestionsOfKindTransaction(some, 2, 3)!);
+    expect(joined.doc.content.content.map(node => [node.attrs.category, node.attrs.number.mode])).toEqual([[3, "auto"], [null, "auto"], [3, "auto"], [3, "auto"]]);
+    expect(chalkLeeQuestionsOfKindTransaction(joined, 2, 3)).toBeNull();
     // What an ordinary question prints is the paper's numbering.
     expect(chalkLeeQuestionPrefixTransaction(before, 1, "题")).toBeNull();
   });

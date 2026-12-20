@@ -5877,7 +5877,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 selected={selectedPaperElement === "toc"} onSelect={selectToc} onGoTo={goToHeading} />
             </article>
           </div>
-          {editor ? <ChalkLeeNumberPrefix editor={editor} paperRef={paperRef} active={active} /> : null}
+          {editor ? <ChalkLeeNumberPrefix editor={editor} paperRef={paperRef} active={active} sample={isSample} /> : null}
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
             shortcut={modAltKey} kindShortcut={questionKindKey} typesetKey={typesetKey()} onTypeset={typesetPick}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}

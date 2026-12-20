@@ -203,10 +203,16 @@ export function chalkLeeRenameQuestionKindTransaction(state: EditorState, catego
 }
 
 /** The kind whose numbers print this prefix already: two would both count a 例1. */
-export function chalkLeePrefixOwner(state: EditorState, category: ChalkLeeQuestionCategory, raw: string): string | null {
+export function chalkLeePrefixOwner(state: EditorState, category: ChalkLeeQuestionCategory, raw: string): ChalkLeeQuestionCategory | null {
   const label = raw.replace(/\s+/g, ""), styles = stylesOf(state.doc);
-  const other = label ? chalkLeeDocumentCategories(state.doc).find(kind => kind !== category && chalkLeeCategoryNumbering(styles, kind)?.label === label) : undefined;
-  return other === undefined ? null : chalkLeeCategoryName(styles, other);
+  return (label ? chalkLeeDocumentCategories(state.doc).find(kind => kind !== category && chalkLeeCategoryNumbering(styles, kind)?.label === label) : undefined) ?? null;
+}
+
+/** Every question of one kind made another: the 例题 a teacher wants printed 练习1 are 练习. One undoable step. */
+export function chalkLeeQuestionsOfKindTransaction(state: EditorState, from: ChalkLeeQuestionCategory, to: ChalkLeeQuestionCategory): Transaction | null {
+  const ids = new Set<string>();
+  forEachTopQuestion(state.doc, node => { if (categoryOf(node) === from) ids.add(String(node.attrs.id)); });
+  return chalkLeeSetQuestionsCategoryTransaction(state, ids, to)?.transaction ?? null;
 }
 
 /** What a kind prints before its numbers — 例, 典例, nothing — every question of it with it; it goes by the name it had. */

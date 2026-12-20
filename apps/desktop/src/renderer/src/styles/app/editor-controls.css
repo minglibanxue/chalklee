@@ -558,3 +558,4 @@
 .chalklee-number-prefix button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); font: inherit; font-weight: 500; cursor: pointer; }
 .chalklee-number-prefix button:disabled { opacity: .45; cursor: default; }
 .chalklee-number-prefix > p { margin: 6px 6px 2px; color: var(--cm-ui-danger); }
+.chalklee-number-prefix > .chalklee-number-prefix-join { display: block; width: 100%; margin-top: 6px; }

@@ -3,7 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { chalkLeePressOnQuestionNumber } from "./questionDrag";
-import { chalkLeeCategoryNameIn, chalkLeePrefixOwner, chalkLeeQuestionPrefixTransaction } from "./questionCategories";
+import { chalkLeeCategoryCounts, chalkLeeCategoryNameIn, chalkLeePrefixOwner, chalkLeeQuestionPrefixTransaction, chalkLeeQuestionsOfKindTransaction } from "./questionCategories";
 import { chalkLeeCategoryNumberIn } from "./paragraphStyleEdits";
 import { chalkLeeApplyStyle } from "./styleSteps";
 
@@ -14,11 +14,14 @@ type Pressed = { category: ChalkLeeQuestionCategory; left: number; top: number; 
  * The words before a kind's numbers, 例 of 例1, changed where they print: a press on the number of one of its
  * questions shows them in a small field under it. The press does what it does besides — takes the question, or picks
  * its kind in 排版 — and the field takes the caret only when it is clicked, so Delete still deletes the question.
+ * Words another kind prints are not for two kinds: the questions can be made that kind instead, but not those of a
+ * template's `sample`, which show one of each.
  */
-export function ChalkLeeNumberPrefix({ editor, paperRef, active }: { editor: Editor; paperRef: RefObject<HTMLElement | null>; active: boolean }) {
+export function ChalkLeeNumberPrefix({ editor, paperRef, active, sample }: { editor: Editor; paperRef: RefObject<HTMLElement | null>; active: boolean; sample: boolean }) {
   const [pressed, setPressed] = useState<Pressed | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [owner, setOwner] = useState<ChalkLeeQuestionCategory | null>(null);
   const card = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!active) { setPressed(null); return; }
@@ -36,6 +39,7 @@ export function ChalkLeeNumberPrefix({ editor, paperRef, active }: { editor: Edi
       }
       setDraft(chalkLeeCategoryNumberIn(editor.state, category)?.label ?? "");
       setError(null);
+      setOwner(null);
       setPressed({ category, left: event.clientX, top: event.clientY - 10, bottom: event.clientY + 10 });
     };
     const close = () => setPressed(null);
@@ -73,10 +77,17 @@ export function ChalkLeeNumberPrefix({ editor, paperRef, active }: { editor: Edi
   const apply = () => {
     const label = draft.replace(/\s+/g, "");
     if (label === look.label) { setPressed(null); return; }
-    const owner = chalkLeePrefixOwner(editor.state, category, label);
-    if (owner) { setError(`${owner}的题号已是“${label}”`); return; }
+    const other = chalkLeePrefixOwner(editor.state, category, label);
+    if (other !== null) { setOwner(other); setError(`${chalkLeeCategoryNameIn(editor.state.doc, other)}已用“${label}”作题号`); return; }
     const transaction = chalkLeeQuestionPrefixTransaction(editor.state, category, label);
     if (!transaction) { setError("不超过 8 个字，不含引号和尖括号"); return; }
+    setPressed(null);
+    chalkLeeApplyStyle(editor, transaction);
+    editor.view.focus();
+  };
+  const count = owner === null || sample ? 0 : chalkLeeCategoryCounts(editor.state.doc).get(category) ?? 0;
+  const join = () => {
+    const transaction = owner === null ? null : chalkLeeQuestionsOfKindTransaction(editor.state, category, owner);
     setPressed(null);
     chalkLeeApplyStyle(editor, transaction);
     editor.view.focus();
@@ -86,14 +97,15 @@ export function ChalkLeeNumberPrefix({ editor, paperRef, active }: { editor: Edi
       <span>全部{name}</span>
       <input ref={input} value={draft} maxLength={8} aria-label="题号前的字" placeholder="不印字" aria-invalid={error ? true : undefined}
         onFocus={event => event.currentTarget.select()}
-        onChange={event => { setDraft(event.target.value); setError(null); }}
+        onChange={event => { setDraft(event.target.value); setError(null); setOwner(null); }}
         onKeyDown={event => {
           if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
           event.preventDefault(); event.stopPropagation(); setPressed(null); editor.view.focus();
         }} />
       <output>{chalkLeeCategoryNumberText({ ...look, label: draft.replace(/\s+/g, "") }, 1, 1)}</output>
-      <button type="submit" disabled={draft.replace(/\s+/g, "") === look.label}>改</button>
+      <button type="submit" disabled={owner !== null || draft.replace(/\s+/g, "") === look.label}>改</button>
     </form>
     {error ? <p role="alert">{error}</p> : null}
+    {owner !== null && count ? <button type="button" className="chalklee-number-prefix-join" onClick={join}>把 {count} 道{name}改为{chalkLeeCategoryNameIn(editor.state.doc, owner)}</button> : null}
   </div>, document.body);
 }
