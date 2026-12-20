@@ -217,17 +217,21 @@
   cursor: pointer;
 }
 .chalklee-box-style-thumb-cell:is(:hover, :focus-within) > .chalklee-box-style-thumb-more { opacity: 1; }
-.chalklee-box-style-rename {
+/* Its own look inside the panel as well, where every other input is a full-width field. */
+.chalklee-box-style-rename,
+.chalklee-question-settings .chalklee-box-style-thumb-cell > .chalklee-box-style-rename {
   position: absolute;
-  right: 4px;
   bottom: 3px;
   left: 4px;
+  box-sizing: border-box;
+  width: calc(100% - 8px);
   height: 20px;
   min-width: 0;
   padding: 0 4px;
   color: var(--cm-ui-text);
   border: .5px solid var(--cm-theme-accent-strong);
   border-radius: 4px;
+  outline: none;
   background: var(--cm-ui-surface-raised);
   font: inherit;
   font-size: var(--cm-font-size-small);

@@ -1,6 +1,6 @@
 import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeePaletteOver, chalkLeeTemplateNamed, useChalkLeeSavedLayouts } from "./savedLayouts";
@@ -187,19 +187,15 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks) {
   };
   const dialog = saving ? <ChalkLeeSaveTemplateDialog layout={saving.layout} {...(saving.withContent ? { contentLayout: saving.withContent } : {})}
     onSaved={savedAs} onClose={() => setSaving(null)} /> : null;
-  return { library, saved, setSaved, template, palette, shown, taken, changed, own, canSave, save, update, fail, dialog };
-}
-
-export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
-  const { library, saved, setSaved, template, palette, shown, taken, changed, canSave, save, update, fail, dialog } = useChalkLeeTemplateLibrary(looks);
-  const [menu, setMenu] = useState<{ layout: ChalkLeeLayout; own: boolean; x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  // Nothing stays previewed once the gallery is gone.
-  const preview = looks.preview;
-  useEffect(() => () => preview(null), [preview]);
-  const takenRef = useRef<ChalkLeeLayout | undefined>(undefined);
-  const hover = useLookHover(useCallback((layout: ChalkLeeLayout | null) => preview(layout, takenRef.current), [preview]));
-  takenRef.current = taken;
+  // What can be done with one template, from the row in 排版 as from the gallery. The teacher's own can be edited, renamed
+  // and deleted; a built-in one copied to edit, except 无, which has nothing to copy.
+  const [menuAt, setMenuAt] = useState<{ layout: ChalkLeeLayout; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<ChalkLeeLayout | null>(null);
+  const isOwn = (layout: ChalkLeeLayout) => Boolean(saved?.includes(layout));
+  const hasMenu = (layout: ChalkLeeLayout) => isOwn(layout) || (Boolean(looks.editSample) || Boolean(looks.newDocument)) && layout.name !== CHALKLEE_NO_LAYOUT;
+  const openMenu = (layout: ChalkLeeLayout, x: number, y: number) => setMenuAt({ layout, x, y });
+  const contextMenu = (layout: ChalkLeeLayout) => hasMenu(layout)
+    ? (event: ReactMouseEvent) => { event.preventDefault(); openMenu(layout, event.clientX, event.clientY); } : undefined;
   const rename = (layout: ChalkLeeLayout, next: string | null) => {
     setRenaming(null);
     if (next === null || !next.trim() || next.trim() === layout.name) return;
@@ -214,14 +210,42 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
       setSaved(items);
       looks.notice(`已从我的模板删除“${layout.name}”，用过它的文档不受影响`);
     }).catch(fail("删除"));
-  const openMenu = (layout: ChalkLeeLayout, own: boolean, x: number, y: number) => setMenu({ layout, own, x, y });
+  const renameField = (layout: ChalkLeeLayout) => renaming === layout ? <input className="chalklee-box-style-rename" aria-label="模板名称" autoFocus defaultValue={layout.name} maxLength={NAME_LIMIT}
+    onFocus={(event) => event.currentTarget.select()}
+    onBlur={(event) => rename(layout, event.currentTarget.value)}
+    onKeyDown={(event) => {
+      if (event.key === "Enter") { event.preventDefault(); rename(layout, event.currentTarget.value); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); rename(layout, null); }
+    }} /> : null;
+  const menu = menuAt ? <AppContextMenu x={menuAt.x} y={menuAt.y} label={`${menuAt.layout.name}的操作`} onClose={() => setMenuAt(null)} items={[
+    ...(looks.newDocument ? [{ value: "new", label: "用它新建文档", icon: <FilePlus2 size={14} />, onSelect: () => looks.newDocument?.(shown(menuAt.layout)) }] : []),
+    ...(isOwn(menuAt.layout) && (changed || palette) && template === menuAt.layout ? [{ value: "update", label: "更新为当前样子", icon: <RefreshCw size={14} />,
+      onSelect: () => void update(menuAt.layout) }] : []),
+    // A built-in template stays the app's: editing it makes the teacher's own copy.
+    ...(looks.editSample ? [isOwn(menuAt.layout)
+      ? { value: "sample", label: "编辑", icon: <PencilRuler size={14} />, onSelect: () => looks.editSample?.(menuAt.layout, false) }
+      : { value: "sample", label: "复制并编辑", icon: <CopyPlus size={14} />, onSelect: () => looks.editSample?.(shown(menuAt.layout), true) }] : []),
+    ...(isOwn(menuAt.layout) ? [
+      { value: "rename", label: "改名", icon: <PencilLine size={14} />, onSelect: () => setRenaming(menuAt.layout) },
+      { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menuAt.layout) }
+    ] : [])
+  ]} /> : null;
+  return { saved, template, palette, shown, taken, changed, own, canSave, save, update, dialog, menu, hasMenu, openMenu, contextMenu, renaming, renameField };
+}
+
+export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks }) {
+  const { saved, template, palette, shown, taken, changed, canSave, save, dialog, menu, hasMenu, openMenu, contextMenu, renaming, renameField } = useChalkLeeTemplateLibrary(looks);
+  // Nothing stays previewed once the gallery is gone.
+  const preview = looks.preview;
+  useEffect(() => () => preview(null), [preview]);
+  const takenRef = useRef<ChalkLeeLayout | undefined>(undefined);
+  const hover = useLookHover(useCallback((layout: ChalkLeeLayout | null) => preview(layout, takenRef.current), [preview]));
+  takenRef.current = taken;
 
   const tiles = useMemo(() => new Map([...CHALKLEE_BUILTIN_LAYOUTS, ...(saved ?? [])].map(layout => [layout, shown(layout)])), [saved, shown]);
   const tile = ({ layout, saved: own }: Tile) => {
     const current = template === layout, look = tiles.get(layout) ?? layout;
     const edited = current && changed;
-    // The teacher's own can be edited, renamed and deleted; a built-in one copied to edit, except 无, which has nothing to copy.
-    const hasMenu = own || ((Boolean(looks.editSample) || Boolean(looks.newDocument)) && layout.name !== CHALKLEE_NO_LAYOUT);
     return (
       <div key={`${own ? "mine" : "builtin"}-${layout.name}`} className="chalklee-box-style-thumb-cell chalklee-layout-thumb-cell">
         <button type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current}
@@ -229,20 +253,14 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           onMouseEnter={() => hover.enter(look)} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(look)} onBlur={hover.leave}
           onClick={() => { hover.cancel(); looks.apply(look, taken); }}
-          onContextMenu={hasMenu ? (event) => { event.preventDefault(); openMenu(layout, own, event.clientX, event.clientY); } : undefined}>
+          onContextMenu={contextMenu(layout)}>
           <ChalkLeeLookSheet layout={look} body={looks.bodyFor(look, taken)} />
-          {renaming === layout.name ? null : <small>{layout.name}
+          {renaming === layout ? null : <small>{layout.name}
             {edited ? <span className="chalklee-layout-default-badge">已修改</span> : null}</small>}
         </button>
-        {own && renaming === layout.name ? <input className="chalklee-box-style-rename" aria-label="模板名称" autoFocus defaultValue={layout.name} maxLength={NAME_LIMIT}
-          onFocus={(event) => event.currentTarget.select()}
-          onBlur={(event) => rename(layout, event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") { event.preventDefault(); rename(layout, event.currentTarget.value); }
-            else if (event.key === "Escape") { event.preventDefault(); rename(layout, null); }
-          }} /> : null}
-        {hasMenu ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
-          onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openMenu(layout, own, rect.left, rect.bottom + 2); }}>
+        {renameField(layout)}
+        {hasMenu(layout) ? <button type="button" className="chalklee-box-style-thumb-more" aria-label={`${layout.name}的操作`} title="更多操作"
+          onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openMenu(layout, rect.left, rect.bottom + 2); }}>
           <Ellipsis size={12} />
         </button> : null}
       </div>
@@ -278,19 +296,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
           </div>
         </div>
       </div>
-      {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.layout.name}的操作`} onClose={() => setMenu(null)} items={[
-        ...(looks.newDocument ? [{ value: "new", label: "用它新建文档", icon: <FilePlus2 size={14} />, onSelect: () => looks.newDocument?.(shown(menu.layout)) }] : []),
-        ...(menu.own && (changed || palette) && template === menu.layout ? [{ value: "update", label: "更新为当前样子", icon: <RefreshCw size={14} />,
-          onSelect: () => void update(menu.layout) }] : []),
-        // A built-in template stays the app's: editing it makes the teacher's own copy.
-        ...(looks.editSample ? [menu.own
-          ? { value: "sample", label: "编辑", icon: <PencilRuler size={14} />, onSelect: () => looks.editSample?.(menu.layout, false) }
-          : { value: "sample", label: "复制并编辑", icon: <CopyPlus size={14} />, onSelect: () => looks.editSample?.(shown(menu.layout), true) }] : []),
-        ...(menu.own ? [
-          { value: "rename", label: "改名", icon: <PencilLine size={14} />, onSelect: () => setRenaming(menu.layout.name) },
-          { value: "delete", label: "删除", icon: <Trash2 size={14} />, tone: "danger" as const, onSelect: () => void remove(menu.layout) }
-        ] : [])
-      ]} /> : null}
+      {menu}
       {dialog}
     </div>
   );
