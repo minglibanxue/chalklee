@@ -347,6 +347,45 @@
   outline-offset: -2px;
 }
 
+/* The corner that takes the width and the height together, drawn as a picture's are; it shows with the mouse over the table. */
+.chalklee-table-corner-resize-handle {
+  position: absolute;
+  top: 100%;
+  left: 100%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: nwse-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.chalklee-table-corner-resize-handle::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1.5px solid var(--cm-theme-accent);
+  border-radius: 3.5px;
+  background: var(--cm-ui-surface);
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.chalklee-table-node:hover .chalklee-table-corner-resize-handle::before,
+.chalklee-table-grid.resizing-corner .chalklee-table-corner-resize-handle::before { opacity: 1; }
+
+.chalklee-table-corner-resize-handle:hover::before,
+.chalklee-table-grid.resizing-corner .chalklee-table-corner-resize-handle::before { background: var(--cm-theme-accent); }
+
+.chalklee-table-grid.resizing-corner,
+.chalklee-table-grid.resizing-corner * {
+  cursor: nwse-resize !important;
+  user-select: none !important;
+}
+
 .chalklee-table-grid.resizing-columns,
 .chalklee-table-grid.resizing-columns * {
   cursor: col-resize !important;

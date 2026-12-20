@@ -6,11 +6,11 @@ import { TextSelection } from "@tiptap/pm/state";
 import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
-import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight } from "../editing";
+import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight, resizeChalkLeeTableRowHeights, resizeChalkLeeTableWidth } from "../editing";
 import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
-import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
+import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, setTableSize, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
 import { chalkLeeTableStyleAttributes } from "../../../../shared/document/tableLooks";
 
 export function TableNodeView({ editor, node, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
@@ -23,6 +23,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const [rowMetrics, setRowMetrics] = useState<TableRowMetric[]>([]);
   const [previewColumnWidths, setPreviewColumnWidths] = useState<number[] | null>(null);
   const [resizingBoundary, setResizingBoundary] = useState<number | null>(null);
+  // While the table's right edge or corner is dragged: its width then, null for the whole width of the text.
+  const [previewTableWidth, setPreviewTableWidth] = useState<{ widthPt: number | null; corner: boolean } | null>(null);
   const [resizingRow, setResizingRow] = useState<number | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [toolsOffsetPx, setToolsOffsetPx] = useState(0);
@@ -45,7 +47,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     pointerId: number;
     startY: number;
     startHeightPt: number;
-    rowElement: HTMLTableRowElement;
+    scale: number;
   } | null>(null);
   const rowCount = node.childCount;
   const columnCount = tableLogicalColumnCount(node);
@@ -271,6 +273,76 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       window.removeEventListener("pointercancel", finish, true);
     };
   };
+  /** The width of the text the table stands in. */
+  const availableWidthPt = () => (tableGridRef.current?.parentElement?.clientWidth ?? 0) * 72 / 96;
+  const setTableWidth = (widthPt: number, heightsPt: Array<number | null> | null = null) => {
+    if (position === false) return;
+    const next = resizeChalkLeeTableWidth(measuredColumnWidths(), widthPt, availableWidthPt());
+    // Columns that follow their content go on doing so in the new width.
+    setTableSize(editor, position, savedColumnWidths ? next : { widthPt: next.widthPt }, heightsPt);
+  };
+  /** Drags the table's right edge, or the corner that takes its height along: every row in proportion. */
+  const startTableResize = (corner: boolean) => (event: React.PointerEvent<HTMLButtonElement>) => {
+    const grid = tableGridRef.current;
+    if (!grid || event.button !== 0 || event.ctrlKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const { pointerId, clientX: startX, clientY: startY } = event, scale = chalkLeeElementScale(grid);
+    const widths = measuredColumnWidths(), startPt = grid.offsetWidth * 72 / 96, availablePt = availableWidthPt();
+    const startHeights = corner ? Array.from({ length: rowCount }, (_, index) => measuredRowHeightPt(index)) : [];
+    // Either way the corner is dragged, the other only follows once it is meant to: a level drag leaves the heights alone.
+    const moved = (delta: number) => !corner || Math.abs(delta) >= CHALKLEE_TABLE_CLICK_SLOP_PX;
+    const widthAt = (clientX: number) => moved(clientX - startX) ? startPt + (clientX - startX) / scale * 72 / 96 : null;
+    const heightsAt = (clientY: number) => corner && moved(clientY - startY)
+      ? resizeChalkLeeTableRowHeights(startHeights, (clientY - startY) / scale * 72 / 96) : null;
+    const previewHeights = (heights: number[] | null) => startHeights.forEach((_, index) =>
+      previewRowHeight(index, heights ? heights[index] : node.child(index).attrs.heightPt));
+    setPreviewTableWidth({ widthPt: node.attrs.widthPt ?? null, corner });
+    const move = (pointerEvent: PointerEvent) => {
+      if (pointerEvent.pointerId !== pointerId) return;
+      pointerEvent.preventDefault();
+      const widthPt = widthAt(pointerEvent.clientX);
+      setPreviewTableWidth({ widthPt: widthPt == null ? node.attrs.widthPt ?? null : resizeChalkLeeTableWidth(widths, widthPt, availablePt).widthPt, corner });
+      previewHeights(heightsAt(pointerEvent.clientY));
+    };
+    const finish = (pointerEvent: PointerEvent) => {
+      if (pointerEvent.pointerId !== pointerId) return;
+      pointerEvent.preventDefault();
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+      setPreviewTableWidth(null);
+      const { clientX, clientY, shiftKey, type } = pointerEvent, heights = heightsAt(clientY);
+      previewHeights(heights);
+      // A row its content keeps taller than it was dragged to stays as tall as its content, whatever is written in it later.
+      const settled = heights?.map((height, index) => (tableRowElement(index)?.getBoundingClientRect().height ?? 0) / scale * 72 / 96 > height + 1 ? null : height) ?? null;
+      previewHeights(null);
+      if (type !== "pointerup") return;
+      // A click on the edge without dragging is a click in the cell beside it.
+      if (Math.abs(clientX - startX) < CHALKLEE_TABLE_CLICK_SLOP_PX && !heights) {
+        const box = grid.getBoundingClientRect();
+        placeChalkLeeCaretInCellAt(editor, Math.min(clientX, box.right - 2), Math.min(clientY, box.bottom - 2), shiftKey);
+        return;
+      }
+      const widthPt = widthAt(clientX);
+      if (widthPt != null) setTableWidth(widthPt, settled);
+      else if (position !== false) setTableSize(editor, position, {}, settled);
+    };
+    window.addEventListener("pointermove", move, { capture: true, passive: false });
+    window.addEventListener("pointerup", finish, { capture: true, passive: false });
+    window.addEventListener("pointercancel", finish, { capture: true, passive: false });
+    resizeCleanupRef.current = () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", finish, true);
+      window.removeEventListener("pointercancel", finish, true);
+    };
+  };
+  const resizeTableWithKeyboard = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setTableWidth((tableGridRef.current?.offsetWidth ?? 0) * 72 / 96 + (event.key === "ArrowLeft" ? -6 : 6));
+  };
   useEffect(() => () => {
     resizeCleanupRef.current?.();
     rowResizeCleanupRef.current?.();
@@ -286,6 +358,13 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const tableRowElement = (rowIndex: number) => tableGridRef.current
     ?.querySelectorAll<HTMLTableRowElement>(":scope > table[data-chalklee-table] > tbody > tr[data-node-id]:not(.chalklee-page-gap-table)")
     .item(rowIndex) ?? null;
+  /** Shows heights while they are dragged. The editor draws a row again when it sees its style change, so it does not look. */
+  const previewRowHeight = (rowIndex: number, heightPt: number | null | undefined) => {
+    const rowElement = tableRowElement(rowIndex), { domObserver } = editor.view as unknown as { domObserver: { stop(): void; start(): void } };
+    if (!rowElement) return;
+    domObserver.stop();
+    try { rowElement.style.height = heightPt == null ? "" : `${heightPt}pt`; } finally { domObserver.start(); }
+  };
   const measuredRowHeightPt = (rowIndex: number) => {
     const rowElement = tableRowElement(rowIndex);
     const measuredPx = rowMetrics[rowIndex]?.heightPx
@@ -297,10 +376,9 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     if (!state || state.pointerId !== pointerId) return null;
     const next = resizeChalkLeeTableRowHeight(
       state.startHeightPt,
-      (clientY - state.startY) / chalkLeeElementScale(state.rowElement) * 72 / 96
+      (clientY - state.startY) / state.scale * 72 / 96
     );
-    state.rowElement.style.height = `${next}pt`;
-    state.rowElement.dataset.rowHeightPreviewPt = String(next);
+    previewRowHeight(state.rowIndex, next);
     return next;
   };
   const completeRowResize = (pointerId: number, clientY: number, commit: boolean) => {
@@ -311,12 +389,10 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     rowResizeCleanupRef.current = null;
     rowResizeStateRef.current = null;
     setResizingRow(null);
-    delete state.rowElement.dataset.rowHeightPreviewPt;
     if (commit && next != null && position !== false) {
       setTableRowHeight(editor, position, state.rowIndex, next);
     } else {
-      const savedHeight = node.child(state.rowIndex)?.attrs.heightPt;
-      state.rowElement.style.height = savedHeight == null ? "" : `${savedHeight}pt`;
+      previewRowHeight(state.rowIndex, node.child(state.rowIndex)?.attrs.heightPt);
     }
   };
   const startRowResize = (rowIndex: number) => (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -330,7 +406,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       pointerId: event.pointerId,
       startY: event.clientY,
       startHeightPt: measuredRowHeightPt(rowIndex),
-      rowElement
+      scale: chalkLeeElementScale(rowElement)
     };
     setResizingRow(rowIndex);
     const pointerId = event.pointerId;
@@ -393,6 +469,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     event.stopPropagation();
     if (position !== false) selectWholeTable(editor, position);
   };
+  const tableWidthPt: number | null = previewTableWidth ? previewTableWidth.widthPt : node.attrs.widthPt ?? null;
   const selectedRowTop = cellSelection?.top ?? activeCell?.rowIndex ?? 0;
   const selectedRowBottom = cellSelection?.bottom ?? (activeCell ? activeCell.rowIndex + 1 : 0);
   const repeatHeaderRowCount = tableRepeatHeaderRowCount(node);
@@ -673,8 +750,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       </div>
       <div
         ref={tableGridRef}
-        className={`chalklee-table-grid${resizingBoundary == null ? "" : " resizing-columns"}${resizingRow == null ? "" : " resizing-rows"}`}
-        style={node.attrs.widthPt == null ? undefined : { width: `${node.attrs.widthPt}pt`, maxWidth: "100%" }}
+        className={`chalklee-table-grid${previewTableWidth?.corner ? " resizing-corner" : resizingBoundary == null && !previewTableWidth ? "" : " resizing-columns"}${resizingRow == null ? "" : " resizing-rows"}`}
+        style={tableWidthPt == null ? undefined : { width: `${tableWidthPt}pt`, maxWidth: "100%" }}
       >
         <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" data-table-id={node.attrs.id ?? undefined}
           data-borderless={node.attrs.borderless === true ? "true" : undefined}
@@ -753,38 +830,70 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
             />
           )))}
         </div>
-        {columnCount > 1 ? (
-          <div className="chalklee-table-column-resize-layer" data-chalklee-table-controls="" aria-label="表格列宽调整" contentEditable={false}>
-            {columnPercentages.slice(0, -1).flatMap((_, boundaryIndex) => {
-              const cumulativePercentage = columnPercentages.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
-              const cumulativeWidth = renderedColumnWidths.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
-              const totalWidth = renderedColumnWidths.reduce((sum, width) => sum + width, 0);
-              return columnLineSegments(boundaryIndex).map((segment, run) => (
-                <button
-                  key={`${boundaryIndex}-${segment.key}`}
-                  type="button"
-                  tabIndex={run === 0 ? undefined : -1}
-                  className={`chalklee-table-column-resize-handle${resizingBoundary === boundaryIndex ? " active" : ""}`}
-                  style={{ left: `${cumulativePercentage}%`, ...segment.style }}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={`调整第 ${boundaryIndex + 1} 列和第 ${boundaryIndex + 2} 列宽度`}
-                  aria-valuemin={36}
-                  aria-valuemax={Math.max(36, Math.round(totalWidth - 36))}
-                  aria-valuenow={Math.round(cumulativeWidth)}
-                  title="拖动调整列宽；双击恢复等宽"
-                  onPointerDown={startColumnResize(boundaryIndex)}
-                  onKeyDown={resizeColumnWithKeyboard(boundaryIndex)}
-                  onDoubleClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    updateAttributes({ columnWidthsPt: equalChalkLeeTableColumnWidths(columnCount, measuredColumnWidths().reduce((a, b) => a + b, 0)) });
-                  }}
-                />
-              ));
-            })}
-          </div>
-        ) : null}
+        <div className="chalklee-table-column-resize-layer" data-chalklee-table-controls="" aria-label="表格列宽调整" contentEditable={false}>
+          {columnPercentages.slice(0, -1).flatMap((_, boundaryIndex) => {
+            const cumulativePercentage = columnPercentages.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
+            const cumulativeWidth = renderedColumnWidths.slice(0, boundaryIndex + 1).reduce((sum, width) => sum + width, 0);
+            const totalWidth = renderedColumnWidths.reduce((sum, width) => sum + width, 0);
+            return columnLineSegments(boundaryIndex).map((segment, run) => (
+              <button
+                key={`${boundaryIndex}-${segment.key}`}
+                type="button"
+                tabIndex={run === 0 ? undefined : -1}
+                className={`chalklee-table-column-resize-handle${resizingBoundary === boundaryIndex ? " active" : ""}`}
+                style={{ left: `${cumulativePercentage}%`, ...segment.style }}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`调整第 ${boundaryIndex + 1} 列和第 ${boundaryIndex + 2} 列宽度`}
+                aria-valuemin={36}
+                aria-valuemax={Math.max(36, Math.round(totalWidth - 36))}
+                aria-valuenow={Math.round(cumulativeWidth)}
+                title="拖动调整列宽；双击恢复等宽"
+                onPointerDown={startColumnResize(boundaryIndex)}
+                onKeyDown={resizeColumnWithKeyboard(boundaryIndex)}
+                onDoubleClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  updateAttributes({ columnWidthsPt: equalChalkLeeTableColumnWidths(columnCount, measuredColumnWidths().reduce((a, b) => a + b, 0)) });
+                }}
+              />
+            ));
+          })}
+          {columnLineSegments(columnCount - 1).map((segment, run) => (
+            <button
+              key={`edge-${segment.key}`}
+              type="button"
+              tabIndex={run === 0 ? undefined : -1}
+              className={`chalklee-table-column-resize-handle${previewTableWidth && !previewTableWidth.corner ? " active" : ""}`}
+              style={{ left: "100%", ...segment.style }}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整表格宽度"
+              aria-valuenow={tableWidthPt == null ? undefined : Math.round(tableWidthPt)}
+              title="拖动调整表格宽度；双击占满整行"
+              onPointerDown={startTableResize(false)}
+              onKeyDown={resizeTableWithKeyboard}
+              onDoubleClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (node.attrs.widthPt != null) setTableWidth(Infinity);
+              }}
+            />
+          ))}
+          <button
+            type="button"
+            tabIndex={-1}
+            className="chalklee-table-corner-resize-handle"
+            aria-label="调整表格宽度和高度"
+            title="拖动调整表格宽度和高度；双击恢复自动大小"
+            onPointerDown={startTableResize(true)}
+            onDoubleClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setTableWidth(Infinity, Array.from({ length: rowCount }, () => null));
+            }}
+          />
+        </div>
       </div>
       {contextMenu ? <AppContextMenu x={contextMenu.x} y={contextMenu.y} label="表格操作" items={contextMenuItems()} onClose={closeContextMenu} /> : null}
     </NodeViewWrapper>

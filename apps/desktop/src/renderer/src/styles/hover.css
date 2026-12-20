@@ -46,7 +46,10 @@
     .conversion-task-file,
     .rule-line-text,
     .frame-send-list-item,
-    .combine-every > button
+    .combine-every > button,
+    .chalklee-table-row-resize-handle,
+    .chalklee-table-column-resize-handle,
+    .chalklee-table-corner-resize-handle
   )) {
     /* Current, pressed and open controls keep their own fill and theme text under the pointer.
        :where() leaves the specificity unchanged. */

@@ -34,6 +34,8 @@ import {
   sanitizeChalkLeeEditorJson,
   resizeChalkLeeTableColumnBoundary,
   resizeChalkLeeTableRowHeight,
+  resizeChalkLeeTableRowHeights,
+  resizeChalkLeeTableWidth,
   toggleChoiceAnswer
 } from "./editing";
 import { questionShapeOf, questionTypeOf, questionTypeRole } from "../../../shared/questionBank/questionTypes";
@@ -381,6 +383,28 @@ describe("ChalkLee editing templates", () => {
     const removed = removeChalkLeeTableColumnWidth(inserted, 4, 1);
     expect(removed).toHaveLength(3);
     expect(removed?.reduce((sum, width) => sum + width, 0)).toBe(480);
+  });
+
+  it("resizes a whole table with its columns in proportion", () => {
+    expect(resizeChalkLeeTableWidth([120, 240, 120], 240, 480)).toEqual({ widthPt: 240, columnWidthsPt: [60, 120, 60] });
+    // To the edge of the text, or nearly: the table fills it again.
+    expect(resizeChalkLeeTableWidth([60, 120, 60], 477, 480)).toEqual({ widthPt: null, columnWidthsPt: [120, 240, 120] });
+    expect(resizeChalkLeeTableWidth([60, 120, 60], Infinity, 480)).toEqual({ widthPt: null, columnWidthsPt: [120, 240, 120] });
+    // The narrowest column keeps room for a character; one narrower already is not widened.
+    expect(resizeChalkLeeTableWidth([120, 240, 120], 10, 480)).toEqual({ widthPt: 96, columnWidthsPt: [24, 48, 24] });
+    expect(resizeChalkLeeTableWidth([20, 80], 50, 480)).toEqual({ widthPt: 100, columnWidthsPt: [20, 80] });
+  });
+
+  it("makes every row of a table taller or shorter in proportion", () => {
+    expect(resizeChalkLeeTableRowHeights([24, 48, 24], 48)).toEqual([36, 72, 36]);
+    expect(resizeChalkLeeTableRowHeights([24, 48, 24], -24)).toEqual([18, 36, 18]);
+    expect(resizeChalkLeeTableRowHeights([24, 48, 24], -500)).toEqual([18, 18, 18]);
+  });
+
+  it("moves the lines between columns narrower than the usual minimum without a jump", () => {
+    expect(resizeChalkLeeTableColumnBoundary([24, 24, 48], 0, 0)).toEqual([24, 24, 48]);
+    expect(resizeChalkLeeTableColumnBoundary([24, 24, 48], 0, 6)).toEqual([30, 18, 48]);
+    expect(resizeChalkLeeTableColumnBoundary([24, 24, 48], 0, 100)).toEqual([36, 12, 48]);
   });
 
   it("clamps persisted table row height while preserving precise drag deltas", () => {

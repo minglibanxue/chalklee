@@ -123,6 +123,12 @@ export function resizeChalkLeeTableRowHeight(
   return roundChalkLeeTableWidth(Math.max(minimum, start + delta));
 }
 
+/** The rows of a table made `deltaPt` taller or shorter in all, each in proportion to its height. */
+export function resizeChalkLeeTableRowHeights(heightsPt: number[], deltaPt: number): number[] {
+  const total = heightsPt.reduce((sum, height) => sum + height, 0);
+  return heightsPt.map(height => resizeChalkLeeTableRowHeight(height, height * deltaPt / total));
+}
+
 export function equalChalkLeeTableColumnWidths(columnCount: number, totalWidthPt: number): number[] {
   const count = Math.max(1, Math.floor(columnCount));
   const total = Number.isFinite(totalWidthPt) && totalWidthPt > 0
@@ -138,14 +144,32 @@ export function resizeChalkLeeTableColumnBoundary(
   minimumWidthPt = CHALKLEE_TABLE_MIN_COLUMN_WIDTH_PT
 ): number[] {
   if (boundaryIndex < 0 || boundaryIndex >= widths.length - 1) return [...widths];
-  const minimum = Math.max(12, Number(minimumWidthPt) || CHALKLEE_TABLE_MIN_COLUMN_WIDTH_PT);
   const left = widths[boundaryIndex];
   const right = widths[boundaryIndex + 1];
+  // Columns of a table made narrow are narrower than the usual minimum already: they can still be moved, and never jump.
+  const minimum = Math.min(Math.max(12, Number(minimumWidthPt) || CHALKLEE_TABLE_MIN_COLUMN_WIDTH_PT), left, right, (left + right) / 4);
   const clampedDelta = Math.max(minimum - left, Math.min(right - minimum, deltaPt));
   const next = [...widths];
   next[boundaryIndex] = roundChalkLeeTableWidth(left + clampedDelta);
   next[boundaryIndex + 1] = roundChalkLeeTableWidth(right - clampedDelta);
   return next;
+}
+
+/** Room for a character and the cell's padding in the narrowest column of a table made narrow. */
+const CHALKLEE_TABLE_NARROWED_COLUMN_WIDTH_PT = 24;
+/** A table dragged to within this of the text's width fills it, as a new table does. */
+const CHALKLEE_TABLE_FULL_WIDTH_SNAP_PT = 4;
+
+/** The whole table made `widthPt` wide with its columns in proportion; its width is null when it fills the text's. */
+export function resizeChalkLeeTableWidth(widths: number[], widthPt: number, availablePt: number): { widthPt: number | null; columnWidthsPt: number[] } {
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  const minimum = total * Math.min(1, CHALKLEE_TABLE_NARROWED_COLUMN_WIDTH_PT / Math.min(...widths));
+  const fills = Math.max(minimum, widthPt) >= availablePt - CHALKLEE_TABLE_FULL_WIDTH_SNAP_PT;
+  const next = roundChalkLeeTableWidth(fills ? availablePt : Math.max(minimum, widthPt));
+  return {
+    widthPt: fills ? null : next,
+    columnWidthsPt: correctChalkLeeTableWidthTotal(widths.map(width => roundChalkLeeTableWidth(width * next / total)), next)
+  };
 }
 
 export function insertChalkLeeTableColumnWidth(value: unknown, columnCount: number, insertionIndex: number): number[] | null {

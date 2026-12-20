@@ -136,6 +136,8 @@ export function IconTooltipLayer() {
     };
 
     const onPointerOver = (event: PointerEvent) => {
+      // What is being dragged needs no words, and they would cover what it changes.
+      if (event.buttons) return;
       const target = resolveTarget(event.target);
       if (target) show(target);
     };

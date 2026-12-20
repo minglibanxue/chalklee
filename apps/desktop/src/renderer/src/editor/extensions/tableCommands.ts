@@ -547,6 +547,17 @@ export function setTableRowHeight(editor: Editor, tablePosition: number, rowInde
   return true;
 }
 
+/** Sets attributes of the table and, where given, the height of every row (null for automatic) as one step to undo. */
+export function setTableSize(editor: Editor, tablePosition: number, attrs: Record<string, unknown>, heightsPt: Array<number | null> | null) {
+  const table = editor.state.doc.nodeAt(tablePosition);
+  if (table?.type.name !== "table") return;
+  const transaction = editor.state.tr.setNodeMarkup(tablePosition, undefined, { ...table.attrs, ...attrs }, table.marks);
+  if (heightsPt?.length === table.childCount) table.forEach((row, offset, index) => {
+    if ((row.attrs.heightPt ?? null) !== heightsPt[index]) transaction.setNodeAttribute(tablePosition + 1 + offset, "heightPt", heightsPt[index]);
+  });
+  editor.view.dispatch(transaction);
+}
+
 export function resetTableRowHeights(editor: Editor, tablePosition: number, top: number, bottom: number) {
   const table = editor.state.doc.nodeAt(tablePosition);
   if (!table || table.type.name !== "table") return false;
