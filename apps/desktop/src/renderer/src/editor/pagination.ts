@@ -817,7 +817,10 @@ export function paginateChalkLeeFlow(
       overflowIndex++;
     }
     const overflowItem = items[overflowIndex];
-    const leadingItem = forcedBreak && forcedBreak.top <= boundary + .5
+    // A block can end so near the foot of the page that the requested break after it lies past the edge.
+    // It still comes before the line that overflows there, which would open the page inside its question.
+    const leadingItem = forcedBreak && (forcedBreak.top <= boundary + .5
+      || overflowItem && forcedBreak.pos <= overflowItem.pos && forcedBreak.top < overflowItem.bottom)
       ? forcedBreak
       : overflowItem && safeTableLeadingItem(items, overflowIndex, pageStart);
     if (!leadingItem) break;

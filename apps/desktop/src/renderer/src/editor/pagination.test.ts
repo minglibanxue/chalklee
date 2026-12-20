@@ -110,6 +110,23 @@ describe("ChalkLee pagination", () => {
     const leading = [flow[0], { pos: 10.5, top: 90, bottom: 92 }, ...flow.slice(1)];
     expect(keepChalkLeeQuestionOpeningsTogether(leading, [opening], 100)[2]).toMatchObject({ pos: 12 });
   });
+  it("breaks before a question that starts a page when the one above it just fills the page", () => {
+    // The question begins at 102, past the foot of the page, and its first line would overflow too.
+    const opening = { pos: 20, top: 102, bottom: 102, forced: true };
+    const lines = [{ pos: 1, top: 0, bottom: 98 }, opening, { pos: 22, top: 102, bottom: 120 }, { pos: 30, top: 120, bottom: 140 }];
+    const questions = [{ from: 0, to: 20, top: 0 }, { from: 20, to: 40, top: 102 }];
+    const start = { pos: 20, top: 102 };
+    const flow = keepChalkLeeQuestionStartsTogether(
+      keepChalkLeeQuestionOpeningsTogether(lines, [{ from: 21, to: 29, start }], 100), questions);
+    expect(paginateChalkLeeFlow(flow, 100).map(({ pos, startPx, fillPx }) => ({ pos, startPx, fillPx })))
+      .toEqual([{ pos: 20, startPx: 102, fillPx: -2 }]);
+    // Tall glyphs can reach above the question's own top edge.
+    expect(paginateChalkLeeFlow([lines[0], { pos: 22, top: 99, bottom: 120 }, opening, lines[3]], 100).map(gap => gap.pos)).toEqual([20]);
+    // A line that overflows before the requested break still moves first.
+    expect(paginateChalkLeeFlow([lines[0], { pos: 10, top: 98, bottom: 116 }, { pos: 20, top: 118, bottom: 118, forced: true },
+      { pos: 22, top: 118, bottom: 130 }], 100).map(gap => gap.pos)).toEqual([10, 20]);
+  });
+
   it("moves a page break at a question's first content before the question so its handle never stays behind", () => {
     // A passage starting with a centered title or an image/table has its first flow item inside the question.
     const flow = [
