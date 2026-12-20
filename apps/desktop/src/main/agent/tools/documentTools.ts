@@ -532,7 +532,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           ])),
           styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。题目的外框和题号由 category（种类）定，不要把一道题单独放进框" })),
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
-          category: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "题目的种类，写名称：例题、练习、变式、典例、跟踪训练等，文档里没有的按这个名称新增；null 或“普通题”是普通题，按全卷编号，其他种类各自编号（例1、练习1），手动题号随之取消，要保留就同时写 number。题号前缀和外框由文档里这一种题定，换模板时按名称对应；同一种题用同一个名称；小题跟着所在的大题，不单独设" })),
+          category: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "题目的种类，写名称：例题、练习、变式、典例、跟踪训练等，文档里没有的按这个名称新增（例题、练习改过名的，仍是原来那一种）；null 或“普通题”是普通题，按全卷编号，其他种类各自编号（例1、练习1），手动题号随之取消，要保留就同时写 number。题号前缀和外框由文档里这一种题定，换模板时按名称对应；同一种题用同一个名称；小题跟着所在的大题，不单独设" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" })),
           title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这种题的外框上，例题、练习等跟在题号后面（例1　整体代入求值），这种题没有外框时不显示；null 或空字符串删除；小题没有" }))
         }, strict))

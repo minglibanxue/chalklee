@@ -535,6 +535,14 @@ describe("question bank search", () => {
     expect(added.document.appearance.styles?.categories).toEqual({ 3: { label: "巩固" }, 4: { label: "变式", numberStyle: "sub" } });
     expect(named.appearance.styles?.categories).toEqual({ 3: { label: "巩固" } });
     expect(questionCategoryByName(named, { categoryName: null })?.set).toEqual({ category: null });
+    // 例题 and 练习 are the second and third kinds of every document, whatever it calls and prints them now.
+    const renamed = structuredClone(named);
+    renamed.appearance.styles!.categories = { 2: { kind: "典例", label: "典例" }, 3: { label: "巩固" } };
+    const kinds = (name: string) => { const { document, set } = questionCategoryByName(renamed, { categoryName: name })!; return [set.category, Object.keys(document.appearance.styles!.categories!).join()]; };
+    expect([kinds("例题"), kinds("典例"), kinds("练习"), kinds("变式")]).toEqual([[2, "2,3"], [2, "2,3"], [3, "2,3"], [4, "2,3,4"]]);
+    // One that took the name since is the one meant.
+    renamed.appearance.styles!.categories = { 2: { kind: "典例", label: "典例" }, 5: { kind: "例题", label: "例" } };
+    expect(kinds("例题")[0]).toBe(5);
     expect(questionCategoryByName(named, { tags: null })).toBeNull();
     // A note from the window is kept as the paper keeps it; a blank one removes the note.
     expect(normalizeQuestionAttributePatch({ note: " 3 班错得多 \n" })).toEqual({ note: "3 班错得多" });
