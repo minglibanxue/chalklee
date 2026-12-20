@@ -21,17 +21,17 @@ const running = (id: string, name: string, tags: readonly PresetTag[], style: Pa
 // Only what page-margin boxes print without backgrounds: text and borders.
 export const CHALKLEE_RUNNING_PRESETS: readonly ChalkLeeRunningPreset[] = [
   running("standard", "标准", ["黑白清楚"], {}),
+  running("grey", "灰字", ["省墨"], { fontSizePt: 8.5, color: "#80838d" }),
   running("hairline", "细线", ["黑白清楚"], { rule: { style: "solid", widthPt: .5, color: "#374151" } }),
+  running("large", "大字", ["黑白清楚"], { fontSizePt: 10.5, color: "#111111", rule: { style: "solid", widthPt: .75, color: "#111111" } }),
   running("bold", "粗线", ["黑白清楚"], { color: "#111111", fontWeight: "bold", rule: { style: "solid", widthPt: 1.25, color: "#111111" } }),
   running("double", "双线", ["黑白清楚"], { color: "#111111", rule: { style: "double", widthPt: .5, color: "#111111" } }),
   running("between", "上下线", ["黑白清楚"], { color: "#111111", rule: { style: "solid", widthPt: .75, color: "#111111", bothSides: true } }),
   running("dashed", "虚线", ["黑白清楚"], { rule: { style: "dashed", widthPt: .6, color: "#60646c" } }),
   running("airy", "疏朗", [], { fontSizePt: 8.5, color: "#60646c", letterSpacingEm: .22, rule: { style: "dotted", widthPt: .9, color: "#8b8d98" } }),
+  running("blue", "蓝线", ["需彩印"], { color: "#0d74ce", fontWeight: "bold", rule: { style: "solid", widthPt: 1, color: "#0d74ce" } }),
   running("teal", "蓝绿", ["需彩印"], { color: "#0d9b8a", fontWeight: "bold", rule: { style: "solid", widthPt: 1, color: "#12a594" } }),
   running("red", "红线", ["需彩印"], { color: "#111111", rule: { style: "solid", widthPt: 1, color: "#dc3e42" } }),
-  running("grey", "灰字", ["省墨"], { fontSizePt: 8.5, color: "#80838d" }),
-  running("large", "大字", ["黑白清楚"], { fontSizePt: 10.5, color: "#111111", rule: { style: "solid", widthPt: .75, color: "#111111" } }),
-  running("blue", "蓝线", ["需彩印"], { color: "#0d74ce", fontWeight: "bold", rule: { style: "solid", widthPt: 1, color: "#0d74ce" } }),
   running("dots", "圆点线", ["需彩印"], { color: "#0d74ce", rule: { style: "dotted", widthPt: 1.5, color: "#0d74ce" } }),
   running("cinnabar", "朱红双线", ["需彩印"], { color: "#8b2c2c", letterSpacingEm: .3, rule: { style: "double", widthPt: .5, color: "#8b2c2c" } })
 ];
@@ -77,6 +77,9 @@ const KAITI = ["Kaiti SC", "KaiTi", "STKaiti", "serif"];
 
 export const CHALKLEE_COVER_PRESETS: readonly ChalkLeeCoverPreset[] = [
   { id: "standard", name: "标准", tags: ["黑白清楚"], style: {} },
+  { id: "left", name: "左对齐", tags: ["黑白清楚"], style: {
+    align: "left", titleTop: .3, svg: svg('<line x1="0" y1="27%" x2="100%" y2="27%" stroke="#1c2024" stroke-width=".75"/>')
+  } },
   { id: "frame", name: "细框", tags: ["黑白清楚"], style: {
     svg: svg('<rect x="7%" y="5%" width="86%" height="90%" fill="none" stroke="#1c2024" stroke-width="1"/><rect x="8%" y="5.7%" width="84%" height="88.6%" fill="none" stroke="#1c2024" stroke-width=".4"/>')
   } },
@@ -85,9 +88,6 @@ export const CHALKLEE_COVER_PRESETS: readonly ChalkLeeCoverPreset[] = [
   } },
   { id: "rules", name: "上下线", tags: ["黑白清楚"], style: {
     svg: svg('<line x1="10%" y1="6%" x2="90%" y2="6%" stroke="#1c2024" stroke-width="1.5"/><line x1="10%" y1="6.6%" x2="90%" y2="6.6%" stroke="#1c2024" stroke-width=".5"/><line x1="10%" y1="93.4%" x2="90%" y2="93.4%" stroke="#1c2024" stroke-width=".5"/><line x1="10%" y1="94%" x2="90%" y2="94%" stroke="#1c2024" stroke-width="1.5"/>')
-  } },
-  { id: "left", name: "左对齐", tags: ["黑白清楚"], style: {
-    align: "left", titleTop: .3, svg: svg('<line x1="0" y1="27%" x2="100%" y2="27%" stroke="#1c2024" stroke-width=".75"/>')
   } },
   { id: "grid", name: "方格", tags: ["省墨"], style: {
     svg: svg('<defs><pattern id="cover-grid" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M14 0H0V14" fill="none" stroke="#d9d9e0" stroke-width=".5"/></pattern></defs><rect width="100%" height="100%" fill="url(#cover-grid)"/>')
@@ -166,8 +166,8 @@ export const CHALKLEE_TOC_PRESETS: readonly ChalkLeeTocPreset[] = [
   { id: "plain", name: "无引线", tags: ["省墨"], style: { leader: "none" } },
   { id: "left", name: "左对齐", tags: ["黑白清楚"], style: { titleAlign: "left", leader: "line" } },
   { id: "light", name: "清淡", tags: ["省墨"], style: { firstLevelBold: false, color: "#60646c", accentColor: "#1c2024" } },
-  { id: "blue", name: "蓝色", tags: ["需彩印"], style: { accentColor: "#0d74ce" } },
   { id: "kaiti", name: "楷体", tags: ["黑白清楚"], style: { accentColor: "#641723", fontFamilies: KAITI } },
+  { id: "blue", name: "蓝色", tags: ["需彩印"], style: { accentColor: "#0d74ce" } },
   { id: "navy", name: "深蓝左齐", tags: ["需彩印"], style: { titleAlign: "left", leader: "none", color: "#60646c", accentColor: "#113264" } },
   { id: "orange", name: "橙色", tags: ["需彩印"], style: { leader: "line", accentColor: "#cc4e00" } }
 ];
@@ -195,10 +195,10 @@ export interface ChalkLeeQuestionNumberingPreset {
 export const CHALKLEE_QUESTION_NUMBERING_PRESETS: readonly ChalkLeeQuestionNumberingPreset[] = [
   { id: "standard", name: "标准", tags: ["黑白清楚"], numbering: {} },
   { id: "regular", name: "常规", tags: ["黑白清楚"], numbering: { fontWeight: "normal" } },
+  { id: "comma", name: "顿号", tags: ["黑白清楚"], numbering: { style: "comma" } },
   { id: "paren", name: "括号", tags: ["黑白清楚"], numbering: { style: "paren", subStyle: "circle" } },
   { id: "circle", name: "圆圈", tags: ["黑白清楚"], numbering: { style: "circle", fontWeight: "normal" } },
   { id: "frame", name: "方框", tags: ["黑白清楚"], numbering: { style: "plain", frame: true } },
-  { id: "comma", name: "顿号", tags: ["黑白清楚"], numbering: { style: "comma" } },
   { id: "blue", name: "蓝色", tags: ["需彩印"], numbering: { color: "#0d74ce" } },
   { id: "blue-circle", name: "蓝圈", tags: ["需彩印"], numbering: { style: "circle", color: "#0d74ce" } },
   { id: "blue-frame", name: "蓝框", tags: ["需彩印"], numbering: { style: "plain", frame: true, color: "#0d74ce" } }

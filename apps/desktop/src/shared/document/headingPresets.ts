@@ -43,17 +43,82 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     css: [title("inherit", 20), "h2 { font-size: 12pt; line-height: 1.5; margin: 14pt 0 6pt; }", part(), minor()].join("\n")
   },
   {
-    id: "double", name: "双线",
-    css: [title(), "h2 { font-size: 11.5pt; line-height: 1.5; padding: 3pt 0 2.5pt; border-top: 1.25pt solid #111111; border-bottom: .5pt solid #111111; margin: 16pt 0 8pt; }", part(), minor()].join("\n")
+    // Small and close to the words, for papers meant to fit on fewer sheets.
+    id: "slim", name: "紧凑",
+    css: [`h1 { ${SANS} font-size: 15pt; line-height: 1.35; letter-spacing: .04em; text-align: center; color: ${PRIMARY}; margin: 0 0 6pt; }`,
+      `h2 { ${SANS} font-size: 11pt; line-height: 1.4; color: ${PRIMARY}; padding-bottom: 1.5pt; border-bottom: 1.25pt solid ${PRIMARY}; margin: 9pt 0 4pt; }`,
+      `h3 { ${SANS} font-size: 10pt; line-height: 1.4; color: ${PRIMARY}; margin: 6pt 0 2pt; }`,
+      `h4 { font-size: 9.5pt; line-height: 1.4; font-weight: 700; color: inherit; margin: 4pt 0 1pt; }`].join("\n")
+  },
+  {
+    // An exam paper's headings: black, in the sans-serif bold, told apart by size alone, close to what follows them.
+    id: "exam", name: "黑体",
+    css: [`h1 { ${SANS} font-size: 18pt; line-height: 1.4; letter-spacing: .04em; text-align: center; color: inherit; margin: 0 0 10pt; }`,
+      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.5; color: inherit; margin: 14pt 0 5pt; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: inherit; margin: 9pt 0 4pt; }`,
+      `h4 { font-family: "Kaiti SC", "KaiTi", "STKaiti", serif; font-size: 11pt; font-weight: 700; line-height: 1.5; color: inherit; margin: 7pt 0 3pt; }`].join("\n")
+  },
+  {
+    // Chinese and history: 楷体 throughout, sections numbered in a small square like a seal.
+    id: "kaiti", name: "楷书", numbered: true,
+    css: [`h1 { ${KAI} font-size: 24pt; line-height: 1.45; letter-spacing: .16em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
+      `h2 { ${KAI} font-size: 15pt; line-height: 1.5; letter-spacing: .06em; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: 2.25pt double ${PRIMARY}; margin: 17pt 0 9pt; }`,
+      `h2::before { display: inline-block; min-width: 1.35em; margin-right: .45em !important; color: ${SECONDARY}; border: 1pt solid ${SECONDARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .9em; line-height: 1.3em; letter-spacing: 0; }`,
+      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.35em; margin-right: .45em; color: ${SECONDARY}; border: 1pt solid ${SECONDARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .9em; line-height: 1.3em; letter-spacing: 0; }`,
+      `h3 { ${KAI} font-size: 13pt; line-height: 1.5; color: ${SECONDARY}; margin: 11pt 0 4pt; }`,
+      `h4 { ${KAI} font-size: 11.5pt; line-height: 1.5; color: inherit; margin: 8pt 0 3pt; }`].join("\n")
   },
   {
     id: "underline", name: "下划线",
     css: [title(PRIMARY), `h2 { font-size: 12.5pt; line-height: 1.45; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: 1pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
   },
   {
+    id: "accent", name: "短线",
+    css: [title(PRIMARY, 21), `h2 { font-size: 12.5pt; line-height: 1.5; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 18pt 0 9pt; }`,
+      `h2::after { content: ""; display: block; width: 2.4em; height: 1.75pt; margin: 3pt auto 0; background: ${SECONDARY}; border-radius: 1pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
+  },
+  {
+    id: "double", name: "双线",
+    css: [title(), "h2 { font-size: 11.5pt; line-height: 1.5; padding: 3pt 0 2.5pt; border-top: 1.25pt solid #111111; border-bottom: .5pt solid #111111; margin: 16pt 0 8pt; }", part(), minor()].join("\n")
+  },
+  {
+    // A heavy line under the words on a fine one across the column: all lines, so it prints clearly on any printer.
+    id: "weights", name: "粗细线",
+    css: [`h1 { font-size: 21pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 0 0 13pt; }`,
+      `h1 > .chalklee-heading-text { display: inline-block; padding: 0 12pt 5pt; border-bottom: 2.75pt solid ${PRIMARY}; }`,
+      `h2 { font-size: 13pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { display: inline-block; padding: 0 6pt 2pt 0; border-bottom: 2.5pt solid ${PRIMARY}; }`,
+      `h2::before { display: inline-block; margin-right: 0 !important; padding: 0 .4em 2pt 0; border-bottom: 2.5pt solid ${PRIMARY}; }`,
+      part(SECONDARY), minor(PRIMARY)].join("\n")
+  },
+  {
     id: "bar", name: "竖条",
     css: [`h1 { display: table; font-size: 20pt; line-height: 1.3; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; padding: 0 16pt; border-left: 4.5pt solid ${PRIMARY}; border-right: 4.5pt solid ${PRIMARY}; margin: 2pt auto 13pt; }`,
       `h2 { font-size: 12.5pt; line-height: 1.4; color: ${PRIMARY}; padding: 1pt 0 1pt 8pt; border-left: 4.5pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
+  },
+  {
+    // Sections in the middle of the column with a line running out on both sides, the paper's own colour behind the words.
+    id: "flank", name: "侧线", needsBackground: true,
+    css: [`h1 { font-size: 21pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
+      `h1::after { content: ""; display: block; width: 150pt; height: 3pt; margin: 6pt auto 0; border-top: 1.5pt solid ${PRIMARY}; border-bottom: .5pt solid ${PRIMARY}; box-sizing: border-box; }`,
+      `h2 { font-size: 13pt; line-height: 1.5; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; background: linear-gradient(90deg, rgba(255, 255, 255, 0), ${PRIMARY} 30%, ${PRIMARY} 70%, rgba(255, 255, 255, 0)) center / 100% .75pt no-repeat; margin: 18pt 0 9pt; }`,
+      `h2 > .chalklee-heading-text { background: ${PAPER}; padding: 0 14pt; }`,
+      `h2::before { margin-right: -14pt !important; padding: 0 14pt; background: ${PAPER}; }`,
+      part(SECONDARY), minor(PRIMARY)].join("\n")
+  },
+  {
+    // Everything from the left in the sans-serif bold, a block of colour before each section.
+    id: "left", name: "左齐", needsBackground: true,
+    css: [`h1 { ${SANS} font-size: 23pt; line-height: 1.35; letter-spacing: .02em; text-align: left; color: inherit; margin: 0 0 10pt; }`,
+      `h1 > .chalklee-heading-text { display: inline-block; padding-top: 10pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left top / 42pt 4pt no-repeat; }`,
+      `h2 { ${SANS} font-size: 13.5pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 15pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left center / 8pt 8pt no-repeat; margin: 18pt 0 7pt; }`,
+      `h3 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: inherit; margin: 12pt 0 4pt; }`,
+      `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${SECONDARY}; margin: 8pt 0 3pt; }`].join("\n")
+  },
+  {
+    id: "soft", name: "浅底", needsBackground: true,
+    css: [`h1 { display: table; font-size: 20pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; background: ${SOFT}; padding: 4pt 26pt; border-radius: 5pt; margin: 0 auto 13pt; }`,
+      `h2 { font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: ${SOFT}; padding: 3pt 10pt; border-left: 3pt solid ${PRIMARY}; border-radius: 0 3pt 3pt 0; margin: 16pt 0 8pt; }`, part(PRIMARY), minor(PRIMARY)].join("\n")
   },
   {
     id: "band", name: "色带", needsBackground: true,
@@ -62,21 +127,11 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
       `h3 { font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-bottom: 1.5pt; border-bottom: .75pt dashed ${PRIMARY}; margin: 10pt 0 5pt; }`, minor(PRIMARY)].join("\n")
   },
   {
-    id: "soft", name: "浅底", needsBackground: true,
-    css: [`h1 { display: table; font-size: 20pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; background: ${SOFT}; padding: 4pt 26pt; border-radius: 5pt; margin: 0 auto 13pt; }`,
-      `h2 { font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: ${SOFT}; padding: 3pt 10pt; border-left: 3pt solid ${PRIMARY}; border-radius: 0 3pt 3pt 0; margin: 16pt 0 8pt; }`, part(PRIMARY), minor(PRIMARY)].join("\n")
-  },
-  {
     // A table shrinks to a short heading and still wraps a long one at the column's width.
     id: "tag", name: "标签", needsBackground: true,
     css: [`h1 { position: relative; display: table; max-width: 78%; font-size: 20pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; padding: 0 14pt; margin: 0 auto 11pt; }`,
       `h1::after { content: ""; position: absolute; top: 50%; left: -38pt; right: -38pt; height: 3pt; margin-top: -1.5pt; background: linear-gradient(90deg, rgba(255, 255, 255, 0), ${PRIMARY}) left center / 38pt 1.5pt no-repeat, linear-gradient(270deg, rgba(255, 255, 255, 0), ${PRIMARY}) right center / 38pt 1.5pt no-repeat; }`,
       `h2 { display: table; font-size: 11.5pt; line-height: 1.5; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 12pt 2.5pt 10pt; border-radius: 3pt 12pt 12pt 3pt; margin: 16pt 0 8pt; }`, part(PRIMARY), minor(PRIMARY)].join("\n")
-  },
-  {
-    id: "accent", name: "短线",
-    css: [title(PRIMARY, 21), `h2 { font-size: 12.5pt; line-height: 1.5; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 18pt 0 9pt; }`,
-      `h2::after { content: ""; display: block; width: 2.4em; height: 1.75pt; margin: 3pt auto 0; background: ${SECONDARY}; border-radius: 1pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
   },
   {
     // Workbook headings: the title in a capsule between two rings, sections as a tag on a rule across the column,
@@ -88,14 +143,6 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
       `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; background-clip: text !important; padding: 2pt 0 5pt; border-bottom: 1.75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
       `h2 > .chalklee-heading-text { color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 12pt; border-radius: 3pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -3pt; box-decoration-break: clone; -webkit-box-decoration-break: clone; }`,
       `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 35%, rgba(255, 255, 255, 0)); padding: 1.5pt 10pt 1.5pt 8pt; border-left: 3.5pt solid ${PRIMARY}; margin: 12pt 0 6pt; }`, minor(PRIMARY)].join("\n")
-  },
-  {
-    // An exam paper's headings: black, in the sans-serif bold, told apart by size alone, close to what follows them.
-    id: "exam", name: "黑体",
-    css: [`h1 { ${SANS} font-size: 18pt; line-height: 1.4; letter-spacing: .04em; text-align: center; color: inherit; margin: 0 0 10pt; }`,
-      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.5; color: inherit; margin: 14pt 0 5pt; }`,
-      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: inherit; margin: 9pt 0 4pt; }`,
-      `h4 { font-family: "Kaiti SC", "KaiTi", "STKaiti", serif; font-size: 11pt; font-weight: 700; line-height: 1.5; color: inherit; margin: 7pt 0 3pt; }`].join("\n")
   },
   {
     // A lesson's headings: the title over a two-coloured rule, sections as a slanted block at the head of a line that
@@ -149,43 +196,6 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
       part(PRIMARY), minor(PRIMARY)].join("\n")
   },
   {
-    // Sections in the middle of the column with a line running out on both sides, the paper's own colour behind the words.
-    id: "flank", name: "侧线", needsBackground: true,
-    css: [`h1 { font-size: 21pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
-      `h1::after { content: ""; display: block; width: 150pt; height: 3pt; margin: 6pt auto 0; border-top: 1.5pt solid ${PRIMARY}; border-bottom: .5pt solid ${PRIMARY}; box-sizing: border-box; }`,
-      `h2 { font-size: 13pt; line-height: 1.5; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; background: linear-gradient(90deg, rgba(255, 255, 255, 0), ${PRIMARY} 30%, ${PRIMARY} 70%, rgba(255, 255, 255, 0)) center / 100% .75pt no-repeat; margin: 18pt 0 9pt; }`,
-      `h2 > .chalklee-heading-text { background: ${PAPER}; padding: 0 14pt; }`,
-      `h2::before { margin-right: -14pt !important; padding: 0 14pt; background: ${PAPER}; }`,
-      part(SECONDARY), minor(PRIMARY)].join("\n")
-  },
-  {
-    // A heavy line under the words on a fine one across the column: all lines, so it prints clearly on any printer.
-    id: "weights", name: "粗细线",
-    css: [`h1 { font-size: 21pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 0 0 13pt; }`,
-      `h1 > .chalklee-heading-text { display: inline-block; padding: 0 12pt 5pt; border-bottom: 2.75pt solid ${PRIMARY}; }`,
-      `h2 { font-size: 13pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
-      `h2 > .chalklee-heading-text { display: inline-block; padding: 0 6pt 2pt 0; border-bottom: 2.5pt solid ${PRIMARY}; }`,
-      `h2::before { display: inline-block; margin-right: 0 !important; padding: 0 .4em 2pt 0; border-bottom: 2.5pt solid ${PRIMARY}; }`,
-      part(SECONDARY), minor(PRIMARY)].join("\n")
-  },
-  {
-    // Small and close to the words, for papers meant to fit on fewer sheets.
-    id: "slim", name: "紧凑",
-    css: [`h1 { ${SANS} font-size: 15pt; line-height: 1.35; letter-spacing: .04em; text-align: center; color: ${PRIMARY}; margin: 0 0 6pt; }`,
-      `h2 { ${SANS} font-size: 11pt; line-height: 1.4; color: ${PRIMARY}; padding-bottom: 1.5pt; border-bottom: 1.25pt solid ${PRIMARY}; margin: 9pt 0 4pt; }`,
-      `h3 { ${SANS} font-size: 10pt; line-height: 1.4; color: ${PRIMARY}; margin: 6pt 0 2pt; }`,
-      `h4 { font-size: 9.5pt; line-height: 1.4; font-weight: 700; color: inherit; margin: 4pt 0 1pt; }`].join("\n")
-  },
-  {
-    // Everything from the left in the sans-serif bold, a block of colour before each section.
-    id: "left", name: "左齐", needsBackground: true,
-    css: [`h1 { ${SANS} font-size: 23pt; line-height: 1.35; letter-spacing: .02em; text-align: left; color: inherit; margin: 0 0 10pt; }`,
-      `h1 > .chalklee-heading-text { display: inline-block; padding-top: 10pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left top / 42pt 4pt no-repeat; }`,
-      `h2 { ${SANS} font-size: 13.5pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 15pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left center / 8pt 8pt no-repeat; margin: 18pt 0 7pt; }`,
-      `h3 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: inherit; margin: 12pt 0 4pt; }`,
-      `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${SECONDARY}; margin: 8pt 0 3pt; }`].join("\n")
-  },
-  {
     // Outlined and drop-shadowed in the pale colour: lively with little ink.
     id: "outline", name: "描边", needsBackground: true,
     css: [`h1 { display: table; ${SANS} font-size: 19pt; line-height: 1.5; letter-spacing: .08em; color: ${PRIMARY}; padding: 4pt 26pt; border: 1.75pt solid ${PRIMARY}; border-radius: 4pt; box-shadow: 3pt 3pt 0 ${SHADE}; margin: 2pt auto 15pt; }`,
@@ -203,16 +213,6 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
       `h2 .chalklee-heading-number { display: inline-block; min-width: 1.65em; margin: 0 .5em 0 -8pt; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; line-height: 1.65em; }`,
       `h3 { ${SANS} font-size: 12pt; line-height: 1.6; color: ${SECONDARY}; margin: 12pt 0 5pt; }`,
       `h4 { ${SANS} font-size: 11pt; line-height: 1.6; color: ${PRIMARY}; margin: 8pt 0 3pt; }`].join("\n")
-  },
-  {
-    // Chinese and history: 楷体 throughout, sections numbered in a small square like a seal.
-    id: "kaiti", name: "楷书", numbered: true,
-    css: [`h1 { ${KAI} font-size: 24pt; line-height: 1.45; letter-spacing: .16em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
-      `h2 { ${KAI} font-size: 15pt; line-height: 1.5; letter-spacing: .06em; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: 2.25pt double ${PRIMARY}; margin: 17pt 0 9pt; }`,
-      `h2::before { display: inline-block; min-width: 1.35em; margin-right: .45em !important; color: ${SECONDARY}; border: 1pt solid ${SECONDARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .9em; line-height: 1.3em; letter-spacing: 0; }`,
-      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.35em; margin-right: .45em; color: ${SECONDARY}; border: 1pt solid ${SECONDARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .9em; line-height: 1.3em; letter-spacing: 0; }`,
-      `h3 { ${KAI} font-size: 13pt; line-height: 1.5; color: ${SECONDARY}; margin: 11pt 0 4pt; }`,
-      `h4 { ${KAI} font-size: 11.5pt; line-height: 1.5; color: inherit; margin: 8pt 0 3pt; }`].join("\n")
   }
 ];
 
@@ -252,16 +252,16 @@ export interface ChalkLeeHeadingLevelPreset {
  * presets give in the layout's colour is 彩色, not 下划线. Levels the presets leave alone have none.
  */
 const LEVEL_LOOKS: Record<number, ReadonlyArray<readonly [id: string, name: string, alike?: readonly string[]]>> = {
-  1: [["standard", "标准"], ["centered", "居中"], ["underline", "彩色", ["accent"]], ["bar", "竖条"], ["band", "上下线"], ["soft", "浅底"], ["tag", "侧线"], ["flank", "双线"], ["weights", "粗细线"],
-    ["capsule", "胶囊"], ["exam", "黑体"], ["left", "左齐"], ["slim", "紧凑"], ["slash", "斜标"], ["round", "圆框"], ["outline", "描边"], ["duo", "双块"], ["playful", "波浪"], ["kaiti", "楷书"]],
-  2: [["standard", "标准", ["centered"]], ["double", "双线"], ["underline", "下划线"], ["weights", "粗细线"], ["bar", "竖条"], ["band", "色带"], ["soft", "浅底"], ["tag", "标签"],
-    ["accent", "短线"], ["flank", "侧线"], ["capsule", "胶囊"], ["exam", "黑体"], ["left", "方块"], ["slim", "紧凑"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"], ["outline", "描边"], ["duo", "居中标签"],
-    ["playful", "圆标签"], ["kaiti", "楷书"]],
-  3: [["standard", "标准", ["centered", "double"]], ["soft", "彩色", ["underline", "bar", "accent", "round", "duo", "flank", "weights"]], ["band", "虚线"], ["outline", "点线"], ["capsule", "浅底"], ["exam", "黑体"], ["left", "左齐"], ["slim", "紧凑"], ["slash", "斜标"],
-    ["playful", "圆润"], ["kaiti", "楷书"]],
-  4: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["underline", "主色"], ["exam", "楷体"], ["left", "黑体"], ["playful", "圆润"], ["kaiti", "楷书"]],
-  5: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["underline", "主色"], ["exam", "楷体"], ["left", "黑体"]],
-  6: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["underline", "主色"], ["exam", "楷体"], ["left", "黑体"]]
+  1: [["standard", "标准"], ["centered", "居中"], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "彩色", ["accent"]], ["weights", "粗细线"], ["bar", "竖条"], ["flank", "双线"],
+    ["left", "左齐"], ["soft", "浅底"], ["band", "上下线"], ["tag", "侧线"], ["capsule", "胶囊"], ["slash", "斜标"], ["round", "圆框"], ["duo", "双块"], ["outline", "描边"], ["playful", "波浪"]],
+  2: [["standard", "标准", ["centered"]], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "下划线"], ["accent", "短线"], ["double", "双线"], ["weights", "粗细线"], ["bar", "竖条"],
+    ["flank", "侧线"], ["left", "方块"], ["soft", "浅底"], ["band", "色带"], ["tag", "标签"], ["capsule", "胶囊"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"],
+    ["duo", "居中标签"], ["outline", "描边"], ["playful", "圆标签"]],
+  3: [["standard", "标准", ["centered", "double"]], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["left", "左齐"],
+    ["soft", "彩色", ["underline", "bar", "accent", "round", "duo", "flank", "weights"]], ["band", "虚线"], ["capsule", "浅底"], ["slash", "斜标"], ["outline", "点线"], ["playful", "圆润"]],
+  4: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["kaiti", "楷书"], ["underline", "主色"], ["left", "黑体"], ["playful", "圆润"]],
+  5: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["underline", "主色"], ["left", "黑体"]],
+  6: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["underline", "主色"], ["left", "黑体"]]
 };
 /** The two lowest levels, which no preset draws, take 标题 3's looks a little smaller. */
 const LOWER_SIZES: Readonly<Record<number, string>> = { 5: "10.5pt", 6: "10pt" };

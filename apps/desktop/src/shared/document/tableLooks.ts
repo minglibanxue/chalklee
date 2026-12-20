@@ -12,13 +12,13 @@ export const CHALKLEE_TABLE_LOOKS: ReadonlyArray<{ id: ChalkLeeTableLook; name: 
 /** The looks to choose from: each way of drawing, and the ones with a header in white on its colour or lines between the rows. */
 export const CHALKLEE_TABLE_STYLES: ReadonlyArray<{ id: string; name: string; style: Pick<ChalkLeeTableStyle, "filled" | "ruled"> & { look: ChalkLeeTableLook } }> = [
   { id: "grid", name: "网格", style: { look: "grid" } },
+  { id: "frame", name: "外框", style: { look: "frame" } },
   { id: "threeLine", name: "三线", style: { look: "threeLine" } },
   { id: "ruled", name: "横线", style: { look: "threeLine", ruled: true } },
   { id: "header", name: "表头", style: { look: "header" } },
   { id: "filled", name: "色块表头", style: { look: "header", filled: true } },
   { id: "stripes", name: "斑马", style: { look: "stripes" } },
-  { id: "filledStripes", name: "色块斑马", style: { look: "stripes", filled: true } },
-  { id: "frame", name: "外框", style: { look: "frame" } }
+  { id: "filledStripes", name: "色块斑马", style: { look: "stripes", filled: true } }
 ];
 
 /** A style drawn as one of the looks above, its colour and where its header is kept. */

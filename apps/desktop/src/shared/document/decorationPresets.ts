@@ -12,12 +12,12 @@ type Draw = (width: number, height: number, colours: Colours) => string;
 
 const r = (value: number) => Math.round(value * 10) / 10;
 
-/** An L in each corner, a second finer one inside it, and a small square where they turn. */
+/** An L in each corner, a second finer one inside it, and a small square where they turn; its foot ends before a header's first words. */
 const corners: Draw = (W, H, { p, s }) => {
-  const inset = 16, arm = Math.min(W, H) * .1, gap = 4;
+  const inset = 16, arm = Math.min(W, H) * .1, foot = Math.min(arm, 36), gap = 4;
   return [[inset, inset, 1, 1], [W - inset, inset, -1, 1], [inset, H - inset, 1, -1], [W - inset, H - inset, -1, -1]].map(([x, y, sx, sy]) =>
-    `<path d="M${r(x)} ${r(y + sy * arm)}V${r(y)}H${r(x + sx * arm)}" fill="none" stroke="${p.strong}" stroke-width="1.2"/>`
-    + `<path d="M${r(x + sx * gap)} ${r(y + sy * (arm - gap * 2))}V${r(y + sy * gap)}H${r(x + sx * (arm - gap * 2))}" fill="none" stroke="${p.line}" stroke-width=".6"/>`
+    `<path d="M${r(x)} ${r(y + sy * arm)}V${r(y)}H${r(x + sx * foot)}" fill="none" stroke="${p.strong}" stroke-width="1.2"/>`
+    + `<path d="M${r(x + sx * gap)} ${r(y + sy * (arm - gap * 2))}V${r(y + sy * gap)}H${r(x + sx * (foot - gap * 2))}" fill="none" stroke="${p.line}" stroke-width=".6"/>`
     + `<rect x="${r(x + sx * gap * 2 - 1.6)}" y="${r(y + sy * gap * 2 - 1.6)}" width="3.2" height="3.2" fill="${s.strong}" transform="rotate(45 ${r(x + sx * gap * 2)} ${r(y + sy * gap * 2)})"/>`).join("");
 };
 
@@ -183,24 +183,24 @@ const dotGrid: Draw = (W, H, { p }) => {
 
 export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; draw: Draw }[] = [
   { id: "corners", name: "角线", draw: corners },
-  { id: "flowers", name: "花角", draw: flowers },
-  { id: "waves", name: "波浪", draw: waves },
-  { id: "band", name: "色带", draw: band },
-  { id: "side", name: "侧条", draw: side },
-  { id: "dots", name: "圆点", draw: dots },
   { id: "frame", name: "页框", draw: frame },
   { id: "folds", name: "折角", draw: folds },
-  { id: "stripes", name: "斜纹", draw: stripes },
+  { id: "side", name: "侧条", draw: side },
+  { id: "band", name: "色带", draw: band },
   { id: "bookmark", name: "书签", draw: bookmark },
   { id: "ruler", name: "直尺", draw: ruler },
-  { id: "geometry", name: "几何", draw: geometry },
-  { id: "sprigs", name: "叶枝", draw: sprigs },
-  { id: "stars", name: "星星", draw: stars },
-  { id: "clouds", name: "云朵", draw: clouds },
+  { id: "waves", name: "波浪", draw: waves },
   { id: "flows", name: "流线", draw: flows },
+  { id: "stripes", name: "斜纹", draw: stripes },
+  { id: "dot-grid", name: "点阵", draw: dotGrid },
+  { id: "dots", name: "圆点", draw: dots },
   { id: "rings", name: "圆环", draw: rings },
   { id: "bubbles", name: "气泡", draw: bubbles },
-  { id: "dot-grid", name: "点阵", draw: dotGrid }
+  { id: "geometry", name: "几何", draw: geometry },
+  { id: "flowers", name: "花角", draw: flowers },
+  { id: "sprigs", name: "叶枝", draw: sprigs },
+  { id: "stars", name: "星星", draw: stars },
+  { id: "clouds", name: "云朵", draw: clouds }
 ];
 
 const PRESET = "chalklee-decoration";
