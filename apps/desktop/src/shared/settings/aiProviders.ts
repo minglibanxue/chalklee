@@ -3,7 +3,7 @@ export type AiApiStyle = "openai-completions" | "openai-responses" | "anthropic-
 export type AiProxyMode = "direct" | "system" | "custom";
 
 export type AiProviderId =
-  | "qianwen" | "qianwen-token-plan" | "bailian-token-plan" | "bailian" | "deepseek" | "moonshot" | "zhipu" | "volcengine" | "tokenhub" | "minimax" | "siliconflow"
+  | "qianwen" | "qianwen-token-plan" | "bailian-token-plan" | "bailian" | "deepseek" | "moonshot" | "zhipu" | "volcengine" | "tokenhub" | "dtmaas" | "minimax" | "siliconflow"
   | "openai" | "anthropic" | "gemini" | "openrouter"
   | "ollama" | "openai-compatible" | "anthropic-compatible" | "custom" | AiCliProviderId;
 
@@ -30,6 +30,8 @@ export interface AiProviderPreset {
   regions?: readonly AiProviderRegion[];
   /** Address used when the provider has a single site; with regions, the region's address. */
   baseUrl: string;
+  /** Some services list models at a separate path on the preset host. */
+  modelListPath?: string;
   /** Wire formats the provider accepts; the form only offers a choice when there is more than one. */
   apis: readonly AiApiStyle[];
   model: string;
@@ -186,6 +188,14 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
       { baseUrl: "https://tokenhub-intl.tencentmaas.com/v1", keyUrl: "https://console.cloud.tencent.com/tokenhub/apikey" }),
     baseUrl: "https://tokenhub.tencentmaas.com/v1", apis: OPENAI_APIS,
     model: "hy4-flash", models: ["hy4-flash", "hy4", "deepseek/deepseek-flash"], keyRequired: true
+  },
+  {
+    id: "dtmaas", official: true, label: "蚂蚁数科 DTMaaS", mark: "蚂", description: "蚂蚁数科大模型服务平台，支持百灵、千问等模型",
+    baseUrl: "https://maas-api.antdigital.com/v1", apis: OPENAI_APIS,
+    // /v1/models uses Anthropic pagination. The OpenAI listing returns every model available to this key.
+    modelListPath: "/compatible-mode/v1/models",
+    model: "ling-3.2-flash", models: ["ling-3.2-flash", "ling-3.2-air", "qwen3.8-flash"],
+    keyRequired: true, keyUrl: "https://maas.antdigital.com/console/apiKey"
   },
   {
     id: "openrouter", label: "OpenRouter", mark: "R", description: "一个 Key 使用多家模型",
@@ -381,7 +391,8 @@ export const AI_SETUP_PROVIDERS: readonly AiSetupProvider[] = [
   { id: "volcengine", label: "火山方舟", places: [{ provider: "volcengine", region: "cn" }, { provider: "volcengine", region: "global" }], consoleUrl: "https://console.volcengine.com/ark" },
   { id: "moonshot", label: "Kimi", places: [{ provider: "moonshot", region: "cn" }, { provider: "moonshot", region: "global" }], consoleUrl: "https://platform.moonshot.cn/" },
   { id: "zhipu", label: "智谱", places: [{ provider: "zhipu", region: "cn" }, { provider: "zhipu", region: "global" }], consoleUrl: "https://open.bigmodel.cn/" },
-  { id: "tokenhub", label: "腾讯云", places: [{ provider: "tokenhub", region: "cn" }, { provider: "tokenhub", region: "global" }], consoleUrl: "https://console.cloud.tencent.com/tokenhub" }
+  { id: "tokenhub", label: "腾讯云", places: [{ provider: "tokenhub", region: "cn" }, { provider: "tokenhub", region: "global" }], consoleUrl: "https://console.cloud.tencent.com/tokenhub" },
+  { id: "dtmaas", label: "蚂蚁数科", places: [{ provider: "dtmaas" }], consoleUrl: "https://maas.antdigital.com/console" }
 ];
 /** The listed service a saved configuration belongs to, if any. */
 export const aiSetupProviderFor = (provider: string | undefined) =>

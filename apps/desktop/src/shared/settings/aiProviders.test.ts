@@ -29,7 +29,7 @@ describe("AI provider catalog", () => {
     expect(aiProviderPreset("gemini").apis).toEqual(["openai-completions"]);
     expect(aiProviderPreset("openai-compatible").apis).toEqual(["openai-completions", "openai-responses"]);
     expect(aiProviderPreset("openai").apis[0]).toBe("openai-responses");
-    expect(AI_PROVIDER_PRESETS.filter(preset => preset.apis.length > 1).map(preset => preset.id)).toEqual(["openai", "tokenhub", "openai-compatible", "custom"]);
+    expect(AI_PROVIDER_PRESETS.filter(preset => preset.apis.length > 1).map(preset => preset.id)).toEqual(["openai", "tokenhub", "dtmaas", "openai-compatible", "custom"]);
     for (const preset of AI_PROVIDER_PRESETS) expect(preset.baseUrl).toBe(preset.regions?.[0]?.baseUrl ?? preset.baseUrl);
   });
 

@@ -475,8 +475,11 @@ export async function draftAiCredentials(draft: AiServiceDraft, requireModel: bo
 export async function listAiModels(draft: AiServiceDraft): Promise<string[]> {
   if (isAiCliProvider(draft.provider)) return listCliModels(draft.provider, normalizeCliCommand(draft.command));
   const [credentials] = await draftAiCredentials(draft, false);
+  const preset = aiProviderPreset(draft.provider);
   const anthropic = credentials.api === "anthropic-messages";
-  const url = anthropic ? `${credentials.baseUrl}/v1/models?limit=1000` : `${credentials.baseUrl}/models`;
+  const url = preset.modelListPath && credentials.baseUrl === preset.baseUrl
+    ? new URL(preset.modelListPath, credentials.baseUrl).href
+    : anthropic ? `${credentials.baseUrl}/v1/models?limit=1000` : `${credentials.baseUrl}/models`;
   const headers: Record<string, string> = anthropic
     ? { "x-api-key": credentials.apiKey, "anthropic-version": "2023-06-01" }
     : { Authorization: `Bearer ${credentials.apiKey}` };

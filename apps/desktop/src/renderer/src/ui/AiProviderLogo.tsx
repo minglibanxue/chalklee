@@ -12,6 +12,7 @@ import qwen from "../assets/ai-providers/qwen-color.svg";
 import alibabacloud from "../assets/ai-providers/alibabacloud-color.svg";
 import volcengine from "../assets/ai-providers/volcengine-color.svg";
 import tencentcloud from "../assets/ai-providers/tencentcloud-color.svg";
+import antgroup from "../assets/ai-providers/antgroup-color.svg";
 import siliconcloud from "../assets/ai-providers/siliconcloud-color.svg";
 import openrouter from "../assets/ai-providers/openrouter.svg";
 import ollama from "../assets/ai-providers/ollama.svg";
@@ -39,6 +40,7 @@ const LOGOS: Record<AiProviderId, { src: string; monochrome?: boolean } | null> 
   "bailian-token-plan": { src: alibabacloud },
   volcengine: { src: volcengine },
   tokenhub: { src: tencentcloud },
+  dtmaas: { src: antgroup },
   siliconflow: { src: siliconcloud },
   openrouter: { src: openrouter, monochrome: true },
   ollama: { src: ollama, monochrome: true },

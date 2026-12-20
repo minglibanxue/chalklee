@@ -494,7 +494,8 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
   const clearEnteredKey = () => { setApiKey(""); setStoredKey(null); setShowKey(false); setKeyTouched(false); };
   const chooseProvider = (provider: AiProviderId) => {
     if (provider === providerOption) return;
-    if (provider === "qianwen" || providerOption === "qianwen") clearEnteredKey();
+    // Opening the model list can send the entered key to the selected provider.
+    clearEnteredKey();
     setForm(current => withAutoName({ ...current, ...providerFields(defaultProviderPlan(provider)) }));
     changed();
   };

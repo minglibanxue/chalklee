@@ -1064,6 +1064,27 @@ describe("settings window", () => {
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "qianwen-token-plan", api: "openai-completions", baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", models: ["qwen4-max"], apiKey: "sk-sp-test" }));
   });
 
+  it("adds DTMaaS with its own key and offers visual models before fetching the account list", async () => {
+    const { chalkLee } = await mount();
+    await addFromMenu();
+    const field = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] input`)!;
+    await type(field("ai-key"), "sk-previous");
+    await click(trigger("ai-provider"));
+    await pick("蚂蚁数科 DTMaaS");
+    expect(field("ai-key").value).toBe("");
+    expect(container.querySelector('[data-setting-id="ai-key"] a')?.getAttribute("href")).toBe("https://maas.antdigital.com/console/apiKey");
+    expect(field("ai-model").value).toBe("ling-3.2-flash");
+    expect(await menu("ai-model")).toEqual(expect.arrayContaining(["ling-3.2-air", "qwen3.8-flash"]));
+    expect(chalkLee.listAiModels).not.toHaveBeenCalled();
+    await pick("ling-3.2-air");
+    await type(field("ai-key"), "sk-maas");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "dtmaas", api: "openai-completions", baseUrl: "https://maas-api.antdigital.com/v1",
+      name: "ling-3.2-air", models: ["ling-3.2-air"], apiKey: "sk-maas"
+    }));
+  });
+
   it("defaults regional providers to China Mainland when chosen, without changing an existing international configuration", async () => {
     const chalkLee = api();
     chalkLee.listAiServices.mockResolvedValue({ ...services, services: [{ ...services.services[0], provider: "moonshot", baseUrl: "https://api.moonshot.ai/v1", name: "国际 Kimi", models: ["kimi-k3"] }] });

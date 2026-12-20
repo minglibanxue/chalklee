@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { aiProviderPreset } from "../../shared/settings/aiProviders";
 
 const electron = vi.hoisted(() => ({ userData: "", proxyFetch: vi.fn(), setProxy: vi.fn(async () => {}) }));
 vi.mock("electron", () => ({
@@ -483,6 +484,25 @@ lines.on("line", async line => {
     expect(fetchMock).toHaveBeenLastCalledWith("https://api.anthropic.com/v1/models?limit=1000", expect.objectContaining({ headers: { "x-api-key": "sk-ant", "anthropic-version": "2023-06-01" } }));
     fetchMock.mockResolvedValueOnce(new Response("not found", { status: 404 }));
     await expect(listAiModels(draft({ apiKey: "sk-list" }))).rejects.toThrow("检查服务地址和接口格式");
+  });
+
+  it("uses the full DTMaaS model list only at its preset address and keeps inference on /v1", async () => {
+    const preset = aiProviderPreset("dtmaas");
+    const config = draft({ provider: preset.id, name: "", baseUrl: preset.baseUrl, models: [preset.model], apiKey: "sk-maas" });
+    const fetchMock = vi.fn(async () => Response.json({ data: [{ id: "ling-3.2-air" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await listAiModels(config)).toEqual(["ling-3.2-air"]);
+    expect(fetchMock).toHaveBeenLastCalledWith("https://maas-api.antdigital.com/compatible-mode/v1/models",
+      expect.objectContaining({ headers: { Authorization: "Bearer sk-maas" } }));
+    await saveAiService(config);
+    for (const purpose of ["assistant", "conversion"] as const) {
+      expect(await getAiCredentials(purpose)).toMatchObject({
+        provider: "dtmaas", api: "openai-completions", baseUrl: "https://maas-api.antdigital.com/v1", model: "ling-3.2-flash"
+      });
+    }
+    await listAiModels({ ...config, baseUrl: "https://school.example/ai/v1", apiKey: "sk-school" });
+    expect(fetchMock).toHaveBeenLastCalledWith("https://school.example/ai/v1/models",
+      expect.objectContaining({ headers: { Authorization: "Bearer sk-school" } }));
   });
 
   it("normalizes pasted addresses for each wire format", () => {
