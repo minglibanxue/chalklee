@@ -157,6 +157,14 @@ img.ProseMirror-separator {
 .chalklee-editor-content:not(:is([data-layout-sample="true"], [data-typesetting="true"]) *) [contenteditable="true"]:not([data-node-view-content], [data-node-view-content-react]) {
   caret-color: var(--cm-theme-accent-strong);
 }
+/* Safari on iPad and iPhone, the only browser with -webkit-touch-callout, draws the caret in the color of the whole
+   editor, not of the text it is in. A question or picture taken whole has none. The blocks keep the color above, and the
+   selectors stay plain, so showing and hiding the caret does not restyle the paper. */
+@supports (-webkit-touch-callout: none) {
+  .chalklee-editor-content { caret-color: var(--cm-theme-accent-strong); }
+  .chalklee-editor-content.ProseMirror-hideselection { caret-color: transparent; }
+  .chalklee-editor-content > * { caret-color: transparent; }
+}
 
 /* Electron 44's Chromium supports wrapped multicol rows. Each row is one
    physical sheet; row-gap includes both margins and the space between sheets. */
