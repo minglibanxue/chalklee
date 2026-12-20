@@ -67,7 +67,7 @@ if (process.argv[2] === "delete") {
   require("node:fs").appendFileSync(sessions, "delete " + process.argv.slice(3).join(" ") + "\n");
   process.exit(0);
 }
-// Its sign-in status, as 2.40.2 prints it.
+// A signed-in account can still be out of requests.
 if (process.argv[2] === "auth") {
   assert.deepEqual(process.argv.slice(3), ["status", "--verify"]);
   if (process.env.FAKE_CLI_SCENARIO === "login") { console.log("login_required: 当前未登录"); process.exit(1); }
@@ -88,6 +88,7 @@ const send = value => console.log(JSON.stringify({jsonrpc:"2.0", ...value}));
 const sessionId = "test";
 const update = update => send({method:"session/update",params:{sessionId,update}});
 const scenario = process.env.FAKE_CLI_SCENARIO;
+const connection = scenario === "connected" || scenario === "quota";
 const images = scenario === "picture" || scenario === "skipped";
 const modern = scenario !== "picture";
 const metadata = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "doubao", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
@@ -106,12 +107,16 @@ const call = async (id,method,params) => {
 createInterface({ input: process.stdin }).on("line", async line => {
   const {id,method,params,result} = JSON.parse(line);
   if (method === "initialize") {
-    assert.deepEqual(process.argv.slice(2), ["acp","serve","--permission-mode","default"]);
-    if (process.env.FAKE_CLI_SCENARIO === "login") return send({id,error:{code:-32000,message:"login_required: 当前未登录"}});
+    if (scenario === "login") return send({id,error:{code:-32000,message:"login_required: 当前未登录"}});
+    assert.deepEqual(process.argv.slice(2), ["acp","serve","--permission-mode","default",...(connection ? ["--model","4"] : [])]);
     send({id,result:{protocolVersion:1}});
   } else if (method === "session/new") {
     assert.deepEqual(require("node:fs").readdirSync(params.cwd), []);
     folder = params.cwd;
+    if (connection) {
+      assert.deepEqual(params.mcpServers, []);
+      return send({id,result:{sessionId,modes:{currentModeId:"default"}}});
+    }
     [server] = params.mcpServers;
     relay = spawn(server.command,server.args,{env:Object.fromEntries(server.env.map(({name,value})=>[name,value]))});
     replies = createInterface({input:relay.stdout})[Symbol.asyncIterator]();
@@ -137,6 +142,12 @@ createInterface({ input: process.stdin }).on("line", async line => {
     send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});
   } else if (method === "session/prompt") {
     require("node:fs").appendFileSync(sessions, "asked " + folder + "\n");
+    if (connection) {
+      assert.ok(params.prompt[0].text.includes("请只回复：连接成功"));
+      if (scenario === "quota") return send({id,error:{code:-32001,message:"Too many requests"}});
+      for (const text of ["连接","成功"]) update({sessionUpdate:"agent_message_chunk",content:{type:"text",text}});
+      return;
+    }
     if (images) {
       if (scenario === "skipped") {
         relay.stdin.end();
@@ -361,16 +372,17 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     await expect(test("signed-out-reply")).rejects.toThrow("Claude Code CLI 尚未登录");
   });
 
-  it("passes Doubao's connection test on its sign-in status without asking it anything", async () => {
+  it("tests the selected Doubao model with a message and cleans up the test session", async () => {
     const command = path.join(bin, "doubao");
     await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
-    const test = () => testCliConnection({ provider: "doubao-cli", command, model: "default", openRun: createMcp => server.registerRun(createMcp), signal: AbortSignal.timeout(10_000), searchPath: path.dirname(process.execPath) });
-    await expect(test()).resolves.toBe("连接成功");
-    // Not signed in, it is asked, which says so.
-    process.env.FAKE_CLI_SCENARIO = "login";
-    await expect(test()).rejects.toThrow("doubao login");
-    // Neither run asked a question that would stay in the teacher's account.
-    await expect(readFile(`${log}.doubao`, "utf8")).rejects.toThrow();
+    const test = (scenario: string) => {
+      process.env.FAKE_CLI_SCENARIO = scenario;
+      return testCliConnection({ provider: "doubao-cli", command, model: "4", openRun: createMcp => server.registerRun(createMcp), signal: AbortSignal.timeout(10_000), searchPath: path.dirname(process.execPath) });
+    };
+    await expect(test("connected")).resolves.toBe("连接成功");
+    await vi.waitFor(async () => expect(await readFile(`${log}.doubao`, "utf8")).toContain("delete 900 --yes"));
+    await expect(test("quota")).rejects.toThrow("额度已用完");
+    await expect(test("login")).rejects.toThrow("doubao login");
   });
 
   it("says when the tool is not installed where the configuration says", async () => {

@@ -71,17 +71,6 @@ async function sweep() {
   }
 }
 
-/**
- * Whether Doubao says it is signed in, found without asking it anything: asking would keep a session in the teacher's
- * account and count against the requests it allows. Signed in, 2.40.2 prints the account's user ID; anything else is
- * left to a question, which says what is wrong.
- */
-export async function doubaoSignedIn(program: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<boolean> {
-  const lines: string[] = [];
-  const exit = await runCliProcess({ program, env, args: ["auth", "status", "--verify"], cwd: os.tmpdir(), stdin: "", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), onLine: line => lines.push(line) });
-  return !exit.aborted && exit.code === 0 && lines.some(line => /用户\s*ID/i.test(line));
-}
-
 export const doubaoRpc = (value: object) => JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n";
 export const doubaoRequest = (id: number, method: string, params: object) => doubaoRpc({ id, method, params });
 const rpc = doubaoRpc, request = doubaoRequest;
