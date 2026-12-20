@@ -3,7 +3,7 @@ import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 /** Controls and helpers that belong to editing, never to the pages shown to a class. */
 const EDITING_CONTROLS = [
   ".chalklee-question-object-head > :not([data-number-mode])", ".chalklee-box-head", ".chalklee-knowledge-layer", ".chalklee-question-settings", ".chalklee-image-tools", ".chalklee-image-resize-controls",
-  ".chalklee-table-tools", ".chalklee-math-edit-trigger", ".chalklee-option-empty-hint", ".ProseMirror-gapcursor", ".chalklee-page-number-label"
+  ".chalklee-table-tools", ".chalklee-math-tools", ".chalklee-option-empty-hint", ".ProseMirror-gapcursor", ".chalklee-page-number-label"
 ].join(", ");
 
 const PRESENTATION_KEYS = new Set(["Escape", "ArrowDown", "PageDown", " ", "Enter", "ArrowUp", "PageUp", "Backspace", "ArrowRight", "ArrowLeft", "Home", "End", "Tab"]);

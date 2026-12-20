@@ -284,6 +284,7 @@
 
 .chalklee-answer-lines-controls button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--cm-theme-hover-bg); }
 .chalklee-question-note-remove:hover { background: var(--cm-theme-hover-bg); }
+.ProseMirror .chalklee-math-tools > button:not(.danger):hover { color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg); }
 
 /* These controls float over the paper: the shared translucent hover fill sits on an opaque
    raised surface, so a page drawing beneath never shows through. */
@@ -293,8 +294,7 @@
     .chalklee-question-bar > button:not(.selected):not([aria-expanded="true"]):not(.chalklee-question-bar-delete),
     .chalklee-box-bar > button:not(.selected):not(.chalklee-box-bar-delete),
     .chalklee-knowledge-bar > button:not(.selected):not([aria-expanded="true"]):not(.chalklee-knowledge-bar-delete),
-    .chalklee-question-add > button,
-    .chalklee-math-edit-trigger
+    .chalklee-question-add > button
   ):not(:disabled):hover {
     background: linear-gradient(var(--cm-theme-hover-bg), var(--cm-theme-hover-bg)), var(--cm-ui-surface-raised);
   }

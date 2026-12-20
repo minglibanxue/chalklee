@@ -4,6 +4,24 @@ import { requestChalkLeeMathEdit } from "./mathEditing";
 import { bindPaperToolScale } from "./viewport";
 import { drawPaperFormula } from "./paperFormulas";
 
+const SVG = "http://www.w3.org/2000/svg";
+// lucide "trash-2", the icon other things on the paper are deleted with.
+const TRASH = ["M3 6h18", "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6", "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2", "M10 11v6", "M14 11v6"];
+
+function trashIcon() {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [name, value] of Object.entries({
+    width: "15", height: "15", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.9",
+    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"
+  })) svg.setAttribute(name, value);
+  for (const d of TRASH) {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 /** The formula is static on the paper. The editing panel opens only on request. */
 export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererProps): NodeView {
   if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) {
@@ -14,6 +32,9 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
     if (typeof position !== "number") return;
     editor.commands.setNodeSelection(position);
     requestChalkLeeMathEdit(editor, { kind: "edit", position });
+  }, () => {
+    const position = getPos();
+    if (typeof position === "number") editor.chain().focus().setNodeSelection(position).deleteSelection().run();
   });
 }
 
@@ -21,7 +42,7 @@ export function readOnlyMathView(node: NodeViewRendererProps["node"]): NodeView 
   return mathView(node);
 }
 
-function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRendererProps["editor"], edit?: () => void): NodeView {
+function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRendererProps["editor"], edit?: () => void, remove?: () => void): NodeView {
   const inline = node.type.name === "mathInline";
   const tag = inline ? "span" : "div";
   const dom = document.createElement(tag);
@@ -62,7 +83,17 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
     edit();
   });
 
-  let trigger: HTMLButtonElement | undefined;
+  let tools: HTMLSpanElement | undefined;
+  const toolButton = (label: string, run: () => void) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      run();
+    });
+    return button;
+  };
   let unbindScale: (() => void) | undefined;
   return {
     dom,
@@ -78,36 +109,44 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
     selectNode() {
       dom.classList.add("ProseMirror-selectednode");
       formula.classList.add("selected");
-      if (trigger) return;
-      trigger = document.createElement("button");
-      trigger.type = "button";
-      trigger.className = "chalklee-math-edit-trigger";
-      trigger.setAttribute("contenteditable", "false");
-      trigger.setAttribute("aria-label", "编辑公式");
-      trigger.setAttribute("aria-haspopup", "dialog");
-      trigger.textContent = "编辑";
-      trigger.addEventListener("mousedown", event => {
+      if (tools) return;
+      tools = document.createElement("span");
+      tools.className = "chalklee-math-tools";
+      tools.setAttribute("contenteditable", "false");
+      tools.setAttribute("role", "toolbar");
+      tools.setAttribute("aria-label", "公式操作");
+      tools.addEventListener("mousedown", event => {
         event.preventDefault();
         event.stopPropagation();
       });
-      trigger.addEventListener("click", event => {
-        event.stopPropagation();
-        edit();
-      });
-      formula.append(trigger);
-      unbindScale = bindPaperToolScale(trigger, editor);
+      const write = toolButton("编辑公式", edit);
+      write.setAttribute("aria-haspopup", "dialog");
+      write.textContent = "编辑";
+      tools.append(write);
+      if (remove) {
+        const trash = toolButton("删除公式", remove);
+        trash.className = "danger";
+        trash.title = "删除公式（可撤销）";
+        trash.append(trashIcon());
+        const preview = (on: boolean) => () => formula.classList.toggle("is-delete-preview", on);
+        for (const name of ["mouseenter", "focus"]) trash.addEventListener(name, preview(true));
+        for (const name of ["mouseleave", "blur"]) trash.addEventListener(name, preview(false));
+        tools.append(trash);
+      }
+      formula.append(tools);
+      unbindScale = bindPaperToolScale(tools, editor);
     },
     deselectNode() {
       dom.classList.remove("ProseMirror-selectednode");
-      formula.classList.remove("selected");
+      formula.classList.remove("selected", "is-delete-preview");
       unbindScale?.();
       unbindScale = undefined;
-      trigger?.remove();
-      trigger = undefined;
+      tools?.remove();
+      tools = undefined;
     },
     destroy() { unbindScale?.(); },
-    stopEvent: event => Boolean(trigger?.contains(event.target as globalThis.Node)),
-    // The formula is atomic; its rendered glyphs and edit button never become document content.
+    stopEvent: event => Boolean(tools?.contains(event.target as globalThis.Node)),
+    // The formula is atomic; its rendered glyphs and buttons never become document content.
     ignoreMutation: () => true
   };
 }

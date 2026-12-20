@@ -393,11 +393,11 @@ img.ProseMirror-separator {
    ::before (frame) and .chalklee-question-object-head (toolbars) instead. */
 
 /*
- * The page clip makes the editing surface one layer, under the header and footer layer (z-index 3). While a picture is
- * selected it goes above, so the part of its toolbar in the page margin can be clicked; the rest of the margin is not
+ * The page clip makes the editing surface one layer, under the header and footer layer (z-index 3). While a picture or
+ * a formula is selected it goes above, so the part of its toolbar in the page margin can be clicked; the rest of the margin is not
  * the surface's and stays the header's.
  */
-.chalklee-editor-surface:has(.chalklee-image-node.selected) {
+.chalklee-editor-surface:has(.chalklee-image-node.selected, .chalklee-math-tools) {
   z-index: 4;
 }
 

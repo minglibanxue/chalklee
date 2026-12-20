@@ -41,9 +41,8 @@ export function ChalkLeeMathEditingHost({ editor, active, onSave, onNotice }: {
     if (!current || editor.isDestroyed) return;
     sessionRef.current = null;
     setSession(null);
-    // A formula emptied in the line is removed, as deleting its last character would.
-    const transaction = apply && (value.trim() || current.inPlace)
-      ? chalkLeeMathCommitTransaction(editor.state, current.target, value, focus, { side, removeEmpty: current.inPlace }) : null;
+    // A formula emptied is removed, as deleting its last character in the line would.
+    const transaction = apply ? chalkLeeMathCommitTransaction(editor.state, current.target, value, focus, { side, removeEmpty: true }) : null;
     if (transaction) {
       transaction.setMeta(chalkLeeInlineMathEditingKey, null);
       editor.view.dispatch(focus ? transaction.scrollIntoView() : transaction);
@@ -359,7 +358,7 @@ function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnc
         if (!action) return;
         event.preventDefault(); event.stopPropagation();
         if (action === "cancel") onCancel();
-        else if (readDraft().trim()) onCommit(readDraft(), true);
+        else if (!inserting || readDraft().trim()) onCommit(readDraft(), true);
       }} />
     <div className="chalklee-math-input-hint" id={`${id}-hint`}>直接输入公式，Tab 切换占位 · Alt+Enter 添加方程组行</div>
     <button ref={sourceToggleRef} type="button" className="chalklee-math-source-toggle" aria-expanded={sourceOpen} aria-controls={`${id}-source`}
@@ -375,13 +374,13 @@ function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnc
           const action = chalkLeeMathEditorKeyAction(event.nativeEvent, "source");
           if (!action) return;
           event.preventDefault(); event.stopPropagation();
-          if (action === "cancel") onCancel(); else if (draft.trim()) onCommit(event.currentTarget.value, true);
+          if (action === "cancel") onCancel(); else if (!inserting || draft.trim()) onCommit(event.currentTarget.value, true);
         }} />
     </label> : null}
     <div className="chalklee-math-editor-actions">
       <span>{sourceOpen ? "⌘/Ctrl+Enter 完成" : "Enter 完成"} · Esc 取消</span>
       <button type="button" onClick={onCancel}>取消</button>
-      <button ref={doneRef} type="button" className="primary" disabled={!draft.trim()} onClick={() => onCommit(readDraft(), true)}><Check size={14} />完成</button>
+      <button ref={doneRef} type="button" className="primary" disabled={inserting && !draft.trim()} onClick={() => onCommit(readDraft(), true)}><Check size={14} />完成</button>
     </div>
   </div>;
 }

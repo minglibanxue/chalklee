@@ -1532,7 +1532,7 @@ function chalkLeeRepeatedTableHeader(
     clone.classList.add("chalklee-page-repeat-header");
     clone.contentEditable = "false";
     clone.setAttribute("aria-hidden", "true");
-    clone.querySelectorAll("button, [role='toolbar'], .chalklee-image-tools, .chalklee-image-resize-controls, .chalklee-math-edit-trigger, .chalklee-math-editor")
+    clone.querySelectorAll("button, [role='toolbar'], .chalklee-image-tools, .chalklee-image-resize-controls, .chalklee-math-tools, .chalklee-math-editor")
       .forEach((element) => element.remove());
     for (const element of [clone, ...Array.from(clone.querySelectorAll<HTMLElement>("*"))]) {
       element.removeAttribute("id");

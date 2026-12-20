@@ -261,8 +261,10 @@ export const ChalkLeeEmptyRegionExtension = Extension.create({
   }
 });
 
-const QuestionStem = regionNode("questionStem", "questionBlock+", "stem");
-const QuestionMaterial = regionNode("questionMaterial", "questionBlock+", "material");
+// A paragraph first: emptied of its only formula or picture, a part keeps a line to write in, not an empty formula.
+const FILLED_PART = "paragraph questionBlock* | questionBlock+";
+const QuestionStem = regionNode("questionStem", FILLED_PART, "stem");
+const QuestionMaterial = regionNode("questionMaterial", FILLED_PART, "material");
 const QuestionAnswer = regionNode("questionAnswer", "questionBlock*", "answer");
 const QuestionAnalysis = regionNode("questionAnalysis", "questionBlock*", "analysis");
 
@@ -287,7 +289,7 @@ const OptionGroup = Node.create({
 
 const Option = Node.create({
   name: "option",
-  content: "questionBlock+",
+  content: FILLED_PART,
   isolating: true,
   addAttributes: () => ({
     ...commonIdAttribute,

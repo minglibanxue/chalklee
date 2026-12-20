@@ -13,11 +13,16 @@
   outline-offset: 2px;
 }
 
+/* Its buttons stay above the question's frame and the question before, as a selected picture's tools do (images.css).
+   Matched by the buttons, which only a selected formula has: formulas come and go by the hundred as a paper scrolls. */
+.chalklee-math-node.selected { z-index: 12; }
+.chalklee-question-object.is-editing:has(.chalklee-math-tools) { z-index: 14; }
+
 /* Specific enough to beat the editor's non-editable and shell-button resets. */
-.ProseMirror .chalklee-math-node > .chalklee-math-edit-trigger {
+.ProseMirror .chalklee-math-node > .chalklee-math-tools {
   position: absolute; right: 0; bottom: calc(100% + 6px);
-  /* A bar with one button: as tall as the others (26px button + 3px padding), same corners and weight. */
-  height: 33px; padding: 0 11px; white-space: nowrap;
+  display: flex; align-items: center; gap: 2px; box-sizing: border-box; width: max-content; padding: 3px;
+  text-indent: 0; white-space: nowrap;
   color: var(--cm-ui-text);
   border: 0.5px solid var(--cm-ui-border);
   border-radius: 8px; background: var(--cm-ui-surface-raised);
@@ -25,8 +30,22 @@
   box-shadow: var(--cm-ui-float-shadow);
   transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
   transform-origin: right bottom;
+}
+
+.ProseMirror .chalklee-math-tools > button {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  height: 26px; padding: 0 8px;
+  color: var(--cm-ui-text);
+  border: 0; border-radius: 5px; background: transparent;
+  font: inherit;
   cursor: pointer;
 }
+
+.ProseMirror .chalklee-math-tools > button.danger { width: 26px; padding: 0; color: var(--cm-ui-muted); }
+.ProseMirror .chalklee-math-tools > button.danger:is(:hover, :focus-visible) { color: var(--cm-ui-danger); background: var(--cm-ui-danger-surface); }
+.ProseMirror .chalklee-math-tools > button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
+
+.chalklee-math-node.selected.is-delete-preview { outline-color: var(--cm-ui-danger-border); }
 
 .chalklee-math-editor {
   display: none; position: fixed; inset: auto; z-index: 100; margin: 0;
@@ -153,7 +172,7 @@
 }
 .chalklee-inline-math-source:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .65); }
 @media print {
-  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-edit-trigger, .chalklee-inline-math-bar { display: none !important; }
+  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-tools, .chalklee-inline-math-bar { display: none !important; }
 }
 
 [data-chalklee-inline-math] {

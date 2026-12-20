@@ -465,7 +465,7 @@
   .chalklee-question-pick,
   .chalklee-box-head,
   .chalklee-line-insert,
-  .chalklee-math-edit-trigger
+  .chalklee-math-tools
 ) {
   display: none !important;
 }

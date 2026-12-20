@@ -27,7 +27,8 @@ const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "tabl
 export const ChalkLeeBoxNode = Node.create({
   name: "box",
   group: "block",
-  content: "(questionBlock | boxQuestion)+",
+  // A paragraph first, as in an option: emptied of its only formula or picture, a box keeps a line to write in.
+  content: "paragraph (questionBlock | boxQuestion)* | (questionBlock | boxQuestion)+",
   isolating: true,
   defining: true,
   selectable: true,

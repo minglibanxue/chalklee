@@ -179,6 +179,24 @@ describe("formulas written in the line", () => {
     expect(restored.doc.nodeAt(2)?.attrs.latex).toBe("x^2");
   });
 
+  it("removes an emptied formula standing on its own line, an option it was all of keeping a line to write in", () => {
+    const formula = schema.nodes.blockMath.create({ latex: "+" });
+    const stem = schema.nodes.questionStem.create(null, [paragraph("甲"), formula, paragraph("乙")]);
+    const options = schema.nodes.optionGroup.create(null, schema.nodes.option.create({ label: "A" }, formula));
+    const doc = schema.nodes.doc.create(null, schema.nodes.question.create(null, [stem, options]));
+    const formulas = (document: typeof doc) => { const found: number[] = []; document.descendants((node, position) => { if (node.type.name === "blockMath") found.push(position); }); return found; };
+    let state = EditorState.create({ schema, doc, plugins: [history()] });
+    for (const position of formulas(doc).reverse())
+      state = state.apply(chalkLeeMathCommitTransaction(state, chalkLeeMathTarget(state, { kind: "edit", position })!, "", true, { removeEmpty: true })!);
+    expect(formulas(state.doc)).toEqual([]);
+    expect(() => state.doc.check()).not.toThrow();
+    const [left, choices] = state.doc.firstChild!.children;
+    expect(left.children.map(node => node.textContent)).toEqual(["甲", "乙"]);
+    expect(choices.firstChild!.children.map(node => [node.type.name, node.childCount])).toEqual([["paragraph", 0]]);
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(formulas(state.doc)).toHaveLength(1);
+  });
+
   it("shows the field in the formula's place and follows edits elsewhere", () => {
     const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [schema.text("甲"), math(), schema.text("乙")]));
     let state = EditorState.create({ schema, doc, plugins: [chalkLeeInlineMathEditingPlugin()] });
