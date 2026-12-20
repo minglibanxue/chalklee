@@ -81,21 +81,28 @@ const frameOptions = (frames: readonly ChalkLeeBoxKindChoice[], more: boolean, o
 /** ＋ 新种类: the kind's name written in the menu itself. */
 const newKind = (value: string, group: string, placeholder: string, maxLength: number): AppSelectOption => ({ value, label: "新种类", group, action: true, input: { placeholder, maxLength } });
 
-/** The document's kinds of question, those every document offers and those the teacher added; then ＋ 新种类. */
+/**
+ * The document's kinds of question, those every document offers and those the teacher added; then ＋ 新种类. Beside
+ * each is how it numbers its first question, or, where `shortcut` writes them, its key, as beside the headings.
+ */
 function questionOptions(state: EditorState, remembered: readonly string[], valueOf: (category: number) => string, enabled: (category: number) => boolean, shortcut?: (digit: number) => string): AppSelectOption[] {
   const keyed = shortcut ? chalkLeeKeyedQuestionKinds(state.doc) : [];
-  const keyOf = (choice: string) => { const place = keyed.indexOf(choice); return shortcut && place >= 0 ? { title: `快捷键 ${shortcut(place)}` } : {}; };
+  const noted = (choice: string, number: string) => {
+    const place = keyed.indexOf(choice);
+    return shortcut ? { title: `题号如“${number}”`, ...(place >= 0 ? { meta: shortcut(place) } : {}) } : { meta: number };
+  };
   const listed = chalkLeeDocumentCategories(state.doc).map(category => ({
-    value: valueOf(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: QUESTIONS, disabled: !enabled(category),
-    ...keyOf(chalkLeeQuestionTypeValue(category))
+    value: valueOf(category), label: chalkLeeCategoryNameIn(state.doc, category), group: QUESTIONS, disabled: !enabled(category),
+    ...noted(chalkLeeQuestionTypeValue(category), chalkLeeCategoryFirstNumber(state.doc, category))
   }));
   const names = new Set(listed.map(option => option.label));
   const common = CHALKLEE_COMMON_QUESTION_KINDS.filter(kind => !names.has(kind.name));
   const disabled = !enabled(CHALKLEE_ORDINARY_CATEGORY + 1);
   return [...listed,
-    ...common.map(kind => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`, label: kind.name, meta: `${kind.name}${kind.numberStyle === "sub" ? "1-1" : "1"}`, group: QUESTIONS, disabled, ...keyOf(`${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`) })),
+    ...common.map(kind => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`, label: kind.name, group: QUESTIONS, disabled,
+      ...noted(`${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`, `${kind.name}${kind.numberStyle === "sub" ? "1-1" : "1"}`) })),
     ...remembered.filter(name => !names.has(name) && !common.some(kind => kind.name === name))
-      .map(name => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${name}`, label: name, meta: `${name}1`, group: QUESTIONS, disabled, removeLabel: FORGET })),
+      .map(name => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${name}`, label: name, group: QUESTIONS, disabled, removeLabel: FORGET, ...noted("", `${name}1`) })),
     ...disabled ? [] : [newKind(CHALKLEE_QUESTION_KIND_VALUE, QUESTIONS, "如跟踪训练", 8)]];
 }
 

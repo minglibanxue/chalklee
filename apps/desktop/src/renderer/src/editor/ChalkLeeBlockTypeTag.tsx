@@ -191,7 +191,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
   /** In 排版, the kind picked on the paper; the tags show only when it was picked on a block. */
   pick: ChalkLeeTypesetPick | null;
   shortcut(level: number): string;
-  /** How the key of the kind of question at this place in the menu is written, as ⌥1. */
+  /** How the key of the kind of question at this place in the menu is written, as ⌥1: a key for writing, not for 排版. */
   kindShortcut?(digit: number): string;
   /** How the key into 排版 is written. */
   typesetKey?: string;
@@ -384,7 +384,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
         value: block.type === "question" ? chalkLeeQuestionTypeValue(node.attrs.category) : block.type === "box" ? chalkLeeBoxKindReader(editor.state.doc)(node.attrs).key
           : chalkLeeParagraphTypeValue(read),
         options: block.type === "question"
-          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), look: block.look, typeset: typesetOfferRef.current, kinds: rememberedRef.current.question, shortcut: kindShortcutRef.current })
+          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), look: block.look, typeset: typesetOfferRef.current, kinds: rememberedRef.current.question, shortcut: typesetting ? undefined : kindShortcutRef.current })
           : block.type === "box" ? chalkLeeFramedTypeOptions(editor.state, block.at, { remembered: rememberedRef.current, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current })
           : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current }),
         middle,

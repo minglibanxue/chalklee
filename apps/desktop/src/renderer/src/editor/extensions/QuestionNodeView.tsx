@@ -742,10 +742,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
-          {manuallyNumbered ? <button type="button" title={`按顺序或种类自动编号，小题一起（${CLEAR_NUMBERS_KEY()}）`} aria-label="取消手动编号" onClick={run(() => withPosition(value => {
+          {manuallyNumbered ? <button type="button" title="按顺序或种类自动编号，小题一起" aria-label="取消手动编号" onClick={run(() => withPosition(value => {
             const current = editor.state.doc.nodeAt(value);
             if (current) clearChalkLeeManualNumbers(editor.view, [{ node: current, position: value }]);
-          }), true)}><ListRestart size={14} /><span>取消手动编号</span></button> : null}
+          }), true)}><ListRestart size={14} /><span>取消手动编号</span><kbd className="app-context-menu-shortcut" aria-hidden="true">{CLEAR_NUMBERS_KEY()}</kbd></button> : null}
           {inBox || (openWhiteboard && wholeQuestion) || removable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
           {inBox ? <button type="button" title="移到框外" aria-label="移到框外" onClick={run(() => withPosition(value => {
