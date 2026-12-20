@@ -113,6 +113,7 @@ describe("ChalkLee toolbar collapse levels", () => {
       strike: 30,
       superscript: 30,
       subscript: 30,
+      firstLineIndent: 30,
       indentIncrease: 30,
       indentDecrease: 30,
       lineIndentDivider: 7,

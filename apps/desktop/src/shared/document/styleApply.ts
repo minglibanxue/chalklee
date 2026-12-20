@@ -6,7 +6,7 @@ import { chalkLeeMarksWithoutFont } from "./textMarks";
  * inline style it writes, so taking a template's styles has to take them off, or the template would not show.
  */
 const DIRECT_BLOCK_ATTRS = [
-  "textAlign", "indentLeftPt", "indentRightPt", "firstLineIndentPt", "lineHeight", "spaceBeforePt", "spaceAfterPt"
+  "textAlign", "indentLeftPt", "indentRightPt", "firstLineIndentPt", "firstLineIndentChars", "lineHeight", "spaceBeforePt", "spaceAfterPt"
 ] as const;
 
 /** The block types a paragraph style covers; everything else — questions, boxes, tables — keeps its own look. */

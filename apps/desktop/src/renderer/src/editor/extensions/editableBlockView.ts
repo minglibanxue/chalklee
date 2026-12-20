@@ -1,9 +1,20 @@
 import type { NodeViewRendererProps } from "@tiptap/core";
-import { DOMSerializer } from "@tiptap/pm/model";
+import { DOMSerializer, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { NodeView } from "@tiptap/pm/view";
 
 const paragraphIds = ["id", "data-node-id"];
 const regionIds = ["data-node-id"];
+
+/**
+ * A paragraph's own 首行缩进 as CSS. One in characters counts those its line opens with, made larger or smaller from the
+ * toolbar or not: two characters stay two.
+ */
+export function chalkLeeFirstLineIndentCss(node: ProseMirrorNode): string | null {
+  const { firstLineIndentChars: characters, firstLineIndentPt: points } = node.attrs;
+  if (characters == null) return points == null ? null : `${points}pt`;
+  const size = node.type.name !== "paragraph" ? 0 : Number(node.firstChild?.marks.find(mark => mark.type.name === "textStyle")?.attrs.fontSizePt);
+  return size > 0 ? `${Math.round(characters * size * 100) / 100}pt` : `${characters}em`;
+}
 
 /** ProseMirror can reuse the question at a position when the questions after a
  * deletion change numbers. Let it reconcile the editable text in that block
@@ -31,6 +42,11 @@ export function editableBlockView({ node, view }: Pick<NodeViewRendererProps, "n
           if (separateFromQuestion) dom.setAttribute("data-separate-from-question", "true");
           else dom.removeAttribute("data-separate-from-question");
         }
+      }
+      // The paragraph is kept while its words change, and an indent in characters goes by their size.
+      if (paragraph && next.attrs.firstLineIndentChars != null) {
+        const indent = chalkLeeFirstLineIndentCss(next)!;
+        if (indent !== chalkLeeFirstLineIndentCss(previous)) (dom as HTMLElement).style.textIndent = indent;
       }
       if (!paragraph && (previous.childCount === 0) !== (next.childCount === 0)) {
         if (next.childCount === 0) dom.setAttribute("data-empty", "true");

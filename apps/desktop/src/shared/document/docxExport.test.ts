@@ -597,6 +597,7 @@ describe("editable Word export", () => {
     const set = (id: string, attrs: Record<string, unknown>) => ({ ...paragraph(id, id), attrs: { id, ...attrs } }) as ReturnType<typeof paragraph>;
     document.content.content = [
       paragraph("running", "running"), set("centred", { textAlign: "center" }), set("listed", { listType: "bullet" }), set("own", { firstLineIndentPt: 12 }),
+      set("characters", { firstLineIndentPt: 63, firstLineIndentChars: 6 }),
       { type: "table", attrs: { id: "t" }, content: [{ type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [paragraph("cell", "cell")] }] }] },
       { type: "box", attrs: { id: "b", styleRef: "box.method" }, content: [paragraph("knowledge", "knowledge")] }
     ];
@@ -615,6 +616,7 @@ describe("editable Word export", () => {
     expect(indents("centred").own).toContain('w:firstLineChars="0"');
     expect(indents("listed").own).toContain('w:firstLineChars="0"');
     expect(indents("own").own).toContain('w:firstLineChars="0" w:firstLine="240"');
+    expect(indents("characters").own).toContain('w:firstLineChars="600" w:firstLine="1260"');
     expect(indents("cell")).toEqual({ own: undefined, style: undefined });
     expect(indents("knowledge").style).toContain('w:leftChars="100"');
     expect(indents("knowledge").style).not.toContain("firstLineChars=\"200\"");

@@ -47,3 +47,11 @@ export const EmphasisDot = createLucideIcon("EmphasisDot", [
   ["path", { d: "M8 12h8", key: "bar" }],
   ["circle", { cx: "12", cy: "20.5", r: "1", fill: "currentColor", key: "dot" }]
 ]);
+
+/** 首行缩进: lucide's `indent-increase` with only the first line set in. */
+export const FirstLineIndent = createLucideIcon("FirstLineIndent", [
+  ["path", { d: "M21 6H12", key: "line-1" }],
+  ["path", { d: "M21 12.5H3", key: "line-2" }],
+  ["path", { d: "M21 19H3", key: "line-3" }],
+  ["path", { d: "m4 3 3 3-3 3", key: "arrow" }]
+]);

@@ -1,6 +1,6 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { editableBlockView } from "./editableBlockView";
+import { chalkLeeFirstLineIndentCss, editableBlockView } from "./editableBlockView";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { Fragment } from "@tiptap/pm/model";
 import { Decoration as PaperDecoration, DecorationSet, type Decoration } from "@tiptap/pm/view";
@@ -61,6 +61,7 @@ export const ChalkLeeParagraphNode = Node.create({
     indentLeftPt: { default: null },
     indentRightPt: { default: null },
     firstLineIndentPt: { default: null },
+    firstLineIndentChars: { default: null },
     listType: { default: null, rendered: false },
     listStart: { default: null, rendered: false, keepOnSplit: false },
     separateFromQuestion: {
@@ -82,7 +83,7 @@ export const ChalkLeeParagraphNode = Node.create({
     "data-pstyle": chalkLeeStyleKeyFor(node),
     "data-chalklee-list": node.attrs.listType,
     "data-chalklee-list-start": node.attrs.listStart,
-    style: paragraphStyle(node.attrs)
+    style: paragraphStyle(node.attrs, chalkLeeFirstLineIndentCss(node))
   }), 0]
 });
 
@@ -99,6 +100,7 @@ export const ChalkLeeHeadingNode = Node.create({
     indentLeftPt: { default: null },
     indentRightPt: { default: null },
     firstLineIndentPt: { default: null },
+    firstLineIndentChars: { default: null },
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
     spaceAfterPt: { default: null },
@@ -111,7 +113,7 @@ export const ChalkLeeHeadingNode = Node.create({
   renderHTML: ({ node, HTMLAttributes }) => [`h${node.attrs.level}`, mergeAttributes(HTMLAttributes, {
     "data-node-id": node.attrs.id,
     "data-pstyle": chalkLeeStyleKeyFor(node),
-    style: paragraphStyle(node.attrs)
+    style: paragraphStyle(node.attrs, chalkLeeFirstLineIndentCss(node))
   }), ["span", { class: "chalklee-heading-text" }, 0]],
   // A number typed at the start of a heading (第1讲, 一、) is a part of its own on the paper, which a look can draw apart.
   addProseMirrorPlugins: () => [new Plugin({
@@ -482,7 +484,7 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
   );
 }
 
-function paragraphStyle(attrs: Record<string, unknown>) {
+function paragraphStyle(attrs: Record<string, unknown>, firstLine: string | null) {
   const styles: string[] = [];
   if (attrs.listType === "ordered" && Number.isInteger(attrs.listStart) && Number(attrs.listStart) > 0) {
     styles.push(`counter-reset:chalklee-list-item ${Number(attrs.listStart) - 1}`);
@@ -490,7 +492,7 @@ function paragraphStyle(attrs: Record<string, unknown>) {
   if (attrs.textAlign) styles.push(`text-align:${attrs.textAlign}`);
   if (attrs.indentLeftPt != null) styles.push(`padding-left:${attrs.indentLeftPt}pt`);
   if (attrs.indentRightPt != null) styles.push(`padding-right:${attrs.indentRightPt}pt`);
-  if (attrs.firstLineIndentPt != null) styles.push(`text-indent:${attrs.firstLineIndentPt}pt`);
+  if (firstLine) styles.push(`text-indent:${firstLine}`);
   if (attrs.lineHeight != null) styles.push(`line-height:${attrs.lineHeight}`);
   if (attrs.spaceBeforePt != null) styles.push(`margin-top:${attrs.spaceBeforePt}pt`);
   if (attrs.spaceAfterPt != null) styles.push(`margin-bottom:${attrs.spaceAfterPt}pt`);

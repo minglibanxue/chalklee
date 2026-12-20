@@ -14,7 +14,7 @@ import { closeHistory, isHistoryTransaction, undoDepth } from "@tiptap/pm/histor
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, WandSparkles, X } from "lucide-react";
-import { DatabaseSearch, EmphasisDot } from "../ui/lucideBackports";
+import { DatabaseSearch, EmphasisDot, FirstLineIndent } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
@@ -68,7 +68,8 @@ import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageS
 import { chalkLeeBodySettingsTransaction, type ChalkLeeBodyPatch } from "./bodySettings";
 import { presentChalkLeePaper } from "./presentation";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
-import { ChalkLeeIndentRuler } from "./ChalkLeeIndentRuler";
+import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
+import { toggleChalkLeeFirstLineIndent } from "./firstLineIndent";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
@@ -633,7 +634,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [penHighlightColor, setPenHighlightColor] = useState("#FFFF00");
   const [indentMenuOpen, setIndentMenuOpen] = useState(false);
   const [alignmentMenuOpen, setAlignmentMenuOpen] = useState(false);
-  const [lastIndentAction, setLastIndentAction] = useState<"increase" | "decrease">("increase");
+  const [lastIndentAction, setLastIndentAction] = useState<"first" | "increase" | "decrease">("increase");
   const [lastAlignmentAction, setLastAlignmentAction] = useState<"left" | "center" | "right" | "justify">("center");
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const [overflowHost, setOverflowHost] = useState<HTMLDivElement | null>(null);
@@ -4981,6 +4982,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     : String(activeBlock.attrs.lineHeight);
   const toolbarOverflowHiddenSet = useMemo(() => new Set(toolbarOverflowHidden), [toolbarOverflowHidden]);
   const collapsedTriggerLevel: Partial<Record<ChalkLeeToolbarOverflowItem, number>> = { alignment: 1, indent: 2, fontSettings: 3 };
+  const indentSelection = (action: typeof lastIndentAction) => {
+    setLastIndentAction(action);
+    if (!editor) return;
+    if (action === "first") toggleChalkLeeFirstLineIndent(editor);
+    else adjustSelectedBlockIndent(editor, action === "increase" ? 18 : -18);
+  };
   const toolbarSlot = (id: ChalkLeeToolbarOverflowItem, children: React.ReactNode, panelEligible = true) => {
     const triggerLevel = collapsedTriggerLevel[id];
     const levelHidden = triggerLevel != null && toolbarCollapseLevel < triggerLevel;
@@ -5447,27 +5454,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           <LineHeightMenu editor={editor} activeLineHeight={activeLineHeight} />
           ))}
           <span className="chalklee-toolbar-item chalklee-toolbar-sub-separator" data-toolbar-item="lineIndentDivider" hidden={toolbarCollapseLevel > 1} aria-hidden="true" />
+          {flatSlot("firstLineIndent", "indent", 1, <ChalkLeeFirstLineIndentButton editor={editor} onClick={() => indentSelection("first")} />)}
           {flatSlot("indentIncrease", "indent", 1, (
-            <ToolbarButton label="增加缩进" active={false} disabled={!editor} onClick={() => {
-              setLastIndentAction("increase");
-              if (editor) adjustSelectedBlockIndent(editor, 18);
-            }}><IndentIncrease size={15} /></ToolbarButton>
+            <ToolbarButton label="增加缩进" active={false} disabled={!editor} onClick={() => indentSelection("increase")}><IndentIncrease size={15} /></ToolbarButton>
           ))}
           {flatSlot("indentDecrease", "indent", 1, (
-            <ToolbarButton label="减少缩进" active={false} disabled={!editor} onClick={() => {
-              setLastIndentAction("decrease");
-              if (editor) adjustSelectedBlockIndent(editor, -18);
-            }}><IndentDecrease size={15} /></ToolbarButton>
+            <ToolbarButton label="减少缩进" active={false} disabled={!editor} onClick={() => indentSelection("decrease")}><IndentDecrease size={15} /></ToolbarButton>
           ))}
           <span className="chalklee-toolbar-item chalklee-toolbar-sub-separator" data-toolbar-item="indentAlignDivider" hidden={toolbarCollapseLevel > 1} aria-hidden="true" />
           {toolbarSlot("indent", (
           <ToolbarSplitMenu
             menuRef={indentMenuRef}
             open={indentMenuOpen}
-            label={lastIndentAction === "increase" ? "增加缩进" : "减少缩进"}
-            icon={lastIndentAction === "increase" ? <IndentIncrease size={15} /> : <IndentDecrease size={15} />}
+            label={{ first: "首行缩进", increase: "增加缩进", decrease: "减少缩进" }[lastIndentAction]}
+            icon={lastIndentAction === "first" ? <FirstLineIndent size={15} /> : lastIndentAction === "increase" ? <IndentIncrease size={15} /> : <IndentDecrease size={15} />}
             disabled={!editor}
-            onMainClick={() => editor && adjustSelectedBlockIndent(editor, lastIndentAction === "increase" ? 18 : -18)}
+            onMainClick={() => indentSelection(lastIndentAction)}
             onToggle={() => {
               setIndentMenuOpen((value) => !value);
               setSaveMenuOpen(false);
@@ -5478,16 +5480,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               setHighlightColorMenuOpen(false);
             }}
           >
-            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => {
-              setLastIndentAction("increase");
-              if (editor) adjustSelectedBlockIndent(editor, 18);
-              setIndentMenuOpen(false);
-            }}><IndentIncrease size={15} /><span>增加缩进</span></button>
-            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => {
-              setLastIndentAction("decrease");
-              if (editor) adjustSelectedBlockIndent(editor, -18);
-              setIndentMenuOpen(false);
-            }}><IndentDecrease size={15} /><span>减少缩进</span></button>
+            <ChalkLeeFirstLineIndentButton menu editor={editor} onClick={() => { indentSelection("first"); setIndentMenuOpen(false); }} />
+            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { indentSelection("increase"); setIndentMenuOpen(false); }}><IndentIncrease size={15} /><span>增加缩进</span></button>
+            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { indentSelection("decrease"); setIndentMenuOpen(false); }}><IndentDecrease size={15} /><span>减少缩进</span></button>
           </ToolbarSplitMenu>
           ), false)}
           {(["left", "center", "right", "justify"] as const).map((alignment) => flatSlot(
@@ -5878,7 +5873,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor && !isSample ? <ChalkLeeLineInsertMenu editor={editor} active={active} imageBusy={insertingImage} onInsert={executeInsertCommand}
           onInsertTable={(rows, columns, target) => insertTable(rows, columns, target)} onInsertKnowledge={insertKnowledgeBlock} /> : null}
         {editor && !isSample && !typesetting ? <ChalkLeePartDeleteButton editor={editor} active={active} /> : null}
-        {editor && !isSample && !typesetting ? <ChalkLeeIndentRuler editor={editor} active={active && layoutVisible} paperRef={paperRef} /> : null}
         {editor && !isSample ? <ChalkLeeQuestionMergeButton editor={editor} active={active} /> : null}
         <div key="scrollbar-y" ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div key="scrollbar-x" ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />

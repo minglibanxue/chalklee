@@ -351,6 +351,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       props.hangingPt = listMarkerPt;
     } else if (attrs.firstLineIndentPt) {
       if (attrs.firstLineIndentPt < 0) props.hangingPt = -attrs.firstLineIndentPt; else props.firstLinePt = attrs.firstLineIndentPt;
+      props.firstLineChars = attrs.firstLineIndentChars;
     }
     // A line centred by hand stays in the middle, and an indent taken back to none is none.
     if (attrs.firstLineIndentPt === 0 || attrs.firstLineIndentPt == null && (attrs.textAlign === "center" || attrs.textAlign === "right")) props.ownFirst = true;

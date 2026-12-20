@@ -23,7 +23,7 @@ export type ChalkLeeToolbarOverflowItem = (typeof CHALKLEE_TOOLBAR_OVERFLOW_ORDE
 
 /** Flat buttons shown while the toolbar is wide; they fold into menu triggers as it narrows. */
 export const CHALKLEE_TOOLBAR_FLAT_STYLE_ITEMS = ["italic", "underline", "wavy", "emphasis", "strike", "superscript", "subscript"] as const;
-export const CHALKLEE_TOOLBAR_FLAT_INDENT_ITEMS = ["indentIncrease", "indentDecrease"] as const;
+export const CHALKLEE_TOOLBAR_FLAT_INDENT_ITEMS = ["firstLineIndent", "indentIncrease", "indentDecrease"] as const;
 export const CHALKLEE_TOOLBAR_FLAT_ALIGN_ITEMS = ["alignLeft", "alignCenter", "alignRight", "alignJustify"] as const;
 /** Intra-group dividers between the flat line-height/indent/alignment buttons. */
 export const CHALKLEE_TOOLBAR_FLAT_DIVIDER_ITEMS = ["lineIndentDivider", "indentAlignDivider"] as const;
@@ -287,7 +287,7 @@ export const CHALKLEE_TOOLBAR_VISUAL_ORDER: ChalkLeeToolbarItemId[] = [
   "add", "fontFamily", "fontSize", "bold",
   "italic", "underline", "wavy", "emphasis", "strike", "superscript", "subscript", "fontSettings",
   "textColor", "highlight", "bulletList", "orderedList",
-  "lineHeight", "indentIncrease", "indentDecrease", "indent",
+  "lineHeight", "firstLineIndent", "indentIncrease", "indentDecrease", "indent",
   "alignLeft", "alignCenter", "alignRight", "alignJustify", "alignment"
 ];
 

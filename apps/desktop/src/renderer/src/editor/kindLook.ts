@@ -19,8 +19,8 @@ import { chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, type ChalkLeeStylePatch 
  * apart in place — centred under a figure, indented as a sub-point — and keeps that: only its letters and spacing are
  * its kind's look.
  */
-const HEADING_BLOCK_LOOK = ["textAlign", "indentLeftPt", "indentRightPt", "firstLineIndentPt", "lineHeight", "spaceBeforePt", "spaceAfterPt"] as const;
-const BLOCK_LOOK = ["firstLineIndentPt", "lineHeight", "spaceBeforePt", "spaceAfterPt"] as const;
+const HEADING_BLOCK_LOOK = ["textAlign", "indentLeftPt", "indentRightPt", "firstLineIndentPt", "firstLineIndentChars", "lineHeight", "spaceBeforePt", "spaceAfterPt"] as const;
+const BLOCK_LOOK = ["firstLineIndentPt", "firstLineIndentChars", "lineHeight", "spaceBeforePt", "spaceAfterPt"] as const;
 type BlockField = typeof HEADING_BLOCK_LOOK[number];
 
 /**
@@ -279,6 +279,7 @@ export function chalkLeeOneHeadingLookTransaction(state: EditorState, at: number
   const transaction = state.tr, from = at + 1, to = at + node.nodeSize - 1;
   const words = (attribute: ChalkLeeTextStyleAttribute, value: ChalkLeeTextStyleValue) => applyChalkLeeTextStyleAttributeToRange(transaction, from, to, textStyle, attribute, value);
   for (const field of HEADING_BLOCK_LOOK) if (patch[field] !== undefined) transaction.setNodeAttribute(at, field, patch[field]);
+  if (patch.firstLineIndentPt !== undefined && patch.firstLineIndentChars === undefined) transaction.setNodeAttribute(at, "firstLineIndentChars", null);
   if (patch.fontFamilies) {
     const before = chalkLeeOneHeadingLook(state, at)!.look.fontFamilies ?? bodyFonts(state);
     const was = documentFontParts(before), next = documentFontParts(patch.fontFamilies);

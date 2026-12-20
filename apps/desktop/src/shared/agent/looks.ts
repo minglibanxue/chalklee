@@ -271,12 +271,12 @@ export function setAgentQuestionLook(next: ChalkLeeDocument, question: JsonNode,
   else delete attrs.ownLook;
 }
 
-const BLOCK_FIELDS = ["textAlign", "lineHeight", "spaceBeforePt", "spaceAfterPt", "firstLineIndentPt", "indentLeftPt", "indentRightPt"] as const;
+const BLOCK_FIELDS = ["textAlign", "lineHeight", "spaceBeforePt", "spaceAfterPt", "firstLineIndentPt", "firstLineIndentChars", "indentLeftPt", "indentRightPt"] as const;
 const WORD_FIELDS = ["color", "fontFamily", "fontSizePt", "fontWeight"] as const;
 export type AgentBlockLook = { [K in typeof BLOCK_FIELDS[number] | typeof CHALKLEE_INDENTS[number]["characters"] | keyof ChalkLeeBlockText]?: ChalkLeeParagraphLook[K] | null };
 /**
  * One heading or paragraph formatted by itself, all of its words at once, as the toolbar formats them; null has it look
- * as its kind again. Its own indents are kept in points, as the ruler writes them: `kindSizePt` is the size of its kind.
+ * as its kind again. Its own left and right indents are kept in points: `kindSizePt` is the size of its kind.
  */
 export function setAgentBlockLook(node: JsonNode, asked: AgentBlockLook | null, kindSizePt: number) {
   const attrs = node.attrs ??= {}, words = (node.content ?? []).filter(child => child.type === "text" || child.type === "mathInline");
@@ -300,6 +300,7 @@ export function setAgentBlockLook(node: JsonNode, asked: AgentBlockLook | null, 
   }
   const look = chalkLeeWithIndentPoints(asked, asked.fontSizePt ?? (words[0] && styleOf(words[0]).fontSizePt) ?? kindSizePt);
   for (const field of BLOCK_FIELDS) if (look[field] === null) delete attrs[field]; else if (look[field] !== undefined) attrs[field] = look[field];
+  if (look.firstLineIndentPt != null && look.firstLineIndentChars === undefined) delete attrs.firstLineIndentChars;
   const style: Record<string, unknown> = {};
   if (look.color !== undefined) style.color = look.color;
   if (look.fontSizePt !== undefined) style.fontSizePt = look.fontSizePt;

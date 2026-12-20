@@ -144,6 +144,8 @@ export type ChalkLeeParagraphAttrs = {
   indentLeftPt?: number;
   indentRightPt?: number;
   firstLineIndentPt?: number;
+  /** 首行缩进 in characters of its own words, which it follows when their size changes; drawn rather than the points beside it. */
+  firstLineIndentChars?: number;
   listType?: "bullet" | "ordered";
   /** Restart an ordered list at this number; subsequent items omit it. */
   listStart?: number;
@@ -166,6 +168,7 @@ export type ChalkLeeHeadingNode = {
     indentLeftPt?: number;
     indentRightPt?: number;
     firstLineIndentPt?: number;
+    firstLineIndentChars?: number;
     lineHeight?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;

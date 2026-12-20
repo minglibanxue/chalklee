@@ -177,11 +177,14 @@ export function chalkLeeBlockIndentTransaction(state: EditorState, deltaPt: numb
     }
     const current = Number(item.node.attrs.indentLeftPt ?? 0);
     const next = Math.max(0, Math.min(144, current + deltaPt)) || null;
+    // Later lines hung under the first go back with the indent they hang from, or the first would stick out to the left.
+    const hangs = deltaPt < 0 && next === null && item.node.attrs.firstLineIndentPt < 0;
     // Already at either end: leave nothing to undo.
-    if (next === (item.node.attrs.indentLeftPt ?? null)) continue;
+    if (next === (item.node.attrs.indentLeftPt ?? null) && !hangs) continue;
     transaction.setNodeMarkup(item.position, undefined, {
       ...item.node.attrs,
-      indentLeftPt: next
+      indentLeftPt: next,
+      ...hangs ? { firstLineIndentPt: null, firstLineIndentChars: null } : {}
     }, item.node.marks);
   }
   return transaction;

@@ -228,7 +228,7 @@
   [data-toolbar-item="textColor"],
   [data-toolbar-item="bulletList"],
   [data-toolbar-item="lineHeight"],
-  [data-toolbar-item="indentIncrease"],
+  [data-toolbar-item="firstLineIndent"],
   [data-toolbar-item="alignLeft"]
 ):not(:first-child)::before {
   content: "";

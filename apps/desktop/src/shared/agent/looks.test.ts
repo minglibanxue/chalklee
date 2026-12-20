@@ -186,8 +186,9 @@ describe("one place alone", () => {
     expect(next.appearance.styles?.paragraphs.body.look).toEqual({ firstLineIndentChars: 2, firstLineIndentPt: 24 });
     expect(next.appearance.boxStyles?.["box.own"].text).toEqual({ fontSizePt: 10, firstLineIndentChars: 0, firstLineIndentPt: 0, indentLeftChars: 1, indentLeftPt: 10 });
     const one = updateAgentBlocks(before, [{ id: "p_1", look: { firstLineIndentChars: 2, fontSizePt: 14 } }]).document;
-    expect(nodeOf(one, "p_1").attrs).toMatchObject({ firstLineIndentPt: 28 });
-    expect(nodeOf(one, "p_1").attrs).not.toHaveProperty("firstLineIndentChars");
+    expect(nodeOf(one, "p_1").attrs).toMatchObject({ firstLineIndentPt: 28, firstLineIndentChars: 2 });
+    // Said in points afterwards, it is the points that count.
+    expect(nodeOf(updateAgentBlocks(one, [{ id: "p_1", look: { firstLineIndentPt: 12 } }]).document, "p_1").attrs).not.toHaveProperty("firstLineIndentChars");
     for (const document of [next, one]) expect(() => assertImportDocument(document)).not.toThrow();
   });
 });

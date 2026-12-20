@@ -471,7 +471,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 }
 ```
 
-`paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；缩进以字符计的写 `firstLineIndentChars`、`indentLeftChars`、`indentRightChars`（首行缩进 2 字符写 `2`，随字号变），同时写上相应的磅值 `firstLineIndentPt`、`indentLeftPt`、`indentRightPt`，供不认识字符写法的应用使用，两者都有时按字符画。正文的缩进、底色和边框不用在表格里，首行缩进也不用在列表、居中和右对齐的段落上；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
+`paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；缩进以字符计的写 `firstLineIndentChars`、`indentLeftChars`、`indentRightChars`（首行缩进 2 字符写 `2`，随字号变），同时写上相应的磅值 `firstLineIndentPt`、`indentLeftPt`、`indentRightPt`，供不认识字符写法的应用使用，两者都有时按字符画。单独一段的首行缩进同样写在这一段或标题的 `attrs` 上，`firstLineIndentChars` 优先于 `firstLineIndentPt`，两者都有时优先于样式。正文的缩进、底色和边框不用在表格里，首行缩进也不用在列表、居中和右对齐的段落上；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
 
 题目的 `attrs.category` 是它的种类在文档里的位置（`1` 至 `20`）：省略或 `1` 是普通题，用全卷题号；`2` 默认是例题，`3` 默认是练习，`4` 起是另外加的种类，如变式、跟踪训练。`categories` 按位置（`"1"` 至 `"20"`）记每一种叫什么、怎么编号、画不画外框；列出的种类即使还没有题用到，也供老师选用。普通题以外的种类各自编号，不占全卷题号：例题印作例1、例2，普通题仍从 1 起连续编号。
 

@@ -94,7 +94,7 @@ function textRunStyle(attrs: Record<string, any> | undefined, bodySizePt: number
 }
 const pt = (value: unknown) => typeof value === "number" && value !== 0 ? `${value}pt` : undefined;
 const blockStyle = (attrs: Record<string, any> | undefined): CSSProperties => ({
-  textAlign: attrs?.textAlign ?? undefined, paddingLeft: pt(attrs?.indentLeftPt), paddingRight: pt(attrs?.indentRightPt), textIndent: pt(attrs?.firstLineIndentPt)
+  textAlign: attrs?.textAlign ?? undefined, paddingLeft: pt(attrs?.indentLeftPt), paddingRight: pt(attrs?.indentRightPt), textIndent: attrs?.firstLineIndentChars ? `${attrs.firstLineIndentChars}em` : pt(attrs?.firstLineIndentPt)
 });
 const figureAlign = (align: unknown) => align === "left" ? "flex-start" : align === "right" ? "flex-end" : "center";
 
