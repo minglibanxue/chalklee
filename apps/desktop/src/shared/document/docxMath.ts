@@ -5,16 +5,43 @@ import { editableChemistryLatex } from "./mathLatex";
 
 export const docxXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
-type Element = { name: string; children: Element[]; text: string; attrs: Record<string, string> };
+export type MathElement = { name: string; children: MathElement[]; text: string; attrs: Record<string, string> };
+type Element = MathElement;
 const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: "", trimValues: false, parseTagValue: false });
+
+const isFunctionApply = (node?: Element) => node?.name === "mo" && node.text === "\u2061";
+/** Elements whose children are told apart by position: the base first, then its scripts. */
+const POSITIONAL = new Set(["msub", "msup", "msubsup", "munder", "mover", "munderover", "mfrac", "mroot"]);
+const TOKENS = new Set(["mi", "mn", "mo", "mtext", "ms"]);
 
 function elements(items: Record<string, unknown>[]): Element[] {
   return items.flatMap(item => {
     const name = Object.keys(item).find(key => key !== ":@" && key !== "#text");
     if (!name) return [];
     const content = item[name] as Record<string, unknown>[];
-    return [{ name, children: elements(content), text: content.map(node => node["#text"] ?? "").join(""), attrs: (item[":@"] ?? {}) as Record<string, string> }];
+    const attrs = (item[":@"] ?? {}) as Record<string, string>;
+    const children = elements(content);
+    // KaTeX wraps whole expressions in a token to give them its spacing, as in \overset{a}{b}: they are a row.
+    if (children.length && TOKENS.has(name)) return [{ name: "mrow", children, text: "", attrs: {} }];
+    const text = content.map(node => node["#text"] ?? "").join("");
+    return [{ name, children: POSITIONAL.has(name) ? joinFunctionNames(children) : children, text, attrs }];
   });
+}
+
+/** KaTeX writes {\log}_{a} with the name and its U+2061 as two children, which would put the base's mark in the subscript's place. */
+function joinFunctionNames(children: Element[]): Element[] {
+  const joined: Element[] = [];
+  for (const child of children) {
+    if (joined.length && isFunctionApply(child)) joined.push({ name: "mrow", children: [joined.pop()!, child], text: "", attrs: {} });
+    else joined.push(child);
+  }
+  return joined;
+}
+
+/** A formula as KaTeX's MathML, each element's children in the places MathML gives them. */
+export function mathElements(latex: string, displayMode = false): MathElement[] {
+  // Chemistry written the plain way, as the formula editor shows it: Word has no \ce, and KaTeX's draws it with phantoms.
+  return elements(parser.parse(renderToString(editableChemistryLatex(latex), { output: "mathml", strict: "ignore", displayMode })));
 }
 
 const property = (name: string, value: string) => `<m:${name} m:val="${docxXml(value)}"/>`;
@@ -34,7 +61,6 @@ function run(text: string, properties = ""): string {
   return `<m:r>${properties ? mathElement("rPr", properties) : ""}<m:t xml:space="preserve">${docxXml(text)}</m:t></m:r>`;
 }
 
-const isFunctionApply = (node?: Element) => node?.name === "mo" && node.text === "\u2061";
 const OPEN_TO_CLOSE: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 
 /** Detect a KaTeX MathML operator followed by U+2061 FUNCTION APPLICATION, either bare or under scripts/limits. */
@@ -164,7 +190,8 @@ function render(node: Element): string {
         const properties = property("chr", symbol) + property("pos", position) + property("vertJc", position === "top" ? "bot" : "top");
         return mathElement("groupChr", mathElement("groupChrPr", properties) + arg("e", 0));
       }
-      if (node.attrs.accent === "true") {
+      // A combining mark set over letters, as in \overset{⃗}{AB}, cannot stand alone above them.
+      if (node.attrs.accent === "true" || position === "top" && /^\p{M}$/u.test(symbol)) {
         return mathElement("acc", mathElement("accPr", property("chr", combiningAccents[symbol] ?? symbol)) + arg("e", 0));
       }
       return mathElement(position === "top" ? "limUpp" : "limLow", arg("e", 0) + arg("lim", 1));
@@ -179,9 +206,7 @@ function render(node: Element): string {
 /** Write a native Word equation, with the full source intact if a construct cannot be converted. */
 export function docxMath(latex: string, displayMode = false): string {
   try {
-    // Chemistry written the plain way, as the formula editor shows it: Word has no \ce, and KaTeX's draws it with phantoms.
-    const mathml = renderToString(editableChemistryLatex(latex), { output: "mathml", strict: "ignore", displayMode });
-    const equation = elements(parser.parse(mathml)).map(render).join("");
+    const equation = mathElements(latex, displayMode).map(render).join("");
     if (equation) return mathElement("oMath", equation);
   } catch { /* Keep the complete expression below. */ }
   return mathElement("oMath", run(latex, "<m:nor/>"));

@@ -1,7 +1,4 @@
-import { XMLParser } from "fast-xml-parser";
-import { renderToString } from "katex";
-import "katex/contrib/mhchem";
-import { editableChemistryLatex } from "./mathLatex";
+import { mathElements, type MathElement } from "./docxMath";
 
 /**
  * How wide words and formulas come out in Word, in ems of the body size: Word, not the paper, decides whether a row
@@ -37,23 +34,11 @@ export function docxTextWidthEm(text: string, bold = false): number {
   return bold ? width * 1.05 : width;
 }
 
-type Element = { name: string; children: Element[]; text: string; attrs: Record<string, string> };
-const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: "", trimValues: false, parseTagValue: false });
-
-function elements(items: Record<string, unknown>[]): Element[] {
-  return items.flatMap(item => {
-    const name = Object.keys(item).find(key => key !== ":@" && key !== "#text");
-    if (!name) return [];
-    const content = item[name] as Record<string, unknown>[];
-    return [{ name, children: elements(content), text: content.map(node => node["#text"] ?? "").join(""), attrs: (item[":@"] ?? {}) as Record<string, string> }];
-  });
-}
-
 const RELATIONS = new Set([..."=<>≤≥≠≈≡≅∼∽∈∉⊂⊃⊆⊇→←↔⇒⇐⇔∥⊥∝≌∣"]);
 const BINARIES = new Set([..."+−-×÷±∓·⋅∘∪∩∧∨⊕"]);
 const scripted = .7;
 
-function measure(node: Element): number {
+function measure(node: MathElement): number {
   const all = () => node.children.reduce((sum, child) => sum + measure(child), 0);
   const child = (index: number) => node.children[index] ? measure(node.children[index]) : 0;
   switch (node.name) {
@@ -101,8 +86,7 @@ export function docxMathWidthEm(latex: string): number {
   if (cached !== undefined) return cached;
   let width: number;
   try {
-    const mathml = renderToString(editableChemistryLatex(latex), { output: "mathml", strict: "ignore" });
-    width = elements(parser.parse(mathml)).reduce((sum, node) => sum + measure(node), 0) * 1.05;
+    width = mathElements(latex).reduce((sum, node) => sum + measure(node), 0) * 1.05;
   } catch {
     width = docxTextWidthEm(latex);
   }

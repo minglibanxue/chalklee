@@ -164,6 +164,28 @@ describe("editable Word export", () => {
     expect(result).toContain(String.raw`\operatorname{sgn} x`);
   });
 
+  it("loses nothing of a formula whose function name or letters are grouped: {\\log}_{a}, arrows over letters, conditions over an arrow", async () => {
+    const document = createEmptyChalkLeeDocument("对数与向量");
+    const formulas = [
+      String.raw`f(x)={\log }_{a}x`, String.raw`{\sin }^{2}\theta`, String.raw`\frac{\ln}{2}`, String.raw`\mathop{\log}_{3}9`,
+      String.raw`\overset{⃗}{AD}`, String.raw`2AgBr\overset{光}{\mathrm{\to }}2Ag`, String.raw`b(\bmod n)`
+    ];
+    document.content.content.push({
+      type: "paragraph", attrs: { id: "grouped" },
+      content: formulas.map(latex => ({ type: "mathInline", attrs: { latex } }))
+    });
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const written = body.match(/<m:oMath>.*?<\/m:oMath>/g)!.map(equation => equation.replace(/<m:chr m:val="([^"]*)"\/>/g, "$1").replace(/<[^>]+>|\s/g, ""));
+    expect(written).toEqual(["f(x)=logax", "sin2θ", "ln2", "log39", "⃗AD", "2AgBr→光2Ag", "b(modn)"]);
+    // No place of the equation is left empty, which Word shows as a dotted box.
+    expect(body).not.toMatch(/<m:(e|sub|sup|lim|num|den)><\/m:\1>/);
+
+    const result = text(await parseDocx(bytes, { includeEquations: true }));
+    for (const formula of [String.raw`\log_{a} x`, String.raw`\sin^{2} θ`, String.raw`\log_{3} 9`, String.raw`\overrightarrow{AD}`]) expect(result.replace(/\\theta\s*/g, "θ")).toContain(formula);
+  });
+
   it("writes boxes numbered by their titles as their class's frames, each question numbered before its stem: 例1, 例2", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = {
