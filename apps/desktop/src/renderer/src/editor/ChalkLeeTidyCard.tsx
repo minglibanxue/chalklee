@@ -3,14 +3,15 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { markerExample, type MarkerRule } from "../../../shared/conversion/markerRules";
+import { markerExample } from "../../../shared/conversion/markerRules";
 import { AppSelect } from "../ui/AppSelect";
 import { chalkLeeCleanupKindName } from "./cleanup";
 import { paperViewport } from "./paperViewport";
 import {
-  CHALKLEE_TIDY_GROUPS, chalkLeeTidyFindings, chalkLeeTidyGroupName, chalkLeeTidyRule, chalkLeeTidyTransaction,
+  CHALKLEE_TIDY_GROUPS, chalkLeeTidyFindings, chalkLeeTidyGroupName, chalkLeeTidyTransaction,
   type ChalkLeeTidyGroup, type ChalkLeeTidyItem
 } from "./tidyFindings";
+import { chalkLeeRememberWritings } from "./tidyMarkers";
 import { chalkLeeTidyClear, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode";
 import { chalkLeeTypeAskFrom, chalkLeeTypeReviewed } from "./typeClassifier";
 import { chalkLeeTypeCoverage } from "./typeCoverage";
@@ -20,15 +21,6 @@ const LEVELS = [1, 2, 3, 4, 5, 6];
 
 /** An item's place, which stays the same while the teacher looks elsewhere: dismissing one is remembered by it. */
 const placeOf = (item: Pick<ChalkLeeTidyItem, "group" | "from">) => `${item.group}:${item.from}`;
-
-/**
- * Writes the writings set here into the workspace's markers, which conversion reads too: the other markers stay as
- * they are, and a writing set again replaces the one saved before it.
- */
-function mergedRules(saved: readonly MarkerRule[], ours: readonly MarkerRule[]): MarkerRule[] {
-  const examples = new Set(ours.map(rule => markerExample(rule)));
-  return [...saved.filter(rule => rule.kind !== "question" || !examples.has(markerExample(rule))), ...ours];
-}
 
 /** Spaces drawn as marks, or nobody could see which one goes. */
 const showSpaces = (text: string) => text.replace(/\t/g, "⇥").replace(/　/g, "□").replace(/ /g, "␣");
@@ -155,26 +147,13 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     editor.view.dispatch(chalkLeeTidyShow(editor.state, items, (index + items.length) % items.length));
   };
 
-  /** Conversion reads the writings set here from now on. */
-  const remember = (items: readonly ChalkLeeTidyItem[]) => {
-    const rules = new Map<string, MarkerRule>();
-    for (const item of items) {
-      if (item.group !== "kind" || !item.category) continue;
-      const rule = chalkLeeTidyRule(item.writing, item.category);
-      if (rule) rules.set(item.writing, rule);
-    }
-    if (!rules.size) return;
-    window.chalkLee.getConversionRules()
-      .then(saved => window.chalkLee.saveConversionRules({ version: 1, rules: mergedRules(saved.rules, [...rules.values()]) }))
-      .catch(() => undefined);
-  };
-
   const tidy = (items: readonly ChalkLeeTidyItem[]) => {
     const transaction = chalkLeeTidyTransaction(editor.state, items);
     if (!transaction) return false;
     editor.view.dispatch(transaction);
     editor.view.dispatch(closeHistory(editor.state.tr));
-    remember(items);
+    // Conversion reads the writings set here from now on.
+    chalkLeeRememberWritings(items);
     scan();
     return true;
   };

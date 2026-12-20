@@ -5,7 +5,7 @@ import {
   chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryNumberText, isChalkLeeCategory,
   type ChalkLeeDesign, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
 } from "@chalklee/format";
-import { markerExample, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
+import { markerExample, markerMatch, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
 import { importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../../shared/conversion/questionAnchors";
 import { chalkLeeQuestionKindEnsured } from "../../../shared/document/classLooks";
 import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
@@ -54,6 +54,8 @@ export type ChalkLeeTidyKind = {
   remove: { from: number; to: number } | null;
   autoNumber: boolean;
   words: string;
+  /** The words stay in the question, which they are part of (解方程), so they are no label for its kind to print. */
+  keepWords?: true;
   /**
    * The label the question is printed with (【例1】, 变式1-2), read whole: the class is written to print the same, and a
    * question it would number otherwise keeps this as its own number, so tidying never changes a number on the paper.
@@ -186,6 +188,74 @@ function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string |
   return kinds;
 }
 
+/** A number after a writing, ended by its punctuation, a space or the words' end: 真题2． but not 解方程2x. */
+const WRITTEN_NUMBER = /^(?:\d{1,3}|[一二三四五六七八九十]{1,3})(?=[.．、:：)）\]】〕]|[ \t\u3000]|$)/;
+/** What closes a writing on the paper, whether or not the teacher typed it: 【真题再现】, 真题再现：. */
+const WRITING_END = /^[ \t]*[】\]〕）)]?[ \t]*[.．、:：]?/;
+
+/** Where a writing the teacher typed ends in a question's opening words, with the brackets, number and marks printed round it. */
+function writingEnd(rule: MarkerRule, text: string): { end: number; numbered: boolean } | null {
+  for (const start of [0, /^[ \t\u3000]*[【\[〔（(]/.exec(text)?.[0].length ?? 0]) {
+    const found = markerMatch(rule, text.slice(start));
+    if (!found) continue;
+    let end = start + found.length;
+    const number = rule.number === "none" ? WRITTEN_NUMBER.exec(text.slice(end))?.[0].length ?? 0 : 0;
+    end += number;
+    if (!rule.suffix) end += WRITING_END.exec(text.slice(end))![0].length;
+    return { end, numbered: rule.number !== "none" || number > 0 };
+  }
+  return null;
+}
+
+/**
+ * The questions opening with a writing the teacher typed, each set to `category` once tidied: 真题再现 finds 【真题再现】
+ * and 真题再现： as well, and 真题 finds 真题1．. Unlike the writings found on the paper, these are whatever the teacher
+ * says they are, so any words will do, and a question of another kind is found too.
+ */
+export function chalkLeeWritingKinds(doc: ProseMirrorNode, writing: string, category: string | null): ChalkLeeTidyKind[] {
+  const rule = markerRuleFromExample("question", writing);
+  if (!rule) return [];
+  const typed = chalkLeeWritingWords(writing);
+  const kinds: ChalkLeeTidyKind[] = [];
+  const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((node, offset) => {
+    const position = start + offset;
+    if (node.type.name === "box") { visit(node, position + 1); return; }
+    if (node.type.name !== "question" && node.type.name !== "questionGroup") return;
+    const opening = openingOf(node, position), text = opening?.text ?? "";
+    const place = { group: "kind" as const, from: position, to: position + node.nodeSize, category };
+    // A label conversion reads by itself (例1, 变式1-1) is set as it is when found on the paper.
+    const label = printedLabelOf(node, position);
+    if (label && label.printed.name === typed) {
+      const after = opening && label.remove ? text.slice(label.remove.to - opening.from) : text;
+      kinds.push({ ...place, writing: chalkLeeTidyWriting(label.marker) ?? label.marker, remove: label.remove, autoNumber: true, printed: label.printed, words: after.trim().slice(0, 24) });
+      return;
+    }
+    const found = writingEnd(rule, text);
+    if (opening && found) {
+      const marker = text.slice(0, found.end).trim(), spaces = /^[ \t\u3000]*/.exec(text.slice(found.end))![0].length;
+      kinds.push({
+        ...place, writing: chalkLeeTidyWriting(marker) ?? marker, remove: { from: opening.from, to: opening.from + found.end + spaces },
+        autoNumber: found.numbered, words: text.slice(found.end).trim().slice(0, 24)
+      });
+      return;
+    }
+    const number = node.attrs.number as { mode?: string; label?: string } | null;
+    const fixed = number?.mode === "fixed" ? String(number.label ?? "").trim() : "";
+    const named = fixed ? writingEnd(rule, fixed) : null;
+    if (named?.numbered && named.end === fixed.length) kinds.push({ ...place, writing: chalkLeeTidyWriting(fixed) ?? fixed, remove: null, autoNumber: true, words: text.trim().slice(0, 24) });
+  });
+  visit(doc, 0);
+  return kinds;
+}
+
+/** The words of a writing without the brackets, number and marks round them: 真题 of 【真题1】, 真题再现 of 真题再现：. */
+export function chalkLeeWritingWords(writing: string): string {
+  const rule = markerRuleFromExample("question", writing);
+  return rule ? bareWords(rule.prefix) : "";
+}
+
+const bareWords = (prefix: string) => prefix.trim().replace(/^[【\[〔（(]/, "").replace(/[】\]〕）):：.．、]+$/, "").trim();
+
 /** Whether the teacher said how a class numbers its questions, or numbers some with it already: then it stays so. */
 function numbersItself(doc: ProseMirrorNode, styles: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory): boolean {
   const own = styles?.categories?.[String(category)];
@@ -250,8 +320,8 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
     const category = item.category ? kindOf(item.category) : null;
     if (!item.category || category === null) continue;
     const rule = item.printed ? undefined : markerRuleFromExample("question", item.writing);
-    const prefix = item.printed ? importPrintedCategory(item.printed.name).label : rule?.prefix.replace(/^[【\[〔]/, "").trim();
-    if (prefix !== undefined) {
+    const prefix = item.printed ? importPrintedCategory(item.printed.name).label : rule && bareWords(rule.prefix);
+    if (prefix !== undefined && !item.keepWords) {
       const ways = printedAs.get(category) ?? new Map<string, { count: number; brackets: number; sub: boolean }>();
       const way = ways.get(prefix) ?? { count: 0, brackets: 0, sub: false };
       const brackets = item.printed ? item.printed.brackets : /^[【\[〔]/.test(rule!.prefix);
@@ -268,13 +338,16 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
     const position = transaction.mapping.map(item.from);
     const question = transaction.doc.nodeAt(position);
     if (!question || (question.type.name !== "question" && question.type.name !== "questionGroup")) continue;
-    const label = item.printed && question.attrs.number?.mode !== "none" ? importWrittenExampleLabel(item.printed) : null;
+    // A label written in the words of a question that shows no number (例1 in its text) was its number: taken out of the
+    // words, it is shown as one, or the question would lose it.
+    const shown = question.attrs.number?.mode !== "none" || Boolean(item.remove);
+    const label = item.printed && shown ? importWrittenExampleLabel(item.printed) : null;
     if (label) labelled.push({ id: String(question.attrs.id ?? ""), category, label });
     transaction.setNodeMarkup(position, undefined, {
       ...question.attrs,
       category,
-      // 纸上的编号交给题类自己数；原本不显示题号的仍然不显示。
-      number: label ? { mode: "fixed", label } : item.autoNumber && question.attrs.number?.mode !== "none" ? { mode: "auto" } : question.attrs.number
+      // 纸上的编号交给题类自己数。
+      number: label ? { mode: "fixed", label } : shown && (item.autoNumber || question.attrs.number?.mode === "none") ? { mode: "auto" } : question.attrs.number
     });
   }
   // A 题类 new to the document is written into its style sheet as most of its questions print it; one the teacher numbers

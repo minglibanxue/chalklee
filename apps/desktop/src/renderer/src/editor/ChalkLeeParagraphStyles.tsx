@@ -15,6 +15,7 @@ import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeApplyStyle, useChalkLeeStyleRevision } from "./styleSteps";
 import { ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
+import { ChalkLeeKindByWriting } from "./ChalkLeeKindByWriting";
 import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { chalkLeeTypesetSelector } from "./typesetTargets";
@@ -151,6 +152,7 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
     if (onPick) { onPick(item.key, item.name); return; }
     moved.current = "in"; setOpenPart(""); setOpen(item.key);
   };
+  const hasQuestions = addCategory && items.some(item => !item.none);
   return <section className="chalklee-inspector-section" aria-label={title}>
     <header><strong>{title}</strong>{addCategory && look && onPick && !template ? <span>{chalkLeeTemplateCalled(look.name)}的样式</span> : null}</header>
     <div className="chalklee-property-card">
@@ -172,6 +174,7 @@ export function ChalkLeeStyleRows({ editor, body, css, title, items, lead, trail
         if (onPick) { onPick(chalkLeeClassKey(added), chalkLeeCategoryNameIn(editor.state.doc, added)); return; }
         moved.current = "in"; setOpen(chalkLeeClassKey(added));
       }} /> : null}
+      {addCategory && !template && hasQuestions ? <ChalkLeeKindByWriting editor={editor} onNotice={onNotice} /> : null}
     </div>
     {shown ? <InspectorSubpage ref={subpage} page="document"
       title={category !== null && openPart ? `${shown.name}的${CLASS_PARTS.find(item => item.part === openPart)!.name}` : shown.name}

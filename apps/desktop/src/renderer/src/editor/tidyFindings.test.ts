@@ -6,7 +6,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeTidyFindings, chalkLeeTidyTransaction } from "./tidyFindings";
+import { chalkLeeTidyFindings, chalkLeeTidyTransaction, chalkLeeWritingKinds } from "./tidyFindings";
 import type { ChalkLeeStyleTable } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 
@@ -64,11 +64,11 @@ describe("整理的发现", () => {
     expect(state.doc.firstChild!.attrs.category).toBe(2);
   });
 
-  it("hands a typed number over to the kind's own count, and leaves an unnumbered question unnumbered", () => {
+  it("hands a typed number over to the kind's own count, and shows the one it takes out of an unnumbered question's words", () => {
     let state = stateOf([question("a", "例1．计算", { mode: "fixed", label: "1" }), question("b", "例2．化简", { mode: "none" })]);
     state = state.apply(chalkLeeTidyTransaction(state, chalkLeeTidyFindings(state.doc))!);
     expect([0, 1].map(index => [state.doc.child(index).attrs.number, state.doc.child(index).textContent])).toEqual([
-      [{ mode: "auto" }, "计算"], [{ mode: "none" }, "化简"]
+      [{ mode: "auto" }, "计算"], [{ mode: "auto" }, "化简"]
     ]);
   });
 
@@ -133,5 +133,51 @@ describe("整理的发现", () => {
       question("e", "步骤1：先去分母"), question("f", "练习：化简")
     ]);
     expect(chalkLeeTidyFindings(state.doc).map(item => item.group === "kind" && [item.writing, item.category])).toEqual([["练习：", "练习"]]);
+  });
+});
+
+describe("按老师写的字设种类", () => {
+  const printed = (state: EditorState) => {
+    const numbers = chalkLeeQuestionNumbers((state.doc.toJSON().content ?? []) as unknown[], { styles: (state.doc.attrs.runtimeLayout as { styles?: ChalkLeeStyleTable } | null)?.styles });
+    return { labels: (state.doc.attrs.runtimeLayout as { styles?: ChalkLeeStyleTable } | null)?.styles?.categories, counts: [...numbers.categories.values()].map(item => item.count) };
+  };
+  const withLayout = (content: ProseMirrorNode[]) => EditorState.create({ doc: schema.nodes.doc.create({ runtimeLayout: {} }, content), plugins: [history()] });
+
+  it("finds a writing with the brackets, marks and numbers printed round it, and takes them off whole", () => {
+    let state = withLayout([
+      question("a", "真题再现 已知函数"), question("b", "【真题再现】化简"), question("c", "真题再现：求值"), question("d", "这是真题再现")
+    ]);
+    const before = state.doc;
+    const found = chalkLeeWritingKinds(state.doc, "真题再现", "真题再现");
+    expect(found.map(item => item.words)).toEqual(["已知函数", "化简", "求值"]);
+    state = state.apply(chalkLeeTidyTransaction(state, found)!);
+    expect(state.doc.children.map(node => node.textContent)).toEqual(["已知函数", "化简", "求值", "这是真题再现"]);
+    expect(printed(state)).toMatchObject({ labels: { 4: { label: "真题再现" } }, counts: [1, 2, 3] });
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.eq(before)).toBe(true);
+  });
+
+  it("takes a number after the words for the writing's, but not one that belongs to the question", () => {
+    const state = stateOf([question("a", "真题1．已知"), question("b", "真题2 化简"), question("c", "已知", { mode: "fixed", label: "真题3" }), question("d", "真题2x=3")]);
+    const found = chalkLeeWritingKinds(state.doc, "真题", "真题");
+    expect(found.map(item => [item.words, item.autoNumber])).toEqual([["已知", true], ["化简", true], ["已知", true], ["2x=3", false]]);
+  });
+
+  it("leaves words kept in their questions as they are, and out of the kind's number", () => {
+    let state = withLayout([question("a", "解方程：x=1")]);
+    const items = chalkLeeWritingKinds(state.doc, "解方程", "练习").map(item => ({ ...item, remove: null, keepWords: true as const }));
+    state = state.apply(chalkLeeTidyTransaction(state, items)!);
+    expect(state.doc.child(0).textContent).toBe("解方程：x=1");
+    expect(state.doc.child(0).attrs.category).toBe(3);
+    expect(printed(state).labels?.["3"]?.label).toBeUndefined();
+  });
+
+  it("numbers a kind by a bracketed word without the bracket or colon after it", () => {
+    for (const [words, look] of [["【例题】化简", { label: "例题", brackets: true }], ["练习：化简", undefined]] as const) {
+      const state = withLayout([question("a", words)]);
+      const after = state.apply(chalkLeeTidyTransaction(state, chalkLeeTidyFindings(state.doc))!);
+      const own = printed(after).labels?.[String(after.doc.child(0).attrs.category)];
+      if (look) expect(own).toMatchObject(look); else expect(own?.label ?? "练习").toBe("练习");
+    }
   });
 });

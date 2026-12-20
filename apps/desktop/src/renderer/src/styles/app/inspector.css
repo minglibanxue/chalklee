@@ -203,6 +203,10 @@
   background: var(--cm-ui-surface); color: var(--cm-ui-heading); font: inherit; font-size: var(--cm-font-size-small);
 }
 .chalklee-template-box-creator > input:focus-visible { border-color: var(--cm-theme-selection-border); outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .18); outline-offset: 0; }
+/* 按题前的字设种类：找到几道，和头一道题接下来的字。 */
+.chalklee-kind-by-writing > .chalklee-property-row { min-height: 28px; padding-block: 0; border: 0; }
+.chalklee-kind-by-writing-found { display: flex; gap: 8px; min-width: 0; margin: 0; color: var(--cm-ui-text); white-space: nowrap; }
+.chalklee-kind-by-writing-found > span { min-width: 0; overflow: hidden; color: var(--cm-ui-subtle); text-overflow: ellipsis; }
 .chalklee-template-box-presets { display: flex; flex-wrap: wrap; gap: 4px; }
 .chalklee-template-box-presets > button {
   display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 8px;
