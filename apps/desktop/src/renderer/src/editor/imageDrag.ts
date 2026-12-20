@@ -8,6 +8,7 @@ import { chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageRole
 import { createImageDropPreview } from "./imageDropPreview";
 import { IMAGE_EDGE_SNAP, placeImageAt, type DragPicture } from "./imagePlacement";
 import { chalkLeeElementScale } from "./viewport";
+import { isFinger } from "./press";
 import { chalkLeeImageRowRange } from "./imagePairs";
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -332,6 +333,8 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || !editor.isEditable || cleanupRef.current) return;
     if (!findChalkLeeImage(editor.state.doc, id)) return;
+    // A finger on a picture scrolls the paper, and a tap picks the picture; once picked, it can be dragged.
+    if (isFinger(event) && !event.currentTarget.closest(".chalklee-image-node.selected")) return;
     event.preventDefault(); event.stopPropagation();
     const handle = event.currentTarget;
     const ownerDocument = handle.ownerDocument;

@@ -19,6 +19,7 @@ import { chalkLeeQuestionReplaceRequest, useChalkLeeQuestionReplace } from "../q
 import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../questionAssistant";
 import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
+import { isFinger } from "../press";
 import { chalkLeeNumberHang, chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
@@ -471,13 +472,14 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined, ...numberHang ? { "--chalklee-number-hang": `${numberHang}px` } : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
-        if (event.target !== event.currentTarget) return;
+        // A tap on the printed number comes here; a mouse's press on it was taken as the pointer went down.
+        if (event.target !== event.currentTarget && !chalkLeePressOnQuestionNumber(event.currentTarget, event.target, event.clientX, event.clientY)) return;
         event.preventDefault();
         if (selectWholeQuestion()) editor.view.focus();
       }}
       onPointerDown={(event: React.PointerEvent<HTMLElement>) => {
         // A click on the printed number takes the whole question, as on its margin.
-        if (event.button !== 0 || event.shiftKey || event.altKey || isPickModifier(event) || !editor.isEditable) return;
+        if (isFinger(event) || event.button !== 0 || event.shiftKey || event.altKey || isPickModifier(event) || !editor.isEditable) return;
         if (!chalkLeePressOnQuestionNumber(event.currentTarget, event.target, event.clientX, event.clientY)) return;
         event.preventDefault();
         if (selectWholeQuestion()) editor.view.focus();

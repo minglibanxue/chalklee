@@ -69,6 +69,8 @@ import { trackChalkLeeQuestionSelection } from "./questionSelection";
 import { chalkLeePageSettingsTransaction, type ChalkLeePagePatch } from "./pageSettings";
 import { chalkLeeBodySettingsTransaction, type ChalkLeeBodyPatch } from "./bodySettings";
 import { presentChalkLeePaper } from "./presentation";
+import { onPress } from "./press";
+import { useTouchWriting } from "./touchWriting";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
 import { toggleChalkLeeFirstLineIndent } from "./firstLineIndent";
@@ -3727,15 +3729,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useEffect(() => {
     if (!editor) return;
     const { dom } = editor.view;
-    const comeBack = (event: PointerEvent) => {
+    const comeBack = (event: MouseEvent) => {
       if (event.button !== 0 || !editor.isEditable || editor.view.hasFocus() || dom.contains(document.activeElement)) return;
       const target = event.target instanceof Element ? event.target : null;
       const apart = target?.closest("[contenteditable='false'], button, input, textarea, select, math-field");
       if (!apart || !dom.contains(apart)) editor.view.focus();
     };
-    dom.addEventListener("pointerdown", comeBack, true);
-    return () => dom.removeEventListener("pointerdown", comeBack, true);
+    return onPress(dom, comeBack);
   }, [editor]);
+
+  useTouchWriting(isSample ? null : editor, () => scrollerRef.current);
 
   // Until the teacher places a caret, question-bank insertions go to the end of the paper.
   const editorFocusedRef = useRef(initialDormantView?.editorFocused ?? false);

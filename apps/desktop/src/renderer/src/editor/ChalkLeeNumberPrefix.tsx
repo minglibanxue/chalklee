@@ -2,6 +2,7 @@ import { chalkLeeCategoryFromText, chalkLeeCategoryNumberText, isChalkLeeNumbere
 import type { Editor } from "@tiptap/core";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { onPress } from "./press";
 import { chalkLeePressOnQuestionNumber } from "./questionDrag";
 import { chalkLeeCategoryCounts, chalkLeeCategoryNameIn, chalkLeePrefixOwner, chalkLeeQuestionPrefixTransaction, chalkLeeQuestionsOfKindTransaction } from "./questionCategories";
 import { chalkLeeCategoryNumberIn } from "./paragraphStyleEdits";
@@ -26,7 +27,7 @@ export function ChalkLeeNumberPrefix({ editor, paperRef, active, sample }: { edi
   useEffect(() => {
     if (!active) { setPressed(null); return; }
     // Heard before the paper's own handling, which keeps a press to itself.
-    const press = (event: PointerEvent) => {
+    const press = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (!target || card.current?.contains(target)) return;
       const question = target.closest<HTMLElement>(".chalklee-question-object");
@@ -43,11 +44,11 @@ export function ChalkLeeNumberPrefix({ editor, paperRef, active, sample }: { edi
       setPressed({ category, left: event.clientX, top: event.clientY - 10, bottom: event.clientY + 10 });
     };
     const close = () => setPressed(null);
-    window.addEventListener("pointerdown", press, true);
+    const stopPresses = onPress(window, press);
     window.addEventListener("resize", close);
     window.addEventListener("wheel", close, { capture: true, passive: true });
     return () => {
-      window.removeEventListener("pointerdown", press, true);
+      stopPresses();
       window.removeEventListener("resize", close);
       window.removeEventListener("wheel", close, true);
     };

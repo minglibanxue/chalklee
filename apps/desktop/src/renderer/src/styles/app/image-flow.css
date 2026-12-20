@@ -73,7 +73,9 @@ p:has(.is-drag-single-line) { display: none !important; }
 .chalklee-question-object.is-image-drop-target::before { opacity: 1; }
 .chalklee-image-node.is-drag-source .chalklee-image-tools,
 .chalklee-image-node.is-drag-source .chalklee-image-resize-controls { visibility: hidden; }
-.chalklee-image-node img, .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grab; touch-action: none; }
+.chalklee-image-node img, .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grab; }
+/* A finger on any other picture scrolls the paper. */
+.chalklee-image-node.selected img, .chalklee-image-tools button[aria-label="拖动图片"] { touch-action: none; }
 @media print {
   .chalklee-image-drop-hint, .chalklee-image-drag-ghost { display: none !important; }
   .chalklee-print-image-pair { break-inside: avoid; }

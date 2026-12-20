@@ -3,6 +3,7 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
 import { isChalkLeeGapCursorValid } from "./extensions/questionCommands";
+import { onPress } from "./press";
 
 /** A click on the paper between two blocks places the caret there: between two questions, at the end of the line
  * above or at the start of the line below. The room left at the foot of a page, when the next block begins the next
@@ -49,7 +50,7 @@ export function trackChalkLeeQuestionSelection(
   inspectorHost: () => HTMLElement | null,
   onChange: (id: string | null) => void,
   /** Presses that act on a question without pointing at it, such as ticking it for 多选. */
-  ignorePress?: (event: PointerEvent) => boolean
+  ignorePress?: (event: MouseEvent) => boolean
 ) {
   const content = editor.view.dom;
   const document = content.ownerDocument;
@@ -89,9 +90,9 @@ export function trackChalkLeeQuestionSelection(
     dismissed = true;
     publish(null);
   };
-  const onPointerDown = (event: Event) => {
+  const press = (event: MouseEvent) => {
     const element = elementFor(event.target);
-    if (!element || ignorePress?.(event as PointerEvent)) return;
+    if (!element || ignorePress?.(event)) return;
     const questionId = questionFor(element);
     const outlineQuestionId = element.closest<HTMLElement>(".outline-entry.question-entry")?.dataset.outlineId;
     if (questionId && !element.closest(".chalklee-question-outside-gap-target, .chalklee-page-gap")) {
@@ -111,8 +112,9 @@ export function trackChalkLeeQuestionSelection(
       if (blankPaper) {
         // ProseMirror otherwise maps an empty page margin back to the nearest question.
         event.preventDefault();
-        const pointer = event as PointerEvent;
-        const caret = element === content && pointer.button === 0 ? chalkLeeBlankPaperCaret(editor, pointer.clientX, pointer.clientY) : undefined;
+        // A tap is heard from its mousedown, which ProseMirror would take up as well.
+        if (event.type === "mousedown") event.stopPropagation();
+        const caret = element === content && event.button === 0 ? chalkLeeBlankPaperCaret(editor, event.clientX, event.clientY) : undefined;
         if (caret) {
           dismissed = false;
           editor.view.focus();
@@ -158,7 +160,7 @@ export function trackChalkLeeQuestionSelection(
     publish(id);
   };
 
-  document.addEventListener("pointerdown", onPointerDown, true);
+  const stopPresses = onPress(document, press);
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("keydown", onKeyDown, true);
   content.addEventListener(CHALKLEE_REVEAL_QUESTION_EVENT, onReveal);
@@ -168,7 +170,7 @@ export function trackChalkLeeQuestionSelection(
   return () => {
     disposed = true;
     content.removeEventListener(CHALKLEE_REVEAL_QUESTION_EVENT, onReveal);
-    document.removeEventListener("pointerdown", onPointerDown, true);
+    stopPresses();
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("keydown", onKeyDown, true);
     editor.off("selectionUpdate", sync);
