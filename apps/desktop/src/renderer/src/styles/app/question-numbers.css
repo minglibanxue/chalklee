@@ -42,8 +42,8 @@
   [data-chalklee-category="2"] { --chalklee-number-before: "例"; }
   [data-chalklee-category="3"] { --chalklee-number-before: "练习"; }
 
-  /* 题组中的小题有自己的写法，不带方框。 */
-  :is(.chalklee-paper, .chalklee-number-thumb) [data-chalklee-subquestions] {
+  /* 题组中的小题有自己的写法，不带方框；题组下汇总的答案、解析按同样的写法写各小题的号。 */
+  :is(.chalklee-paper, .chalklee-number-thumb) :is([data-chalklee-subquestions], .chalklee-group-solution) {
     --chalklee-number-before: "(";
     --chalklee-number-after: ")";
     --chalklee-number-counter: decimal;
@@ -52,11 +52,12 @@
     --chalklee-number-align: initial;
     --chalklee-number-border: initial;
   }
-  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="dot"] [data-chalklee-subquestions] { --chalklee-number-before: ""; --chalklee-number-after: "."; --chalklee-number-slot: 18pt; }
-  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="circle"] [data-chalklee-subquestions] { --chalklee-number-before: ""; --chalklee-number-after: ""; --chalklee-number-counter: chalklee-circled; --chalklee-number-slot: 18pt; }
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="dot"] :is([data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-before: ""; --chalklee-number-after: "."; --chalklee-number-slot: 18pt; }
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="circle"] :is([data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-before: ""; --chalklee-number-after: ""; --chalklee-number-counter: chalklee-circled; --chalklee-number-slot: 18pt; }
 
   /* 小题接着全卷编号的题组：小题用大题的写法，比如“33.”，题组本身不显示题号。 */
-  :is(.chalklee-paper, .chalklee-number-thumb) [data-question-number-mode="continue"] [data-chalklee-subquestions] {
+  :is(.chalklee-paper, .chalklee-number-thumb) [data-question-number-mode="continue"] [data-chalklee-subquestions],
+  :is(.chalklee-paper, .chalklee-number-thumb) .chalklee-group-solution[data-solution-continues] {
     --chalklee-number-before: inherit;
     --chalklee-number-after: inherit;
     --chalklee-number-counter: inherit;
@@ -116,10 +117,18 @@
   --chalklee-number-text: initial;
 }
 
+/* 答案、解析前的小题号：自动编号接着全卷的由 --chalklee-solution-place 给出。 */
+.chalklee-group-solution {
+  counter-reset: chalklee-question-number var(--chalklee-solution-place, var(--chalklee-number-value, 0));
+  --chalklee-number-text: initial;
+}
+
 /* The number stands on the first baseline of the stem or a group's material, so a tall formula on that line
    lowers it together with the text. It stays in the head only when no text line opens the stem: an empty stem,
    whose number shares a line with the first options, or a stem that starts with a table or formula block. */
 .chalklee-question-number::before,
+.chalklee-group-solution:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before,
+.chalklee-group-solution:not([data-label=""]) > [data-chalklee-region]:not(:has(> p))::before,
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
 .chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
   content: var(--chalklee-number-text, var(--chalklee-number-before, "") counter(chalklee-question-number, var(--chalklee-number-counter, decimal)) var(--chalklee-number-after, "."));

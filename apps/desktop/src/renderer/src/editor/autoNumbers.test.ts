@@ -9,11 +9,14 @@ import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./au
 import { renumberFixedQuestionsAfterDeletion } from "./extensions/questionCommands";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions, plainQuestionStemEdit } from "./extensions/questionNodes";
+import { ChalkLeeOutputAppendixEntryNode, ChalkLeeOutputAppendixNode } from "./solutionsAppendix";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
   ChalkLeeDocumentNode,
   ChalkLeeParagraphNode,
+  ChalkLeeOutputAppendixNode,
+  ChalkLeeOutputAppendixEntryNode,
   ...chalkLeeStructuralExtensions
 ]);
 
@@ -182,6 +185,22 @@ describe("ChalkLee automatic question numbers", () => {
     ]);
     const doc = schema.nodes.doc.create(null, [question("first"), group, question("last")]);
     expect(numbers(doc)).toEqual({ first: "1.", group: "2.", sub1: "1.", sub2: "2.", last: "3." });
+  });
+
+  it("number the answers of subquestions that run on from the paper's numbers, and their copies at the end of the paper", () => {
+    const solution = (id: string, owner: string) => schema.nodes.questionSolution.create({ id, questionId: owner, label: "(1)", numberValue: 1, continues: true, regionType: "questionAnswer" },
+      schema.nodes.questionAnswer.create({ id: `${id}_answer` }, text(`${id}_text`, "A")));
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "continue" } }, [
+      schema.nodes.questionMaterial.create({ id: "material" }, text("material_body", "材料")),
+      schema.nodes.subQuestionList.create({ id: "children" }, [question("sub1"), question("sub2")]), solution("s1", "sub1"), solution("s2", "sub2")
+    ]);
+    const appendix = schema.nodes.outputAppendix.create(null, schema.nodes.outputAppendixEntry.create({ questionId: "group" }, [solution("c1", "sub1"), solution("c2", "sub2")]));
+    const doc = schema.nodes.doc.create(null, [question("first"), group, appendix]);
+    const places = chalkLeeAutoNumberDecorations(doc).find().flatMap(decoration => {
+      const place = (decoration as unknown as { type: { attrs: Record<string, string> } }).type.attrs["data-solution-place"];
+      return place ? [[doc.nodeAt(decoration.from)!.attrs.id, place]] : [];
+    });
+    expect(places).toEqual([["s1", "2"], ["s2", "3"], ["c1", "2"], ["c2", "3"]]);
   });
 
   it("lets a reading passage's subquestions run on from the paper's numbers, the passage taking none", () => {

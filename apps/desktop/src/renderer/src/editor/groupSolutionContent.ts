@@ -1,4 +1,6 @@
 import type { JSONContent } from "@tiptap/core";
+import { chalkLeeQuestionLabelValue } from "@chalklee/format";
+import { chalkLeeSolutionWritesNumber } from "../../../shared/document/solutionNumbers";
 
 export const isSolutionRegion = (type?: string) => type === "questionAnswer" || type === "questionAnalysis";
 
@@ -54,6 +56,18 @@ function authoredIds(node: JSONContent, ids = new Set<string>()): Set<string> {
   return ids;
 }
 
+/**
+ * The number a subquestion prints, for its answer and analysis to open with: `label` as it is written, empty when it
+ * prints none, and its `value` when it is only a number, which the paper writes in the style of its subquestions.
+ */
+function subquestionNumber(question: JSONContent, index: number): { label: string; value: number | null } {
+  const number = question.attrs?.number as { mode?: string; label?: unknown } | null | undefined;
+  if (number?.mode === "none") return { label: "", value: null };
+  if (number?.mode !== "fixed") return { label: `(${index + 1})`, value: index + 1 };
+  const label = String(number.label ?? "").trim();
+  return { label, value: chalkLeeQuestionLabelValue(label) };
+}
+
 export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = authoredIds(node)): JSONContent {
   if (!node.content) return node;
   const previousIds = new Map(node.content.filter(child => child.type === "questionSolution")
@@ -62,29 +76,30 @@ export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = autho
   const children = canonical.content!.map(child => projectChalkLeeGroupSolutions(child, usedIds));
   if (node.type !== "questionGroup") return { ...node, content: children };
   const solutions: JSONContent[] = [];
-  const projectRegions = (question: JSONContent, label: string): JSONContent => {
+  // Subquestions that go on with the paper's numbers are written as the paper's questions are.
+  const continues = (node.attrs?.number as { mode?: string } | null | undefined)?.mode === "continue";
+  const projectRegions = (question: JSONContent, index?: number): JSONContent => {
     const regions = question.content?.filter(part => isSolutionRegion(part.type)) ?? [];
     if (!regions.length) return question;
+    const number = index === undefined ? { label: "", value: null } : subquestionNumber(question, index);
+    // An automatic number of the paper's is known only where the whole paper is counted.
+    const counted = continues && (question.attrs?.number as { mode?: string } | null | undefined)?.mode !== "fixed";
     for (const region of regions) {
+      const shown = counted || !chalkLeeSolutionWritesNumber(region, number.label) ? number : { label: "", value: null };
       const baseId = previousIds.get(`${question.attrs?.id}:${region.type}`)
         ?? `solution_${question.attrs?.id}${region.type === "questionAnalysis" ? "_analysis" : ""}`;
       let id = baseId, suffix = 2;
       while (usedIds.has(id)) id = `${baseId}_${suffix++}`;
       usedIds.add(id);
-      solutions.push({ type: "questionSolution", attrs: {id, questionId: question.attrs?.id, label, heading: "", regionType: region.type}, content: [region] });
+      solutions.push({ type: "questionSolution", attrs: {id, questionId: question.attrs?.id, label: shown.label, numberValue: shown.value, continues, heading: "", regionType: region.type}, content: [region] });
     }
     return { ...question, content: question.content?.filter(part => !isSolutionRegion(part.type)) };
   };
   // Common explanations and each child's detail share a single heading per
   // region. Ownership remains separate when editing or restoring the archive.
-  const group = projectRegions({ ...node, content: children }, "");
+  const group = projectRegions({ ...node, content: children });
   const content = group.content!.map(child => child.type !== "subQuestionList" ? child : {
-    ...child, content: child.content?.map((question, index) => {
-      const number = question.attrs?.number;
-      const numberText = number?.mode === "fixed" && typeof number.label === "string" && number.label.trim() ? number.label.trim() : String(index + 1);
-      const label = `${numberText.replace(/^[（(]/, "").replace(/[）).．、]+$/, "")})`;
-      return projectRegions(question, label);
-    })
+    ...child, content: child.content?.map((question, index) => projectRegions(question, index))
   });
   const sections = ["questionAnswer", "questionAnalysis"].flatMap(type => {
     const items = solutions.filter(solution => solution.content?.[0]?.type === type);

@@ -26,6 +26,7 @@ import {
 } from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
 import { chalkLeeIsWavy } from "./textMarks";
+import { chalkLeeSolutionWritesNumber } from "./solutionNumbers";
 
 export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
@@ -837,7 +838,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       let label = bracketed(regionLabel(type, shown[0].region.attrs.styleRef), allAi, solutionLook[type === "questionAnswer" ? "answer" : "analysis"]);
       const named = shown.map(({ owner, index, region }) => {
         if (owner === node) return { region, name: "" };
-        const name = numberText(owner as Question, true, continued) || `(${index})`;
+        // As on the paper: the number the subquestion prints, unless the words open with it already.
+        const { number } = owner.attrs, own = number.mode === "fixed" ? number.label : continued ? String(places.get(owner.attrs.id) ?? "") : `(${index})`;
+        const name = chalkLeeSolutionWritesNumber(region, own) ? "" : numberText(owner as Question, true, continued);
         return { region, name: `${name}${!allAi && marked({ region }) ? "（AI）" : ""}` };
       });
       // Short answers, as letters or numbers, share the line; longer ones each start their own paragraph.

@@ -656,11 +656,7 @@
 /* 屏幕上分页占位盖住了框的左右边：在本页末尾收口、下一页开头开框，与打印时每页闭合一致。
    占位可能落在段落中间，宽度从所在段落起算；字号为 0，框的内距按换算好的长度取。 */
 .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution > [data-chalklee-region] {
-  --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent) + 1.6em);
-}
-
-.chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-place]:not([data-label=""]) > [data-chalklee-region] {
-  --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent) + 2.2em);
+  --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent) + 2em);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-label=""] > [data-chalklee-region] {
@@ -975,31 +971,27 @@
 .chalklee-group-solution[data-solution-region="questionAnalysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); }
 .chalklee-group-solution[data-heading-ai]:not(.hide-ai-marks *)::before { content: attr(data-heading) "（AI）"; }
 .chalklee-group-solution[data-heading=""]::before { display: none; }
-.chalklee-group-solution > [data-chalklee-region] { margin-top: 0 !important; padding: 0 0 0 1.6em !important; border: 0; background: none; }
+.chalklee-group-solution > [data-chalklee-region] { margin-top: 0 !important; padding: 0 0 0 2em !important; border: 0; background: none; }
 .chalklee-group-solution[data-label=""] > [data-chalklee-region] { padding-left: 0 !important; }
 .chalklee-group-solution > [data-chalklee-region]::before { display: none; }
+/* 小题的号，写法见 question-numbers.css。两位数也放得下；更长的（如“第一问”）占它需要的宽度，后面几行不变。 */
 .chalklee-group-solution:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before {
-  content: var(--chalklee-solution-number);
   display: inline-block;
-  width: 1.6em;
-  margin-left: -1.6em;
+  box-sizing: border-box;
+  min-width: 2em;
+  margin-left: -2em;
+  padding-right: .3em;
   text-indent: 0;
+  white-space: nowrap;
 }
+/* “22、”正好两个字宽，顿号右边本来就空着。 */
+.chalklee-paper[data-question-number-style="comma"] .chalklee-group-solution[data-solution-continues]:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before { padding-right: 0; }
 .chalklee-group-solution:not([data-label=""]) > [data-chalklee-region]:not(:has(> p))::before {
-  content: var(--chalklee-solution-number);
   display: block;
-  width: 1.6em;
+  width: 2em;
   color: inherit;
   font-size: inherit;
 }
-/* 小题接着全卷编号的题组：答案写真实题号，如“33)”，跟着增删题目更新；题号宽一些。 */
-.chalklee-group-solution[data-solution-place]:not([data-label=""]) > [data-chalklee-region] { padding-left: 2.2em !important; }
-.chalklee-group-solution[data-solution-place]:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before,
-.chalklee-group-solution[data-solution-place]:not([data-label=""]) > [data-chalklee-region]:not(:has(> p))::before {
-  content: var(--chalklee-solution-place);
-  width: 2.2em;
-}
-.chalklee-group-solution[data-solution-place]:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before { margin-left: -2.2em; }
 
 .chalklee-question-object.group[data-question-role="matching"] > .chalklee-question-object-content {
   display: block;

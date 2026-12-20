@@ -64,6 +64,13 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
   // 变式1-1 counts after the question it follows: the 题类 that do are in the document's style sheet.
   const counter = chalkLeeQuestionCounter({ styles: doc.attrs.runtimeLayout?.styles });
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
+  // The number each subquestion takes that goes on with the paper's, which its answers open with: "33." under 33.
+  const continued = new Map<string, number>();
+  const numberSolutions = (parent: ProseMirrorNode, contentStart: number) => parent.forEach((part, offset) => {
+    const place = part.type.name === "questionSolution" ? continued.get(String(part.attrs.questionId)) : undefined;
+    const at = contentStart + offset;
+    if (place !== undefined) add(at, at + part.nodeSize, { "data-solution-place": String(place), style: `--chalklee-solution-place: ${place}` });
+  });
   const visit = (parent: ProseMirrorNode, contentStart: number, next: (node: ProseMirrorNode) => number | null, paper: boolean) => {
     parent.forEach((child, offset, index) => {
       const position = contentStart + offset;
@@ -112,22 +119,18 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
         visit(child, position + 1, next, paper);
       }
       if (child.type.name === "questionGroup") {
-        const sub = counter.group(counted(child)), places = new Map<string, number>();
+        const sub = counter.group(counted(child)), continues = chalkLeeGroupContinuesNumbers(counted(child));
         child.forEach((part, partOffset) => {
           if (part.type.name === "subQuestionList") visit(part, position + 1 + partOffset + 1, question => {
             const place = sub();
-            if ((question.attrs.number?.mode ?? "auto") === "auto") places.set(String(question.attrs.id), place);
+            if (continues && (question.attrs.number?.mode ?? "auto") === "auto") continued.set(String(question.attrs.id), place);
             return place;
           }, false);
         });
-        // Answers under a group that continues the paper's numbers are named by those numbers, as "33)".
-        if (chalkLeeGroupContinuesNumbers(counted(child))) child.forEach((part, partOffset) => {
-          const place = part.type.name === "questionSolution" ? places.get(String(part.attrs.questionId)) : undefined;
-          const at = position + 1 + partOffset;
-          // The label is drawn by a pseudo-element of the answer's first line, which reads it as an inherited variable.
-          if (place !== undefined) add(at, at + part.nodeSize, { "data-solution-place": String(place), style: `--chalklee-solution-place: "${place})"` });
-        });
+        if (continues) numberSolutions(child, position + 1);
       }
+      // So are their copies collected at the end of the paper.
+      if (child.type.name === "outputAppendix" && continued.size) child.forEach((entry, entryOffset) => numberSolutions(entry, position + 1 + entryOffset + 1));
     });
   };
   visit(doc, 0, child => counter.next(counted(child)), true);

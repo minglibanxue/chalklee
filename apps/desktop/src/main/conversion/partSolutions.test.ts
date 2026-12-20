@@ -79,6 +79,29 @@ describe("the answers and solutions of a question's parts", () => {
       parts: [{ analysis: ["【小问1详解】", "得 3."] }, { analysis: ["【小问2详解】", "得 4."] }], whole: { analysis: ["先画出图来.", "【点睛】画图更清楚.", "多练习."] } });
   });
 
+  it("go from the first of them, given all, to the parts that have none, whether or not its own number was left out", () => {
+    for (const given of ["(1) 8, 7 (2) 大于", "8, 7 (2) 大于"])
+      expect(placed(paper([], [], [{ answer: [given] }, {}, { answer: ["50%"] }]))).toEqual({ parts: [{ answer: ["8, 7"] }, { answer: ["大于"] }, { answer: ["50%"] }], whole: {} });
+    expect(placed(paper([], [], [{ analysis: ["先看图.", "【小问1详解】", "得 3.", "【小问2详解】", "得 4."] }, {}]))).toEqual({
+      parts: [{ analysis: ["【小问1详解】", "得 3."] }, { analysis: ["【小问2详解】", "得 4."] }], whole: { analysis: ["先看图."] } });
+    // From the question too, where only some parts have theirs.
+    expect(placed(paper(["（1）3", "（2）4"], [], [{}, {}, { answer: ["5"] }]))).toEqual({ parts: [{ answer: ["3"] }, { answer: ["4"] }, { answer: ["5"] }], whole: {} });
+    // Points of a part's own answer stay in it, as the next part has its own.
+    const points = [{ answer: ["（1）双数；（2）单数"] }, { answer: ["4"] }];
+    expect(placed(paper([], [], points)).parts).toEqual(points);
+  });
+
+  it("go to the question where several, given to the first part, cannot be told apart", () => {
+    expect(placed(paper([], [], [{ answer: ["(1) 3 (2) 4 (2) 5"] }, {}]))).toEqual({ parts: [{}, {}], whole: { answer: ["(1) 3 (2) 4 (2) 5"] } });
+    // Not where the parts before it have theirs: it would come before them.
+    expect(placed(paper([], [], [{ answer: ["3"] }, { answer: ["(2) 3 (3) 4 (3) 5"] }, {}])).whole).toEqual({});
+  });
+
+  it("are written without their own number, which the paper writes", () => {
+    expect(placed(paper([], [], [{ answer: ["（1）15 米"], analysis: ["(1)", "先画图."] }, { answer: ["（2）小球先落地"], analysis: ["（1）中已求出"] }]))).toEqual({
+      parts: [{ answer: ["15 米"], analysis: ["先画图."] }, { answer: ["小球先落地"], analysis: ["（1）中已求出"] }], whole: {} });
+  });
+
   it("stay where the numbers are not plainly the parts'", () => {
     const stay = (answer: Line[], analysis: Line[], parts?: Part[]) => {
       const document = paper(answer, analysis, parts), before = JSON.stringify(document);

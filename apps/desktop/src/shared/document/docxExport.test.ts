@@ -414,6 +414,25 @@ describe("editable Word export", () => {
     if (answers) expect(result).toContain("【答案】(1) 正确答案甲\u3000(2) 正确答案甲");
   });
 
+  it("numbers a group's answers as its subquestions, and not where those print no number or the answer opens with its own", async () => {
+    const written = async (numbers: ChalkLeeQuestionNode["attrs"]["number"][], answers: string[] = []) => {
+      const document = createEmptyChalkLeeDocument("综合题");
+      const children = numbers.map((number, index) => {
+        const child = question(`child${index}`);
+        child.attrs.number = number;
+        const answer = child.content.find(part => part.type === "questionAnswer")!;
+        if (answers[index]) answer.content = [paragraph(`answer${index}`, answers[index])];
+        return child;
+      });
+      document.content.content.push({ type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
+        { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("passage", "公共材料")] }, { type: "subQuestionList", attrs: { id: "children" }, content: children }] });
+      return text(await parseDocx(await createChalkLeeDocx(await archive(document), { answers: true, analysis: false }, reader))).match(/【答案】.*/)?.[0];
+    };
+    expect(await written([{ mode: "none" }, { mode: "none" }])).toBe("【答案】正确答案甲\u3000正确答案甲");
+    expect(await written([{ mode: "auto" }, { mode: "auto" }], ["（1）3 米"])).toBe("【答案】（1）3 米\u3000(2) 正确答案甲");
+    expect(await written([{ mode: "fixed", label: "(ⅰ)" }, { mode: "fixed", label: "(ⅱ)" }])).toBe("【答案】(ⅰ) 正确答案甲\u3000(ⅱ) 正确答案甲");
+  });
+
   it("fails on missing pictures rather than silently dropping them", async () => {
     const document = createEmptyChalkLeeDocument("缺图文档");
     document.content.content.push({ type: "image", attrs: { id: "missing", assetId: "absent" } });

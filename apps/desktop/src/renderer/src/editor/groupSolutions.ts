@@ -159,6 +159,10 @@ export function normalizeChalkLeeGroupSolutions(state: EditorState) {
   return tr;
 }
 
+/** The variable question-numbers.css writes a solution's number from, as it does a question's. */
+const solutionNumberStyle = (attrs: PMNode["attrs"]): [string, string] =>
+  attrs.numberValue === null ? ["--chalklee-number-text", JSON.stringify(attrs.label)] : ["--chalklee-number-value", String(attrs.numberValue)];
+
 export const ChalkLeeQuestionSolutionNode = Node.create({
   name: "questionSolution",
   content: "questionAnswer? questionAnalysis?",
@@ -167,7 +171,11 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
   addAttributes: () => ({
     id: {default:null, parseHTML: element => element.getAttribute("data-node-id")},
     questionId: {default:null, parseHTML: element => element.getAttribute("data-solution-question")},
+    // The subquestion's number, empty when it prints none or the words open with it; one that is only a number is
+    // written in the style of the subquestions' own, or of the paper's where they go on with those.
     label: {default:"", parseHTML: element => element.getAttribute("data-label") ?? ""},
+    numberValue: {default:null, rendered:false},
+    continues: {default:false, parseHTML: element => element.hasAttribute("data-solution-continues")},
     heading: {default:"", parseHTML: element => element.getAttribute("data-heading") ?? ""},
     // The heading stands for answers or analyses ChalkLee AI wrote, all of them, not checked yet: it says “答案（AI）”.
     aiHeading: {default:false, parseHTML: element => element.hasAttribute("data-heading-ai")},
@@ -175,7 +183,7 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
   }),
   parseHTML: () => [{tag: "section[data-chalklee-solution]"}],
   renderHTML: ({node}) => ["section", {"data-chalklee-solution":"", "data-node-id":node.attrs.id, "data-solution-question":node.attrs.questionId, "data-label":node.attrs.label,
-    "data-heading":node.attrs.heading, "data-heading-ai":node.attrs.aiHeading ? "" : undefined, "data-solution-region":node.attrs.regionType, style:`--chalklee-solution-number: ${JSON.stringify(node.attrs.label)}`, class:"chalklee-group-solution"}, 0],
+    "data-heading":node.attrs.heading, "data-heading-ai":node.attrs.aiHeading ? "" : undefined, "data-solution-region":node.attrs.regionType, "data-solution-continues":node.attrs.continues ? "" : undefined, style:solutionNumberStyle(node.attrs).join(": "), class:"chalklee-group-solution"}, 0],
   addNodeView: () => ({node}) => {
     const dom = document.createElement("section");
     dom.className = "chalklee-group-solution";
@@ -192,7 +200,10 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
       if (next.attrs.aiHeading) dom.dataset.headingAi = "";
       else delete dom.dataset.headingAi;
       dom.dataset.solutionRegion = next.attrs.regionType;
-      dom.style.setProperty("--chalklee-solution-number", JSON.stringify(next.attrs.label));
+      if (next.attrs.continues) dom.dataset.solutionContinues = "";
+      else delete dom.dataset.solutionContinues;
+      for (const name of ["--chalklee-number-value", "--chalklee-number-text"]) dom.style.removeProperty(name);
+      dom.style.setProperty(...solutionNumberStyle(next.attrs));
       return true;
     };
     update(node);

@@ -95,7 +95,7 @@ describe("question group answer and analysis summaries", () => {
     const projected = schema.nodeFromJSON(projectChalkLeeGroupSolutions(original));
     const summaries = projected.lastChild!.content.content.filter(node => node.type.name === "questionSolution");
     expect(summaries.map(q => [q.attrs.questionId, q.attrs.label, q.attrs.heading])).toEqual([
-      ["g", "", "答案"], ["a", "1)", ""], ["b", "2)", ""], ["a", "1)", "解析"], ["b", "2)", ""]
+      ["g", "", "答案"], ["a", "1", ""], ["b", "（2）", ""], ["a", "1", "解析"], ["b", "（2）", ""]
     ]);
     expect(summaries.flatMap(q => q.content.content.map(r => r.attrs.id))).toEqual(["g-answer", "a-questionAnswer", "b-questionAnswer", "a-questionAnalysis", "b-questionAnalysis"]);
     expect(chalkLeeSolutionForQuestion(projected, "a")?.node).toBe(summaries[1]);
@@ -121,11 +121,37 @@ describe("question group answer and analysis summaries", () => {
     const doc = schema.nodes.doc.create(null, [group("g", [question("empty", undefined, []), question("answer", undefined, ["questionAnswer"]), question("analysis", "B", ["questionAnalysis"])]), group("other", [question("other-child")])]);
     const projected = schema.nodeFromJSON(projectChalkLeeGroupSolutions(doc.toJSON()));
     const summaries = projected.firstChild!.content.content.filter(node => node.type.name === "questionSolution");
-    expect(summaries.map(q => q.attrs.label)).toEqual(["", "2)", "B)"]);
+    expect(summaries.map(q => q.attrs.label)).toEqual(["", "(2)", "B"]);
     expect(summaries.map(q => q.attrs.heading)).toEqual(["答案", "", "解析"]);
     expect(summaries.map(q => q.childCount)).toEqual([1, 1, 1]);
     expect(chalkLeeSolutionForQuestion(projected, "other-child")?.node.attrs.questionId).toBe("other-child");
     expect(chalkLeeSolutionForQuestion(projected, "empty")).toBeNull();
+  });
+
+  it("numbers answers as the subquestions print their numbers, and not where those print none or the answer opens with its own", () => {
+    const part = (id: string, number: object, text: string) => schema.nodes.question.create({ id, number }, [region("questionStem", `${id}-stem`), region("questionAnswer", `${id}-answer`, text)]);
+    const shown = (number: object, text = "略", groupNumber: object = { mode: "auto" }) => {
+      const source = schema.nodes.questionGroup.create({ id: "g", number: groupNumber }, [region("questionMaterial", "m"), schema.nodes.subQuestionList.create({ id: "l" }, [part("a", number, text)])]);
+      const solution = editingState(source).doc.firstChild!.lastChild!;
+      return [solution.attrs.label, solution.attrs.numberValue, solution.attrs.continues];
+    };
+    expect(shown({ mode: "auto" })).toEqual(["(1)", 1, false]);
+    expect(shown({ mode: "fixed", label: "③" })).toEqual(["③", 3, false]);
+    expect(shown({ mode: "fixed", label: "(ⅰ)" })).toEqual(["(ⅰ)", null, false]);
+    expect(shown({ mode: "fixed", label: "21" }, "略", { mode: "continue" })).toEqual(["21", 21, true]);
+    for (const [number, text] of [[{ mode: "none" }, "略"], [{ mode: "fixed", label: "" }, "略"], [{ mode: "auto" }, "（1）略"], [{ mode: "fixed", label: "③" }, "③略"]] as const)
+      expect(shown(number, text)).toEqual(["", null, false]);
+  });
+
+  it("takes the number off as the teacher writes it in the answer, and puts it back", () => {
+    let state = editingState(schema.nodes.questionGroup.create({ id: "g" }, [region("questionMaterial", "m"), schema.nodes.subQuestionList.create({ id: "l" }, [question("a", undefined, ["questionAnswer"])])]));
+    const solution = () => chalkLeeSolutionForQuestion(state.doc, "a")!;
+    const start = solution().position + 3;
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, start)));
+    for (const typed of "（1）") state = state.applyTransaction(state.tr.insertText(typed)).state;
+    expect([solution().node.textContent, solution().node.attrs.label, state.selection.from]).toEqual(["（1）a-questionAnswer", "", start + 3]);
+    state = state.applyTransaction(state.tr.delete(start, start + 3)).state;
+    expect([solution().node.textContent, solution().node.attrs.label]).toEqual(["a-questionAnswer", "(1)"]);
   });
 
   it("shares one analysis heading between the group's introduction and each child's explanation", () => {
@@ -136,7 +162,7 @@ describe("question group answer and analysis summaries", () => {
     const summaries = projected.firstChild!.content.content.filter(node => node.type.name === "questionSolution");
     expect(summaries.filter(node => node.attrs.heading === "解析")).toHaveLength(1);
     expect(summaries.filter(node => node.attrs.regionType === "questionAnalysis").map(node => [node.attrs.questionId, node.attrs.label, node.attrs.heading]))
-      .toEqual([["g", "", "解析"], ["a", "1)", ""], ["b", "2)", ""]]);
+      .toEqual([["g", "", "解析"], ["a", "1", ""], ["b", "（2）", ""]]);
     expect(chalkLeeQuestionWithSolutions(projected, projected.firstChild!).eq(original)).toBe(true);
     expect(schema.nodeFromJSON(restoreChalkLeeGroupSolutions(projected.toJSON())).firstChild!.eq(original)).toBe(true);
     state = state.applyTransaction(chalkLeeQuestionRegionTransaction(state, "g", "questionAnalysis")!).state;
