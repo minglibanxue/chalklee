@@ -99,6 +99,26 @@ describe("title bar icon tooltips", () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("第 1、2、3、4、5 题请检查");
   });
 
+  it("names a cut-short suggestion from anywhere on its row, and lets go when typing takes the row away", () => {
+    Object.assign(window, { requestAnimationFrame: (run: () => void) => { run(); return 1; } });
+    const menu = document.createElement("span");
+    menu.className = "app-select-menu";
+    menu.innerHTML = '<button class="app-select-option" data-overflow-tooltip="二次函数与一元二次方程"><span>二次函数与一元二次方程</span><small>20 题</small></button>';
+    document.body.append(menu);
+    const name = menu.querySelector("span")!, count = menu.querySelector("small")!;
+    Object.defineProperties(name, { scrollWidth: { value: 90, configurable: true }, clientWidth: { value: 90 }, scrollHeight: { value: 17 }, clientHeight: { value: 17 } });
+    act(() => { count.dispatchEvent(new window.Event("pointerover", { bubbles: true })); vi.advanceTimersByTime(320); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    Object.defineProperty(name, "scrollWidth", { value: 132, configurable: true });
+    act(() => { count.dispatchEvent(new window.Event("pointerover", { bubbles: true })); vi.advanceTimersByTime(320); });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("二次函数与一元二次方程");
+    act(() => { document.body.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    menu.remove();
+    act(() => { document.body.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
   it("opens a tooltip below a control when above it would reach into the title bar", () => {
     const titlebar = document.querySelector<HTMLElement>(".app-titlebar")!;
     titlebar.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 40, width: 800, height: 40 }) as DOMRect;

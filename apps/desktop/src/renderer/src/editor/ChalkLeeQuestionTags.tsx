@@ -111,7 +111,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
       {open ? <span ref={menuRef} id={`${id}-list`} className="app-select-menu chalklee-tag-suggestions" role="listbox" aria-label="已有标签"
         onMouseDown={event => event.preventDefault()}>
         {suggestions.map((suggestion, index) => <button key={suggestion.tag} type="button" role="option" id={`${id}-option-${index}`} tabIndex={-1}
-          className="app-select-option" aria-selected={index === activeIndex} data-highlighted={index === activeIndex}
+          className="app-select-option" aria-selected={index === activeIndex} data-highlighted={index === activeIndex} data-overflow-tooltip={suggestion.tag}
           onPointerMove={() => setActiveIndex(index)} onClick={() => { commitTags(suggestion.tag); inputRef.current?.focus({ preventScroll: true }); }}>
           <span>{suggestion.tag}</span><small className="app-select-meta">{suggestion.meta}</small>
         </button>)}

@@ -63,6 +63,8 @@
 .app-select-option > .app-select-check { flex: none; opacity: 0; }
 .app-select-option > .app-select-check-space { flex: none; width: 12px; }
 .app-select-option > .app-select-meta { flex: 0 100 auto; margin-left: auto; padding-left: 8px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
+/* A tag's group and count stay on one line; its name is cut short instead and shown whole on hover. */
+.chalklee-tag-suggestions > .app-select-option > .app-select-meta { flex: none; white-space: nowrap; }
 .app-select-option[data-highlighted="true"] > .app-select-meta, .app-select-option[aria-selected="true"] > .app-select-meta { color: inherit; opacity: .7; }
 .app-select-option[aria-selected="true"] > .app-select-check { opacity: 1; }
 /* A removable row shows its × only while highlighted, 4px in from the row's edges. */

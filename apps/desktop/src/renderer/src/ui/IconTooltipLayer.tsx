@@ -113,7 +113,9 @@ export function IconTooltipLayer() {
       activeTargetRef.current = null;
       setTooltip(null);
       const overflowLabel = target.dataset.overflowTooltip;
-      if (overflowLabel !== undefined && target.scrollWidth <= target.clientWidth && target.scrollHeight <= target.clientHeight + 1) return;
+      // A menu's row answers anywhere along it for its name, which is what gets cut short.
+      const text = target.matches(".app-select-option") ? target.querySelector("span") ?? target : target;
+      if (overflowLabel !== undefined && text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1) return;
       const label = overflowLabel ?? target.title;
       if (!label) return;
       activeTargetRef.current = target;
@@ -163,12 +165,19 @@ export function IconTooltipLayer() {
         current.label === next.label && current.placement === next.placement && current.variant === next.variant ? current : next);
     };
 
+    // Typing can take away the row under a resting pointer, which then never leaves it.
+    const onTyping = () => {
+      window.requestAnimationFrame(() => { if (activeTargetRef.current && !activeTargetRef.current.isConnected) hide(); });
+    };
+
     document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("pointerout", onPointerOut, true);
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("click", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("focusout", onFocusOut, true);
+    document.addEventListener("keydown", onTyping, true);
+    document.addEventListener("input", onTyping, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     return () => {
@@ -180,6 +189,8 @@ export function IconTooltipLayer() {
       document.removeEventListener("click", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("focusout", onFocusOut, true);
+      document.removeEventListener("keydown", onTyping, true);
+      document.removeEventListener("input", onTyping, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", reposition, true);
     };
