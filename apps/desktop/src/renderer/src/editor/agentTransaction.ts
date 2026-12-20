@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { sameChalkLeeValue, type ChalkLeeDocument } from "@chalklee/format";
 import { preserveChalkLeeQuestionSelection, selectedChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeePaperSettings } from "./paperSettings";
@@ -49,7 +50,9 @@ export function chalkLeeAgentContentTransaction(state: EditorState, document: Ch
   // Identical runs on both sides can make the end precede the start.
   const overlap = start - Math.min(endA, endB);
   if (overlap > 0) { endA += overlap; endB += overlap; }
-  transaction.replace(start, endA, next.slice(start, endB));
+  // Both papers are the same outside the range, so the piece goes in exactly as cut. `replace` would fit it instead, and
+  // gives the first part of a piece spanning several questions a question of its own.
+  transaction.step(new ReplaceStep(start, endA, next.slice(start, endB)));
   const selected = selectedChalkLeeQuestionContext(state);
   return selected ? preserveChalkLeeQuestionSelection(state, transaction, selected.id) : transaction;
 }

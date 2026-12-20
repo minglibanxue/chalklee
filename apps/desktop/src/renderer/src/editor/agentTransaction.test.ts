@@ -103,6 +103,27 @@ describe("agent question editor transactions", () => {
   });
 });
 
+describe("a content change that reaches across questions", () => {
+  const paragraph = (id: string, text: string, textAlign: string | null = null) => ({ type: "paragraph", attrs: { id, textAlign }, content: [{ type: "text", text }] });
+  const question = (id: string, ...content: object[]) => ({ type: "question", attrs: { id }, content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content }] });
+  const paper = (words: string, align: string | null) => ({ ...createEmptyChalkLeeDocument("试卷"), content: { type: "doc", content: [
+    question("a", paragraph("a1", "第一题"), paragraph("a2", `求${words}的长`, align)), question("b", paragraph("b1", "第二题")),
+    question("c", paragraph("c1", `画${words}的图`, align), paragraph("c2", "第三题"))
+  ] } }) as any;
+  it.each([
+    ["words replaced in several", paper("线段", null)],
+    ["lines aligned in several", paper("直线", "right")],
+    ["both", paper("线段", "right")]
+  ])("leaves the open paper exactly as the saved one: %s", (_name, next) => {
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON(paper("直线", null).content), plugins: [history()] });
+    const original = state.doc;
+    state = state.apply(chalkLeeAgentContentTransaction(state, next, nodes => nodes)); state = state.apply(closeHistory(state.tr));
+    expect(state.doc.toJSON().content).toEqual(schema.nodeFromJSON(next.content).toJSON().content);
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.eq(original)).toBe(true);
+  });
+});
+
 describe("one ChalkLee AI run in the open paper", () => {
   const paragraph = (id: string, text: string): JSONContent => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
   function paper() {
