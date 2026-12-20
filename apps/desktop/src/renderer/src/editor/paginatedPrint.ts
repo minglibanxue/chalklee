@@ -76,7 +76,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   copy.removeAttribute("data-pristine");
   // Chromium lays out printed pages at a device scale of one. Reuse the screen's
   // layout grid (including fractional borders), then paint at the physical paper size.
-  const density = paper.ownerDocument.defaultView?.devicePixelRatio || 1;
+  const density = Number(paper.dataset.layoutDensity) || paper.ownerDocument.defaultView?.devicePixelRatio || 1;
   if (density !== 1) {
     copy.style.zoom = String(density);
     copy.style.transform = `scale(${1 / density})`;

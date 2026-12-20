@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { createPaperMeasurer } from "./paperMeasurement";
-import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeElementScale, PAPER_LAYOUT_DENSITY, paperDisplayStyle } from "./viewport";
 import { paperRange } from "./paperRange";
 import { measurePaperRows, paperHeaderSignature } from "./paginationMeasure";
 import { paginateChalkLeeFlow, type ChalkLeePaginationBreak as PageBreak, type ChalkLeePaginationFlowItem as Line, type ChalkLeeRepeatedTableHeader as Header } from "./pagination";
@@ -154,7 +154,7 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
   const offsets: number[] = [];
   doc.forEach((_node, pos) => offsets.push(pos));
   offsets.push(doc.content.size);
-  const units = 64 * devicePixelRatio;
+  const units = 64 * PAPER_LAYOUT_DENSITY;
   let batch: ReturnType<typeof createPaperMeasurer> | undefined;
   let y = 0, last = 0, slice = performance.now();
   const rows: Line[] = [];
@@ -254,7 +254,7 @@ export function resumePaperFlow(rows: Line[], previous: PageBreak[], changedAt: 
 export function paginatePaperRows(lines: Line[], height: number, scale: number, paper: HTMLElement,
   previous: PageBreak[] = [], changedAt = 0) {
   const { prefix, remaining: rows, start } = resumePaperFlow(lines, previous, changedAt);
-  const units = 64 * devicePixelRatio;
+  const units = 64 * PAPER_LAYOUT_DENSITY;
   // Preserve the document origin. At a million pixels of scroll, subtracting
   // two viewport coordinates can flip a borderline page-break decision.
   const scroll = paper.closest<HTMLElement>(".chalklee-editor-scroll")!;
@@ -265,8 +265,9 @@ export function paginatePaperRows(lines: Line[], height: number, scale: number, 
     if (!points.size) return result;
     const host = document.createElement("div"), wrap = document.createElement("div");
     host.style.cssText = "position:fixed;left:0;width:1px;height:1px;overflow:clip;visibility:hidden;pointer-events:none;transform-origin:top left";
-    host.style.top = top + "px";
-    host.style.transform = "scale(" + scale + ")";
+    const display = paperDisplayStyle(scale, devicePixelRatio);
+    Object.assign(host.style, display);
+    host.style.top = top / display.zoom + "px";
     wrap.style.cssText = "position:absolute;overflow:clip;left:0;width:1px;height:1px";
     wrap.style.top = inset + "px";
     const nodes = new Map<Line, HTMLElement>();

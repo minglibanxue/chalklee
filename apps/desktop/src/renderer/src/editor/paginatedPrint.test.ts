@@ -198,6 +198,18 @@ describe("printing the editor's sheets", () => {
     expect(paper.outerHTML).toBe(before);
   });
 
+  it("retains a formula line measured on a finer grid than the display when printing", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-layout-density="2" data-zoom="1">
+      <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet" style="top:0px"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>
+      <div class="chalklee-editor-content"><p><span data-chalklee-inline-math>x</span></p></div>
+    </article>`);
+    vi.stubGlobal("devicePixelRatio", 1);
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", height: "24.1484px" }));
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("试卷").appearance.page)!;
+    expect(parseFloat(root.querySelector("p")!.style.height)).toBe(24 + 19 / 128);
+  });
+
   it("preserves the size of completed questions without combining column fragments or fixing the current question", () => {
     const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2" data-zoom="1.5">
       <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>

@@ -117,7 +117,8 @@ function checkFragments(paper: HTMLElement, original: HTMLElement, sheets: reado
   host.style.cssText = "position:fixed;inset:0;contain:strict;opacity:0;pointer-events:none";
   for (const content of fragments.values()) {
     const probe = paper.cloneNode(false) as HTMLElement;
-    probe.style.transform = "none";
+    // Compare at 100% while retaining the original paper's CSS layout zoom.
+    probe.style.transform = `scale(${1 / (Number(paper.style.zoom) || 1)})`;
     probe.style.position = "absolute";
     probe.style.top = "0";
     probe.style.left = "0";

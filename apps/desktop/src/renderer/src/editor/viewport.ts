@@ -1,5 +1,42 @@
 import type { Editor } from "@tiptap/core";
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
+
+// Chromium rounds text, borders and line boxes in device pixels. Use the same
+// two pixels per paper unit on every screen, including half-pixel rules.
+export const PAPER_LAYOUT_DENSITY = 2;
+
+export function paperDisplayGeometry(scale: number, pixelRatio: number, offset = 0) {
+  const zoom = PAPER_LAYOUT_DENSITY / pixelRatio;
+  return { zoom, scale: scale / zoom, offset: offset / zoom };
+}
+
+export function paperDisplayStyle(scale: number, pixelRatio: number, offset = 0) {
+  const display = paperDisplayGeometry(scale, pixelRatio, offset);
+  const translate = display.offset ? `translateY(${-display.offset}px) ` : "";
+  return { zoom: display.zoom, transform: `${translate}scale(${display.scale})` };
+}
+
+const screenDensity = () => window.devicePixelRatio || 1;
+
+function watchDensity(changed: () => void) {
+  // Re-arm the query for the new screen when the window moves between displays.
+  function watch() {
+    const query = window.matchMedia(`(resolution: ${screenDensity()}dppx)`);
+    query.addEventListener("change", update, { once: true });
+    return query;
+  }
+  function update() {
+    query = watch();
+    changed();
+  }
+  let query = watch();
+  return () => query.removeEventListener("change", update);
+}
+
+export function usePaperDisplayStyle(scale: number) {
+  const density = useSyncExternalStore(watchDensity, screenDensity, () => PAPER_LAYOUT_DENSITY);
+  return paperDisplayStyle(scale, density);
+}
 
 /** Screen coordinates use the paper's transform; document dimensions stay at 100%. */
 export function chalkLeeElementScale(element: Element): number {

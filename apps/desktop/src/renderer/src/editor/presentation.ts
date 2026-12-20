@@ -1,6 +1,6 @@
 import { isTouchBrowser, swipeLeavesFullscreen } from "../app/touchScreen";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
-import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeElementScale, paperDisplayStyle } from "./viewport";
 
 /** Controls and helpers that belong to editing, never to the pages shown to a class. */
 const EDITING_CONTROLS = [
@@ -291,7 +291,7 @@ export function presentChalkLeePaper(
     stage.style.height = `${geometry.height}px`;
     sheet.style.height = `${geometry.height + geometry.overflow}px`;
     stage.style.touchAction = geometry.overflow ? "pan-y" : "none";
-    copied!.element.style.transform = `translateY(${-geometry.offset(view.page)}px) scale(${geometry.scale})`;
+    Object.assign(copied!.element.style, paperDisplayStyle(geometry.scale, window.devicePixelRatio || 1, geometry.offset(view.page)));
     if (fresh) copied!.align?.();
     stage.scrollTop = view.top;
     counter.textContent = `${view.page} / ${pageCount}`;

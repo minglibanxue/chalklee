@@ -34,7 +34,7 @@ import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingB
 import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
-import { chalkLeeElementScale, notePaperScroll } from "./viewport";
+import { chalkLeeElementScale, notePaperScroll, PAPER_LAYOUT_DENSITY, usePaperDisplayStyle } from "./viewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { fitWidthPercent, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "../viewers/zoomAnchor";
 import { CHALKLEE_PENDING_EDITOR_DRAFT_EVENT, flushChalkLeePendingEditorDrafts, type ChalkLeePendingEditorDraftDetail } from "./mathEditing";
@@ -577,6 +577,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [stripePreference, setStripePreference] = useQuestionStripesPreference();
   const showStripes = !layoutSample && stripePreference;
   const [zoom, setZoom] = useState(initialDormantView?.zoom ?? 100);
+  const displayStyle = usePaperDisplayStyle(zoom / 100);
   const zoomScheduler = useMemo(() => createChalkLeeFrameTaskScheduler(
     window.requestAnimationFrame.bind(window),
     window.cancelAnimationFrame.bind(window),
@@ -5721,10 +5722,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...(shownLayout.difficultyStyle?.color ? { "--chalklee-difficulty-color": shownLayout.difficultyStyle.color } : {}),
                 ...(shownLayout.citationStyle?.color ? { "--chalklee-citation-color": shownLayout.citationStyle.color } : {}),
                 ...(shownLayout.tableStyle?.color ? { "--chalklee-table-color": shownLayout.tableStyle.color } : {}),
-                transform: `scale(${zoom / 100})`
+                ...displayStyle
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}
               data-zoom={zoom / 100}
+              data-layout-density={PAPER_LAYOUT_DENSITY}
               data-column-count={columnCount}
               data-long-columns={columnCount > 1 && pageMetrics.pageCount >= LONG_COLUMN_PAGES ? "" : undefined}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}

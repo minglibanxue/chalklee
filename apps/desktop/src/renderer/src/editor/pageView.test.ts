@@ -3,8 +3,23 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { captureChalkLeeZoomAnchor, pageSizePx, paperSheetGeometry, restoreChalkLeeZoomAnchor } from "./pageView";
+import { paperDisplayGeometry } from "./viewport";
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it("keeps one layout grid across displays without moving a zoomed sheet or its text", () => {
+  const pitch = pageSizePx(createEmptyChalkLeeDocument("试卷")).height + DOCUMENT_PAGE_GAP_PX;
+  const reference = paperDisplayGeometry(1, 1).zoom;
+  for (const ratio of [1, 1.25, 1.5, 1.75, 2, 3]) {
+    for (const scale of [.75, 1, 1.3, 2]) {
+      const display = paperDisplayGeometry(scale, ratio, pitch * 10 * scale);
+      expect(display.zoom * ratio).toBeCloseTo(reference);
+      const onScreen = (y: number) => (y * display.scale - display.offset) * display.zoom;
+      expect(onScreen(pitch * 10)).toBeCloseTo(0);
+      expect(onScreen(pitch * 10 + 37)).toBeCloseTo(37 * scale);
+    }
+  }
+});
 
 it("locates a distant page and its preceding gap without mounting any sheets", () => {
   const { document } = parseHTML('<article class="chalklee-paper" data-zoom="0.86"></article>');
