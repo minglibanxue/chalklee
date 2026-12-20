@@ -10,7 +10,7 @@ import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics }
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { placeImageAt } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { locateChalkLeeImageDrop } from "./imageDrag";
@@ -231,6 +231,19 @@ describe("image flow and ownership", () => {
     expect(chalkLeeAlignAllImagesTransaction(state, "wrap")).toBeNull();
     undo(state, tr => { state = state.apply(tr); });
     expect(state.doc.eq(original)).toBe(true);
+  });
+  it("gives a picture the alignment chosen even where the document's CSS hides that it had it", () => {
+    const line = (id: string, textAlign: string | null) => schema.nodes.paragraph.create({ id, textAlign }, schema.nodes.imageInline.create({ ...img(`${id}-img`).attrs }));
+    const paper = (css: string | null) => EditorState.create({ schema, plugins: [history()], doc: schema.nodes.doc.create({ runtimeDesign: css ? { css } : null }, [line("plain", null), img("block"), line("left", "left")]) });
+    // Without CSS a line starts at the left as it is.
+    expect(chalkLeeAlignImageTransaction(paper(null), "plain-img", "left")).toBeNull();
+    let state = paper("[data-chalklee-image] { display: block !important; margin: 0 auto !important; }");
+    expect(chalkLeeImageFollowsCss(state.doc, findChalkLeeImage(state.doc, "plain-img")!.pos)).toBe(true);
+    state = apply(state, chalkLeeAlignImageTransaction(state, "plain-img", "left"));
+    expect(state.doc.child(0).attrs.textAlign).toBe("left");
+    expect(chalkLeeImageFollowsCss(state.doc, findChalkLeeImage(state.doc, "plain-img")!.pos)).toBe(false);
+    expect(chalkLeeAlignImageTransaction(state, "plain-img", "left")).toBeNull();
+    expect(chalkLeeAlignAllImagesTransaction(state, "plain-img")!.changed).toBe(1);
   });
 });
 

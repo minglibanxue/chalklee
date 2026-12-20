@@ -1,4 +1,5 @@
 import postcss, { type Declaration } from "postcss";
+import selectorParser from "postcss-selector-parser";
 import { chalkLeeCssVariables, type ChalkLeeCssVariables } from "./fontFamilies";
 
 const SIDES = ["top", "right", "bottom", "left"] as const;
@@ -60,4 +61,32 @@ export function chalkLeeCssDeclarations(css: string | undefined, selectors: read
     rule.each(node => { if (node.type === "decl") declare(node); });
   });
   return new Map([...found].map(([property, { value }]) => [property, value]));
+}
+
+const PLACING = /^(text-align|display|width|justify-(content|self|items)|margin(-left|-right|-inline(-start|-end)?)?)$/i;
+/** What the lines of a paper take their alignment from, as opposed to headings, tables, options and decorations. */
+const LINES = new Set(["data-node-id", "data-chalklee-question", "data-chalklee-question-group", "data-chalklee-region", "data-chalklee-box"]);
+
+/**
+ * Whether the CSS may decide where pictures stand across their line: rules that place pictures, and rules that align
+ * the lines they stand in. Pictures with no alignment of their own follow it.
+ */
+export function chalkLeeCssPlacesPictures(css: string | undefined): boolean {
+  if (!css || !/data-chalklee-image|text-align/i.test(css)) return false;
+  let places = false;
+  try {
+    postcss.parse(css).walkRules(rule => {
+      let pictures = false, lines = false;
+      selectorParser(root => root.each(selector => {
+        if (selector.nodes.some(node => node.type === "pseudo" && node.value.startsWith("::"))) return;
+        if (/\[data-chalklee-image\]/.test(String(selector))) { pictures = true; return; }
+        const last = selector.nodes.slice(selector.nodes.findLastIndex(node => node.type === "combinator") + 1);
+        const heading = last.some(node => node.type === "tag" && !/^(p|div|section|article|body)$/i.test(node.value));
+        if (!heading && last.some(node => node.type === "tag" || node.type === "universal" || node.type === "attribute" && LINES.has(node.attribute) || node.type === "pseudo" && node.value === ":root")) lines = true;
+      })).processSync(rule.selector);
+      if (pictures || lines) rule.each(node => { if (node.type === "decl" && (pictures ? PLACING : /^text-align$/i).test(node.prop)) places = true; });
+      return places ? false : undefined;
+    });
+  } catch { return false; }
+  return places;
 }

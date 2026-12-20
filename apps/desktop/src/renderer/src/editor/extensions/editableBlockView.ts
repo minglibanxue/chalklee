@@ -28,8 +28,8 @@ export function editableBlockView({ node, view }: Pick<NodeViewRendererProps, "n
     update(next) {
       if (next.type !== previous.type) return false;
       if (!next.sameMarkup(previous)) {
-        const { id, separateFromQuestion } = next.attrs;
-        const attrs = paragraph ? { ...previous.attrs, id, separateFromQuestion } : { ...previous.attrs, id };
+        const { id, separateFromQuestion, textAlign } = next.attrs;
+        const attrs = paragraph ? { ...previous.attrs, id, separateFromQuestion, textAlign } : { ...previous.attrs, id };
         if (!next.hasMarkup(previous.type, attrs, previous.marks)) return false;
         if (id !== previous.attrs.id) {
           for (const name of paragraph ? paragraphIds : regionIds) {
@@ -42,6 +42,8 @@ export function editableBlockView({ node, view }: Pick<NodeViewRendererProps, "n
           if (separateFromQuestion) dom.setAttribute("data-separate-from-question", "true");
           else dom.removeAttribute("data-separate-from-question");
         }
+        // Drawn again, a picture in the line would lose what its toolbar has just offered.
+        if (paragraph && textAlign !== previous.attrs.textAlign) (dom as HTMLElement).style.textAlign = textAlign ?? "";
       }
       // The paragraph is kept while its words change, and an indent in characters goes by their size.
       if (paragraph && next.attrs.firstLineIndentChars != null) {

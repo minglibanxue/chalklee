@@ -4,8 +4,8 @@ import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIc
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
-import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
-import { imageBoxStyle } from "./imagePlacement";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, chalkLeeOwnPictureAlign, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { imageBoxStyle, ownImageBox, shownImageAlign } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
@@ -129,6 +129,13 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const assetId: string | null = node.attrs.assetId;
   const redraw: ChalkLeeImageRedraw | null = node.attrs.redraw;
   const redrawn = useMemo(() => redraw ? chalkLeeGraphicPicture(redraw.svg) : null, [redraw?.svg]);
+  // Left to the document's CSS, the picture stands wherever that puts it: the toolbar marks what is seen.
+  const followsCss = placement !== null && chalkLeeImageFollowsCss(editor.state.doc, position!);
+  const [shown, setShown] = useState<ChalkLeeImageAlign | null>(null);
+  useLayoutEffect(() => {
+    const figure = followsCss ? imageRef.current?.closest<HTMLElement>("[data-chalklee-image]") : null;
+    setShown(figure ? shownImageAlign(figure, chalkLeeElementScale(figure)) : null);
+  }, [followsCss, placement, layout, editor.state.doc.attrs.runtimeDesign]);
   const releaseMeasurement = useRef<(() => void) | undefined>();
   const attachImage = useCallback((image: HTMLImageElement | null) => {
     releaseMeasurement.current?.();
@@ -457,7 +464,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
           {(layout.startsWith("wrap-") && !inline ? ["left", "right"] as const : ["left", "center", "right"] as const).map(value => {
             const Icon = alignIcons[value];
             const title = layout.startsWith("wrap-") && !inline ? value === "left" ? "图在左侧" : "图在右侧" : alignTitles[value];
-            const active = !node.attrs.insetPt && placement === value;
+            const active = !node.attrs.insetPt && (shown ?? placement) === value;
             return <button key={value} type="button" className={active ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={active} onClick={() => align(value)}><Icon size={15} strokeWidth={1.9} /></button>;
           })}
           {others && placement ? <button type="button" className="chalklee-image-align-all" title={`把另外 ${others.changed} 张图片也${alignAllLabels[placement].slice(2)}，可撤销；文字绕排、并排和拖动过位置的图片不变`} onClick={alignAll}>{alignAllLabels[placement]}</button> : null}
@@ -490,16 +497,17 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
           onClick={() => { setDeletePreview(false); deleteNode(); }}><Trash2 size={15} strokeWidth={1.9} /></button>
       </span> : null}
   </>;
-  const style = imageBoxStyle(node.attrs, layout, alignment);
+  const box = imageBoxStyle(node.attrs, layout, alignment);
+  const own = inline ? null : chalkLeeOwnPictureAlign(node), style = own ? { ...box, ...ownImageBox(box) } : box;
   const className = `chalklee-image-node${editable ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`;
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />
     {createPortal(<figure className={chalkLeeIsInSelection(decorations) ? `${className} ${CHALKLEE_IN_SELECTION}` : className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined}
-      data-image-layout="block" contentEditable={false} style={style}>{content}</figure>, slot)}
+      data-image-layout="block" data-image-align={own ?? undefined} contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
-    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined} contentEditable={false}
+    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-align={own ?? undefined} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }
 

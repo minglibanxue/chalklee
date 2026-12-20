@@ -36,8 +36,16 @@ describe("editable paragraph and question region views", () => {
     expect(element.classList.contains("active-decoration")).toBe(true);
     expect(accepts(paragraph(null))).toBe(true);
     expect([element.hasAttribute("id"), element.hasAttribute("data-node-id")]).toEqual([false, false]);
-    expect(accepts(paragraph("other", "right"))).toBe(false);
+    expect(accepts(schema.nodes.paragraph.create({ id: "other", textAlign: "center", lineHeight: 2 }, schema.text("正文")))).toBe(false);
     expect(element.hasAttribute("data-node-id")).toBe(false);
+  });
+
+  it("takes another alignment without being drawn again, so what is selected in it stays", () => {
+    const { element, accepts } = mount(paragraph("p"));
+    expect(accepts(paragraph("p", "right"))).toBe(true);
+    expect(element.style.textAlign).toBe("right");
+    expect(accepts(schema.nodes.paragraph.create({ id: "p" }, schema.text("正文")))).toBe(true);
+    expect(element.style.textAlign || "").toBe("");
   });
 
   it("keeps the empty state and accessible label of an answer in sync", () => {

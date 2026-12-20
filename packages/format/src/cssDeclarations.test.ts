@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeCssDeclarations, chalkLeeCssValue } from "./cssDeclarations";
+import { chalkLeeCssDeclarations, chalkLeeCssPlacesPictures, chalkLeeCssValue } from "./cssDeclarations";
 
 describe("reading what a document's CSS declares", () => {
   it("takes the rules written for the element alone, later and important ones first", () => {
@@ -23,4 +23,20 @@ describe("reading what a document's CSS declares", () => {
     expect(chalkLeeCssValue("var(--chalklee-latin-font, serif)", variables)).toBe("var(--chalklee-latin-font, serif)");
     expect(chalkLeeCssValue("var(--loop)", variables)).toContain("--loop");
   });
+});
+
+describe("CSS that decides where pictures stand", () => {
+  it.each([
+    "[data-chalklee-image] { margin: 6pt auto !important; }",
+    "p:has([data-chalklee-image]) { text-align: center !important; }",
+    "p[data-node-id] { text-align: justify; }",
+    '[data-chalklee-region="stem"] { text-align: center; }'
+  ])("finds it in %s", css => expect(chalkLeeCssPlacesPictures(css)).toBe(true));
+  it.each([
+    "h1, h2 { text-align: center; }",
+    "[data-chalklee-table] td { text-align: center; }",
+    "[data-chalklee-image] { border: 1pt solid #ccc; }",
+    '[data-chalklee-question]::before { text-align: center; }',
+    "p { color: #333; }", "h1 { text-align"
+  ])("leaves out %s", css => expect(chalkLeeCssPlacesPictures(css)).toBe(false));
 });

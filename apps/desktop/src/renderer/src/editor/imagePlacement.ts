@@ -35,6 +35,19 @@ export function imageBoxStyle(attrs: Dimensions, layout: ChalkLeeImageLayout, al
   };
 }
 
+/** The same box for a picture with an alignment of its own: `data-image-align` holds it over the document's CSS. */
+export const ownImageBox = (box: CSSProperties) => ({ "--chalklee-image-left": String(box.marginLeft), "--chalklee-image-right": String(box.marginRight) });
+
+/** Where a picture is seen to stand across its line: by its place between the line's edges, or null when it fills them. */
+export function shownImageAlign(figure: HTMLElement, scale: number): ChalkLeeImageAlign | null {
+  const line = figure.closest<HTMLElement>("p") ?? figure.parentElement;
+  if (!line) return null;
+  const box = figure.querySelector("img")?.getBoundingClientRect() ?? figure.getBoundingClientRect(), edge = line.getBoundingClientRect(), style = getComputedStyle(line);
+  const left = box.left - edge.left - (parseFloat(style.paddingLeft) || 0) * scale, right = edge.right - (parseFloat(style.paddingRight) || 0) * scale - box.right;
+  if (Math.max(left, right) < 6) return null;
+  return Math.abs(left - right) < 6 ? "center" : left < right ? "left" : "right";
+}
+
 export type DragPicture = {
   width: number; height: number;
   /** Fractional grab point survives a change of available width. */

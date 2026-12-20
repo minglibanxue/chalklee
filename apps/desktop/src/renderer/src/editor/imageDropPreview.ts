@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { imageBoxStyle } from "./imagePlacement";
+import { imageBoxStyle, ownImageBox } from "./imagePlacement";
 import { chalkLeeElementScale } from "./viewport";
 import type { ChalkLeeImageDrop } from "./imageLayout";
 
@@ -56,7 +56,10 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
     const apply = (placement: Place["placement"]) => {
       figure.toggleAttribute("data-image-offset", placement.offsetYPt > 0);
       figure.style.cssText = "";
-      Object.assign(figure.style, imageBoxStyle({ ...attrs, ...placement }, layout, textAlign));
+      const box = imageBoxStyle({ ...attrs, ...placement }, layout, textAlign);
+      Object.assign(figure.style, box);
+      figure.dataset.imageAlign = textAlign;
+      for (const [name, value] of Object.entries(ownImageBox(box))) figure.style.setProperty(name, value);
     };
     apply(drop.placement);
     if (position !== drop.pos || !wrapper.isConnected) {

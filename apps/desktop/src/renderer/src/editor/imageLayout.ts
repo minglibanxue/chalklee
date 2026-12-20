@@ -1,5 +1,6 @@
 import { blockContentKinds, PICTURE } from "./blockContent";
 import { chalkLeeQuestionNames } from "./questionNames";
+import { chalkLeeCssPlacesPictures } from "@chalklee/format";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -217,25 +218,36 @@ export function chalkLeeImageRole(doc: PMNode, pos: number): ChalkLeeImageRole {
   return pictures === 1 ? "figure" : "row";
 }
 
+const pictureAlign = (value: unknown): ChalkLeeImageAlign | null => value === "left" || value === "center" || value === "right" ? value : null;
+/** The alignment a picture block, or a line of pictures, has of its own; null where it is left to the paper. It holds
+ * over the document's CSS, which only places the others. */
+export const chalkLeeOwnPictureAlign = (node: PMNode): ChalkLeeImageAlign | null =>
+  node.attrs.layout === "wrap-left" ? "left" : node.attrs.layout === "wrap-right" ? "right" : pictureAlign(node.attrs.textAlign);
+
 /** Where the picture sits across its line; null when it moves with the text. */
 export function chalkLeeImageAlignment(doc: PMNode, pos: number): ChalkLeeImageAlign | null {
   const node = doc.nodeAt(pos);
   if (!node) return null;
   const role = chalkLeeImageRole(doc, pos);
   if (role === "text") return null;
-  if (role === "block") {
-    if (node.attrs.layout === "wrap-left") return "left";
-    if (node.attrs.layout === "wrap-right") return "right";
-    return node.attrs.textAlign === "left" || node.attrs.textAlign === "right" ? node.attrs.textAlign : "center";
-  }
-  const align = doc.resolve(pos).parent.attrs.textAlign;
-  return align === "center" || align === "right" ? align : "left";
+  return role === "block" ? chalkLeeOwnPictureAlign(node) ?? "center" : chalkLeeOwnPictureAlign(doc.resolve(pos).parent) ?? "left";
 }
+
+let placingCss: { css: string | undefined; places: boolean } = { css: undefined, places: false };
+/** Whether the document's CSS decides where this picture stands, as it has no alignment of its own. */
+export function chalkLeeImageFollowsCss(doc: PMNode, pos: number) {
+  const node = doc.nodeAt(pos), css: string | undefined = doc.attrs.runtimeDesign?.css;
+  if (!css || !node || chalkLeeOwnPictureAlign(node.isInline ? doc.resolve(pos).parent : node)) return false;
+  if (placingCss.css !== css) placingCss = { css, places: chalkLeeCssPlacesPictures(css) };
+  return placingCss.places;
+}
+/** The picture needs no change to stand there: one that follows the CSS may stand anywhere. */
+const standsAt = (doc: PMNode, pos: number, align: ChalkLeeImageAlign) => !chalkLeeImageFollowsCss(doc, pos) && chalkLeeImageAlignment(doc, pos) === align;
 
 /** A picture line keeps its paragraph and aligns with it; a wrapped picture changes side. */
 export function chalkLeeAlignImageTransaction(state: EditorState, id: string, align: ChalkLeeImageAlign) {
   const found = findChalkLeeImage(state.doc, id);
-  if (!found || found.node.attrs.imagePairId || (!found.node.attrs.insetPt && chalkLeeImageAlignment(state.doc, found.pos) === align)) return null;
+  if (!found || found.node.attrs.imagePairId || (!found.node.attrs.insetPt && standsAt(state.doc, found.pos, align))) return null;
   const { node, pos } = found;
   const role = chalkLeeImageRole(state.doc, pos);
   if (role === "text") return null;
@@ -274,7 +286,7 @@ export function chalkLeeAlignAllImagesTransaction(state: EditorState, id: string
   let changed = 0;
   doc.descendants((node, pos) => {
     if (!(blockContentKinds(node) & PICTURE)) return false;
-    if (!isChalkLeeImage(node) || !alignsWithOthers(doc, pos, automatic) || chalkLeeImageAlignment(doc, pos) === align) return;
+    if (!isChalkLeeImage(node) || !alignsWithOthers(doc, pos, automatic) || standsAt(doc, pos, align)) return;
     changed += 1;
     if (!node.isInline) { transaction.setNodeMarkup(pos, undefined, { ...node.attrs, textAlign: align }, node.marks); return; }
     const $pos = doc.resolve(pos);

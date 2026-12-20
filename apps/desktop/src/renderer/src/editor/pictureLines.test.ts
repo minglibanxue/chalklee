@@ -21,6 +21,8 @@ it("marks the lines of pictures alone, and follows typing, alignment and moves b
   ]) });
   const marks = () => Object.fromEntries(plugin.getState(state)!.find().sort((a, b) => a.from - b.from)
     .map(mark => [state.doc.nodeAt(mark.from)!.attrs.id, (mark as unknown as { type: { attrs: Record<string, string> } }).type.attrs["data-picture-line"]]));
+  const held = () => plugin.getState(state)!.find().filter(mark => "data-picture-align" in (mark as unknown as { type: { attrs: object } }).type.attrs).length;
+  expect(held()).toBe(2);
   const at = (id: string) => { let found = -1; state.doc.descendants((node, position) => { if (node.attrs.id === id) found = position; }); return found; };
   const original = { one: "one", two: "right", row: "left" };
   expect(marks()).toEqual(original);
