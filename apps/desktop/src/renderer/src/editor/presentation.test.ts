@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeePresentationGeometry, chalkLeePresentationMove, chalkLeePresentationWheel } from "./presentation";
+import { chalkLeePresentationGeometry, chalkLeePresentationMove, chalkLeePresentationSwipe, chalkLeePresentationWheel } from "./presentation";
 
 describe("放映", () => {
   it("turns whole pages with the keys a classroom remote sends, and stays within the document", () => {
@@ -72,5 +72,17 @@ describe("放映", () => {
     expect(wheel(100, 100, 0, 0)).toBeNull();
     expect(wheel(100, 500, 0, 0)).toBeNull();
     expect(wheel(100, 550, 0, 0)).toEqual({ turn: 1 });
+  });
+
+  it("turns the page with a finger: sideways anywhere, up or down only past the page's end", () => {
+    const swipe = (x: number, y: number, page: number, top: number) => chalkLeePresentationSwipe({ x, y }, { page, top }, 3, 900);
+    expect(swipe(-200, 20, 1, 400)).toEqual({ page: 2, top: 0 });
+    expect(swipe(200, 20, 2, 400)).toEqual({ page: 1, top: 0 });
+    expect(swipe(-200, 20, 3, 0)).toBeNull();
+    expect(swipe(0, -200, 1, 400)).toBeNull();
+    expect(swipe(0, -200, 1, 900)).toEqual({ page: 2, top: 0 });
+    expect(swipe(0, 200, 2, 0)).toEqual({ page: 1, top: 900 });
+    expect(swipe(0, 200, 1, 0)).toBeNull();
+    expect(swipe(-20, 0, 1, 0)).toBeNull();
   });
 });

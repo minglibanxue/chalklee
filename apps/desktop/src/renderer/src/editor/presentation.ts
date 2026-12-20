@@ -1,4 +1,6 @@
+import { isTouchBrowser, swipeLeavesFullscreen } from "../app/touchScreen";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeElementScale } from "./viewport";
 
 /** Controls and helpers that belong to editing, never to the pages shown to a class. */
 const EDITING_CONTROLS = [
@@ -70,6 +72,90 @@ export function chalkLeePresentationWheel(threshold: number) {
   };
 }
 
+/** How far a finger goes before it turns the page rather than taps or settles. */
+const SWIPE_PX = 64;
+
+/**
+ * Where a finger's swipe goes in 放映, or null to stay. Sideways it turns whole pages, as ← and → do. Up or down it has
+ * scrolled the page already; one that began with the page at its bottom or top pushes on to the next or the last.
+ */
+export function chalkLeePresentationSwipe(swipe: { x: number; y: number }, from: ChalkLeePresentationView, pageCount: number, overflow: number): ChalkLeePresentationView | null {
+  const x = Math.abs(swipe.x), y = Math.abs(swipe.y);
+  const turn = (by: 1 | -1, top: number) => from.page + by < 1 || from.page + by > pageCount ? null : { page: from.page + by, top };
+  if (x >= SWIPE_PX && x > y * 1.5) return swipe.x < 0 ? turn(1, 0) : turn(-1, 0);
+  if (y < SWIPE_PX || y < x) return null;
+  if (swipe.y < 0) return from.top >= overflow - 1 ? turn(1, 0) : null;
+  return from.top <= 1 ? turn(-1, overflow) : null;
+}
+
+/** The pages of a copy besides the one shown: turning to one of them copies nothing. */
+const COPY_BEFORE = 1, COPY_AFTER = 2;
+
+interface PaperCopy {
+  element: HTMLElement;
+  /** The pages it can show; all of them when it is a copy of the whole paper. */
+  first: number;
+  last: number;
+  /** Puts its text where the paper has it, once it is on screen. */
+  align?(): void;
+}
+
+/**
+ * A copy of the paper to show `page` and the pages around it. The blocks of a long paper far from them keep their
+ * places among the others, for the numbers and spacing that count on them, with nothing inside: copying and laying out
+ * every page takes a tablet long enough to notice.
+ */
+function copyPaper(paper: HTMLElement, pageHeight: number, page: number): PaperCopy {
+  const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
+  const whole = (): PaperCopy => ({ element: paper.cloneNode(true) as HTMLElement, first: 1, last: Infinity });
+  // Columns flow from one into the next, so what is far off still decides where the rest goes.
+  if (!content || (paper.dataset.columnCount ?? "1") !== "1") return whole();
+  const first = Math.max(1, page - COPY_BEFORE), last = page + COPY_AFTER;
+  const pitch = pageHeight + DOCUMENT_PAGE_GAP_PX, scale = chalkLeeElementScale(paper), origin = paper.getBoundingClientRect().top;
+  const place = (element: Element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top: (top - origin) / scale, bottom: (bottom - origin) / scale };
+  };
+  let lead: { element: HTMLElement; top: number } | undefined;
+  let flow: HTMLElement | undefined;
+  const copyOf = (node: Node): Node => {
+    if (node === content) {
+      flow = content.cloneNode(false) as HTMLElement;
+      for (const block of Array.from(content.childNodes)) {
+        const at = block instanceof HTMLElement ? place(block) : null;
+        if (!at || at.bottom > (first - 1) * pitch && at.top < last * pitch) {
+          const near = block.cloneNode(true);
+          if (at && at.bottom > at.top) lead ??= { element: near as HTMLElement, top: at.top };
+          flow.append(near);
+        } else {
+          const far = block.cloneNode(false) as HTMLElement;
+          far.style.setProperty("position", "absolute", "important");
+          far.style.setProperty("visibility", "hidden", "important");
+          flow.append(far);
+        }
+      }
+      return flow;
+    }
+    if (!node.contains(content)) return node.cloneNode(true);
+    const holder = node.cloneNode(false);
+    for (const child of Array.from(node.childNodes)) holder.appendChild(copyOf(child));
+    return holder;
+  };
+  const element = copyOf(paper) as HTMLElement;
+  if (!lead) return whole();
+  const start = lead;
+  return {
+    element, first, last,
+    align: () => {
+      const shown = element.getBoundingClientRect(), drawn = shown.width / (element.offsetWidth || 1) || 1;
+      const off = start.top - (start.element.getBoundingClientRect().top - shown.top) / drawn;
+      if (Math.abs(off) < .01) return;
+      flow!.style.position = "relative";
+      flow!.style.top = `${off}px`;
+    }
+  };
+}
+
 /**
  * How large one page is drawn and where page N starts in the paper. Portrait paper fills the screen's width and
  * scrolls within the page (overflow is how far); other paper shows one whole page per screen.
@@ -87,8 +173,9 @@ export function chalkLeePresentationGeometry(screen: { width: number; height: nu
 /**
  * 放映: the pages as the paper shows them, full screen; portrait paper fills the width and scrolls, other paper shows
  * one page per screen. The copy cannot be edited, but its text can be selected and copied; drawings keep playing.
- * Keys (chalkLeePresentationMove) and the wheel or trackpad (chalkLeePresentationWheel) move through the pages;
- * Esc or leaving full screen ends it.
+ * Keys (chalkLeePresentationMove), the wheel or trackpad (chalkLeePresentationWheel) and a finger, which scrolls the
+ * page itself and swipes to the next (chalkLeePresentationSwipe), move through the pages; Esc or leaving full screen
+ * ends it.
  */
 export function presentChalkLeePaper(
   paper: HTMLElement,
@@ -106,16 +193,21 @@ export function presentChalkLeePaper(
   overlay.setAttribute("aria-label", "放映");
   const stage = document.createElement("div");
   stage.className = "chalklee-presentation-stage";
-  const snapshot = () => {
-    const copy = paper.cloneNode(true) as HTMLElement;
+  // As tall as the page shown, so the stage scrolls through it and no further.
+  const sheet = document.createElement("div");
+  sheet.className = "chalklee-presentation-page";
+  stage.append(sheet);
+  const snapshot = (shown: number): PaperCopy => {
+    const copied = presentPage ? { element: paper.cloneNode(true) as HTMLElement, first: shown, last: shown } : copyPaper(paper, page.height, shown);
+    const copy = copied.element;
     copy.classList.add("chalklee-presentation-paper");
-    copy.querySelectorAll("[data-paper-measurement]").forEach(host => host.remove());
+    // The paper's own style sheets are in the page already. Once more with each copy, they would have the browser work
+    // out the whole app's styles again whenever a copy comes or goes.
+    copy.querySelectorAll("style, [data-paper-measurement]").forEach(host => host.remove());
     copy.querySelectorAll(EDITING_CONTROLS).forEach(control => control.remove());
     copy.querySelectorAll("[contenteditable]").forEach(element => element.removeAttribute("contenteditable"));
-    return copy;
+    return copied;
   };
-  let copy = snapshot();
-  stage.append(copy);
   const counter = document.createElement("output");
   counter.className = "chalklee-presentation-counter";
 
@@ -129,7 +221,20 @@ export function presentChalkLeePaper(
 
   const rightBar = document.createElement("div");
   rightBar.className = "chalklee-presentation-right";
-  rightBar.append(counter);
+  // With no keys or wheel to turn pages, a touch screen has buttons for it beside the page number.
+  const turnButton = (label: string, key: string, path: string) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chalklee-presentation-action-btn chalklee-presentation-turn-btn";
+    button.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", event => { event.stopPropagation(); move(key); });
+    return button;
+  };
+  if (isTouchBrowser()) {
+    overlay.classList.add("is-touch");
+    rightBar.append(turnButton("上一页", "ArrowLeft", "m15 18-6-6 6-6"), counter, turnButton("下一页", "ArrowRight", "m9 18 6-6-6-6"));
+  } else rightBar.append(counter);
 
   let whiteboardBtn: HTMLButtonElement | null = null;
   if (onOpenWhiteboard) {
@@ -146,7 +251,7 @@ export function presentChalkLeePaper(
 
   const visibleQuestionId = (): string | null => {
     const stageRect = stage.getBoundingClientRect();
-    const candidates = Array.from(copy.querySelectorAll<HTMLElement>("[data-chalklee-question], [data-chalklee-question-group]"))
+    const candidates = Array.from(sheet.querySelectorAll<HTMLElement>("[data-chalklee-question], [data-chalklee-question-group]"))
       .filter(el => !el.parentElement?.closest("[data-chalklee-question], [data-chalklee-question-group]"));
     if (!candidates.length) return null;
     let best: { id: string; score: number } | null = null;
@@ -165,26 +270,37 @@ export function presentChalkLeePaper(
 
   let view: ChalkLeePresentationView = { page: Math.max(1, Math.min(pageCount, startPage)), top: 0 };
   let geometry = chalkLeePresentationGeometry({ width: 1, height: 1 }, page);
-  let requestedPage = view.page, copiedPage = view.page;
+  let copied: PaperCopy | undefined, requestedPage = view.page;
+  const copy = (shown: number) => {
+    copied = snapshot(shown);
+    sheet.replaceChildren(copied.element);
+  };
   const show = () => {
-    if (presentPage && requestedPage !== view.page) {
-      requestedPage = view.page;
-      presentPage(requestedPage, () => {
-        copiedPage = requestedPage;
-        copy = snapshot();
-        stage.replaceChildren(copy);
-        show();
-      });
-    }
-    // Keep the previous slide on screen until the new page has been laid out.
-    if (copiedPage !== view.page && presentPage) return;
+    const fresh = !copied || view.page < copied.first || view.page > copied.last;
+    if (fresh && presentPage && copied) {
+      if (requestedPage !== view.page) {
+        requestedPage = view.page;
+        presentPage(requestedPage, () => { copy(requestedPage); show(); });
+      }
+      // Keep the previous slide on screen until the new page has been laid out.
+      if (view.page < copied.first || view.page > copied.last) return;
+    } else if (fresh) copy(view.page);
     geometry = chalkLeePresentationGeometry({ width: overlay.clientWidth, height: overlay.clientHeight }, page);
     view = { page: view.page, top: Math.max(0, Math.min(geometry.overflow, view.top)) };
-    stage.style.width = `${geometry.width}px`;
+    stage.style.width = sheet.style.width = `${geometry.width}px`;
     stage.style.height = `${geometry.height}px`;
-    copy.style.transform = `translateY(${-geometry.offset(view.page) - view.top}px) scale(${geometry.scale})`;
+    sheet.style.height = `${geometry.height + geometry.overflow}px`;
+    stage.style.touchAction = geometry.overflow ? "pan-y" : "none";
+    copied!.element.style.transform = `translateY(${-geometry.offset(view.page)}px) scale(${geometry.scale})`;
+    if (fresh) copied!.align?.();
+    stage.scrollTop = view.top;
     counter.textContent = `${view.page} / ${pageCount}`;
   };
+  // A finger, or a selection dragged past the edge, scrolls the page itself.
+  stage.addEventListener("scroll", () => {
+    if (pausedForWhiteboard || Math.abs(stage.scrollTop - view.top) <= 1) return;
+    view = { page: view.page, top: Math.max(0, stage.scrollTop >= geometry.overflow - 1 ? geometry.overflow : stage.scrollTop) };
+  }, { passive: true });
   const move = (key: string) => {
     const next = chalkLeePresentationMove(key, view, pageCount, geometry.overflow, geometry.height * .9);
     if (next === null) { end(); return; }
@@ -253,10 +369,30 @@ export function presentChalkLeePaper(
       if (page !== view.page) { view = { page, top: step.turn > 0 ? 0 : geometry.overflow }; show(); }
     } else { view = { page: view.page, top: step.top }; show(); }
   }, { passive: false });
+  let swipe: { x: number; y: number; view: ChalkLeePresentationView } | null = null;
+  stage.addEventListener("touchstart", event => {
+    const touch = event.touches.length === 1 ? event.touches[0] : null;
+    swipe = touch ? { x: touch.clientX, y: touch.clientY, view } : null;
+  }, { passive: true });
+  stage.addEventListener("touchcancel", () => { swipe = null; }, { passive: true });
+  stage.addEventListener("touchend", event => {
+    const from = swipe, touch = event.changedTouches[0];
+    swipe = null;
+    // A finger held down selects words; dragging the selection turns nothing.
+    if (!from || !touch || event.touches.length || document.getSelection()?.isCollapsed === false) return;
+    const next = chalkLeePresentationSwipe({ x: touch.clientX - from.x, y: touch.clientY - from.y }, from.view, pageCount, geometry.overflow);
+    if (!next) return;
+    view = next;
+    // The old page's coasting would carry the new one with it.
+    stage.style.overflow = "hidden";
+    show();
+    requestAnimationFrame(() => { stage.style.overflow = ""; });
+  }, { passive: true });
   window.addEventListener("resize", show);
   show();
   overlay.focus();
-  void overlay.requestFullscreen?.().then(() => {
+  // Where a swipe down would leave full screen, the pages fill the browser's own page and can be scrolled.
+  if (!swipeLeavesFullscreen()) void overlay.requestFullscreen?.().then(() => {
     document.addEventListener("fullscreenchange", leftFullscreen);
     show();
   }).catch(() => undefined);

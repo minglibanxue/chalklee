@@ -700,3 +700,7 @@
 .chalklee-presentation-action-btn:hover {
   background: rgba(39, 42, 41, 0.92);
 }
+
+/* Room for a finger. */
+.chalklee-presentation.is-touch :is(.chalklee-presentation-action-btn, .chalklee-presentation-counter) { height: 44px; }
+.chalklee-presentation-turn-btn { width: 44px; justify-content: center; padding: 0; }
