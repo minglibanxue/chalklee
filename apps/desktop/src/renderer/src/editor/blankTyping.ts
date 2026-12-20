@@ -213,16 +213,22 @@ function drawnWidthPt(view: EditorView, from: number, to: number) {
   return width / chalkLeeElementScale(view.dom) * .75;
 }
 
-/** The words or the formula selected in one line of text, which a fill-in line can stand in for; null for anything else. */
-function blankableSelection(state: EditorState) {
+/**
+ * Where a fill-in line can go: in place of the words or the formula selected in one line of text, or at the caret.
+ * Right beside another line it cannot, as the two would look like one; underscores typed there lengthen that one.
+ */
+function blankPlace(state: EditorState) {
   const { selection } = state, { blank } = state.schema.nodes;
-  if (!blank || selection.empty) return null;
-  if (!(selection instanceof TextSelection) && !(selection instanceof NodeSelection && selection.node.type.name === "mathInline")) return null;
+  if (!blank || !(selection instanceof TextSelection) && !(selection instanceof NodeSelection && selection.node.type.name === "mathInline")) return null;
   const { $from, $to } = selection;
-  return $from.sameParent($to) && $from.parent.inlineContent && $from.parent.canReplaceWith($from.index(), $to.indexAfter(), blank) ? selection : null;
+  if (selection.empty && [$from.nodeBefore, $from.nodeAfter].some(node => node?.type === blank && !node.attrs.shape)) return null;
+  return $from.sameParent($to) && $from.parent.inlineContent && $from.parent.canReplaceWith($from.index(), selection.empty ? $from.index() : $to.indexAfter(), blank) ? selection : null;
 }
 
-export const chalkLeeCanBlankSelection = (state: EditorState) => blankableSelection(state) !== null;
+export const chalkLeeCanMakeBlank = (state: EditorState) => blankPlace(state) !== null;
+
+/** What the button says: what is selected gives way to the line, or a new one goes in at the caret. */
+export const chalkLeeMakeBlankLabel = (state: EditorState | undefined) => state && !state.selection.empty && chalkLeeCanMakeBlank(state) ? "选中内容变填空" : "填空线";
 
 /** Room for the words taken out, as underscores would leave it: two to a Chinese character, one to a letter or digit. */
 function writtenWidthPt(doc: ProseMirrorNode, from: number, to: number) {
@@ -234,25 +240,26 @@ function writtenWidthPt(doc: ProseMirrorNode, from: number, to: number) {
   return units * CHALKLEE_BLANK_UNDERSCORE_PT;
 }
 
-/** The words or the formula selected become one fill-in line of that width, or of their own; the caret is left after it. */
-export function chalkLeeBlankSelectionTransaction(state: EditorState, widthPt?: number | null, room: number | null = null): Transaction | null {
-  const selection = blankableSelection(state);
-  if (!selection) return null;
-  const { from, to } = selection, steps = Math.round((widthPt || writtenWidthPt(state.doc, from, to)) / CHALKLEE_BLANK_UNDERSCORE_PT);
+/** The words or the formula selected become one fill-in line of that width, or of their own; at the caret a new line goes in. The caret is left after it. */
+export function chalkLeeMakeBlankTransaction(state: EditorState, widthPt?: number | null, room: number | null = null): Transaction | null {
+  const place = blankPlace(state);
+  if (!place) return null;
+  const { from, to } = place, steps = Math.round((widthPt || (from === to ? DEFAULT_WIDTH : writtenWidthPt(state.doc, from, to))) / CHALKLEE_BLANK_UNDERSCORE_PT);
   const widest = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, room ?? MAX_WIDTH));
   const node = state.schema.nodes.blank.create({ id: `node_${crypto.randomUUID()}`, widthPt: Math.min(widest, Math.max(MIN_WIDTH, steps * CHALKLEE_BLANK_UNDERSCORE_PT)) });
   const transaction = closeHistory(state.tr).replaceRangeWith(from, to, node);
   return transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize));
 }
 
-/** Makes the selection a fill-in line as wide as it is drawn, in one step to undo. */
-export function blankChalkLeeSelection(view: EditorView): boolean {
-  if (!chalkLeeCanBlankSelection(view.state)) return false;
+/** Makes the selection a fill-in line as wide as it is drawn, or puts one at the caret, in one step to undo. */
+export function makeChalkLeeBlank(view: EditorView): boolean {
+  if (!chalkLeeCanMakeBlank(view.state)) return false;
   const { from, to } = view.state.selection, { node } = view.domAtPos(from);
-  const transaction = chalkLeeBlankSelectionTransaction(view.state, drawnWidthPt(view, from, to), paragraphRoomPt(node instanceof Element ? node : node.parentElement));
+  const transaction = chalkLeeMakeBlankTransaction(view.state, drawnWidthPt(view, from, to), paragraphRoomPt(node instanceof Element ? node : node.parentElement));
   if (!transaction) return false;
   view.dispatch(transaction);
   view.dispatch(closeHistory(view.state.tr));
+  view.focus();
   return true;
 }
 

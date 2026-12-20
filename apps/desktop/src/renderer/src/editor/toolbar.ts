@@ -12,6 +12,7 @@ export const CHALKLEE_TOOLBAR_OVERFLOW_ORDER = [
   "bulletList",
   "highlight",
   "textColor",
+  "blank",
   "fontSettings",
   "bold",
   "fontSize",
@@ -285,7 +286,7 @@ export function normalizeChalkLeeFontSize(value: unknown): number | null {
 /** Flat variants occupy their collapsed counterpart's slot in the overflow panel. */
 export const CHALKLEE_TOOLBAR_VISUAL_ORDER: ChalkLeeToolbarItemId[] = [
   "add", "fontFamily", "fontSize", "bold",
-  "italic", "underline", "wavy", "emphasis", "strike", "superscript", "subscript", "fontSettings",
+  "italic", "underline", "wavy", "emphasis", "strike", "superscript", "subscript", "fontSettings", "blank",
   "textColor", "highlight", "bulletList", "orderedList",
   "lineHeight", "firstLineIndent", "indentIncrease", "indentDecrease", "indent",
   "alignLeft", "alignCenter", "alignRight", "alignJustify", "alignment"
@@ -303,7 +304,7 @@ export function chalkLeeToolbarGroupsForLevel(level: ChalkLeeToolbarCollapseLeve
     { id: "fontFamily", items: ["fontFamily"], gap: 4 },
     {
       id: "text",
-      items: level >= 3 ? ["fontSize", "bold", "fontSettings"] : ["fontSize", "bold", ...CHALKLEE_TOOLBAR_FLAT_STYLE_ITEMS],
+      items: level >= 3 ? ["fontSize", "bold", "fontSettings", "blank"] : ["fontSize", "bold", ...CHALKLEE_TOOLBAR_FLAT_STYLE_ITEMS, "blank"],
       gap: 4
     },
     { id: "color", items: ["textColor", "highlight"], gap: 2 },

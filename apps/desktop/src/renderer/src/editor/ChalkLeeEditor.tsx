@@ -1,4 +1,5 @@
 import { keptPageHeading } from "../../../shared/conversion/tasks";
+import { chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, makeChalkLeeBlank } from "./blankTyping";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
 import { croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "./figureEditing";
@@ -13,7 +14,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction, undoDepth } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, WandSparkles, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Space, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, WandSparkles, X } from "lucide-react";
 import { DatabaseSearch, EmphasisDot, FirstLineIndent } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -4982,6 +4983,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const underlineActive = Boolean(caretPlaced && editor && chalkLeeUnderlineActive(editor, false));
   const wavyActive = Boolean(caretPlaced && editor && chalkLeeUnderlineActive(editor, true));
   const emphasisActive = Boolean(caretPlaced && editor && chalkLeeEmphasisActive(editor));
+  const blankOffered = Boolean(caretPlaced && editor && chalkLeeCanMakeBlank(editor.state));
+  const blankLabel = chalkLeeMakeBlankLabel(editor?.state);
   const additionalFontStyleActive = ["italic", "underline", "strike", "superscript", "subscript"].some(markActive) || emphasisActive;
   const activeLineHeight = activeBlock?.attrs.lineHeight == null
     ? ""
@@ -5346,6 +5349,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             ) : null}
           </div>
           ), false)}
+          {toolbarSlot("blank", (
+          <ToolbarButton label={blankLabel} active={false} disabled={!blankOffered} onClick={() => editor && makeChalkLeeBlank(editor.view)}><Space size={15} /></ToolbarButton>
+          ))}
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-color-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="color" />
