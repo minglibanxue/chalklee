@@ -168,6 +168,16 @@ li::marker, p::marker { content: "▸ "; }
     expect(cleared.metadata).not.toHaveProperty("citation");
     expect(cleared.appearance).not.toHaveProperty("hideCitations");
   });
+  it("prints the bracket to answer in elsewhere, and back in the stem, without touching the questions", async () => {
+    const api = service();
+    const before = (await readChalkLeeArchive(await readFile(file))).document;
+    expect(await api.readStyle(file)).toMatchObject({ answerBracket: "stem" });
+    await api.updateStyle(file, undefined, { answerBracket: "beforeNumber" });
+    const set = (await readChalkLeeArchive(await readFile(file))).document;
+    expect([set.appearance.answerBracket, set.content]).toEqual(["beforeNumber", before.content]);
+    await api.updateStyle(file, undefined, { answerBracket: "stem" });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("answerBracket");
+  });
   it("draws the tables in another look, keeping the rest when one part changes", async () => {
     const api = service();
     await api.updateStyle(file, undefined, { tableStyle: { look: "threeLine" } });

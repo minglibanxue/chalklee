@@ -33,6 +33,7 @@ import { ChalkLeeQuestionStripesExtension } from "./questionStripes";
 import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
 import { ChalkLeeOutputAppendixEntryNode, ChalkLeeOutputAppendixNode, ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
 import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
+import { ChalkLeeAnswerBracketExtension } from "./answerBrackets";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
 import { ChalkLeeQuestionCategoryCursor } from "./questionCategoryCursor";
@@ -185,6 +186,7 @@ export const chalkLeeExtensions = [
   ChalkLeeOutputAppendixNode,
   ChalkLeeOutputAppendixEntryNode,
   ChalkLeeSolutionsAppendixExtension,
+  ChalkLeeAnswerBracketExtension,
   ChalkLeeQuestionTypeExtension,
   ChalkLeeFixedNumberRunsExtension,
   ChalkLeeTextStyle,

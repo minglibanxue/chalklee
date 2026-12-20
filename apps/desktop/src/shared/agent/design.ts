@@ -3,6 +3,7 @@ import type { ChalkLeeBoxStyle, ChalkLeeCitationStyle, ChalkLeeTableStyle, Chalk
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
 import { chalkLeeCitationStyleSettled, questionCitation } from "../document/citation";
+import type { ChalkLeeAnswerBracketChoice } from "../document/answerBracket";
 import { chalkLeeTableStyleSettled } from "../document/tableLooks";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
@@ -62,6 +63,8 @@ export type AgentDesignPatch = {
   hideCitations?: boolean;
   /** How the citations are printed: their look and colour; null for the standard （…）. */
   citationStyle?: ChalkLeeCitationStyle | null;
+  /** Where the bracket choice and 判断 questions are answered in is printed: `stem`, where each stem has it. */
+  answerBracket?: ChalkLeeAnswerBracketChoice;
   /** How the tables are drawn: their look, colour and header; null for the standard thin grid. */
   tableStyle?: ChalkLeeTableStyle | null;
   /** True prints each question's difficulty after its number as ★; false stops. */
@@ -544,6 +547,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     if (style) appearance.citationStyle = style;
     else delete appearance.citationStyle;
   }
+  if (patch.answerBracket === "stem") delete appearance.answerBracket;
+  else if (patch.answerBracket !== undefined) appearance.answerBracket = patch.answerBracket;
   if (patch.showDifficulty === true) appearance.showDifficulty = true;
   else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.difficultyStyle !== undefined) {

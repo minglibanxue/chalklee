@@ -550,6 +550,9 @@ export interface ChalkLeeTableStyle {
   ruled?: boolean;
 }
 
+/** At the right end of the stem's last line, or before the question's number, as "（　　）1.". */
+export type ChalkLeeAnswerBracketPlace = "right" | "beforeNumber";
+
 /**
  * How a question's citation is printed after its number: `paren` （2018 蛟川二模）, `bracket` 【2018 蛟川二模】,
  * `small` in brackets, smaller and grey, `tag` the words on a pale label of its colour, or `outline` in a thin
@@ -604,6 +607,8 @@ export type ChalkLeeAppearance = {
   /** How the difficulty is printed; absent, as ★ in the colour of the words. */
   difficultyStyle?: ChalkLeeDifficultyStyle;
   citationStyle?: ChalkLeeCitationStyle;
+  /** Where the bracket choice and 判断 questions are answered in is printed; absent, where the stem has it. */
+  answerBracket?: ChalkLeeAnswerBracketPlace;
   tableStyle?: ChalkLeeTableStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.

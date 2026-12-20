@@ -41,9 +41,23 @@ function summary(node: any): unknown {
   };
 }
 
+/** The document exported to Word and converted back by rules. */
+async function readBack(document: ChalkLeeDocument): Promise<ChalkLeeDocument> {
+  root ||= await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-word-round-trip-")));
+  const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, [{ id: "picture", path: "assets/picture.png", mediaType: "image/png", data: new Uint8Array(Buffer.from(png, "base64")) }]));
+  const bytes = await createChalkLeeDocx(archive, {}, async data => ({ data, mediaType: "image/png", width: 120, height: 90 }));
+  const sourcePath = path.join(root, "期中练习.docx");
+  await writeFile(sourcePath, bytes);
+  const signal = new AbortController().signal;
+  const input = await prepareWordImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [],
+    splitRules: compileMarkerRules(defaultMarkerRules()) }, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, signal,
+    async (_asset, width, height) => ({ dataUrl: `data:image/png;base64,${png}`, widthPt: width ?? 90, heightPt: height ?? 68 }));
+  const result = await importDocumentByRules(root, input, signal, () => {});
+  return (await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)))).document;
+}
+
 describe("a paper exported to Word", () => {
   it("is read back by rules question by question, with ChalkLee AI's answers and the teacher's notes", async () => {
-    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-word-round-trip-")));
     const document: ChalkLeeDocument = createEmptyChalkLeeDocument("期中练习");
     document.content.content.push(...[
       { type: "heading", attrs: { id: "section", level: 2 }, content: [{ type: "text", text: "一、选择题" }] },
@@ -60,16 +74,7 @@ describe("a paper exported to Word", () => {
       ] }] as ChalkLeeDocument["content"]["content"]);
     // A template's white words on a dark tag are a look: they must not come back as words nobody can see.
     document.appearance = applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!).appearance;
-    const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, [{ id: "picture", path: "assets/picture.png", mediaType: "image/png", data: new Uint8Array(Buffer.from(png, "base64")) }]));
-    const bytes = await createChalkLeeDocx(archive, {}, async data => ({ data, mediaType: "image/png", width: 120, height: 90 }));
-    const sourcePath = path.join(root, "期中练习.docx");
-    await writeFile(sourcePath, bytes);
-    const signal = new AbortController().signal;
-    const input = await prepareWordImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [],
-      splitRules: compileMarkerRules(defaultMarkerRules()) }, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, signal,
-      async (_asset, width, height) => ({ dataUrl: `data:image/png;base64,${png}`, widthPt: width ?? 90, heightPt: height ?? 68 }));
-    const result = await importDocumentByRules(root, input, signal, () => {});
-    const back = (await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)))).document;
+    const back = await readBack(document);
     expect(JSON.stringify(back.content)).not.toMatch(/"color":"(?:#fff(?:fff)?|white)"/i);
     expect(JSON.stringify(back.content)).toContain("一、选择题");
     const questions = (back.content.content as any[]).filter(block => block.type === "question" || block.type === "questionGroup").map(summary);
@@ -83,5 +88,18 @@ describe("a paper exported to Word", () => {
         { stem: "作者的态度是什么？", choices: [], answer: "赞同", analysis: "", ai: 1 }
       ] }
     ]);
+  });
+
+  it("is read back the same wherever the bracket to answer in is printed", async () => {
+    for (const place of ["right", "beforeNumber"] as const) {
+      const document = createEmptyChalkLeeDocument(`单元卷 ${place}`);
+      document.appearance.answerBracket = place;
+      document.content.content.push(...[
+        question([region("questionStem", [paragraph("下列说法正确的是（　　）")]), choices(["甲", "乙", "丙", "丁"])]),
+        question([region("questionStem", [paragraph("下列图形中，是轴对称图形的是（　　）。")]), choices(["甲", "乙", "丙", "丁"])])
+      ] as ChalkLeeDocument["content"]["content"]);
+      const questions = ((await readBack(document)).content.content as any[]).filter(block => block.type === "question").map(summary) as any[];
+      expect(questions.map(each => [each.stem.replace(/[（）。]/g, ""), each.choices.length, each.answer]), place).toEqual([["下列说法正确的是", 4, ""], ["下列图形中，是轴对称图形的是", 4, ""]]);
+    }
   });
 });

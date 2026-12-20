@@ -1235,6 +1235,7 @@
         "boxStyles": { "$ref": "#/$defs/styleMapBox" },
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
+        "answerBracket": { "enum": ["right", "beforeNumber"] },
         "tableStyle": { "$ref": "#/$defs/tableStyle" },
         "citationStyle": {
           "type": "object",

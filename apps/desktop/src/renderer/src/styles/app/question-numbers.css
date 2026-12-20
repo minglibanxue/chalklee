@@ -186,3 +186,48 @@
 }
 /* Two numbered lines and a stem line between them fill the 44px the thumbnail leaves inside its margins. */
 .chalklee-number-thumb > i { flex: none; width: 62%; margin: 3.5px 0 3.5px var(--chalklee-number-slot); }
+
+/* 作答括号：选择题、判断题的（　　）印在哪里是整份文档的一项设置（appearance.answerBracket），题干里的括号不改，由 editor/answerBrackets.ts
+   在卷面上换位置。不设时就是题干里的样子。 */
+/* 题干以公式结尾时光标就站在藏起的括号前，留一像素给它；（的左边本来是空白，不会露出来。 */
+.chalklee-answer-bracket-away { display: inline-block; width: 0; overflow: clip; overflow-clip-margin: 1px; line-height: 1.2; white-space: pre; }
+[data-composing-at-bracket] .chalklee-question-object.is-editing .chalklee-answer-bracket-away { display: inline; }
+.chalklee-answer-bracket-front, .chalklee-answer-bracket-end { user-select: none; }
+
+/* 靠右：括号贴住题干末行的右端，在环绕图片旁停在图片左边；末行放不下时落到下一行。room 在行尾占住它的宽度，edge 标出这一行的右端。
+   不支持锚点定位的浏览器照题干原样显示。 */
+.chalklee-answer-bracket-end > * { display: none; }
+@supports (right: anchor(right)) {
+  .chalklee-answer-bracket-line { anchor-scope: --chalklee-answer-bracket-room, --chalklee-answer-bracket-edge; }
+  .chalklee-answer-bracket-end > .chalklee-answer-bracket-room { display: inline-block; visibility: hidden; white-space: pre; anchor-name: --chalklee-answer-bracket-room; }
+  .chalklee-answer-bracket-end > .chalklee-answer-bracket-edge { display: block; float: right; width: 0; height: 1px; anchor-name: --chalklee-answer-bracket-edge; }
+  .chalklee-answer-bracket-right {
+    position: absolute;
+    right: anchor(--chalklee-answer-bracket-edge right, 0px);
+    bottom: anchor(--chalklee-answer-bracket-room bottom, 0px);
+    white-space: pre;
+  }
+  .chalklee-answer-bracket-end > .chalklee-answer-bracket-right { display: block; }
+}
+:is(.chalklee-answer-bracket-room, .chalklee-answer-bracket-end > .chalklee-answer-bracket-right)::before { content: attr(data-bracket); }
+
+/* 题号前：整道题让出括号的宽度，括号与题号同一行。（的左半边是空白，落在版心外，括号的弧线正好与正文左边对齐。 */
+@property --chalklee-answer-bracket-slot { syntax: "<length>"; inherits: true; initial-value: 0px; }
+[data-answer-bracket] > .chalklee-question-object { --chalklee-answer-bracket-slot: 3.5em; }
+[data-answer-bracket] > .chalklee-question-object > .chalklee-question-object-content { margin-left: var(--chalklee-answer-bracket-slot); }
+[data-answer-bracket] > .chalklee-question-object > .chalklee-question-object-head > [data-number-mode] { left: var(--chalklee-answer-bracket-slot); }
+[data-answer-bracket] > .chalklee-question-object > .chalklee-question-note { margin-left: calc(var(--chalklee-answer-bracket-slot) + var(--chalklee-number-slot, 18pt)); }
+/* 一个没有宽度的行内块，让绝对定位的括号从它自己那一行的高度起画，与题干第一行同一基线。 */
+.chalklee-answer-bracket-front { display: inline-block; width: 0; white-space: pre; }
+.chalklee-answer-bracket-front::before { content: "\200B"; }
+.chalklee-answer-bracket-front::after { content: attr(data-bracket); letter-spacing: var(--chalklee-answer-bracket-spacing, 0); margin-right: calc(-1 * var(--chalklee-answer-bracket-spacing, 0em)); }
+[data-answer-bracket="number"] > .chalklee-question-object > .chalklee-question-object-head > [data-number-mode="none"] { display: block; }
+[data-answer-bracket="number"] > .chalklee-question-object > .chalklee-question-object-head > [data-number-mode]::before { content: var(--chalklee-answer-bracket); }
+.chalklee-answer-bracket-front::after,
+[data-answer-bracket="number"] > .chalklee-question-object > .chalklee-question-object-head > [data-number-mode]::before {
+  position: absolute;
+  right: 100%;
+  white-space: pre;
+  font-weight: 400;
+  text-indent: 0;
+}

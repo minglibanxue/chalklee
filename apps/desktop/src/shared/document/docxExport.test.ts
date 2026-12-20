@@ -273,6 +273,34 @@ describe("editable Word export", () => {
     expect(await text()).not.toContain("蛟川");
   });
 
+  it("prints the bracket to answer in at the right end or before the number, from wherever the stem has it", async () => {
+    const document = createEmptyChalkLeeDocument("单元卷");
+    const asked = (id: string, text: string) => {
+      const node = question(id);
+      node.content.length = 2;
+      (node.content[0] as { content: unknown[] }).content = [paragraph(`${id}-p`, text)];
+      return node;
+    };
+    const long = "字".repeat(42);
+    document.content.content.push(asked("q1", "下列正确的是（　　）。"), asked("q2", "与（　　）相等的是"), asked("q3", "下列正确的是"), asked("q4", `${long}（　　）`));
+    const lines = async (place?: "right" | "beforeNumber") => {
+      if (place) document.appearance.answerBracket = place;
+      const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+      expect(XMLValidator.validate(xml)).toBe(true);
+      return [...xml.matchAll(/<w:p>.*?<\/w:p>/g)].map(([line]) => ({ xml: line,
+        text: [...line.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/g)].map(match => match[1] ?? (match[0] === "<w:br/>" ? "\n" : "\t")).join("") })).filter(line => /^（?.*\d\./.test(line.text));
+    };
+    expect((await lines()).map(line => line.text)).toEqual(["1.\t下列正确的是（　　）。", "2.\t与（　　）相等的是", "3.\t下列正确的是", `4.\t${long}（　　）`]);
+    const right = await lines("right");
+    // A line the words fill leaves no room for it: it stands at the right end of the next.
+    expect(right.map(line => line.text)).toEqual(["1.\t下列正确的是。\t（　　）", "2.\t与（　　）相等的是", "3.\t下列正确的是", `4.\t${long}\n\t（　　）`]);
+    expect(right[0].xml).toContain(`<w:tab w:val="right" w:pos="${Math.round((595.28 - 108) * 20)}"/>`);
+    const before = await lines("beforeNumber");
+    expect(before.map(line => line.text)).toEqual(["（　　）1.\t下列正确的是。", "2.\t与（　　）相等的是", "（　　）3.\t下列正确的是", `（　　）4.\t${long}`]);
+    const indent = (line: { xml: string }) => Number(/w:left="(\d+)"/.exec(line.xml)?.[1] ?? 0);
+    expect(indent(before[0]) - indent(before[1])).toBe(4 * 10.5 * 20);
+  });
+
   it("prints a question's difficulty as stars before its citation only when the document shows difficulty", async () => {
     const document = createEmptyChalkLeeDocument("组卷");
     const rated = question("q1");

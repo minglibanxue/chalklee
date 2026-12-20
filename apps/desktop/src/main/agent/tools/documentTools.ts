@@ -29,6 +29,7 @@ import {
   BOTH, MCP, PathParam, RevisionParam, WITH_PLUGINS, defineTool, displayName, documentRef, output, pictureSources, relative, requireApp, requireExternal, strict, written,
   type ChalkLeeTool, type ToolHost
 } from "./toolKit";
+import { CHALKLEE_ANSWER_BRACKET_PLACES } from "../../../shared/document/answerBracket";
 import { CHALKLEE_DECORATION_PRESETS } from "../../../shared/document/decorationPresets";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeHeadingLevelPresets } from "../../../shared/document/headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS } from "../../../shared/document/solutionPresets";
@@ -176,6 +177,7 @@ const StyleUpdate = Type.Object({
     look: Type.Optional(Type.Union(["paren", "bracket", "small", "tag", "outline"].map(value => Type.Literal(value)), { description: "paren 括号（2018 蛟川二模）（默认）；bracket 方括号【2018 蛟川二模】；small 括号里的小一号灰字；tag 标签：字印在它颜色的浅色小块上；outline 描边：细线圆角框" })),
     color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时括号跟正文同色，小字灰色，标签和描边用模板主色" }))
   }, strict), Type.Null()], { description: "题号后出处的样子（没写的不变），null 恢复圆括号" })),
+  answerBracket: Type.Optional(Type.Union(CHALKLEE_ANSWER_BRACKET_PLACES.map(({ id }) => Type.Literal(id)), { description: "选择题、判断题的作答括号印在哪里，全文一起变，题干文字不改：stem 题干里原来的地方（默认）；right 题干末行靠右；beforeNumber 题号前，写作“（　　）1.”，题干没写括号的选择题、判断题也印上，用横线代替括号的中文题除外。句子中间的括号不动" })),
   tableStyle: Type.Optional(Type.Union([Type.Object({
     look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
     color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),

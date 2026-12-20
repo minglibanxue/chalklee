@@ -7,6 +7,8 @@ import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
+import { chalkLeeAnswerBracketTaken, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
+import { toldQuestionTypes } from "../questionBank/settleTypes";
 import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
 import { chalkLeeTint } from "./colorTint";
@@ -109,6 +111,8 @@ type Place = {
   keep?: [number, number];
   /** The question region the blocks fill, where plain pictures share rows. */
   region?: string;
+  /** The bracket to answer in, at the right end of the last line of one of the blocks. */
+  bracket?: { text: string; block: number };
 };
 
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
@@ -449,7 +453,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const props = paragraphProps(node.attrs, at);
           if (at.inFrame && index === 0) props.beforePt ??= 0;
           if (at.inFrame && index === nodes.length - 1) props.afterPt ??= 0;
-          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content), leading({ ...props, style: at.style ?? paragraphStyle(node.attrs.role, at.inCell) })));
+          let ending = "";
+          if (at.bracket?.block === index) {
+            const right = at.width - (node.attrs.indentRightPt ?? 0) - (beside?.side === "right" ? beside.width : 0), left = Math.max(at.leftPt, open.props.leftPt ?? 0);
+            // On a line the words fill, the tab has nowhere to go and the bracket would start the next line at its left.
+            const filled = await inlineWidthPt(content) % Math.max(1, right - left), room = (docxTextWidthEm(at.bracket.text) + 1) * fontPt;
+            ending = (filled + room > right - left ? "<w:r><w:br/></w:r>" : "") + TAB + run(at.bracket.text);
+            // The number's own tab, which Word finds in the hanging indent, is said too for readers that do not.
+            props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), { val: "right", pos: right }];
+          }
+          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content) + ending, leading({ ...props, style: at.style ?? paragraphStyle(node.attrs.role, at.inCell) })));
           break;
         }
         case "heading": {
@@ -916,7 +929,17 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       + (named ? p(pair.labels.map(label => TAB + run(label, [], ['<w:sz w:val="18"/>', '<w:szCs w:val="18"/>'])).join(""), { tabs, afterPt: 6 }) : "");
   };
   const solutionsAfter = options.solutionPlacement !== "end";
-  const question = async (node: Question, width: number, context: { inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
+  const bracketPlace = isChalkLeeAnswerBracketPlace(document.appearance.answerBracket) ? document.appearance.answerBracket : null;
+  const types = bracketPlace ? toldQuestionTypes(document, "") : null;
+  /** The bracket a question is answered in, taken out of its stem to print where the paper has them all. */
+  const bracketOf = (node: Question, group?: { type?: string; options: boolean }) => {
+    const stem = bracketPlace && node.content.find(part => part.type === "questionStem");
+    if (!stem || node.type !== "question") return null;
+    const adds = chalkLeeAnsweredInBracket(node.content.some(part => part.type === "optionGroup" && part.content.length > 0), node.attrs.typeName || types?.get(node.attrs.id) || group?.type);
+    const taken = adds || group?.options ? chalkLeeAnswerBracketTaken(stem, bracketPlace) : null;
+    return taken && (adds || taken.block >= 0) ? { ...taken, content: taken.content as unknown as ChalkLeeBlockNode[] } : null;
+  };
+  const question = async (node: Question, width: number, context: { group?: { type?: string; options: boolean }; inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
     const { inGroup = false, continued = false } = context;
     const parts: string[] = [];
     // The parts of a question in a class look as the class says, a group's subquestions with it.
@@ -938,19 +961,27 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (ownsBlank && lead?.number) lead = lead.words ? { words: lead.words, slot: 0 } : undefined;
     // A question a box names by its title above it (例1) has no number column either.
     const namedByBox = !inGroup && frames.has(node.attrs.id) && !lead?.number;
-    const leftPt = node.type === "questionGroup" || ownsBlank || unnumberedEssay || namedByBox ? 0 : Math.max(slot, lead?.number ? lead.slot : 0);
+    let leftPt = node.type === "questionGroup" || ownsBlank || unnumberedEssay || namedByBox ? 0 : Math.max(slot, lead?.number ? lead.slot : 0);
+    const bracket = bracketOf(node, context.group);
+    if (bracket && bracketPlace === "beforeNumber") {
+      // （　　）1. in the number's column, which the question's lines start after.
+      const room = docxTextWidthEm(bracket.text) * fontPt + (leftPt ? 0 : fontPt * .4);
+      leftPt += room;
+      lead = { words: lead?.words, number: run(bracket.text) + (lead?.number ?? ""), slot: lead?.number ? lead.slot + room : leftPt };
+    }
     const choiceGroups = node.content.filter(part => part.type === "optionGroup");
     let choicePicture: WrappedPicture | undefined;
     for (const [index, part] of node.content.entries()) {
       if (part.type === "questionStem" || part.type === "questionMaterial") {
         // A blank's question with no words of its own (a cloze's) prints its number before its choices.
         if (node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length)) continue;
-        const material = part.type === "questionMaterial";
+        const material = part.type === "questionMaterial", content = !material && bracket ? bracket.content : part.content;
         // The last lines of the stem stay with the choices below them, and a question kept together stays whole.
         const keep: [number, number] | undefined = keepTogether ? [0, part.content.length] : !material && choiceGroups.length ? [Math.max(0, part.content.length - 3), part.content.length] : undefined;
         const next = node.content[index + 1];
         const wrapChoices = !material && next?.type === "optionGroup" && next.content.every(option => oneLine(option.content));
-        parts.push(await blocks(part.content, { leftPt: material ? 0 : leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type },
+        parts.push(await blocks(content, { leftPt: material ? 0 : leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type,
+          bracket: bracketPlace === "right" ? bracket ?? undefined : undefined },
           wrapChoices ? picture => { choicePicture = picture; } : undefined));
         lead = undefined;
       } else if (part.type === "optionGroup") {
@@ -958,7 +989,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         choicePicture = undefined;
         lead = undefined;
       } else if (part.type === "subQuestionList") {
-        for (const child of part.content) parts.push(await question(child, width, { inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook }));
+        const group = { type: (node.attrs as { typeName?: string }).typeName || types?.get(node.attrs.id), options: choiceGroups.length > 0 };
+        for (const child of part.content) parts.push(await question(child, width, { group, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook }));
       }
     }
     // A question with nothing printed of its own still shows its number.

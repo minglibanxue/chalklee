@@ -167,6 +167,9 @@ export function setChalkLeeQuestionTypeCourse(view: EditorView, course: string |
 
 export const chalkLeeQuestionTypeMark = (state: EditorState, questionId: string) => questionTypesKey.getState(state)?.marks.get(questionId) ?? null;
 
+/** Every question's type mark: the same map for as long as none changes. */
+export const chalkLeeQuestionTypeMarks = (state: EditorState) => questionTypesKey.getState(state)?.marks ?? null;
+
 /** A question's role; in an editor without the type marks, that of a type set on it. */
 export function chalkLeeQuestionRole(state: EditorState, question: ProseMirrorNode): QuestionTypeRole | null {
   const marks = questionTypesKey.getState(state)?.marks;

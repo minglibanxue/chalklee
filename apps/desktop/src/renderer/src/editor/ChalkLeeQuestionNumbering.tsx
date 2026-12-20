@@ -6,6 +6,7 @@ import {
   type ChalkLeeCategoryNumberLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
 } from "@chalklee/format";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { CHALKLEE_ANSWER_BRACKET_PLACES, isChalkLeeAnswerBracketPlace } from "../../../shared/document/answerBracket";
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { AppSelect } from "../ui/AppSelect";
@@ -89,6 +90,21 @@ export function ChalkLeeSubNumberRow({ editor, numbering }: { editor: Editor; nu
         const { questionNumbering, ...rest } = layout, { subStyle: _before, ...own } = questionNumbering ?? {};
         const next = value === "paren" ? own : { ...own, subStyle: value as typeof SUB_NUMBERS[number]["value"] };
         chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", Object.keys(next).length ? { ...rest, questionNumbering: next } : rest));
+      }} />
+  </div>;
+}
+
+/** 作答括号: where the bracket choice and 判断 questions are answered in is printed, the whole paper alike. */
+export function ChalkLeeAnswerBracketRow({ editor, place }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"] }) {
+  return <div className="chalklee-property-row">
+    <span>作答括号</span>
+    <AppSelect className="chalklee-property-select" label="作答括号" menuWidth="fit" menuAlign="end" value={place ?? "stem"}
+      options={CHALKLEE_ANSWER_BRACKET_PLACES.map(({ id, name }) => ({ value: id, label: name }))}
+      onChange={value => {
+        const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+        if (!layout) return;
+        const { answerBracket: _before, ...rest } = layout;
+        chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", isChalkLeeAnswerBracketPlace(value) ? { ...rest, answerBracket: value } : rest));
       }} />
   </div>;
 }

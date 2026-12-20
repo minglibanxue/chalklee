@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { chalkLeeAnswerBracketOf, chalkLeeAnswerBracketTaken, chalkLeeAnsweredInBracket } from "./answerBracket";
+
+const ask = (text: string, more: { blank?: boolean; fixed?: boolean } = {}) => ({ lines: text.split("¶"), blank: false, fixed: false, ...more });
+const spot = (text: string, place: "right" | "beforeNumber", more = {}) => {
+  const found = chalkLeeAnswerBracketOf(ask(text, more), place);
+  return found && (found.spot ? text.split("¶")[found.spot.line].slice(found.spot.gap, found.spot.to) : "added");
+};
+
+describe("where a choice question's bracket is printed", () => {
+  it("moves the bracket that ends the question, with the spaces typed before it", () => {
+    for (const text of ["下列正确的是（　　）", "下列正确的是(    )。", "下列正确的是（）？ ", "如图¶则面积为（　　）"]) {
+      expect(spot(text, "right"), text).toMatch(/^[（(].*[)）]$/);
+      expect(spot(text, "beforeNumber"), text).toMatch(/^[（(].*[)）]$/);
+    }
+    expect(spot("下列正确的是　　　（　　）", "right")).toBe("　　　（　　）");
+    expect(spot("下列正确的是（ B ）", "beforeNumber")).toBe("（ B ）");
+    expect(spot("Which is right? ( √ )", "right")).toBe(" ( √ )");
+  });
+
+  it("leaves a bracket inside a sentence, several of them and one in a formula where they are", () => {
+    for (const place of ["right", "beforeNumber"] as const) {
+      expect(spot("与（　　）最接近的是哪个数", place)).toBeNull();
+      expect(spot("甲是（　　），乙是（　　）", place)).toBeNull();
+      expect(spot("则M∩N=(\\quad)", place)).toBeNull();
+      expect(spot("则面积为", place, { fixed: true })).toBeNull();
+    }
+  });
+
+  it("goes before the number from above a list of statements, and stays there for the right end", () => {
+    const text = "下列说法正确的是（　　）①两点确定一条直线②对顶角相等";
+    expect(spot(text, "beforeNumber")).toBe("（　　）");
+    expect(spot(text, "right")).toBeNull();
+  });
+
+  it("adds one before the number only, and not where a Chinese question ends in a line for the answer", () => {
+    expect(spot("下列正确的是", "beforeNumber")).toBe("added");
+    expect(spot("", "beforeNumber")).toBe("added");
+    expect(spot("下列正确的是", "right")).toBeNull();
+    expect(spot("这个数是\uFFFC", "beforeNumber", { blank: true })).toBeNull();
+    expect(spot("— Where is Tom?\n— He \uFFFC to the library.", "beforeNumber", { blank: true })).toBe("added");
+  });
+
+  it("does not take a note in brackets for an answer", () => {
+    expect(spot("如图，线段（A）与（B）相等，则", "right")).toBeNull();
+    expect(spot("如图，线段（A）与（B）相等，则", "beforeNumber")).toBe("added");
+  });
+
+  it("is for questions with choices and 判断题", () => {
+    expect(chalkLeeAnsweredInBracket(true, "阅读理解")).toBe(true);
+    expect(chalkLeeAnsweredInBracket(false, "判断题")).toBe(true);
+    expect(chalkLeeAnsweredInBracket(false, "填空题")).toBe(false);
+    expect(chalkLeeAnsweredInBracket(false, null)).toBe(false);
+  });
+
+  it("takes the bracket out of a saved stem, across differently formatted text and beside formulas", () => {
+    const stem = { content: [
+      { type: "paragraph", content: [{ type: "text", text: "若" }, { type: "mathInline", attrs: { latex: "a>b" } }, { type: "text", text: "，则 （" }, { type: "text", text: "　　", marks: [{ type: "underline" }] }, { type: "text", text: "）。" }] }
+    ] };
+    const before = structuredClone(stem);
+    const taken = chalkLeeAnswerBracketTaken(stem, "right")!;
+    expect(taken).toMatchObject({ text: "（　　）", block: 0 });
+    expect(taken.content[0].content).toEqual([{ type: "text", text: "若" }, { type: "mathInline", attrs: { latex: "a>b" } }, { type: "text", text: "，则" }, { type: "text", text: "。" }]);
+    expect(stem).toEqual(before);
+    expect(chalkLeeAnswerBracketTaken({ content: [{ type: "paragraph" }] }, "beforeNumber")).toMatchObject({ text: "（　　）", block: -1 });
+  });
+});

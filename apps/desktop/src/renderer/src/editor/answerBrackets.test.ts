@@ -1,0 +1,88 @@
+import { getSchema } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { EditorState, TextSelection, type Plugin } from "@tiptap/pm/state";
+import type { DecorationSet } from "@tiptap/pm/view";
+import StarterKit from "@tiptap/starter-kit";
+import { describe, expect, it } from "vitest";
+import { ChalkLeeAnswerBracketExtension } from "./answerBrackets";
+import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
+
+const schema = getSchema([
+  StarterKit.configure({ document: false, paragraph: false, heading: false }),
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ...chalkLeeStructuralExtensions
+]);
+const paragraph = (text = "") => schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined);
+const options = (...texts: string[]) => schema.nodes.optionGroup.create(null, texts.map((text, i) => schema.nodes.option.create({ label: "ABCD"[i] }, paragraph(text))));
+const question = (id: string, stem: string, ...choices: string[]) =>
+  schema.nodes.question.create({ id }, [schema.nodes.questionStem.create(null, paragraph(stem)), ...(choices.length ? [options(...choices)] : [])]);
+
+const brackets = (ChalkLeeAnswerBracketExtension.config.addProseMirrorPlugins as () => Plugin[])()[0];
+const paper = (place: string | null, ...content: ProseMirrorNode[]) => EditorState.create({
+  doc: schema.nodes.doc.create({ runtimeLayout: { boxStyles: {}, ...(place ? { answerBracket: place } : {}) } }, content), plugins: [chalkLeeQuestionTypePlugin(), brackets]
+});
+/** What is drawn on each question: the words a mark covers, or a widget's own bracket. */
+const drawn = (state: EditorState) => (brackets.getState(state).decorations as DecorationSet).find().sort((a, b) => a.from - b.from || a.to - b.to)
+  .filter(mark => mark.spec.answerBracket !== "line" && mark.spec.answerBracket !== "question")
+  .map(mark => mark.spec.answerBracket ? `${mark.spec.answerBracket}:${state.doc.textBetween(mark.from, mark.to)}` : String(mark.spec.key).split(":").slice(0, 3).join(":"));
+const at = (state: EditorState, text: string) => {
+  let found = -1;
+  state.doc.descendants((node, position) => { if (node.isText && node.text!.includes(text)) found = position + node.text!.indexOf(text); });
+  return found;
+};
+
+describe("the bracket to answer in, on the paper", () => {
+  const questions = () => [question("q1", "正确的是（　　）。", "甲", "乙"), question("q2", "与（　　）相等的是", "甲", "乙"), question("q3", "正确的是", "甲", "乙"), question("q4", "计算", )];
+
+  it("is drawn nowhere else unless the paper says so, and leaves the document as it is", () => {
+    expect(drawn(paper(null, ...questions()))).toEqual([]);
+    const state = paper("beforeNumber", ...questions());
+    expect(drawn(state)).toEqual(["bracket:q1:（　　）", "away:（　　）", "bracket:q3:（　　）"]);
+    expect(state.doc.child(0).textContent).toBe("正确的是（　　）。甲乙");
+    expect(drawn(paper("right", ...questions()))).toEqual(["right:（　　）", "bracket-end:q1:（　　）"]);
+  });
+
+  it("hides the spaces typed to push the bracket to the right, but not a single one", () => {
+    expect(drawn(paper("right", question("q1", "正确的是     （）", "甲", "乙")))).toEqual(["spaces:     ", "right:（）", "bracket-end:q1:（）"]);
+    expect(drawn(paper("right", question("q1", "正确的是 （）", "甲", "乙")))).toEqual(["right:（）", "bracket-end:q1:（）"]);
+  });
+
+  it("follows 判断题 named by a heading, and stops when the heading no longer says so", () => {
+    const heading = schema.nodes.heading.create({ level: 2 }, schema.text("二、判断题"));
+    let state = paper("beforeNumber", heading, question("q1", "直角都相等。"));
+    expect(drawn(state)).toEqual(["bracket:q1:（　　）"]);
+    state = state.apply(state.tr.insertText("解答题", at(state, "判断题"), at(state, "判断题") + 3));
+    expect(drawn(state)).toEqual([]);
+  });
+
+  it("reads a question again as it is typed in", () => {
+    let state = paper("right", question("q0", "甲（　　）", "甲", "乙"), question("q1", "正确的是", "甲", "乙"));
+    const end = at(state, "正确的是") + 4;
+    state = state.apply(state.tr.insertText("（", end));
+    expect(drawn(state)).toHaveLength(2);
+    state = state.apply(state.tr.insertText("）", end + 1));
+    expect(drawn(state)).toEqual(["right:（　　）", "bracket-end:q0:（　　）", "right:（）", "bracket-end:q1:（）"]);
+    // Words after it make it part of a sentence, which it stays in.
+    state = state.apply(state.tr.insertText("的数", end + 2));
+    expect(drawn(state)).toHaveLength(2);
+  });
+
+  it("moves a group's subquestions' brackets, adding none where they answer from shared choices", () => {
+    const sub = (id: string, stem: string, ...choices: string[]) => question(id, stem, ...choices);
+    const group = (...content: ProseMirrorNode[]) => schema.nodes.questionGroup.create({ id: "g" }, content);
+    const list = (...subs: ProseMirrorNode[]) => schema.nodes.subQuestionList.create(null, subs);
+    const material = schema.nodes.questionMaterial.create(null, paragraph("材料"));
+    expect(drawn(paper("beforeNumber", group(material, list(sub("s1", "主旨是（　　）", "甲", "乙"), sub("s2", "为什么？")))))).toEqual(["bracket:s1:（　　）", "away:（　　）"]);
+    expect(drawn(paper("beforeNumber", group(material, options("甲", "乙"), list(sub("s1", "喜欢运动。（　　）"), sub("s2", "喜欢读书。")))))).toEqual(["bracket:s1:（　　）", "away:（　　）"]);
+  });
+
+  it("keeps the caret in front of a bracket printed elsewhere", () => {
+    const state = paper("beforeNumber", ...questions());
+    const start = at(state, "正确的是（") + 4;
+    const moved = state.applyTransaction(state.tr.setSelection(TextSelection.create(state.doc, start + 4))).state;
+    expect(moved.selection.from).toBe(start);
+    const free = paper("right", ...questions());
+    expect(free.applyTransaction(free.tr.setSelection(TextSelection.create(free.doc, start + 2))).state.selection.from).toBe(start + 2);
+  });
+});

@@ -264,6 +264,18 @@ describe("ChalkLee layouts", () => {
     expect(applyChalkLeeLayout(plain, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.headingNumbering).toEqual({ style: "decimal", fromLevel: 2 });
   });
 
+  it("carries where the bracket to answer in is printed, and takes it back when the template is left", () => {
+    const document = createEmptyChalkLeeDocument("单元卷");
+    const front: ChalkLeeLayout = { name: "英语卷", answerBracket: "beforeNumber" };
+    expect(chalkLeeLayoutFromDocument({ ...document, appearance: { ...document.appearance, answerBracket: "right" } }, "靠右").answerBracket).toBe("right");
+    const taken = applyChalkLeeLayout(document, front);
+    expect(taken.appearance.answerBracket).toBe("beforeNumber");
+    expect(applyChalkLeeLayout(taken, { name: "素色" }, front).appearance).not.toHaveProperty("answerBracket");
+    // One chosen on the paper itself stays through other templates.
+    taken.appearance.answerBracket = "right";
+    expect(applyChalkLeeLayout(taken, { name: "素色" }, front).appearance.answerBracket).toBe("right");
+  });
+
   it("brings a template's table look and leaves a document's own where the template has none", () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.tableStyle = { look: "stripes" };

@@ -1,7 +1,7 @@
 export { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BOX_ROLE_KEYWORDS, chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
-import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAnswerBracketPlace, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeCategoryDefaultLabel, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeClassesForTemplate, chalkLeeStyleNames, chalkLeeTakeClasses } from "./classLooks";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxStyleRows, chalkLeeBoxStyleShows, chalkLeeBoxStyleWords, chalkLeeBoxTitleWord, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
@@ -67,6 +67,8 @@ export type ChalkLeeLayout = {
   /** How difficulties and citations are drawn where a document prints them; absent leaves a document's own. */
   difficultyStyle?: ChalkLeeDifficultyStyle;
   citationStyle?: ChalkLeeCitationStyle;
+  /** Where the template prints the bracket of choice and 判断 questions; absent leaves a document's own. */
+  answerBracket?: ChalkLeeAnswerBracketPlace;
 };
 
 export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number; color?: string };
@@ -177,7 +179,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.pageDecorations?.length ? { pageDecorations: appearance.pageDecorations } : {}),
     ...(appearance.tableStyle ? { tableStyle: appearance.tableStyle } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: appearance.difficultyStyle } : {}),
-    ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {})
+    ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {}),
+    ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {})
   });
 }
 
@@ -430,6 +433,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   else if (restore) delete appearance.difficultyStyle;
   if (layout.citationStyle) appearance.citationStyle = { ...layout.citationStyle };
   else if (restore) delete appearance.citationStyle;
+  if (layout.answerBracket) appearance.answerBracket = layout.answerBracket;
+  else if (restore || previous?.answerBracket && appearance.answerBracket === previous.answerBracket) delete appearance.answerBracket;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
   // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the

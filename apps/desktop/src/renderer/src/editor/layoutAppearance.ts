@@ -1,5 +1,6 @@
-import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeQuestionCategoryOf, chalkLeeStyleTableIsEmpty, type ChalkLeeAnswerBracketPlace, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
+import { isChalkLeeAnswerBracketPlace } from "../../../shared/document/answerBracket";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
 export { CHALKLEE_DEFAULT_BOX_STYLE };
@@ -25,6 +26,8 @@ export type ChalkLeeEditorLayout = {
   tableStyle?: ChalkLeeTableStyle;
   /** How the citations are printed; absent, in （）. */
   citationStyle?: ChalkLeeCitationStyle;
+  /** Where the bracket choice and 判断 questions are answered in is printed; absent, where the stem has it. */
+  answerBracket?: ChalkLeeAnswerBracketPlace;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
   /** How the difficulty is printed; absent, as ★. */
@@ -49,6 +52,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
     ...(appearance.citationStyle ? { citationStyle: { ...appearance.citationStyle } } : {}),
+    ...(isChalkLeeAnswerBracketPlace(appearance.answerBracket) ? { answerBracket: appearance.answerBracket } : {}),
     ...(appearance.tableStyle ? { tableStyle: { ...appearance.tableStyle } } : {}),
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: { ...appearance.difficultyStyle } } : {}),
@@ -59,7 +63,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -76,6 +80,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.hideCitations ? { hideCitations: true } : {}),
       ...(layout.citationStyle && Object.keys(layout.citationStyle).length ? { citationStyle: layout.citationStyle } : {}),
+      ...(layout.answerBracket ? { answerBracket: layout.answerBracket } : {}),
       ...(layout.tableStyle && Object.keys(layout.tableStyle).length ? { tableStyle: layout.tableStyle } : {}),
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
       ...(layout.difficultyStyle && Object.keys(layout.difficultyStyle).length ? { difficultyStyle: layout.difficultyStyle } : {}),

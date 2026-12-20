@@ -58,7 +58,9 @@ const cardGuard = (questionId: string, assets: ReadonlyMap<string, CardAsset>) =
 
 /** The question alone, numbered as the card shows it; the document's own numbers are put back when saving. */
 function cardContent(document: ChalkLeeDocument, questionId: string, number: string): JSONContent {
-  const content = prepareEditorContent(document);
+  // Where a paper prints the bracket to answer in is the paper's: a card shows the stem as it is written.
+  const { answerBracket: _paper, ...appearance } = document.appearance;
+  const content = prepareEditorContent({ ...document, appearance });
   const question = content.content!.find(node => node.attrs?.id === questionId)!;
   if (question.type === "question") question.attrs = { ...question.attrs, number: { mode: "none" } };
   else if (chalkLeeGroupContinuesNumbers(question as never)) {
