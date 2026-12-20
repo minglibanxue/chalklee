@@ -18,6 +18,19 @@ describe("native MathType equations", () => {
     expect(mtefToLatex(equation(vector))).toBe("\\overrightarrow{a}");
   });
 
+  it("attaches scripts to a function name itself, so its base and power stay with the operator", () => {
+    const named = (name: string) => Array.from(name).flatMap(letter => char(letter.charCodeAt(0), 2));
+    const sub = [3, 0, 27, 0, 0, ...slot(char(97)), 1, 1, 0], sup = [3, 0, 28, 0, 0, 1, 1, ...slot(char(50, 8)), 0];
+    expect(mtefToLatex(equation([...named("log"), ...sub, ...char(120)]))).toBe("\\log_{a}x");
+    expect(mtefToLatex(equation([...named("sin"), ...sup, ...char(120)]))).toBe("\\sin^{2}x");
+    const limit = [3, 0, 23, 0, 0, ...slot(named("lim")), ...slot(char(110)), 1, 1, 0];
+    expect(mtefToLatex(equation([...limit, ...char(120)]))).toBe("\\lim_{n}x");
+    // Minutes and units set in the function face are no operators here, nor is a symbol: they keep their braces.
+    expect(mtefToLatex(equation([...named("min"), ...sup]))).toBe("{\\min }^{2}");
+    expect(mtefToLatex(equation([...named("cm"), ...sup]))).toBe("{\\operatorname{cm}}^{2}");
+    expect(mtefToLatex(equation([...char(0x3b1), ...sub]))).toBe("{\\alpha }_{a}");
+  });
+
   it("keeps matrix rows and both operator limits", () => {
     const matrix = [5, 0, 0, 1, 0, 2, 2, 0, 0, ...[1, 2, 3, 4].flatMap(n => slot(char(48 + n, 8))), 0];
     expect(mtefToLatex(equation(matrix))).toBe("\\begin{matrix}1&2\\\\3&4\\end{matrix}");

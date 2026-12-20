@@ -93,7 +93,17 @@ export function mtefToLatex(bytes: Uint8Array): string {
   return renderList(tree).trim();
 }
 
+const FUNCTION_NAMES = new Set(["sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "log", "ln", "exp", "lim", "max", "min", "sup", "inf", "det", "gcd"]);
 const group = (text: string) => "{" + text + "}";
+const LIMIT_NAMES = new Set(["lim", "max", "min", "sup", "inf", "det", "gcd"]);
+/**
+ * What scripts attach to. A function name stays bare, as \log_{a}: in braces it is no longer an operator, with its
+ * spacing. One that sets scripts below it in a displayed formula stays bare only where they are written below.
+ */
+const scriptBase = (text: string, below = false) => {
+  const name = /^\\([a-z]+) $/.exec(text)?.[1];
+  return name && FUNCTION_NAMES.has(name) && (below || !LIMIT_NAMES.has(name)) ? text.trimEnd() : group(text);
+};
 function accent(text: string, code: number): string {
   if (code === 5 || code === 6 || code === 18) return group(text) + "'".repeat(code === 5 ? 1 : code === 6 ? 2 : 3);
   const commands: Record<number, string> = { 2: "dot", 3: "ddot", 4: "dddot", 8: "tilde", 9: "hat", 10: "not", 11: "overrightarrow", 12: "overleftarrow", 13: "overleftrightarrow", 17: "overline", 19: "widehat", 24: "ddddot", 29: "underline" };
@@ -107,7 +117,7 @@ function renderList(items: Atom[]): string {
     if (item.kind === "template" && item.selector >= 27 && item.selector <= 29) {
       const lower = item.items[0] ? render(item.items[0]) : "", upper = item.items[1] ? render(item.items[1]) : "";
       const script = (item.selector !== 28 ? "_" + group(lower) : "") + (item.selector !== 27 ? "^" + group(upper) : "");
-      output.push((item.variation & 1 ? "{}" : group(output.pop() ?? "")) + script);
+      output.push((item.variation & 1 ? "{}" : scriptBase(output.pop() ?? "")) + script);
     } else if (item.kind === "char" && item.face === 2 && !item.accents.length && /[A-Za-z]/.test(String.fromCharCode(item.code))) {
       let name = String.fromCharCode(item.code);
       while (items[i + 1]?.kind === "char") {
@@ -115,7 +125,7 @@ function renderList(items: Atom[]): string {
         if (next.face !== 2 || next.accents.length || !/[A-Za-z]/.test(String.fromCharCode(next.code))) break;
         name += String.fromCharCode(next.code); i++;
       }
-      output.push(/^(sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|log|ln|exp|lim|max|min|sup|inf|det|gcd)$/.test(name) ? "\\" + name + " " : "\\operatorname{" + name + "}");
+      output.push(FUNCTION_NAMES.has(name) ? "\\" + name + " " : "\\operatorname{" + name + "}");
     } else output.push(render(item));
   }
   return output.join("");
@@ -162,7 +172,7 @@ function render(atom: Atom): string {
     const lower = part(variation & 0x30 ? 1 : 2), upper = part(variation & 0x30 ? 2 : 1);
     return operator + (lower ? "_" + group(lower) : "") + (upper ? "^" + group(upper) : "") + group(main);
   }
-  if (selector === 23) return group(main) + (part(1) ? "_" + group(part(1)) : "") + (part(2) ? "^" + group(part(2)) : "");
+  if (selector === 23) return scriptBase(main, true) + (part(1) ? "_" + group(part(1)) : "") + (part(2) ? "^" + group(part(2)) : "");
   if (selector === 24 || selector === 25) return (variation & 1 ? "\\overbrace" : "\\underbrace") + group(main) + (part(1) ? (variation & 1 ? "^" : "_") + group(part(1)) : "");
   if (selector === 30) return (variation & 1 ? "\\left\\langle " : "\\left.") + main + "\\middle| " + part(1) + (variation & 2 ? "\\right\\rangle " : "\\right.");
   if (selector === 31) {
