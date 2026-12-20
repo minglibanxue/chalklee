@@ -45,7 +45,7 @@ describe("detectCliInstallations", () => {
   });
 
   it("returns nothing when none of the tools is installed", async () => {
-    const bin = await install(["unrelated-tool"]);
+    const bin = await install(["unrelated-tool", "agent"]);
     expect(await detectCliInstallations(bin)).toEqual([]);
   });
 });

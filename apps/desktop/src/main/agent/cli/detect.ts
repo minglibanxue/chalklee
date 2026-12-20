@@ -1,9 +1,12 @@
 import { AI_PROVIDER_PRESETS, type AiCliInstallation, type AiCliProviderId } from "../../../shared/settings/aiProviders";
 import { cliSearchPath, resolveCliProgram } from "./process";
 
-/** The command-line tools ChalkLee AI can talk through, in the order the provider menu lists them. */
+/**
+ * The command-line tools ChalkLee AI can talk through, in the order the provider menu lists them. Any program may be
+ * called `agent`: Cursor is known by `cursor-agent`, which it installs beside it.
+ */
 const CLI_TOOLS = AI_PROVIDER_PRESETS.flatMap(preset => preset.cli
-  ? [{ provider: preset.id as AiCliProviderId, programs: preset.cli.programs }]
+  ? [{ provider: preset.id as AiCliProviderId, programs: preset.cli.programs.filter(name => name !== "agent") }]
   : []);
 
 /** Common command-line tools installed on this computer, looked up on the same search path runs use. */

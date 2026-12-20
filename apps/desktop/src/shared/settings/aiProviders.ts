@@ -227,7 +227,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     { id: "antigravity", label: "Antigravity CLI", mark: "A", description: "使用本机 Antigravity CLI 登录的账号", cli: { programs: ["agy"], login: "agy login", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
-    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder / Qoder CN CLI 登录的账号", cli: { programs: ["qodercli", "qoderclicn", "qodercn", "qoder"], login: "qodercli、qoderclicn 或 qodercn" } }
+    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder / Qoder CN CLI 登录的账号", cli: { programs: ["qodercli", "qoderclicn", "qodercn", "qoder"], login: "qoder（Qoder CN 为 qodercn）" } }
   ])
 ];
 
