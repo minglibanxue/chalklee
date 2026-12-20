@@ -98,7 +98,7 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
+import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsCategoryResult, type QuestionTarget } from "../shared/questionBank/search";
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { knowledgeMarksFor, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
@@ -1850,6 +1850,12 @@ function registerIpc(): void {
   const queueLibraryEdit = <T>(task: () => Promise<T>) => { const next = libraryEditing.then(task, task); libraryEditing = next.catch(() => undefined); return next; };
   // Edits that changed several papers, newest last, each undoable as a whole.
   const libraryUndo = new Map<string, QuestionAttributeChange[]>();
+  const rememberLibraryChanges = (changes: QuestionAttributeChange[]) => {
+    const undoId = randomUUID();
+    libraryUndo.set(undoId, changes);
+    while (libraryUndo.size > 20) libraryUndo.delete(libraryUndo.keys().next().value!);
+    return undoId;
+  };
   const libraryDocuments = (root: string) => new AgentWorkspaceService({
     workspace: async () => {
       if (workspaceRoot !== root) throw new Error("工作区已切换，请重新选择题目。");
@@ -1879,14 +1885,33 @@ function registerIpc(): void {
         if (change) written.add(change.path);
         return change;
       });
-      let undoId: string | null = null;
-      if (saved.changes.length > 1) {
-        undoId = randomUUID();
-        libraryUndo.set(undoId, saved.changes);
-        while (libraryUndo.size > 20) libraryUndo.delete(libraryUndo.keys().next().value!);
-      }
-      return { papers: saved.changes.length, undoId, failed: saved.failed, error: saved.error };
+      return { papers: saved.changes.length, undoId: saved.changes.length > 1 ? rememberLibraryChanges(saved.changes) : null, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
+  }));
+  // 设为 on ticked questions: each document takes all of its own in one write, and the library is told once at the end.
+  handleDesktop("question-bank:set-questions-category", (_event, targets: unknown, name: unknown) => queueLibraryEdit(async (): Promise<QuestionsCategoryResult> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (!Array.isArray(targets) || !targets.length || !targets.every(target => typeof target?.path === "string" && typeof target.questionId === "string")) throw new Error("请选择要修改的题目。");
+    const set = normalizeQuestionAttributePatch({ categoryName: name });
+    const byPath = new Map<string, Set<string>>();
+    for (const { path, questionId } of targets as QuestionTarget[]) byPath.set(path, (byPath.get(path) ?? new Set()).add(questionId));
+    const documents = libraryDocuments(root), changes: QuestionAttributeChange[] = [], failed: QuestionTarget[] = [];
+    let error: string | null = null;
+    try {
+      for (const [path, ids] of byPath) {
+        try {
+          const result = await documents.changeQuestionsAttributes(path, [...ids].map(questionId => ({ path, questionId, set })));
+          changes.push(...result.changes);
+          failed.push(...result.missing.map(questionId => ({ path, questionId })));
+          if (result.missing.length) error ??= "题目已不存在，请重新搜索。";
+        } catch (reason) {
+          error ??= reason instanceof Error ? reason.message : String(reason);
+          failed.push(...[...ids].map(questionId => ({ path, questionId })));
+        }
+      }
+    } finally { await reindex(new Set(changes.map(change => change.path))); }
+    return { changed: changes.length, undoId: changes.length ? rememberLibraryChanges(changes) : null, failed, error };
   }));
   handleDesktop("question-bank:undo-question-edit", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeUndoResult> => {
     const root = workspaceRoot;
@@ -1895,15 +1920,16 @@ function registerIpc(): void {
     if (!changes) throw new Error("这次修改已无法撤销。");
     libraryUndo.delete(undoId as string);
     const documents = libraryDocuments(root);
-    const kept: string[] = [], written = new Set<string>();
+    const kept: string[] = [], written = new Set<string>(), byPath = new Map<string, QuestionAttributeChange[]>();
+    for (const change of changes) byPath.set(change.path, [...byPath.get(change.path) ?? [], change]);
     try {
-      // A paper changed again since keeps its newer state; the others are put back.
-      for (const change of [...changes].reverse()) {
+      // A question changed again since keeps its newer state; the others are put back, each paper written once.
+      for (const [path, own] of [...byPath].reverse()) {
         try {
-          const result = await documents.restoreQuestionAttributes(change);
-          if (result.kept) kept.push(questionPaperName(change.path));
-          else if (result.saved) written.add(change.path);
-        } catch { kept.push(questionPaperName(change.path)); }
+          const result = await documents.restoreQuestionsAttributes(path, own);
+          if (result.kept.length) kept.push(questionPaperName(path));
+          if (result.saved) written.add(path);
+        } catch { kept.push(questionPaperName(path)); }
       }
     } finally { await reindex(written); }
     return { restored: written.size, kept };

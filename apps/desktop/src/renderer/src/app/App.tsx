@@ -4300,9 +4300,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const candidates: PickedQuestion[] = paperPickable.map(question => ({ path, questionId: question.id, label: question.label, document }));
     setQuestionPicks(current => invertPicked(current, candidates));
   }
-  /** 题类 for every ticked question at once: each copy is written on its own, so a paper's 例题 stays 例题. */
+  /**
+   * 题类 for every ticked question at once, knowledge ticked beside them left as it is. Each document has its own
+   * questions of the kind, added to it where it has none yet, and takes all of its ticked ones in one write.
+   */
   async function setPickedCategory(choice: { category: ChalkLeeQuestionCategory | null; name: string } | null) {
-    const picks = questionPicks;
+    const picks = questionPicks.filter(pick => pick.kind !== "knowledge");
     if (!picks.length || pickBusy) return;
     const shown = choice?.name ?? "普通题";
     // Questions of the open document change in it, as one step to undo, numbered and styled by their 题类 at once.
@@ -4312,19 +4315,29 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       notify(done ? `已把 ${done} 题设为${shown}，可撤销` : `这 ${picks.length} 题已经是${shown}`);
       return;
     }
+    // The library says it over its list, with 撤销 beside it; elsewhere it is an ordinary notice.
+    const inLibrary = libraryInSight;
+    const say = (text: string, more: { undo?: () => void; error?: boolean } = {}) => inLibrary
+      ? setLibraryNotice(current => ({ id: (current?.id ?? 0) + 1, text, ...more })) : notify(text);
     setPickBusy(true);
-    const failed: string[] = [];
     try {
-      for (const pick of picks) {
-        // Each document has its own questions of the kind, added to it where it has none yet.
-        try { await window.chalkLee.updateQuestionAttributes(pick.path, pick.questionId, { categoryName: choice?.name ?? null }); }
-        catch { failed.push(pick.label || pick.questionId); }
-      }
-      const name = choice?.name ?? null;
-      const done = picks.length - failed.length;
-      notify(failed.length
-        ? `已设好 ${done} 题，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
-        : `已把 ${done} 题设为${name ?? "普通题"}`);
+      const { changed, undoId, failed, error } = await window.chalkLee.setQuestionsCategory(picks.map(({ path, questionId }) => ({ path, questionId })), choice?.name ?? null);
+      const left = failed.map(target => picks.find(pick => pick.path === target.path && pick.questionId === target.questionId)?.label || "未编号的题");
+      const text = failed.length
+        ? `${changed ? `已把 ${changed} 题设为${shown}，` : ""}${failed.length} 题未能设置（${left.slice(0, 3).join("、")}${left.length > 3 ? " 等" : ""}）${error ? `：${error}` : ""}`
+        : changed ? `已把 ${changed} 题设为${shown}` : `这 ${picks.length} 题已经是${shown}`;
+      say(text, {
+        error: failed.length > 0,
+        ...(undoId ? { undo: () => {
+          say("正在撤销…");
+          window.chalkLee.undoQuestionAttributes(undoId)
+            .then(result => say(result.kept.length
+              ? `${result.restored ? "已撤销，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` : "已撤销这次修改"))
+            .catch(reason => say(`未能撤销：${errorMessage(reason)}`, { error: true }));
+        } } : {})
+      });
+    } catch (reason) {
+      say(`未能设置：${errorMessage(reason)}`, { error: true });
     } finally { setPickBusy(false); }
   }
   const pickBar = picksShown ? (
@@ -4339,7 +4352,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       removal={pickRemoval}
       busy={pickBusy || insertingQuestions}
       onInvert={invertPicks}
-      onCategory={category => void setPickedCategory(category)}
+      onCategory={pickedKnowledgeCount < questionPicks.length ? category => void setPickedCategory(category) : null}
       categories={!libraryInSight && viewerController?.questionCategories ? viewerController.questionCategories() : undefined}
       onPickAll={() => {
         if (libraryInSight) {

@@ -45,7 +45,7 @@ import type { PreviewView, SourcePages } from "../conversion/previewHost";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
-import { questionAttributeValues, questionAttributesOf, questionCategoryByName, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
+import { questionAttributeValues, questionAttributesOf, questionCategoryByName, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionCopyEdit } from "../../shared/questionBank/search";
 import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
 import { knowledgeContentKey, knowledgeEditTarget, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone, type KnowledgeContentChange, type KnowledgeForEdit } from "../../shared/questionBank/knowledgeEdit";
 import { editCardAnchors, restoreCardAnchors } from "../../shared/questionBank/cardSources";
@@ -717,33 +717,57 @@ export class AgentWorkspaceService {
    * already read as asked.
    */
   async changeQuestionAttributes(edit: QuestionCopyEdit): Promise<QuestionAttributeChange | null> {
-    const found: { change?: Omit<QuestionAttributeChange, "path"> } = {};
-    const result = await this.updateDocument(edit.path, undefined, document => {
-      const node = agentQuestionInventory(document).find(question => question.id === edit.questionId)?.node;
-      // Another copy gone since the index read it has nothing left to bring in line.
-      if (!node) { if ("set" in edit) throw new Error("题目已不存在，请重新搜索。"); return document; }
-      const current = questionAttributeValues(node.attrs);
-      // A 题类 named is this document's kind of that name, or a kind of its own named so, written into its styles.
-      const named = "set" in edit ? questionCategoryByName(document, edit.set) : null;
-      if (named) document = named.document;
-      const patch = questionCopyPatch(named ? { ...edit, set: named.set } : edit, current);
-      if (!Object.keys(patch).length) return document;
-      const patched = patchAgentQuestions(document, [{ questionId: edit.questionId, patch: { attrs: patch } }]);
-      const after = agentQuestionInventory(patched).find(question => question.id === edit.questionId)!.node;
-      found.change = { questionId: edit.questionId, before: questionAttributesOf(current, patch), after: questionAttributesOf(questionAttributeValues(after.attrs), patch) };
-      return patched;
-    }, [edit.questionId]);
-    return result.saved && found.change ? { ...found.change, path: result.path } : null;
+    const { changes, missing } = await this.changeQuestionsAttributes(edit.path, [edit]);
+    // Another copy gone since the index read it has nothing left to bring in line.
+    if (missing.length && "set" in edit) throw new Error("题目已不存在，请重新搜索。");
+    return changes[0] ?? null;
   }
-  /** Puts back what {@link changeQuestionAttributes} changed, unless the question has changed those attributes since; then it is kept. */
-  async restoreQuestionAttributes(change: QuestionAttributeChange) {
-    const left = { kept: false };
-    const result = await this.updateDocument(change.path, undefined, document => {
-      const node = agentQuestionInventory(document).find(question => question.id === change.questionId)?.node;
-      if (!node || JSON.stringify(questionAttributesOf(questionAttributeValues(node.attrs), change.after)) !== JSON.stringify(change.after)) { left.kept = true; return document; }
-      return patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
-    }, [change.questionId]);
-    return { ...result, kept: left.kept };
+  /** Library edits to several questions of one paper, written once; the ones gone from it are `missing`, the others still change. */
+  async changeQuestionsAttributes(path: string, edits: readonly QuestionCopyEdit[]): Promise<{ changes: QuestionAttributeChange[]; missing: string[] }> {
+    const changes: Array<Omit<QuestionAttributeChange, "path">> = [], missing: string[] = [];
+    const result = await this.updateDocument(path, undefined, document => {
+      const nodes = new Map(agentQuestionInventory(document).map(question => [question.id, question.node]));
+      const patches: Array<{ questionId: string; patch: { attrs: QuestionAttributePatch } }> = [];
+      for (const edit of edits) {
+        const node = nodes.get(edit.questionId);
+        if (!node) { missing.push(edit.questionId); continue; }
+        // A 题类 named is this document's kind of that name, or a kind of its own named so, written into its styles.
+        const named = "set" in edit ? questionCategoryByName(document, edit.set) : null;
+        if (named) document = named.document;
+        const attrs = questionCopyPatch(named ? { ...edit, set: named.set } : edit, questionAttributeValues(node.attrs));
+        if (Object.keys(attrs).length) patches.push({ questionId: edit.questionId, patch: { attrs } });
+      }
+      const patched = withQuestionPatches(document, patches);
+      const after = new Map(agentQuestionInventory(patched).map(question => [question.id, question.node]));
+      for (const { questionId, patch: { attrs } } of patches) {
+        const was = nodes.get(questionId)!.attrs, now = after.get(questionId)!.attrs;
+        const change = { before: questionAttributesOf(questionAttributeValues(was), attrs), after: questionAttributesOf(questionAttributeValues(now), attrs) };
+        if (JSON.stringify(change.before) === JSON.stringify(change.after)) continue;
+        const gaveWay = {
+          ...(was.number?.mode === "fixed" && now.number?.mode === "auto" ? { number: was.number } : {}),
+          ...(was.ownLook && !now.ownLook ? { ownLook: was.ownLook } : {})
+        };
+        changes.push({ questionId, ...change, ...(Object.keys(gaveWay).length ? { gaveWay } : {}) });
+      }
+      return patched;
+    }, edits.map(edit => edit.questionId));
+    return { changes: result.saved ? changes.map(change => ({ ...change, path: result.path })) : [], missing };
+  }
+  /** Puts back what {@link changeQuestionsAttributes} changed on one paper, written once; a question whose attributes changed again since keeps them. */
+  async restoreQuestionsAttributes(path: string, changes: readonly QuestionAttributeChange[]) {
+    const kept: string[] = [];
+    const result = await this.updateDocument(path, undefined, document => {
+      const nodes = new Map(agentQuestionInventory(document).map(question => [question.id, question.node]));
+      return withQuestionPatches(document, changes.flatMap(({ questionId, before, after, gaveWay }) => {
+        const attrs = nodes.get(questionId)?.attrs;
+        if (!attrs || JSON.stringify(questionAttributesOf(questionAttributeValues(attrs), after)) !== JSON.stringify(after)) { kept.push(questionId); return []; }
+        // A number or a look the teacher has given the question since stays.
+        return [{ questionId, patch: { attrs: {
+          ...before, ...(gaveWay?.number && attrs.number?.mode === "auto" ? { number: gaveWay.number } : {}), ...(gaveWay?.ownLook && !attrs.ownLook ? { ownLook: gaveWay.ownLook } : {})
+        } } }];
+      }));
+    }, changes.map(change => change.questionId));
+    return { ...result, kept };
   }
   /**
    * Marks a ChalkLee's knowledge as `next` works it out from what the paper holds now, an open paper's unsaved state
@@ -1342,6 +1366,12 @@ export class AgentWorkspaceService {
       throw new Error("同名副本过多，请调整文件名。");
     });
   }
+}
+
+/** Any number of questions patched, as many at a time as one edit takes. */
+function withQuestionPatches(document: ChalkLeeDocument, patches: ReadonlyArray<{ questionId: string; patch: { attrs: object } }>): ChalkLeeDocument {
+  for (let start = 0; start < patches.length; start += 30) document = patchAgentQuestions(document, patches.slice(start, start + 30) as AgentQuestionEdit[]);
+  return document;
 }
 
 /** Pictures by asset id as a document holds them now: an open editor's unsaved ones first, then the saved ones. */

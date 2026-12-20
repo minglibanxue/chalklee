@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import { compareQuestionTypes, enterSection, isChoiceTypeName, isOpenChoiceType, nearestSections, questionRoleOf, questionShapeOf, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, readSectionLine, subQuestionRoleOf, toldQuestionType, type QuestionTypeInput, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
@@ -1947,13 +1947,23 @@ export function questionAttributesOf(values: QuestionAttributeValues, patch: Que
   return Object.fromEntries([...new Set(keys)].map(key => [key, values[key]]));
 }
 
-/** One copy's attributes before and after a library edit, so the edit can be put back. */
-export interface QuestionAttributeChange { path: string; questionId: string; before: QuestionAttributePatch; after: QuestionAttributePatch }
+/**
+ * One copy's attributes before and after a library edit, so the edit can be put back; `gaveWay` is what the question
+ * lost to the kind it was given: the number written by hand and the look it alone had.
+ */
+export interface QuestionAttributeChange {
+  path: string; questionId: string; before: QuestionAttributePatch; after: QuestionAttributePatch;
+  gaveWay?: { number?: { mode: "fixed"; label: string }; ownLook?: ChalkLeeQuestionOwnLook };
+}
 
 /** A library edit saved: the papers it changed, an undo when it changed more than one, and papers a failure left out. */
 export interface QuestionAttributeSaveResult { papers: number; undoId: string | null; failed: string[]; error: string | null }
 /** Papers put back, and the ones changed again since, which keep their newer state. */
 export interface QuestionAttributeUndoResult { restored: number; kept: string[] }
+/** A question of one document, as ticked in the library or on a paper. */
+export interface QuestionTarget { path: string; questionId: string }
+/** Ticked questions given a kind: how many changed, the ones left out and why, and an undo for the whole of it. */
+export interface QuestionsCategoryResult { changed: number; undoId: string | null; failed: QuestionTarget[]; error: string | null }
 
 export const questionPaperName = (filePath: string) => filePath.split(/[\\/]/).pop()!.replace(/\.chalklee$/i, "");
 

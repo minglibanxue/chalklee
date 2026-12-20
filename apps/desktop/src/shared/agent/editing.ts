@@ -232,6 +232,12 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     }
     // The ordinary question is written as none.
     if (attrs.category === 1) attrs.category = null;
+    // As in the editor, a question given another kind looks as that kind does, and one numbered apart is numbered by
+    // it: the number written by hand gives way to 例1 unless the edit gives one itself.
+    if (attrs.category !== undefined && (attrs.category ?? null) !== (question.attrs.category ?? null)) {
+      delete question.attrs.ownLook;
+      if (attrs.category !== null && attrs.number === undefined && question.attrs.number?.mode === "fixed") attrs.number = { mode: "auto" };
+    }
     for (const [key, value] of Object.entries(attrs)) {
       const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)
         : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? Array.from(value.replace(/\s+/g, " ").trim()).slice(0, CHALKLEE_QUESTION_TITLE_MAX_LENGTH).join("") : null) : value;

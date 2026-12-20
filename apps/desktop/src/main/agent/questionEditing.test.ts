@@ -87,18 +87,64 @@ describe("existing ChalkLee question editing", () => {
     expect(await attrsOf("q1")).not.toHaveProperty("tags");
     // Already in line: nothing is written.
     expect(await library.changeQuestionAttributes({ path: file, questionId: "q1", removeTags: ["原标签"], difficulty: "hard" })).toBeNull();
-    expect(await library.restoreQuestionAttributes(change!)).toMatchObject({ kept: false, saved: true });
+    expect(await library.restoreQuestionsAttributes(file, [change!])).toMatchObject({ kept: [], saved: true });
     expect(await attrsOf("q1")).toMatchObject({ tags: ["原标签"], difficulty: "easy", score: 2 });
 
     // Changed again after the edit: the newer state stays.
     const second = await library.changeQuestionAttributes({ path: file, questionId: "q2", set: { tags: ["新标签"] } });
     await library.updateQuestions(file, undefined, [{ questionId: "q2", patch: { attrs: { tags: ["老师又改了"] } } }]);
-    expect(await library.restoreQuestionAttributes(second!)).toMatchObject({ kept: true });
+    expect(await library.restoreQuestionsAttributes(file, [second!])).toMatchObject({ kept: ["q2"] });
     expect(await attrsOf("q2")).toMatchObject({ tags: ["老师又改了"] });
 
     // A copy deleted since has nothing to bring in line; the question being edited must still be there.
     expect(await library.changeQuestionAttributes({ path: file, questionId: "gone", removeTags: ["原标签"] })).toBeNull();
     await expect(library.changeQuestionAttributes({ path: file, questionId: "gone", set: { tags: ["新标签"] } })).rejects.toThrow("题目已不存在");
+  });
+
+  it("gives several questions of a paper a kind in one write, numbered by it, and puts back the numbers they had", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const saved = async () => (await readChalkLeeArchive(await readFile(file))).document;
+    const attrsOf = async (id: string) => ((await saved()).content.content.find(node => (node as ChalkLeeQuestionNode).attrs?.id === id) as ChalkLeeQuestionNode).attrs;
+    // 老师给 q2 单独设过样子；两道题都是手动编号。
+    const own = question("q2", "例5");
+    own.attrs.ownLook = { numberLook: "pill" };
+    await writeFile(file, await createChalkLeeArchive({ ...document, content: { ...document.content, content: [paragraph("unrelated", "独立正文"), question("q1", "12"), own] } }));
+    const example = (questionId: string) => ({ path: file, questionId, set: { categoryName: "例题" } });
+
+    const { changes, missing } = await library.changeQuestionsAttributes(file, [example("q1"), example("gone"), example("q2")]);
+    expect(missing).toEqual(["gone"]);
+    expect(changes.map(change => [change.questionId, change.before, change.after])).toEqual([["q1", { category: null }, { category: 2 }], ["q2", { category: null }, { category: 2 }]]);
+    expect(await attrsOf("q1")).toMatchObject({ category: 2, number: { mode: "auto" }, score: 2 });
+    expect(await attrsOf("q2")).toMatchObject({ category: 2, number: { mode: "auto" } });
+    expect(await attrsOf("q2")).not.toHaveProperty("ownLook");
+    // 一份文档只写一次，只留一个版本。
+    expect((await listDocumentVersions(root, file, await readFile(file))).versions).toHaveLength(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+    // 已经是例题：不再写入。
+    expect((await library.changeQuestionsAttributes(file, [example("q1"), example("q2")])).changes).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    // 撤销前老师又给 q1 写了题号：题号留下，其余复原。
+    await library.updateQuestions(file, undefined, [{ questionId: "q1", patch: { attrs: { number: { mode: "fixed", label: "20" } } as never } }]);
+    expect(await library.restoreQuestionsAttributes(file, changes)).toMatchObject({ saved: true, kept: [] });
+    expect(await attrsOf("q1")).toMatchObject({ number: { mode: "fixed", label: "20" } });
+    expect(await attrsOf("q1")).not.toHaveProperty("category");
+    expect(await attrsOf("q2")).toMatchObject({ number: { mode: "fixed", label: "例5" }, ownLook: { numberLook: "pill" } });
+    expect(await attrsOf("q2")).not.toHaveProperty("category");
+  });
+
+  it("sets more questions at once than one AI edit may take", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const ids = Array.from({ length: 65 }, (_, index) => `n${index}`);
+    await writeFile(file, await createChalkLeeArchive({ ...document, content: { ...document.content, content: ids.map((id, index) => question(id, String(index + 4))) } }));
+    const { changes } = await library.changeQuestionsAttributes(file, ids.map(questionId => ({ path: file, questionId, set: { categoryName: "跟踪训练" } })));
+    expect(changes).toHaveLength(65);
+    // 同一个名称只新增一种。
+    expect(new Set(changes.map(change => change.after.category)).size).toBe(1);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect((await library.restoreQuestionsAttributes(file, changes)).kept).toEqual([]);
+    const restored = (await readChalkLeeArchive(await readFile(file))).document;
+    expect(restored.content.content.map(node => (node as ChalkLeeQuestionNode).attrs.number)).toEqual(ids.map((_, index) => ({ mode: "fixed", label: String(index + 4) })));
   });
 
   it("marks a paper's knowledge keeping a version, and puts the marks back unless they have changed since", async () => {
