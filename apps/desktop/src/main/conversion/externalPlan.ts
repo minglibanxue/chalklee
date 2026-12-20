@@ -8,7 +8,7 @@ import { collectSourceRefs, compileUnfinishedReferenceDraft, referenceSourceEntr
 import { followUpInDocument, recognitionDoubtConcerns, referenceFollowUp } from "./referenceFallback";
 import { draftWithReferences, REFERENCE_PRINCIPLES, REFERENCE_STRUCTURE, type ReferenceRepair, type RuleReading } from "./referenceAgent";
 import { PLAN_JOIN_RULE, REFERENCE_RULES_SHORTHAND, type PlannedFragment } from "./referencePlan";
-import { usableFormulaLatex } from "./wordFormulas";
+import { usableFormulaLatex } from "./formulaLatex";
 
 /**
  * An external AI application's conversion written as ChalkLee AI's model writes one: a short plan over the paper as the

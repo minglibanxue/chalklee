@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
 vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
-vi.mock("./review", () => ({ cropImportImage: vi.fn(() => "data:image/png;base64,Y3JvcA==") }));
+vi.mock("./cropImage", () => ({ cropImportImage: vi.fn(() => "data:image/png;base64,Y3JvcA==") }));
 vi.mock("./audit", async importOriginal => ({ ...await importOriginal<typeof import("./audit")>(), auditImportContent: vi.fn().mockResolvedValue([]) }));
 vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof import("./crop")>(), importCropRect: vi.fn(() => ({ image: { toBitmap: () => new Uint8Array() }, rect: { x: 100, y: 100, width: 200, height: 100 }, size: { width: 1000, height: 1400 } })), cutCropEdges: vi.fn(() => []), cropContextBitmap: vi.fn(() => ({ dataUrl: "data:image/png;base64,Y29udGV4dA==", rect: { x: 76, y: 76, width: 248, height: 148 } })), trimCropTextSides: vi.fn(() => undefined) }));
 import { cutCropEdges, importCropRect, trimCropTextSides } from "./crop";

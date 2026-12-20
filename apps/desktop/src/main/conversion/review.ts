@@ -1,6 +1,7 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type TSchema } from "typebox";
-import { adjustCropBox, cropComponentBox, cropEraseMarks, cropInkComponents, cutCropEdges, eraseCropInk, importCropRect, inkComponentsAt, maskCropPrefix, overlappingCropInk, type PixelPoint } from "./crop";
+import { adjustCropBox, cropComponentBox, cropInkComponents, cutCropEdges, importCropRect, overlappingCropInk, type PixelPoint } from "./crop";
+import { cropImportImage } from "./cropImage";
 import { isPlausibleImportFormula } from "../../shared/conversion/importDocument";
 import type { ImportUnit } from "../../shared/conversion/types";
 import { importCallReporter, importReviewModel, importReviewStream, runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
@@ -9,16 +10,6 @@ import { assertImportBox, isMarginImage, placeTranscriptFigure, type ImportBox, 
 import { runImportWithRecovery } from "./retry";
 import { importVisionImage } from "./visionImage";
 import { auditImportContent, IMPORT_AUDIT_REGIONS, type ImportAuditIssue } from "./audit";
-
-export function cropImportImage(dataUrl: string, box: ImportBox, prefixMask?: ImportBox, eraseInk?: PixelPoint[]): string {
-  assertImportBox(box);
-  const { image, size, rect } = importCropRect(dataUrl, box);
-  let cropped = prefixMask ? maskCropPrefix(image.crop(rect), rect, importCropRect(dataUrl, prefixMask).rect) : image.crop(rect);
-  if (eraseInk?.length) cropped = eraseCropInk(cropped, rect, cropEraseMarks(inkComponentsAt(image.toBitmap(), size, eraseInk), size, rect));
-  // Do not upsample blurry source pixels and pretend they are new evidence.
-  const cropSize = cropped.getSize();
-  return (Math.max(cropSize.width, cropSize.height) > 1600 ? cropped.resize({ ...(cropSize.width >= cropSize.height ? { width: 1600 } : { height: 1600 }) }) : cropped).toDataURL();
-}
 
 const imageContent = importVisionImage;
 const boundsProperties = {

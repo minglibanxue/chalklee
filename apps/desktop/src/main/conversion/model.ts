@@ -4,7 +4,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ImportUnit, ImportModelCall, ImportExecutionOptions } from "../../shared/conversion/types";
 import type { AiApiStyle, AiCliProviderId, AiThinkingLevel } from "../../shared/settings/aiProviders";
 import { runImportWithRecovery } from "./retry";
-import { importVisionImage } from "./visionImage";
+import { runConversionWork } from "./conversionWork";
 import { RunawayReplyError, runawayRepeat } from "./runaway";
 import { currentUsageMeter, weighedUsage } from "./usageBudget";
 import { USAGE_PROBLEM } from "../../shared/conversion/failure";
@@ -230,7 +230,8 @@ export async function runImportAgent(credentials: ImportCredentials, prompt: str
   const limit = credentials.requestTimeoutMs ? credentials.requestTimeoutMs * 2 + 30000 : 270000;
   const timeout = setTimeout(abort, credentials.cli ? Math.max(limit, 600_000) : limit);
   try {
-    await runImportWithRecovery(agent, () => agent.prompt({ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap(image => [{ type: "text" as const, text: `下方图片 ID：${image.id}` }, importVisionImage(image.dataUrl)])], timestamp: Date.now() }), signal);
+    const pictures = images.length ? await runConversionWork("visionImages", [images.map(image => image.dataUrl)], signal) : [];
+    await runImportWithRecovery(agent, () => agent.prompt({ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap((image, index) => [{ type: "text" as const, text: `下方图片 ID：${image.id}` }, pictures[index]])], timestamp: Date.now() }), signal);
     signal.throwIfAborted();
     if (runaway) throw runaway;
     const last = agent.state.messages.at(-1);

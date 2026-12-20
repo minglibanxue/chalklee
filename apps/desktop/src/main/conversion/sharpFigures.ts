@@ -16,8 +16,24 @@ import type { ImportBox } from "./transcript";
 /** `erase` marks, pixel by pixel of `rect`, the strokes of other figures taken out of the crop. */
 type CroppedFrom = { unitId: string; pageImage: string; rect: PixelRect; prefix?: PixelRect; erase?: Uint8Array };
 const croppedFrom = new Map<string, CroppedFrom>();
+export type CropPlace = [string, CroppedFrom];
 const REMEMBERED = 5000;
 const pageImageKeys = new WeakMap<ImportImage, string>();
+
+/** Keep where figures were cut, each as the latest: those cut again here, or cut where the pixels of a page are read. */
+export function rememberCropPlaces(places: readonly CropPlace[]) {
+  for (const [key, place] of places) {
+    croppedFrom.delete(key);
+    croppedFrom.set(key, place);
+    if (croppedFrom.size > REMEMBERED) croppedFrom.delete(croppedFrom.keys().next().value!);
+  }
+}
+/** What was cut since last asked, for keeping elsewhere; it is no longer kept here. */
+export function takeCropPlaces(): CropPlace[] {
+  const places = [...croppedFrom];
+  croppedFrom.clear();
+  return places;
+}
 
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const pageImageKey = (image: ImportImage) => {
@@ -43,13 +59,10 @@ export function cropImportFigure(unit: Pick<ImportUnit, "id" | "page"> | undefin
   let cropped = prefix ? maskCropPrefix(source.crop(rect), rect, prefix) : source.crop(rect);
   if (erase) cropped = eraseCropInk(cropped, rect, erase);
   const dataUrl = cropped.toDataURL(), png = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
-  if (unit?.page && image.id === unit.id) {
-    const key = sha256(png);
-    croppedFrom.delete(key);
-    croppedFrom.set(key, { unitId: unit.id, pageImage: pageImageKey(image), rect, ...(prefix ? { prefix } : {}), ...(erase ? { erase } : {}) });
-    if (croppedFrom.size > REMEMBERED) croppedFrom.delete(croppedFrom.keys().next().value!);
-  }
-  return { png, dataUrl, size, rect };
+  const place: CropPlace | undefined = unit?.page && image.id === unit.id
+    ? [sha256(png), { unitId: unit.id, pageImage: pageImageKey(image), rect, ...(prefix ? { prefix } : {}), ...(erase ? { erase } : {}) }] : undefined;
+  if (place) rememberCropPlaces([place]);
+  return { png, dataUrl, size, rect, place };
 }
 
 export type PdfFigureRenderer = (source: Uint8Array, regions: PdfFigureRegion[], signal: AbortSignal) => Promise<(string | null)[]>;

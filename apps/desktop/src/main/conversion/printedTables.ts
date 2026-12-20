@@ -1,7 +1,7 @@
 import type { PixelRect } from "./crop";
 import type { OcrLayout, OcrReference } from "./ocrReference";
 import { pixelBox, type PageSize } from "./pageInk";
-import { detectPdfTableGrid } from "./pdfTableFidelity";
+import { detectPdfTableGrid } from "./tableGrid";
 
 /** The cells of a table written with bars, row by row; undefined for one written any other way. */
 export function tableCells(text: string): string[][] | undefined {

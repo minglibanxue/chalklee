@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
-import { makeDocument } from "./documentImport";
+import { makeDocument } from "./replyBlocks";
 import { referencePlanRanges, type PlanEntry } from "./referencePlan";
 import { settleSectionTitles } from "./sectionTitles";
 

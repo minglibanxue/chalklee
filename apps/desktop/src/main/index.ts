@@ -40,7 +40,10 @@ import { commandLineSafeLaunch, windowsAliasDirectory, windowsDirectoryLink, win
 import { aiProviderPreset, type AiReasoning, type AiServiceDraft, type AiServiceTestResult } from "../shared/settings/aiProviders";
 import type { ImportCredentials } from "./conversion/model";
 import { importSingleDocument, readImportHistory, readPaperImportRecord } from "./conversion/documentImport";
-import { importDocumentByRules, previewRuleConversion, ruleReadingInput } from "./conversion/ruleImport";
+import { importDocumentByRules } from "./conversion/ruleImport";
+import { ruleReadingInput } from "./conversion/ruleReading";
+import { runConversionWork, setConversionWorkRunner } from "./conversion/conversionWork";
+import { ConversionWorkWindow } from "./conversion/conversionWorkWindow";
 import { readMarkerRules, writeMarkerRules } from "./workspace/conversionRules";
 import { runImportAgent } from "./conversion/model";
 import type { ImportImage, PreparedImport } from "../shared/conversion/types";
@@ -211,6 +214,7 @@ let rulePreview: { key: string; controller: AbortController; reading: Promise<Pr
 let rulePreviewTurn = 0;
 let conversionQueue: ConversionTaskQueue;
 let conversionWorker: ConversionWorkerHost;
+let conversionWorkWindow: ConversionWorkWindow;
 const conversionAnnouncer = new ConversionAnnouncer({
   window: () => mainWindow,
   workspaceRoot: () => workspaceRoot,
@@ -1340,7 +1344,7 @@ function registerIpc(): void {
       prepared = { ...structuredClone(await rulePreview.reading), splitRules };
     } else prepared = await conversionWorker.prepare({ ...source, id: "rule-preview", attempt: 0, method: undefined }, AbortSignal.timeout(60_000), () => {}, splitRules);
     // Markers changed again while the original was read: only the latest is worth organizing.
-    return turn === rulePreviewTurn ? previewRuleConversion(prepared) : null;
+    return turn === rulePreviewTurn ? runConversionWork("previewByRules", [prepared]) : null;
   });
   handleDesktop("conversion:rule-preview-end", () => { rulePreview?.controller.abort(); rulePreview = undefined; });
   handleDesktop("conversion:proofread", async (_event, id: string) => {
@@ -2561,6 +2565,8 @@ app.whenReady().then(async () => {
   });
   pluginHandlers = registerPluginHandlers({ window: () => mainWindow, store: pluginStore, capabilities: pluginCapabilities });
   conversionWorker = new ConversionWorkerHost();
+  conversionWorkWindow = new ConversionWorkWindow();
+  setConversionWorkRunner((name, args, signal) => conversionWorkWindow.run(name, args, signal));
   setPdfFigureRenderer((source, regions, signal) => conversionWorker.renderPdfFigures(source, regions, signal));
   // Conversion caches stay on this computer, outside workspaces that may be synced.
   configureConversionStorage(path.join(app.getPath("userData"), "conversion-cache"));
@@ -2666,6 +2672,7 @@ app.on("before-quit", event => {
     // producers first, then drain the question bank's durable writes.
     await questionBank.dispose().catch(error => console.error("[question-bank] 退出时无法完成写入", error));
     conversionWorker.close();
+    conversionWorkWindow.close();
     // The icon is the last way back into a session that is ending; take it away with the window.
     appTray?.close();
     appTray = null;

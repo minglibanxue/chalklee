@@ -1,7 +1,7 @@
 import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportNotice, PreparedImport } from "../../shared/conversion/types";
 import { importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { normalizeImportLayout } from "./documentImport";
+import { normalizeImportLayout } from "./importLayout";
 import { placePartSolutions } from "./partSolutions";
 import { moveNamedFiguresToStems } from "./stemFigures";
 import { settleSectionTitles } from "./sectionTitles";

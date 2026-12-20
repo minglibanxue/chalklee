@@ -15,7 +15,8 @@ const { compileMarkerRules, defaultMarkerRules, markerRuleFromExample } = await 
 type MarkerRuleSet = import("../../shared/conversion/markerRules").MarkerRuleSet;
 const { prepareStructuredImport } = await import("../../shared/conversion/prepareWord");
 const { parseMarkdownDocument } = await import("../../shared/markdown/document");
-const { importDocumentByRules, previewRuleConversion } = await import("./ruleImport");
+const { importDocumentByRules } = await import("./ruleImport");
+const { previewRuleConversion } = await import("./ruleReading");
 
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });

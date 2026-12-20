@@ -14,7 +14,12 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve("src/main/index.ts"),
-          "mcp-bridge": resolve("src/main/mcpBridge.ts")
+          "mcp-bridge": resolve("src/main/mcpBridge.ts"),
+          "conversion-worker": resolve("src/main/conversionWorker.ts")
+        },
+        output: {
+          // A window's preload is a module only by this extension.
+          entryFileNames: chunk => chunk.name === "conversion-worker" ? "[name].mjs" : "[name].js"
         }
       }
     }

@@ -18,7 +18,8 @@ vi.mock("./pdfTextFidelity", async importOriginal => {
   const actual = await importOriginal<typeof import("./pdfTextFidelity")>();
   return { ...actual, checkPdfTranscriptText: async (...args: Parameters<typeof actual.checkPdfTranscriptText>) => args[2].pdfText?.candidate ? actual.checkPdfTranscriptText(...args) : args[1] };
 });
-vi.mock("./review", async importOriginal => ({ ...await importOriginal<typeof import("./review")>(), cropImportImage: vi.fn((dataUrl: string) => dataUrl), reviewImportTranscript: vi.fn(async (_credentials, transcript) => transcript) }));
+vi.mock("./cropImage", () => ({ cropImportImage: vi.fn((dataUrl: string) => dataUrl) }));
+vi.mock("./review", async importOriginal => ({ ...await importOriginal<typeof import("./review")>(), reviewImportTranscript: vi.fn(async (_credentials, transcript) => transcript) }));
 import { runImportAgent } from "./model";
 import { IncompleteImportReviewError, reviewImportTranscript } from "./review";
 import { importStagedSingleDocument as importSingleDocument, readImportHistory } from "./documentImport";

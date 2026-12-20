@@ -3,10 +3,10 @@ import { Type, type TSchema } from "typebox";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, readdir, lstat } from "node:fs/promises";
 import path from "node:path";
-import { validatedImportArchive } from "../../../shared/conversion/importDocument";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
 import type { ImportExecutionOptions, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportReviewAction, PreparedImport } from "../../../shared/conversion/types";
-import { finalizeImportDocument, makeDocument, prepareImportSession, readImportRetryHistory, saveImportDocument } from "../documentImport";
+import { finalizeImportDocument, prepareImportSession, readImportRetryHistory, saveImportDocument } from "../documentImport";
+import { makeDocument } from "../replyBlocks";
 import { isDeepSeekModel } from "../deepSeekModel";
 import { importCallReporter, importReviewModel, importReviewStream, runImportAgent } from "../model";
 import { AUTONOMOUS_REVIEW_PROMPT, AUTONOMOUS_REVIEW_VERSION, autonomousReviewSnapshots, parseAutonomousReview, planAutonomousReview, type SourceReviewRecords } from "./review";
@@ -32,7 +32,8 @@ import { readMarkerRules } from "../../workspace/conversionRules";
 import { compileMarkerRules } from "../../../shared/conversion/markerRules";
 import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, withOriginalParagraphs } from "../referenceAgent";
 import { collectSourceRefs, structureConcerns } from "../referenceDraft";
-import { followUpInDocument, recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp } from "../referenceFallback";
+import { runConversionWork } from "../conversionWork";
+import { followUpInDocument, recognitionDoubtConcerns, referenceFollowUp, type ReferenceFill } from "../referenceFallback";
 
 /** Complete conversions are delivered directly; the proofread phase remains for existing tasks. */
 export type AutonomousPhase = "draft" | "proofread";
@@ -452,7 +453,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       preview: async (compiled, pages) => {
         const renderSignal = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
         if (!preview || preview.revision !== draft.revision) {
-          preview = { ...await host.render(await validatedImportArchive(compiled.document, compiled.assets), renderSignal), revision: draft.revision };
+          preview = { ...await host.render(await runConversionWork("archive", [compiled.document, compiled.assets], renderSignal), renderSignal), revision: draft.revision };
         }
         const content: any[] = [{ type: "text", text: JSON.stringify({ totalPages: preview.pageCount, renderAudit: preview.audit }) }];
         if (pages) {
@@ -480,11 +481,11 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const service = account ?? (isRateLimitFailure(failure) ? "模型服务限制了请求速度" : isTransientImportFailure(failure) ? "连不上模型服务" : undefined);
     // A run that placed nothing new would only repeat itself; a dropped connection may well go through next time.
     const stalled = !!run.failure && !isTransientImportFailure(run.failure) && collectSourceRefs(run.draft.fragments).length <= placedBefore;
-    let filled: ReturnType<typeof organizeRemainingReferences> | undefined;
+    let filled: ReferenceFill | undefined;
     // Organizing is a help on top of a paper that is already whole: if it fails, the paper is saved as unfinished.
     if (failure && (input.deliverUnfinished || account || stalled)) {
-      try { filled = organizeRemainingReferences(input, template, run.draft); }
-      catch (error) { console.warn("[import] 程序整理未完成，保留未完成的文档", error instanceof Error ? error.message : error); }
+      try { filled = await runConversionWork("remainingReferences", [input, template, run.draft], signal); }
+      catch (error) { signal.throwIfAborted(); console.warn("[import] 程序整理未完成，保留未完成的文档", error instanceof Error ? error.message : error); }
     }
     const delivering = !!filled;
     const compiled = failure ? compileUnfinishedReferenceDraft(input, template, filled?.draft ?? run.draft) : compileAutonomousDraft(input, template, run.draft);
@@ -560,7 +561,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
   };
   const renderDraft = async (compiled: ReturnType<typeof compile>) => {
     if (!preview || preview.revision !== autonomousRevision(draft)) {
-      const bytes = await validatedImportArchive(compiled.document, compiled.assets);
+      const bytes = await runConversionWork("archive", [compiled.document, compiled.assets], scoped);
       emit("正在检查排版效果");
       preview = { ...await host.render(bytes, scoped), revision: autonomousRevision(draft) }; previewSeen.clear();
       await writeFile(path.join(cacheDirectory, "agent-preview.pdf"), preview.pdf, { mode: 0o600 });

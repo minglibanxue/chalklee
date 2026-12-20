@@ -5,6 +5,13 @@ import { importSectionLabel, isImportAnswerHeading, normalizeImportNumber } from
 import type { ImportAnswerReport, ImportNotice } from "../../shared/conversion/types";
 
 type Node = any;
+// Every check of a draft compares the same pictures again: each is hashed once, and its bytes never change in place.
+const pictureHashes = new WeakMap<object, string>();
+const pictureHash = (data: ChalkLeeArchiveAssetInput["data"]) => {
+  let hash = pictureHashes.get(data as object);
+  if (!hash) pictureHashes.set(data as object, hash = createHash("sha256").update(data as Uint8Array).digest("hex"));
+  return hash;
+};
 export interface ImportQuestionSource { nodeId: string; refs: string[]; answerFor?: string }
 const solution = (node: Node) => ["questionAnswer", "questionAnalysis"].includes(node.type);
 const question = (node: Node) => ["question", "questionGroup"].includes(node.type);
@@ -169,7 +176,7 @@ export function dropTrailingRepeatedTitles(document: ChalkLeeDocument) {
  * the paper again leaves out its copies that bring no answer.
  * `more`: pages of the original are still to be converted. */
 export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], sources: ImportQuestionSource[] = [], scope?: RepeatScope, more = false) {
-  const hashes = new Map(assets.map(asset => [asset.id, createHash("sha256").update(asset.data).digest("hex")]));
+  const hashes = new Map(assets.map(asset => [asset.id, pictureHash(asset.data)]));
   // Solutions are excluded, so merging answers into a question keeps its print valid.
   const prints = new WeakMap<Node, QuestionPrint>();
   const print = (node: Node) => { if (!prints.has(node)) prints.set(node, questionPrint(node)); return prints.get(node)!; };

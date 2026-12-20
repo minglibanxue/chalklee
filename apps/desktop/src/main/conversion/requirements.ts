@@ -5,7 +5,7 @@ import {
   type RequirementEdit, type RequirementOutcome, type RequirementPlan
 } from "../../shared/conversion/requirements";
 import { runImportAgent, type ImportCredentials } from "./model";
-import { usableFormulaLatex } from "./wordFormulas";
+import { usableFormulaLatex } from "./formulaLatex";
 import { fillAnswers } from "./answerFilling";
 
 /**

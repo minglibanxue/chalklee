@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ImportImage, ImportUnit, PreparedImport, SourceFragmentEdit, SourceFragmentRevision } from "../../shared/conversion/types";
 import { wordSourceText } from "../../shared/conversion/wordSource";
-import { usableFormulaLatex } from "./wordFormulas";
+import { usableFormulaLatex } from "./formulaLatex";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export function sourceImageHash(input: PreparedImport, unit: ImportUnit, image: ImportImage): string {

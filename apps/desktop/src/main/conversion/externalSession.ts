@@ -8,7 +8,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { validatedImportArchive } from "../../shared/conversion/importDocument";
 import { chalkLeeReferencedAssetIds, readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
 import { renderChalkLeeDocx } from "../workspace/docxExport";
 import type { PreparedImport, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportRecord, ImportResult } from "../../shared/conversion/types";
@@ -18,7 +17,8 @@ import { snapshotConversionSource } from "./sources";
 import type { ExternalConversionEvent } from "./taskQueue";
 import type { ConversionWorkerHost } from "./workerHost";
 import { applyProofread } from "./proofread";
-import { finalizeImportDocument, makeDocument, readImportHistory, saveImportDocument } from "./documentImport";
+import { finalizeImportDocument, readImportHistory, saveImportDocument } from "./documentImport";
+import { makeDocument } from "./replyBlocks";
 import { conversionStorageDirectory, conversionStorageNames, openConversionStorage } from "./cacheStorage";
 import { autonomousIssueId } from "./autonomous/state";
 import { ImportPreviewHost, type AutonomousPreview, type PreviewView } from "./previewHost";
@@ -30,11 +30,12 @@ import { builtInProgress } from "../../shared/conversion/tasks";
 import { ownDocumentGaps, type OwnDocumentGap } from "./ownDocumentGaps";
 import { settleDeliveredDocument } from "./organizedDocument";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
-import { ruleStartDocument, ruleStartInput, unreadUnits, type RuleStartPlace } from "./ruleImport";
+import { ruleStartDocument, ruleStartInput, type RuleStartPlace } from "./ruleImport";
+import { unreadUnits } from "./ruleReading";
 import { PLAN_FILE, PLAN_SOURCE_FILE, planFileText, planPaper, planProblems, planReminders, readPlan, startingPlan } from "./externalPlan";
 import { writerRuleReading } from "./referenceAgent";
 import { sharpenPdfFigures } from "./sharpFigures";
-import { compactConvertedPictures } from "./compactPictures";
+import { runConversionWork } from "./conversionWork";
 import { isOwnFolder, OWN_FOLDER_DOCUMENT, packOwnFolder, writeOwnFolder, type Cutter, type CutPlace } from "./ownFolder";
 import { nativeImage } from "electron";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
@@ -894,7 +895,7 @@ export class ExternalImportService {
    * again is kept with the session: the recognized pages' transcripts, and the digest of the listing.
    */
   private async writePlan(session: ExternalSession, folder: string, input: PreparedImport, transcripts: Map<string, ImportTranscript>) {
-    const reading = writerRuleReading(input, session.template, input.splitRules);
+    const reading = await writerRuleReading(input, session.template, input.splitRules);
     const directory = await openConversionStorage(session.root, "external-imports", session.id);
     await writeFile(path.join(directory, SCANS_FILE), JSON.stringify([...transcripts]), { mode: 0o600 });
     await writeFile(path.join(folder, PLAN_SOURCE_FILE), `${reading.source}\n`, "utf8");
@@ -938,8 +939,8 @@ export class ExternalImportService {
     const used = chalkLeeReferencedAssetIds(paper.compiled.document);
     let assets = paper.compiled.assets.filter(asset => used.has(asset.id));
     assets = await sharpenPdfFigures(paper.input, assets, async () => new Uint8Array((await readConversionSource(session.root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
-    assets = await compactConvertedPictures(assets, signal);
-    const document = paper.compiled.document, bytes = await validatedImportArchive(document, assets);
+    assets = await runConversionWork("compactPictures", [assets], signal);
+    const document = paper.compiled.document, bytes = await runConversionWork("archive", [document, assets]);
     const result: PlanResult = { problems: planProblems(paper).map(issue => ({ id: autonomousIssueId(issue), issue })), failure: paper.failure,
       notices: paper.compiled.notices, ...(paper.followUp ? { followUp: paper.followUp } : {}) };
     await writeFile(path.join(directory, PLAN_ARCHIVE), bytes, { mode: 0o600 });
@@ -962,7 +963,7 @@ export class ExternalImportService {
     const document = structuredClone(mine.document);
     try {
       const { notices, copies } = settleDeliveredDocument(document, mine.assets, session.input);
-      const bytes = await validatedImportArchive(document, mine.assets);
+      const bytes = await runConversionWork("archive", [document, mine.assets]);
       return { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
     } catch (error) {
       console.warn("[conversion:external-settle]", error instanceof Error ? error.message : error);
@@ -1027,7 +1028,7 @@ export class ExternalImportService {
       provenance: { method: "import", sources: [structuredClone(original)], anchors } };
     const assets = archive.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: archive.assets[asset.id] }));
     // The same checks every delivered document passes: the schema, the structure, and every picture it refers to.
-    const checked = await validatedImportArchive(document, assets);
+    const checked = await runConversionWork("archive", [document, assets]);
     return { document, assets, bytes: checked, revision: `own:${revision}`, cuts };
   }
   /** Prints the document through the real editor, as finish does; a layout the print loses stops delivery. */

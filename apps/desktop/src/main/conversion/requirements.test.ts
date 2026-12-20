@@ -10,7 +10,8 @@ vi.mock("./model", () => ({ runImportAgent, IMPORT_PROMPT_VERSION: "test", PDF_I
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: vi.fn() } }));
 
 const { REQUIREMENT_PLAN_PROMPT } = await import("./requirements");
-const { makeDocument, saveImportDocument } = await import("./documentImport");
+const { saveImportDocument } = await import("./documentImport");
+const { makeDocument } = await import("./replyBlocks");
 const { listDocumentVersions, readDocumentVersion } = await import("../workspace/versions");
 
 const REQUIREMENTS = "①中文语境下的标点符号均为全角，句号用“．”代替；②所有数学信息以行内公式的形式出现；③补上答案";

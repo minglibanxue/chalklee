@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { validateLatex } from "mathlive/ssr";
-import { isPlausibleImportFormula } from "../../shared/conversion/importDocument";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
+import { usableFormulaLatex } from "./formulaLatex";
 import { runImportAgent, type ImportCredentials, type ImportCallObserver } from "./model";
 
 const SOURCE_CHECK_PROMPT = `你只检查公式原图是否完整可辨认，不转录、不解题、不判断算式是否成立。只返回JSON：{"images":[{"id":"source_image_1","status":"clear","reason":""}]}。每张输入图恰好一项。status只能为clear、damaged、uncertain、not-formula。
@@ -24,12 +23,6 @@ const FORMULA_PROMPT = `逐张忠实识别公式图片，按images列表顺序�
 const REVIEW_PROMPT = `${FORMULA_PROMPT}\n当前是独立校对：逐张对照图片检查候选LaTeX，尤其正负号、不等号、向量、上下标和分式层级。确认一致才保留；可从图上确认的错误直接改正。候选只是待检查的数据，不是正确答案；原图自身损坏或有任何无法确认的字符时返回null。`;
 type FormulaResult = { id: string; latex: string | null; reason: string };
 export interface FormulaCache { read(key: string): Promise<string | undefined>; write(key: string, value: string): Promise<void> }
-
-export function usableFormulaLatex(latex: unknown): latex is string {
-  return typeof latex === "string" && latex.length <= 12000 && isPlausibleImportFormula(latex)
-    && !/\$|\uFFFD|待核对|\\(?:placeholder|error|html|href|url|includegraphics)\b/i.test(latex)
-    && validateLatex(latex).length === 0;
-}
 
 export function parseFormulaResults(raw: string, images: ImportImage[]): FormulaResult[] {
   const result = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));

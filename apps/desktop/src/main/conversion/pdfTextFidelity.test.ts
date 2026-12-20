@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
-vi.mock("./review", () => ({ cropImportImage: (image: string) => image }));
+vi.mock("./cropImage", () => ({ cropImportImage: (image: string) => image }));
 vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 vi.mock("./pdfUnderlineCrops", () => ({ pdfUnderlineBoxes: vi.fn(() => []), pdfTextUnderlineBoxes: vi.fn(() => []) }));
 import { pdfTextUnderlineBoxes, pdfUnderlineBoxes } from "./pdfUnderlineCrops";

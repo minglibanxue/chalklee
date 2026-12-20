@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { assertImportDocument, importAppearance, importText } from "../../shared/conversion/importDocument";
-import { makeDocument } from "./documentImport";
+import { makeDocument } from "./replyBlocks";
 import { secondRunAt, splitSecondChoiceRuns } from "./secondChoices";
 
 let next = 0;

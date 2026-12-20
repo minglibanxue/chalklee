@@ -35,7 +35,8 @@ vi.mock("@earendil-works/pi-agent-core", () => ({ Agent: class {
 } }));
 import { prepareWordImport } from "../../../shared/conversion/prepareWord";
 import { readImportHistory } from "../documentImport";
-import { importSingleDocument, makeDocument } from "../documentImport";
+import { importSingleDocument } from "../documentImport";
+import { makeDocument } from "../replyBlocks";
 import { runImportAgent } from "../model";
 import { getAiCredentials } from "../../settings/ai";
 import { compactAutonomousContext, proofreadAutonomousDocument } from "./run";

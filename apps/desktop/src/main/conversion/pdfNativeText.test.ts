@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parsePdfNativeCheck, pdfNativeCheckLines } from "./pdfNativeText";
-vi.mock("./review", () => ({ cropImportImage: (dataUrl: string) => dataUrl }));
+vi.mock("./cropImage", () => ({ cropImportImage: (dataUrl: string) => dataUrl }));
 import type { ImportUnit } from "../../shared/conversion/types";
 
 const approved = { checkedRefs: ["a", "b"], textComplete: true, readingOrderCorrect: true, layoutSupported: true, reason: "原文与版面一致" };

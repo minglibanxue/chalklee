@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
 import { pdfTranscriptReferences } from "./pdfReferenceSource";
-import { applyPdfTableReferences, checkPdfTranscriptTables, detectPdfTableGrid, pdfTableCandidates } from "./pdfTableFidelity";
+import { applyPdfTableReferences, checkPdfTranscriptTables, pdfTableCandidates } from "./pdfTableFidelity";
+import { detectPdfTableGrid } from "./tableGrid";
 vi.mock("./model", () => ({ runImportAgent: vi.fn() }));
 vi.mock("./crop", () => ({ importCropRect: (dataUrl: string) => {
   const pixels = new Uint8Array(1000 * 1400 * 4).fill(255);

@@ -4,7 +4,7 @@ import { cropImportFigure } from "./sharpFigures";
 
 /** Provide exact source pixels for recognition and crop repair, so a drawing
  * can be selected without repeatedly guessing its page coordinates. */
-export function pdfFigureRepairCandidates(unit: ImportUnit): ImportUnit {
+export function pdfFigureRepairCandidates<Unit extends Pick<ImportUnit, "id" | "page" | "images">>(unit: Unit): Unit {
   const page = unit.images.find(image => image.id === unit.id);
   if (!page) return unit;
   const { image, size, rect } = importCropRect(page.dataUrl, [0, 0, 1000, 1000]);

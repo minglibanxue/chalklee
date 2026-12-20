@@ -5,7 +5,7 @@ import { isDeepSeekModel } from "./deepSeekModel";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
 import { askBriefly } from "./briefAnswer";
 import { ImportPageFailure, pageFailure } from "./draft";
-import { cropImportImage } from "./review";
+import { cropImportImage } from "./cropImage";
 import { auditImportContent, FIGURE_CAPTION_RULE, isFigureNumberCaption } from "./audit";
 import { unreadBesideCrop } from "./cropBeside";
 import { pageInkShapes, pixelBox, type InkShape } from "./pageInk";

@@ -10,13 +10,15 @@ import { assessAutonomousDraft, autonomousFragmentBlocks, compileAutonomousDraft
 import { referenceSourceEntries as sourceEntries, collectSourceRefs as collectRefs, sourceLayoutLabels, damagedContentIssues, keptConcerns, structureConcerns, takenItems, unsavedFragments, withOriginalParagraphs } from "./referenceDraft";
 export { compileUnfinishedReferenceDraft, withOriginalParagraphs } from "./referenceDraft";
 import { importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionLabel, placedByCaption } from "../../shared/conversion/questionAnchors";
-import { organizeRemainingReferences, settleLeftLines, settleReferenceDraft, type OrganizedQuestion, type RuleDoubt } from "./referenceFallback";
+import { runConversionWork } from "./conversionWork";
+import { settleLeftLines, settleReferenceDraft, type OrganizedQuestion, type ReferenceFill, type RuleDoubt } from "./referenceFallback";
 import { workingReferenceInput } from "./referenceSources";
 import { ASSEMBLY_LAYOUT_RULES, ASSEMBLY_STRUCTURE_RULES } from "./assemblyRules";
 import { answerKeyEntries, attachGroupSolutions } from "./wordPlan";
 import { restoreAnswerNumbers, type LostAnswers } from "./bookAnswers";
 import { bookOutline, bookRemarks, plainBrokenFormulas, unshownFormulas, type BookOutline } from "./bookStructure";
 import { RECOGNITION_DOUBT, settleCaptionedFigures } from "./referenceFallback";
+import { ruleQuestions, wholeQuestions } from "./rulesReading";
 import { planReferenceFragments, repairReferenceFragments, REFERENCE_PLAN_OUTPUT, REFERENCE_PLAN_RULES_OUTPUT, type PlannedFragment, type PlanReply, type ReferencePlan } from "./referencePlan";
 import { expandReview, gatherBareGroups, ruleLabels } from "./ruleReview";
 import { asCited, floorDifferences, floorQuestion, floorReminder, splitPartAnswers, type RuleQuestion } from "./organizeFixes";
@@ -95,6 +97,9 @@ function printedQuestions(document: ChalkLeeDocument): number {
   return count;
 }
 
+/** Between steps that each put the whole paper together again, the app answers its windows. */
+const breathe = () => new Promise<void>(resolve => setImmediate(resolve));
+
 export interface ReferenceAgentRun { draft: AutonomousDraft; failure: string; calls: ImportModelCall[];
   /** Structure the checks still doubted when the paper was delivered, for the teacher to look at. */
   concerns: string[];
@@ -141,34 +146,6 @@ const isQuestionBlock = (block: any) => block?.type === "question" || block?.typ
 const wordsOf = (block: any): string[] => isQuestionBlock(block)
   ? [...collectRefs([block.stem ?? [], block.material ?? [], block.options ?? []]), ...(Array.isArray(block.questions) ? block.questions.flatMap(wordsOf) : [])] : collectRefs([block]);
 
-/** The questions the rules made, with the text of their lines. */
-function ruleQuestions(working: PreparedImport, made: AutonomousDraft) {
-  const text = new Map(sourceEntries(working).map(entry => [entry.ref, entry.text]));
-  return made.fragments.filter(fragment => fragment.key.startsWith("program_") && (fragment.blocks[0] as any)?.type === "question").map(fragment => {
-    const question = fragment.blocks[0] as any;
-    return { number: String(question.number), refs: collectRefs(fragment.blocks).map(ref => ({ ref, text: text.get(ref) ?? "" })) };
-  });
-}
-
-/**
- * A question the rules made that the paper shows whole: parts printed "(1)" "(2)" the compiler did not divide, or options
- * printed on one line, stay in its stem. All its words are there, so the teacher is shown the question, and asks
- * ChalkLee AI to divide it there if it should be. Parts in its solution, with none in its stem, may be the question's
- * own, after a worked example read as a solution: a paper printed without answers would leave them out. Read from the
- * document as compiled, where parts in a stem are usually divided already.
- */
-const wholeQuestions = (working: PreparedImport, made: AutonomousDraft, document: ChalkLeeDocument): RuleDoubt[] => ruleQuestions(working, made).flatMap(question => {
-  const shown = (document.content.content as any[]).filter(node => ["question", "questionGroup"].includes(node?.type) && String(node.attrs?.number?.label ?? "") === question.number);
-  if (shown.length !== 1 || shown[0].type !== "question" || !question.refs.length) return [];
-  const lines = (region: string): string[] => (shown[0].content ?? []).filter((child: any) => child?.type === region).flatMap((child: any) => (child.content ?? []).map((paragraph: any) => importText(paragraph)));
-  const part = (line: string) => /^\s*(?:[（(]\s*\d{1,2}\s*[）)]|[⑴-⒇])/.test(line);
-  const stem = lines("questionStem"), parts = stem.filter(part).length;
-  const options = !(shown[0].content ?? []).some((child: any) => child?.type === "optionGroup") && stem.some(line => /(?:^|[\s（(])A\s*[.．、:：)）][\s\S]*?[\s（(]B\s*[.．、:：)）]/.test(line));
-  const reason = parts >= 2 ? "小问没有分开，整道题写在了一起，请核对" : options ? "选项写在了题干里，没有分开，请核对"
-    : !parts && lines("questionAnalysis").filter(part).length >= 2 ? "解析里有小问编号，请核对小问是否写进了解析" : undefined;
-  return reason ? [{ number: question.number, ref: question.refs[0].ref, reason, whole: true }] : [];
-});
-
 /** The rules' reading of an original as the model is shown it ("R5题干"), how its shorthand is written out, and where the paper is not cut. */
 export interface RuleReading {
   /** The paper as listed for the model, each paragraph tagged with the rules' item it went into. */
@@ -186,7 +163,7 @@ export interface RuleReading {
  * How the rules read an original before the model writes its structure: by the printed numbers, labels and the teacher's
  * markers, a book by its outline. `working` is the original with any corrections, `draft` what is kept of a run before.
  */
-export function readRuleReading(options: { input: PreparedImport; working: PreparedImport; template: ChalkLeeDocument; draft: AutonomousDraft; rules?: SplitRules; book?: BookOutline }): RuleReading {
+export async function readRuleReading(options: { input: PreparedImport; working: PreparedImport; template: ChalkLeeDocument; draft: AutonomousDraft; rules?: SplitRules; book?: BookOutline; signal?: AbortSignal }): Promise<RuleReading> {
   const { input, template, draft, book } = options;
   const entries = sourceEntries(options.working);
   const position = new Map(entries.map((entry, index) => [entry.ref, index]));
@@ -198,13 +175,9 @@ export function readRuleReading(options: { input: PreparedImport; working: Prepa
       blocks: fragment.blocks, continuesPrevious: false, warnings: [] })).sort((a, b) => a.order - b.order);
     ruleDoubts = book.gaps.map(gap => ({ number: undefined, ref: gap.ref, reason: `前面的第 ${gap.missing.join("、")} 题没有识别出来` }) as RuleDoubt);
   } else {
-    const read = organizeRemainingReferences({ ...input, splitRules: options.rules ?? compileMarkerRules(normalizeMarkerRules(undefined)) }, template, { ...draft, fragments: [] });
-    // Figures go by their captions in the rules' reading too, so that it does not tell the model otherwise.
-    const ruleDraft = settleCaptionedFigures(input, template, settleLeftLines(input, template, read.draft));
-    items = [...ruleDraft.fragments].sort((a, b) => a.order - b.order);
-    let whole: RuleDoubt[] = [];
-    try { whole = wholeQuestions(options.working, ruleDraft, compileAutonomousDraft(input, template, withOriginalParagraphs(input, ruleDraft), true).document); } catch { /* Nothing more to point out. */ }
-    ruleDoubts = [...read.doubts, ...whole];
+    const read = await runConversionWork("rulesReading", [{ ...input, splitRules: options.rules ?? compileMarkerRules(normalizeMarkerRules(undefined)) }, options.working, template, { ...draft, fragments: [] }], options.signal);
+    items = read.items;
+    ruleDoubts = read.doubts;
   }
   // A paragraph inside one of the rules' questions that opens with a label of its own (【典例4】, 变式1-2) is likely the
   // next question the rules ran on into: pointed out for the model to look at.
@@ -280,7 +253,7 @@ function keepPrintedNumbers(input: PreparedImport, outline: BookOutline) {
  * The rules' reading a writer outside is given, read as draftWithReferences reads it for one, a book by its outline: the
  * listing it reads and the items its plan cites. Read on a copy, the original as it is.
  */
-export function writerRuleReading(input: PreparedImport, template: ChalkLeeDocument, rules?: SplitRules): RuleReading {
+export async function writerRuleReading(input: PreparedImport, template: ChalkLeeDocument, rules?: SplitRules): Promise<RuleReading> {
   const copy: PreparedImport = { ...input, units: input.units.map(unit => ({ ...unit, blocks: structuredClone(unit.blocks),
     ...(unit.sourceRoles ? { sourceRoles: { ...unit.sourceRoles } } : {}), ...(unit.sourceQuestionNumbers ? { sourceQuestionNumbers: { ...unit.sourceQuestionNumbers } } : {}) })) };
   let book = bookOutline(copy, new Set());
@@ -386,7 +359,9 @@ export async function draftWithReferences(options: {
    * organize what is left, and what is still in doubt is pointed out to the teacher.
    */
   const deliveryProblem = async (): Promise<string | undefined> => {
+    await breathe();
     draft = settleReferenceDraft(input, template, draft);
+    await breathe();
     const state = status();
     if (state.missing.length) return `还有 ${state.missing.length} 段原稿没有写入：${state.missing.slice(0, 12).map(entry => `${entry.ref}（${entry.text.slice(0, 30)}）`).join("、")}`;
     if (options.preview) {
@@ -507,7 +482,8 @@ export async function draftWithReferences(options: {
    * changes until a fragment is accepted: what it takes from saved fragments is given up only then. `asPrinted`: the
    * program's own runs of paragraphs left as printed, which nobody is asked about and only have to compile.
    */
-  const accept = (fragments: (PlannedFragment & { part?: number })[], range?: (part: number) => { from: number; to: number }, asPrinted = false): number => {
+  const accept = async (fragments: (PlannedFragment & { part?: number })[], range?: (part: number) => { from: number; to: number }, asPrinted = false): Promise<number> => {
+    await breathe();
     const keysBefore = new Set(refused.map(item => item.fragment.key));
     const textOf = texts(), text = (ref: string) => textOf.get(ref), lines = new Map(entries.map(entry => [entry.ref, entry]));
     const owners = new Map(draft.fragments.flatMap(fragment => collectRefs(fragment.blocks).map(ref => [ref, fragment.key] as const)));
@@ -570,6 +546,7 @@ export async function draftWithReferences(options: {
       group => { try { compileAutonomousDraft(input, template, trial(group)); return undefined; } catch (error) { return message(error); } },
       group => { const failing = new Map<string, string>(); try { compileAutonomousDraft(input, template, trial(group), false, failing); } catch { return undefined; } return failing; },
       (item, error) => refused.push({ fragment: item.fragment, error }));
+    await breathe();
     // A fragment named by a failed structure check goes back with that reason, as a refused write would.
     const tried = trial(accepted);
     const failed = asPrinted ? [] : assessAutonomousDraft(input, tried, compileAutonomousDraft(input, template, tried)).filter(issue => /未通过/.test(issue));
@@ -586,7 +563,7 @@ export async function draftWithReferences(options: {
       if (whole.length) {
         refused.splice(0, refused.length, ...refused.filter(item => !whole.includes(item)));
         splitting = true;
-        try { return accepted.length + accept(splitPieces(whole.map(item => item.fragment)), range); }
+        try { return accepted.length + await accept(splitPieces(whole.map(item => item.fragment)), range); }
         finally { splitting = false; }
       }
     }
@@ -599,21 +576,21 @@ export async function draftWithReferences(options: {
 
   /** The rules' reading as the model is shown it, how its shorthand is written out, and where the paper is not cut. */
   let rules: RuleReading | undefined;
-  const readRules = () => {
-    rules = readRuleReading({ input, working: working(), template, draft, rules: options.rules, book });
+  const readRules = async () => {
+    rules = await readRuleReading({ input, working: working(), template, draft, rules: options.rules, book, signal });
     ruleFloor = rules.floor;
     options.writer?.read?.(rules);
   };
   const commonOf = (scoped: AbortSignal) => ({ entries: planEntries(), source: rules?.source ?? source, sourceName: options.sourceName,
     systemPrompt: rules ? REFERENCE_PLAN_RULES_PROMPT : REFERENCE_PLAN_PROMPT, credentials, signal: scoped, observe, refsOf: rules?.refsOf, within: rules?.within });
   /** Fragments with their shorthand written out, then accepted; one of several questions that cannot be written out is tried question by question. */
-  const expandAccept = (fragments: (PlannedFragment & { part?: number })[], range?: (part: number) => { from: number; to: number }) => {
-    if (!rules) { accept(fragments, range); return; }
+  const expandAccept = async (fragments: (PlannedFragment & { part?: number })[], range?: (part: number) => { from: number; to: number }) => {
+    if (!rules) { await accept(fragments, range); return; }
     const expanded = rules.expand(fragments);
     const whole = expanded.refused.filter(item => splittable(item.fragment));
     const pieces = whole.length ? rules.expand(splitPieces(whole.map(item => item.fragment))) : { fragments: [], refused: [] };
     refused.push(...[...expanded.refused.filter(item => !whole.includes(item)), ...pieces.refused].map(({ fragment, error }) => ({ fragment: fragment as PlannedFragment, error })));
-    accept([...expanded.fragments, ...pieces.fragments], range);
+    await accept([...expanded.fragments, ...pieces.fragments], range);
   };
   /** A fragment's place and pages, from the paragraphs in it now. */
   const refit = (fragment: AutonomousFragment): AutonomousFragment => {
@@ -731,13 +708,13 @@ export async function draftWithReferences(options: {
    * Saved fragments written again whole. They replace the saved ones on a copy of the draft, kept only if every paragraph
    * placed before is still placed; else each is tried on its own, and one that would lose a paragraph is not taken.
    */
-  const replaceSaved = (fragments: PlannedFragment[]) => {
+  const replaceSaved = async (fragments: PlannedFragment[]) => {
     /** Undefined once the rewrites are taken; otherwise, nothing changed, the keys of those whose fragments held what was lost. */
-    const attempt = (group: PlannedFragment[]): string[] | undefined => {
+    const attempt = async (group: PlannedFragment[]): Promise<string[] | undefined> => {
       const before = draft, refusedAt = refused.length, placed = collectRefs(draft.fragments.flatMap(fragment => fragment.blocks));
       const keys = new Set(group.map(fragment => fragment.key));
       draft = { ...draft, fragments: draft.fragments.filter(fragment => !keys.has(fragment.key)) };
-      expandAccept(group);
+      await expandAccept(group);
       const now = new Set(collectRefs(draft.fragments.flatMap(fragment => fragment.blocks)));
       const lost = new Set(placed.filter(ref => !now.has(ref)));
       if (!lost.size) return undefined;
@@ -749,13 +726,13 @@ export async function draftWithReferences(options: {
     // a long paper is not checked again for each. What one took from a fragment kept as it was is found one by one.
     let group = fragments;
     for (let round = 0; round < 3 && group.length; round++) {
-      const losing = attempt(group);
+      const losing = await attempt(group);
       if (!losing) return;
       if (!losing.length) break;
       group.filter(fragment => losing.includes(fragment.key)).forEach(keep);
       group = group.filter(fragment => !losing.includes(fragment.key));
     }
-    for (const fragment of group) if (attempt([fragment])) keep(fragment);
+    for (const fragment of group) if (await attempt([fragment])) keep(fragment);
   };
   /** The one repair: what was refused, what no fragment placed and what the whole draft's checks find, sent back once. */
   const repairOnce = async (scoped: AbortSignal) => {
@@ -767,8 +744,8 @@ export async function draftWithReferences(options: {
     const saved = new Set(draft.fragments.map(fragment => fragment.key));
     const repaired = await repairReferenceFragments({ ...commonOf(scoped), accepted: [...saved], refused: refused.splice(0), missing: missing.map(entry => entry.ref), outputs: planOutputs,
       issues, owners: placesOfDraft(), current: key => draft.fragments.find(fragment => fragment.key === key)?.blocks });
-    expandAccept(repaired.filter(fragment => !saved.has(fragment.key)));
-    replaceSaved(repaired.filter(fragment => saved.has(fragment.key)));
+    await expandAccept(repaired.filter(fragment => !saved.has(fragment.key)));
+    await replaceSaved(repaired.filter(fragment => saved.has(fragment.key)));
   };
   /** The rules' structure the delivered paper still takes away, as the teacher is told of it. */
   const floorReminders = () => {
@@ -783,7 +760,7 @@ export async function draftWithReferences(options: {
    */
   const organizeOnce = async (scoped: AbortSignal): Promise<boolean> => {
     if (book && !draft.fragments.length && !options.writer) await restoreBookAnswers();
-    try { readRules(); } catch { rules = undefined; }
+    try { await readRules(); } catch { signal.throwIfAborted(); rules = undefined; }
     if (!draft.fragments.length) {
       plan = options.writer ? { fragments: options.writer.fragments.map(fragment => ({ ...fragment, part: 0 })), failures: [], ranges: [{ from: 0, to: entries.length }], outputs: [] }
         : await planReferenceFragments(commonOf(scoped));
@@ -791,16 +768,20 @@ export async function draftWithReferences(options: {
       // The service itself failing is said, not covered over by the rules.
       const service = plan.failures.find(failure => conversionServiceProblem(failure.error) || isRateLimitFailure(failure.error) || isTransientImportFailure(failure.error));
       if (service && plan.failures.length === plan.ranges.length) throw new Error(service.error);
-      expandAccept(plan.fragments, part => plan!.ranges[part]);
+      await expandAccept(plan.fragments, part => plan!.ranges[part]);
     }
     scoped.throwIfAborted();
-    putRight(); refuseUnsavable();
+    await breathe(); putRight();
+    await breathe(); refuseUnsavable();
+    await breathe();
     // The questions the model wrote are tagged while it repairs and the paper is checked: those delivered unchanged
     // keep their tags. The rules' reading is not tagged first, as the model often sets it out otherwise.
     ready(draft);
     await repairOnce(scoped);
     scoped.throwIfAborted();
-    putRight(); refuseUnsavable();
+    await breathe(); putRight();
+    await breathe(); refuseUnsavable();
+    await breathe();
     actions.push({ tool: "plan", args: { parts: plan?.ranges.length ?? 0, fragments: draft.fragments.map(fragment => fragment.key) }, ok: !plan?.failures.length && !refused.length && !missingRefs().length,
       ...(plan?.failures.length || refused.length ? { error: [...(plan?.failures ?? []).map(failure => `第${failure.part + 1}部分：${failure.error}`), ...refused.map(item => `${item.fragment.key}：${item.error}`)].join("；").slice(0, 2000) } : {}) });
     if (draft.fragments.length) {
@@ -828,7 +809,7 @@ export async function draftWithReferences(options: {
     const before = draft, refusedAt = refused.length;
     draft = { ...draft, fragments: [...draft.fragments] };
     let lost: LostAnswers[] = [];
-    try { accept(book.fragments); lost = unansweredExercises(book, status().compiled).lost; } catch { /* Nothing to look for. */ }
+    try { await accept(book.fragments); lost = unansweredExercises(book, status().compiled).lost; } catch { /* Nothing to look for. */ }
     draft = before; refused.splice(refusedAt); syncCoverage();
     if (!lost.length) return;
     for (const { unit, roles, numbers } of asRead) { unit.sourceRoles = roles && { ...roles }; unit.sourceQuestionNumbers = numbers && { ...numbers }; }
@@ -874,22 +855,23 @@ export async function draftWithReferences(options: {
       fragments => { try { assertImportDocument(compileAutonomousDraft(input, template, trial(fragments), true).document); return undefined; } catch (error) { return message(error); } },
       fragments => unsavedFragments(input, template, trial(fragments)), (fragment, error) => droppedWhy.push({ key: fragment.key, error }));
     const dropped = draft.fragments.filter(fragment => !written.includes(fragment)).map(fragment => fragment.key);
-    let fill: Pick<ReturnType<typeof organizeRemainingReferences>, "draft" | "organized" | "left" | "doubts" | "places">;
+    let fill: Pick<ReferenceFill, "draft" | "organized" | "left" | "doubts" | "places">;
     // Lines that can only be a written question's go to it first, so the rules do not read them as questions of their own.
     if (book) {
       // A book's rules are its outline: what the model's writing leaves is laid out as the outline has it.
       draft = settleLeftLines(input, template, { ...draft, fragments: written });
       const placed = new Set(collectRefs(draft.fragments.flatMap(fragment => fragment.blocks)));
       const rest = book.fragments.filter(fragment => !collectRefs(fragment.blocks).some(ref => placed.has(ref)));
-      accept(rest);
+      await accept(rest);
       outlineLeft = refused.splice(0).map(({ fragment }) => collectRefs(autonomousFragmentBlocks(fragment))[0]).filter(Boolean);
       const questions = rest.flatMap(fragment => (fragment.blocks as any[]).filter(isQuestionBlock));
       fill = { draft, organized: rest.filter(fragment => fragment.blocks.some(isQuestionBlock)).map(fragment => fragment.key), left: [], doubts: [],
         places: questions.flatMap(block => { const ref = collectRefs([block])[0], number = String(block.number ?? "").trim(); return ref && number ? [{ number, ref }] : []; }) };
     } else {
-      try { fill = organizeRemainingReferences({ ...input, splitRules: options.rules ?? compileMarkerRules(normalizeMarkerRules(undefined)) }, template, settleLeftLines(input, template, { ...draft, fragments: written })); }
-      catch { refused.push(...refusedBefore); return false; }
+      try { fill = await runConversionWork("remainingReferences", [{ ...input, splitRules: options.rules ?? compileMarkerRules(normalizeMarkerRules(undefined)) }, template, settleLeftLines(input, template, { ...draft, fragments: written })], signal); }
+      catch { signal.throwIfAborted(); refused.push(...refusedBefore); return false; }
     }
+    await breathe();
     draft = { ...settleLeftLines(input, template, fill.draft), revision: draft.revision + 1 };
     // What the rules do not organize stays as printed, a run of paragraphs at a time, all checked at once.
     const left = missingRefs(), runs: PlannedFragment[] = [];
@@ -898,12 +880,14 @@ export async function draftWithReferences(options: {
       runs.push({ key: `rules_left_${start + 1}`, blocks: left.slice(start, at).map(entry => ({ ref: entry.ref })) });
       start = at;
     }
-    accept(runs, undefined, true);
+    await accept(runs, undefined, true);
+    await breathe();
     const unplaced = refused.splice(0);
     // The rules give a question's printed answer to it whole: its parts each get theirs, as they do in what the model writes.
     { const textOf = texts(); draft = { ...draft, fragments: splitPartAnswers(draft.fragments, ref => textOf.get(ref)) }; }
     draft = settleReferenceDraft(input, template, draft);
     syncCoverage();
+    await breathe();
     const state = status();
     const structure = structureConcerns(state.issues, state.compiled.notices);
     const blocking = [...state.missing.length ? [`还有 ${state.missing.length} 段原稿没有写入`, ...unplaced.map(item => `${item.fragment.key}：${item.error}`)] : [], ...damagedContentIssues(state.issues),

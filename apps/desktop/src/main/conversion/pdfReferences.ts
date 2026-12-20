@@ -15,7 +15,7 @@ import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { checkPdfTranscriptText, closestPrintedLine, pdfChangedDigits, pdfMissingBlankLines, pdfMissingPrintedLines, pdfMissingWords, restorePrintedCharacters } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
 import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, passedFigureKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, trimOptionLetters, UncheckedFiguresError } from "./pdfFigureFidelity";
-import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
+import { runConversionWork } from "./conversionWork";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
 import { isDeepSeekModel } from "./deepSeekModel";
@@ -328,7 +328,9 @@ export async function preparePdfReferences(options: {
           stage = "正在识别";
           const readingStep = (service: string) => textWithName("正在用", service, `识别${original.label}`);
           emit(readBy && !ocrUnavailable ? readingStep(readBy) : `正在识别${original.label}的文字、公式和配图`);
-          const figureSource = pdfFigureRepairCandidates(original);
+          const found = await runConversionWork("figureImages", [{ id: original.id, page: original.page, images: original.images }], signal);
+          // The page and the PDF's own pictures stay the very ones read before, so what is remembered of them still is.
+          const figureSource: ImportUnit = { ...original, images: found.map(image => original.images.find(own => own.id === image.id && own.dataUrl === image.dataUrl) ?? image) };
           const figureAudits = new Set<string>();
           const figureRounds: { attempt: number; repairing: boolean; reason: string }[] = [];
           const references = async (recognized: ImportTranscript) => {
@@ -743,7 +745,7 @@ export async function preparePdfReferences(options: {
                 ...(image.pageBounds ? { crop: [image.pageBounds[0], image.pageBounds[1], image.pageBounds[0] + image.pageBounds[2], image.pageBounds[1] + image.pageBounds[3]] } : {}) })) };
               const recovery: ImportCredentials = attempt > 1 && !repeated && !credentials.reasoningEffort && isDeepSeekModel(credentials)
                 ? { ...credentials, reasoningEffort: "low" as const } : credentials;
-              const read = (fix?: { error: string; previous: string }) => runImportAgent(recovery, JSON.stringify({ ...source, ...(fix ? { repair: fix } : {}) }), figureSource === original ? [page] : figureSource.images, signal,
+              const read = (fix?: { error: string; previous: string }) => runImportAgent(recovery, JSON.stringify({ ...source, ...(fix ? { repair: fix } : {}) }), figureSource.images, signal,
                 TRANSCRIBE_PROMPT + "\n本次独立识别单页。页首的续题、续页选项图未明确印出题号时省略questionNumber，选项图只保留optionLabel；不要把上一题的图归到本页下一道新题。提供了实际候选图片时，完整且对应的图必须优先用assetId引用原图，避免再次估算坐标。pdf_grid为共用表格中按row/column定位的单元格内部原图，图形选项矩阵优先逐格引用这些assetId，每个选项按行顺序保留对应图和行标题。pdf_candidate为连通图形的精确裁片，不一定包含分离标签；缺标签时选择完整的_context候选，或参考候选的crop重新裁取完整范围。候选crop与输出crop均为整页0..1000的[left,top,right,bottom]，可直接使用，不能当作宽高再次相加。图内的从正面看等文字保留在图中，不在Markdown中重复转录。" + (fix ? "\n上次转录未通过校验，repair.error 给出原因。对照本页原图修复并重新输出完整正文和元数据，不输出补丁，不删除原有题目、题图或公式来绕过校验。" : ""), observe, attempt || fix ? "transcribe-repair" : "transcribe", "text");
               const raw: string | RunawayReplyError = await read(repair)
                 .catch((error: unknown) => { if (error instanceof RunawayReplyError && attempt < 2) return error; throw error; });

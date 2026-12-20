@@ -9,6 +9,7 @@ import { expandImportAnswerRanges } from "../../shared/conversion/answerText";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { splitImportSubquestions } from "./structuredContent";
 import { printedFormula } from "./repeatedQuestions";
+import { remembered } from "./remembered";
 import { importPunctuatedQuestionStart } from "../../shared/conversion/questionAnchors";
 
 export interface ImportAnswerEntry {
@@ -44,6 +45,8 @@ export function answerEntryPlan(blocks: unknown[]): { blocks: unknown[]; entries
 }
 
 type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
+/** A text by its letters and digits only. Every check of a draft asks this of the whole paper again. */
+const printedKey = remembered(text => text.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, ""));
 const withoutAnswers = (node: any): any => node.content ? { ...node, content: node.content.filter((child: any) => child.type !== "questionAnswer" && child.type !== "questionAnalysis").map(withoutAnswers) } : node;
 const meaningful = (node: any): boolean => !!importText(node).trim() || ["image", "imageInline", "blank"].includes(node.type) || (node.content ?? []).some(meaningful);
 
@@ -463,14 +466,16 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
   // set of the same questions.
   const current = blocks.filter(node => replacements.get(node.attrs.id)?.length !== 0);
   // The two copies are often read differently ("A. £19. 15." and "A £19.15."): only letters and digits are compared.
-  const printedKey = (text: string) => text.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
   const questionKey = (node: any): string => printedKey(importText(withoutAnswers(node)));
   const fullKey = (node: any): string => printedKey(importText(node));
   for (let start = current.findIndex(node => node.type === "question" || node.type === "questionGroup") + 1; start > 0 && start < current.length; start++) {
     if (!masthead(current[start])) continue;
     const before = current.slice(0, start), questions = new Map<string, string[]>(), texts = new Set<string>();
     for (const node of before) {
-      if (node.type === "question" || node.type === "questionGroup") questions.set(questionKey(node), [...questions.get(questionKey(node)) ?? [], fullKey(node)]);
+      if (node.type === "question" || node.type === "questionGroup") {
+        const key = questionKey(node);
+        questions.set(key, [...questions.get(key) ?? [], fullKey(node)]);
+      }
       texts.add(fullKey(node));
     }
     // A reprinted line may be split or joined differently from the paper (a section title with its directions), or left

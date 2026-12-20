@@ -1,0 +1,58 @@
+import type { ChalkLeeDocument } from "@chalklee/format";
+import { validatedImportArchive } from "../../shared/conversion/importDocument";
+import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
+import { compactConvertedPictures } from "./compactPictures";
+import { cropImportImage } from "./cropImage";
+import { pageHalfImages } from "./pageHalves";
+import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
+import { compileUnfinishedReferenceDraft } from "./referenceDraft";
+import { organizeRemainingReferences } from "./referenceFallback";
+import { organizeByRules, previewRuleConversion, type RecognizedPages } from "./ruleReading";
+import { rulesReading } from "./rulesReading";
+import { pdfTableGrids } from "./tableGrid";
+import type { ImportBox } from "./transcript";
+import { importVisionImage } from "./visionImage";
+
+/** An original organized by the rules and put together as a document; `sourceName` is the name it goes by. */
+function paperByRules(input: PreparedImport, sourcePath: string, title: string, sourceName?: string, recognized?: RecognizedPages) {
+  const organized = organizeByRules(input, sourcePath, title, true, recognized);
+  if (!organized) return undefined;
+  const template: ChalkLeeDocument = organized.template;
+  if (sourceName) template.provenance!.sources[0].fileName = sourceName;
+  return { ...organized, compiled: compileUnfinishedReferenceDraft(organized.input, template, organized.filled.draft) };
+}
+
+/**
+ * The parts of a conversion that keep a thread busy for long: reading pixels, organizing a whole paper, checking and
+ * packing a document. The main process answers the windows, so run there each would hold every window up, the longer the
+ * more pages and answer files a paper has. The app runs them in a window of their own (`conversionWorkWindow.ts`), where
+ * this module is loaded again: they take and return plain data only, and nothing they import may need the main process.
+ */
+export const conversionWork = {
+  figureImages: (unit: Pick<ImportUnit, "id" | "page" | "images">) => pdfFigureRepairCandidates(unit).images,
+  pageHalves: pageHalfImages,
+  /** Places on a page as pictures of their own. */
+  cropImages: (dataUrl: string, boxes: ImportBox[]) => boxes.map(box => cropImportImage(dataUrl, box)),
+  tableGrids: pdfTableGrids,
+  visionImages: (dataUrls: string[]) => dataUrls.map(importVisionImage),
+  compactPictures: (assets: Parameters<typeof compactConvertedPictures>[0]) => compactConvertedPictures(assets),
+  paperByRules,
+  previewByRules: previewRuleConversion,
+  rulesReading,
+  remainingReferences: organizeRemainingReferences,
+  archive: validatedImportArchive
+};
+export type ConversionWork = typeof conversionWork;
+export type ConversionWorkName = keyof ConversionWork;
+export type ConversionWorkRunner = (name: ConversionWorkName, args: unknown[], signal?: AbortSignal) => Promise<unknown>;
+
+let runner: ConversionWorkRunner | undefined;
+/** Set once the app has somewhere else to run these; without it they run where they are asked for. */
+export function setConversionWorkRunner(next: ConversionWorkRunner | undefined) { runner = next; }
+
+export async function runConversionWork<Name extends ConversionWorkName>(name: Name, args: Parameters<ConversionWork[Name]>, signal?: AbortSignal): Promise<Awaited<ReturnType<ConversionWork[Name]>>> {
+  signal?.throwIfAborted();
+  const result = runner ? await runner(name, args, signal) : await (conversionWork[name] as (...args: unknown[]) => unknown)(...args);
+  signal?.throwIfAborted();
+  return result as Awaited<ReturnType<ConversionWork[Name]>>;
+}

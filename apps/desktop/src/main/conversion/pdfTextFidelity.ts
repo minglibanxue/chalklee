@@ -2,8 +2,10 @@ import type { ImportUnit } from "../../shared/conversion/types";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
 import { serviceFailure } from "./draft";
 import { askBriefly } from "./briefAnswer";
-import { cropImportImage } from "./review";
+import { runConversionWork } from "./conversionWork";
+import { cropImportImage } from "./cropImage";
 import type { ImportBox, ImportTranscript } from "./transcript";
+import { remembered } from "./remembered";
 import { pdfTextUnderlineBoxes, pdfUnderlineBoxes } from "./pdfUnderlineCrops";
 import { stripDistributorPromo } from "../../shared/conversion/promo";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
@@ -110,11 +112,11 @@ const LATEX_SYMBOLS: [RegExp, string][] = [[/\\angle(?![a-zA-Z])/g, "∠"], [/\\
   [/\\neq?(?![a-zA-Z])/g, "≠"], [/\\cdot(?![a-zA-Z])/g, "·"]];
 
 /** The printed characters of a line, without formula markup, spaces, punctuation or blanks: what tells a text-layer line's reading. */
-function printedCharacters(text: string): string {
+const printedCharacters = remembered(text => {
   let plain = text.normalize("NFKC");
   for (const [pattern, symbol] of LATEX_SYMBOLS) plain = plain.replace(pattern, symbol);
   return plain.replace(/\\\\/g, " ").replace(/\\(?:begin|end)\s*\{[^{}]*\}/g, "").replace(/\\[a-zA-Z]+/g, "").replace(/[\s$^{}\\_()[\]，,。.：:；;、"“”'‘’!！?？]/g, "");
-}
+});
 
 /** Blanks to fill in: a run of underscores, written plainly, escaped or as an underline in a formula. */
 const blankCount = (text: string) => (text.replace(/\\_/g, "_").match(/_{3,}|＿{2,}/g)?.length ?? 0) + (text.match(/\\underline\s*\{/g)?.length ?? 0);
@@ -129,7 +131,11 @@ export function closestPrintedLine(text: string, candidates: string[], least = .
   const pairs = Array.from({ length: chars.length - 1 }, (_, index) => chars.slice(index, index + 2));
   let best = -1, bestShare = least, bestGap = Infinity;
   candidates.forEach((candidate, index) => {
-    const other = printedCharacters(candidate), share = pairs.filter(pair => other.includes(pair)).length / pairs.length, gap = Math.abs(other.length - chars.length);
+    const other = printedCharacters(candidate), gap = Math.abs(other.length - chars.length);
+    let held = pairs.length;
+    // Most candidates are another line altogether: one that already lacks too much for the best so far is left there.
+    for (const pair of pairs) if (!other.includes(pair) && --held / pairs.length < bestShare) return;
+    const share = held / pairs.length;
     if (share > bestShare || share === bestShare && best >= 0 && gap < bestGap) { best = index; bestShare = share; bestGap = gap; }
   });
   return best;
@@ -455,7 +461,7 @@ function numberedScanText(markdown: string): string {
  * cannot change its text; corrections still require the independent pixel check. */
 async function focusedTextImages(credentials: ImportCredentials, page: ImportUnit["images"][number], targets: string[], signal: AbortSignal, observe?: ImportCallObserver, renderDetails?: TextDetailRenderer) {
   const tiles = [0, 200, 400, 600, 750].flatMap(top => [0, 450].map(left => [left, top, 550, 250] as ImportBox));
-  const images = tiles.map((box, index) => ({ ...page, id: `detail_tile_${index + 1}`, dataUrl: cropImportImage(page.dataUrl, box) }));
+  const images = (await runConversionWork("cropImages", [page.dataUrl, tiles], signal)).map((dataUrl, index) => ({ ...page, id: `detail_tile_${index + 1}`, dataUrl }));
   const raw = await runImportAgent(credentials, JSON.stringify({ targets, images: images.map(image => image.id) }), images, signal,
     '只选择完整包含targets对应文字的局部图，不猜坐标、不转录或修改文字。targets可能有识别错误，按相邻标签或选项寻找。图片依次对应images中的id，按从上到下、每行左图右图排列，边缘有重叠。姓名须包含标签和完整姓名，带圈数字须包含选项字母和完整序列。只选择覆盖这些目标所需的最少图片；一张图包含多个目标时只列一次。只返回JSON：{"tiles":["detail_tile_1"]}。找不到返回空数组。', observe, "source-text-detail-locate");
   signal.throwIfAborted();
@@ -607,11 +613,12 @@ async function checkScannedText(credentials: ImportCredentials, original: Import
   const page = unit.images.find(image => image.id === unit.id)!;
   // Overlapping bands keep small signs and superscripts legible without asking
   // a full-page image to carry every detail. Each is still original pixels.
-  const images = [0, 320, 640].flatMap((top, row) => [0, 450].map((left, column) => ({ ...page, id: `source_tile_${row + 1}_${column + 1}`, dataUrl: cropImportImage(page.dataUrl, [left, top, 550, Math.min(380, 1000 - top)]) })));
+  const tiles = [0, 320, 640].flatMap((top, row) => [0, 450].map((left, column) => ({ id: `source_tile_${row + 1}_${column + 1}`, box: [left, top, 550, Math.min(380, 1000 - top)] as ImportBox })));
   const scriptRegions = (unit.pdfText?.scriptRegions ?? []).map((region, index) => ({ id: `source_script_${index + 1}`, ...region }));
-  images.push(...scriptRegions.map(region => ({ ...page, id: region.id, dataUrl: cropImportImage(page.dataUrl, region.box) })));
-  const underlineRegions = scannedUnderlineRegions(original.markdown, page.dataUrl);
-  const underlines = underlineRegions.map((box, index) => ({ ...page, id: `source_underline_${index + 1}`, dataUrl: cropImportImage(page.dataUrl, box) }));
+  const underlineRegions = scannedUnderlineRegions(original.markdown, page.dataUrl), places = [...tiles, ...scriptRegions];
+  const cut = await runConversionWork("cropImages", [page.dataUrl, [...places.map(place => place.box), ...underlineRegions]], signal);
+  const images = places.map((place, index) => ({ ...page, id: place.id, dataUrl: cut[index] }));
+  const underlines = underlineRegions.map((_, index) => ({ ...page, id: `source_underline_${index + 1}`, dataUrl: cut[places.length + index] }));
   let raw = await askAgain(credentials, limited => runImportAgent(limited, JSON.stringify({ markdown: numberedScanText(original.markdown), scriptRegions }), images, signal,
     'markdown每行开头的[数字]是定位行号，不是原稿文字。替换项提供line对应行号，before与after均不含定位编号；同一句多次出现时按行分别核对，无实际变化的替换不要返回。逐字核对扫描原稿与转录文字，前六张图按上左、上右、中左、中右、下左、下右排列，边缘略有重叠。其余source_script图是原稿中左侧上下标的局部放大；scriptRegions按页面顺序给出可见文字层的位置线索，aboveLeft表示印在左上方、belowLeft表示印在左下方，不代表通常的物理定义。逐个查看这些局部图核实上下位置，原稿即使把常用字母上下颠倒也必须照印刷位置转录。只依据实际印刷字符，不解题、不纠错、不翻译、不换同义词，不把原稿本身的错误改正确。特别核对正负号、核素的上下标、元素字母、数字小数点、逗号与范围号、否定词、中文姓名和英语拼写。核对原稿中局部下划线、斜体和粗体强调，尤其是阅读题提及的词句；缺少的下划线用<u>原文</u>、斜体用*原文*、粗体用**原文**在after中恢复，不能因此改字。数学公式按原式保留，分数线、根号线不属于文字下划线；$...$内部禁止HTML标签，确有公式强调才用对应LaTeX命令，不能依据物理或数学常识修正。只报告明确可见的差异，返回局部替换JSON：{"edits":[{"before":"输入中唯一出现的短原文","after":"图中真实原文"}]}。无差异返回{"edits":[]}。before必须逐字取自markdown，必要时附带少量相邻文字定位；每项不超过400字符、不能跨行。不改题号、选项字母、段落和图形标记，不添加原稿没有的强调，也不把图中文字重复补入正文。', observe, "source-scan-text-check"), signal);
   raw = await validateScannedEditProposal(credentials, original, raw, images, signal, observe, unsettled, withoutNumberSigns);

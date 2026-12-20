@@ -5,7 +5,7 @@ import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { questionPaperTypeCourse } from "../../shared/questionBank/search";
 import { enterSection, nearestSections, questionRoleOf, questionShapeOf, questionTypeOf, readSectionLine, subQuestionRoleOf, type QuestionTypeInput, type QuestionTypeRole } from "../../shared/questionBank/questionTypes";
 import { runImportAgent, type ImportCredentials } from "./model";
-import { usableFormulaLatex } from "./wordFormulas";
+import { usableFormulaLatex } from "./formulaLatex";
 
 /**
  * Answers the teacher asked for in the 转换要求: ChalkLee AI writes them only where the original has none, and marks each

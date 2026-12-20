@@ -23,7 +23,8 @@ vi.mock("../../shared/questionBank/tagPresets/tagPresets", () => ({
 }));
 
 const { applyExternalConversionTags, conversionTaggingRequest, COURSE_PROMPT, knowledgeVocabulary, parseTaggingReply, placeConversionTags, placeKnowledgeTags, setConversionTagStore, startEarlyTagging, tagChooser, tagCleaner, tagConvertedQuestions } = await import("./tagging");
-const { makeDocument, saveImportDocument } = await import("./documentImport");
+const { saveImportDocument } = await import("./documentImport");
+const { makeDocument } = await import("./replyBlocks");
 
 const text = (value: string) => ({ type: "text", text: value });
 const question = (id: string, stem: string, tags?: string[]) => ({

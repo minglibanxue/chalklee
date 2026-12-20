@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { appendImportBlocks, assertImportDocument, importContinuationTarget, importText, isPlausibleImportFormula, questionsWithoutFigures } from "../../../shared/conversion/importDocument";
 import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { ImportImage, ImportNotice, PreparedImport, SourceFragmentRevision } from "../../../shared/conversion/types";
-import { prepareReply } from "../documentImport";
+import { prepareReply } from "../replyBlocks";
 import { boxOfRef, onSheet } from "../sourceBoxes";
 import { wordPaperContext } from "../wordPlan";
 import { skippedNumbers } from "../skippedNumbers";
@@ -13,7 +13,7 @@ import { isUnmatchedAnswerTitle, misprintedAnswerKeys, reconcileImportAnswers, s
 import { partialOriginal } from "../partMerge";
 import { normalizeImportStructuredContent } from "../structuredContent";
 import { importCropRect, cutCropEdges, overlappingCropInk, cropAssetMatches } from "../crop";
-import { cropImportFigure } from "../sharpFigures";
+import { cropImportFigure, rememberCropPlaces, type CropPlace } from "../sharpFigures";
 import type { ImportBox } from "../transcript";
 import { importNumberedBlankMatches, wordAnalysisLabel, wordAnswerLabel, wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { importInstructionPoints, importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors } from "../../../shared/conversion/questionAnchors";
@@ -55,13 +55,24 @@ export function walkAutonomous(value: any, visit: (node: any) => void): void {
   visit(value); if (value.content) walkAutonomous(value.content, visit);
 }
 
+// A draft is compiled many times with the same figures: one cut the same way from the same image is cut once.
+const MAX_CUTS = 60;
+const cutFigures = new WeakMap<ImportImage, Map<string, { cut: ImportImage; place?: CropPlace }>>();
 export function autonomousFigureImage(input: PreparedImport, figure: AutonomousFigure): ImportImage {
   const unit = input.units.find(unit => unit.id === figure.unitId);
   const page = unit?.images.find(image => image.id === (figure.sourceImageId ?? unit.id));
   if (!unit || !page) throw new Error(`裁图原稿不存在：${figure.unitId}`);
-  const { dataUrl, rect, size } = cropImportFigure(unit, page, figure.crop, undefined, undefined, figure.erase);
+  let cuts = cutFigures.get(page);
+  if (!cuts) cutFigures.set(page, cuts = new Map());
+  const key = JSON.stringify([unit.id, figure.id, figure.crop, figure.erase, figure.widthPt, page.widthPt]), known = cuts.get(key);
+  if (known) { if (known.place) rememberCropPlaces([known.place]); return known.cut; }
+  const { dataUrl, rect, size, place } = cropImportFigure(unit, page, figure.crop, undefined, undefined, figure.erase);
   const widthPt = figure.widthPt ?? Math.min(page.widthPt * rect.width / size.width, 420);
-  return { id: figure.id, dataUrl, widthPt, heightPt: widthPt * rect.height / rect.width };
+  const cut = { id: figure.id, dataUrl, widthPt, heightPt: widthPt * rect.height / rect.width };
+  // Trying other edges leaves earlier cuts behind; the last ones are what is compiled again.
+  if (cuts.size >= MAX_CUTS) cuts.delete(cuts.keys().next().value!);
+  cuts.set(key, { cut, place });
+  return cut;
 }
 
 /** Rebuild from replaceable fragments, so any earlier question/answer can be

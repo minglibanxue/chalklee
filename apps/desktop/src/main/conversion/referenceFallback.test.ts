@@ -6,7 +6,7 @@ import { compileOptionalSplitRules, type SplitRules } from "../../shared/convers
 import { compileMarkerRules, markerRuleFromExample, normalizeMarkerRules } from "../../shared/conversion/markerRules";
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { assessAutonomousDraft, compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
-import { makeDocument } from "./documentImport";
+import { makeDocument } from "./replyBlocks";
 import { compileUnfinishedReferenceDraft, withOriginalParagraphs } from "./referenceDraft";
 import { recognitionDoubtConcerns, organizeRemainingReferences, referenceFollowUp, settleCaptionedFigures, settleLeftLines, settleNumberedChoices, settleStrandedParts } from "./referenceFallback";
 

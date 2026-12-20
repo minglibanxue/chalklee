@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChalkLeeBlockNode } from "@chalklee/format";
 import { splitWordSourceBlocks, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { prepareReply } from "./documentImport";
+import { prepareReply } from "./replyBlocks";
 import { assessAutonomousDraft, compileAutonomousDraft } from "./autonomous/state";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
