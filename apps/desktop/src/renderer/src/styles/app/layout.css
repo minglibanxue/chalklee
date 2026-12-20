@@ -156,26 +156,24 @@
   background: transparent;
 }
 .app-shell .app-titlebar .unified-tab-menu-anchor { margin-left: auto; }
-/* Split, each side's tabs span the card below them; the buttons for both sides sit over the end of the right one. */
-.titlebar-sides { flex: 1 1 0; min-width: 0; height: 100%; display: flex; gap: 8px; }
+/* Split, each side's tabs span the card below them, and 左右交换 sits where the two meet: over the end of the left one. */
+.titlebar-sides { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; }
 .titlebar-sides.is-swapped { flex-direction: row-reverse; }
 .titlebar-side-tabs { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; }
-.titlebar-sides:has(+ .split-swap-button) { margin-right: -64px; }
-.titlebar-sides:not(.is-swapped):has(+ .split-swap-button) > .titlebar-side-tabs:last-child,
-.titlebar-sides.is-swapped:has(+ .split-swap-button) > .titlebar-side-tabs:first-child { padding-right: 64px; }
+.titlebar-sides:not(.is-swapped) > .titlebar-side-tabs:has(+ .split-swap-button),
+.titlebar-sides.is-swapped > .split-swap-button + .titlebar-side-tabs { padding-right: 32px; }
 .app-shell .app-titlebar .split-swap-button {
   position: relative;
   z-index: 1;
   display: grid;
   place-items: center;
-  margin-left: auto;
+  margin-left: -36px;
   padding: 0;
   color: var(--cm-ui-muted);
   border: 0;
   border-radius: 7px;
   background: transparent;
 }
-.app-shell .app-titlebar .split-swap-button + .unified-tab-menu-anchor { margin-left: 0; }
 /* The front tab of the side not taken up keeps its card, without the accent that says where the teacher is. */
 .app-shell .titlebar-side-tabs:not([data-taken]) .unified-document-tab.active,
 .app-shell .titlebar-side-tabs:not([data-taken]) .unified-document-tab.active > svg:first-child { color: var(--cm-ui-muted); }

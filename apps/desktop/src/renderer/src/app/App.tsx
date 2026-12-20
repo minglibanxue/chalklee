@@ -1,5 +1,5 @@
 import { ArrowLeftRight, AlertCircle, ChevronDown, CircleCheck, Download, FilePlus2, ListPlus, Plus, FileText, FolderOpen, FolderPlus, ListFilter, LoaderCircle, Palette, PanelLeft, PanelRight, Replace, Search, Settings, SlidersHorizontal, SquareArrowOutUpRight, SquareDashedMousePointer, Upload, X, Link2 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
 import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument, type ChalkLeeQuestionCategory } from "@chalklee/format";
@@ -332,7 +332,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else notify(`“${name}”已发送，请在浏览器的下载列表中查看`);
     });
   }, []);
-  const [tabMenuOpen, setTabMenuOpen] = useState(false);
+  /** The strip whose tab menu is open. */
+  const [tabMenuSide, setTabMenuSide] = useState<SplitSide | null>(null);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [themePreference, setThemePreference] = useState(loadThemePreference);
   const [systemPrefersDark, setSystemPrefersDark] = useState(() => (
@@ -1185,14 +1186,14 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [resizingSidebar, clearSidebarWidthPreview]);
 
   useEffect(() => {
-    if (!tabMenuOpen) return;
+    if (!tabMenuSide) return;
 
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!tabMenuRef.current?.contains(event.target as Node)) setTabMenuOpen(false);
+      if (!tabMenuRef.current?.contains(event.target as Node)) setTabMenuSide(null);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setTabMenuOpen(false);
+      setTabMenuSide(null);
       tabMenuTriggerRef.current?.focus();
     };
 
@@ -1202,7 +1203,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       document.removeEventListener("pointerdown", closeOnOutsidePointer);
       window.removeEventListener("keydown", closeOnEscape);
     };
-  }, [tabMenuOpen]);
+  }, [tabMenuSide]);
+  // Once the strips become one or two, what is under the pointer lists other tabs.
+  useEffect(() => setTabMenuSide(null), [pairShown]);
 
   useEffect(() => {
     if (!themeMenuOpen) return;
@@ -1388,7 +1391,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       setOutline([]);
       setPreviewState(DEFAULT_PREVIEW_STATE);
       setViewerController(null);
-      setTabMenuOpen(false);
+      setTabMenuSide(null);
       restoreTabs(snapshot);
     } catch (error) {
       notify(errorMessage(error));
@@ -2785,7 +2788,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         setOutline([]);
         setPreviewState(DEFAULT_PREVIEW_STATE);
         setViewerController(null);
-        setTabMenuOpen(false);
+        setTabMenuSide(null);
       }
       const file = request.file;
       const existing = tabsRef.current.find(tab => tab.file.path === file.path);
@@ -2837,12 +2840,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => window.removeEventListener("keydown", createOnShortcut);
   }, [documentOnly, startTreeCreation]);
 
-  function openFile(file: WorkspaceFileNode) {
+  /** Opens a file on a side, the one last pressed when none is given. */
+  function openFile(file: WorkspaceFileNode, on?: SplitSide) {
     // On a phone the file list covers the paper: opening a file shows it.
     if (phone) setSidebarOpen(false);
     setTreeSelectedPath(file.path);
     rememberRecentFiles([file]);
-    const { view } = areaRef.current, side: SplitSide = besideOpen(areaRef.current) ? view.focus : "main";
+    const { view } = areaRef.current, side: SplitSide = on ?? (besideOpen(areaRef.current) ? view.focus : "main");
     const blank = !tabsRef.current.some(tab => tab.file.fileId === view.shown[side]);
     const existing = tabsRef.current.find((tab) => tab.file.fileId === file.fileId);
     if (existing) {
@@ -2978,8 +2982,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setTabs(current => current.filter(tab => !closing.some(item => item.viewId === tab.viewId)));
     return true;
   }
-  function closeTabsAndSearches(shouldClose: (id: string) => boolean) {
-    if (closeTabs(tab => shouldClose(tab.file.fileId))) closeSearches(search => shouldClose(search.id));
+  function closeTabsAndSearches(shouldClose: (id: string) => boolean): boolean {
+    if (!closeTabs(tab => shouldClose(tab.file.fileId))) return false;
+    closeSearches(search => shouldClose(search.id));
+    return true;
   }
 
   function reloadTab(tab: OpenTab) {
@@ -4683,6 +4689,57 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     });
   }
 
+  function stripPlace(side: SplitSide) {
+    return (side === "main") !== splitSwapped ? "左边" : "右边";
+  }
+
+  /** The menu at the end of a strip, for the tabs in it: split, each side has its own. */
+  function renderTabMenu(side: SplitSide) {
+    const open = tabMenuSide === side, all = areaTabs(area);
+    const listed = (pairShown ? [side] : ["main", "beside"]).flatMap(on => all.filter(item => item.side === on));
+    const frontId = area.view.shown[pairShown ? side : pressedSide], lists = (id: string) => listed.some(item => item.id === id);
+    return (
+      <div ref={open ? tabMenuRef : undefined} className="unified-tab-menu-anchor">
+        <button
+          ref={open ? tabMenuTriggerRef : undefined}
+          type="button"
+          className={`unified-add-tab unified-tab-menu-trigger${open ? " active" : ""}`}
+          title="标签页操作"
+          aria-label={pairShown ? `${stripPlace(side)}标签页操作` : "标签页操作"}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setTabMenuSide(open ? null : side)}
+        >
+          <ChevronDown size={17} />
+        </button>
+        {open ? (
+          <TabManagerMenu
+            tabs={listed.flatMap((item): MenuTab[] => {
+              const tab = tabs.find(tab => tab.file.fileId === item.id);
+              return tab ? [{ id: item.id, document: tab }]
+                : item.kind === "search" ? [{ id: item.id, search: searchTitle(item.id), total: searches.searches.find(search => search.id === item.id)?.response?.total }] : [];
+            })}
+            frontId={frontId}
+            recentFiles={recentFiles}
+            onActivate={id => {
+              if (area.searches.some(search => search.id === id)) showSearch(id); else activateTab(id);
+              setTabMenuSide(null);
+            }}
+            onClose={id => { if (area.searches.some(search => search.id === id)) closeSearchTab(id); else closeTab(id); }}
+            onCloseOthers={() => closeTabsAndSearches(id => id !== frontId && lists(id))}
+            onCloseSaved={() => closeTabs(tab => isSavedTab(tab) && lists(tab.file.fileId))}
+            onCloseAll={() => { if (closeTabsAndSearches(lists) && pairShown) closeBlankTab(side); }}
+            onOpenRecent={(file) => {
+              openFile(file, pairShown ? side : undefined);
+              showPlace("documents");
+              setTabMenuSide(null);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
   /** The search a side shows: next to a document it puts questions in, for choosing them; anywhere else the whole library. */
   function renderLibrary(side: SplitSide) {
     const listed = sideLibraries[side], id = searchOn(side);
@@ -4960,11 +5017,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           {remoteTitle ? <span className="workspace-remote-label" data-sidebar={sidebarVisible ? leftPane : undefined} title={remoteTitle}>远程</span> : null}
           {pluginsPlace ? null : <div className={`titlebar-sides${pairShown && splitSwapped ? " is-swapped" : ""}`}>
             {stripSides.map((side, index) => (
-              <div key={side} className="titlebar-side-tabs" data-taken={!pairShown || area.view.focus === side ? "true" : undefined}>
-                <TabStrip label={!pairShown ? "打开的标签页" : (side === "main") !== splitSwapped ? "左边打开的标签页" : "右边打开的标签页"} stripRef={sideStripRefs[side]} index={index} reorder={tabReorder}
-                  onTabPressed={phone ? showPhoneMiddle : undefined} tabs={pairShown ? sideStripTabs(side) : [...sideStripTabs("main"), ...sideStripTabs("beside")]} />
-                <button type="button" className="unified-add-tab unified-new-tab" title="新标签页" aria-label="新标签页" onClick={() => showBlankTab(pairShown ? side : soloSide)}><Plus size={17} /></button>
-              </div>
+              <Fragment key={side}>
+                {index ? <button type="button" className="unified-add-tab split-swap-button" title="左右交换" aria-label="左右交换" onClick={() => setSplitSwapped(swapped => !swapped)}><ArrowLeftRight size={15} aria-hidden="true" /></button> : null}
+                <div className="titlebar-side-tabs" data-taken={!pairShown || area.view.focus === side ? "true" : undefined}>
+                  <TabStrip label={!pairShown ? "打开的标签页" : `${stripPlace(side)}打开的标签页`} stripRef={sideStripRefs[side]} index={index} reorder={tabReorder}
+                    onTabPressed={phone ? showPhoneMiddle : undefined} tabs={pairShown ? sideStripTabs(side) : [...sideStripTabs("main"), ...sideStripTabs("beside")]} />
+                  <button type="button" className="unified-add-tab unified-new-tab" title="新标签页" aria-label="新标签页" onClick={() => showBlankTab(pairShown ? side : soloSide)}><Plus size={17} /></button>
+                  {renderTabMenu(side)}
+                </div>
+              </Fragment>
             ))}
           </div>}
           {tabReorder.preview && tabReorder.preview.strip !== tabReorder.preview.from ? (
@@ -4972,45 +5033,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               {withoutDocumentExtension(tabs.find(tab => tab.viewId === tabReorder.preview?.id)?.file.name ?? "") || searchTitle(tabReorder.preview.id)}
             </span>
           ) : null}
-          {pairShown ? <button type="button" className="unified-add-tab split-swap-button" title="左右交换" aria-label="左右交换" onClick={() => setSplitSwapped(swapped => !swapped)}><ArrowLeftRight size={15} aria-hidden="true" /></button> : null}
-          <div ref={tabMenuRef} className="unified-tab-menu-anchor" style={pluginsPlace ? { display: "none" } : undefined}>
-            <button
-              ref={tabMenuTriggerRef}
-              type="button"
-              className={`unified-add-tab unified-tab-menu-trigger${tabMenuOpen ? " active" : ""}`}
-              title="标签页操作"
-              aria-label="标签页操作"
-              aria-haspopup="menu"
-              aria-expanded={tabMenuOpen}
-              onClick={() => setTabMenuOpen((open) => !open)}
-            >
-              <ChevronDown size={17} />
-            </button>
-            {tabMenuOpen ? (
-              <TabManagerMenu
-                tabs={areaTabs(area).flatMap((item): MenuTab[] => {
-                  const tab = tabs.find(tab => tab.file.fileId === item.id);
-                  return tab ? [{ id: item.id, document: tab }]
-                    : item.kind === "search" ? [{ id: item.id, search: searchTitle(item.id), total: searches.searches.find(search => search.id === item.id)?.response?.total }] : [];
-                })}
-                frontId={area.view.shown[pressedSide]}
-                recentFiles={recentFiles}
-                onActivate={id => {
-                  if (area.searches.some(search => search.id === id)) showSearch(id); else activateTab(id);
-                  setTabMenuOpen(false);
-                }}
-                onClose={id => { if (area.searches.some(search => search.id === id)) closeSearchTab(id); else closeTab(id); }}
-                onCloseOthers={() => closeTabsAndSearches(id => id !== area.view.shown[pressedSide])}
-                onCloseSaved={() => closeTabs((tab) => isSavedTab(tab))}
-                onCloseAll={() => closeTabsAndSearches(() => true)}
-                onOpenRecent={(file) => {
-                  openFile(file);
-                  showPlace("documents");
-                  setTabMenuOpen(false);
-                }}
-              />
-            ) : null}
-          </div>
         </div>
         <div className={`app-titlebar-right${inspectorVisible ? " is-open" : ""}`} style={inspectorVisible ? { width: rightWidth } : undefined}>
           <button type="button" className="workspace-pane-toggle sidebar-visibility-toggle" title={inspectorVisible ? "收起右侧栏" : "展开右侧栏"} aria-label={inspectorVisible ? "收起右侧栏" : "展开右侧栏"} aria-expanded={inspectorVisible}

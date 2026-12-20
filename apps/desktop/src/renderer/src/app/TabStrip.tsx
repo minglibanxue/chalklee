@@ -54,7 +54,8 @@ export function TabStrip({ label, tabs, stripRef, index, reorder, onTabPressed }
     setMetrics(current => current.scrollLeft === next.scrollLeft && current.scrollWidth === next.scrollWidth && current.clientWidth === next.clientWidth ? current : next);
   }, [stripRef]);
   const activeKey = tabs.find(tab => tab.active)?.key;
-  useEffect(() => { activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [activeKey]);
+  // Also once the strip gets narrower, as it does when the window is split.
+  useEffect(() => { activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [activeKey, metrics.clientWidth]);
   useEffect(() => {
     const element = stripRef.current;
     if (!element) return;

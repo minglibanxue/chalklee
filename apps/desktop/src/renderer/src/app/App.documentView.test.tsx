@@ -836,6 +836,30 @@ describe("independent browser document view", () => {
       expect(strips()).toEqual([["另一个", "目标 文档"]]);
     });
 
+    it("gives each side a menu of its own tabs, which closes and reopens them on that side only", async () => {
+      await mount(false);
+      const menu = () => document.querySelector(".unified-tab-menu");
+      const rows = () => Array.from(menu()!.querySelectorAll(".unified-tab-menu-row strong")).map(name => name.textContent);
+      const press = (name: string) => click(Array.from(menu()!.querySelectorAll("button")).find(button => button.textContent?.startsWith(name)));
+      expect(document.querySelectorAll(".unified-tab-menu-trigger")).toHaveLength(1);
+      await click(inEditor(target.path, "分屏搜索"));
+      await click(document.querySelector('[aria-label="左边标签页操作"]'));
+      expect(rows()).toEqual(["另一个", "目标 文档"]);
+      await click(document.querySelector('[aria-label="右边标签页操作"]'));
+      expect(rows()).toEqual(["全部题目"]);
+
+      await click(document.querySelector('[aria-label="左边标签页操作"]'));
+      await press("关闭其他");
+      expect(strips()).toEqual([["目标 文档"], ["全部题目"]]);
+      await click(document.querySelector('[aria-label="右边标签页操作"]'));
+      await press("另一个");
+      expect([strips(), menu()]).toEqual([[["目标 文档"], ["全部题目", "另一个"]], null]);
+
+      await click(document.querySelector('[aria-label="右边标签页操作"]'));
+      await press("关闭全部");
+      expect([strips(), menu()]).toEqual([[["目标 文档"]], null]);
+    });
+
     it("leaves the left pane as chosen while the teacher goes between a document and a search", async () => {
       await mount(false);
       const visible = (selector: string) => {
