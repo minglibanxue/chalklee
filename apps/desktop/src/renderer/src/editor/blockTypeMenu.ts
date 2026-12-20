@@ -7,7 +7,7 @@ import { CHALKLEE_KNOWLEDGE_KIND_VALUE, type ChalkLeeBoxKindChoice } from "./box
 import { CHALKLEE_COMMON_QUESTION_KINDS, CHALKLEE_KIND_NAME_LIMIT } from "../../../shared/document/blockKinds";
 import { chalkLeeKindLookWords } from "./kindLook";
 import { CHALKLEE_ORDINARY_CATEGORY, isChalkLeeNumberedCategory } from "@chalklee/format";
-import { CHALKLEE_QUESTION_KIND_VALUE, chalkLeeCanSetCategory, chalkLeeCategoryChoice, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories } from "./questionCategories";
+import { CHALKLEE_QUESTION_KIND_VALUE, chalkLeeCanSetCategory, chalkLeeCategoryChoice, chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeDocumentCategories, chalkLeeKeyedQuestionKinds } from "./questionCategories";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /**
@@ -83,15 +83,17 @@ const newKind = (value: string, group: string, placeholder: string, maxLength: n
 
 /** The document's kinds of question, those every document offers and those the teacher added; then ＋ 新种类. */
 function questionOptions(state: EditorState, remembered: readonly string[], valueOf: (category: number) => string, enabled: (category: number) => boolean, shortcut?: (digit: number) => string): AppSelectOption[] {
-  const listed = chalkLeeDocumentCategories(state.doc).map((category, place) => ({
+  const keyed = shortcut ? chalkLeeKeyedQuestionKinds(state.doc) : [];
+  const keyOf = (choice: string) => { const place = keyed.indexOf(choice); return shortcut && place >= 0 ? { title: `快捷键 ${shortcut(place)}` } : {}; };
+  const listed = chalkLeeDocumentCategories(state.doc).map(category => ({
     value: valueOf(category), label: chalkLeeCategoryNameIn(state.doc, category), meta: chalkLeeCategoryFirstNumber(state.doc, category), group: QUESTIONS, disabled: !enabled(category),
-    ...shortcut && place <= 9 ? { title: `快捷键 ${shortcut(place)}` } : {}
+    ...keyOf(chalkLeeQuestionTypeValue(category))
   }));
   const names = new Set(listed.map(option => option.label));
   const common = CHALKLEE_COMMON_QUESTION_KINDS.filter(kind => !names.has(kind.name));
   const disabled = !enabled(CHALKLEE_ORDINARY_CATEGORY + 1);
   return [...listed,
-    ...common.map(kind => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`, label: kind.name, meta: `${kind.name}${kind.numberStyle === "sub" ? "1-1" : "1"}`, group: QUESTIONS, disabled })),
+    ...common.map(kind => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`, label: kind.name, meta: `${kind.name}${kind.numberStyle === "sub" ? "1-1" : "1"}`, group: QUESTIONS, disabled, ...keyOf(`${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`) })),
     ...remembered.filter(name => !names.has(name) && !common.some(kind => kind.name === name))
       .map(name => ({ value: `${CHALKLEE_QUESTION_KIND_VALUE}${name}`, label: name, meta: `${name}1`, group: QUESTIONS, disabled, removeLabel: FORGET })),
     ...disabled ? [] : [newKind(CHALKLEE_QUESTION_KIND_VALUE, QUESTIONS, "如跟踪训练", 8)]];

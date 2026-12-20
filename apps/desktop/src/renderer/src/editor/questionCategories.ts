@@ -7,7 +7,7 @@ import {
   chalkLeeStyleTableWithoutCategory, isChalkLeeCategory, isChalkLeeNumberedCategory, sameChalkLeeValue, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeDesign } from "@chalklee/format";
-import { chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
+import { CHALKLEE_COMMON_QUESTION_KINDS, chalkLeeClassStyles, chalkLeeClassWords, chalkLeeKindName, normalizeChalkLeeBoxKeywords } from "../../../shared/document/blockKinds";
 import { chalkLeeClassStyleName, chalkLeeClassStyleOf, chalkLeeQuestionKindEnsured, chalkLeeWithFramedClassLook } from "../../../shared/document/classLooks";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -238,6 +238,19 @@ export function chalkLeeQuestionKindOfChoice(state: EditorState, choice: string)
   if (!choice.startsWith(CHALKLEE_QUESTION_KIND_VALUE)) return null;
   const added = chalkLeeAddQuestionKindTransaction(state, choice.slice(CHALKLEE_QUESTION_KIND_VALUE.length));
   return added && { state: state.apply(added.transaction), first: added.transaction, category: added.category };
+}
+
+/**
+ * The kinds Alt and a digit set, by the digit, as the menu lists them from the top: the document's, then 变式 where it
+ * has none yet, added with the key. Each as the menu's choice. The kinds only remembered from other documents have no
+ * key: one added goes before 变式, and the same key would then be another kind.
+ */
+export function chalkLeeKeyedQuestionKinds(doc: ProseMirrorNode): string[] {
+  const listed = chalkLeeDocumentCategories(doc), names = new Set(listed.map(category => chalkLeeCategoryNameIn(doc, category)));
+  return [
+    ...listed.map(category => isChalkLeeNumberedCategory(category) ? chalkLeeCategoryChoice(category) : "question"),
+    ...CHALKLEE_COMMON_QUESTION_KINDS.filter(kind => !names.has(kind.name)).map(kind => `${CHALKLEE_QUESTION_KIND_VALUE}${kind.name}`)
+  ].slice(0, 10);
 }
 
 /** A choice of the menu carried out by `change`, made where the document has the kind chosen, as one step to undo. */

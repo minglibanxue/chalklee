@@ -8,6 +8,7 @@ import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes"
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeClearManualNumbersTransaction } from "./clearManualNumbers";
+import { chalkLeeCategoryNameIn, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeQuestionKeysExtension } from "./questionKeys";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
@@ -27,7 +28,7 @@ const find = (doc: ProseMirrorNode, id: string) => {
 
 /** The paper with its keys, as the editor view asks the extension's plugin. */
 function paper(...content: ProseMirrorNode[]) {
-  const doc = schema.nodes.doc.create(null, content);
+  const doc = schema.nodes.doc.create({ runtimeLayout: {} }, content);
   let state = EditorState.create({ doc, plugins: [history()] });
   const said: unknown[] = [];
   const view = {
@@ -88,12 +89,28 @@ describe("设题目种类的快捷键", () => {
     expect(page.state).toBe(before);
   });
 
+  it("文档还没有变式时，接在最后的那个键加上这一种，与设种类一起撤销；再按还是它", () => {
+    const page = paper(question("q1", fixed("3")), question("q2", auto), question("q3", auto, { category: 4 }));
+    page.select("q1");
+    expect(page.press("Digit4")).toBe(true);
+    expect(page.attrs("q1")).toMatchObject({ category: 5, number: auto });
+    expect(chalkLeeCategoryNameIn(page.state.doc, 5)).toBe("变式");
+    page.select("q2");
+    page.press("Digit4");
+    expect(page.attrs("q2").category).toBe(5);
+    expect(page.press("Digit5")).toBe(false);
+    page.undo();
+    page.undo();
+    expect(page.attrs("q1")).toMatchObject({ category: null, number: fixed("3") });
+    expect(chalkLeeDocumentCategories(page.state.doc)).toEqual([1, 2, 3, 4]);
+  });
+
   it("文档自己的种类接在后面；题外、没有这一种、小键盘和其他组合键照常输入", () => {
     const page = paper(paragraph("p_text"), question("q1", auto), question("q2", auto, { category: 7 }));
     page.select("q1");
     expect(page.press("Digit3")).toBe(true);
     expect(page.attrs("q1").category).toBe(7);
-    expect(page.press("Digit4")).toBe(false);
+    expect(page.press("Digit5")).toBe(false);
     expect(page.press("Numpad1")).toBe(false);
     for (const more of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { isComposing: true }, { altKey: false }]) expect(page.press("Digit1", more)).toBe(false);
     expect(page.attrs("q1").category).toBe(7);
