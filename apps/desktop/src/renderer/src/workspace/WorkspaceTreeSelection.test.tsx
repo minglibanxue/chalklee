@@ -65,6 +65,25 @@ function dispatch(target: Element, type: string, values = {}) {
 }
 const click = (path: string, keys = {}) => dispatch(row(path), "click", { button: 0, ...keys });
 
+it("stops renaming once the row with the name field is no longer shown, as it would otherwise hold back the menus for good", () => {
+  const onCancel = vi.fn(), node = file("/workspace/高一", "讲义.chalklee");
+  const render = (rootNode: WorkspaceDirectoryNode, expanded: string[]) => act(() => root.render(<WorkspaceTree root={rootNode} expanded={new Set(expanded)} activePath={null} query="" sort={DEFAULT_WORKSPACE_SORT}
+    revealRequest={null} renameControls={{ id: 1, node, onRename: vi.fn(), onCancel }} onToggle={vi.fn()} onOpen={vi.fn()} />));
+  win.HTMLInputElement.prototype.setSelectionRange = vi.fn();
+  render(tree, ["/workspace/高一"]);
+  expect(container.querySelector(".workspace-tree-renaming input")).not.toBeNull();
+  expect(onCancel).not.toHaveBeenCalled();
+  // Its folder closed.
+  render(tree, []);
+  expect(onCancel).toHaveBeenCalledOnce();
+  // The file moved away or deleted outside the app.
+  onCancel.mockClear();
+  render(tree, ["/workspace/高一"]);
+  expect(onCancel).not.toHaveBeenCalled();
+  render(folder("/workspace", [folder("/workspace/高一", [])]), ["/workspace/高一"]);
+  expect(onCancel).toHaveBeenCalledOnce();
+});
+
 it.each([1200, 5150])("locates a distant file and selects across %i rows including unmounted files", count => {
   const groups: Element[] = [];
   let show: (element: Element) => void;

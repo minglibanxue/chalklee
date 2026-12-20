@@ -110,11 +110,12 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
       { value: "new-folder", label: "新建文件夹", icon: <FolderPlus size={14} />, disabled: editing, onSelect: () => onCreate("directory", node.path) }
     );
   }
+  // Converting leaves the files in the tree as they are, so it need not wait for a move or a name being entered.
   const converting = canManage && conversion && (node.kind === "directory" || node.extension !== "chalklee") ? conversion.count(node) : 0;
   if (converting) contextItems.push({ value: "convert", label: node.kind === "file" ? isMarkdownKind(node.extension) ? "转换为 ChalkLee" : "用 ChalkLee AI 转换" : `转换原稿（${converting} 份）`, icon: <FileOutput size={14} />,
-    disabled: editing, onSelect: () => conversion!.onConvert(node) });
+    onSelect: () => conversion!.onConvert(node) });
   if (converting && conversion?.onConvertPart && node.kind === "file" && node.extension === "pdf") contextItems.push({ value: "convert-part", label: "先转一部分", icon: <FileStack size={14} />,
-    disabled: editing, onSelect: () => conversion.onConvertPart!(node) });
+    onSelect: () => conversion.onConvertPart!(node) });
   // An original without a ChalkLee can be kept for reading, like a textbook, and brought back later.
   if (canManage && conversion?.onSetNeeded && node.kind === "file" && canSkipConversion(node.extension) && !node.convertedTo?.length && !node.earlierConversions?.length) {
     const needed = !!node.noConversion;
@@ -176,9 +177,9 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
   // Markdown is no original: picked among them, the item says what they all become, as a note's own item does.
   const notes = nodes.some(node => node.kind === "file" && isMarkdownKind(node.extension));
   if (converting) items.push({ value: "convert", label: `${notes ? "转换为 ChalkLee" : "转换原稿"}（${converting} 份）`, icon: <FileOutput size={14} />,
-    disabled: editing, onSelect: () => conversion!.onConvertEntries!(nodes) });
+    onSelect: () => conversion!.onConvertEntries!(nodes) });
   if (conversion?.onJoinEntries && nodes.length > 1 && converting === nodes.length && nodes.every(node => node.kind === "file" && canLinkAnswers(node))) {
-    items.push({ value: "join-answers", label: "合成一份转换…", icon: <Paperclip size={14} />, disabled: editing, onSelect: () => conversion.onJoinEntries!(nodes as WorkspaceFileNode[]) });
+    items.push({ value: "join-answers", label: "合成一份转换…", icon: <Paperclip size={14} />, onSelect: () => conversion.onJoinEntries!(nodes as WorkspaceFileNode[]) });
   }
   const merging = fileActions?.onMerge ? mergeableFiles(nodes) : null;
   if (merging) items.push({ value: "merge", label: "合并为一份", icon: <Combine size={14} />, disabled: editing, onSelect: () => fileActions!.onMerge!(merging) });

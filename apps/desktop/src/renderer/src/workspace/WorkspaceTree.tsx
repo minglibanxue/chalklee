@@ -219,6 +219,11 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     ...(fileActions.split && fileActions.readForSplit ? { onSplit: (file: WorkspaceFileNode) => setPendingCombine({ split: file }) } : {})
   } : undefined;
   const naming = Boolean(creationControls || renameControls);
+  // The name field goes with its row when the folder is closed or the entry is gone; the naming ends with it, or it
+  // would hold back the menus, shortcuts and drops with nothing on show to finish or cancel.
+  useEffect(() => {
+    if (naming && !shellRef.current?.querySelector(".workspace-tree-creation")) (creationControls ?? renameControls)!.onCancel();
+  });
   const contextFavorites = favorites ? { ...favorites, onSet: (nodes: WorkspaceNode[], favorite: boolean) => { clearSelection(); favorites.onSet(nodes, favorite); } } : undefined;
   const contextConversion = conversion?.onConvertEntries ? { ...conversion, onConvertEntries: (nodes: WorkspaceNode[]) => { clearSelection(); conversion.onConvertEntries!(outermostEntries(nodes)); },
     onJoinEntries: conversion.onJoinEntries && ((files: WorkspaceFileNode[]) => { clearSelection(); conversion.onJoinEntries!(files); }),

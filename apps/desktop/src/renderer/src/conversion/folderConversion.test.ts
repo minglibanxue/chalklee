@@ -103,6 +103,17 @@ describe("converting several entries picked in the directory", () => {
     expect(label([note("/w/练习一.md"), file("/w/讲义.pdf")])).toBe("转换为 ChalkLee（2 份）");
     expect(label([file("/w/期中.pdf"), file("/w/讲义.pdf")])).toBe("转换原稿（2 份）");
   });
+
+  it("converts while other files are still being moved or a name is being entered, which only holds back changing files", () => {
+    const conversion = { count: () => 1, onConvert: vi.fn(), onConvertPart: vi.fn(), countEntries: () => 2, onConvertEntries: vi.fn(), onJoinEntries: vi.fn() };
+    const fileActions = { clipboard: null, busy: true, onCopy: vi.fn(), onPaste: vi.fn(), onMove: vi.fn(), onRename: vi.fn(), onDuplicate: vi.fn(), onTrash: vi.fn(), onCancelCut: vi.fn() };
+    const picked = [file("/w/期中.pdf"), file("/w/讲义.pdf")];
+    const disabled = (items: ReturnType<typeof workspaceSelectionMenuItems>) => Object.fromEntries(items.map(item => [item.value, !!item.disabled]));
+    for (const state of [{ fileActions }, { fileActions: { ...fileActions, busy: false }, naming: true }]) {
+      expect(disabled(workspaceSelectionMenuItems({ nodes: picked, conversion, ...state }))).toMatchObject({ convert: false, "join-answers": false, trash: true });
+      expect(disabled(workspaceContextMenuItems({ root, node: picked[1], onOpen: vi.fn(), conversion, ...state }))).toMatchObject({ convert: false, "convert-part": false, rename: true, trash: true });
+    }
+  });
 });
 
 describe("finding a ChalkLee's originals from the directory menu", () => {
