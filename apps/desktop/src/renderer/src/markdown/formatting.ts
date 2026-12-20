@@ -86,9 +86,18 @@ function lineMarkers(state: EditorState, specs: ChangeSpec[]): TransactionSpec {
 }
 
 /** Turns the selected lines into body text or a heading; a heading replaces a list marker but keeps a quote. */
-export function setBlockStyle(state: EditorState, style: MarkdownBlockStyle): TransactionSpec {
+export const setBlockStyle = (state: EditorState, style: MarkdownBlockStyle): TransactionSpec => setLinesBlockStyle(state, textLines(state), style);
+
+/** Whether a line is the body text or heading asked for already. */
+export function isBlockStyle(line: Line, style: MarkdownBlockStyle) {
+  const { marker } = lead(line.text);
+  return style === "paragraph" ? !marker : markerKind(marker) === "heading" && marker.trim().length === Number(style.slice(8));
+}
+
+/** The same for the lines given. */
+export function setLinesBlockStyle(state: EditorState, lines: readonly Line[], style: MarkdownBlockStyle): TransactionSpec {
   const marker = style === "paragraph" ? "" : `${"#".repeat(Number(style.slice(8)))} `;
-  return lineMarkers(state, textLines(state).map(line => {
+  return lineMarkers(state, lines.map(line => {
     const found = lead(line.text), from = line.from + found.prefix.length;
     return { from, to: from + found.marker.length, insert: marker };
   }));

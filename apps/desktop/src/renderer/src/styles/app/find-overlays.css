@@ -35,11 +35,11 @@
   box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .14), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
 }
 .chalklee-find-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.chalklee-find-bar button {
+.chalklee-find-row > button, .chalklee-find-regexp {
   flex: none; height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 6px;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; cursor: pointer;
 }
-.chalklee-find-bar button:disabled { opacity: .35; cursor: default; }
+.chalklee-find-row > button:disabled { opacity: .35; cursor: default; }
 .chalklee-find-bar .chalklee-find-toggle { width: 22px; min-width: 22px; padding: 0; }
 span.chalklee-find-toggle { flex: none; }
 .chalklee-find-field {
@@ -50,8 +50,15 @@ span.chalklee-find-toggle { flex: none; }
 .chalklee-find-field > svg { flex: none; }
 .chalklee-find-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; color: var(--cm-ui-text); background: transparent; font: inherit; font-size: var(--cm-font-size-body); }
 .chalklee-find-field input::placeholder { color: var(--cm-ui-subtle); }
+.chalklee-find-regexp { height: 20px; min-width: 22px; margin-right: -5px; padding: 0; border-radius: 4px; }
+.chalklee-find-regexp[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-find-type > span:not(.app-select) { flex: none; color: var(--cm-ui-muted); }
+.chalklee-find-type > .app-select { flex: 1; }
+.chalklee-find-type > .app-select > .app-select-trigger { height: 20px; margin-right: -5px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; font-size: var(--cm-font-size-body); }
 .chalklee-find-count { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
-.chalklee-find-bar .chalklee-find-text-button { color: var(--cm-ui-text); font-size: var(--cm-font-size-small); }
+/* 替换 and 全部 together are as wide as the three buttons of the first row, so the fields end in line. */
+.chalklee-find-bar .chalklee-find-text-button { width: 35px; padding: 0; color: var(--cm-ui-text); font-size: var(--cm-font-size-small); }
+.chalklee-find-bar .chalklee-find-text-button:last-child { width: 51px; }
 .chalklee-find-hit { border-radius: 2px; background: rgb(var(--cm-theme-accent-rgb) / .16); }
 .chalklee-find-hit.current { background: rgb(var(--cm-theme-accent-rgb) / .36); box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .55); }
 #chalklee-print-root .chalklee-find-hit { background: none !important; box-shadow: none !important; }

@@ -17,7 +17,7 @@ import { frontmatterEnd, livePreview, markdownImages, previewFocus } from "./liv
 import { createMarkdownImages, showMarkdownImages, type MarkdownImages } from "./images";
 import { insertFormula, insertLink, insertRule, insertTable, markdownFormat, setBlockStyle, toggleInline, toggleList, toggleQuote, type MarkdownFormat } from "./formatting";
 import { htmlToMarkdown } from "./paste";
-import { markdownFind, markdownTextRange, openFind } from "./find";
+import { markdownFind, markdownFindNotice, markdownTextRange, openFind } from "./find";
 import { MARKDOWN_CLIPBOARD_ATTRIBUTE, markdownClipboardHtml } from "./render";
 import { MARKDOWN_PAGE, createMarkdownPrintRoot, nextPaint } from "./output";
 import { looksLikePaper } from "./paperLike";
@@ -130,7 +130,7 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, visible = a
     };
     const view = new EditorView({ parent: host.current, state: EditorState.create({ doc: savedDocument, extensions: [
       EditorState.lineSeparator.of(source.lineSeparator),
-      markdown({ base: markdownLanguage }), history(), drawSelection(), markdownFind,
+      markdown({ base: markdownLanguage }), history(), drawSelection(), markdownFind, markdownFindNotice.of(setNotice),
       syntaxHighlighting(HighlightStyle.define([
         { tag: tags.heading, fontWeight: "bold", color: "var(--cm-ui-heading)" },
         { tag: tags.strong, fontWeight: "bold" }, { tag: tags.emphasis, fontStyle: "italic" },

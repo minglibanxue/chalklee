@@ -115,6 +115,17 @@ export function chalkLeeParagraphTypeValue(state: EditorState): string {
   return chalkLeeActiveBlockStyle(state);
 }
 
+/** The types any paragraph of the document can be, a list item aside, for setting many at once. */
+export function chalkLeePlainTypeOptions(state: EditorState): AppSelectOption[] {
+  const styles = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
+  const role = (name: string, group: string): AppSelectOption => ({ value: `${CHALKLEE_ROLE_VALUE}${name}`, label: chalkLeeStyleKeyLabel(`role.${name}`, styles), group });
+  const heading = (level: number): AppSelectOption => ({ value: `heading-${level}`, label: chalkLeeHeadingLevelName(level), group: HEADINGS });
+  return [
+    heading(1), role("subtitle", HEADINGS), ...[2, 3, 4, 5, 6].map(heading),
+    { value: "paragraph", label: "正文", group: BODY }, ...ROLES.filter(name => name !== "subtitle").map(name => role(name, BODY))
+  ];
+}
+
 /** The choices for the paragraph the caret is in, or for the paragraphs selected. */
 export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLeeTypeOffers = {}): AppSelectOption[] {
   const key = offers.shortcut ?? (() => undefined);

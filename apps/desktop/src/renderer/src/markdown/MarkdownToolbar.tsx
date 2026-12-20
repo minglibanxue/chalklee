@@ -10,7 +10,7 @@ export type MarkdownSaveState = { dirty: boolean; saving: boolean; failed: boole
 export type MarkdownCommand = { block: MarkdownBlockStyle } | { inline: MarkdownInline } | { list: MarkdownList } | { quote: true }
   | { insert: "table" | "formula" | "rule" | "link" } | { history: "undo" | "redo" };
 
-const BLOCK_OPTIONS = [{ value: "paragraph", label: "正文" }, ...[1, 2, 3, 4, 5, 6].map(level => ({ value: `heading-${level}`, label: `标题 ${level}` }))];
+export const BLOCK_OPTIONS = [{ value: "paragraph", label: "正文" }, ...[1, 2, 3, 4, 5, 6].map(level => ({ value: `heading-${level}`, label: `标题 ${level}` }))];
 const INSERT_ICONS: Record<string, ReactNode> = { table: <Table size={14} />, formula: <Sigma size={14} />, rule: <Minus size={14} />, link: <Link size={14} /> };
 const INSERT_OPTIONS = [{ value: "table", label: "表格" }, { value: "formula", label: "公式" }, { value: "rule", label: "分隔线" }, { value: "link", label: "链接" }];
 

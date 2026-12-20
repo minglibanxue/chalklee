@@ -198,6 +198,26 @@ export function chalkLeeCanSetBlockStyle(state: EditorState, value = "paragraph"
     && state.selection.$from.index(0) + blocks.length - 1 === state.selection.$to.index(0);
 }
 
+/** Whether a paragraph or heading is of the type already. */
+export function chalkLeeIsBlockStyle(node: ProseMirrorNode, value: string) {
+  if (value.startsWith("heading-")) return node.type.name === "heading" && value === `heading-${node.attrs.level}`;
+  if (node.type.name !== "paragraph") return false;
+  if (value === "ordered" || value === "bullet") return node.attrs.listType === value;
+  return !node.attrs.listType && (node.attrs.role || null) === (isRoleValue(value) ? value.slice(CHALKLEE_ROLE_VALUE.length) : null);
+}
+
+/** Makes one paragraph or heading of the document 正文, a heading, a list item or written for something; its words stay. */
+export function chalkLeeMarkBlockStyle(transaction: Transaction, node: ProseMirrorNode, position: number, value: string) {
+  const { heading, paragraph } = node.type.schema.nodes;
+  const role = isRoleValue(value) ? value.slice(CHALKLEE_ROLE_VALUE.length) : null;
+  const listType = ["ordered", "bullet"].includes(value) ? value : null;
+  transaction.setNodeMarkup(position, value.startsWith("heading-") ? heading : paragraph, {
+    ...node.attrs, role, level: Number(value.slice(8)) || 1, listType,
+    listStart: listType === "ordered" ? node.attrs.listStart : null,
+    runtimeAuthoringSource: role || value === "paragraph" ? chalkLeeLiteralNumberSource(node.textContent) : null
+  }, node.marks);
+}
+
 function preserveTextSelection(state: EditorState, transaction: Transaction, prefixSize = 0, firstId?: string) {
   const endpoints = [state.selection.$anchor, state.selection.$head].map(($position) => ({
     id: $position.parent.attrs.id, offset: $position.parentOffset
@@ -277,15 +297,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
     transaction.replaceWith(position, position + node.nodeSize, question);
     preserveTextSelection(state, transaction, -(match?.[0].length ?? 0), node.attrs.id);
   } else {
-    for (const { node, position } of chalkLeeSelectedTextBlocks(state)) {
-      const type = value.startsWith("heading-") ? state.schema.nodes.heading : state.schema.nodes.paragraph;
-      const listType = ["ordered", "bullet"].includes(value) ? value : null;
-      transaction.setNodeMarkup(position, type, {
-        ...node.attrs, role, level: Number(value.slice(8)) || 1, listType,
-        listStart: listType === "ordered" ? node.attrs.listStart : null,
-        runtimeAuthoringSource: value === "paragraph" ? chalkLeeLiteralNumberSource(node.textContent) : null
-      }, node.marks);
-    }
+    for (const { node, position } of chalkLeeSelectedTextBlocks(state)) chalkLeeMarkBlockStyle(transaction, node, position, role ? `${CHALKLEE_ROLE_VALUE}${role}` : value);
     preserveTextSelection(state, transaction);
   }
   return transaction.docChanged ? transaction.scrollIntoView() : null;

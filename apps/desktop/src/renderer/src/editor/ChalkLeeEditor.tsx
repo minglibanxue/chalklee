@@ -5677,7 +5677,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {editor ? <ChalkLeeMathEditingHost editor={editor} active={active} onSave={() => void save("manual")} onNotice={setEditorNotice} /> : null}
       <div className="chalklee-editor-scroll-shell">
         {!layoutVisible ? <div className="chalklee-editor-loading chalklee-editor-layout-pending" aria-hidden="true"><span className="loading-spinner" /></div> : null}
-        {editor && findRequest ? <ChalkLeeFindBar editor={editor} request={findRequest} onClose={() => setFindRequest(null)} /> : null}
+        {editor && findRequest ? <ChalkLeeFindBar editor={editor} request={findRequest} onNotice={setEditorNotice} onClose={() => setFindRequest(null)} /> : null}
         <div ref={scrollerRef} className="chalklee-editor-scroll" tabIndex={typesetting ? -1 : undefined} data-layout-pending={layoutVisible ? undefined : "true"} style={{ paddingBlock: DOCUMENT_PAGE_GAP_PX * zoom / 100 }}
           onPointerDown={(event) => {
             // A click anywhere but on the selected cover, contents, header or footer ends its selection: the blank
