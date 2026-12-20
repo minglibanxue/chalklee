@@ -329,7 +329,10 @@ describe("independent browser document view", () => {
     const rail = (label: string) => document.querySelector<HTMLButtonElement>(`.app-titlebar [aria-label="${label}"]`);
     const shown = (selector: string) => {
       const element = document.querySelector(selector);
-      for (let node = element; node; node = node.parentElement) if (/display:\s*none/.test(node.getAttribute("style") ?? "") || (node as HTMLElement).style?.display === "none") return false;
+      for (let node = element; node; node = node.parentElement) {
+        const style = (node as HTMLElement).style;
+        if (style?.contentVisibility === "hidden" || style?.display === "none" || /display:\s*none/.test(node.getAttribute("style") ?? "")) return false;
+      }
       return Boolean(element);
     };
     const click = async (element: Element) => {

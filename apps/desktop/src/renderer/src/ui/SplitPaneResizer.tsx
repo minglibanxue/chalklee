@@ -6,6 +6,8 @@ interface SplitPaneResizerProps {
   label?: string;
   /** Returns the combined width of the two sibling panes (excluding this 8px handle). */
   measureTotalWidth(): number;
+  /** A costly pane may keep its current layout until the pointer is released. */
+  deferPreview?(): boolean;
   /** Applies a live ratio directly to the sibling panes during a pointer drag. */
   onPreview(ratio: number): void;
   onCommit(ratio: number): void;
@@ -24,6 +26,7 @@ export function SplitPaneResizer({
   ratio,
   label = "调整文档与原稿宽度比例",
   measureTotalWidth,
+  deferPreview,
   onPreview,
   onCommit,
   onReset,
@@ -34,6 +37,7 @@ export function SplitPaneResizer({
     pointerId: number;
     startX: number;
     startLeft: number;
+    guideOnly: boolean;
     totalWidth: number;
     ratio: number;
     cleanup(): void;
@@ -42,7 +46,7 @@ export function SplitPaneResizer({
   const callbacksRef = useRef({ onPreview, onCommit });
   callbacksRef.current = { onPreview, onCommit };
   const [dragging, setDragging] = useState(false);
-  const [previewRatio, setPreviewRatio] = useState<number | null>(null);
+  const [preview, setPreview] = useState<{ ratio: number; offset: number } | null>(null);
   const [suppressHover, setSuppressHover] = useState(false);
 
   useEffect(() => () => {
@@ -63,7 +67,7 @@ export function SplitPaneResizer({
     if (element.hasPointerCapture(pointerId)) element.releasePointerCapture(pointerId);
     element.blur();
     setDragging(false);
-    setPreviewRatio(null);
+    setPreview(null);
     setSuppressHover(true);
     if (commit) callbacksRef.current.onCommit(drag.ratio);
     onResizeEnd();
@@ -79,17 +83,23 @@ export function SplitPaneResizer({
         frameRef.current = null;
         const active = dragRef.current;
         if (!active) return;
-        callbacksRef.current.onPreview(active.ratio);
-        setPreviewRatio(active.ratio);
+        // Changing width repaints all the fragments of a long multi-column paper.
+        // Keep the divider under the pointer and resize those panes once on release.
+        if (!active.guideOnly) callbacksRef.current.onPreview(active.ratio);
+        setPreview({
+          ratio: active.ratio,
+          offset: active.guideOnly ? active.ratio * active.totalWidth - active.startLeft : 0
+        });
       });
     }
   }
 
-  const shownRatio = previewRatio ?? ratio;
+  const shownRatio = preview?.ratio ?? ratio;
 
   return (
     <div
       className={`workspace-pane-resizer source-split-resizer${dragging ? " dragging" : ""}${suppressHover ? " suppress-hover" : ""}`}
+      style={preview?.offset ? { transform: `translateX(${preview.offset}px)` } : undefined}
       role="separator"
       aria-label={label}
       aria-orientation="vertical"
@@ -131,6 +141,7 @@ export function SplitPaneResizer({
           pointerId,
           startX: event.clientX,
           startLeft: totalWidth * ratio,
+          guideOnly: deferPreview?.() ?? false,
           totalWidth,
           ratio,
           cleanup() {

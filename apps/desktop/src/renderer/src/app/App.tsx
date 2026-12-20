@@ -4887,8 +4887,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             </span>
           </header>
         ) : null}
-        {/* Out of sight behind a search, the viewers stay mounted, with their unsaved edits and undo history. */}
-        <section className="unified-document-content" style={searchShown ? { display: "none" } : undefined}>
+        {/* Keep the paper's layout behind a search. Removing either flex box from layout
+            makes Chromium rebuild every column and remeasure the paper on return. */}
+        <section className="unified-document-content" aria-hidden={searchShown || undefined}
+          style={searchShown ? { contentVisibility: "hidden", flex: "0 0 0" } : undefined}>
           <section className="document-workspace-shell unified-source-workspace">
             {tab || searchShown ? null : documentOnly && !tabs.length ? (workspaceLoading ? <LoadingState label="正在打开文档…" /> : <ErrorState message={workspaceError ?? "尚未打开工作区，请先在 ChalkLee 中打开文档所在的文件夹。"} onRetry={() => window.location.reload()} />)
               : splitOpen && across !== null && !isBlankTabId(across) ? <SplitStartPage rootPath={workspace?.root.path ?? ""} canCreate={Boolean(workspace) && !creatingEntry}
@@ -4922,7 +4924,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               <SourceChangeBanner tab={tab} onReload={() => reloadTab(tab)} />
             ) : null}
             {/* An empty tab keeps the other editors mounted, with their unsaved edits and undo history. */}
-            <div className="document-preview-scroll app-preview-scroll" style={tab ? undefined : { display: "none" }}>
+            <div className="document-preview-scroll app-preview-scroll" style={tab || searchShown ? undefined : { display: "none" }}>
               <section ref={viewerHostRefs[side]} className="app-viewer-host">
                 {replacingTab && side === area.view.focus ? <div className="document-opening-cover"><LoadingState label="正在打开文档…" /></div> : null}
               </section>
@@ -5187,6 +5189,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             label="调整左右两边的宽度"
             ratio={splitSwapped ? 1 - activeSplitRatio : activeSplitRatio}
             measureTotalWidth={() => (mainFrameRef.current?.getBoundingClientRect().width ?? 0) + (besideFrameRef.current?.getBoundingClientRect().width ?? 0)}
+            deferPreview={() => [mainFrameRef, besideFrameRef].some(frame =>
+              frame.current?.querySelector('.unified-document-content:not([aria-hidden="true"]) .cached-document-viewer.active [data-long-columns]'))}
             onPreview={left => previewSplitRatio(splitSwapped ? 1 - left : left)}
             onCommit={left => {
               const ratio = splitSwapped ? 1 - left : left;

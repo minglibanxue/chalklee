@@ -498,14 +498,17 @@ img.ProseMirror-separator {
   cursor: text;
 }
 
-.chalklee-question-outside-gap-target:hover::after {
+/* Adding a box on hover would lay out the columns again during scrolling. */
+.chalklee-question-outside-gap-target::after {
   content: "";
+  visibility: hidden;
   position: absolute;
   top: calc(var(--chalklee-question-spacing, 6pt) / 2 - .75px);
   right: 0;
   left: 0;
   border-top: 1.5px solid rgb(var(--cm-theme-accent-rgb) / .68);
 }
+.chalklee-question-outside-gap-target:hover::after { visibility: visible; }
 
 /* Between two blocks the caret is a line across the space they already leave, so it never pushes the page down;
    between two questions it lies in the middle of their spacing. */

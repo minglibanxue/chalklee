@@ -702,12 +702,12 @@
 .chalklee-palettes-own { display: inline-flex; align-items: center; gap: 4px; }
 .chalklee-palettes-row { display: flex; flex-wrap: wrap; gap: 4px 2px; margin: 2px -2px 0; }
 .chalklee-palette-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 2px; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
-.chalklee-palette-swatch > span {
+.chalklee-palette-swatch > .chalklee-palette-dot {
   display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #ffffff;
   background: linear-gradient(135deg, var(--palette-primary) 0 60%, var(--palette-secondary) 60%);
 }
-.chalklee-palette-swatch:hover > span { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 2.5px var(--cm-ui-border-strong); }
-.chalklee-palette-swatch[aria-pressed="true"] > span { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 3px var(--cm-theme-accent-strong); }
+.chalklee-palette-swatch:hover > .chalklee-palette-dot { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 2.5px var(--cm-ui-border-strong); }
+.chalklee-palette-swatch[aria-pressed="true"] > .chalklee-palette-dot { box-shadow: 0 0 0 1.5px var(--cm-ui-surface), 0 0 0 3px var(--cm-theme-accent-strong); }
 .chalklee-palette-swatch:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: 1px; }
 /* How a kind looks on the paper now, on a scrap of it: white whatever the window's appearance. */
 .chalklee-property-link > .chalklee-kind-sample { flex: none; padding: 1px 7px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 0 .5px var(--cm-ui-border-strong); font-size: var(--cm-font-size-small); line-height: 18px; }

@@ -11,8 +11,8 @@ import {
   type ChalkLeeHeadingSplitPreview
 } from "../headingNumberSplit";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import { usePaperToolScale } from "../viewport";
-import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { afterPaperScroll, usePaperToolScale } from "../viewport";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeStyleKeyFor, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
@@ -422,8 +422,11 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
   const blank = answerLinesBlank(node.attrs.style);
   const caret = answerLinesCaret(decorations);
   const [hovered, setHovered] = useState(false);
+  const cancelHover = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelHover.current?.(), []);
   const tools = useRef<HTMLSpanElement>(null);
-  usePaperToolScale(editor, tools, editor.isEditable && (caret || hovered));
+  const showTools = editor.isEditable && (caret || hovered);
+  usePaperToolScale(editor, tools, showTools);
   const rowCount = node.childCount;
   const hasRemovableRow = rowCount > 1 && node.content.content.some(child => child.type.name === "answerLine" && child.content.size === 0);
   const space = (delta: number) => { const next = answerLineSpacing(spacing + delta); updateAttributes({ spacingPt: next === ANSWER_LINE_SPACING ? null : next }); };
@@ -455,11 +458,16 @@ function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decoratio
   const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
     <NodeViewWrapper as="div" className={deletePreview ? "is-delete-preview" : undefined} data-chalklee-answer-lines="" data-node-id={node.attrs.id}
-      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
+      onMouseEnter={(event: ReactMouseEvent<HTMLDivElement>) => {
+        cancelHover.current?.();
+        cancelHover.current = afterPaperScroll(event.currentTarget, () => setHovered(true));
+      }}
+      onMouseLeave={() => { cancelHover.current?.(); setHovered(false); }}
+      data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
       data-style={blank ? "blank" : undefined} data-caret={caret || undefined} style={answerLineStyle(spacing)}
       aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${rowCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
-      {editor.isEditable ? (
+      {showTools ? (
         <span ref={tools} className="chalklee-answer-lines-controls" contentEditable={false}>
           <span className="chalklee-answer-lines-styles" role="group" aria-label="作答区样式">
             <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => restyle("lines")}>横线</button>

@@ -49,7 +49,7 @@ export function ChalkLeePalettes({ palette, native, current = null, onPreview, o
       onMouseEnter={() => hover.enter({ palette: value })} onMouseLeave={hover.leave}
       onFocus={event => { if (event.currentTarget.matches(":focus-visible")) hover.enter({ palette: value }); }} onBlur={hover.leave}
       onClick={() => { hover.cancel(); if (!pressed) onPick(value); }}>
-      <span aria-hidden="true">{pressed ? <Check size={12} strokeWidth={3} /> : null}</span>
+      <span className="chalklee-palette-dot" aria-hidden="true">{pressed ? <Check size={12} strokeWidth={3} /> : null}</span>
     </button>
   );
   return <div className="chalklee-palettes" role="group" aria-label="配色">

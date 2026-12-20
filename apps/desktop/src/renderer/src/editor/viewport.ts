@@ -8,6 +8,28 @@ export function chalkLeeElementScale(element: Element): number {
   return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
 
+// A stationary pointer crosses many answer areas as the paper moves. Mounting
+// their floating buttons changes layout even though they are out of flow.
+const scrollTimes = new WeakMap<Element, number>();
+
+export function notePaperScroll(scroller: Element) {
+  scrollTimes.set(scroller, performance.now());
+}
+
+export function afterPaperScroll(target: Element, show: () => void) {
+  const scroller = target.closest(".chalklee-editor-scroll");
+  if (!scroller) { show(); return; }
+  let timer: number | undefined;
+  const check = () => {
+    const last = scrollTimes.get(scroller);
+    const remaining = last === undefined ? 0 : 100 - (performance.now() - last);
+    if (remaining > 0) timer = window.setTimeout(check, Math.ceil(remaining));
+    else show();
+  };
+  check();
+  return () => window.clearTimeout(timer);
+}
+
 // Only the active tools undo the paper transform. An inherited zoom on the
 // whole paper would invalidate every line and formula on each wheel frame.
 export function bindPaperToolScale(tool: HTMLElement, editor?: Editor, property = "--chalklee-paper-zoom") {

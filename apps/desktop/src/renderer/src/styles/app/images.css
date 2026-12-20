@@ -197,8 +197,7 @@
 .chalklee-image-tools > button > svg, .chalklee-image-tools-group > button > svg { flex: none; margin: 0; color: var(--cm-ui-muted); }
 .chalklee-image-tools > button.icon, .chalklee-image-tools-group > button.icon { width: 26px; padding: 0; color: var(--cm-ui-muted); }
 .chalklee-image-tools > button.icon > svg, .chalklee-image-tools-group > button.icon > svg,
-.chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg,
-.chalklee-image-tools > button.danger:hover > svg { color: currentColor; }
+.chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg { color: currentColor; }
 /* Buttons that belong together, such as the alignments, stay on one row when the toolbar needs two. */
 .chalklee-image-tools-group { display: flex; flex: none; align-items: center; gap: inherit; }
 

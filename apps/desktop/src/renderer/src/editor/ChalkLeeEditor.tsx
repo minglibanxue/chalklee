@@ -33,7 +33,7 @@ import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingB
 import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
-import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeElementScale, notePaperScroll } from "./viewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { fitWidthPercent, normalizeWheelDelta, paperCenteredZoomPoint, wheelZoomPercent } from "../viewers/zoomAnchor";
 import { CHALKLEE_PENDING_EDITOR_DRAFT_EVENT, flushChalkLeePendingEditorDrafts, type ChalkLeePendingEditorDraftDetail } from "./mathEditing";
@@ -297,6 +297,7 @@ interface ChalkLeeEditorProps {
 }
 
 const CHALKLEE_WHEEL_IDLE_MS = 180;
+const LONG_COLUMN_PAGES = 32;
 /** How a notice ends when the step it tells of can be undone; the button beside it then says so. */
 const NOTICE_UNDO = /，可撤销(?:恢复)?$/;
 /** What 排版's first page asks ChalkLee AI about: the whole paper. */
@@ -3691,6 +3692,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       else pane.removeAttribute("data-scrolled");
     };
     const handleScroll = () => {
+      notePaperScroll(scroller);
       syncScrolled();
       viewportScheduler.schedule();
     };
@@ -5713,6 +5715,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               {...questionNumberPaper.attributes}
               data-zoom={zoom / 100}
               data-column-count={columnCount}
+              data-long-columns={columnCount > 1 && pageMetrics.pageCount >= LONG_COLUMN_PAGES ? "" : undefined}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}
               data-column-blocks={columnCount > 1 && !designSource && !designStyles ? "" : undefined}
               data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
