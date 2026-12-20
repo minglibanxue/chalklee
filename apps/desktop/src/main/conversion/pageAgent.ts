@@ -10,6 +10,7 @@ import { cropContextBitmap, cropPixels, cutCropEdges, importCropRect } from "./c
 import { fitFigure } from "./cropFit";
 import { cropImportFigure } from "./sharpFigures";
 import { runImportWithRecovery } from "./retry";
+import { captureThoughtSignatures } from "./geminiSignatures";
 import { compactReviewImages } from "./review";
 import type { ImportBox } from "./transcript";
 import type { PreparedPage } from "./pageFigures";
@@ -362,8 +363,10 @@ export async function runPageAgent(options: {
   // Laying out a page well takes the model's thinking: a moderate level, sent as the nearest one the model has, which can
   // be a higher one. Looking over what it wrote takes less: more than half of a page's time went to that, and the pages
   // a paper waited for were those written again and again.
-  const credentials = { ...options.credentials, reasoningEffort: options.credentials.reasoningEffort ?? "medium" as const };
-  const looking = { ...options.credentials, reasoningEffort: options.credentials.reasoningEffort ?? "low" as const };
+  // The two are one conversation: what Gemini signed while writing is sent back while looking.
+  const signatures = captureThoughtSignatures(options.credentials.fetch);
+  const credentials = { ...options.credentials, signatures, reasoningEffort: options.credentials.reasoningEffort ?? "medium" as const };
+  const looking = { ...options.credentials, signatures, reasoningEffort: options.credentials.reasoningEffort ?? "low" as const };
   const started = Date.now();
   const prepared = options.prepared;
   let image: { pixels: Uint8Array; size: { width: number; height: number } } | undefined;

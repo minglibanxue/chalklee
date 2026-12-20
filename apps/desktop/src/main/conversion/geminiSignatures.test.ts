@@ -81,6 +81,31 @@ describe("Gemini thought-signature bridge", () => {
     expect(result.messages[0].tool_calls[0].extra_content).toEqual({ google: { other: 1, thought_signature: "SIG" } });
   });
 
+  it("gives a signature only to the call it came with, whether or not the service numbers the calls", async () => {
+    // Of calls made side by side only the first is signed, and Gemini's own replies may leave the index out.
+    const reply = (numbered: boolean) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: ["first", "second"].map((id, index) => ({
+      ...(numbered ? { index } : {}), id, type: "function", function: { name: "t", arguments: "{}" },
+      ...(index ? {} : { extra_content: { google: { thought_signature: "SIG-1" } } })
+    })) } }] })}\n\n`;
+    for (const numbered of [true, false]) {
+      const capture = captureThoughtSignatures(async () => sseResponse([reply(numbered)]));
+      await drain(await capture.fetch("https://example.invalid/chat/completions"));
+      const sent = await capture.attach({ messages: [{ role: "assistant", tool_calls: [{ id: "first" }, { id: "second" }] }] });
+      expect(sent).toEqual({ messages: [{ role: "assistant", tool_calls: [{ id: "first", extra_content: { google: { thought_signature: "SIG-1" } } }, { id: "second" }] }] });
+    }
+  });
+
+  it("joins a call's id and signature sent in separate pieces", async () => {
+    const piece = (call: object) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] })}\n\n`;
+    const signature = { extra_content: { google: { thought_signature: "SIG" } } };
+    for (const pieces of [[{ index: 0, id: "a" }, { index: 1, id: "b" }, { index: 0, ...signature }], [{ index: 0, ...signature }, { index: 0, id: "a" }], [{ id: "b" }, { id: "a" }, signature]]) {
+      const capture = captureThoughtSignatures(async () => sseResponse(pieces.map(piece)));
+      await drain(await capture.fetch("https://example.invalid/chat/completions"));
+      expect(await capture.attach({ messages: [{ role: "assistant", tool_calls: [{ id: "a" }, { id: "b" }] }] }))
+        .toEqual({ messages: [{ role: "assistant", tool_calls: [{ id: "a", ...signature }, { id: "b" }] }] });
+    }
+  });
+
   it("does not observe error or body-less responses", async () => {
     const errors: Response[] = [
       new Response("bad request", { status: 400 }),

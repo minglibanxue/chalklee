@@ -13,6 +13,7 @@
 type Json = Record<string, unknown>;
 
 interface PendingCall {
+  index?: number;
   id?: string;
   signature?: string;
 }
@@ -21,7 +22,7 @@ interface PendingCall {
 async function scanSignatures(body: ReadableStream<Uint8Array>, store: Map<string, string>): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  const byIndex = new Map<number, PendingCall>();
+  const seen: PendingCall[] = [];
   let buffer = "";
   try {
     for (;;) {
@@ -45,13 +46,16 @@ async function scanSignatures(body: ReadableStream<Uint8Array>, store: Map<strin
           for (const call of calls) {
             if (!call || typeof call !== "object") continue;
             const item = call as Json;
-            const index = typeof item.index === "number" ? item.index : 0;
-            const pending = byIndex.get(index) ?? {};
-            if (typeof item.id === "string" && item.id) pending.id = item.id;
+            const index = typeof item.index === "number" ? item.index : undefined;
+            const id = typeof item.id === "string" && item.id ? item.id : undefined;
+            // Of calls made side by side only the first is signed, and the index may be left out: a call is known by
+            // its id, and a piece without one goes on with the call of its index, or else the last.
+            let pending = seen.findLast(call => id !== undefined && call.id !== undefined ? call.id === id : index === undefined || call.index === index);
+            if (!pending) seen.push(pending = { index });
+            pending.id ??= id;
             const google = item.extra_content && (item.extra_content as Json).google;
             const signature = google && (google as Json).thought_signature;
             if (typeof signature === "string" && signature) pending.signature = signature;
-            byIndex.set(index, pending);
             if (pending.id && pending.signature) store.set(pending.id, pending.signature);
           }
         }
@@ -102,8 +106,9 @@ export interface ThoughtSignatureCapture {
 }
 
 /**
- * Build a capture scoped to one model stream: signatures gathered from tool-call responses
- * are reused by the follow-up requests that carry the tool results.
+ * Build a capture scoped to one conversation: signatures gathered from tool-call responses
+ * are reused by the follow-up requests that carry the tool results. A conversation held over
+ * more than one model stream shares one through its credentials.
  */
 export function captureThoughtSignatures(base?: typeof fetch): ThoughtSignatureCapture {
   const store = new Map<string, string>();
