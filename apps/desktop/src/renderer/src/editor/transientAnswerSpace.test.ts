@@ -5,11 +5,11 @@ import { EditorState, TextSelection, type Plugin, type Transaction } from "@tipt
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument, type ChalkLeeRootNode } from "@chalklee/format";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
-import { sanitizeChalkLeeEditorJson } from "./editing";
+import { chalkLeeContentForLayout, sanitizeChalkLeeEditorJson } from "./editing";
 import { paperRange } from "./paperRange";
 import { chalkLeeExtensions } from "./editorSchema";
 import {
-  ChalkLeeTransientAnswerSpaceExtension, chalkLeeAutoAnswerSpaceStyle, chalkLeeAutoAnswerSpaceStyleTransaction, chalkLeeTransientRoomsChoice, chalkLeeTransientRoomsTransaction, isChalkLeeTransientRoom,
+  ChalkLeeTransientAnswerSpaceExtension, chalkLeeAutoAnswerSpaceStyle, chalkLeeAutoAnswerSpaceStyleTransaction, chalkLeeTransientRoomsChoice, chalkLeeTransientRoomsTransaction, initialPaperWithRooms, isChalkLeeTransientRoom,
   setChalkLeeAnswerSpaceSubject, type ChalkLeeTransientRooms
 } from "./transientAnswerSpace";
 
@@ -25,7 +25,7 @@ const content = [worked("q1", "已知函数 f(x)=x²，求 f(2) 的值。"), wor
 const document = { schemaVersion: "chalklee/0.3", id: "doc", metadata: { title: "测试", createdAt: date, updatedAt: date },
   appearance: structuredClone(CHALKLEE_STANDARD_APPEARANCE), content: { type: "doc", content } } as unknown as ChalkLeeDocument;
 /** As the editor asks: the student's paper, the document as it would be saved. */
-const rooms: ChalkLeeTransientRooms = doc => studentAnswerRooms({ ...document, content: sanitizeChalkLeeEditorJson(doc.toJSON()) as ChalkLeeRootNode }, { answers: false, analysis: false });
+const rooms: ChalkLeeTransientRooms = doc => studentAnswerRooms({ ...document, content: chalkLeeContentForLayout(doc) as ChalkLeeRootNode }, { answers: false, analysis: false });
 
 const plugins = (ChalkLeeTransientAnswerSpaceExtension.config.addProseMirrorPlugins as unknown as (this: unknown) => Plugin[]).call({});
 const apply = (state: EditorState, transaction: Transaction) => state.applyTransaction(transaction).state;
@@ -50,6 +50,26 @@ const styles = (state: EditorState) => {
 const settled = (state: EditorState) => { const transaction = chalkLeeTransientRoomsTransaction(state); return transaction ? apply(state, transaction) : state; };
 
 describe("room the student's paper gives worked questions", () => {
+  it("opens a long paper with the same rooms, keeps them out of saved content and tracks a changed heading through undo", () => {
+    const heading = { type: "heading", attrs: { id: "h", level: 2 }, content: [{ type: "text", text: "一、解答题" }] };
+    const question = { ...worked("q", "求 f(2) 的值。"), attrs: { id: "q", number: { mode: "auto" } } };
+    const blocks = [heading, question, ...content];
+    const doc = schema.nodeFromJSON({ type: "doc", content: blocks });
+    let state = initialPaperWithRooms(doc, [history(), ...plugins], rooms, "英语");
+    expect(roomsIn(state)).toEqual(roomsIn(studentPaper(blocks)));
+    expect(styles(state)).toEqual(["auto lines", "auto lines", "auto lines"]);
+    expect(chalkLeeTransientRoomsTransaction(state)).toBeNull();
+    expect(undo(state)).toBe(false);
+    expect(chalkLeeContentForLayout(state.doc)).toEqual(sanitizeChalkLeeEditorJson(doc.toJSON()));
+    state = settled(apply(state, state.tr.insertText("一、选择题", 1, 1 + doc.firstChild!.content.size)));
+    expect(roomsIn(state)).toHaveLength(2);
+    expect(chalkLeeContentForLayout(state.doc)).toEqual(sanitizeChalkLeeEditorJson(state.doc.toJSON()));
+    undo(state, transaction => { state = apply(state, transaction); });
+    state = settled(state);
+    expect(styles(state)).toEqual(["auto lines", "auto lines", "auto lines"]);
+    expect(chalkLeeContentForLayout(state.doc)).toEqual(sanitizeChalkLeeEditorJson(doc.toJSON()));
+  });
+
   it("is on the paper, paginated with it, but never saved or undone", () => {
     const original = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content }) });
     const state = studentPaper();

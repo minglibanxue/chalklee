@@ -1,8 +1,26 @@
 import { parseHTML } from "linkedom";
 import { afterEach, expect, it, vi } from "vitest";
-import { captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor } from "./pageView";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { captureChalkLeeZoomAnchor, pageSizePx, paperSheetGeometry, restoreChalkLeeZoomAnchor } from "./pageView";
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it("locates a distant page and its preceding gap without mounting any sheets", () => {
+  const { document } = parseHTML('<article class="chalklee-paper" data-zoom="0.86"></article>');
+  const paper = document.querySelector("article")!;
+  const model = createEmptyChalkLeeDocument("试卷");
+  const pitch = (pageSizePx(model).height + DOCUMENT_PAGE_GAP_PX) * .86;
+  const top = 75 - 9999 * pitch;
+  paper.getBoundingClientRect = () => ({ top, left: 12, right: 692 } as DOMRect);
+  const sheets = paperSheetGeometry(paper, model.appearance.page, 10000);
+  expect(sheets.top(9999)).toBeCloseTo(75);
+  expect(sheets.pageAt(top - 2)).toBeNull();
+  expect(sheets.pageAt(top)).toBe(1);
+  expect(sheets.pageAt(73)).toBe(9999);
+  expect(sheets.pageAt(75)).toBe(10000);
+  expect(sheets.pageAt(75 + pitch)).toBe(10000);
+});
 
 it("keeps the same part of the question under the pointer across zoom and repagination", () => {
   const { document, window } = parseHTML('<html><body><article><p data-node-id="q">Text</p></article></body></html>');

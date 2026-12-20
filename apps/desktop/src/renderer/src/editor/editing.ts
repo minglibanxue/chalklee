@@ -348,17 +348,23 @@ function savedAttributes(attrs: Record<string, unknown>) {
   return attrs[UNKNOWN_ATTRS] == null ? attrs : withUnknownAttrs(attrs);
 }
 
+const runtimeAttributes = new Set(["runtimeStyle", "runtimeFrame", "runtimeClassFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "runtimeAuto", "src"]);
+
 export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
   const visit = (node: JSONContent): JSONContent => {
     const next: JSONContent = { type: node.type };
     if (node.text !== undefined) next.text = node.text;
     if (node.attrs) {
-      const attrs = Object.fromEntries(Object.entries(savedAttributes(node.attrs))
-        .filter(([key, item]) => !["runtimeStyle", "runtimeFrame", "runtimeClassFrame", "runtimePage", "runtimeBody", "runtimeDesign", "runtimeRegionStyles", "runtimeMetadata", "runtimeLayout", "runtimeMarker", "runtimeCss", "runtimeLabel", "runtimeAuthoringSource", "runtimeAuto", "src"].includes(key)
-          && item !== null && item !== undefined
-          // A question's note and citation are kept only with words in them.
-          && !((key === "note" || key === "citation") && typeof item === "string" && !item.trim())));
-      if (Object.keys(attrs).length) next.attrs = attrs;
+      // A schema node can carry dozens of null defaults. Allocate only the attributes that survive.
+      const attrs = savedAttributes(node.attrs);
+      for (const key in attrs) {
+        const item = attrs[key];
+        if (item == null || !Object.hasOwn(attrs, key) || runtimeAttributes.has(key)) continue;
+        if ((key === "note" || key === "citation") && typeof item === "string" && !item.trim()) continue;
+        next.attrs ??= {};
+        if (key === "__proto__") Object.defineProperty(next.attrs, key, { value: item, enumerable: true, configurable: true, writable: true });
+        else next.attrs[key] = item;
+      }
     }
     if (node.marks?.length) next.marks = node.marks.flatMap((mark) => {
       if (!mark.type) return [];
@@ -383,6 +389,25 @@ export function yieldToEditorInput(): Promise<void> {
     scheduler?: { postTask(fn: () => void, options: { priority: "background" }): Promise<void> }
   }).scheduler;
   return scheduler?.postTask?.(() => {}, { priority: "background" }) ?? new Promise(resolve => setTimeout(resolve, 0));
+}
+
+// For read-only layout queries such as automatic answer space. Each top-level block owns its
+// grouped solutions, and ProseMirror retains the identity of unedited blocks across revisions.
+// Keep the save path separate: its callers may modify their snapshots.
+const layoutBlocks = new WeakMap<ProseMirrorNode, JSONContent>();
+
+export function chalkLeeContentForLayout(doc: ProseMirrorNode): JSONContent {
+  const content: JSONContent[] = [];
+  doc.forEach(block => {
+    if (!savedEditorChild(block.type.name, block.attrs)) return;
+    let saved = layoutBlocks.get(block);
+    if (!saved) {
+      saved = sanitizeChalkLeeEditorJson(block.toJSON());
+      layoutBlocks.set(block, saved);
+    }
+    content.push(saved);
+  });
+  return { ...sanitizeChalkLeeEditorJson(doc.copy().toJSON()), content };
 }
 
 /** Snapshot one immutable editor revision. Each top-level block owns its grouped solutions,

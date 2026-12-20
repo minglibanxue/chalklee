@@ -3,10 +3,14 @@ import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
+import { installNodeViewPortals } from "./nodeViewPortals";
+import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
+import { ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
+import { createPaperMeasurer } from "./paperMeasurement";
 import { paperSnapshot } from "./paperSession";
 import { paperBlockOffset } from "./paperRange";
 import { paginateChalkLeeFlow } from "./pagination";
-import { PaperTiles, resumePaperFlow } from "./paperTiles";
+import { pageBufferBlocks, PaperTiles, resumePaperFlow } from "./paperTiles";
 import { deferPaperSelectionScroll, needsPaperViewport, paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
 
 const schema = getSchema([StarterKit]);
@@ -34,6 +38,98 @@ describe("paged editor", () => {
     expect(needsPaperViewport(paper("imageInline", 2))).toBe(true);
     expect(needsPaperViewport(paper("mathInline", 20))).toBe(true);
     expect(needsPaperViewport(paper("text", 1))).toBe(false);
+  });
+
+  it("keeps the overlapping page and its text positions mounted in either scroll direction", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const content = original.toJSON();
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit], content,
+      onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+    });
+    try {
+      const viewport = paperViewport(editor)!, view = editor.view;
+      viewport.show(10, 50);
+      const pos = paperBlockOffset(view.state.doc, 35);
+      editor.commands.setTextSelection(pos + 2);
+      const paragraph = view.nodeDOM(pos)!;
+      for (const from of [30, 10]) {
+        viewport.show(from, from + 40);
+        expect(view.nodeDOM(pos)).toBe(paragraph);
+        expect(view.posAtDOM(paragraph, 0)).toBe(pos + 1);
+        expect(view.state.selection.head).toBe(pos + 2);
+        expect(view.dom.querySelectorAll("p")).toHaveLength(40);
+      }
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("measures a background batch at the zoom applied while it was waiting to paint", async () => {
+    const { window, document } = parseHTML('<html><body><div class="chalklee-paper" data-zoom="1"><main class="chalklee-editor-surface"></main></div></body></html>');
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const paper = document.querySelector<HTMLElement>(".chalklee-paper")!;
+    vi.stubGlobal("requestAnimationFrame", (paint: FrameRequestCallback) => {
+      paper.dataset.zoom = "0.65";
+      paint(0);
+    });
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit],
+      content: original.toJSON(), onBeforeCreate: ({ editor }) => installNodeViewPortals(editor)
+    });
+    try {
+      const batch = createPaperMeasurer(editor, editor.state.doc);
+      Object.defineProperty(batch.content, "getClientRects", { value: () => [] });
+      const visible = editor.state.doc;
+      expect(await batch.readRange(visible, 1000, () => true)).toBe(.65);
+      batch.destroy();
+      expect(editor.state.doc).toBe(visible);
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps automatic room and collected answers at their original offsets in a measurement batch", async () => {
+    const { window, document } = parseHTML('<html><body><main class="chalklee-editor-surface"></main></body></html>');
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const block = (name: string) => Node.create({
+      name, group: "block", content: "block*", renderHTML: () => ["div", 0],
+      addAttributes: () => ({ runtimeAuto: { default: null }, id: { default: null } })
+    });
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false, content: original.toJSON(),
+      extensions: [StarterKit, block("questionStem"), block("answerLines"), block("outputAppendix"),
+        ChalkLeeTransientAnswerSpaceExtension, ChalkLeeSolutionsAppendixExtension],
+      onBeforeCreate: ({ editor }) => installNodeViewPortals(editor)
+    });
+    try {
+      const range = editor.schema.nodeFromJSON({ type: "doc", content: [
+        { type: "questionStem", attrs: { id: "s" }, content: [
+          { type: "paragraph" }, { type: "answerLines", attrs: { runtimeAuto: 1 }, content: [{ type: "paragraph" }] }
+        ] },
+        { type: "paragraph" }, { type: "outputAppendix", content: [{ type: "paragraph" }] }
+      ] });
+      const batch = createPaperMeasurer(editor, range);
+      await Promise.resolve();
+      expect(batch.measure.state.doc.eq(range)).toBe(true);
+      expect(batch.measure.view.nodeDOM(range.firstChild!.nodeSize)?.nodeName).toBe("P");
+      batch.destroy();
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("defers scrolling to an unmounted question through replacement and undo", () => {
@@ -195,6 +291,19 @@ describe("paged editor", () => {
       editor?.destroy();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("never drops the visible group when the next page break is inside it too", () => {
+    const group = Node.create({ name: "questionGroup", group: "block", content: "paragraph+" });
+    const schema = getSchema([StarterKit, group]);
+    const doc = schema.nodeFromJSON({ type: "doc", content: [
+      { type: "questionGroup", content: Array.from({ length: 160 }, (_, i) => paragraph(i).toJSON()) },
+      ...Array.from({ length: 25 }, (_, i) => paragraph(i).toJSON())
+    ] });
+    const first = doc.resolve(3).index(0), next = doc.resolve(400).index(0);
+    expect(pageBufferBlocks(doc, first + 1, next, 1)).toBe(0);
+    expect(pageBufferBlocks(doc, first, doc.childCount, 1)).toBe(0);
+    expect(pageBufferBlocks(doc, first, doc.childCount, -1)).toBeGreaterThan(0);
   });
 
   it("resumes before a changed page and backs up past a continued frame", () => {

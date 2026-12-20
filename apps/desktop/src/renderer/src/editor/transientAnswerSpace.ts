@@ -1,6 +1,6 @@
 import { Extension, type Editor } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, EditorState, type Transaction } from "@tiptap/pm/state";
 import { AttrStep, ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { answerSpaceStyleOfCount, autoAnswerSpaceStyle, type AnswerSpaceStyle } from "../../../shared/document/answerSpace";
@@ -57,9 +57,13 @@ function paperOwnRoom(doc: ProseMirrorNode): Tally {
  * paper's own areas, else by its subject.
  */
 export function chalkLeeAutoAnswerSpaceStyle(state: EditorState): AnswerSpaceStyle {
-  const own = paperOwnRoom(state.doc);
-  return autoAnswerSpaceStyle((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.answerSpaceStyle,
-    answerSpaceStyleOfCount(own.lines, own.blank), transientRoomsKey.getState(state)?.subject ?? null);
+  return roomStyle(state.doc, transientRoomsKey.getState(state)?.subject ?? null);
+}
+
+function roomStyle(doc: ProseMirrorNode, subject: string | null) {
+  const own = paperOwnRoom(doc);
+  return autoAnswerSpaceStyle((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.answerSpaceStyle,
+    answerSpaceStyleOfCount(own.lines, own.blank), subject);
 }
 
 /** The node's `style` for a style. */
@@ -106,10 +110,44 @@ function stemsWithRooms(doc: ProseMirrorNode) {
   return stems;
 }
 
-function createRoom(state: EditorState, rows: number, style: AnswerSpaceStyle) {
-  const { answerLines, answerLine } = state.schema.nodes;
-  const id = () => `node_answer_space_${crypto.randomUUID()}`;
-  return answerLines.create({ id: id(), style: styleAttr(style), runtimeAuto: rows }, Array.from({ length: rows }, () => answerLine.create({ id: id() })));
+// The paper can create tens of thousands of lines at once. Give them a common
+// unique prefix and distinct suffixes, including when a teacher keeps a line.
+let roomPrefix: string | undefined, roomSerial = 0;
+function roomId() {
+  roomPrefix ??= "node_answer_space_" + crypto.randomUUID();
+  return roomPrefix + "_" + (roomSerial++).toString(36);
+}
+
+function createRoom(doc: ProseMirrorNode, rows: number, style: AnswerSpaceStyle) {
+  const { answerLines, answerLine } = doc.type.schema.nodes;
+  return answerLines.create({ id: roomId(), style: styleAttr(style), runtimeAuto: rows }, Array.from({ length: rows }, () => answerLine.create({ id: roomId() })));
+}
+
+const preparedRooms = new WeakSet<EditorState>();
+
+/** Before the first selection and history exist, build the initial paper in one pass.
+ * Thousands of separate insertions would map every plugin through every preceding room. */
+export function initialPaperWithRooms(doc: ProseMirrorNode, plugins: readonly Plugin[], rooms: ChalkLeeTransientRooms, subject: string | null) {
+  const wanted = new Map(rooms(doc).map(({ stemId, rows }) => [stemId, rows]));
+  const style = roomStyle(doc, subject);
+  function visit(node: ProseMirrorNode): ProseMirrorNode {
+    if (node.isLeaf || node.isTextblock) return node;
+    if (node.type.name === "questionStem") {
+      const rows = wanted.get(String(node.attrs.id));
+      return rows ? node.copy(node.content.append(Fragment.from(createRoom(doc, rows, style)))) : node;
+    }
+    let changed = false;
+    const children = node.content.content.map(child => {
+      const next = visit(child);
+      if (next !== child) changed = true;
+      return next;
+    });
+    return changed ? node.copy(Fragment.fromArray(children)) : node;
+  }
+  const state = EditorState.create({ doc: wanted.size ? visit(doc) : doc, plugins });
+  const ready = state.apply(state.tr.setMeta(transientRoomsKey, { rooms, subject }).setMeta("addToHistory", false));
+  preparedRooms.add(ready);
+  return ready;
 }
 
 /** Puts in and takes away the room the paper wants now, in one step that is no edit of the document; null if it is in. */
@@ -138,7 +176,7 @@ export function chalkLeeTransientRoomsTransaction(state: EditorState): Transacti
   // From the end of the paper back, so each place still stands where it was read.
   for (const { from, to, rows } of changes.sort((a, b) => b.from - a.from)) {
     if (rows == null) transaction.delete(from, to);
-    else transaction.replaceWith(from, to, createRoom(state, rows, style));
+    else transaction.replaceWith(from, to, createRoom(state.doc, rows, style));
   }
   return transaction.setMeta(CHALKLEE_TRANSIENT_ROOMS_META, true).setMeta("addToHistory", false);
 }
@@ -264,7 +302,8 @@ export const ChalkLeeTransientAnswerSpaceExtension = Extension.create({
         // Before printing or putting out: whatever waits, and whatever a view made again since did not see.
         flushers.set(view, sync);
         // The editor makes its plugins' views again as it changes its plugins: the room still follows the paper.
-        if (transientRoomsKey.getState(view.state)?.rooms || stemsHoldRooms(view.state.doc)) soon();
+        if (preparedRooms.delete(view.state)) synced = view.state.doc;
+        else if (transientRoomsKey.getState(view.state)?.rooms || stemsHoldRooms(view.state.doc)) soon();
         return {
           update(current, previous) {
             const now = transientRoomsKey.getState(current.state), before = transientRoomsKey.getState(previous);

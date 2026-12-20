@@ -12,6 +12,7 @@ import { type OpenTab, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE } from "
 import { createPaperAgentConnection, type DormantPaperView } from "../editor/dormantPaper";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { LoadingState, ErrorState } from "./viewStates";
+import { DocumentViewControls } from "./DocumentViewControls";
 import { afterNextPaint } from "./afterNextPaint";
 
 const loadChalkLeeEditor = () => import("../editor/ChalkLeeEditor");
@@ -51,12 +52,15 @@ export function prepareDocumentViewer(kind: DocumentKind, original = false) {
   if (isLatexKind(kind)) return loadLatexViewer();
 }
 
-export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, visible = active, showToolbar, readOnly, original, banner, split, libraryBeside, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
+export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, active, visible = active, resizing, showControls, showToolbar, readOnly, original, banner, split, libraryBeside, markdownConversion, onMarkdownPaper, onActiveRuntime, onRetry, onDirtyChange, onSaved, onFigureActivity, onOpenAiSettings, onOpenConnectionSettings }: {
   tab: OpenTab;
   /** The document the window's keys, properties and insertions go to. */
   active: boolean;
   /** On screen: in a split, the document beside the active one is too. */
   visible?: boolean;
+  resizing?: boolean;
+  /** Workspace controls follow this viewer directly. A standalone document has a separate status bar. */
+  showControls?: boolean;
   showToolbar: boolean;
   /** A Markdown converted to ChalkLee as it is now: an original, read but no longer edited. */
   readOnly?: boolean;
@@ -73,7 +77,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   markdownConversion?: MarkdownConversion;
   /** Whether the Markdown open here reads like a paper for students. */
   onMarkdownPaper?(filePath: string, paper: boolean): void;
-  onActiveRuntime(runtime: ActivePreviewRuntime): void;
+  onActiveRuntime(runtime: ActivePreviewRuntime | null): void;
   onRetry(file: WorkspaceFileNode): void;
   onDirtyChange(fileId: string, dirty: boolean): void;
   onSaved(fileId: string, result: WriteDocumentResult, automatic: boolean): void;
@@ -125,18 +129,25 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   const handleFigureActivity = useCallback((activity: FigureActivity) => onFigureActivity?.(tab.file.fileId, activity), [onFigureActivity, tab.file.fileId]);
   const handlePaperLike = useCallback((paper: boolean) => onMarkdownPaper?.(tab.file.path, paper), [onMarkdownPaper, tab.file.path]);
 
-  // Only a real change reaches the app. React can hand back an equal state as a new object on every render while an
-  // earlier update waits, and answering each with an app update re-renders this pane again, without end.
-  const publishedRef = useRef<{ runtime: ActivePreviewRuntime; to: typeof onActiveRuntime } | null>(null);
+  // Scrolling and zooming update just this pane. Only the standalone status bar needs every view change
+  // at the window level. The workspace uses the page count for navigation and the scan flag for conversion.
+  const publishedRef = useRef<ActivePreviewRuntime | null>(null);
   useLayoutEffect(() => {
-    if (!visible) { publishedRef.current = null; return; }
+    if (!visible) return;
+    return () => {
+      publishedRef.current = null;
+      onActiveRuntime(null);
+    };
+  }, [visible, onActiveRuntime]);
+  useLayoutEffect(() => {
+    if (!visible) return;
     const last = publishedRef.current;
-    if (last && last.to === onActiveRuntime && last.runtime.fileId === tab.file.fileId && last.runtime.controller === controller
-      && outlinesEqual(last.runtime.outline, outline) && previewStatesEqual(last.runtime.state, state)) return;
+    if (last && last.fileId === tab.file.fileId && last.controller === controller && outlinesEqual(last.outline, outline)
+      && (showControls ? last.state.pageCount === state.pageCount && last.state.scanned === state.scanned : previewStatesEqual(last.state, state))) return;
     const runtime = { fileId: tab.file.fileId, state, controller, outline };
-    publishedRef.current = { runtime, to: onActiveRuntime };
+    publishedRef.current = runtime;
     onActiveRuntime(runtime);
-  }, [visible, controller, onActiveRuntime, outline, state, tab.file.fileId]);
+  }, [visible, controller, onActiveRuntime, outline, state, tab.file.fileId, showControls]);
 
   useEffect(() => {
     if (visible && usesPagedTextViewer(tab.file.extension)) setDocxMounted(true);
@@ -236,9 +247,10 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
         ) : isHtmlKind(tab.file.extension) ? (
           <HtmlViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         ) : (
-          <PdfViewer data={content.bytes} active={visible} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
+          <PdfViewer data={content.bytes} active={visible} resizing={resizing} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         )}
       </Suspense> : null}
+      {visible && showControls ? <DocumentViewControls file={tab.file} state={state} controller={controller} original={original} /> : null}
     </div>
   );
 });

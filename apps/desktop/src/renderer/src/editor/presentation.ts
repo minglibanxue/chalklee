@@ -96,7 +96,8 @@ export function presentChalkLeePaper(
   pageCount: number,
   startPage = 1,
   onEnd?: () => void,
-  onOpenWhiteboard?: (questionId: string | null, resumePresentation: () => void) => void
+  onOpenWhiteboard?: (questionId: string | null, resumePresentation: () => void) => void,
+  presentPage?: (page?: number, ready?: () => void) => void
 ) {
   const overlay = document.createElement("div");
   overlay.className = "chalklee-presentation";
@@ -105,10 +106,15 @@ export function presentChalkLeePaper(
   overlay.setAttribute("aria-label", "放映");
   const stage = document.createElement("div");
   stage.className = "chalklee-presentation-stage";
-  const copy = paper.cloneNode(true) as HTMLElement;
-  copy.classList.add("chalklee-presentation-paper");
-  copy.querySelectorAll(EDITING_CONTROLS).forEach(control => control.remove());
-  copy.querySelectorAll("[contenteditable]").forEach(element => element.removeAttribute("contenteditable"));
+  const snapshot = () => {
+    const copy = paper.cloneNode(true) as HTMLElement;
+    copy.classList.add("chalklee-presentation-paper");
+    copy.querySelectorAll("[data-paper-measurement]").forEach(host => host.remove());
+    copy.querySelectorAll(EDITING_CONTROLS).forEach(control => control.remove());
+    copy.querySelectorAll("[contenteditable]").forEach(element => element.removeAttribute("contenteditable"));
+    return copy;
+  };
+  let copy = snapshot();
   stage.append(copy);
   const counter = document.createElement("output");
   counter.className = "chalklee-presentation-counter";
@@ -159,7 +165,19 @@ export function presentChalkLeePaper(
 
   let view: ChalkLeePresentationView = { page: Math.max(1, Math.min(pageCount, startPage)), top: 0 };
   let geometry = chalkLeePresentationGeometry({ width: 1, height: 1 }, page);
+  let requestedPage = view.page, copiedPage = view.page;
   const show = () => {
+    if (presentPage && requestedPage !== view.page) {
+      requestedPage = view.page;
+      presentPage(requestedPage, () => {
+        copiedPage = requestedPage;
+        copy = snapshot();
+        stage.replaceChildren(copy);
+        show();
+      });
+    }
+    // Keep the previous slide on screen until the new page has been laid out.
+    if (copiedPage !== view.page && presentPage) return;
     geometry = chalkLeePresentationGeometry({ width: overlay.clientWidth, height: overlay.clientHeight }, page);
     view = { page: view.page, top: Math.max(0, Math.min(geometry.overflow, view.top)) };
     stage.style.width = `${geometry.width}px`;
@@ -180,6 +198,7 @@ export function presentChalkLeePaper(
     document.removeEventListener("fullscreenchange", leftFullscreen);
     if (document.fullscreenElement === overlay) void document.exitFullscreen().catch(() => undefined);
     overlay.remove();
+    presentPage?.();
     onEnd?.();
   };
   const leftFullscreen = () => { if (!document.fullscreenElement && !pausedForWhiteboard) end(); };

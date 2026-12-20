@@ -77,7 +77,12 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   const scheduleRef = useRef<(() => void) | null>(null);
   const hasOutline = outline.length > 0;
   const marks = useMemo(() => railMarks(outline, available / MIN_STEP || (windowed ? 1 : 0)), [outline, available]);
-  const marksRef = useRef(marks);
+  const lineById = useMemo(() => {
+    const lines = new Map<string, number>();
+    marks.forEach((mark, index) => { for (const item of mark.items) lines.set(item.id, index); });
+    return lines;
+  }, [marks]);
+  const linesRef = useRef(lineById);
   const step = railStep(available, marks.reduce((sum, mark) => sum + (mark.heading ? HEADING_WEIGHT : 1), 0));
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
@@ -114,13 +119,13 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
   };
 
   useLayoutEffect(() => {
-    marksRef.current = marks;
+    linesRef.current = lineById;
     outlineRef.current = outline;
     const measured = measurementRef.current;
     const compatible = measured?.scroller === scroller && sameOutlineLocations(measured.outline, outline) ? measured : null;
-    paintRailVisibility(trackRef.current, cardRef.current, marks, compatible);
+    paintRailVisibility(trackRef.current, cardRef.current, lineById, compatible);
     if (!compatible) scheduleRef.current?.();
-  }, [marks, outline, scroller, showEntries]);
+  }, [lineById, outline, scroller, showEntries]);
 
   useLayoutEffect(() => {
     if (!scroller || !hasOutline) return;
@@ -137,7 +142,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
           const elements = index && sameOutlineLocations(index.outline, outline) ? index.elements : findOutlineElements(scroller, outline);
           index = { outline, elements };
         }
-        const inView = measureOutlineVisibility(scroller, outline, index.elements);
+        const inView = measureOutlineVisibility(scroller, index.elements);
         const height = scroller.clientHeight - RAIL_INSET_PX * 2;
         const track = trackRef.current;
         const active: DOMRect[] = [];
@@ -147,7 +152,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
         const yielding = Boolean(track && active.length && railYields(track.getBoundingClientRect(), active));
         measurementRef.current = { scroller, outline, inView, yielding };
         // Only line packing affects the React tree. Scroll highlights are paint.
-        paintRailVisibility(track, cardRef.current, marksRef.current, measurementRef.current);
+        paintRailVisibility(track, cardRef.current, linesRef.current, measurementRef.current);
         if (availableRef.current !== height) {
           availableRef.current = height;
           setAvailable(height);
@@ -309,19 +314,23 @@ function sameOutlineLocations(a: readonly OutlineItem[], b: readonly OutlineItem
   return a === b || (a.length === b.length && a.every((item, index) => {
     const next = b[index];
     return item.id === next.id && item.blankId === next.blankId && item.groupId === next.groupId
-      && item.kind === next.kind && item.level === next.level && item.parentId === next.parentId;
+      && item.kind === next.kind && item.level === next.level && item.parentId === next.parentId && item.headingBlock === next.headingBlock;
   }));
 }
 
 function paintRailVisibility(
-  track: HTMLElement | null, card: HTMLElement | null, marks: readonly RailMark[], measured: RailMeasurement | null
+  track: HTMLElement | null, card: HTMLElement | null, lines: ReadonlyMap<string, number>, measured: RailMeasurement | null
 ) {
   const inView = measured?.inView ?? EMPTY_OUTLINE_IDS;
   track?.parentElement?.toggleAttribute("data-yielding", measured?.yielding ?? false);
   if (track) {
-    marks.forEach((mark, index) => {
-      track.children[index]?.toggleAttribute("data-in-view", mark.items.some(item => inView.has(item.id)));
-    });
+    const lit = new Set<number>();
+    for (const id of inView) {
+      const line = lines.get(id);
+      if (line !== undefined) lit.add(line);
+    }
+    const children = track.children;
+    for (let i = 0; i < children.length; i++) children[i].toggleAttribute("data-in-view", lit.has(i));
   }
   if (card) {
     for (const entry of card.getElementsByClassName("question-entry")) {
@@ -332,22 +341,45 @@ function paintRailVisibility(
 
 const MEASUREMENT = "[data-paper-measurement]";
 const OUTLINE_TARGET = "[data-node-id]";
-type OutlineElements = Map<string, Set<HTMLElement>>;
+// Keep the lookup for the whole paper, but walk only mounted targets on each scroll. One passage
+// can stand for several questions, and a node broken across pages can have several mounted pieces.
+interface OutlineElements {
+  items: Map<string, OutlineItem>;
+  headings: OutlineItem[];
+  aliases: Map<string, OutlineItem[]>;
+  mounted: Map<string, Set<HTMLElement>>;
+}
+
+function addTarget(index: OutlineElements, id: string, node: HTMLElement) {
+  let pieces = index.mounted.get(id);
+  if (!pieces) index.mounted.set(id, pieces = new Set());
+  pieces.add(node);
+}
+
+function removeTarget(index: OutlineElements, id: string, node: HTMLElement) {
+  const pieces = index.mounted.get(id);
+  if (!pieces?.delete(node)) return false;
+  if (!pieces.size) index.mounted.delete(id);
+  return true;
+}
 
 function findOutlineElements(scroller: HTMLElement, outline: readonly OutlineItem[]): OutlineElements {
-  const elements: OutlineElements = new Map();
+  const index: OutlineElements = { items: new Map(), headings: [], aliases: new Map(), mounted: new Map() };
   for (const item of outline) {
-    for (const id of [item.id, item.blankId, item.groupId]) {
-      if (id && !elements.has(id)) elements.set(id, new Set());
+    index.items.set(item.id, item);
+    if (item.kind !== "question") index.headings.push(item);
+    for (const id of [item.blankId, item.groupId]) {
+      if (!id) continue;
+      const aliases = index.aliases.get(id);
+      if (aliases) aliases.push(item);
+      else index.aliases.set(id, [item]);
     }
   }
-  // A node broken across pages shows as several pieces carrying the same id.
   for (const element of scroller.querySelectorAll<HTMLElement>(OUTLINE_TARGET)) {
-    if (element.closest?.(MEASUREMENT)) continue;
     const id = element.dataset.nodeId;
-    if (id) elements.get(id)?.add(element);
+    if (id && (index.items.has(id) || index.aliases.has(id)) && !element.closest?.(MEASUREMENT)) addTarget(index, id, element);
   }
-  return elements;
+  return index;
 }
 
 // Editing an image, paragraph or formula replaces nodes with their own IDs.
@@ -357,13 +389,13 @@ function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], ele
   let changed = false;
   const update = (element: HTMLElement) => {
     const id = element.getAttribute("data-node-id");
-    const targets = id && elements?.get(id);
+    const target = id && elements && (elements.items.has(id) || elements.aliases.has(id));
     const control = element.matches(CONTROL_TARGET);
-    if (!targets && !control) return;
+    if (!target && !control) return;
     const present = scroller.contains(element);
-    if (targets) {
-      if (present) targets.add(element);
-      else targets.delete(element);
+    if (target) {
+      if (present) addTarget(elements, id, element);
+      else removeTarget(elements, id, element);
     }
     if (control) {
       if (present) controls.add(element);
@@ -375,7 +407,7 @@ function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], ele
     if ((record.target as HTMLElement).closest?.(MEASUREMENT)) continue;
     if (record.type === "attributes") {
       const target = record.target as HTMLElement;
-      if (record.oldValue && elements?.get(record.oldValue)?.delete(target)) changed = true;
+      if (record.oldValue && elements && removeTarget(elements, record.oldValue, target)) changed = true;
       update(target);
     } else if (record.type === "childList") {
       for (const node of [...record.removedNodes, ...record.addedNodes]) {
@@ -397,13 +429,13 @@ function updateRailTargets(scroller: HTMLElement, records: MutationRecord[], ele
  * is answered in its passage (a grammar fill, sentence completion …) counts by its blank, or else by the passage.
  */
 export function visibleOutlineIds(scroller: HTMLElement, outline: readonly OutlineItem[]): Set<string> {
-  return measureOutlineVisibility(scroller, outline, findOutlineElements(scroller, outline));
+  return measureOutlineVisibility(scroller, findOutlineElements(scroller, outline));
 }
 
-function measureOutlineVisibility(scroller: HTMLElement, outline: readonly OutlineItem[], elements: OutlineElements): Set<string> {
+function measureOutlineVisibility(scroller: HTMLElement, { items, headings, aliases, mounted }: OutlineElements): Set<string> {
   const bounds = scroller.getBoundingClientRect();
   const geometry = new Map<string, { top: number; visible: boolean }>();
-  for (const [id, nodes] of elements) {
+  for (const [id, nodes] of mounted) {
     let top = Infinity;
     let visible = false;
     for (const node of nodes) {
@@ -421,9 +453,8 @@ function measureOutlineVisibility(scroller: HTMLElement, outline: readonly Outli
   const firstBlock = Number(scroller.querySelector<HTMLElement>(".chalklee-editor-content, [data-paper-from]")?.dataset.paperFrom);
   const sectionsInView = new Set<string>();
   const nextSections: { level: number; top: number }[] = [];
-  for (let index = outline.length - 1; index >= 0; index--) {
-    const item = outline[index];
-    if (item.kind === "question") continue;
+  for (let index = headings.length - 1; index >= 0; index--) {
+    const item = headings[index];
     // The currently visible paragraphs can belong to an unmounted section.
     const top = geometry.get(item.id)?.top ?? (item.headingBlock !== undefined && item.headingBlock < firstBlock ? -Infinity : undefined);
     if (top === undefined) continue;
@@ -433,11 +464,19 @@ function measureOutlineVisibility(scroller: HTMLElement, outline: readonly Outli
     nextSections.push({ level: item.level, top });
   }
   const shown = (id: string | undefined) => id ? geometry.get(id)?.visible : undefined;
-  const parents = new Map(outline.map(item => [item.id, item.parentId]));
   const visible = new Set<string>();
-  for (const item of outline) {
-    if (!sectionsInView.has(item.id) && !(shown(item.id) ?? shown(item.blankId) ?? shown(item.groupId))) continue;
-    for (let id: string | undefined = item.id; id && !visible.has(id); id = parents.get(id)) visible.add(id);
+  const include = (item: OutlineItem) => {
+    for (let id: string | undefined = item.id; id && !visible.has(id); id = items.get(id)?.parentId) visible.add(id);
+  };
+  for (const heading of headings) if (sectionsInView.has(heading.id)) include(heading);
+  for (const [id, rect] of geometry) {
+    if (!rect.visible) continue;
+    const item = items.get(id);
+    if (item) include(item);
+    // A visible passage counts only for questions without a more specific box, even if that box is off screen.
+    for (const alias of aliases.get(id) ?? []) {
+      if (shown(alias.id) ?? shown(alias.blankId) ?? shown(alias.groupId)) include(alias);
+    }
   }
   return visible;
 }

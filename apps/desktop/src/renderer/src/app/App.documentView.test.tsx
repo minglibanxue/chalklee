@@ -45,7 +45,7 @@ let root: Root;
 let storage: Map<string, string>;
 let desktopOpenListener: ((request: DesktopDocumentOpenRequest) => void) | undefined;
 let deferChalkLeePagination = false;
-let reportMockPagination: (state: { pageCount: number }) => void;
+let reportMockPagination: (state: { pageCount?: number; currentPage?: number; zoom?: number }) => void;
 const goToPage = vi.fn();
 const openDocumentInApp = vi.fn(async () => {});
 const reportDocumentOpened = vi.fn();
@@ -147,12 +147,12 @@ it("stops using a closed preview even when its toolbar commands are retained", a
   );
 
   await act(async () => { renderPane("original"); });
-  const previous = onActiveRuntime.mock.lastCall![0].controller!;
+  const previous = onActiveRuntime.mock.lastCall![0]!.controller!;
   previous.goToPage(2);
 
   await act(async () => { renderPane("replacement"); });
   previous.goToPage(3);
-  onActiveRuntime.mock.lastCall![0].controller!.goToPage(4);
+  onActiveRuntime.mock.lastCall![0]!.controller!.goToPage(4);
   expect(goToPage.mock.calls).toEqual([[2], [4]]);
 });
 
@@ -820,6 +820,28 @@ describe("independent browser document view", () => {
       expect(shown()).toEqual([other.path]);
       expect(document.querySelector(`[data-editor-path="${target.path}"]`) === editor).toBe(true);
       expect(tabNamed("目标 文档").classList.contains("dirty")).toBe(true);
+    });
+
+    it("keeps both papers' page and zoom controls live through a swap", async () => {
+      await mount(false);
+      const left = reportMockPagination;
+      await click(inEditor(target.path, "分屏"));
+      await click(Array.from(document.querySelectorAll(".split-start-page .start-page-recent-list button")).find(row => row.textContent?.includes("另一个")));
+      const right = reportMockPagination;
+      const readings = (path: string) => {
+        const pane = document.querySelector(`[data-editor-path="${path}"]`)!.closest(".unified-document-frame")!;
+        return [pane.querySelector(".app-global-status-page-label")?.textContent, pane.querySelector<HTMLInputElement>(".app-global-zoom-value")?.value];
+      };
+      await act(async () => {
+        left({ currentPage: 2, zoom: 75 });
+        right({ currentPage: 1, zoom: 115 });
+      });
+      expect(readings(target.path)).toEqual(["2 / 2", "75%"]);
+      expect(readings(other.path)).toEqual(["1 / 2", "115%"]);
+      await click(document.querySelector('[aria-label="左右交换"]'));
+      await act(async () => { right({ currentPage: 2, zoom: 90 }); });
+      expect(readings(target.path)).toEqual(["2 / 2", "75%"]);
+      expect(readings(other.path)).toEqual(["2 / 2", "90%"]);
     });
 
     it("keeps the document current beside several searches, each closed on its own", async () => {

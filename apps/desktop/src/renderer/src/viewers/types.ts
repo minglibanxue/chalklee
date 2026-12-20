@@ -32,6 +32,7 @@ export interface OutlineItem {
 }
 
 export function outlinesEqual(current: OutlineItem[], next: OutlineItem[]): boolean {
+  if (current === next) return true;
   return current.length === next.length && current.every((item, index) => {
     const candidate = next[index];
     return candidate !== undefined

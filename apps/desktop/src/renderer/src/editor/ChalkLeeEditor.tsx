@@ -46,7 +46,7 @@ import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts,
   chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeClassKey, chalkLeeClassKind, chalkLeeClassOfKind, chalkLeeDocumentCategories, chalkLeeSetQuestionsCategoryTransaction
 } from "./questionCategories";
-import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, yieldToEditorInput, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
+import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, chalkLeeContentForLayout, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, yieldToEditorInput, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT } from "./answerSpaceInsert";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -154,7 +154,7 @@ import { chalkLeeCaretIn, chalkLeeCaretKindLookTransaction, chalkLeeKindLookWord
 import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutAppliedBody, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument } from "../../../shared/document/layoutSample";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxKindPreview, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
-import { ChalkLeePageDecorationLayer, ChalkLeeRunningLines } from "./ChalkLeeRunningLines";
+import { ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, usePaperPageRange } from "./ChalkLeeRunningLines";
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
@@ -163,7 +163,7 @@ import { prepareEditorContent, prepareInsertedEditorContent } from "./editorCont
 import { base64, ChalkLeeImageDisplayContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
 import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
-import { pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
+import { paperSheetGeometry, pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
 import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
@@ -180,7 +180,7 @@ import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantS
 import { normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
-import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
+import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, initialPaperWithRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeExistingPictureEdit } from "./paragraphEdits";
 import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
@@ -350,17 +350,6 @@ function selectionNodeIds(selection: EditorState["selection"]): string[] {
 }
 
 const QUESTION_PICK_ESCAPE_KEY = new PluginKey("chalkLeeQuestionPickEscape");
-
-// Keep one physical sheet per page for scrolling, page lookup and print.
-// When the page count changes React only reconciles the affected batches.
-const SHEETS_PER_BATCH = 32;
-const PaperSheets = memo(function PaperSheets({ start, count, background, height }: {
-  start: number; count: number; background: React.CSSProperties; height: number;
-}) {
-  return <>{Array.from({ length: count }, (_, i) =>
-    <div key={start + i} className="chalklee-paper-sheet" style={{ ...background, top: (start + i) * (height + DOCUMENT_PAGE_GAP_PX) }} />
-  )}</>;
-});
 
 export const ChalkLeeEditorPane = memo(function ChalkLeeEditorPane({ data, onError, ...props }: ChalkLeeEditorProps & { data: ArrayBuffer }) {
   const [editableArchive, setEditableArchive] = useState<EditableChalkLeeArchive | null>(null);
@@ -716,6 +705,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [onOutline]);
   useEffect(() => () => window.clearTimeout(textUiTimerRef.current), []);
 
+  const transientRooms = useCallback<ChalkLeeTransientRooms>(doc => studentAnswerRooms(
+    { ...archiveRef.current.document, content: chalkLeeContentForLayout(doc) as ChalkLeeRootNode }, { answers: false, analysis: false }), []);
   const editor = useEditor({
     injectCSS: false,
     // Start after React commits the tab. A suspended render can outlive Tiptap's initial destroy timer.
@@ -726,8 +717,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       installNodeViewPortals(nextEditor);
       const layout = editorContent.attrs?.runtimeLayout;
       if (!isSample && !initialSolutionVisibility && !designSource && !layout?.cover && !layout?.tableOfContents
-        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent))
-        virtualizePaper(nextEditor, editorContent);
+        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent)) {
+        const output = paperViewOptions(paperView, initialTeacherContent);
+        const giveRoom = !layoutSample && output.answerSpace !== false && outputAnswerSpaceByDefault(initialTeacherContent, output);
+        virtualizePaper(nextEditor, editorContent, giveRoom ? (doc, plugins) => initialPaperWithRooms(doc, plugins, transientRooms,
+          paperSettings.subject ?? questionSubjectFrom(chalkLeePaperLead(doc, archive.document.metadata.title), "", "")) : undefined);
+      }
     },
     onDestroy: () => {
       // Pictures redrawn on after the document is closed still need their originals; they are let go of afterwards.
@@ -873,7 +868,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (current.view.hasFocus()) setCaretPlaced(true);
     },
     onFocus: () => setCaretPlaced(true),
-    editorProps: {
+    // Keep pane resizing and page counter renders from reapplying the editor's
+    // props and recalculating decorations for the same document and selection.
+    editorProps: useMemo<Editor["options"]["editorProps"]>(() => ({
       attributes: {
         class: "chalklee-editor-content",
         spellcheck: isSample ? "false" : "true",
@@ -1017,7 +1014,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         }, 0);
         return true;
       }
-    }
+    }), [isSample, updatePaperView])
   });
 
   const background = pageAppearance.background;
@@ -1080,8 +1077,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const showAiMarks = shownOutput.aiMarks !== false;
   // The room the paper gives worked questions while it prints no solutions under them, on the paper as it prints.
   const transientRoomsShown = showAnswerSpace && !layoutSample && outputAnswerSpaceByDefault(solutionsPresent, shownOutput);
-  const transientRooms = useCallback<ChalkLeeTransientRooms>(doc => studentAnswerRooms(
-    { ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(doc.toJSON()) as ChalkLeeRootNode }, { answers: false, analysis: false }), []);
   useEffect(() => {
     if (editor && !editor.isDestroyed) setChalkLeeTransientRooms(editor, transientRoomsShown ? transientRooms : null);
   }, [editor, transientRooms, transientRoomsShown]);
@@ -2429,8 +2424,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     let page: number | null = null;
     try {
       const top = editor.view.coordsAtPos(target.position).top;
-      const sheets = Array.from(paperRef.current?.querySelectorAll<HTMLElement>(".chalklee-paper-sheet") ?? []);
-      sheets.forEach((sheet, index) => { if (sheet.getBoundingClientRect().top <= top + .5) page = index + 1; });
+      const paper = paperRef.current;
+      if (paper) page = paperSheetGeometry(paper, pageAppearanceRef.current, pageMetricsRef.current.pageCount).pageAt(top);
     } catch { /* not laid out yet */ }
     askAssistant({
       filePath,
@@ -3410,13 +3405,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
         currentPage = pageCount;
       } else {
-        const sheets = paperSheetsRef.current?.getElementsByClassName("chalklee-paper-sheet");
-        if (sheets && sheets.length > 1) {
-          const { top, bottom } = scroller.getBoundingClientRect();
-          const halfGap = DOCUMENT_PAGE_GAP_PX * chalkLeeElementScale(paper) / 2;
-          currentPage = currentChalkLeeViewportPage(top, bottom, Math.min(pageCount, sheets.length),
-            page => sheets[page - 1].getBoundingClientRect().top - halfGap);
-        }
+        const sheets = paperSheetGeometry(paper, pageAppearanceRef.current, pageCount);
+        const { top, bottom } = scroller.getBoundingClientRect();
+        const halfGap = DOCUMENT_PAGE_GAP_PX * sheets.scale / 2;
+        currentPage = currentChalkLeeViewportPage(top, bottom, pageCount, page => sheets.top(page - 1) - halfGap);
       }
     }
     pageMetricsRef.current = { currentPage, pageCount };
@@ -3986,10 +3978,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         pageMetricsRef.current.pageCount,
         pageMetricsRef.current.currentPage,
         undefined,
-        openWhiteboard ? (questionId, resume) => openDocumentQuestionInWhiteboard(questionId, "presentation", resume) : undefined
+        openWhiteboard ? (questionId, resume) => openDocumentQuestionInWhiteboard(questionId, "presentation", resume) : undefined,
+        editor ? paperViewport(editor)?.present : undefined
       );
     }
-  }, [layoutDocument, openDocumentQuestionInWhiteboard, openWhiteboard, paginationReady]);
+  }, [editor, layoutDocument, openDocumentQuestionInWhiteboard, openWhiteboard, paginationReady]);
 
   // Save the reading position while the pane is visible: a hidden pane may
   // temporarily report no layout. Recreate only a pristine, quiescent model.
@@ -4660,14 +4653,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       });
       return blocks;
     },
-    layoutReport: () => editor && paperRef.current ? chalkLeeLayoutReport(paperRef.current, pageAppearanceRef.current, chalkLeeLayoutLabels(editor.state.doc)) : null,
+    layoutReport: () => editor && paperRef.current ? chalkLeeLayoutReport(paperRef.current, pageAppearanceRef.current, pageMetricsRef.current.pageCount, chalkLeeLayoutLabels(editor.state.doc)) : null,
     describeSelection: () => {
       if (!editor || editor.isDestroyed) return null;
       let page: number | null = null;
       try {
         const top = editor.view.coordsAtPos(editor.state.selection.from).top;
-        const sheets = Array.from(paperRef.current?.querySelectorAll<HTMLElement>(".chalklee-paper-sheet") ?? []);
-        sheets.forEach((sheet, index) => { if (sheet.getBoundingClientRect().top <= top + .5) page = index + 1; });
+        const paper = paperRef.current;
+        if (paper) page = paperSheetGeometry(paper, pageAppearanceRef.current, pageMetricsRef.current.pageCount).pageAt(top);
       } catch { /* not laid out yet */ }
       return { ...chalkLeeSelectionDescription(editor.state), page };
     },
@@ -4707,9 +4700,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!scroller || !paper) return;
       const page = Math.max(1, Math.min(pageMetricsRef.current.pageCount, Math.round(requestedPage)));
       const scrollerRect = scroller.getBoundingClientRect();
-      const sheet = paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheet")[page - 1];
-      if (!sheet) return;
-      const pageTopInScroll = scroller.scrollTop + sheet.getBoundingClientRect().top - scrollerRect.top;
+      const sheets = paperSheetGeometry(paper, pageAppearanceRef.current, pageMetricsRef.current.pageCount);
+      const pageTopInScroll = scroller.scrollTop + sheets.top(page - 1) - scrollerRect.top;
       scroller.scrollTo({ top: Math.max(0, pageTopInScroll - 14), behavior: "smooth" });
     },
     revealQuestion,
@@ -4900,14 +4892,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const pageMarginTop = layoutDocument.appearance.page.marginsPt.top * 4 / 3;
   // Changing the page count updates the surface without invalidating inherited
   // styles for every text run and formula in the editor.
-  const editorSurfaceStyle = useMemo(() => ({ clipPath: `var(--chalklee-mounted-pages, ${chalkLeePageContentClipPath(pageHeight, pageMarginTop, pageMetrics.pageCount)})` }),
-    [pageHeight, pageMarginTop, pageMetrics.pageCount]);
+  const sheetRange = usePaperPageRange(editor);
+  const windowed = Boolean(sheetRange);
+  const editorSurfaceStyle = useMemo(() => ({ clipPath: windowed
+    ? "var(--chalklee-mounted-pages, none)" : chalkLeePageContentClipPath(pageHeight, pageMarginTop, pageMetrics.pageCount) }),
+    [windowed, pageHeight, pageMarginTop, pageMetrics.pageCount]);
   const pageBackground = useMemo(() => pageBackgroundStyle(layoutDocument, backgroundUrl), [layoutDocument, backgroundUrl]);
-  const sheets = useMemo(() => Array.from({ length: Math.ceil(pageMetrics.pageCount / SHEETS_PER_BATCH) }, (_, index) => {
-    const start = index * SHEETS_PER_BATCH;
-    return <PaperSheets key={start} start={start} count={Math.min(SHEETS_PER_BATCH, pageMetrics.pageCount - start)}
-      background={pageBackground} height={pageHeight} />;
-  }), [pageMetrics.pageCount, pageBackground, pageHeight]);
   const { families: localFontFamilies, load: loadLocalFontFamilies } = useLocalFontFamilies();
   const activeTextStyle = editor?.getAttributes("textStyle") ?? {};
   const activeFontFamily = typeof activeTextStyle.fontFamily === "string" ? activeTextStyle.fontFamily : "";
@@ -5814,8 +5804,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               {designCss ? <style data-chalklee-design-sheet="">{designCss}</style> : null}
               {boxStylesCss ? <style data-chalklee-box-styles="">{boxStylesCss}</style> : null}
               <div ref={paperSheetsRef} className="chalklee-paper-sheets" aria-hidden="true">
-                {sheets}
-                <ChalkLeePageDecorationLayer layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle}
+                <ChalkLeePaperSheets editor={editor} pageCount={pageMetrics.pageCount} background={pageBackground} height={pageHeight} />
+                <ChalkLeePageDecorationLayer range={sheetRange} layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle}
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>
               <ChalkLeeInspectorContext.Provider value={sampleInspector}>
@@ -5860,7 +5850,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
               {/* A watermark over the body or the whole page is printed into the paper: multiplied over the text, the page
                   breaks' blank and the margins, it reads as under them all, and stays under the header and footer. */}
-              <ChalkLeePageDecorationLayer layout={inkLayout} page={layoutDocument.appearance.page} title={paperTitle}
+              <ChalkLeePageDecorationLayer range={sheetRange} layout={inkLayout} page={layoutDocument.appearance.page} title={paperTitle}
                 pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["page", "content"]} />
               <ChalkLeeRunningLines editor={editor} editable={Boolean(editor?.isEditable)} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement} guides={Boolean(typesetting || isSample)}

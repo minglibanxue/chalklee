@@ -1,7 +1,7 @@
 import { MIN_ISOLATED_PAPER_BLOCKS } from "./questionStripes";
 import type { Content, Editor, EditorEvents, JSONContent } from "@tiptap/core";
 import { Fragment, Schema, type Node } from "@tiptap/pm/model";
-import { EditorState, NodeSelection } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, type Plugin } from "@tiptap/pm/state";
 import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
 import { removedPaperQuestions } from "./questionNumberStep";
 import { paperBlockOffset } from "./paperRange";
@@ -24,12 +24,13 @@ function boundary(size: number) {
   return Object.defineProperty(node, "nodeSize", { value: size });
 }
 
-export function visiblePaperBlocks(doc: Node, from: number, to: number) {
+export function visiblePaperBlocks(doc: Node, from: number, to: number, tail?: Node | null) {
   const blocks = doc.content.content.slice(from, to);
   const start = paperBlockOffset(doc, from);
   const end = start + blocks.reduce((sum, block) => sum + block.nodeSize, 0);
   if (start) blocks.unshift(boundary(start));
-  if (end < doc.content.size) blocks.push(boundary(doc.content.size - end));
+  const rest = doc.content.size - end;
+  if (rest) blocks.push(tail?.type === boundaryType && tail.nodeSize === rest ? tail : boundary(rest));
   return { start, end, node: doc.copy(Fragment.fromArray(blocks)) };
 }
 
@@ -63,6 +64,7 @@ export type PaperViewport = {
   show(from: number, to: number, spansNextPage?: boolean): void;
   expand(): void;
   reveal?: (position: number, queue?: boolean) => boolean;
+  present?: (page?: number, ready?: () => void) => void;
   request: number;
   layout?: () => void;
 };
@@ -99,7 +101,7 @@ export function needsPaperViewport(doc: JSONContent) {
 
 /** Install before mounting. Never put an abbreviated revision into a save,
  * a command, a plugin's history, or a collaboration transaction. */
-export function virtualizePaper(editor: Editor, initial: Content) {
+export function virtualizePaper(editor: Editor, initial: Content, initialize?: (doc: Node, plugins: readonly Plugin[]) => EditorState) {
   const doc = editor.schema.nodeFromJSON(initial);
   // Mount the root before asking ProseMirror to construct any costly node
   // views. Publish its complete state synchronously in the same mount.
@@ -111,7 +113,8 @@ export function virtualizePaper(editor: Editor, initial: Content) {
       && typeof root.parseRange === "function" && typeof root.innerDeco?.locals === "function") {
       installViewport(editor, view, root);
     }
-    view.updateState(EditorState.create({ doc, plugins: view.state.plugins }));
+    const plugins = view.state.plugins;
+    view.updateState(initialize ? initialize(doc, plugins) : EditorState.create({ doc, plugins }));
     editor.setOptions({ content: initial });
   });
 }
@@ -128,7 +131,8 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     return update.call(this, doc, ...args);
   };
   let from = 0, to = 32, start = 0, end = 0, changed = true;
-  let spansNextPage = false;
+  let spansNextPage = false, tail: Node | null = null;
+  let overlap: [number, number] | undefined;
   const beforeTransaction = ({ transaction, nextState }: EditorEvents["beforeTransaction"]) => {
     if (!spansNextPage || nextState.doc === transaction.before) return;
     spansNextPage = false;
@@ -149,17 +153,24 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
   root.updateChildren = function (active, pos) {
     const doc = this.node, source = this.innerDeco;
     [from, to] = indices(doc);
-    const visible = visiblePaperBlocks(doc, from, to);
     if (view.dom.dataset.paperFrom !== String(from)) view.dom.dataset.paperFrom = String(from);
-    start = visible.start;
-    end = visible.end;
-    this.node = visible.node;
-    this.innerDeco = {
-      locals: () => source.locals(doc).filter(d => d.from >= start && d.to <= end && (d.from < end || end === doc.content.size)),
-      forChild: (at, child) => child.type === boundaryType ? DecorationSet.empty : source.forChild(at, child)
+    const render = (left: number, right: number) => {
+      const visible = visiblePaperBlocks(doc, left, right, tail);
+      tail = visible.node.lastChild?.type === boundaryType ? visible.node.lastChild : null;
+      start = visible.start;
+      end = visible.end;
+      this.node = visible.node;
+      this.innerDeco = {
+        locals: () => source.locals(doc).filter(d => d.from >= start && d.to <= end && (d.from < end || end === doc.content.size)),
+        forChild: (at, child) => child.type === boundaryType ? DecorationSet.empty : source.forChild(at, child)
+      };
+      updateChildren.call(this, active, pos);
     };
-    try { updateChildren.call(this, active, pos); }
-    finally { this.node = doc; this.innerDeco = source; changed = false; }
+    try {
+      // Reconcile both edges inside one view update, before synchronizing the DOM selection.
+      if (overlap) render(...overlap);
+      render(from, to);
+    } finally { this.node = doc; this.innerDeco = source; changed = false; }
   };
   // Re-parsing at an edge (paste, mobile input, or a browser-joined line)
   // must never interpret a boundary as deleted document content.
@@ -202,10 +213,16 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
       if (view.composing || view.isDestroyed) return;
       spansNextPage = overflow;
       if (from === left && to === right) return;
+      // Move one edge at a time when scrolling. With a stable trailing boundary ProseMirror
+      // can match the overlapping suffix by identity, keeping the pictures, formulas and caret
+      // on the pages that are still in view even when a whole page of blocks leaves the top.
+      if (from < left && left < to && to < right) overlap = [left, to];
+      if (left < from && from < right && right < to) overlap = [from, right];
       from = left;
       to = right;
       changed = true;
-      view.updateState(view.state);
+      try { view.updateState(view.state); }
+      finally { overlap = undefined; }
     },
     expand() {
       if (!windows.delete(editor)) return;

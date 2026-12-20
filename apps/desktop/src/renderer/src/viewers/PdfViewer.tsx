@@ -32,6 +32,7 @@ const PDF_SCROLLBAR_CORNER_PX = 10;
 interface PdfViewerProps extends ViewerCallbacks {
   data: ArrayBuffer;
   active: boolean;
+  resizing?: boolean;
   initialView?: Pick<PreviewState, "zoom" | "zoomMode" | "currentPage">;
 }
 
@@ -49,7 +50,7 @@ interface PdfZoomAnchor {
   pinTopEdge: boolean;
 }
 
-export function PdfViewer({ data, active, initialView, onController, onState, onOutline, onError }: PdfViewerProps) {
+export function PdfViewer({ data, active, resizing = false, initialView, onController, onState, onOutline, onError }: PdfViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const scrollbarXRef = useRef<HTMLDivElement>(null);
@@ -57,6 +58,13 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
   const initialViewRef = useRef(initialView);
   initialViewRef.current = initialView;
   const retainedScrollRef = useRef<{ top: number; left: number } | null>(null);
+  const pane = useRef({ active, resizing });
+  const fitPane = useRef<() => void>();
+  useLayoutEffect(() => {
+    pane.current = { active, resizing };
+    // Releasing the divider can leave the width unchanged since the last observer notification.
+    if (!active || !resizing) fitPane.current?.();
+  }, [active, resizing]);
   const releaseOffscreenCanvases = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
@@ -115,6 +123,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     };
 
     const applyManualZoom = (percent: number, anchor: PdfZoomAnchor | null) => {
+      clearPreview();
       const previousScale = pdfViewer.currentScale;
       const scrollLeft = container.scrollLeft;
       const scrollTop = container.scrollTop;
@@ -294,18 +303,50 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     const handleFramePagesInit = () => attachFrameLayers();
     eventBus.on("pagesinit", handleFramePagesInit);
 
-    let observedWidth = container.clientWidth;
+    let fittedWidth = container.clientWidth;
+    let previewing = false;
+    const clearPreview = () => {
+      if (!previewing) return;
+      previewing = false;
+      viewerElement.style.removeProperty("width");
+      viewerElement.style.removeProperty("transform");
+      viewerElement.style.removeProperty("transform-origin");
+      if (!disposed) onState({ zoom: Math.round(pdfViewer.currentScale * 100) });
+    };
+    const fit = () => {
+      if (!pane.current.active) { clearPreview(); return; }
+      const width = container.clientWidth;
+      if (!width || !pdfViewer.pagesCount) { clearPreview(); return; }
+      if (!previewing && width === fittedWidth) return;
+      flushWheelZoom();
+      if (pdfViewer.currentScaleValue !== "page-width") {
+        clearPreview();
+        fittedWidth = width;
+        return;
+      }
+      // Fitting pdf.js resizes every page. During a divider drag, scale the existing pages around
+      // the top of the viewport and leave their layout and canvases alone until release.
+      if (pane.current.resizing && fittedWidth > 0) {
+        previewing = true;
+        const ratio = width / fittedWidth;
+        const top = container.scrollTop;
+        viewerElement.style.width = fittedWidth + "px";
+        viewerElement.style.transformOrigin = "left " + top + "px";
+        viewerElement.style.transform = "scale(" + ratio + ")";
+        onState({ zoom: Math.round(pdfViewer.currentScale * ratio * 100) });
+        return;
+      }
+      const atTop = container.scrollTop <= 0.5;
+      clearPreview();
+      fittedWidth = width;
+      pdfViewer.currentScaleValue = "page-width";
+      if (atTop) container.scrollTop = 0;
+    };
+    fitPane.current = fit;
     const scrollbars = attachOverlayScrollbars(container, viewerElement, scrollbarX, scrollbarY, {
       cornerPx: PDF_SCROLLBAR_CORNER_PX,
       beforeDrag: finishWheelZoom,
-      onResize() {
-        // pdf.js fits the width only when asked. Refit after a window or sidebar resize.
-        const width = container.clientWidth;
-        if (width <= 0 || width === observedWidth) return;
-        observedWidth = width;
-        flushWheelZoom();
-        if (pdfViewer.pagesCount && pdfViewer.currentScaleValue === "page-width") pdfViewer.currentScaleValue = "page-width";
-      }
+      onResize: fit
     });
 
     let loadedDocument: PDFDocumentProxy | null = null;
@@ -412,6 +453,8 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
         finishWheelZoom();
         controlGestureActive = false;
         controlAnchor = null;
+        clearPreview();
+        fittedWidth = container.clientWidth;
         pdfViewer.currentScaleValue = "page-width";
         onState({ zoomMode: "fit-width" });
       },
@@ -481,6 +524,7 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
     };
 
     const handlePagesInit = () => {
+      fittedWidth = container.clientWidth;
       if (restoredView?.zoomMode === "manual") pdfViewer.currentScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, restoredView.zoom)) / 100;
       else pdfViewer.currentScaleValue = "page-width";
       const page = Math.max(1, Math.min(pdfViewer.pagesCount, restoredView?.currentPage ?? 1));
@@ -546,6 +590,8 @@ export function PdfViewer({ data, active, initialView, onController, onState, on
       disposed = true;
       loadedDocument = null;
       releaseOffscreenCanvases.current = null;
+      fitPane.current = undefined;
+      clearPreview();
       onController(null);
       eventBus.off("pagesinit", handlePagesInit);
       eventBus.off("pagechanging", handlePageChanging);

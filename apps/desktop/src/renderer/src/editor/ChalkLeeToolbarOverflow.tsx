@@ -7,7 +7,8 @@ import {
   sameChalkLeeToolbarOverflow,
   type ChalkLeeToolbarCollapseLevel,
   type ChalkLeeToolbarItemId,
-  type ChalkLeeToolbarOverflowItem
+  type ChalkLeeToolbarOverflowItem,
+  type ChalkLeeToolbarOverflowMetrics
 } from "./toolbar";
 
 export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>, rowRef: RefObject<HTMLDivElement>, reveal: (open: boolean) => void, layoutKey?: unknown) {
@@ -22,13 +23,11 @@ export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>
       const style = getComputedStyle(element);
       return element.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
     };
-    const update = () => {
-      if (row.clientWidth <= 0) return; // Inactive document tabs have no layout.
+    const measure = () => {
       // Measure every live control, including folded ones, with current container
       // styles. Restore before paint; stale widths otherwise lose controls on resize.
       toolbar.dataset.measuring = "true";
       try {
-        const rowStyle = getComputedStyle(row);
         const items: Partial<Record<ChalkLeeToolbarItemId, number>> = {};
         const separators: Record<string, number> = {};
         const gaps: Record<string, number> = {};
@@ -40,38 +39,48 @@ export function useChalkLeeToolbarOverflow(toolbarRef: RefObject<HTMLDivElement>
           gaps[id] = parseFloat(getComputedStyle(element.parentElement!).columnGap) || 0;
           separators[id] = readBox(element) + gaps[id];
         });
-        const spacer = row.querySelector(".chalklee-toolbar-spacer");
-        const metrics = {
-          availableWidth: row.getBoundingClientRect().width,
+        return {
           pinnedWidth: readBox(row.querySelector(".chalklee-toolbar-file-group"))
             + readBox(row.querySelector(".chalklee-toolbar-history-group"))
             + readBox(row.querySelector(".chalklee-toolbar-source-group")),
           overflowButtonWidth: readBox(row.querySelector(".chalklee-toolbar-overflow-menu")),
-          paddingWidth: (parseFloat(rowStyle.paddingLeft) || 0) + (parseFloat(rowStyle.paddingRight) || 0)
-            + (spacer ? parseFloat(getComputedStyle(spacer).minWidth) || 0 : 0),
           itemWidths: items,
           separatorWidths: separators,
           groupGaps: gaps
         };
-        const nextLevel = chalkLeeToolbarCollapseLevel(metrics);
-        // Staged folding precedes the second-row overflow; only level 3 spills.
-        const next = nextLevel === 3 ? chalkLeeToolbarHiddenItems(metrics) : [];
-        const focusedItem = document.activeElement?.closest<HTMLElement>("[data-toolbar-item]");
-        if (focusedItem && toolbar.contains(focusedItem) && next.includes(focusedItem.dataset.toolbarItem as ChalkLeeToolbarOverflowItem)) reveal(true);
-        setLevel(current => current === nextLevel ? current : nextLevel);
-        setHidden(current => sameChalkLeeToolbarOverflow(current, next) ? current : next);
       } finally {
         delete toolbar.dataset.measuring;
       }
     };
+    const spacer = row.querySelector(".chalklee-toolbar-spacer");
+    let controls: ReturnType<typeof measure> | undefined;
+    // While a divider moves, the row changes width every frame. Only unfold the controls to measure
+    // them again if their own sizes change (including the compact file group) or a font loads.
+    const update = (remeasure = true) => {
+      const availableWidth = row.getBoundingClientRect().width;
+      if (availableWidth <= 0) { controls = undefined; return; }
+      const rowStyle = getComputedStyle(row);
+      const paddingWidth = (parseFloat(rowStyle.paddingLeft) || 0) + (parseFloat(rowStyle.paddingRight) || 0)
+        + (spacer ? parseFloat(getComputedStyle(spacer).minWidth) || 0 : 0);
+      if (!controls || remeasure) controls = measure();
+      const metrics: ChalkLeeToolbarOverflowMetrics = { availableWidth, paddingWidth, ...controls };
+      const nextLevel = chalkLeeToolbarCollapseLevel(metrics);
+      // Staged folding precedes the second-row overflow; only level 3 spills.
+      const next = nextLevel === 3 ? chalkLeeToolbarHiddenItems(metrics) : [];
+      const focusedItem = document.activeElement?.closest<HTMLElement>("[data-toolbar-item]");
+      if (focusedItem && toolbar.contains(focusedItem) && next.includes(focusedItem.dataset.toolbarItem as ChalkLeeToolbarOverflowItem)) reveal(true);
+      setLevel(current => current === nextLevel ? current : nextLevel);
+      setHidden(current => sameChalkLeeToolbarOverflow(current, next) ? current : next);
+    };
     update();
-    const observer = new ResizeObserver(update);
+    const fontsLoaded = () => update();
+    const observer = new ResizeObserver(entries => update(entries.some(entry => entry.target !== row)));
     observer.observe(row);
     toolbar.querySelectorAll("[data-toolbar-item], .chalklee-toolbar-file-group, .chalklee-toolbar-history-group, .chalklee-toolbar-source-group").forEach(element => observer.observe(element));
-    document.fonts.addEventListener("loadingdone", update);
+    document.fonts.addEventListener("loadingdone", fontsLoaded);
     return () => {
       observer.disconnect();
-      document.fonts.removeEventListener("loadingdone", update);
+      document.fonts.removeEventListener("loadingdone", fontsLoaded);
     };
   }, [toolbarRef, rowRef, reveal, layoutKey]);
   return { hidden, level };

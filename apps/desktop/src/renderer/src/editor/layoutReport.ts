@@ -1,7 +1,8 @@
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { CHALKLEE_LAYOUT_REPORT_LIMIT, type ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
-import { chalkLeePageSizePt, measureChalkLeeGapHeightAbove } from "./pagination";
+import { paperSheetGeometry } from "./pageView";
+import { measureChalkLeeGapHeightAbove } from "./pagination";
 import { chalkLeeQuestionNames } from "./questionNames";
 
 /** How the teacher names each question and box: 第 3 题, 第 33–36 题, “注意”框 (questionNames.ts). */
@@ -14,34 +15,29 @@ export function chalkLeeLayoutLabels(doc: ProseMirrorNode): Map<string, string> 
 }
 
 /** Reads the pages the editor shows, which print as the same pages. */
-export function chalkLeeLayoutReport(paper: HTMLElement, page: ChalkLeePageAppearance, labels: ReadonlyMap<string, string>): ChalkLeeLayoutReport {
+export function chalkLeeLayoutReport(paper: HTMLElement, page: ChalkLeePageAppearance, pageCount: number, labels: ReadonlyMap<string, string>): ChalkLeeLayoutReport {
   const report: ChalkLeeLayoutReport = { used: [], split: [], strandedHeadings: [], tooWide: [] };
-  const sheets = Array.from(paper.querySelectorAll<HTMLElement>(".chalklee-paper-sheet")).map(sheet => sheet.getBoundingClientRect());
   const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
-  if (!sheets.length || !content) return report;
-  const scale = sheets[0].height / (chalkLeePageSizePt(page).height * 4 / 3);
+  if (!pageCount || !content) return report;
+  const sheets = paperSheetGeometry(paper, page, pageCount);
+  const { scale } = sheets;
   const margin = { top: page.marginsPt.top * 4 / 3 * scale, right: page.marginsPt.right * 4 / 3 * scale, bottom: page.marginsPt.bottom * 4 / 3 * scale, left: page.marginsPt.left * 4 / 3 * scale };
-  const body = sheets[0].height - margin.top - margin.bottom;
-  // A point in the band between two sheets belongs to the page above it.
-  const pageAt = (y: number) => {
-    let index = 0;
-    for (let i = 1; i < sheets.length; i++) if (sheets[i].top <= y + .5) index = i;
-    return index;
-  };
+  const body = sheets.height - margin.top - margin.bottom;
+  const pageAt = (y: number) => Math.max(0, sheets.indexAt(y));
   // Page gaps and the on-screen page-break marker take room only on screen.
   const visible = (element: Element) => {
     const rect = element.getBoundingClientRect();
     return rect.height > 0 && !element.closest(".chalklee-page-gap, [data-chalklee-page-break]") ? rect : null;
   };
 
-  const used = sheets.map(() => 0);
+  const used = new Array<number>(pageCount).fill(0);
   for (const element of content.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, img, table, [data-node-id]")) {
     const rect = visible(element);
     if (!rect) continue;
     const first = pageAt(rect.top);
     // Something running onto the next page is counted by its parts.
     if (pageAt(rect.bottom - 1) !== first) continue;
-    used[first] = Math.max(used[first], rect.bottom - sheets[first].top - margin.top);
+    used[first] = Math.max(used[first], rect.bottom - sheets.top(first) - margin.top);
   }
   report.used = used.map(value => Math.round(Math.min(1, Math.max(0, value / body)) * 100) / 100);
 
@@ -77,8 +73,7 @@ export function chalkLeeLayoutReport(paper: HTMLElement, page: ChalkLeePageAppea
   for (const element of content.querySelectorAll<HTMLElement>("img, table")) {
     const rect = visible(element), id = element.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
     if (!rect || !id || report.tooWide.length >= CHALKLEE_LAYOUT_REPORT_LIMIT) continue;
-    const sheet = sheets[pageAt(rect.top)];
-    if (rect.right > sheet.right - margin.right + 2 || rect.left < sheet.left + margin.left - 2) {
+    if (rect.right > sheets.right - margin.right + 2 || rect.left < sheets.left + margin.left - 2) {
       report.tooWide.push({ page: pageAt(rect.top) + 1, kind: element.matches("table") ? "table" : "image", id });
     }
   }

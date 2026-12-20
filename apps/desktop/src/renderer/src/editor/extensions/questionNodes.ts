@@ -1,5 +1,5 @@
-import { Extension, Node } from "@tiptap/core";
-import { ReactNodeViewRenderer, type ReactNodeViewRendererOptions } from "@tiptap/react";
+import { Extension, Node, type NodeViewRenderer } from "@tiptap/core";
+import { ReactNodeViewRenderer } from "@tiptap/react";
 import { AttrStep, ReplaceStep } from "@tiptap/pm/transform";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -58,20 +58,30 @@ export function chalkLeeQuestionStopEvent({ event }: { event: Event }) {
   return !event.type.startsWith("drag") && event.type !== "drop";
 }
 
-const questionNodeViewOptions: Partial<ReactNodeViewRendererOptions> = {
-  // A framed question's title on its top edge keeps room above it, as a box's does.
-  attrs: ({ node }) => {
-    const classFrame = node.attrs.runtimeClassFrame as ChalkLeeClassFrame | null;
-    return chalkLeeFrameWrapperAttrs({ runtimeFrame: classFrame?.frame ?? null, runtimeStyle: classFrame?.style ?? null }, "12pt");
-  },
-  stopEvent: chalkLeeQuestionStopEvent,
-  update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
-    if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
-      || chalkLeeFrameNumberOf(oldDecorations)?.name !== chalkLeeFrameNumberOf(newDecorations)?.name
-      || chalkLeeCategoryFixedOf(oldDecorations)?.text !== chalkLeeCategoryFixedOf(newDecorations)?.text
-      || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
-    return true;
-  }
+// A framed question's title on its top edge keeps room above it, as a box's does.
+function frameAttrs(node: ProseMirrorNode) {
+  const classFrame = node.attrs.runtimeClassFrame as ChalkLeeClassFrame | null;
+  return chalkLeeFrameWrapperAttrs({ runtimeFrame: classFrame?.frame ?? null, runtimeStyle: classFrame?.style ?? null }, "12pt");
+}
+
+const renderQuestion: NodeViewRenderer = props => {
+  // A dynamic attrs callback makes Tiptap collect every extension's HTML attributes for
+  // every question entering the viewport. Only the frame can change these two attributes.
+  const view = ReactNodeViewRenderer(QuestionNodeView, {
+    attrs: frameAttrs(props.node),
+    stopEvent: chalkLeeQuestionStopEvent,
+    update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
+      if (oldNode.attrs.runtimeClassFrame !== newNode.attrs.runtimeClassFrame && view.dom instanceof HTMLElement) {
+        for (const [name, value] of Object.entries(frameAttrs(newNode))) view.dom.setAttribute(name, value);
+      }
+      if (oldNode !== newNode && !plainQuestionStemEdit(oldNode, newNode)
+        || chalkLeeFrameNumberOf(oldDecorations)?.name !== chalkLeeFrameNumberOf(newDecorations)?.name
+        || chalkLeeCategoryFixedOf(oldDecorations)?.text !== chalkLeeCategoryFixedOf(newDecorations)?.text
+        || sameTypeMark(oldDecorations, newDecorations) === false) updateProps();
+      return true;
+    }
+  })(props);
+  return view;
 };
 
 const Question = Node.create({
@@ -107,7 +117,7 @@ const Question = Node.create({
     "data-chalklee-question": "", "data-node-id": node.attrs.id,
     ...(isChalkLeeNumberedCategory(node.attrs.category) ? { "data-chalklee-category": node.attrs.category } : {})
   }, 0],
-  addNodeView: () => ReactNodeViewRenderer(QuestionNodeView, questionNodeViewOptions)
+  addNodeView: () => renderQuestion
 });
 
 const QuestionGroup = Node.create({
@@ -140,7 +150,7 @@ const QuestionGroup = Node.create({
     "data-chalklee-question-group": "", "data-node-id": node.attrs.id,
     ...(isChalkLeeNumberedCategory(node.attrs.category) ? { "data-chalklee-category": node.attrs.category } : {})
   }, 0],
-  addNodeView: () => ReactNodeViewRenderer(QuestionNodeView, questionNodeViewOptions)
+  addNodeView: () => renderQuestion
 });
 
 function regionNode(name: string, content: string, region: string) {

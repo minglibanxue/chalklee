@@ -9,7 +9,7 @@ import { alignChalkLeePageGaps, chalkLeeLayoutAssetsLoading, chalkLeePageContent
 import { chalkLeeGapPlacement, fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
 import { mountPaperPortals } from "./nodeViewPortals";
 import { collectPaperFormulas, preparePaperFormulas } from "./paperFormulas";
-import { hasDenseContent, measurePaperTiles, paginatePaperRows, PaperTiles } from "./paperTiles";
+import { hasDenseContent, measurePaperTiles, paginatePaperRows, PaperTiles, pageBufferBlocks } from "./paperTiles";
 import { chalkLeeBlankPagesChanged, chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
 import { paperViewport, type PaperViewport } from "./paperViewport";
 import { yieldToEditorInput } from "./editing";
@@ -62,6 +62,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
   let geometry: Geometry | undefined, activeDoc: Node | undefined;
   let requested: { pos: number; top: number } | undefined, suspended = false, idle: number | undefined;
   let first = -1, last = -1, revision = 0, paint = 0;
+  let dense = false, previousY = 0, contentTop = 0;
   let editingUntil = 0;
   const input = () => { editingUntil = performance.now() + 100; requested = undefined; };
   content.addEventListener("beforeinput", input, { capture: true, signal });
@@ -79,12 +80,12 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     paint++;
     sessions.delete(editor);
     content.style.removeProperty("position");
-    content.style.removeProperty("top");
-    surface.style.removeProperty("min-height");
+    surface.style.removeProperty("top");
     surface.style.removeProperty("--chalklee-mounted-pages");
     scroll.style.overflowAnchor = oldAnchor;
     paper.removeAttribute("data-paginating");
     viewport.reveal = undefined;
+    viewport.present = undefined;
     viewport.layout = undefined;
     geometry = undefined;
   }
@@ -103,21 +104,44 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     viewport.expand();
   }
 
-  function draw(force = false) {
+  // A presentation needs a complete slide, including when only its top was visible in the
+  // pane. Keep the original scroll position and return to it when the presentation closes.
+  let slide: number | undefined, slideReady: (() => void) | undefined;
+  viewport.present = (page, ready) => {
+    slide = page === undefined ? undefined : page - 1;
+    slideReady = ready;
+    draw(true);
+  };
+
+  function draw(force = false, scrolling = false) {
     if (!live() || suspended || editor.view.composing || !geometry || geometry.doc !== editor.state.doc) return;
     const { doc, breaks, through } = geometry;
     const scale = chalkLeeElementScale(paper), pitch = stride();
     const rect = scroll.getBoundingClientRect(), y = paper.getBoundingClientRect().top;
     const page = (edge: number) => Math.max(0, Math.min(breaks.length, Math.floor((edge - y) / (scale * pitch))));
-    const top = page(rect.top), bottom = Math.max(top, page(rect.bottom));
-    if (!force && top >= first && bottom <= last) return;
-    const upward = top < first;
+    const top = slide ?? page(rect.top), bottom = slide ?? Math.max(top, page(rect.bottom));
+    const upward = y > previousY;
+    previousY = y;
     const root = (index: number) => index < 0 ? 0 : index >= breaks.length ? through : doc.resolve(breaks[index].pos).index(0);
-    first = Math.max(0, top - 1);
-    last = Math.min(breaks.length, bottom + 1);
-    let from = Math.max(0, root(first - 2) - 1), to = Math.min(through, root(last) + 2);
-    const dense = hasDenseContent(doc, from, to);
-    if (dense) {
+    const covered = !force && top >= first && bottom <= last;
+    let from = viewport.from, to = viewport.to;
+    if (covered) {
+      if (!scrolling || !dense) return;
+      // Split a large mount over two frames as the next page approaches. Stay inside the
+      // neighbouring page, keeping the same gaps and the same anchor for the visible text.
+      if (upward && first > 0 && from === root(first - 1) && (rect.top - y) / (scale * pitch) < first + .55)
+        from -= pageBufferBlocks(doc, root(first - 2), from, -1);
+      if (!upward && last < breaks.length && to === root(last) + 1 && (rect.bottom - y) / (scale * pitch) > last + .45)
+        to += pageBufferBlocks(doc, to, root(last + 1), 1);
+      if (from === viewport.from && to === viewport.to) return;
+    } else {
+      first = Math.max(0, top - 1);
+      last = Math.min(breaks.length, bottom + 1);
+      from = Math.max(0, root(first - 2) - 1);
+      to = Math.min(through, root(last) + 2);
+      dense = hasDenseContent(doc, from, to);
+    }
+    if (!covered && dense) {
       first = top;
       last = bottom;
       // Keep up to one already-mounted block on either side. One formula
@@ -137,6 +161,12 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       first = last = -1;
       return;
     }
+    // Appending a partial page adds no break and cannot move the leading edge. Keep any
+    // pending layout pass for the visible pages and let the new views finish in the background.
+    if (covered && from === viewport.from) {
+      viewport.show(from, to);
+      return;
+    }
     viewport.showPages(Math.max(0, first - 1), last + 1);
     const token = ++paint;
     const spansNextPage = dense && to > from + 1 && to < through && doc.child(to - 1).type.name === "questionGroup"
@@ -144,57 +174,67 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     const mount = () => viewport.show(from, to, spansNextPage);
     if (dense) {
       const tasks = collectPaperFormulas(editor, mount);
-      if (!force) mountPaperPortals(editor);
+      if (scrolling) mountPaperPortals(editor);
       for (const drawFormula of tasks) drawFormula();
     } else mount();
     const current = () => live() && paint === token && editor.state.doc === doc;
     if (dense) {
       const a = upward ? root(first - 2) : to, b = upward ? from : Math.min(through, root(last + 1) + 1);
-      void preparePaperFormulas(editor, doc, a, b, current);
+      void yieldToEditorInput().then(() => preparePaperFormulas(editor, doc, a, b, current));
     }
     const margins = layout.appearance.page.marginsPt;
     const marginTopPx = margins.top * 4 / 3, marginBottomPx = margins.bottom * 4 / 3;
     const marginLeftPx = margins.left * 4 / 3, marginRightPx = margins.right * 4 / 3;
-    // Keep the mask on the mounted pages. An all-page mask creates a new
-    // large graphics layer on every progress report while the caret blinks.
-    surface.style.setProperty("--chalklee-mounted-pages", chalkLeePageContentClipPath(pageSizePx(layout).height,
-      marginTopPx, breaks.length + 1, Math.max(1, first), Math.min(breaks.length + 1, last + 2)));
-    function place() {
+    function place(scale: number) {
       if (!current() || editor.view.composing) return;
       const gaps = [];
-      for (let i = 0; i < breaks.length; i++) {
+      for (let i = findPage(breaks, viewport.start - 1); i < breaks.length && breaks[i].pos < viewport.end; i++) {
         const gap = breaks[i];
-        if (gap.pos < viewport.start || gap.pos >= viewport.end) continue;
         gaps.push({ ...gap, page: i + 2, fillPx: Math.max(8 - marginBottomPx, gap.fillPx),
           ...(gap.kind === "table" ? {} : chalkLeeGapPlacement(editor, content, gap.pos, scale, marginLeftPx)),
           marginTopPx, marginBottomPx, marginLeftPx, marginRightPx, bandPx: DOCUMENT_PAGE_GAP_PX });
       }
       setChalkLeePageGaps(editor, gaps);
-      if (!from) content.style.top = "0px";
+      if (!from) contentTop = 0;
       else if (gaps.length) {
         const anchor = content.querySelector<HTMLElement>(`.chalklee-page-gap[data-page="${gaps[0].page}"]`);
         if (!anchor) return;
         const gapTop = (anchor.getBoundingClientRect().top - paper.getBoundingClientRect().top) / scale;
         const edge = (gaps[0].page - 1) * pitch - DOCUMENT_PAGE_GAP_PX;
-        content.style.top = ((parseFloat(content.style.top) || 0) + edge - marginBottomPx - gaps[0].fillPx - gapTop) + "px";
+        // CSS serialization rounds a seven-digit offset to tens of pixels. Keep the
+        // actual origin across the two layout passes and successive scrolls.
+        contentTop += edge - marginBottomPx - gaps[0].fillPx - gapTop;
       }
+      // The paper provides the full scroll height. Move and clip only the mounted surface:
+      // a polygon in paper coordinates can exceed the browser's painting and hit-test range.
+      surface.style.top = contentTop + "px";
+      surface.style.setProperty("--chalklee-mounted-pages", chalkLeePageContentClipPath(pageSizePx(layout).height,
+        marginTopPx + contentTop, breaks.length + 1, Math.max(1, first), Math.min(breaks.length + 1, last + 2)));
       alignChalkLeePageGaps(paper, content, pageSizePx(layout).height, scale);
     }
-    place();
+    place(scale);
     async function settle() {
       await frame();
+      // Scroll events run before frame callbacks. Let the new pages paint before measuring
+      // their final layout, and skip it altogether if another range has replaced them.
+      if (scrolling) await yieldToEditorInput();
       if (!current()) return;
       const loading = chalkLeeLayoutAssetsLoading(content);
       if (loading) await loading;
       if (!current() || editor.view.composing) return;
+      // The same pages can stay mounted through several zooms while images finish loading.
+      const scale = chalkLeeElementScale(paper);
       fitChalkLeeWideFormulas(content, scale);
       measureWithoutChalkLeePageGaps(content, () => {
         const height = pageContentHeightPx(layout);
         syncChalkLeeMatchingPaginationLayout(content, scale, height);
         syncQuestionPaginationLayout(content, scale, height);
       });
-      place();
+      place(scale);
       paper.dispatchEvent(new Event("chalklee:pagination-change"));
+      const ready = slideReady;
+      slideReady = undefined;
+      ready?.();
     }
     void settle().catch(fail);
   }
@@ -216,10 +256,6 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     return chooseChalkLeeBlankPages(editor, measured, withoutChalkLeeBlankPages(doc, measured, chalkLeeTrailingBlankLines(doc),
       layout.appearance.page.marginsPt.bottom * 4 / 3 - 8));
   }
-  function sizeSurface(pages: number) {
-    const margins = layout.appearance.page.marginsPt;
-    surface.style.minHeight = (pages * stride() - DOCUMENT_PAGE_GAP_PX - (margins.top + margins.bottom) * 4 / 3) + "px";
-  }
 
   function update(next: ChalkLeeDocument, report: Publish) {
     if (!live() || suspended) return;
@@ -237,7 +273,6 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       // The caret came to or left the empty lines at the end: only their page appears or goes.
       if (geometry?.doc === doc && geometry.through === doc.childCount && chalkLeeBlankPagesChanged(editor)) {
         geometry = { ...geometry, breaks: writtenBreaks(doc, geometry.measured) };
-        sizeSurface(geometry.breaks.length + 1);
         publish(geometry.breaks.length + 1, true);
         draw(true);
       }
@@ -272,7 +307,6 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
         const breaks = complete ? writtenBreaks(doc, measured) : measured;
         const refresh = !geometry || geometry.doc !== doc || last >= geometry.breaks.length - 1;
         geometry = { doc, offsets, through, breaks, measured };
-        sizeSurface(breaks.length + 1);
         if (complete) paper.removeAttribute("data-paginating");
         publish(breaks.length + 1, complete);
         if (complete || refresh || first < 0) draw(true);
@@ -289,9 +323,10 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       if (token === revision && (geometry?.doc !== doc || geometry.through < doc.childCount)) activeDoc = undefined;
     }).catch(error => { if (current()) fail(error); });
   }
-  // A fitted-width change can move another page into view without scrolling.
-  paper.addEventListener("chalklee:viewport-change", () => draw(true), { signal });
-  scroll.addEventListener("scroll", () => draw(), { passive: true, signal });
+  // A fitted-width change can reveal another page without scrolling. Page gaps are in unscaled
+  // document coordinates, so reuse them while the mounted pages still cover the viewport.
+  paper.addEventListener("chalklee:viewport-change", () => draw(), { signal });
+  scroll.addEventListener("scroll", () => draw(false, true), { passive: true, signal });
   content.addEventListener("compositionend", () => requestAnimationFrame(() => draw(true)), { signal });
   return {
     update,

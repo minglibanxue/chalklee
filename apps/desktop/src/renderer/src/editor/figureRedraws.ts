@@ -500,18 +500,26 @@ export class FigureRedraws {
 
   /** How many pictures are being drawn or wait in line, and how many drawings wait to be used. Only pictures with a record can wait. */
   activity(): FigureActivity {
-    let pending = 0;
-    for (const [id, { steps }] of this.states) if (steps.length && this.status(id) === "review") pending++;
+    const pending = this.pendingCount();
     const running = [this, ...this.behind()].reduce((sum, redraws) => sum + redraws.runs.size + redraws.queue.length, 0);
     return { running, pending };
   }
 
   /** The pictures being drawn or changed one by one, here or for a closed copy of the document, in the order of the document. */
-  drawingNow(): string[] { return figureIds(this.doc()).filter(id => this.state(id).running && !this.batched.has(id)); }
+  drawingNow(): string[] {
+    if (!this.runs.size && !this.mirrored.size) return [];
+    return figureIndex(this.doc()).ids.filter(id => this.state(id).running && !this.batched.has(id));
+  }
 
-  /** How many could not be drawn and were not drawn since. */
-  failedCount(): number { return figureIds(this.doc()).filter(id => this.status(id) === "failed").length; }
-  pendingCount(): number { return figureIds(this.doc()).filter(id => this.status(id) === "review").length; }
+  // These counts are also read on page and zoom changes. Only a picture with a recorded step
+  // can have either status. Recheck it against the current document in case it was removed or replaced.
+  private countRecorded(status: "failed" | "review") {
+    let count = 0;
+    for (const [id, { steps }] of this.states) if (steps.length && this.status(id) === status) count++;
+    return count;
+  }
+  failedCount(): number { return this.countRecorded("failed"); }
+  pendingCount(): number { return this.countRecorded("review"); }
 
   /** Brings the picture into view. */
   reveal(imageId: string): void {

@@ -19,6 +19,38 @@ import type { ChalkLeePaperElement } from "./paperElements";
 const noSubscription = () => () => {};
 const fullPaper = () => undefined;
 
+/** The same sheets carry the background, decorations and running lines. Expanding for
+ * output notifies subscribers even when the page count itself has not changed. */
+export function usePaperPageRange(editor: Editor | null) {
+  const viewport = editor && paperViewport(editor);
+  return useSyncExternalStore(viewport?.subscribePages ?? noSubscription, () => viewport?.pages, fullPaper);
+}
+
+// Ordinary papers and print mount all sheets. A windowed paper mounts only nearby batches.
+// When the page count changes React only reconciles the affected batches.
+const SHEETS_PER_BATCH = 32;
+const PaperSheets = memo(function PaperSheets({ start, count, background, height }: {
+  start: number; count: number; background: React.CSSProperties; height: number;
+}) {
+  return <>{Array.from({ length: count }, (_, i) =>
+    <div key={start + i} className="chalklee-paper-sheet" style={{ ...background, top: (start + i) * (height + DOCUMENT_PAGE_GAP_PX) }} />
+  )}</>;
+});
+
+export const ChalkLeePaperSheets = memo(function ChalkLeePaperSheets({ editor, pageCount, background, height }: {
+  editor: Editor | null; pageCount: number; background: React.CSSProperties; height: number;
+}) {
+  const range = usePaperPageRange(editor);
+  const first = Math.floor((range?.first ?? 0) / SHEETS_PER_BATCH) * SHEETS_PER_BATCH;
+  const last = Math.min(pageCount - 1, range?.last ?? Infinity);
+  const batches = [];
+  for (let start = first; start <= last; start += SHEETS_PER_BATCH) {
+    batches.push(<PaperSheets key={start} start={start} count={Math.min(SHEETS_PER_BATCH, pageCount - start)}
+      background={background} height={height} />);
+  }
+  return <>{batches}</>;
+});
+
 type Place = "header" | "footer";
 /** The header repeats on every sheet; only the one clicked is edited. */
 type Editing = { place: Place; slot: ChalkLeeRunningSlot; page: number };
@@ -88,8 +120,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
 }) {
   const margins = paper.marginsPt;
   const [editing, setEditing] = useState<Editing | null>(null);
-  const viewport = editor && paperViewport(editor);
-  const range = useSyncExternalStore(viewport?.subscribePages ?? noSubscription, () => viewport?.pages, fullPaper);
+  const range = usePaperPageRange(editor);
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", ");
   // The cover and contents come before the body: they have no header or footer, and the body counts its pages from 1.
@@ -281,7 +312,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
 type DecorationPlace = "page" | "content" | "left" | "right";
 
 /** Page drawings for the given areas, positioned on every sheet that shows them. */
-export function ChalkLeePageDecorationLayer({ layout, page, title, pageCount, front, pageHeightPx, places }: {
+export function ChalkLeePageDecorationLayer({ layout, page, title, pageCount, front, pageHeightPx, places, range }: {
+  range: ReturnType<typeof usePaperPageRange>;
   layout: ChalkLeeEditorLayout;
   page: ChalkLeePageAppearance;
   title: string;
@@ -290,20 +322,21 @@ export function ChalkLeePageDecorationLayer({ layout, page, title, pageCount, fr
   pageHeightPx: number;
   places: readonly DecorationPlace[];
 }) {
-  const items = useChalkLeePageDecorations(layout, page, title, pageCount, front, places);
+  const items = useChalkLeePageDecorations(layout, page, title, pageCount, front, places, range);
   return <>{items.map(item => <div key={item.key} className="chalklee-page-decoration" data-place={item.place} aria-hidden="true"
     style={{ top: item.page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX) + item.y * 4 / 3, left: item.x * 4 / 3, width: item.width * 4 / 3, height: item.height * 4 / 3, backgroundImage: `url("${item.picture}")` }} />)}</>;
 }
 
 /** Each page's drawings, one picture per area; pages that show the same drawings share it. */
-function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLeePageAppearance, title: string, pageCount: number, front: number, places: readonly DecorationPlace[]) {
+function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLeePageAppearance, title: string, pageCount: number, front: number, places: readonly DecorationPlace[], range: ReturnType<typeof usePaperPageRange>) {
   const placeKey = places.join(",");
   return useMemo(() => {
     const decorations = layout.pageDecorations ?? [];
     if (!decorations.length) return [];
     const pictures = new Map<string, string | null>();
     const items: Array<{ key: string; page: number; place: string; picture: string; x: number; y: number; width: number; height: number }> = [];
-    for (let index = front; index < pageCount; index++) {
+    const end = range ? Math.min(pageCount, range.last + 1) : pageCount;
+    for (let index = Math.max(front, range?.first ?? 0); index < end; index++) {
       for (const place of placeKey.split(",") as DecorationPlace[]) {
         const shown = decorations.filter(decoration => decoration.place === place && chalkLeePaperDecorationShows(decoration, index + 1, front));
         if (!shown.length) continue;
@@ -315,7 +348,7 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
       }
     }
     return items;
-  }, [layout.pageDecorations, page, title, pageCount, front, placeKey]);
+  }, [layout.pageDecorations, page, title, pageCount, front, placeKey, range]);
 }
 
 function RunningSlotEditor({ slot, text, onDone }: { slot: ChalkLeeRunningSlot; text: string; onDone(value: string): void }) {

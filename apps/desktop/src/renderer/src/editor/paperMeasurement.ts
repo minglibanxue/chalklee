@@ -2,8 +2,11 @@ import { Editor, type Content } from "@tiptap/core";
 import type { createContentComponent } from "@tiptap/react";
 import type { Node } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
+import { chalkLeeElementScale } from "./viewport";
 import { yieldToEditorInput } from "./editing";
 import { trackMeasurementImages } from "./imageDisplayUrls";
+import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
+import { ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
 import { collectPaperFormulas } from "./paperFormulas";
 import { chalkLeeLayoutAssetsLoading, syncChalkLeeMatchingPaginationLayout } from "./pagination";
 import { fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
@@ -29,7 +32,12 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   let measure: PaperEditor;
   try {
     measure = new Editor({
-      element: host, injectCSS: false, extensions: editor.options.extensions,
+      element: host, injectCSS: false,
+      // Measure the exact range supplied by the live paper. A new editor has no output
+      // settings, so syncing these plugins would strip rooms and collected solutions,
+      // invalidating both the block positions and the page heights.
+      extensions: editor.options.extensions.filter(extension =>
+        extension.name !== ChalkLeeTransientAnswerSpaceExtension.name && extension.name !== ChalkLeeSolutionsAppendixExtension.name),
       editorProps: { attributes: editor.options.editorProps.attributes },
       // Tiptap's createDocument accepts a ProseMirror node directly, though
       // EditorOptions narrows it to Content. JSON would lose the range origin.
@@ -53,7 +61,7 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   editor.on("destroy", destroy);
   return {
     measure, content, destroy,
-    async readRange(doc: Node, scale: number, height: number, current: () => boolean) {
+    async readRange(doc: Node, height: number, current: () => boolean) {
       const stale = () => !host.isConnected || measure.isDestroyed || !current();
       if (stale()) return false;
       if (measure.state.doc !== doc) {
@@ -73,13 +81,16 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       if (stale()) return false;
       await chalkLeeLayoutAssetsLoading(content);
       if (stale()) return false;
+      // The pane may have been resized while the formulas and images loaded. Read and normalize
+      // this batch at the scale actually on screen, including its block offsets and line boxes.
+      const scale = chalkLeeElementScale(content);
       // Keep local line coordinates precise even a thousand pages down.
-      if (scroller) host.style.top = Math.round(scroller.scrollTop / scale) + "px";
+      if (scroller) host.style.top = Math.round(scroller.scrollTop / scale - surface.offsetTop) + "px";
       chooseChalkLeeOptionColumns(Array.from(content.querySelectorAll('[data-chalklee-options][data-layout="auto"]')));
       fitChalkLeeWideFormulas(content, scale);
       syncChalkLeeMatchingPaginationLayout(content, scale, height);
       syncQuestionPaginationLayout(content, scale, height);
-      return true;
+      return scale;
     }
   };
 }

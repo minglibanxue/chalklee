@@ -38,8 +38,9 @@ export function chalkLeeSequentialNumbersAsAuto(original: ChalkLeeDocument): Cha
     && !isChalkLeeNumberedCategory(block.attrs?.category);
   const questions = blocks.flatMap(block => block.type === "box" ? (block.content ?? []).filter(isQuestion) : isQuestion(block) ? [block] : []);
   if (!chalkLeeFixedNumbersFollowSequence(questions.map(question => question.attrs?.number))) return document;
-  const automatic = (block: NumberedNode): NumberedNode => questions.includes(block) ? { ...block, attrs: { ...block.attrs, number: { mode: "auto" } } }
-    : block.type === "box" && block.content?.some(child => questions.includes(child)) ? { ...block, content: block.content.map(automatic) } : block;
+  const automaticQuestions = new Set(questions);
+  const automatic = (block: NumberedNode): NumberedNode => automaticQuestions.has(block) ? { ...block, attrs: { ...block.attrs, number: { mode: "auto" } } }
+    : block.type === "box" && block.content?.some(child => automaticQuestions.has(child)) ? { ...block, content: block.content.map(automatic) } : block;
   return {
     ...document,
     content: { ...document.content, content: blocks.map(automatic) as ChalkLeeDocument["content"]["content"] }

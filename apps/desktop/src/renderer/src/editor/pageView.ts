@@ -1,6 +1,7 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
 import type { ZoomPoint } from "../viewers/types";
 import { DOCUMENT_PAGE_GAP_PX, DOCUMENT_PAGE_STYLE } from "../viewers/pageAppearance";
+import { chalkLeeElementScale } from "./viewport";
 import { viewportCenter } from "../viewers/zoomAnchor";
 import { chalkLeePageBackgroundSize } from "./editing";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
@@ -52,6 +53,20 @@ export function pageBackgroundStyle(document: ChalkLeeDocument, url?: string): R
 export function pageSizePx(document: ChalkLeeDocument) {
   const oriented = chalkLeePageSizePt(document.appearance.page);
   return { width: oriented.width * 4 / 3, height: oriented.height * 4 / 3 };
+}
+
+/** Screen positions of all sheets, including pages whose backgrounds are not mounted.
+ * Use the paper origin and the same unrounded pitch as the absolutely positioned sheets. */
+export function paperSheetGeometry(paper: HTMLElement, page: ChalkLeePageAppearance, count: number) {
+  const origin = paper.getBoundingClientRect();
+  const scale = chalkLeeElementScale(paper);
+  const heightPx = chalkLeePageSizePt(page).height * 4 / 3;
+  const pitch = (heightPx + DOCUMENT_PAGE_GAP_PX) * scale;
+  const top = (index: number) => origin.top + index * pitch;
+  // A point in a gap belongs to the page above it.
+  const indexAt = (y: number) => Math.max(-1, Math.min(count - 1, Math.floor((y + .5 - origin.top) / pitch)));
+  const pageAt = (y: number) => indexAt(y) + 1 || null;
+  return { top, indexAt, pageAt, height: heightPx * scale, scale, left: origin.left, right: origin.right };
 }
 
 export function pageContentHeightPx(document: ChalkLeeDocument) {

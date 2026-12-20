@@ -96,8 +96,7 @@ import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, FIXED_LAYOUT_WIDTH, inspectorCrowdsDocument, MIN_DOCUMENT_WIDTH, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
 import type { SidebarSide, SidebarWidths } from "./sidebarSizing";
 import { canFitSourceBeside, clampSourceSplitRatio, loadSourceSplitRatio, planSourceBesideSidebar, saveSourceSplitRatio, SOURCE_BESIDE_GUTTER, SOURCE_BESIDE_MIN_TOTAL, SOURCE_SPLIT_DEFAULT } from "./sourceBesideLayout";
-import { mergePreviewState, outlinesEqual } from "../viewers/types";
-import type { OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, SourceCaptureRect, WordFrameBox } from "../viewers/types";
+import type { OutlineItem, PreviewController, QuestionInsertionPlacement, SourceCaptureRect, WordFrameBox } from "../viewers/types";
 import { findWorkspaceDirectoryTrail, findWorkspaceNode } from "../workspace/breadcrumbs";
 import { createBasketPaper, type BasketInsertionPart } from "../editor/questionInsertion";
 import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, loadThemePreference, resolveAppearance } from "../theme/themes";
@@ -121,7 +120,7 @@ import { PluginRemoveDialog, PluginReviewDialog } from "../plugins/PluginDialogs
 import { usePluginCenter } from "../plugins/usePluginCenter";
 import { PluginCenterSidebar, PluginCenterView } from "../plugins/PluginCenter";
 import { TabManagerMenu, type MenuTab } from "./TabManagerMenu";
-import { GlobalStatusBar, DocumentViewControls } from "./DocumentViewControls";
+import { GlobalStatusBar } from "./DocumentViewControls";
 import { SplitStartPage, StartPage } from "./StartPage";
 import { FirstRunTip } from "./FirstRunTip";
 import { readWindowAppearance } from "../../../shared/windowAppearance";
@@ -139,6 +138,7 @@ const ASSISTANT_PICKS_SENT = 100;
 const INSPECTOR_COLLAPSE_MEDIA = "(max-width: 1060px)";
 /** A phone: the files, the paper and each side panel take the whole screen in turn. */
 const PHONE_MEDIA = "(max-width: 640px)";
+const EMPTY_OUTLINE: OutlineItem[] = [];
 const SIDEBAR_RESIZE_TARGETS = {
   left: ":scope > .app-titlebar > .app-titlebar-left, :scope > .app-body > .workspace-left-column",
   right: ":scope > .app-titlebar > .app-titlebar-right, :scope > .app-body > :is(.assistant-sidebar, .right-tool-sidebar, .workspace-inspector:not(.is-typeset-pane))"
@@ -311,11 +311,21 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     window.addEventListener("drop", onDrop);
     return () => { window.removeEventListener("dragover", onDragOver); window.removeEventListener("drop", onDrop); };
   }, []);
-  const [outline, setOutline] = useState<OutlineItem[]>([]);
-  const [previewState, setPreviewState] = useState<PreviewState>(DEFAULT_PREVIEW_STATE);
-  const [viewerController, setViewerController] = useState<PreviewController | null>(null);
+  // A viewer belongs to its pane. Taking up the other paper must not detach either outline or briefly
+  // route a command to the paper that was active before the press.
+  const [mainPreview, publishMain] = useState<ActivePreviewRuntime | null>(null);
+  const [besidePreview, publishBeside] = useState<ActivePreviewRuntime | null>(null);
+  const previewFor = (tab: OpenTab | null) => {
+    const preview = tab?.side === "beside" ? besidePreview : mainPreview;
+    return preview && preview.fileId === tab?.file.fileId ? preview : null;
+  };
+  const activeTab = tabs.find(tab => tab.file.fileId === activeTabId) ?? null;
+  const activePreview = previewFor(activeTab);
+  const outline = activePreview?.outline ?? EMPTY_OUTLINE;
+  const previewState = activePreview?.state ?? DEFAULT_PREVIEW_STATE;
+  const viewerController = activePreview?.controller ?? null;
+  const viewerOwnerId = activePreview?.fileId ?? null;
   const conversionPlaceMissing = useConversionPlaceMissing(viewerController);
-  const [viewerOwnerId, setViewerOwnerId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; icon: "check" | "alert" | "download" } | null>(null);
   useEffect(() => {
     if (!toast) return;
@@ -356,7 +366,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const resizingSidebar = sidebarDragPreview?.side ?? null;
   const sidebarResizeActiveRef = useRef(false);
   const sidebarPreviewElementsRef = useRef(new Set<HTMLElement>());
-  const deferredPreviewRuntimeRef = useRef<ActivePreviewRuntime | null>(null);
   const [treeCreation, setTreeCreation] = useState<WorkspaceTreeCreation | null>(null);
   const [treeRename, setTreeRename] = useState<{ id: number; node: WorkspaceNode } | null>(null);
   const [fileClipboard, setFileClipboard] = useState<WorkspaceFileClipboard | null>(null);
@@ -475,7 +484,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // Questions placed onto a paper from the beside library in this session (questionId -> source cardKey), so their cards
   // immediately reflect "就是这道题" / "已在本文档" even before the paper is saved and re-indexed.
   const [bankPlacedCards, setBankPlacedCards] = useState<Record<string, Record<string, string>>>({});
-  const [besideRuntime, setBesideRuntime] = useState<ActivePreviewRuntime | null>(null);
   // The file beside the document being framed or captured from.
   const [sourceCaptureFor, setSourceCaptureFor] = useState<string | null>(null);
   const [sourceSplitRatio, setSourceSplitRatio] = useState(loadSourceSplitRatio);
@@ -571,15 +579,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => { inspector.inert = wasInert; };
   }, [fileMutationBusy]);
 
-  const activeTab = tabs.find((tab) => tab.file.fileId === activeTabId) ?? null;
-  const hasActiveTab = activeTab !== null;
-  // With no document current, the view controls and the outline keep nothing of the last one.
-  useLayoutEffect(() => {
-    if (hasActiveTab) return;
-    setPreviewState(DEFAULT_PREVIEW_STATE);
-    setViewerController(null);
-    setOutline([]);
-  }, [hasActiveTab]);
   /** Open Markdown notes by whether they read like a paper for students (MarkdownEditor), for ChalkLee AI's suggestions. */
   const [paperNotes, setPaperNotes] = useState<Record<string, boolean>>({});
   const handleMarkdownPaper = useCallback((filePath: string, paper: boolean) => {
@@ -676,6 +675,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const soloSide: SplitSide = !splitOpen ? "main" : typesetOn ? currentSide : area.view.focus;
   const sideVisible = (side: SplitSide) => sidesShown || side === soloSide;
   const pairShown = sidesShown && !pluginsPlace;
+  if (!pairShown && resizingSourceSplit) setResizingSourceSplit(false);
   // Next to a document that takes questions a search puts them in it; anywhere else it is the whole library.
   const searchOn = (side: SplitSide) => !pluginsPlace && sideVisible(side) && area.searches.some(search => search.id === area.view.shown[side]) ? area.view.shown[side] : null;
   const takesQuestions = (side: SplitSide) => tabs.some(tab => tab.file.fileId === area.view.shown[side] && tab.file.extension === "chalklee" && !tab.layoutSample);
@@ -695,6 +695,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   if (!pairShown && place !== "plugins" && chosenPane !== place) setChosenPane(place);
   const rulesShown = !documentOnly && rightPanel === "rules" && inspectorVisible && place === "documents" && !!rulesFor && activeTab?.file.path === rulesFor.path;
   const besideTab = pairShown ? tabs.find(tab => tab.file.fileId === area.view.shown[otherSide(currentSide)]) ?? null : null;
+  const besideRuntime = previewFor(besideTab);
   const minCenterWidth = pairShown ? SOURCE_BESIDE_MIN_TOTAL : MIN_DOCUMENT_WIDTH;
   // Mounted on first use, then kept so a running conversation and its scroll position survive switching panes.
   const [assistantMounted, setAssistantMounted] = useState(false);
@@ -1341,17 +1342,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (leftPane !== "documents" || !sidebarVisible) setTreeFilterOpen(false);
   }, [leftPane, sidebarVisible]);
 
-  const handleActivePreviewRuntime = useCallback((runtime: ActivePreviewRuntime) => {
-    if (sidebarResizeActiveRef.current) {
-      deferredPreviewRuntimeRef.current = runtime;
-      return;
-    }
-    setViewerOwnerId(runtime.fileId);
-    setPreviewState((current) => mergePreviewState(current, runtime.state));
-    setViewerController((current) => current === runtime.controller ? current : runtime.controller);
-    setOutline((current) => outlinesEqual(current, runtime.outline) ? current : runtime.outline);
-  }, []);
-
   /** Asks for a folder first, so cancelling leaves the open documents as they are, saved or not. */
   async function chooseWorkspaceFolder() {
     if (fileMutationRef.current || creatingEntryRef.current) { notify("请等待当前文件操作完成后再切换工作区"); return; }
@@ -1388,9 +1378,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       setFavoriteExpanded(loadExpanded(snapshot.root.path, FAVORITES_EXPANDED_KEY));
       setTreeSelectedPath(null);
       setBlankTabOpen(false);
-      setOutline([]);
-      setPreviewState(DEFAULT_PREVIEW_STATE);
-      setViewerController(null);
       setTabMenuSide(null);
       restoreTabs(snapshot);
     } catch (error) {
@@ -1971,7 +1958,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
   }, [sourcePageRequest, activeTab?.loading, activeTab?.content, activeTabId, viewerOwnerId, viewerController, previewState.pageCount]);
 
-  const handleBesideRuntime = useCallback((runtime: ActivePreviewRuntime) => setBesideRuntime(runtime), []);
   // Each place asked for turns the original to it once its pages are laid out.
   useEffect(() => {
     const request = sourcePlace, controller = besideRuntime?.controller;
@@ -2785,9 +2771,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         setExpanded(new Set([destination.root.path]));
         setTabs([]);
         setBlankTabOpen(false);
-        setOutline([]);
-        setPreviewState(DEFAULT_PREVIEW_STATE);
-        setViewerController(null);
         setTabMenuSide(null);
       }
       const file = request.file;
@@ -3082,9 +3065,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function endSidebarResize() {
     sidebarResizeActiveRef.current = false;
     setSidebarDragPreview(null);
-    const runtime = deferredPreviewRuntimeRef.current;
-    deferredPreviewRuntimeRef.current = null;
-    if (runtime) handleActivePreviewRuntime(runtime);
   }
 
   // The panel and the paper share the room between them; the paper keeps its narrowest readable width.
@@ -4805,7 +4785,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   function renderSide(side: SplitSide) {
     const tab = tabs.find(item => item.file.fileId === area.view.shown[side]) ?? null, current = tab !== null && tab === activeTab;
     const searchShown = searchShownOver(side), inBank = side === bankSide;
-    const runtime = current ? { state: previewState, controller: viewerController, outline } : tab && besideRuntime?.fileId === tab.file.fileId ? besideRuntime : null;
+    const runtime = previewFor(tab);
     const tools = tab !== null && tab === besideTab && !canWriteIn(tab) && !isLatexKind(tab.file.extension) && !isHtmlKind(tab.file.extension) && Boolean(viewerController?.applyCapturedImage);
     const across = area.view.shown[otherSide(side)];
     return (
@@ -4948,9 +4928,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               </section>
             </div>
           </section>
-          {!documentOnly && tab ? <DocumentViewControls file={tab.file} state={runtime?.state ?? DEFAULT_PREVIEW_STATE} controller={runtime?.controller ?? null} original={tab.original} /> : null}
           {documentsSection && !libraryInSight && side === (pairShown ? currentSide : soloSide) ? pickBar : null}
-          {!documentOnly && tab && (tab.file.extension === "chalklee" || isMarkdownKind(tab.file.extension) && !tab.original) ? <QuestionRail scroller={runtime?.controller?.scrollElement?.() ?? null} outline={runtime?.outline ?? []}
+          {!documentOnly && tab && (tab.file.extension === "chalklee" || isMarkdownKind(tab.file.extension) && !tab.original) ? <QuestionRail scroller={runtime?.controller?.scrollElement?.() ?? null} outline={runtime?.outline ?? EMPTY_OUTLINE}
             basketQuestionIds={current ? basketQuestionIds : NO_QUESTIONS} currentQuestionId={current ? inspectorTarget?.questionId ?? null : null}
             onOutline={item => runtime?.controller?.goToOutline(item.target)} /> : null}
           {tools ? <>
@@ -5241,7 +5220,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   markdownConversion={current ? activeMarkdownConversion : undefined}
                   onMarkdownPaper={handleMarkdownPaper}
                   banner={visible ? paperBanner(tab, current) : undefined}
-                  onActiveRuntime={current ? handleActivePreviewRuntime : handleBesideRuntime}
+                  showControls={!documentOnly}
+                  resizing={visible && tab.file.extension === "pdf" && (resizingSourceSplit || !!resizingSidebar)}
+                  onActiveRuntime={side === "main" ? publishMain : publishBeside}
                   onRetry={readTab}
                   onDirtyChange={handleChalkLeeDirtyChange}
                   onSaved={handleChalkLeeSaved}

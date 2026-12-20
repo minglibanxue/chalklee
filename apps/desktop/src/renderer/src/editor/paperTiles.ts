@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { createPaperMeasurer } from "./paperMeasurement";
+import { chalkLeeElementScale } from "./viewport";
 import { paperRange } from "./paperRange";
 import { measurePaperRows, paperHeaderSignature } from "./paginationMeasure";
 import { paginateChalkLeeFlow, type ChalkLeePaginationBreak as PageBreak, type ChalkLeePaginationFlowItem as Line, type ChalkLeeRepeatedTableHeader as Header } from "./pagination";
@@ -21,11 +22,32 @@ function cost(block: Node) {
   return weight;
 }
 
+// A top-level question also mounts its own controls, just like a question in a group.
+function mountCost(block: Node) {
+  return cost(block) + (block.type.name === "question" ? 35 : 0);
+}
+
+/** Mount up to half of an approaching page early. Keep each batch small even when
+ * the page starts with a single large question group or a table of formulas. */
+export function pageBufferBlocks(doc: Node, start: number, end: number, direction: 1 | -1) {
+  // A single question group can span both breaks, leaving no unmounted blocks between them.
+  if (end - start < 2) return 0;
+  const limit = Math.min(16, Math.floor((end - start) / 2));
+  let budget = TILE_BUDGET * .8;
+  for (let i = 0; i < limit; i++) {
+    const block = doc.child(direction === 1 ? start + i : end - 1 - i);
+    const weight = mountCost(block);
+    if (weight > TILE_BUDGET / 4 || weight > budget) return i;
+    budget -= weight;
+  }
+  return limit;
+}
+
 export function hasDenseContent(doc: Node, from: number, to: number) {
-  // Keep at most two measurement batches' worth of work mounted around
-  // the viewport before switching to the visible pages and formula prefetch.
+  // Switch to visible pages and bounded prefetch before a scroll would mount
+  // more than a measurement batch of questions, pictures and formulas at once.
   let weight = 0;
-  for (let i = from; i < to; i++) if ((weight += cost(doc.child(i))) > 2 * TILE_BUDGET) return true;
+  for (let i = from; i < to; i++) if ((weight += mountCost(doc.child(i))) > TILE_BUDGET) return true;
   return false;
 }
 
@@ -136,27 +158,41 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
   let batch: ReturnType<typeof createPaperMeasurer> | undefined;
   let y = 0, last = 0, slice = performance.now();
   const rows: Line[] = [];
+  let lastScale = scale, zoomingUntil = 0;
   try {
     for (let i = 0; i < doc.childCount;) {
       if (!current()) return;
       let tile = tiles.lookup(doc, i);
       if (tile) reusedBlocks += tile.count;
       else {
+        // A fitted zoom is rounded to whole percentages. It can stay the same for several
+        // frames even while the divider moves. Keep the first pages responsive until it settles.
+        while (progressive && last) {
+          const zoom = chalkLeeElementScale(editor.view.dom);
+          if (zoom !== lastScale) {
+            lastScale = zoom;
+            zoomingUntil = performance.now() + 100;
+          }
+          if (performance.now() >= zoomingUntil) break;
+          await new Promise(requestAnimationFrame);
+          if (!current()) return;
+        }
         const { left, right, end } = tiles.range(doc, i);
         const range = paperRange(doc, left, right);
         batch ??= createPaperMeasurer(editor, range.doc);
-        if (!await batch.readRange(range.doc, scale, height, current) || !current()) return;
+        const measuredScale = await batch.readRange(range.doc, height, current);
+        if (!measuredScale || !current()) return;
         const { measure, content } = batch;
         const origin = content.getBoundingClientRect().top;
         const top = (index: number) => {
           const node = measure.view.nodeDOM(offsets[index] - range.offset);
           if (!(node instanceof HTMLElement)) throw new Error("无法读取段落位置。");
-          return Math.round((node.getBoundingClientRect().top - origin) / scale * units) / units;
+          return Math.round((node.getBoundingClientRect().top - origin) / measuredScale * units) / units;
         };
         const start = i ? top(i) : 0;
         const advance = end < doc.childCount ? top(end) - start : 0;
         const lines: Line[] = [];
-        for (const item of measurePaperRows(measure, content, scale, height)) {
+        for (const item of measurePaperRows(measure, content, measuredScale, height)) {
           const pos = item.pos + range.offset;
           if (pos >= offsets[i] && (pos < offsets[end] || end === doc.childCount && pos === offsets[end]))
             lines.push(translate(item, range.offset - offsets[i], -start));
