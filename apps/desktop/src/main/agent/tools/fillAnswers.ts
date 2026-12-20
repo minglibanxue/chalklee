@@ -4,7 +4,7 @@ import { reuseExistingSolutions, type QuestionContentNode } from "../../../share
 import {
   QUESTION_SOLUTION_FILTERS,
   questionPaperName,
-  questionBankTypeFilter,
+  agentQuestionTypeFilter,
   type QuestionBankSearchRequest,
   type QuestionDifficultyFilter,
   type QuestionSolutionFilter
@@ -99,7 +99,7 @@ async function searchTargets(args: FillAnswersArgs, host: ToolHost, part: FillPa
     query: args.query ?? "",
     year: args.year ?? null,
     grade: args.grade ?? null,
-    type: questionBankTypeFilter(args.type),
+    type: agentQuestionTypeFilter(args.type),
     difficulty: args.difficulty ?? null,
     tags: args.tags ?? null,
     folders: args.folders ?? null,

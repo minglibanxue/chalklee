@@ -139,6 +139,42 @@ describe("question type marks while editing", () => {
     expect(marks(state).kept).toEqual(marks(state).read);
   });
 
+  it("follow an answer's letters, the instructions over a section and the numbers they go by", () => {
+    const doc = (...content: unknown[]) => EditorState.create({ schema, plugins: [chalkLeeQuestionTypePlugin()], doc: schema.nodeFromJSON({ type: "doc", content }) });
+    const heading = (text: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
+    const line = (text: string) => ({ type: "paragraph", attrs: { id: "line" }, content: [{ type: "text", text }] });
+    const answered = (id: string, answer: string) => { const node = question(id); node.content!.push({ type: "questionAnswer", content: [{ type: "paragraph", attrs: { id: `${id}-answer` }, content: [{ type: "text", text: answer }] }] }); return node; };
+    const type = (state: EditorState, id: string) => chalkLeeQuestionTypeMark(state, id)?.type;
+    const edited = (state: EditorState, transaction: typeof state.tr) => {
+      const next = state.apply(transaction);
+      expect(marks(next).kept).toEqual(marks(next).read);
+      return next;
+    };
+
+    let state = doc(heading("一、选择题"), answered("first", "B"), question("second"));
+    expect([type(state, "first"), type(state, "second")]).toEqual(["单选题", "选择题"]);
+    const letter = position(state.doc, node => node.isText && node.text === "B") + 1;
+    state = edited(state, state.tr.insertText("D", letter));
+    expect([type(state, "first"), chalkLeeQuestionTypeMark(state, "first")?.role]).toEqual(["多选题", "multiple-answer"]);
+    state = edited(state, state.tr.delete(letter, letter + 1));
+    expect(type(state, "first")).toBe("单选题");
+
+    state = doc(heading("选择题"), line("每小题只有一个选项正确"), question("first"));
+    expect(type(state, "first")).toBe("单选题");
+    const one = position(state.doc, node => node.isText && node.text === "每小题只有一个选项正确") + 3;
+    state = edited(state, state.tr.insertText("有多", one, one + 3));
+    expect(type(state, "first")).toBe("多选题");
+
+    state = doc(heading("选择题：第1题只有一项符合题目要求，第2～3题有多项符合题目要求"), question("first"), question("second"));
+    expect([type(state, "first"), type(state, "second")]).toEqual(["单选题", "多选题"]);
+    // Its number alone changes, and then the question before it goes.
+    const first = position(state.doc, node => node.attrs.id === "first");
+    const renumbered = edited(state, state.tr.setNodeAttribute(first, "number", { mode: "fixed", label: "3" }));
+    expect(type(renumbered, "first")).toBe("多选题");
+    state = edited(state, state.tr.delete(first, first + state.doc.nodeAt(first)!.nodeSize));
+    expect(type(state, "second")).toBe("单选题");
+  });
+
   it("follow a section heading typed over the questions", () => {
     let state = paper();
     const before = chalkLeeQuestionTypeMark(state, "second");

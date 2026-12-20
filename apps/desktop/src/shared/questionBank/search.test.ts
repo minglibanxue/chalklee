@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import {
+  agentQuestionTypeFilter,
   questionCategoryByName,
   assignDuplicateGroups,
   createDocumentQuestionIndexer,
@@ -9,7 +10,7 @@ import {
   extractQuestionBankEntries,
   indexQuestionBankEntry,
   normalizeQuestionBankRequest,
-  QUESTION_FILTER_UNSET,
+  QUESTION_FILTER_CHOICE, QUESTION_FILTER_UNSET,
   normalizeQuestionLatex,
   normalizeQuestionQuery,
   normalizeQuestionText,
@@ -76,7 +77,7 @@ describe("question bank extraction", () => {
       choice("q4", [text("画出小球受力示意图")], ["甲", "乙"], { typeName: "作图题" })
     ]);
     const [first, group, underHeading, own] = extractQuestionBankEntries(document, { path: "/w/卷.chalklee", relativePath: "卷.chalklee", documentTitle: "卷" });
-    expect(first).toMatchObject({ questionId: "q1", number: "1", section: "一、选择题", type: "选择题", stem: "反比例函数 $y=\\dfrac{k}{x}$ 的图象", answer: "B", tags: ["反比例函数"], score: 3, difficulty: "medium", group: false });
+    expect(first).toMatchObject({ questionId: "q1", number: "1", section: "一、选择题", type: "单选题", stem: "反比例函数 $y=\\dfrac{k}{x}$ 的图象", answer: "B", tags: ["反比例函数"], score: 3, difficulty: "medium", group: false });
     expect(first.options).toEqual([{ label: "A", text: "第一象限" }, { label: "B", text: "第二象限" }]);
     expect(group).toMatchObject({ questionId: "g1", number: "21", section: "二、阅读理解", type: "阅读理解", group: true, subQuestionCount: 2, imageCount: 1 });
     expect(group.subQuestions).toEqual([{ number: "1", text: "What is the passage about? A. Music　B. Opera" }, { number: "(2)", text: "Why? A. Because" }]);
@@ -163,6 +164,17 @@ describe("question bank extraction", () => {
   });
 });
 
+describe("question bank choice types", () => {
+  it("counts a 选择题 that leaves open how many are correct as given no type", () => {
+    const heading = (id: string, words: string) => ({ type: "heading", attrs: { id, level: 2 }, content: [text(words)] });
+    const entries = index(documentWith([
+      heading("h1", "一、选择题（每题3分）"), { ...choice("open", [text("下列说法正确的是")], ["甲", "乙"]), content: choice("open", [text("下列说法正确的是")], ["甲", "乙"]).content.filter((part: { type: string }) => part.type !== "questionAnswer") },
+      heading("h2", "二、选择题（每小题有多项符合题意）"), choice("several", [text("下列说法正确的是")], ["丙", "丁"])
+    ]), "初三/数学.chalklee");
+    expect(entries.map(entry => [entry.questionId, entry.type, entry.typeGiven])).toEqual([["open", "选择题", false], ["several", "多选题", true]]);
+  });
+});
+
 describe("question bank normalization", () => {
   it("matches the same formula written by different converters", () => {
     expect(normalizeQuestionLatex("\\dfrac{k}{x}")).toBe(normalizeQuestionLatex("\\frac{ k }{ x }"));
@@ -196,8 +208,8 @@ describe("question bank search", () => {
   ]);
   const paperB = documentWith([
     choice("b1", [text("某速冻元宵的储藏温度是 "), math("-18 \\pm 2^\\circ\\text{C}"), text("，不适合储藏的是")], ["-17", "-18", "-19", "-21"]),
-    // A choice question whose options are in its picture is a 选择题 only by its type.
-    { ...choice("b2", [text("函数 "), math("y=x^2")], ["1"], { typeName: "选择题" }), content: [
+    // A choice question whose options are in its picture is a 单选题 only by its type.
+    { ...choice("b2", [text("函数 "), math("y=x^2")], ["1"], { typeName: "单选题" }), content: [
       { type: "questionStem", attrs: { id: "b2_stem" }, content: [paragraph("b2_p", text("函数 "), math("y=x^2"), { type: "imageInline", attrs: { id: "b2_i", assetId: "img" } })] },
       { type: "questionAnalysis", attrs: { id: "b2_an" }, content: [paragraph("b2_ap", text("利用反比例的性质"))] }
     ] }
@@ -550,12 +562,15 @@ describe("question bank search", () => {
   it("counts facets against the other active filters and always lists every difficulty", () => {
     const all = search(questions, { query: "" });
     expect(all.total).toBe(4);
-    // b2 has its type set; the others' is read from their options. Only one has a difficulty.
-    expect(all.facets.types).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "选择题", count: 4 }]);
+    // b2 has its type set; the others' is read from their options and answers. Only one has a difficulty.
+    expect(all.facets.types).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "单选题", count: 4 }]);
     expect(all.facets.difficulties).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "easy", count: 1 }, { value: "fairly-easy", count: 0 }, { value: "medium", count: 0 }, { value: "hard", count: 0 }, { value: "very-hard", count: 0 }]);
     expect(all.facets.tags).toEqual([{ value: "反比例函数", count: 1 }]);
     expect(search(questions, { query: "", difficulty: "easy" }).items.map(item => item.questionId)).toEqual(["a2"]);
-    expect(search(questions, { query: "", type: "填空题" }).facets.types).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "选择题", count: 4 }, { value: "填空题", count: 0 }]);
+    // An agent asking for 选择题 means 单选题 and 多选题 too, and the library shows its search as it is.
+    const everyChoice = search(questions, { query: "", type: agentQuestionTypeFilter("选择题") });
+    expect([everyChoice.total, everyChoice.facets.types.find(entry => entry.value === QUESTION_FILTER_CHOICE)]).toEqual([4, { value: QUESTION_FILTER_CHOICE, count: 4 }]);
+    expect(search(questions, { query: "", type: "填空题" }).facets.types).toEqual([{ value: QUESTION_FILTER_UNSET, count: 3 }, { value: "单选题", count: 4 }, { value: "填空题", count: 0 }]);
     // Values stay listed with a zero count when the search leaves nothing for them.
     expect(search(questions, { query: "元宵" }).facets.tags).toEqual([{ value: "反比例函数", count: 0 }]);
   });

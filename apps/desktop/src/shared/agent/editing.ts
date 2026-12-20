@@ -5,7 +5,7 @@ import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { questionCategoryByName, questionPaperTypeCourse } from "../questionBank/search";
-import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
+import { enterSection, nearestSections, questionShapeOf, questionTypeOf, readSectionLine } from "../questionBank/questionTypes";
 import type { ChalkLeeLayout } from "../document/layouts";
 import { setAgentQuestionLook, type AgentQuestionLook } from "./looks";
 
@@ -93,7 +93,7 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
   // questionType: the type teachers see, as the question bank names it; a subquestion has one only when set on it.
   const questions: Array<{ id: string; type: AgentQuestion["type"]; number: string; parentId?: string; section: string; questionType?: string; text: string; node: AgentQuestion }> = [];
   let section = "";
-  const headings: string[] = [];
+  const sections: string[] = [];
   const course = questionPaperTypeCourse(document, "");
   const text = (node: any): string => node.type === "text" ? node.text ?? ""
     : ["mathInline", "blockMath"].includes(node.type) ? `$${node.attrs?.latex ?? ""}$`
@@ -104,14 +104,13 @@ export function agentQuestionInventory(document: ChalkLeeDocument) {
     for (const node of nodes) {
       if (node.type === "heading" && !parentId) {
         section = text(node);
-        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
-        headings.length = level;
-        headings[level - 1] = section.replace(/\s+/g, " ").trim();
-      }
+        enterSection(sections, node.attrs?.level, section);
+      } else if (node.type === "paragraph" && !parentId) readSectionLine(sections, text(node));
       if (node.type === "question" || node.type === "questionGroup") {
         const own = typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : undefined;
-        const questionType = parentId ? own : questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName }, headings.filter(Boolean).reverse(), course);
-        questions.push({ id: node.attrs.id, type: node.type, number: names.get(node.attrs.id) ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? "")),
+        const number = names.get(node.attrs.id) ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
+        const questionType = parentId ? own : questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName, number }, nearestSections(sections), course);
+        questions.push({ id: node.attrs.id, type: node.type, number,
           ...(parentId ? { parentId } : {}), section, ...(questionType ? { questionType } : {}), text: text(node), node });
         for (const region of node.content) if (region.type === "subQuestionList") visit(region.content, node.attrs.id);
       } else if (node.type === "box") visit(node.content, parentId);

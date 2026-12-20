@@ -154,6 +154,28 @@ describe("types and difficulty", () => {
     expect(["q1", "q5", "q6"].map(id => attrs(id).difficulty)).toEqual(["fairly-easy", "medium", "easy"]);
     expect(result).toMatchObject({ typed: 2, rated: 2, tagged: 0 });
   });
+
+  it("asks which of a 选择题 section's questions have several correct choices, and tells each apart", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const choice = (id: string, stem: string, answer = "") => ({ ...question(id, stem), attrs: { id, number: { mode: "auto" } }, content: [
+      ...question(id, stem).content,
+      { type: "optionGroup", attrs: { id: `${id}_o` }, content: ["A", "B", "C", "D"].map(label => ({ type: "option", attrs: { id: `${id}_${label}`, label }, content: [{ type: "paragraph", attrs: { id: `${id}_${label}p` }, content: [text(label)] }] })) },
+      ...(answer ? [{ type: "questionAnswer", attrs: { id: `${id}_a` }, content: [{ type: "paragraph", attrs: { id: `${id}_ap` }, content: [text(answer)] }] }] : [])
+    ] });
+    const heading = (id: string, words: string) => ({ type: "heading", attrs: { id, level: 2 }, content: [text(words)] });
+    const document = paper("高三数学练习", [
+      heading("h1", "一、选择题（每题5分）"), choice("q1", "集合的交集是（　　）"), choice("q2", "下列说法正确的有（　　）"), choice("q3", "下列说法正确的是（　　）", "AC"),
+      heading("h2", "二、选择题：在每小题给出的选项中，有多项符合题目要求"), choice("q4", "函数的性质")
+    ]);
+    runImportAgent.mockResolvedValue(JSON.stringify({ types: { q1: "单选题", q2: "多选题", q3: "单选题", q4: "单选题" }, difficulty: {}, tags: {} }));
+    await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
+    const [, input, , , prompt] = runImportAgent.mock.calls[0], request = JSON.parse(input);
+    expect(prompt).toContain("“单选题”和“多选题”");
+    expect(request.questionTypes).not.toContain("选择题");
+    expect(request.questions.map((q: any) => q.type)).toEqual(["选择题", "选择题", "多选题", "多选题"]);
+    // Two are told by the answer and by the section; the paper's word stands over the model's.
+    expect(["q1", "q2", "q3", "q4"].map(id => (document.content.content as any[]).find(node => node.attrs?.id === id).attrs.typeName ?? null)).toEqual(["单选题", "多选题", null, null]);
+  });
 });
 
 describe("tagging converted questions", () => {

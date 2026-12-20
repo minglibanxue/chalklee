@@ -1,6 +1,6 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { questionTypeChoices, questionTypeOf } from "../../../shared/questionBank/questionTypes";
-import { chalkLeeQuestionShape } from "./questionTypeMarks";
+import { nearestSections, questionTypeChoices, questionTypeOf } from "../../../shared/questionBank/questionTypes";
+import { chalkLeeQuestionTypeInput, readChalkLeeSection } from "./questionTypeMarks";
 
 /** What the type row of a question's properties shows and offers. */
 export interface ChalkLeeQuestionTypeChoice {
@@ -13,22 +13,18 @@ export interface ChalkLeeQuestionTypeChoice {
   choices: string[];
 }
 
-/** The section headings before `position`, nearest level first, as the question bank reads them. */
-export function chalkLeeHeadingsBefore(doc: ProseMirrorNode, position: number): string[] {
-  const headings: string[] = [];
-  doc.forEach((child, offset) => {
-    if (offset >= position || child.type.name !== "heading") return;
-    const level = Math.max(1, Math.min(6, Number(child.attrs.level) || 1));
-    headings.length = level;
-    headings[level - 1] = child.textContent.replace(/\s+/g, " ").trim();
-  });
-  return headings.filter(Boolean).reverse();
+/** The sections before `position`, nearest first, as the question bank reads them. */
+export function chalkLeeSectionsBefore(doc: ProseMirrorNode, position: number): string[] {
+  const sections: string[] = [];
+  doc.forEach((child, offset) => { if (offset < position) readChalkLeeSection(sections, child); });
+  return nearestSections(sections);
 }
 
 export function chalkLeeQuestionTypeChoice(doc: ProseMirrorNode, position: number, question: ProseMirrorNode, course: string | null): ChalkLeeQuestionTypeChoice {
-  // The type it would have without its own.
-  const auto = questionTypeOf(chalkLeeQuestionShape(question), chalkLeeHeadingsBefore(doc, position), course);
-  const own = typeof question.attrs.typeName === "string" && question.attrs.typeName.trim() ? question.attrs.typeName.trim() : null;
+  const input = chalkLeeQuestionTypeInput(question, doc), sections = chalkLeeSectionsBefore(doc, position);
+  // The type it would have without its own. Its own may be a 选择题 the paper tells apart.
+  const auto = questionTypeOf({ ...input, typeName: null }, sections, course);
+  const own = typeof question.attrs.typeName === "string" && question.attrs.typeName.trim() ? questionTypeOf(input, sections, course) : null;
   const choices = questionTypeChoices(course);
   for (const name of [own, auto]) if (name && !choices.includes(name)) choices.unshift(name);
   return { shown: own ?? auto, auto, own: own != null, choices };

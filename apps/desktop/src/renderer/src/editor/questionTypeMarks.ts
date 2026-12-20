@@ -1,18 +1,22 @@
 import { Extension } from "@tiptap/core";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
+import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { onlyQuestionNumbersChanged, removedPaperQuestions } from "./questionNumberStep";
 import { paperRangeOrigin } from "./paperRange";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { questionRoleOf, questionTypeFromHeading, questionTypeOf, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
+import { ownChoiceCount, sectionChoiceCounts, sectionLine } from "../../../shared/questionBank/choiceCount";
+import { enterSection, nearestSections, questionRoleOf, questionTypeFromHeading, questionTypeOf, readSectionLine, subQuestionRoleOf, type QuestionShape, type QuestionTypeInput, type QuestionTypeRole } from "../../../shared/questionBank/questionTypes";
+import { chalkLeeQuestionShownLabels } from "./questionNames";
 
 /** What a question's type means on the page: the type teachers see (null for a subquestion without its own, which shows its group's) and its role. */
 export interface ChalkLeeQuestionTypeMark { type: string | null; role: QuestionTypeRole | null }
 
-interface QuestionTypeState { course: string | null; marks: Map<string, ChalkLeeQuestionTypeMark>; decorations: DecorationSet }
+/** `numbered`: a section tells its questions apart by their numbers (第1～7题单选), so types follow those too. */
+interface QuestionTypeState { course: string | null; marks: Map<string, ChalkLeeQuestionTypeMark>; numbered: boolean; decorations: DecorationSet }
 
 const QUESTION_NODES = new Set(["question", "questionGroup"]);
 const questionTypesKey = new PluginKey<QuestionTypeState>("chalkLeeQuestionTypes");
@@ -31,9 +35,24 @@ export function chalkLeeQuestionShape(node: ProseMirrorNode): QuestionShape {
     // A group's blanks are those in its passage, as in a cloze.
     if (!blanks && (!group || part.type.name === "questionMaterial")) part.descendants(child => { if (child.type.name === "blank") blanks = true; return !blanks; });
   });
-  const shape = group ? { group, options, blanks, subOptions } : { group, options, blanks };
+  const choice = !group && options ? choiceCount(node) : null;
+  const shape = group ? { group, options, blanks, subOptions } : { group, options, blanks, ...(choice ? { choice } : {}) };
   shapes.set(node, shape);
   return shape;
+}
+
+function choiceCount(question: ProseMirrorNode) {
+  let stem = "", answer = "", blanks = 0;
+  const labels: string[] = [];
+  const words = (part: ProseMirrorNode) => part.textBetween(0, part.content.size, "\n", leaf => leaf.type.name === "mathInline" || leaf.type.name === "blockMath" ? String(leaf.attrs.latex ?? "") : "");
+  question.forEach(part => {
+    if (part.type.name === "questionStem") {
+      stem = words(part);
+      part.descendants(child => { if (child.type.name === "blank") blanks++; });
+    } else if (part.type.name === "optionGroup") part.forEach(option => { labels.push(String(option.attrs.label ?? "")); });
+    else if (part.type.name === "questionAnswer") answer = words(part);
+  });
+  return ownChoiceCount({ stem, answer, labels, blanks });
 }
 
 /** A question that is still just a numbered line, without options or blanks. Typing shortcuts that turn it back into text leave alone anything more. */
@@ -43,13 +62,34 @@ export function chalkLeeIsPlainQuestion(question: ProseMirrorNode) {
 }
 
 const ownType = (node: ProseMirrorNode) => typeof node.attrs.typeName === "string" && node.attrs.typeName.trim() ? node.attrs.typeName.trim() : null;
-const headingText = (text: string) => text.replace(/\s+/g, " ").trim();
-const typed = (node: ProseMirrorNode): QuestionTypeInput => ({ ...chalkLeeQuestionShape(node), typeName: node.attrs.typeName });
 
-function enterHeading(headings: string[], node: ProseMirrorNode) {
-  const level = Math.max(1, Math.min(6, Number(node.attrs.level) || 1));
-  headings.length = level;
-  headings[level - 1] = headingText(node.textContent);
+/** A question of `doc` as its type is read; its number is counted only where a section asks for it. */
+export const chalkLeeQuestionTypeInput = (node: ProseMirrorNode, doc: ProseMirrorNode, counted?: () => void): QuestionTypeInput => ({
+  ...chalkLeeQuestionShape(node), typeName: node.attrs.typeName,
+  number: () => { counted?.(); return chalkLeeQuestionShownLabels(wholePaper(doc)).get(String(node.attrs.id)); }
+});
+
+/** The visible blocks with the ones before them, which their numbers continue. */
+function wholePaper(doc: ProseMirrorNode) {
+  const origin = paperRangeOrigin(doc);
+  if (!origin) return doc;
+  let paper = wholePapers.get(doc);
+  if (!paper) wholePapers.set(doc, paper = origin.paper.copy(Fragment.fromArray([...origin.paper.content.content.slice(0, origin.from), ...doc.content.content])));
+  return paper;
+}
+const wholePapers = new WeakMap<ProseMirrorNode, ProseMirrorNode>();
+
+const lines = new WeakMap<ProseMirrorNode, string | null>();
+function sectionLineOf(paragraph: ProseMirrorNode) {
+  let line = lines.get(paragraph);
+  if (line === undefined) lines.set(paragraph, line = sectionLine(paragraph.textContent));
+  return line;
+}
+
+/** Reads a block between the questions into the sections over the next ones. */
+export function readChalkLeeSection(sections: string[], node: ProseMirrorNode) {
+  if (node.type.name === "heading") enterSection(sections, node.attrs.level, node.textContent);
+  else if (node.type.name === "paragraph") readSectionLine(sections, "", sectionLineOf(node));
 }
 
 // A section can begin many pages above the first visible question. Share
@@ -64,9 +104,9 @@ function precedingHeadings(doc: ProseMirrorNode): string[] {
     const index: string[][] = [];
     let path: string[] = [];
     const advance = (node: ProseMirrorNode) => {
-      if (node.type.name === "heading") {
+      if (node.type.name === "heading" || node.type.name === "paragraph" && sectionLineOf(node) !== null) {
         path = path.slice();
-        enterHeading(path, node);
+        readChalkLeeSection(path, node);
       } else if (node.type.name === "box") node.forEach(advance);
     };
     paper.forEach(node => { index.push(path); advance(node); });
@@ -92,20 +132,45 @@ function questionTypeMarks(doc: ProseMirrorNode, course: string | null) {
       if (sub.type.name === "questionGroup") subQuestions(sub, at);
     });
   });
-  const headings = precedingHeadings(doc);
+  const sections = precedingHeadings(doc);
+  let numbered = false;
   const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((child, offset) => {
     const at = start + offset;
-    if (child.type.name === "heading") {
-      enterHeading(headings, child);
-    } else if (child.type.name === "box") visit(child, at + 1);
+    if (child.type.name === "heading" || child.type.name === "paragraph") readChalkLeeSection(sections, child);
+    else if (child.type.name === "box") visit(child, at + 1);
     else if (QUESTION_NODES.has(child.type.name)) {
-      const input = typed(child), nearest = headings.filter(Boolean).reverse();
+      const input = chalkLeeQuestionTypeInput(child, doc, () => { numbered = true; }), nearest = nearestSections(sections);
       mark(child, at, { type: questionTypeOf(input, nearest, course), role: questionRoleOf(input, nearest, course) });
       if (child.type.name === "questionGroup") subQuestions(child, at);
     }
   });
   visit(doc, 0);
-  return { marks, decorations: blockDecorationSet(doc, decorations) };
+  return { marks, numbered, decorations: blockDecorationSet(doc, decorations) };
+}
+
+/** Whether two titles or instructions say the same of the questions under them. */
+const sameSection = (before: string, after: string, course: string | null) =>
+  questionTypeFromHeading(before, course) === questionTypeFromHeading(after, course) && sectionChoiceCounts(before) === sectionChoiceCounts(after);
+
+/** Whether typing changed what a question says of its choices, as a second letter in its answer, or the instructions over some. */
+function choiceCountsChanged(transaction: Transaction) {
+  return transaction.steps.some((step, index) => {
+    if (!(step instanceof ReplaceStep)) return false;
+    const $before = transaction.docs[index].resolve(step.from), $after = (transaction.docs[index + 1] ?? transaction.doc).resolve(step.from);
+    for (let depth = 1; depth <= $before.depth; depth++) {
+      const before = $before.node(depth), after = $after.depth >= depth ? $after.node(depth) : null;
+      if (before.type.name === "box") continue;
+      if (!after) return true;
+      if (before.type.name === "paragraph") {
+        const line = sectionLineOf(before), next = sectionLineOf(after);
+        return line === null || next === null ? line !== next : sectionChoiceCounts(line) !== sectionChoiceCounts(next);
+      }
+      if (before.type.name !== "question") return false;
+      const own = chalkLeeQuestionShape(before).choice, next = chalkLeeQuestionShape(after).choice;
+      return own?.count !== next?.count || own?.sure !== next?.sure;
+    }
+    return false;
+  });
 }
 
 /**
@@ -119,13 +184,12 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
     apply: (transaction, value) => {
       const course = transaction.getMeta(questionTypesKey) as string | null | undefined;
       if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
-      if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return value;
+      if (!transaction.docChanged || !value.numbered && onlyQuestionNumbersChanged(transaction)) return value;
       // Typing in a book would otherwise read all of its questions again on each key.
-      if (chalkLeeQuestionBodyEdit(transaction, (before, after) =>
-        questionTypeFromHeading(headingText(before), value.course) === questionTypeFromHeading(headingText(after), value.course))) {
+      if (chalkLeeQuestionBodyEdit(transaction, (before, after) => sameSection(before, after, value.course)) && !choiceCountsChanged(transaction)) {
         return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };
       }
-      const deletion = removedPaperQuestions(transaction);
+      const deletion = value.numbered ? undefined : removedPaperQuestions(transaction);
       if (deletion) {
         const marks = new Map(value.marks);
         deletion.removed.descendants(node => { if (QUESTION_NODES.has(node.type.name)) marks.delete(String(node.attrs.id)); });

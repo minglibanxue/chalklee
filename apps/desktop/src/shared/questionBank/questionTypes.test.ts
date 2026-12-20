@@ -3,14 +3,18 @@ import { createChalkLeeArchive, readChalkLeeArchive, setChalkLeeDocumentUpgrade,
 import {
   compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeChoices, questionTypeFromHeading, questionTypeOf, questionTypeRole
 } from "./questionTypes";
-import { applyQuestionTypes, installQuestionKindUpgrade, settleQuestionKinds, standaloneQuestion } from "./settleTypes";
+import { applyQuestionTypes, installQuestionKindUpgrade, settleQuestionKinds, standaloneQuestion, toldQuestionTypes } from "./settleTypes";
 
 describe("question types", () => {
   it("reads the type a section heading names, without its numbering and notes", () => {
     const cases: Array<[string, string | null, string | null]> = [
       ["三、实验探究题（共 3 小题，共 20 分）", "初中物理", "实验探究题"],
       ["一、单项选择题：本题共 8 小题，每小题 5 分，共 40 分。", "高中数学", "单选题"],
-      ["一、单项选择题：本题共 8 小题，每小题 5 分，共 40 分。", "初中数学", "选择题"],
+      ["一、单项选择题：本题共 8 小题，每小题 5 分，共 40 分。", "初中数学", "单选题"],
+      ["一、单项选择题：本题共 8 小题，每小题 5 分，共 40 分。", "初中英语", "单项选择"],
+      ["一、单项选择题：本题共 8 小题，每小题 5 分，共 40 分。", "小学数学", "选择题"],
+      ["一、单项选择题：本题共 8 小题，每小题 5 分，共 40 分。", null, "单选题"],
+      ["第Ⅰ卷 选择题", null, "选择题"],
       ["第二部分 阅读理解（共两节，满分 50 分）", "高中英语", "阅读理解"],
       ["Ⅲ. 完型填空（共 10 小题）", "初中英语", "完形填空"],
       ["（一）文言文阅读（本题共 5 小题，20 分）", "高中语文", "文言文阅读"],
@@ -49,13 +53,47 @@ describe("question types", () => {
   });
 
   it("offers each subject's own list and orders types as papers print them", () => {
-    expect(questionTypeChoices("初中物理")).toEqual(["选择题", "多选题", "填空题", "判断题", "作图题", "实验探究题", "计算题", "简答题", "综合能力题", "科普阅读题"]);
+    expect(questionTypeChoices("初中物理")).toEqual(["单选题", "多选题", "填空题", "判断题", "作图题", "实验探究题", "计算题", "简答题", "综合能力题", "科普阅读题"]);
     expect(questionTypeChoices(null)).toContain("解答题");
     // A subject whose stage is unclear offers its types of every stage, 初中 first.
     expect(questionTypeChoices("物理").slice(0, 10)).toEqual(questionTypeChoices("初中物理"));
     expect(questionTypeChoices("物理")).toEqual(expect.arrayContaining(questionTypeChoices("高中物理")));
     expect(questionTypeChoices("数学")).not.toContain("作文");
     expect(["实验探究题", "自编题型", "填空题", "选择题"].sort(compareQuestionTypes)).toEqual(["选择题", "填空题", "实验探究题", "自编题型"]);
+  });
+
+  it("lists 单选题 and 多选题 instead of 选择题 wherever a subject tells them apart", () => {
+    for (const course of ["初中数学", "高中数学", "高中物理", "高中化学", "高中生物学", "高中历史", "高中地理", "高中思想政治", "数学", "道德与法治", null]) {
+      expect([course, questionTypeChoices(course).filter(name => /选择|单选|多选/.test(name))]).toEqual([course, ["单选题", "多选题"]]);
+    }
+    expect(questionTypeChoices("小学数学")).toContain("选择题");
+    expect(questionTypeChoices("初中英语")).toContain("单项选择");
+  });
+
+  it("tells a 选择题 apart by its section, its mark, its answer and its number", () => {
+    const choice = (stem: string, answer = "", attrs: { typeName?: string; number?: string } = {}) => ({
+      ...questionShapeOf({ type: "question", content: [
+        { type: "questionStem", content: [{ type: "paragraph", content: [{ type: "text", text: stem }] }] },
+        { type: "optionGroup", content: ["A", "B", "C", "D"].map(label => ({ type: "option", attrs: { label } })) },
+        ...(answer ? [{ type: "questionAnswer", content: [{ type: "paragraph", content: [{ type: "text", text: answer }] }] }] : [])
+      ] }), ...attrs
+    });
+    const one = "一、选择题：本题共8小题，在每小题给出的四个选项中，只有一项是符合题目要求的．", many = "二、选择题：本题共3小题，在每小题给出的选项中，有多项符合题目要求．";
+    const mixed = "一、选择题：第1～7题只有一项符合题目要求，第8～10题有多项符合题目要求";
+    const type = (question: ReturnType<typeof choice>, sections: string[], course: string | null = "高中数学") => questionTypeOf(question, sections, course);
+    expect(type(choice("下列说法正确的是（　　）"), [one])).toBe("单选题");
+    expect(type(choice("下列说法正确的是（　　）"), [many])).toBe("多选题");
+    expect([type(choice("", "", { number: "7" }), [mixed]), type(choice("", "", { number: "8" }), [mixed])]).toEqual(["单选题", "多选题"]);
+    // One letter under "有多项" is still a 多选题; several letters tell whatever the section says.
+    expect(type(choice("", "B"), [many])).toBe("多选题");
+    expect([type(choice("", "BD"), ["一、选择题"]), type(choice("", "B"), ["一、选择题"]), type(choice("（多选）下列说法正确的是"), ["例题精讲"])]).toEqual(["多选题", "单选题", "多选题"]);
+    // Set as 选择题 before subjects told them apart, it is read the same way; any other type set on it stands.
+    expect([type(choice("", "", { typeName: "选择题" }), [many]), type(choice("", "B", { typeName: "多选题" }), [one])]).toEqual(["多选题", "多选题"]);
+    // Nothing says which.
+    expect(type(choice("下列说法正确的是（　　）"), ["一、选择题（每题3分，共30分）"])).toBe("选择题");
+    // Subjects with one name for it keep theirs.
+    expect([type(choice("", "B"), [one], "小学数学"), type(choice("", "B"), ["一、单项选择"], "初中英语")]).toEqual(["选择题", "单项选择"]);
+    expect(questionRoleOf(choice(""), [many], "高中数学")).toBe("multiple-answer");
   });
 
   it("gives types their meaning for answering: essays, several letters, matching", () => {
@@ -114,6 +152,37 @@ describe("types ChalkLee AI chose while converting", () => {
   });
 });
 
+describe("选择题 left open", () => {
+  it("takes 单选题 or 多选题 from ChalkLee AI, and only those", () => {
+    const answer = (text: string) => ({ type: "questionAnswer", attrs: { id: "an" }, content: [{ type: "paragraph", attrs: { id: "anp" }, content: [{ type: "text", text }] }] });
+    const document = paper("2024 年高考物理试卷", [
+      heading("一、选择题（每题4分）"),
+      question("single", {}, [stem(), options]), question("several", {}, [stem(), options]), question("other", {}, [stem(), options]), question("answered", {}, [stem(), options, answer("AB")]),
+      heading("二、选择题（每小题只有一个选项正确）"), question("told", {}, [stem(), options])
+    ]);
+    expect([...toldQuestionTypes(document, "")]).toEqual([["single", "选择题"], ["several", "选择题"], ["other", "选择题"], ["answered", "多选题"], ["told", "单选题"]]);
+    expect(applyQuestionTypes(document, "", new Map([["single", "单选题"], ["several", "多选题"], ["other", "实验题"], ["answered", "单选题"], ["told", "多选题"]]))).toBe(2);
+    expect([1, 2, 3, 4, 6].map(index => attrsOf(document, index).typeName ?? null)).toEqual(["单选题", "多选题", null, null, null]);
+  });
+
+  it("reads a section's title left as ordinary text, but not the cells of a table of marks", () => {
+    const line = (text: string) => ({ type: "paragraph", attrs: { id: `p-${text}` }, content: [{ type: "text", text }] });
+    const table = { type: "table", attrs: { id: "t" }, content: [{ type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [line("二、多选题")] }] }] };
+    const told = toldQuestionTypes(paper("2026 年高考数学真题", [
+      table, question("free", {}, [stem(), options]),
+      line("一、单选题"), question("single", {}, [stem(), options]),
+      line("二、多选题"), question("several", {}, [stem(), options]),
+      line("三、填空题"), question("after", {}, [stem(), options])
+    ]), "");
+    expect([...told]).toEqual([["single", "单选题"], ["several", "多选题"]]);
+  });
+
+  it("goes into another document as what its section says it is", () => {
+    const source = paper("2024 年高考数学试卷", [heading("二、选择题：在每小题给出的选项中，有多项符合题目要求"), question("several", {}, [stem(), options])]);
+    expect(standaloneQuestion(source, "", "several")?.attrs?.typeName).toBe("多选题");
+  });
+});
+
 describe("question kinds from converters and older documents", () => {
   it("keeps what a converter's kind tells beyond the heading and shape as the type, and drops the kind", () => {
     const settled = settleQuestionKinds(paper("2024 年中考物理试卷", [
@@ -127,7 +196,7 @@ describe("question kinds from converters and older documents", () => {
       heading("四、句子翻译"),
       question("translate", { kind: "writing" })
     ]));
-    expect(attrsOf(settled, 1)).not.toHaveProperty("typeName");
+    expect(attrsOf(settled, 1).typeName).toBe("单选题");
     expect(attrsOf(settled, 2).typeName).toBe("多选题");
     expect(attrsOf(settled, 4).typeName).toBe("作文");
     expect(attrsOf(settled, 5)).not.toHaveProperty("typeName");

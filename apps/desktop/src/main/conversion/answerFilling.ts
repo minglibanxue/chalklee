@@ -3,7 +3,7 @@ import type { ImportImage, ImportModelCall } from "../../shared/conversion/types
 import { patchAgentQuestions } from "../../shared/agent/editing";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { questionPaperTypeCourse } from "../../shared/questionBank/search";
-import { questionRoleOf, questionShapeOf, questionTypeOf, subQuestionRoleOf, type QuestionTypeRole } from "../../shared/questionBank/questionTypes";
+import { enterSection, nearestSections, questionRoleOf, questionShapeOf, questionTypeOf, readSectionLine, subQuestionRoleOf, type QuestionTypeInput, type QuestionTypeRole } from "../../shared/questionBank/questionTypes";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { usableFormulaLatex } from "./wordFormulas";
 
@@ -14,7 +14,7 @@ import { usableFormulaLatex } from "./wordFormulas";
  */
 
 export const ANSWER_PROMPT = `你是中小学各科老师，为文档里没有答案的题目写参考答案。只输出 JSON：{"answers":[{"id":"q1","answer":"…","analysis":"…"}]}。
-- type 是老师说的题型。选择题写选项字母，多选按顺序连写（如“AC”）；判断题写“正确”或“错误”；填空题按空的顺序写，几个空用“；”隔开；解答题写出关键步骤和结果。
+- type 是老师说的题型。单选题写一个选项字母；多选题把正确的选项都写上，按顺序连写（如“AC”）；只写“选择题”的没有说明是单选还是多选，先看题目怎么问，再逐项判断；判断题写“正确”或“错误”；填空题按空的顺序写，几个空用“；”隔开；解答题写出关键步骤和结果。
 - writeAnalysis 为 true 时，analysis 写简明的解题思路和依据，几行即可；为 false 时不写 analysis。只有 needs 中列出的部分才写。
 - 题目带 existingAnswer 时，这是题目已有的答案，写 analysis 时请围绕它解释，不要改写答案。
 - 数学式写成 $LaTeX$。不用 Markdown 标题、列表符号、粗体和代码块；需要分行时用换行。
@@ -75,18 +75,14 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
     ?? (question.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label) : String(places.get(question.attrs?.id) ?? fallback));
   // The type teachers see, from the question, its section heading or its shape.
   const course = questionPaperTypeCourse(document, "");
-  const headings: string[] = [];
-  const typed = (node: Node) => ({ ...questionShapeOf(node), typeName: node.attrs?.typeName });
+  const sections: string[] = [];
+  const typed = (node: Node): QuestionTypeInput => ({ ...questionShapeOf(node), typeName: node.attrs?.typeName, number: () => number(node, "") });
   const visit = (nodes: Node[]) => {
     for (const node of nodes) {
-      if (node.type === "heading") {
-        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
-        headings.length = level;
-        headings[level - 1] = textOf(node).replace(/\s+/g, " ").trim();
-        continue;
-      }
+      if (node.type === "heading") { enterSection(sections, node.attrs?.level, textOf(node)); continue; }
+      if (node.type === "paragraph") { readSectionLine(sections, textOf(node)); continue; }
       if (node.type === "box") { visit(node.content ?? []); continue; }
-      const nearest = headings.filter(Boolean).reverse();
+      const nearest = nearestSections(sections);
       if (node.type === "question") {
         const id = String(node.attrs?.id ?? "");
         if (questionIds && !questionIds.has(id)) continue;

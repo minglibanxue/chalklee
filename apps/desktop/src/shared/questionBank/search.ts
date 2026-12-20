@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
-import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
+import { compareQuestionTypes, enterSection, isChoiceTypeName, isOpenChoiceType, nearestSections, questionRoleOf, questionShapeOf, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, readSectionLine, subQuestionRoleOf, toldQuestionType, type QuestionTypeInput, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionKindEnsured } from "../document/classLooks";
@@ -19,9 +19,13 @@ import { chalkLeeMarkMeanings } from "../document/textMarks";
 export type QuestionBankType = string;
 /**
  * Chosen in the 题型 or 难度 filter: questions nobody has given one. A question's type is given when it is set on
- * the question or named by its section heading; otherwise its shape only suggests one.
+ * the question or named by its section heading; otherwise its shape only suggests one. A 选择题 that does not say
+ * whether one choice is correct or several counts as given none, where the subject tells them apart.
  */
 export const QUESTION_FILTER_UNSET = "unset";
+/** For agents and plugins, which ask for 选择题 and mean 单选题 and 多选题 too. */
+export const QUESTION_FILTER_CHOICE = "any-choice";
+export const QUESTION_FILTER_CHOICE_LABEL = "全部选择题";
 export const QUESTION_FILTER_UNSET_LABEL = "未标";
 
 /** Older searches and agents filtered by these broad groups. */
@@ -33,6 +37,12 @@ export const questionBankTypeFilter = (value: unknown): QuestionBankType | null 
   if (typeof value !== "string") return null;
   const name = (Object.hasOwn(LEGACY_TYPE_NAMES, value) ? LEGACY_TYPE_NAMES[value] : value).trim();
   return name && name.length <= QUESTION_TYPE_MAX_LENGTH ? name : null;
+};
+
+/** A type filter from an agent or a plugin: 选择题 finds choice questions of every kind. */
+export const agentQuestionTypeFilter = (value: unknown) => {
+  const name = questionBankTypeFilter(value);
+  return name === "选择题" ? QUESTION_FILTER_CHOICE : name;
 };
 
 export type QuestionDifficulty = ChalkLeeDifficulty;
@@ -1192,22 +1202,25 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   };
   let section = "";
   // Section headings by level; a question takes its type from the nearest one that names one.
-  const headings: string[] = [];
+  const sections: string[] = [];
   const course = questionPaperTypeCourse(document, file.relativePath);
   let ordinal = 0;
   // Numbers as the paper prints them (shared/document/numbering.ts).
   const { places, names } = chalkLeeQuestionNumbers(nodes, document.appearance);
   const placeOf = (node: JsonNode) => places.get(String(node.attrs?.id ?? "")) ?? 0;
-  const visit = (nodes: JsonNode[]) => {
+  const visit = (nodes: JsonNode[], text = true) => {
     for (const node of nodes) {
       if (node.type === "heading") {
         section = tidy(nodeText(node));
-        const level = Math.max(1, Math.min(6, Number(node.attrs?.level) || 1));
-        headings.length = level;
-        headings[level - 1] = section;
+        enterSection(sections, node.attrs?.level, section);
         continue;
       }
-      if (node.type !== "question" && node.type !== "questionGroup") { if (node.content) visit(node.content); continue; }
+      if (node.type === "paragraph") { if (text) readSectionLine(sections, nodeText(node)); continue; }
+      if (node.type !== "question" && node.type !== "questionGroup") {
+        // A table of marks over the paper names its sections in its cells.
+        if (node.content) visit(node.content, text && node.type === "box");
+        continue;
+      }
       ordinal++;
       const group = node.type === "questionGroup";
       const subs = group ? (region(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup") : [];
@@ -1227,7 +1240,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         return text ? `${/^[(（].*[)）]$/.test(number) ? number : `${number})`} ${text}` : "";
       })].filter(Boolean).join("\n"));
       const attrs = node.attrs ?? {};
-      const typed = { ...questionShapeOf(node), typeName: attrs.typeName }, nearest = headings.filter(Boolean).reverse();
+      const typed: QuestionTypeInput = { ...questionShapeOf(node), typeName: attrs.typeName, number }, nearest = nearestSections(sections);
+      const told = toldQuestionType(typed, nearest, course);
       const role = questionRoleOf(typed, nearest, course);
       const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
       const tags: string[] = Array.isArray(attrs.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
@@ -1245,7 +1259,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         number,
         section,
         type: questionTypeOf(typed, nearest, course),
-        typeGiven: typeof attrs.typeName === "string" && attrs.typeName.trim() !== "" || nearest.some(heading => questionTypeFromHeading(heading, course) !== null),
+        typeGiven: told !== null && !isOpenChoiceType(told, course),
         writing: role === "writing",
         group,
         stem,
@@ -2212,7 +2226,8 @@ export function prepareQuestionBankSearch(
     const solutionState = questionSolutionStateOf(shownBase);
     const yearMatches = !request.year || group.years.includes(request.year);
     const gradeMatches = !request.grade || group.grades.includes(request.grade);
-    const typeMatches = !request.type || (request.type === QUESTION_FILTER_UNSET ? !activeCopy.typeGiven : type === request.type);
+    const typeMatches = !request.type || (request.type === QUESTION_FILTER_UNSET ? !activeCopy.typeGiven
+      : request.type === QUESTION_FILTER_CHOICE ? isChoiceTypeName(type) : type === request.type);
     const difficultyMatches = !request.difficulty || (request.difficulty === QUESTION_FILTER_UNSET ? difficulty == null : difficulty === request.difficulty);
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
@@ -2229,7 +2244,11 @@ export function prepareQuestionBankSearch(
     if (!matchesTags(group, request)) continue;
     if (!misses || !yearMatches) countEach(yearCounts, group.years);
     if (!misses || !gradeMatches) countEach(gradeCounts, group.grades);
-    if (!misses || !typeMatches) { count(typeCounts, type); if (!activeCopy.typeGiven) count(typeCounts, QUESTION_FILTER_UNSET); }
+    if (!misses || !typeMatches) {
+      count(typeCounts, type);
+      if (!activeCopy.typeGiven) count(typeCounts, QUESTION_FILTER_UNSET);
+      if (isChoiceTypeName(type)) count(typeCounts, QUESTION_FILTER_CHOICE);
+    }
     if (!misses || !difficultyMatches) count(difficultyCounts, difficulty);
     if (!misses || !solutionMatches) {
       if (solutionState.complete) count(solutionCounts, "complete");
@@ -2271,7 +2290,9 @@ export function prepareQuestionBankSearch(
   const unset = (shown: boolean) => shown ? [QUESTION_FILTER_UNSET] as const : [];
   const types = [
     ...unset(universe.typed && universe.untyped || request.type === QUESTION_FILTER_UNSET),
-    ...[...new Set([...universe.types, ...(request.type && request.type !== QUESTION_FILTER_UNSET ? [request.type] : [])])].sort(compareQuestionTypes)
+    // Listed only while chosen, as when a search of ChalkLee AI's is opened in the library.
+    ...(request.type === QUESTION_FILTER_CHOICE ? [QUESTION_FILTER_CHOICE] : []),
+    ...[...new Set([...universe.types, ...(request.type && request.type !== QUESTION_FILTER_UNSET && request.type !== QUESTION_FILTER_CHOICE ? [request.type] : [])])].sort(compareQuestionTypes)
   ].map(value => ({ value, count: typeCounts.get(value) ?? 0 }));
   const difficulties = [...unset(universe.rated && universe.unrated || request.difficulty === QUESTION_FILTER_UNSET), ...CHALKLEE_DIFFICULTIES]
     .map(value => ({ value, count: difficultyCounts.get(value === QUESTION_FILTER_UNSET ? null : value) ?? 0 }));

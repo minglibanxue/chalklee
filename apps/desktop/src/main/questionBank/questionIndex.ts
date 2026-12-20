@@ -65,7 +65,7 @@ import {
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
 // Earlier indexes can omit whole questions previously embedded in a solution.
-const CACHE_VERSION = 24;
+const CACHE_VERSION = 25;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
 const KNOWLEDGE_RULE = 3;
 const BASKET_VERSION = 1;

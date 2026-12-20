@@ -4,7 +4,7 @@ import { chalkLeeTableOwnStyle } from "../document/tableLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
-import { questionShapeOf, questionTypeOf } from "../questionBank/questionTypes";
+import { enterSection, nearestSections, questionShapeOf, questionTypeOf, readSectionLine } from "../questionBank/questionTypes";
 import { knowledgeKindForTitle, withKnowledgeBlocks } from "../questionBank/knowledgeBlocks";
 import { knowledgeItemsFrom, knowledgeOutline } from "../questionBank/knowledgeMarks";
 import { chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup, type ChalkLeeGroupingBlock } from "../document/questionGrouping";
@@ -89,15 +89,12 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
   const { places, names, boxes } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
   // The type teachers see, as the question bank names it; subquestions take their group's.
   const course = questionPaperTypeCourse(document, "");
-  const headings: string[] = [];
+  const sections: string[] = [];
   const visit = (nodes: any[], depth: number, inGroup = false) => {
     for (const node of nodes) {
       const isQuestion = node.type === "question" || node.type === "questionGroup";
-      if (node.type === "heading") {
-        const level = Math.max(1, Math.min(6, Number(node.attrs.level) || 1));
-        headings.length = level;
-        headings[level - 1] = plain(node).replace(/\s+/g, " ").trim();
-      }
+      if (node.type === "heading") enterSection(sections, node.attrs.level, plain(node));
+      else if (node.type === "paragraph" && !inGroup) readSectionLine(sections, plain(node));
       const text = plain(node).replace(/\s+/g, " ").trim();
       const entry: Record<string, unknown> = { id: node.attrs?.id, type: node.type };
       if (depth) entry.depth = depth;
@@ -115,7 +112,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if (isQuestion) {
         entry.number = names.get(node.attrs.id) ?? (node.attrs.number?.mode === "fixed" ? node.attrs.number.label : node.attrs.number?.mode === "none" ? "" : String(places.get(node.attrs.id) ?? ""));
         if (chalkLeeGroupContinuesNumbers(node)) entry.subquestionsContinueNumbers = true;
-        if (!inGroup) entry.questionType = questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName }, headings.filter(Boolean).reverse(), course);
+        if (!inGroup) entry.questionType = questionTypeOf({ ...questionShapeOf(node), typeName: node.attrs.typeName, number: entry.number as string }, nearestSections(sections), course);
         else if (typeof node.attrs.typeName === "string" && node.attrs.typeName) entry.questionType = node.attrs.typeName;
         if (node.attrs.score !== undefined) entry.score = node.attrs.score;
         if (node.attrs.difficulty) entry.difficulty = node.attrs.difficulty;

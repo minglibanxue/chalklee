@@ -591,7 +591,7 @@ B. 丁
 
     expect(drafts).toHaveLength(20);
     expect(choice.drafts.map((draft) => typeOf(draft.node))).toEqual(
-      Array.from({ length: 8 }, () => "选择题")
+      Array.from({ length: 8 }, () => "单选题")
     );
     expect(fill.drafts.map((draft) => typeOf(draft.node))).toEqual(
       Array.from({ length: 5 }, () => "填空题")
@@ -819,7 +819,7 @@ A. 甲
 B. 乙
 答案：A`, deterministicIds());
     expect(choice?.blankCount).toBe(0);
-    expect(typeOf(choice!.node)).toBe("选择题");
+    expect(typeOf(choice!.node)).toBe("单选题");
   });
 
   it("treats standard blank syntax as sufficient evidence in strict batches without answers or analysis", () => {
@@ -1131,7 +1131,7 @@ describe("pasting a whole paper", () => {
       "所以 x=2。"
     ].join("\n"), deterministicIds());
     expect(result.drafts.map((draft) => regionText(draft, "questionAnswer"))).toEqual([["D"], ["B"], ["AC"], ["-3"], ["x=2"]]);
-    expect(result.drafts.map((draft) => typeOf(draft.node))).toEqual(["选择题", "选择题", "多选题", "填空题", "解答题"]);
+    expect(result.drafts.map((draft) => typeOf(draft.node))).toEqual(["单选题", "单选题", "多选题", "填空题", "解答题"]);
     expect(regionText(result.drafts[4], "questionAnalysis")).toEqual(["移项得 2x=4，", "所以 x=2。"]);
     expect(result.unrecognizedSegments).toEqual([]);
     expect(questionBatchReplacementContent(result, deterministicIds()).map((node) => node.type)).toEqual(Array(5).fill("question"));

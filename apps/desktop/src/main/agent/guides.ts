@@ -19,7 +19,7 @@ export const NEW_QUESTION_READ = `先用 document_questions(includeContent:true)
 /** What each way of varying a question means, as the teacher picks them. */
 export const NEW_QUESTION_APPROACHES = `按老师选定的出题思路逐题拉开差异，避免只改一个数字：举一反三保持题型、考点、设问方式和难度，换数据、图形、材料或表述，用于巩固同一解法；易错专练围绕母题最常见的失分点（概念混淆、隐含条件、符号与单位、边界情况或典型干扰）设计条件或选项，专门复测排查漏洞；提高难度在同一学段内增加推理步骤、衔接相关知识点，或引入分类讨论／含参分析；改变题型在核心考点不变的前提下换一种题型（如选择改填空／解答，或填空改选择，避免蒙答案），相应调整设问与分值；生活情境将核心考点自然融入生活、实验、工程或真实背景中考查，不生硬套壳；降低难度减少推理步骤、降低运算量、拆分设问或给出提示，帮基础薄弱学生上手。`;
 /** What every new question carries and is checked for. */
-export const NEW_QUESTION_CHECKS = `每道题都带完整答案和分步解析，沿用原题的 tags 和题型（typeName：原题设置的题型，没有时取原题所在大题标题中的题型，如“实验探究题”；改变题型时写新的题型）并按实际难度设置 difficulty，自己完整解一遍确认可解、答案唯一、选择题恰好一个正确选项、数据算得干净。`;
+export const NEW_QUESTION_CHECKS = `每道题都带完整答案和分步解析，沿用原题的 tags 和题型（typeName：原题设置的题型，没有时取原题所在大题标题中的题型，如“实验探究题”；改变题型时写新的题型）并按实际难度设置 difficulty，自己完整解一遍确认可解、答案唯一、单选题恰好一个正确选项、多选题的正确选项写全、数据算得干净。`;
 /** A new question that needs a figure draws one from its own data. */
 export const NEW_QUESTION_FIGURES = `新题需要图时（几何图、函数图象、统计图、示意图等），按新题数据用简洁清晰的 graphic SVG 画出放进题干或选项（线条用黑色、标注不压线、黑白打印清楚，避免过度堆叠细节）`;
 /** Making one question easier or harder in place. */

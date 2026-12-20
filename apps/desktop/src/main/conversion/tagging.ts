@@ -1,7 +1,7 @@
 import { isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportModelCall } from "../../shared/conversion/types";
 import { extractQuestionBankEntries, isQuestionContextTag, QUESTION_DIFFICULTY_GUIDE, questionPaperCourse, questionPaperCourseChoices, questionPaperTypeCourse, type QuestionBankEntry } from "../../shared/questionBank/search";
-import { isQuestionTypeName, QUESTION_TYPE_MAX_LENGTH, questionTypeChoices } from "../../shared/questionBank/questionTypes";
+import { isOpenChoiceType, isQuestionTypeName, QUESTION_TYPE_MAX_LENGTH, questionTypeChoices } from "../../shared/questionBank/questionTypes";
 import { applyQuestionTypes, toldQuestionTypes } from "../../shared/questionBank/settleTypes";
 import { isTagGroup, tagNameProblem, type QuestionTagGroup, tagsInGroup, tagTreeLookup, type QuestionTagNode, type QuestionTagTree } from "../../shared/questionBank/tagTree";
 import { planPresetMerge, presetMatchKey, type PresetNode } from "../../shared/questionBank/tagPresets/tagPresetMerge";
@@ -43,11 +43,12 @@ const STUCK_MS = 30_000, STUCK_TIMES = 5;
 
 /**
  * `tags`: whether the questions are tagged too, from the teacher's tree; `catalog`: whether the subject's knowledge
- * points are offered as another classification.
+ * points are offered as another classification; `choices`: whether the subject tells 单选题 from 多选题.
  */
-export function taggingPrompt({ tags, catalog }: { tags: boolean; catalog: boolean }) {
+export function taggingPrompt({ tags, catalog, choices }: { tags: boolean; catalog: boolean; choices: boolean }) {
   return `你是中小学教研员，给试卷中的每道题标注题型、难度${tags ? "和标签" : ""}，方便老师找题和组卷。只输出 JSON：{"types":{"题目id":"题型"},"difficulty":{"题目id":"medium"}${tags ? ',"tags":{"题目id":["标签"]}' : ""}}。
-- 题型：没写 type 的题，按它实际怎么作答、考什么，从 questionTypes 中逐字选一个最贴切的；写了 type 的题型已经定下，不用写。
+- 题型：没写 type 的题，按它实际怎么作答、考什么，从 questionTypes 中逐字选一个最贴切的；写了 type 的题型已经定下，不用写。${choices ? `
+- 选择题要分清“单选题”和“多选题”，不写“选择题”；type 写着“选择题”的只说了是选择题，也要写明是哪一种。题目或所在部分（section）写明多选、不定项，答案有几个字母，或者逐项判断后正确的选项不止一个的，是“多选题”；只有一个正确选项的是“单选题”。` : ""}
 - 难度：每道题都标，已写 difficulty 的不用写。${QUESTION_DIFFICULTY_GUIDE}。先想清楚怎么解，再按这一学段学生的一般水平定档；题组按整组定。${tags ? `
 - 标签只从老师的标签树 tagTree（字符串是标签，对象的键是分组名，值是分组里的内容）、未归组的 otherTags${catalog ? " 和本学科常用知识点 knowledgePoints（结构同 tagTree）" : ""}中逐字选，不自拟名称，只选字符串，不选分组名。每题最多 5 个。
 - 每一套分类选一个最能概括这道题考点的、最末一级的标签：学科分组（如“初中数学”）下的每个分组是一套，同一版本的几册教材合起来是一套，最外层的其他分组各是一套${catalog ? "，knowledgePoints 也是一套" : ""}。一道题考到同一套里的两处时选两个，如跨两个小节就打这两节的标签，不用它们的上级分组名代替。题组按整组材料和小问的共同考点打。
@@ -136,8 +137,10 @@ function questionDigest(entry: QuestionBankEntry, told: ReadonlyMap<string, stri
   const options = entry.options.map(option => `${option.label}. ${option.text}`).join(" ");
   const subs = entry.subQuestions.map(sub => `${sub.number} ${sub.text}`).join(" ");
   const type = told.get(entry.questionId);
+  // A 选择题 to be told apart shows more of its section, whose instructions may say how many are correct.
+  const sectionLength = type === "选择题" ? 120 : 30;
   return {
-    id: entry.questionId, number: entry.number, ...(type ? { type } : {}), ...(entry.section ? { section: clip(entry.section, 30) } : {}),
+    id: entry.questionId, number: entry.number, ...(type ? { type } : {}), ...(entry.section ? { section: clip(entry.section, sectionLength) } : {}),
     text: clip([entry.stem, options, subs].filter(Boolean).join("\n"), 600),
     ...(entry.answer || entry.analysis ? { solution: clip([entry.answer, entry.analysis].filter(Boolean).join(" "), 200) } : {}),
     ...(entry.difficulty ? { difficulty: entry.difficulty } : {})
@@ -253,10 +256,10 @@ async function taggingContext(root: string, document: ChalkLeeDocument, relative
   const { shown, outside, knowledge, points, catalog, tags: existing, clean, choose } = await taggingVocabulary(root, course?.id ?? null);
   const tagging = Boolean(existing.length || points.length);
   const vocabulary = tagging ? { tagTree: teacherTree(shown), otherTags: outside, ...(points.length ? { knowledgePoints: knowledgeTree(knowledge) } : {}) } : {};
-  const told = toldQuestionTypes(document, relativePath);
+  const told = toldQuestionTypes(document, relativePath), typeCourse = course?.id ?? questionPaperTypeCourse(document, relativePath);
   return { entries, course, clean, choose, vocabulary, told, relativePath, tagging, catalog,
-    prompt: taggingPrompt({ tags: tagging, catalog: catalog.size > 0 }),
-    questionTypes: questionTypeChoices(course?.id ?? questionPaperTypeCourse(document, relativePath)) };
+    prompt: taggingPrompt({ tags: tagging, catalog: catalog.size > 0, choices: isOpenChoiceType("选择题", typeCourse) }),
+    questionTypes: questionTypeChoices(typeCourse) };
 }
 
 /* Match spelling variants only within the selected leaves. */

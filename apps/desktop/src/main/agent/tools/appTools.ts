@@ -2,7 +2,7 @@ import { tagChoices, TagCourse } from "./automaticTags";
 import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
-import { QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
+import { agentQuestionTypeFilter, QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_CHOICE, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
 import { knowledgeGrades } from "../../../shared/questionBank/knowledge";
 import { AGENT_DIFFICULTY_FILTER } from "../content";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
@@ -228,7 +228,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“选择题”“实验探究题”“单词拼写”），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“单选题”“多选题”“实验探究题”“单词拼写”；传“选择题”时单选题、多选题都算），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断，或选择题没分清单选还是多选），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
@@ -243,7 +243,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
     execute: async ({ limit, knowledge, ...filters }, host) => {
       if (!host.app) throw new Error("搜索题库需要打开 ChalkLee 窗口。");
       if (knowledge) return searchKnowledgeOutput(host, filters, limit ?? 20);
-      const response = await host.app.searchQuestions({ query: filters.query ?? "", ...filters, type: filters.type as never, limit: limit ?? 20 });
+      const response = await host.app.searchQuestions({ query: filters.query ?? "", ...filters, type: agentQuestionTypeFilter(filters.type), limit: limit ?? 20 });
       const clip = (text: string, size: number) => text.length > size ? `${text.slice(0, size)}…` : text;
       return output({
         total: response.total, index: response.status.state === "ready" ? undefined : `题库索引中（${response.status.indexedDocuments}/${response.status.totalDocuments}）`,
@@ -260,14 +260,14 @@ export const APP_TOOLS: ChalkLeeTool[] = [
           };
         }),
         facets: {
-          types: response.facets.types.map(entry => `${entry.value === QUESTION_FILTER_UNSET ? "unset（未标题型）" : entry.value} ${entry.count}`),
+          types: response.facets.types.filter(entry => entry.value !== QUESTION_FILTER_CHOICE).map(entry => `${entry.value === QUESTION_FILTER_UNSET ? "unset（未标题型）" : entry.value} ${entry.count}`),
           ...(response.facets.rated ? { difficulties: response.facets.difficulties.map(entry => `${entry.value === QUESTION_FILTER_UNSET ? "unset（未标难度）" : QUESTION_DIFFICULTY_LABELS[entry.value]} ${entry.count}`) } : {}),
           years: response.facets.years.slice(0, 12).map(entry => `${entry.value} ${entry.count}`),
           ...(response.facets?.showSolutions && response.facets?.solutions ? { solutions: response.facets.solutions.map(entry => `${QUESTION_SOLUTION_FILTERS.find(item => item.value === entry.value)!.label} ${entry.count}`) } : {}),
           ...(response.facets?.folders?.length ? { folders: response.facets.folders.slice(0, 30).map(entry => `${entry.value} ${entry.count}`) } : {}),
           tags: response.facets.tags.slice(0, 20).map(entry => `${entry.value} ${entry.count}`)
         }
-      }, { summary: `找到 ${response.total} 道题`, questionSearch: { ...filters, type: filters.type as never, total: response.total } });
+      }, { summary: `找到 ${response.total} 道题`, questionSearch: { ...filters, type: agentQuestionTypeFilter(filters.type) ?? undefined, total: response.total } });
     }
   }),
   defineTool({
@@ -328,7 +328,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_insert", label: "插入题库题目", surfaces: BOTH, kind: "write",
-    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、选择题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。组讲义时用 knowledge 插入题库中的一条知识（来自 question_search 的 knowledge:true），标题级别随插入处调整，在目标文档里仍是一条知识；同时给 questions 时这些题接在知识后面，作为它的配题。",
+    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、单选题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。组讲义时用 knowledge 插入题库中的一条知识（来自 question_search 的 knowledge:true），标题级别随插入处调整，在目标文档里仍是一条知识；同时给 questions 时这些题接在知识后面，作为它的配题。",
     parameters: Type.Object({
       path: Type.String({ minLength: 1, description: "目标 ChalkLee" }), questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 60 })),
       knowledge: Type.Optional(Type.Object({ path: PathParam, knowledgeId: Type.String({ minLength: 1 }) }, strict)),

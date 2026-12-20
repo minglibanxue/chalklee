@@ -82,7 +82,7 @@ await chalklee.storage.keys();
 | `bank.search({ query, year, grade, type, difficulty, tags, limit })` | `question-bank.read` | 搜索当前工作区的题库；`type`、`difficulty` 传 `"unset"` 找没标题型、没标难度的题；老师移出题库的题不在结果中 |
 | `basket.add([{ path, questionId }])` | `basket.write` | 加入选题篮 |
 
-`type` 用老师看到的题型名称，如 `选择题`、`实验探究题`、`阅读理解`，与题库“题型”筛选一致；结果中每道题的 `type` 也是这样的名称。
+`type` 用老师看到的题型名称，如 `单选题`、`实验探究题`、`阅读理解`，与题库“题型”筛选一致；传 `选择题` 时单选题、多选题和单项选择都算；结果中每道题的 `type` 也是这样的名称。
 
 ### ChalkLee AI
 

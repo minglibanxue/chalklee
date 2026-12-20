@@ -21,7 +21,7 @@ export const ASSEMBLY_LAYOUT_RULES = `ref 除 stripPrefix 外还可以带以下�
 - \`blanks\`：题号直接印在正文里、没有显示成 ____46____ 的编号填空时（如语法填空的“falls 46 May”，完形中的“(13)”），写 \`"blanks":["46"]\` 把该段中这个题号换成填空线。每个题号在该段中只能出现一次；已经显示为 ____46____ 的不用写。`;
 
 export const ASSEMBLY_STRUCTURE_RULES = `- 原稿段落：\`{"ref":"s1"}\`，用于标题、说明和不属于题目的正文。
-- 题目：\`{"type":"question","number":"3","kind":"choice","score":3,"stem":[ref...],"options":[{"label":"A","content":[ref...]}],"answer":[ref...],"analysis":[ref...]}\`。\`kind\` 为 \`choice\`（选择）、\`fill-blank\`（填空）、\`free-response\`（解答）或 \`writing\`（书面表达）；原稿标明单选、多选、判断时也可用 \`single-choice\`、\`multiple-choice\`、\`true-false\`。没有的字段省略。
+- 题目：\`{"type":"question","number":"3","kind":"choice","score":3,"stem":[ref...],"options":[{"label":"A","content":[ref...]}],"answer":[ref...],"analysis":[ref...]}\`。\`kind\` 为 \`choice\`（选择）、\`fill-blank\`（填空）、\`free-response\`（解答）或 \`writing\`（书面表达）。选择题从原稿看得出单选还是多选时写明：大题说明“只有一项符合题目要求”、标着“单选”的用 \`single-choice\`，“有多项符合题目要求”“不定项”、标着“多选”或答案有几个字母的用 \`multiple-choice\`，看不出的仍用 \`choice\`；判断题用 \`true-false\`。没有的字段省略。
   - 小学卷“在正确答案后面的□里画‘√’”这类无字母标号的选择题：每项单独放进 \`options\`（\`label\` 依次用 "A"、"B"、"C" 供内部编号），并写 \`"optionMarker":"square-after"\`，卷面自动在每项后显示方框而不印字母；绝不能把整行多个带 □ 的选项合并进同一个 A 选项。选项行末尾紧跟的不带 □ 的题干插图（如计数器、情境人物图）放回题干 \`stem\`，不要当作额外选项。
   - “直接写出得数”等口算题、填“＞”“＜”“＝”题，必须作为题目整理进对应的大题中，不要把算式留作题外的独立公式。
 - 题组：\`{"type":"questionGroup","number":"","kind":"reading","material":[ref...],"options":[共用选项...],"questions":[题目...]}\`。\`question\` 不能嵌套 \`questions\`。按题型选 kind：
