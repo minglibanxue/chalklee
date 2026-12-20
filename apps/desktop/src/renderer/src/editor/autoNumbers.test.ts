@@ -79,6 +79,26 @@ describe("ChalkLee automatic question numbers", () => {
     expect(numbers(doc)).toEqual({ c: "1." });
   });
 
+  it("writes the counts on the questions where CSS cannot read them from attributes, as in Safari", () => {
+    const doc = schema.nodes.doc.create({ runtimeLayout: { styles: { version: 1, paragraphs: {}, categories: { 4: { label: "变式", numberStyle: "sub" } } } } }, [
+      question("a", { mode: "auto" }, 2), question("v", { mode: "auto" }, 4), question("c"), question("fixed", { mode: "fixed", label: "7" })
+    ]);
+    const styles = () => Object.fromEntries(chalkLeeAutoNumberDecorations(doc).find().flatMap(decoration => {
+      const style = (decoration as unknown as { type: { attrs?: Record<string, string> } }).type?.attrs?.style;
+      return style ? [[String(doc.nodeAt(decoration.from)?.attrs.id), style]] : [];
+    }));
+    try {
+      vi.stubGlobal("CSS", { supports: () => true });
+      expect(styles()).toEqual({});
+      vi.stubGlobal("CSS", { supports: () => false });
+      expect(styles()).toEqual({
+        a: "--chalklee-category-value: 1", v: "--chalklee-category-value: 1; --chalklee-category-lead: 1", c: "--chalklee-number-value: 1"
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps displayed numbers and question spacing in sync across edits, deletion and undo", () => {
     const { window, document } = parseHTML("<html><body><main></main></body></html>");
     vi.stubGlobal("window", window);

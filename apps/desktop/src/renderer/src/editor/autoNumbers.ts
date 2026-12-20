@@ -15,6 +15,18 @@ type NumberMark = Parameters<typeof Decoration.node>;
 const paperNumbers = new WeakMap<ProseMirrorNode, NumberMark[]>();
 
 /**
+ * question-numbers.css reads the counts from their attributes with a typed attr(), which Safari does not have: every
+ * question there would be 0. Where it is missing, the counts are written on the question as well.
+ */
+function chalkLeeNumberStyles(count: number | undefined, category: ChalkLeeCategoryCount | null): string[] {
+  return [
+    count === undefined ? "" : `--chalklee-number-value: ${count}`,
+    category ? `--chalklee-category-value: ${category.count}` : "",
+    category && category.lead !== null ? `--chalklee-category-lead: ${category.lead}` : ""
+  ].filter(Boolean);
+}
+
+/**
  * Automatic question numbers, computed from each question's position among its
  * siblings (top level with boxes counted through, or within a group's subquestions) the same way the CSS
  * counter counts them. Each number is exposed as `--chalklee-number-value` on the
@@ -64,6 +76,7 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
   // 变式1-1 counts after the question it follows: the 题类 that do are in the document's style sheet.
   const counter = chalkLeeQuestionCounter({ styles: doc.attrs.runtimeLayout?.styles });
   const counted = (node: ProseMirrorNode) => ({ type: node.type.name, attrs: node.attrs });
+  const countsRead = globalThis.CSS?.supports?.("width", "attr(data-width type(<length>))") ?? true;
   // The number each subquestion takes that goes on with the paper's, which its answers open with: "33." under 33.
   const continued = new Map<string, number>();
   const numberSolutions = (parent: ProseMirrorNode, contentStart: number) => parent.forEach((part, offset) => {
@@ -96,6 +109,7 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
           attrs["data-chalklee-category-count"] = String(categoryCount.count);
           if (categoryCount.lead !== null) attrs["data-chalklee-category-lead"] = String(categoryCount.lead);
         }
+        const styles = countsRead ? [] : chalkLeeNumberStyles(autoNumber, categoryCount);
         // Page spacers and the gap cursor can come and go between siblings without changing their spacing.
         const following = paper ? parent.maybeChild(index + 1) : null;
         if (following && NUMBERED_NODES.has(following.type.name)) {
@@ -104,9 +118,10 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
           const followingClass = chalkLeeQuestionCategoryOf(following.attrs.category);
           if (isChalkLeeNumberedCategory(followingClass)) attrs["data-following-category"] = String(followingClass);
           const space = (following.attrs.ownLook as ChalkLeeQuestionOwnLook | null)?.spaceBeforePt;
-          if (space !== undefined) attrs.style = `margin-bottom: ${space}pt`;
+          if (space !== undefined) styles.push(`margin-bottom: ${space}pt`);
         }
         if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
+        if (styles.length) attrs.style = styles.join("; ");
         if (Object.keys(attrs).length) add(position, position + child.nodeSize, attrs, { autoNumber });
       }
       // Questions in a box continue the numbers around it; a group's subquestions count from 1, or on from the paper's.
