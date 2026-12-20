@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListRestart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -27,6 +27,7 @@ import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLab
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeUntitledFrameStyle } from "../questionAppearance";
 import { blankChalkLeeSelection, chalkLeeCanBlankSelection } from "../blankTyping";
+import { chalkLeeHasManualNumber, clearChalkLeeManualNumbers } from "../clearManualNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -46,6 +47,8 @@ import { isQuestionContextTag, questionContextOf, type QuestionContext } from ".
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
+
+const CLEAR_NUMBERS_KEY = () => window.chalkLee?.platform === "darwin" ? "⌘9" : "Ctrl+9";
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
 const answeredByParts = (group: ProseMirrorNode) => group.type.name === "questionGroup" && group.content.content.some(child => child.type.name === "subQuestionList"
@@ -205,6 +208,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const leadingTools = replaceable || (basketAvailable && !picks?.picking) || properties.propertiesAvailable !== false || Boolean(original);
   // A question on the page itself can go into a box; one in a box can come out. Subquestions stay in their group.
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
+  // A whole question numbered by hand, or with parts that are, can go back to numbers of its place or kind.
+  const manuallyNumbered = actionsOpen && editor.isEditable && wholeQuestion && !frameNumber && chalkLeeHasManualNumber(node);
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
 
@@ -753,6 +758,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
+          {manuallyNumbered ? <button type="button" title={`按顺序或种类自动编号，小题一起（${CLEAR_NUMBERS_KEY()}）`} aria-label="取消手动编号" onClick={run(() => withPosition(value => {
+            const current = editor.state.doc.nodeAt(value);
+            if (current) clearChalkLeeManualNumbers(editor.view, [{ node: current, position: value }]);
+          }), true)}><ListRestart size={14} /><span>取消手动编号</span></button> : null}
           {inBox || (openWhiteboard && wholeQuestion) || removable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
           {inBox ? <button type="button" title="移到框外" aria-label="移到框外" onClick={run(() => withPosition(value => {

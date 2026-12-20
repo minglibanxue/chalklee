@@ -44,7 +44,7 @@ const categoryOf = (node: ProseMirrorNode): ChalkLeeQuestionCategory | null => i
 const stylesOf = (doc: ProseMirrorNode) => (doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
 
 /** The question a class is set on: the outermost question or group around a position, so a group's subquestions go with it. */
-function outermostQuestion($position: ResolvedPos): { node: ProseMirrorNode; position: number } | null {
+function outermostQuestion($position: ResolvedPos): ChalkLeeTopQuestion | null {
   for (let depth = 1; depth <= $position.depth; depth += 1) {
     const node = $position.node(depth);
     if (isQuestion(node)) return { node, position: $position.before(depth) };
@@ -52,7 +52,21 @@ function outermostQuestion($position: ResolvedPos): { node: ProseMirrorNode; pos
   return null;
 }
 
-/** Every question and group that stands on its own: on the paper or in a box, not inside another question. */
+/** A question or group standing on its own, on the paper or in a box, and where it is. */
+export type ChalkLeeTopQuestion = { node: ProseMirrorNode; position: number };
+
+/** The questions the caret is in or a selection covers any of, in order; a subquestion stands for its whole question. */
+export function chalkLeeSelectedTopQuestions({ doc, selection }: EditorState): ChalkLeeTopQuestion[] {
+  const around = outermostQuestion(selection.$from);
+  if (selection.empty) return around ? [around] : [];
+  const found: ChalkLeeTopQuestion[] = [];
+  doc.nodesBetween(selection.from, selection.to, (node, position) => {
+    if (isQuestion(node)) found.push({ node, position });
+    return !isQuestion(node);
+  });
+  return found;
+}
+
 /** Every question that is not part of another, in order. */
 export function forEachTopQuestion(doc: ProseMirrorNode, visit: (node: ProseMirrorNode, position: number) => void) {
   doc.descendants((node, position) => {

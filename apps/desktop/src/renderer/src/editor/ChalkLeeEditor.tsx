@@ -158,6 +158,7 @@ import { ChalkLeePageDecorationLayer, ChalkLeeRunningLines } from "./ChalkLeeRun
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
+import { ChalkLeeQuestionKeysExtension } from "./questionKeys";
 import { prepareEditorContent, prepareInsertedEditorContent } from "./editorContent";
 import { base64, ChalkLeeImageDisplayContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
 import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
@@ -676,7 +677,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
   const redrawsBehindRef = useRef(false);
-  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readImageAsset, {
+  const extensions = useMemo(() => [...chalkLeeExtensions, ChalkLeeQuestionKeysExtension, chalkLeeClipboardExtension(readImageAsset, {
     appearance: () => archiveRef.current.document.appearance,
     pictures: () => archiveRef.current.manifest.assets.flatMap(({ id }) => { const picture = readImageAsset(id); return picture ? [[id, picture] as const] : []; }),
     addPicture: picture => addImageAsset({ fileName: "粘贴的图片", ...picture })
@@ -2077,7 +2078,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
         "questions-merged": "已合成一道题；可撤销",
         "group-split": "已拆成单独的题；可撤销",
-        "question-unmarked": "已改为正文，内容留在原处；可撤销"
+        "question-unmarked": "已改为正文，内容留在原处；可撤销",
+        "manual-numbers-cleared": detail?.part === "1" ? "已取消手动编号；可撤销" : `已取消 ${detail?.part} 道题的手动编号；可撤销`,
+        "manual-numbers-none": detail?.part === "1" ? "这道题没有手动编号" : "选中的题没有手动编号"
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
