@@ -200,6 +200,8 @@
 .chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg { color: currentColor; }
 /* Buttons that belong together, such as the alignments, stay on one row when the toolbar needs two. */
 .chalklee-image-tools-group { display: flex; flex: none; align-items: center; gap: inherit; }
+/* Only there after a picture is aligned: in the accent colour, it is noticed beside the button just clicked. */
+.chalklee-image-tools .chalklee-image-align-all { padding: 0 6px; color: var(--cm-theme-accent-ink); font-weight: 500; }
 
 /* A caption it already has is changed in place: the field takes the caption's own look, with a thin line while typed in. */
 .chalklee-caption-input {

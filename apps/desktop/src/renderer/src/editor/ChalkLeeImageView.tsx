@@ -1,6 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, ChevronDown, CopyCheck, Crop, Image as ImageIcon, LayoutTemplate, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIcon, LayoutTemplate, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
@@ -26,6 +26,7 @@ const noSubscription = () => () => {};
 const NO_STEPS: readonly FigureStep[] = [];
 
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
+const alignAllLabels = { left: "全部居左", center: "全部居中", right: "全部居右" } as const;
 const alignTitles = { left: "图片左对齐", center: "图片居中", right: "图片右对齐" } as const;
 const alignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight } as const;
 
@@ -38,10 +39,7 @@ const imageLayouts = [
     lines: "M1 3h30M1 13h9M22 13h9M1 19h30", x: 11, y: 5, size: 10 }
 ] as const;
 
-const ALIGN_ALL = "align-all";
-
 function imageLayoutPreview({ value }: { value: string }) {
-  if (value === ALIGN_ALL) return <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true"><CopyCheck x={8} y={3} size={16} absoluteStrokeWidth strokeWidth={1.5} /></svg>;
   const preview = imageLayouts.find(item => item.value === value);
   if (!preview) return null;
   return <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true">
@@ -90,17 +88,12 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   // lets the teacher take a picture out of the row with "独占一行".
   const currentLayout = slot || node.attrs.imagePairId ? "" : role === "figure" || layout === "auto" ? "block"
     : layout.startsWith("wrap-") ? "wrap" : layout;
-  const alignAll = placement ? chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id)) : null;
+  // Aligning a picture offers the same for the others, beside the button just clicked, until the picture is left.
+  // A count, as setting the same value again may render without showing it, and the toolbar would miss the change.
+  const [aligned, countAligned] = useState(0);
+  useEffect(() => { if (!editable) countAligned(0); }, [editable]);
+  const others = aligned && placement ? chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id)) : null;
   const applyLayout = (value: string) => {
-    if (value === ALIGN_ALL) {
-      const aligned = chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id));
-      if (aligned) {
-        editor.view.dispatch(aligned.transaction); editor.view.dispatch(closeHistory(editor.state.tr));
-        dispatchChalkLeeFreeAuthoringStatus(editor.view, "pictures-aligned", String(aligned.changed));
-      }
-      editor.view.focus();
-      return;
-    }
     const mode = imageLayouts.find(item => item.value === value)?.value;
     if (!mode) return;
     // Wrapped pictures usually sit on the right; one the teacher aligned left stays on the left.
@@ -112,6 +105,15 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const align = (value: ChalkLeeImageAlign) => {
     const transaction = chalkLeeAlignImageTransaction(editor.state, String(node.attrs.id), value);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
+    countAligned(count => count + 1);
+    editor.view.focus();
+  };
+  const alignAll = () => {
+    const all = chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id));
+    if (all) {
+      editor.view.dispatch(all.transaction); editor.view.dispatch(closeHistory(editor.state.tr));
+      dispatchChalkLeeFreeAuthoringStatus(editor.view, "pictures-aligned", String(all.changed));
+    }
     editor.view.focus();
   };
   const pairWith = (id: string) => {
@@ -442,9 +444,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
       {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
         <AppSelect className="chalklee-image-layout" label="图片排版" title="图片排版" value={currentLayout}
           triggerIcon={<><LayoutTemplate size={15} strokeWidth={1.9} aria-hidden="true" /><span>排版</span><ChevronDown size={12} aria-hidden="true" /></>}
-          // Offered once this picture is aligned unlike others, as 所有标题都改成这样 is for a heading changed by hand.
-          options={alignAll ? [...imageLayouts, { value: ALIGN_ALL, label: "所有图片都这样对齐", title: "文字绕排、并排和拖动过位置的图片不变", group: " ", action: true }] : imageLayouts}
-          renderOptionIcon={imageLayoutPreview} menuWidth={alignAll ? "fit" : 148} onChange={applyLayout} />
+          options={imageLayouts} renderOptionIcon={imageLayoutPreview} menuWidth={148} onChange={applyLayout} />
         <AppSelect label="图片尺寸" value={width} onChange={value => {
           const widths = { auto: null, small: 180, medium: 300, large: 430 };
           const preset = value as keyof typeof widths | "custom";
@@ -460,6 +460,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             const active = !node.attrs.insetPt && placement === value;
             return <button key={value} type="button" className={active ? "icon active" : "icon"} title={title} aria-label={title} aria-pressed={active} onClick={() => align(value)}><Icon size={15} strokeWidth={1.9} /></button>;
           })}
+          {others && placement ? <button type="button" className="chalklee-image-align-all" title={`把另外 ${others.changed} 张图片也${alignAllLabels[placement].slice(2)}，可撤销；文字绕排、并排和拖动过位置的图片不变`} onClick={alignAll}>{alignAllLabels[placement]}</button> : null}
         </span> : null}
         {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
