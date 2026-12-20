@@ -3,10 +3,10 @@ import StarterKit from "@tiptap/starter-kit";
 import { EditorState, NodeSelection, TextSelection, type Plugin } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionShape } from "./questionTypeMarks";
-import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction } from "./blankTyping";
+import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankSelectionTransaction, chalkLeeBlankTypingTransaction, chalkLeeCanBlankSelection } from "./blankTyping";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode]);
 const plugins = ChalkLeeBlankTypingExtension.config.addProseMirrorPlugins!.call({} as never) as Plugin[];
@@ -106,6 +106,39 @@ describe("ChalkLee blanks edited like underscores", () => {
     state = state.apply(chalkLeeBlankTypingTransaction(state, 6, 7, "_")!);
     expect(shape(state.doc)).toBe("Stay [5:30].");
     expect(chalkLeeBlankCaret(state)).toEqual({ pos: 6, offset: 2 });
+  });
+});
+
+describe("选中内容变填空", () => {
+  const mathSchema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode, ChalkLeeInlineMathNode]);
+  const doc = mathSchema.nodeFromJSON({ type: "doc", content: [
+    { type: "paragraph", attrs: { id: "a" }, content: [text("当"), { type: "mathInline", attrs: { id: "m", latex: "x=2" } }, text("时取最大值 max")] },
+    { type: "paragraph", attrs: { id: "b" }, content: [text("第二段")] }
+  ] });
+  const over = (from: number, to: number) => EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
+  const blanked = (state: EditorState, ...more: [number?, number?]) => state.apply(chalkLeeBlankSelectionTransaction(state, ...more)!);
+
+  it("换成同样宽的填空线，光标留在后面", () => {
+    const state = blanked(over(4, 8));
+    expect(shape(state.doc)).toBe("当[:undefined]时[:48] max");
+    expect(state.selection.empty && state.selection.from).toBe(5);
+    expect(shape(blanked(over(9, 12)).doc).endsWith("[:18]")).toBe(true);
+  });
+
+  it("公式单独选中或连同文字选中都可以，跨段和光标不行", () => {
+    const alone = EditorState.create({ doc, selection: NodeSelection.create(doc, 2) });
+    expect(shape(blanked(alone).doc)).toBe("当[:18]时取最大值 max");
+    expect(shape(blanked(over(1, 4)).doc)).toBe("[:42]取最大值 max");
+    const second = doc.firstChild!.nodeSize + 1;
+    expect(chalkLeeCanBlankSelection(over(4, second + 2))).toBe(false);
+    expect(chalkLeeBlankSelectionTransaction(over(4, 4))).toBeNull();
+    const line = blanked(alone);
+    expect(chalkLeeCanBlankSelection(line.apply(line.tr.setSelection(NodeSelection.create(line.doc, 2))))).toBe(false);
+  });
+
+  it("按卷面上量到的宽度，不短于三个下划线，不超出所在的行", () => {
+    const width = (...more: [number?, number?]) => blanked(over(4, 8), ...more).doc.firstChild!.child(3).attrs.widthPt;
+    expect([width(91), width(4), width(900), width(900, 200)]).toEqual([90, 18, 360, 200]);
   });
 });
 

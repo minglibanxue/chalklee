@@ -26,6 +26,7 @@ import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeUntitledFrameStyle } from "../questionAppearance";
+import { blankChalkLeeSelection, chalkLeeCanBlankSelection } from "../blankTyping";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -380,11 +381,20 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [addPreview, setAddPreview] = useState<number | null>(null);
   // A question in a class drawn with a frame can have a title on it (整体代入求值).
   const captionOffered = offering && wholeQuestion && Boolean(frame) && !(typeof node.attrs.title === "string" && node.attrs.title.trim());
-  const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered);
+  // Words or a formula selected in the question being edited can become a fill-in line.
+  const [blankOffered, setBlankOffered] = useState(false);
+  useEffect(() => {
+    if (!offering || !editor.isEditable) { setBlankOffered(false); return; }
+    const sync = () => setBlankOffered(chalkLeeCanBlankSelection(editor.state));
+    sync();
+    editor.on("transaction", sync);
+    return () => { editor.off("transaction", sync); };
+  }, [editor, offering]);
+  const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered || blankOffered);
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
   useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
-  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
+  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered || blankOffered;
   const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "answerSpace") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       (part === "questionAnswer" || part === "questionAnalysis") && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
@@ -689,6 +699,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
             onClick={run(addNote)}><Plus size={15} strokeWidth={1.9} /><span>备注</span></button> : null}
+          {blankOffered ? <button type="button" className="chalklee-question-add-extra" title="把选中的文字或公式换成填空线，可撤销" aria-label="选中内容变填空"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => blankChalkLeeSelection(editor.view), false, true)}><TextCursorInput size={15} strokeWidth={1.9} /><span>选中内容变填空</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
@@ -721,6 +734,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               barRef.current?.closest(".chalklee-question-object")?.querySelector(":scope > .chalklee-question-frame-label > .chalklee-question-frame-caption")
                 ?.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
             }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>小标题</span></button> : null}
+          {blankOffered ? <button type="button" className="chalklee-question-add-extra" title="把选中的文字或公式换成填空线，可撤销" aria-label="选中内容变填空"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => blankChalkLeeSelection(editor.view), true)}><TextCursorInput size={14} strokeWidth={1.9} /><span>选中内容变填空</span></button> : null}
         </ChalkLeeObjectActions> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
