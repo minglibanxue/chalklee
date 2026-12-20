@@ -2,6 +2,19 @@ import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 
 export interface ChalkLeeImageData { fileName: string; mediaType: string; data: Uint8Array; widthPt?: number }
 
+const imageDataPrefix = /^data:(image\/[\w.+-]+);base64,/i;
+const fromBase64 = (Uint8Array as typeof Uint8Array & { fromBase64?(value: string): Uint8Array<ArrayBuffer> }).fromBase64;
+
+/** The picture written out in a data URL; null for anything else. */
+export function imageFromDataUrl(source: string): { mediaType: string; data: Uint8Array<ArrayBuffer> } | null {
+  const prefix = imageDataPrefix.exec(source);
+  if (!prefix) return null;
+  try {
+    const encoded = source.slice(prefix[0].length);
+    return { mediaType: prefix[1].toLowerCase(), data: fromBase64 ? fromBase64(encoded) : Uint8Array.from(atob(encoded), char => char.charCodeAt(0)) };
+  } catch { return null; }
+}
+
 const CHALKLEE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"]);
 
 /** Picture files carried by a paste or drop; ignored when text comes along, as when copying from Word. */

@@ -56,31 +56,63 @@ export function chalkLeeQuestionWithSolutions(doc: PMNode, question: PMNode): PM
   return solutions.length ? question.copy(solutions.reduce((content, solution) => content.append(solution.node.content), question.content)) : question;
 }
 
-/** A text selection in summaries is copied as ordinary rich content. Runtime
- * ownership wrappers must not be pasted into a different group and orphaned. */
+const WRAPPERS = new Set(["questionGroup", "questionSolution", "subQuestionList", "question", "questionStem", "questionMaterial", "questionAnswer", "questionAnalysis", "optionGroup", "option"]);
+
+/** What is written in questions, without the questions. */
+const written = (content: Fragment): PMNode[] => content.content.flatMap(node =>
+  WRAPPERS.has(node.type.name) ? written(node.content) : [node.isLeaf ? node : node.copy(Fragment.from(written(node.content)))]);
+
+function holdsSolution(node: PMNode) {
+  let found = node.type.name === "questionSolution";
+  node.descendants(child => { found ||= child.type.name === "questionSolution"; return !found; });
+  return found;
+}
+
+/** How many of the questions' own layers a selection that starts (or ends) inside `node` goes through. */
+function layers(node: PMNode, depth: number, side: "firstChild" | "lastChild") {
+  let count = 0;
+  for (let at: PMNode | null = node, level = 0; at && level < depth; at = at[side], level++) if (WRAPPERS.has(at.type.name)) count++;
+  return count;
+}
+
+/**
+ * A text selection that reaches into the summaries of a group. Copied from its material on, it is still a group, each
+ * answer back with its subquestion; copied from a subquestion on, its questions with theirs. Anything else in a summary
+ * is copied as ordinary rich content: runtime ownership wrappers must not be pasted into a different group and orphaned.
+ */
 export function chalkLeeSolutionTextSlice(slice: Slice): Slice {
-  let hasSolution = false;
-  slice.content.descendants(node => { if (node.type.name === "questionSolution") hasSolution = true; });
-  if (!hasSolution || (!slice.openStart && !slice.openEnd)) return slice;
-  const wrappers = new Set(["questionGroup", "questionSolution", "subQuestionList", "question", "questionStem", "questionMaterial", "questionAnswer", "questionAnalysis", "optionGroup", "option"]);
-  const removedDepth = (first: boolean, depth: number) => {
-    let node = first ? slice.content.firstChild : slice.content.lastChild, removed = 0;
-    for (let level = 0; node && level < depth; level++) {
-      if (wrappers.has(node.type.name)) removed++;
-      node = first ? node.firstChild : node.lastChild;
-    }
-    return removed;
-  };
-  const flatten = (fragment: Fragment): Fragment => {
-    const nodes: PMNode[] = [];
-    fragment.forEach(node => {
-      const content = flatten(node.content);
-      if (wrappers.has(node.type.name)) content.forEach(child => nodes.push(child));
-      else nodes.push(node.isLeaf ? node : node.copy(content));
+  if (!slice.openStart && !slice.openEnd) return slice;
+  const settle = (content: Fragment, openStart: number, openEnd: number): Slice => {
+    const nodes = content.content.flatMap((node, index) => {
+      const first = index === 0, last = index === content.childCount - 1;
+      if (!holdsSolution(node)) return [node];
+      if (node.type.name !== "questionGroup") {
+        const inner = settle(node.content, first ? Math.max(0, openStart - 1) : 0, last ? Math.max(0, openEnd - 1) : 0);
+        if (first && openStart) openStart = inner.openStart + 1;
+        if (last && openEnd) openEnd = inner.openEnd + 1;
+        return [node.copy(inner.content)];
+      }
+      const questions = node.children.find(child => child.type.name === "subQuestionList");
+      const restored = () => node.type.schema.nodeFromJSON(restoreChalkLeeGroupSolutions(node.toJSON()));
+      if (questions && node.firstChild!.type.name === "questionMaterial") {
+        if (last) openEnd = 0;
+        return [restored()];
+      }
+      if (!questions) {
+        if (first) openStart -= layers(node, openStart, "firstChild");
+        if (last) openEnd -= layers(node, openEnd, "lastChild");
+        return written(node.content);
+      }
+      // The answers of subquestions before the selection, and of the group, have no question here to go with.
+      const here = new Set(questions.children.map(question => question.attrs.id));
+      const others = written(Fragment.from(node.children.filter(child => child.type.name === "questionSolution" && !here.has(child.attrs.questionId))));
+      if (first) openStart = Math.max(0, openStart - 2);
+      if (last) openEnd = openEnd && others.at(-1)?.isTextblock ? 1 : 0;
+      return [...restored().children.find(child => child.type.name === "subQuestionList")!.children, ...others];
     });
-    return Fragment.fromArray(nodes);
+    return new Slice(Fragment.from(nodes), openStart, openEnd);
   };
-  return new Slice(flatten(slice.content), slice.openStart - removedDepth(true, slice.openStart), slice.openEnd - removedDepth(false, slice.openEnd));
+  return slice.content.content.some(holdsSolution) ? settle(slice.content, slice.openStart, slice.openEnd) : slice;
 }
 
 /** Groups found in the form normalizeChalkLeeGroupSolutions gives them. A group an edit leaves alone is the same node

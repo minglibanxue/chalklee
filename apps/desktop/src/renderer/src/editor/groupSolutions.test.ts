@@ -63,6 +63,25 @@ describe("question group answer and analysis summaries", () => {
     expect(copied.openEnd).toBe(1);
     expect(JSON.stringify(copied.toJSON())).not.toContain("questionSolution");
   });
+  it("copies a group dragged over into its summaries as a group, each answer back with its subquestion", () => {
+    const doc = schema.nodeFromJSON(projectChalkLeeGroupSolutions(schema.nodes.doc.create(null, [group("g"), question("next")]).toJSON()));
+    const at = (text: string) => { let found = -1; doc.descendants((node, position) => { if (found < 0 && node.isText && node.text === text) found = position; }); return found; };
+    const copied = (from: string, to: string) => chalkLeeSolutionTextSlice(doc.slice(at(from), at(to) + to.length, true)).content.content;
+    const parts = (node: typeof doc) => node.children.map(child => child.type.name);
+    const ids = (node: typeof doc) => node.children.map(child => child.attrs.id);
+
+    const [whole, ...none] = copied("g-material", "a-questionAnalysis");
+    expect([none.length, parts(whole)]).toEqual([0, ["questionMaterial", "subQuestionList", "questionAnswer"]]);
+    expect(whole.child(1).children.map(ids)).toEqual([["a-stem", "a-questionAnswer", "a-questionAnalysis"], ["b-stem", "b-questionAnswer"]]);
+    expect(copied("g-material", "next-stem").map(node => node.attrs.id)).toEqual(["g", "next"]);
+
+    // From the second subquestion on, the answers of the group and of the first one are words.
+    const some = copied("b-stem", "next-stem");
+    expect(some.map(node => [node.type.name, node.textContent])).toEqual([["question", "b-stemb-questionAnswerb-questionAnalysis"],
+      ["paragraph", "g-answer"], ["paragraph", "a-questionAnswer"], ["paragraph", "a-questionAnalysis"], ["question", "next-stem"]]);
+    // From inside the summaries on, only they are words.
+    expect(copied("b-questionAnalysis", "next-questionAnswer").map(node => node.type.name)).toEqual(["paragraph", "question"]);
+  });
   it("does not collide with authored IDs or repeatedly rebuild a repaired summary", () => {
     const source = schema.nodes.doc.create(null, [schema.nodes.paragraph.create({id:"solution_a"}), group("g")]);
     const projected = schema.nodeFromJSON(projectChalkLeeGroupSolutions(source.toJSON()));

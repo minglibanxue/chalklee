@@ -2,10 +2,8 @@ import { createContext } from "react";
 import { Extension, type Editor } from "@tiptap/core";
 import { DOMSerializer, type Fragment, type Schema } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
-import { chalkLeeClipboardAttributes } from "./clipboardAttributes";
-
-const imageDataPrefix = /^data:(image\/[\w.+-]+);base64,/i;
-const fromBase64 = (Uint8Array as typeof Uint8Array & { fromBase64?(value: string): Uint8Array<ArrayBuffer> }).fromBase64;
+import { chalkLeeClipboardAttributes, type ChalkLeePasteDocument } from "./clipboardAttributes";
+import { imageFromDataUrl } from "./imageFiles";
 
 /** False where a picture's bytes cannot change, as on a question library card: no crop or replace there. */
 export const ChalkLeeImagePictureEditingContext = createContext(true);
@@ -73,15 +71,11 @@ export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
     get(source: string) {
       const cached = urls.get(source);
       if (cached) return cached;
-      const prefix = imageDataPrefix.exec(source);
-      if (!prefix) return source;
-      try {
-        const encoded = source.slice(prefix[0].length);
-        const bytes = fromBase64 ? fromBase64(encoded) : Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([bytes], { type: prefix[1] }));
-        urls.set(source, url);
-        return url;
-      } catch { return source; }
+      const picture = imageFromDataUrl(source);
+      if (!picture) return source;
+      const url = URL.createObjectURL(new Blob([picture.data], { type: picture.mediaType }));
+      urls.set(source, url);
+      return url;
     },
     clear() {
       for (const url of assets.values()) URL.revokeObjectURL(url);
@@ -115,13 +109,13 @@ export function createChalkLeeImageClipboardSerializer(schema: Schema, readAsset
 }
 
 /** What copying takes along that the HTML of the paper does not show: the pictures' bytes, and all a question holds. */
-export function chalkLeeClipboardExtension(readAsset: ReadImageAsset) {
+export function chalkLeeClipboardExtension(readAsset: ReadImageAsset, into: ChalkLeePasteDocument) {
   return Extension.create({
     name: "chalkLeeClipboard",
     // Ahead of the tables, which write the clipboard themselves when cells are cut.
     priority: 2_000,
     addProseMirrorPlugins() {
-      const { schema } = this.editor, { serializer, ...props } = chalkLeeClipboardAttributes(this.editor, schema);
+      const { schema } = this.editor, { serializer, ...props } = chalkLeeClipboardAttributes(this.editor, schema, into);
       return [new Plugin({ props: { ...props, clipboardSerializer: createChalkLeeImageClipboardSerializer(schema, readAsset, serializer) } })];
     }
   });

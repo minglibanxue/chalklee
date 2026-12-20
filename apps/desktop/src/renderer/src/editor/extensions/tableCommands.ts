@@ -1,9 +1,10 @@
 import { Extension, type Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, type Node as ProseMirrorNode, type Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { CellSelection, TableMap, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, fixTables, goToNextCell, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
+import { CellSelection, TableMap, __pastedCells, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, fixTables, goToNextCell, isInTable, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { chalkLeeHeldBlocks } from "../pastePlacement";
 import { insertChalkLeeTableColumnWidth, removeChalkLeeTableColumnWidth, resizeChalkLeeTableRowHeight } from "../editing";
 import { QuestionNumberStep } from "../questionNumberStep";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
@@ -162,7 +163,17 @@ function paperTableEditing() {
   const editing = tableEditing();
   const append = editing.spec.appendTransaction!;
   return new Plugin({ ...editing.spec,
+    props: { ...editing.spec.props, handlePaste(view, _event, slice) {
+      const transaction = pasteChalkLeeCells(view.state, slice);
+      if (transaction) view.dispatch(transaction.setMeta("paste", true).setMeta("uiEvent", "paste"));
+      return Boolean(transaction);
+    } },
     appendTransaction(transactions, previous, state) {
+      const brought = (tr: Transaction) => tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop";
+      if (transactions.some(tr => brought(tr.getMeta("appendedTransaction") ?? tr))) {
+        const repaired = fixTables(state) ?? pastedChalkLeeTables(state);
+        if (repaired) return repaired;
+      }
       const renumbered = transactions.some(tr => tr.steps.some(step => step instanceof QuestionNumberStep && step.changes.length >= 128));
       const checked = renumbered && !fixTables(state);
       return append.call(this, transactions, checked ? state : previous, state);
@@ -663,6 +674,99 @@ export function normalizeChalkLeeTableRepeatHeaders(transaction: Transaction) {
     return false;
   });
   return transaction;
+}
+
+type Cells = NonNullable<ReturnType<typeof __pastedCells>>;
+
+/** Copied cells cut off at a width and height, or repeated up to them. */
+function fitCells({ width, height, rows }: Cells, toWidth: number, toHeight: number): Cells {
+  const taken = new Set<number>(), placed: { row: number; column: number; cell: ProseMirrorNode }[] = [];
+  rows.forEach((cells, row) => {
+    let column = 0;
+    cells.forEach(cell => {
+      while (taken.has(row * width + column)) column += 1;
+      placed.push({ row, column, cell });
+      for (let down = 0; down < cell.attrs.rowspan; down += 1) for (let along = 0; along < cell.attrs.colspan; along += 1) taken.add((row + down) * width + column + along);
+    });
+  });
+  const fitted = Array.from({ length: toHeight }, (): { column: number; cell: ProseMirrorNode }[] => []);
+  for (let top = 0; top < toHeight; top += height) for (let left = 0; left < toWidth; left += width) for (const { row, column, cell } of placed) {
+    const across = toWidth - left - column, down = toHeight - top - row;
+    if (across > 0 && down > 0) fitted[top + row].push({ column: left + column, cell: cell.type.create(
+      { ...cell.attrs, colspan: Math.min(cell.attrs.colspan, across), rowspan: Math.min(cell.attrs.rowspan, down) }, cell.content) });
+  }
+  return { width: toWidth, height: toHeight, rows: fitted.map(cells => Fragment.from(cells.sort((a, b) => a.column - b.column).map(({ cell }) => cell))) };
+}
+
+/** Adds rows and columns to a table until it has this many. */
+function growTable(transaction: Transaction, tableStart: number, width: number, height: number) {
+  const table = transaction.doc.nodeAt(tableStart - 1)!, map = TableMap.get(table), { tableCell, tableRow } = table.type.schema.nodes;
+  const blank = (count: number) => Array.from({ length: count }, () => tableCell.createAndFill()!);
+  if (height > map.height) transaction.insert(tableStart + table.content.size,
+    Array.from({ length: height - map.height }, () => tableRow.create(null, blank(Math.max(width, map.width)))));
+  if (width <= map.width) return;
+  const ends = table.children.map((row, index) => table.children.slice(0, index).reduce((sum, above) => sum + above.nodeSize, 0) + row.nodeSize - 1);
+  for (const end of ends.reverse()) transaction.insert(tableStart + end, blank(width - map.width));
+}
+
+/** Splits the cells merged across the top edge of `row`, or the left edge of `column`, between two lines of the other: what they hold stays before it. */
+function splitMergedCells(transaction: Transaction, tableStart: number, edge: { row: number } | { column: number }, from: number, to: number) {
+  const table = transaction.doc.nodeAt(tableStart - 1)!, map = TableMap.get(table), across = "row" in edge;
+  const at = across ? edge.row : edge.column;
+  if (at <= 0 || at >= (across ? map.height : map.width)) return;
+  const cellAt = (line: number, along: number) => map.map[across ? line * map.width + along : along * map.width + line];
+  for (let along = to - 1; along >= from; along -= 1) {
+    const position = cellAt(at, along);
+    if (cellAt(at - 1, along) !== position) continue;
+    const cell = table.nodeAt(position)!, rect = map.findCell(position), span = across ? "rowspan" : "colspan";
+    const [start, end] = across ? [rect.top, rect.bottom] : [rect.left, rect.right];
+    transaction.insert(tableStart + (across ? map.positionAt(at, rect.left, table) : position + cell.nodeSize),
+      cell.type.createAndFill({ ...cell.attrs, id: null, [span]: end - at })!);
+    transaction.setNodeMarkup(tableStart + position, undefined, { ...cell.attrs, [span]: at - start });
+    along = across ? rect.left : rect.top;
+  }
+}
+
+/**
+ * Cells pasted over those from the caret's on, or over the selected ones, which anything else pasted fills too. In place
+ * of the paste of prosemirror-tables 1.8.5: where that splits a cell merged down several rows, it puts the new cell
+ * outside the table, and it fails on cells whose last one is merged down from the row above.
+ */
+function pasteChalkLeeCells(state: EditorState, slice: Slice): Transaction | null {
+  if (!isInTable(state) || !slice.size) return null;
+  const { tableStart, left, top, ...selected } = selectedRect(state), chosen = state.selection instanceof CellSelection;
+  const copied = __pastedCells(slice) ?? (chosen
+    ? { width: 1, height: 1, rows: [Fragment.from(state.schema.nodes.tableCell.createAndFill(null, chalkLeeHeldBlocks(slice, state.schema.nodes.tableCell))!)] } : null);
+  if (!copied) return null;
+  const cells = chosen ? fitCells(copied, selected.right - left, selected.bottom - top) : copied;
+  const right = left + cells.width, bottom = top + cells.height, transaction = state.tr;
+  growTable(transaction, tableStart, right, bottom);
+  for (const row of [top, bottom]) splitMergedCells(transaction, tableStart, { row }, left, right);
+  for (const column of [left, right]) splitMergedCells(transaction, tableStart, { column }, top, bottom);
+  const before = transaction.doc.nodeAt(tableStart - 1)!, places = TableMap.get(before);
+  for (let row = bottom - 1; row >= top; row -= 1)
+    transaction.replaceWith(tableStart + places.positionAt(row, left, before), tableStart + places.positionAt(row, right, before), cells.rows[row - top]);
+  const map = TableMap.get(transaction.doc.nodeAt(tableStart - 1)!);
+  const first = map.map[top * map.width + left], last = map.map[(bottom - 1) * map.width + right - 1];
+  if (first && last) transaction.setSelection(CellSelection.create(transaction.doc, tableStart + first, tableStart + last));
+  alignBlankChalkLeeTableCells(transaction);
+  return transaction;
+}
+
+/** A paste can bring part of a table, or add columns to one: its widths are those of the columns it has now, its header rows start at its top. */
+function pastedChalkLeeTables(state: EditorState): Transaction | null {
+  const transaction = state.tr;
+  state.doc.descendants((node, position) => {
+    if (node.type.name !== "table") return !node.isTextblock;
+    const saved: unknown = node.attrs.columnWidthsPt, { width } = TableMap.get(node);
+    if (!Array.isArray(saved) || saved.length === width) return false;
+    let widths: number[] | null = saved.length < width ? saved : null;
+    for (let count = saved.length; widths && count < width; count += 1) widths = insertChalkLeeTableColumnWidth(widths, count, count);
+    transaction.setNodeAttribute(position, "columnWidthsPt", widths);
+    return false;
+  });
+  normalizeChalkLeeTableRepeatHeaders(transaction);
+  return transaction.docChanged ? transaction : null;
 }
 
 /** Inserts as many columns as are selected (or deletes the selected ones), keeping the saved column widths in step. */

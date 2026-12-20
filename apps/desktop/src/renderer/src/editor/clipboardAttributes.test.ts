@@ -3,12 +3,16 @@ import { closeHistory, history, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeManifest } from "@chalklee/format";
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { chalkLeeClipboardAttributes } from "./clipboardAttributes";
+import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { ChalkLeeStableIdExtension } from "./extensions/questionNodes";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
+import { createChalkLeeImageClipboardSerializer, type ChalkLeeImageAsset } from "./imageDisplayUrls";
 import { chalkLeeQuestionCategoryCursorPlugin } from "./questionCategoryCursor";
 
 const schema = getSchema(chalkLeeExtensions as never);
@@ -20,7 +24,10 @@ const fixed = (label: string) => ({ mode: "fixed", label });
 const AUTO = { mode: "auto" };
 
 describe("questions on the clipboard", () => {
-  const paper = (...content: JSONContent[]) => {
+  const { appearance } = createEmptyChalkLeeDocument("讲义");
+  const paper = (...content: JSONContent[]) => styledPaper(appearance, ...content);
+  const styledPaper = (styles: ChalkLeeDocument["appearance"], ...content: JSONContent[]) => heldPaper(styles, new Map(), ...content);
+  const heldPaper = (styles: ChalkLeeDocument["appearance"], pictures: Map<string, ChalkLeeImageAsset>, ...content: JSONContent[]) => {
     const editor = {
       state: EditorState.create({
         doc: schema.nodeFromJSON({ type: "doc", content: [...content, { type: "paragraph", attrs: { id: "end" } }] }),
@@ -28,7 +35,11 @@ describe("questions on the clipboard", () => {
       }),
       dispatch(transaction: Transaction) { editor.state = editor.state.apply(closeHistory(transaction)); }
     };
-    return { ...chalkLeeClipboardAttributes(editor as unknown as Editor, schema), editor };
+    const clipboard = chalkLeeClipboardAttributes(editor as unknown as Editor, schema, {
+      appearance: () => styles, pictures: () => pictures,
+      addPicture: picture => { const id = `added_${pictures.size}`; pictures.set(id, picture); return id; }
+    });
+    return { ...clipboard, serializer: createChalkLeeImageClipboardSerializer(schema, id => pictures.get(id), clipboard.serializer), editor };
   };
   type Paper = ReturnType<typeof paper>;
   const place = ({ editor }: Paper, id: string) => {
@@ -156,6 +167,98 @@ describe("questions on the clipboard", () => {
     const before = line();
     paste(page, write(page, "q", true));
     expect(line()).toEqual(before);
+  });
+
+  it("leaves a style the paper pasted into does not have to that paper's default", () => {
+    const converted = structuredClone(appearance);
+    converted.questionStyles["question.exam.keep-together"] = { gapPt: 6, breakInside: "avoid" };
+    converted.optionStyles["option.own"] = { ...converted.optionStyles[converted.defaults.optionStyleRef] };
+    converted.answerStyles["answer.own"] = { label: "答" };
+    converted.analysisStyles["analysis.own"] = { label: "析" };
+    const styled = question("q", AUTO, { styleRef: "question.exam.keep-together", score: 3 }, [
+      { type: "optionGroup", attrs: { styleRef: "option.own" }, content: [{ type: "option", attrs: { label: "A", styleRef: "option.own" }, content: [text("A")] }] },
+      { type: "questionAnswer", attrs: { styleRef: "answer.own" }, content: [text("甲")] },
+      { type: "questionAnalysis", attrs: { styleRef: "analysis.own" }, content: [text("乙")] }
+    ]);
+    const from = styledPaper(converted, styled), handout = paper(), alike = styledPaper(converted);
+    const refs = (into: Paper) => {
+      const found: unknown[] = [];
+      questions(into)[0].descendants(node => { if ("styleRef" in node.attrs && node.type.name !== "questionStem") found.push(node.attrs.styleRef); });
+      return [questions(into)[0].attrs.styleRef, ...found];
+    };
+    const html = write(from, "q", false);
+    paste(handout, html);
+    expect(refs(handout)).toEqual([null, null, null, null, null]);
+    expect(questions(handout)[0].attrs.score).toBe(3);
+    paste(alike, html);
+    expect(refs(alike)).toEqual(["question.exam.keep-together", "option.own", "option.own", "answer.own", "analysis.own"]);
+
+    const saved = { ...createEmptyChalkLeeDocument("讲义"), content: sanitizeChalkLeeEditorJson(handout.editor.state.doc.toJSON()) } as ChalkLeeDocument;
+    expect(validateChalkLeeSemantics(saved)).toEqual([]);
+  });
+
+  it("brings a question's pictures into a paper without them, whatever that paper's own are called", () => {
+    const png = (...bytes: number[]): ChalkLeeImageAsset => ({ mediaType: "image/png", data: new Uint8Array(bytes) });
+    const from = heldPaper(appearance, new Map([["source_image_7", png(1, 2, 3)], ["source_image_8", png(4, 5, 6)]]), { type: "question", attrs: { id: "q" }, content: [{ type: "questionStem", content: [
+      { type: "paragraph", content: [{ type: "imageInline", attrs: { id: "line", assetId: "source_image_7" } }] }, { type: "image", attrs: { id: "block", assetId: "source_image_8" } }
+    ] }] });
+    const shown = (into: Paper, pictures: Map<string, ChalkLeeImageAsset>) => {
+      const found: unknown[] = [];
+      into.editor.state.doc.descendants(node => { if (node.attrs.assetId) { expect(node.attrs.src).toBeNull(); found.push([...pictures.get(node.attrs.assetId)!.data]); } });
+      return found;
+    };
+    const html = write(from, "q", false);
+    // The same picture under another name, and another picture under the same one.
+    const held = new Map([["own", png(1, 2, 3)], ["source_image_8", png(9, 9, 9)]]);
+    const handout = heldPaper(appearance, held);
+    paste(handout, html);
+    expect(shown(handout, held)).toEqual([[1, 2, 3], [4, 5, 6]]);
+    expect([...held.keys()]).toEqual(["own", "source_image_8", "added_2"]);
+    expect([...held.get("source_image_8")!.data]).toEqual([9, 9, 9]);
+    paste(handout, html, String(handout.editor.state.doc.lastChild!.attrs.id));
+    expect(shown(handout, held)).toHaveLength(4);
+    expect(held.size).toBe(3);
+
+    const saved = { ...createEmptyChalkLeeDocument("讲义"), content: sanitizeChalkLeeEditorJson(handout.editor.state.doc.toJSON()) } as ChalkLeeDocument;
+    expect(validateChalkLeeSemantics(saved, { assets: [...held.keys()].map(id => ({ id })) } as ChalkLeeManifest)).toEqual([]);
+  });
+
+  it("keeps the size, font and colours of copied words, and reads none of them from text copied elsewhere", () => {
+    const style = { fontFamily: "KaiTi", fontSizePt: 16, color: "#ff0000", backgroundColor: "#ffff00", emphasis: "dot" };
+    const words = (into: Paper) => {
+      const found: unknown[] = [];
+      into.editor.state.doc.descendants(node => { if (node.isText) found.push(node.marks.map(mark => Object.fromEntries(Object.entries(mark.attrs).filter(([, value]) => value !== null)))); });
+      return found;
+    };
+    const html = write(paper({ type: "question", attrs: { id: "q" }, content: [{ type: "questionStem", content: [
+      { type: "paragraph", content: [{ type: "text", text: "大字", marks: [{ type: "textStyle", attrs: style }] }] }
+    ] }] }), "q", false);
+    const page = paper();
+    paste(page, html);
+    expect(words(page)).toEqual([[style]]);
+    const other = paper();
+    paste(other, '<p><span style="font-size:20pt;color:red">网页上的字</span></p>');
+    expect(words(other)).toEqual([[]]);
+    const broken = paper();
+    paste(broken, `<p><span data-chalklee-text='{"color":"red;x","fontSizePt":-1}'>坏的</span></p>`);
+    expect(words(broken)).toEqual([[]]);
+  });
+
+  it("gives some columns of a table no widths of the whole", () => {
+    const cells = ["甲", "乙", "丙"].map(value => ({ type: "tableCell", content: [text(value)] }));
+    const page = paper({ type: "table", attrs: { id: "t", columnWidthsPt: [50, 60, 70] }, content: [{ type: "tableRow", content: cells }] });
+    const pasted = (from: number, to: number) => {
+      const { editor, serializer, clipboardParser, handleDOMEvents } = page, wrap = document.createElement("div");
+      handleDOMEvents.copy!.call(undefined as never, undefined as unknown as EditorView, undefined as never);
+      wrap.appendChild(serializer.serializeFragment(editor.state.doc.slice(from, to, true).content, { document: document as unknown as Document }));
+      return clipboardParser.parseSlice(wrap as unknown as HTMLElement, { preserveWhitespace: true }).content.firstChild!;
+    };
+    const whole = page.editor.state.doc.firstChild!;
+    expect(pasted(0, whole.nodeSize).attrs.columnWidthsPt).toEqual([50, 60, 70]);
+    expect(pasted(0, whole.nodeSize).firstChild!.childCount).toBe(3);
+    const part = pasted(4, 4 + whole.firstChild!.firstChild!.nodeSize + 1);
+    expect(part.firstChild!.childCount).toBe(2);
+    expect(part.attrs.columnWidthsPt).toBeNull();
   });
 
   it("puts nothing a teacher noted on a question into the clipboard", () => {

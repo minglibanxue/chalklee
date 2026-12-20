@@ -17,7 +17,8 @@ export interface PreparedQuestionInsertion {
   questionIds: string[];
 }
 
-const STYLE_TABLES: Record<string, keyof ChalkLeeDocument["appearance"]> = {
+/** Where a question and its parts find the style they name; a document must hold every style named in it. */
+export const QUESTION_STYLE_TABLES: Record<string, keyof ChalkLeeDocument["appearance"]> = {
   question: "questionStyles",
   questionGroup: "questionStyles",
   optionGroup: "optionStyles",
@@ -81,7 +82,7 @@ function blockCopier(
             if (!assetId) throw new Error(`${what}图片缺失，请在${what}所在的文档中检查后重试。`);
             attrs.assetId = assetId;
           }
-          const table = STYLE_TABLES[node.type ?? ""];
+          const table = QUESTION_STYLE_TABLES[node.type ?? ""];
           if (table && typeof attrs.styleRef === "string" && !appearance[table]?.[attrs.styleRef]) delete attrs.styleRef;
           next.attrs = attrs;
         }

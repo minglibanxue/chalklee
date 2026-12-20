@@ -118,15 +118,19 @@ function CardPaper({ snapshot, highlight, editing, active, foldLong = true, care
   // Pictures cropped, replaced or put in on this card, which its documents do not have yet: saving brings them along.
   const [made] = useState(() => new Set<string>());
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
+  const documentRef = useRef(snapshot.document);
+  documentRef.current = snapshot.document;
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
-  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readAsset), knowledgeGuard(assets)], [assets, readAsset]);
-  const content = useMemo(() => prepareEditorContent(snapshot.document), [snapshot]);
-  const addPicture = useCallback((image: ChalkLeeImageData) => {
+  const addPicture = useCallback((image: CardAsset & { fileName?: string }) => {
     const id = `asset_${crypto.randomUUID()}`;
     assets.set(id, { mediaType: image.mediaType, data: image.data });
     made.add(id);
     return id;
   }, [assets, made]);
+  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readAsset, {
+    appearance: () => documentRef.current.appearance, pictures: () => assets, addPicture
+  }), knowledgeGuard(assets)], [assets, readAsset, addPicture]);
+  const content = useMemo(() => prepareEditorContent(snapshot.document), [snapshot]);
   const pasteFilesRef = useRef<(files: File[]) => void>(() => {});
   const takeFiles = (files: File[]) => { if (!files.length) return false; pasteFilesRef.current(files); return true; };
   const editor = useEditor({

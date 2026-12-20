@@ -1,9 +1,22 @@
 import type { Editor } from "@tiptap/core";
-import { DOMParser, DOMSerializer, type Node as ProseMirrorNode, type ParseOptions, type Schema, type TagParseRule } from "@tiptap/pm/model";
+import { DOMParser, DOMSerializer, type Mark, type Node as ProseMirrorNode, type ParseOptions, type Schema, type TagParseRule } from "@tiptap/pm/model";
 import type { EditorProps } from "@tiptap/pm/view";
+import type { ChalkLeeDocument } from "@chalklee/format";
+import { QUESTION_STYLE_TABLES } from "../../../shared/questionBank/questionCopy";
+import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
+import { imageFromDataUrl } from "./imageFiles";
 import { UNKNOWN_ATTRS } from "./unknownAttrs";
 
 type Attrs = Record<string, unknown>;
+
+/** The document an editor writes into: it has to hold every style and picture that what is pasted names. */
+export interface ChalkLeePasteDocument {
+  appearance(): ChalkLeeDocument["appearance"];
+  pictures(): Iterable<readonly [id: string, picture: ChalkLeeImageAsset]>;
+  /** Adds a picture and returns the name it has there. */
+  addPicture(picture: ChalkLeeImageAsset): string;
+}
+
 /** One copy or cut: what its nodes carry beyond their HTML, and the editor it was made in. */
 type Copy = { key: string; cut: boolean; source: object; attrs: Attrs[]; blanks: Set<unknown> };
 
@@ -15,6 +28,8 @@ type Copy = { key: string; cut: boolean; source: object; attrs: Attrs[]; blanks:
 const copies: Copy[] = [];
 const KEPT_COPIES = 20;
 const REFERENCE = "data-chalklee-copied";
+/** The size, font and colours of copied words as the document has them; their CSS, like that of text from elsewhere, is not read. */
+const TEXT_STYLE = "data-chalklee-text";
 
 /** Pictures and formulas write all they have into their HTML, pictures apart from the row they were in. */
 const COMPLETE = new Set(["text", "image", "graphic", "mathInline", "blockMath"]);
@@ -22,6 +37,37 @@ const COMPLETE = new Set(["text", "image", "graphic", "mathInline", "blockMath"]
 const LEFT_OUT = new Set(["id", "knowledge", UNKNOWN_ATTRS]);
 const OBJECT = "[data-chalklee-image], [data-chalklee-blank], [data-chalklee-inline-math]";
 const QUESTIONS = new Set(["question", "questionGroup"]);
+const PICTURES = new Set(["image", "imageInline"]);
+
+/**
+ * A pasted picture brings its bytes, and they decide which of the document's pictures it is: converted papers name
+ * theirs alike (source_image_7), so the name alone would leave it without a picture or show another one.
+ */
+function placedPicture(attrs: Attrs, into: ChalkLeePasteDocument): Attrs {
+  const picture = typeof attrs.src === "string" ? imageFromDataUrl(attrs.src) : null;
+  if (!picture) return attrs;
+  const { mediaType, data } = picture;
+  const same = [...into.pictures()].filter(([, held]) => held.mediaType === mediaType && held.data.length === data.length && held.data.every((byte, index) => byte === data[index]));
+  const assetId = (same.find(([id]) => id === attrs.assetId) ?? same[0])?.[0] ?? into.addPicture(picture);
+  return { ...attrs, assetId, src: null };
+}
+
+const setAttrs = (attrs: Attrs) => Object.fromEntries(Object.entries(attrs).filter(([name, value]) => value !== null && name !== UNKNOWN_ATTRS));
+
+/** The style written on copied words; anything the format would not take is left out. */
+function copiedTextStyle(element: HTMLElement): Attrs {
+  let given: unknown;
+  try { given = JSON.parse(element.getAttribute(TEXT_STYLE) ?? "null"); } catch { return {}; }
+  if (!given || typeof given !== "object") return {};
+  const { fontFamily, fontSizePt, color, backgroundColor, fontWeight, emphasis } = given as Attrs;
+  const isColor = (value: unknown) => typeof value === "string" && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(value);
+  return {
+    ...(typeof fontFamily === "string" && fontFamily && !/[;{}]/.test(fontFamily) ? { fontFamily } : {}),
+    ...(typeof fontSizePt === "number" && fontSizePt > 0 ? { fontSizePt } : {}),
+    ...(isColor(color) ? { color } : {}), ...(isColor(backgroundColor) ? { backgroundColor } : {}),
+    ...(fontWeight === "normal" ? { fontWeight } : {}), ...(emphasis === "dot" ? { emphasis } : {})
+  };
+}
 
 function carried(node: ProseMirrorNode): Attrs | null {
   if (COMPLETE.has(node.type.name)) return null;
@@ -29,7 +75,8 @@ function carried(node: ProseMirrorNode): Attrs | null {
   if (node.type.name === "imageInline") return { layout: node.attrs.layout };
   const defined = node.type.spec.attrs ?? {};
   const attrs = Object.entries(node.attrs).filter(([name, value]) =>
-    !LEFT_OUT.has(name) && !name.startsWith("runtime") && value !== (defined[name] as { default?: unknown }).default);
+    !LEFT_OUT.has(name) && !name.startsWith("runtime") && name !== "columnWidthsPt" && value !== (defined[name] as { default?: unknown }).default);
+  // (A table writes its column widths into its HTML, unless only some of the columns were copied.)
   // A question pasted where it was cut from is the same one, and a blank is named by the question that answers it.
   if (QUESTIONS.has(node.type.name) || node.type.name === "blank") attrs.push(["id", node.attrs.id]);
   return attrs.length ? Object.fromEntries(attrs) : null;
@@ -48,13 +95,17 @@ function copySerializer(schema: Schema, begin: () => Copy) {
     return first !== null && typeof first === "object" && !Array.isArray(first) && !("nodeType" in first)
       ? [tag, { ...first, ...reference }, ...rest] : [tag, reference, ...spec.slice(1)];
   }])) as DOMSerializer["nodes"];
-  const written = new DOMSerializer(nodes, stock.marks);
+  const marks = { ...stock.marks, textStyle: (mark: Mark, inline: boolean) => {
+    const spec = stock.marks.textStyle(mark, inline) as [string, Attrs, 0];
+    return [spec[0], { ...spec[1], [TEXT_STYLE]: JSON.stringify(setAttrs(mark.attrs)) }, 0] as const;
+  } } as DOMSerializer["marks"];
+  const written = new DOMSerializer(nodes, marks);
   return new class extends DOMSerializer {
     serializeFragment(...args: Parameters<DOMSerializer["serializeFragment"]>) {
       copy = begin();
       try { return written.serializeFragment(...args); } finally { copy = null; }
     }
-  }(nodes, stock.marks);
+  }(nodes, marks);
 }
 
 /** Questions the last paste put back into the paper they came from: of no class there, they take none from where they land. */
@@ -81,8 +132,9 @@ function pastedNumber(number: QuestionNumber, element: Element, moved: boolean, 
 /**
  * Copying, cutting and pasting with everything a question holds. Cut and pasted, a question is moved: it stays the same
  * question, its number 例1 too. Copied, or pasted once more, it is a new one and counts on from the questions around it.
+ * A style the document pasted into does not have is left to that document's default, and a picture it lacks is added.
  */
-export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema): Required<Pick<EditorProps, "clipboardParser" | "handleDOMEvents">> & { serializer: DOMSerializer } {
+export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into: ChalkLeePasteDocument): Required<Pick<EditorProps, "clipboardParser" | "handleDOMEvents">> & { serializer: DOMSerializer } {
   const source = {};
   let cut = false;
   const serializer = copySerializer(schema, () => {
@@ -103,7 +155,8 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema): Req
       if (!renamed.has(id)) renamed.set(id, `node_${crypto.randomUUID()}`);
       return renamed.get(id);
     };
-    const { id, ...own } = attrs;
+    const { id, ...own } = attrs, table = QUESTION_STYLE_TABLES[type];
+    if (table && typeof own.styleRef === "string" && !(into.appearance()[table] as Record<string, unknown> | undefined)?.[own.styleRef]) delete own.styleRef;
     if (id === undefined) return own;
     if (type === "blank") return { ...own, id: placed(id) };
     if (copy.source === source) placedHere.add(placed(id));
@@ -117,13 +170,19 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema): Req
   const rules = DOMParser.fromSchema(schema).rules.map(rule => {
     const { node, tag, getAttrs } = rule as TagParseRule;
     // The style of a picture's or a blank's own element is its size, not a style of the text around it.
-    if (rule.mark && tag === "span" && getAttrs) return { ...rule, getAttrs: (element: HTMLElement) => element.matches(OBJECT) ? false : getAttrs(element) } as TagParseRule;
+    // Words with no style of their own left are plain words.
+    if (rule.mark && tag === "span" && getAttrs) return { ...rule, getAttrs: (element: HTMLElement) => {
+      const attrs = element.matches(OBJECT) ? false : getAttrs(element);
+      if (attrs === false || rule.mark !== "textStyle") return attrs;
+      const style = setAttrs({ ...attrs, ...copiedTextStyle(element) });
+      return Object.keys(style).length ? style : false;
+    } } as TagParseRule;
     if (!node || !tag) return rule;
     return { ...rule, getAttrs(element: HTMLElement) {
       const attrs = getAttrs ? getAttrs(element) : rule.attrs;
       if (attrs === false) return false;
-      const kept = read(element, node);
-      return kept ? { ...attrs, ...kept } : attrs ?? null;
+      const kept = read(element, node), pasted = kept ? { ...attrs, ...kept } : attrs ?? null;
+      return pasted && PICTURES.has(node) ? placedPicture(pasted, into) : pasted;
     } } as TagParseRule;
   });
   const parser = new class extends DOMParser {

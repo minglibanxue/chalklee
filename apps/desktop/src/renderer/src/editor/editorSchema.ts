@@ -38,6 +38,7 @@ import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
 import { ChalkLeeQuestionCategoryCursor } from "./questionCategoryCursor";
 import { ChalkLeeBlockStyleKeysExtension } from "./blockStyleKeys";
+import { ChalkLeePastePlacement } from "./pastePlacement";
 
 const ChalkLeeTextStyle = TextStyle.extend({
   addAttributes() {
@@ -171,6 +172,7 @@ export const chalkLeeExtensions = [
   ChalkLeeQuestionRegionAuthoringExtension,
   ChalkLeeQuestionOutsideKeyboardExtension,
   ChalkLeeTableKeyboardExtension,
+  ChalkLeePastePlacement,
   ChalkLeeQuestionFieldKeyboardExtension,
   ChalkLeeQuestionFieldSelectAllExtension,
   ChalkLeeFindReplaceExtension,

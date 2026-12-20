@@ -675,7 +675,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
   const redrawsBehindRef = useRef(false);
-  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readImageAsset)], [readImageAsset]);
+  const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readImageAsset, {
+    appearance: () => archiveRef.current.document.appearance,
+    pictures: () => archiveRef.current.manifest.assets.flatMap(({ id }) => { const picture = readImageAsset(id); return picture ? [[id, picture] as const] : []; }),
+    addPicture: picture => addImageAsset({ fileName: "粘贴的图片", ...picture })
+  })], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
   // A template pointed at in the gallery shows its body text on the paper too.
