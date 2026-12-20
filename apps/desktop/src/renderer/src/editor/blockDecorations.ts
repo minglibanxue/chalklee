@@ -1,4 +1,5 @@
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import type { StateField } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 /**
@@ -37,6 +38,36 @@ export function blockDecorationSet(doc: ProseMirrorNode, marks: Decoration[]) {
     local.push(mark);
   }
   return local.length || children.length ? new DecorationTree(local, children) : DecorationSet.empty;
+}
+
+/** The whole text block around a position, or the position itself between blocks. */
+function blockRange($position: ResolvedPos): [number, number] {
+  for (let depth = $position.depth; depth > 0; depth--) {
+    if ($position.node(depth).isTextblock) return [$position.before(depth), $position.after(depth)];
+  }
+  return [$position.pos, $position.pos];
+}
+
+/** Plugin state for marks that depend on one text block each: on the block itself or inside it. Only the text blocks a
+ * change touched are looked at again; the rest keep their marks. */
+export function textBlockDecorations(collect: (doc: ProseMirrorNode, from?: number, to?: number) => Decoration[]): StateField<DecorationSet> {
+  return {
+    init: (_config, state) => blockDecorationSet(state.doc, collect(state.doc)),
+    apply: (transaction, current) => {
+      if (!transaction.docChanged) return current;
+      const doc = transaction.doc;
+      let set = current.map(transaction.mapping, doc);
+      transaction.mapping.maps.forEach((map, index) => map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+        const rest = transaction.mapping.slice(index + 1);
+        const clamp = (position: number) => Math.max(0, Math.min(position, doc.content.size));
+        const [from] = blockRange(doc.resolve(clamp(rest.map(newStart, -1))));
+        const [, to] = blockRange(doc.resolve(clamp(rest.map(newEnd, 1))));
+        // `find` also returns the marks on the blocks just before and after.
+        set = set.remove(set.find(from, to).filter(mark => mark.from >= from && mark.to <= to)).add(doc, collect(doc, from, to));
+      }));
+      return set;
+    }
+  };
 }
 
 // These two operations are internal to prosemirror-view. Check the installed

@@ -1,9 +1,9 @@
 import { Extension } from "@tiptap/core";
-import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, type DecorationSet } from "@tiptap/pm/view";
 
-import { blockDecorationSet } from "./blockDecorations";
+import { textBlockDecorations } from "./blockDecorations";
 
 /** Marks that never start a line: closing brackets and quotes, and the stops, commas and colons after them. */
 const CLOSING = new Set(Array.from("，。、；：？！）」』】〉》〕］｝”’．,.;:?!)]}％%…"));
@@ -39,14 +39,6 @@ export function chalkLeeMathPunctuationDecorations(doc: ProseMirrorNode, from = 
   return decorations;
 }
 
-/** The whole text block around a position, or the position itself between blocks. */
-function blockRange($position: ResolvedPos): [number, number] {
-  for (let depth = $position.depth; depth > 0; depth--) {
-    if ($position.node(depth).isTextblock) return [$position.before(depth), $position.after(depth)];
-  }
-  return [$position.pos, $position.pos];
-}
-
 const mathPunctuationKey = new PluginKey<DecorationSet>("chalkLeeMathPunctuation");
 
 export const ChalkLeeMathPunctuationExtension = Extension.create({
@@ -54,23 +46,7 @@ export const ChalkLeeMathPunctuationExtension = Extension.create({
   addProseMirrorPlugins() {
     return [new Plugin<DecorationSet>({
       key: mathPunctuationKey,
-      state: {
-        init: (_config, state) => blockDecorationSet(state.doc, chalkLeeMathPunctuationDecorations(state.doc)),
-        apply: (transaction, current) => {
-          if (!transaction.docChanged) return current;
-          // Only the text blocks a change touched are looked at again; the rest keep their marks.
-          const doc = transaction.doc;
-          let set = current.map(transaction.mapping, doc);
-          transaction.mapping.maps.forEach((map, index) => map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-            const rest = transaction.mapping.slice(index + 1);
-            const clamp = (position: number) => Math.max(0, Math.min(position, doc.content.size));
-            const [from] = blockRange(doc.resolve(clamp(rest.map(newStart, -1))));
-            const [, to] = blockRange(doc.resolve(clamp(rest.map(newEnd, 1))));
-            set = set.remove(set.find(from, to)).add(doc, chalkLeeMathPunctuationDecorations(doc, from, to));
-          }));
-          return set;
-        }
-      },
+      state: textBlockDecorations(chalkLeeMathPunctuationDecorations),
       props: { decorations: state => mathPunctuationKey.getState(state) }
     })];
   }

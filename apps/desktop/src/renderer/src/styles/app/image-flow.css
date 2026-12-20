@@ -1,5 +1,9 @@
 /* Images participate in document flow. */
 [data-chalklee-image][data-image-layout="inline"] { display: inline-block; vertical-align: middle; margin: 0 2pt !important; line-height: normal; }
+/* Room for the text beside a picture; a line of pictures alone lines up with the text above it, as a picture block does. */
+[data-picture-line="one"] [data-chalklee-image][data-image-layout="inline"] { margin: 0 !important; }
+[data-picture-line="left"] [data-chalklee-image][data-image-layout="inline"] { margin: 0 4pt 0 0 !important; }
+[data-picture-line="right"] [data-chalklee-image][data-image-layout="inline"] { margin: 0 0 0 4pt !important; }
 [data-chalklee-image][data-image-layout="wrap-left"] { float: left; margin: 0 12pt 6pt 0; clear: both; }
 [data-chalklee-image][data-image-layout="wrap-right"] { float: right; margin: 0 0 6pt 12pt; clear: both; }
 /* Keep a deliberate gap above a standalone picture from collapsing into a paragraph margin. */
