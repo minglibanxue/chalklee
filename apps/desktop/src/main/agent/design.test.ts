@@ -175,8 +175,11 @@ li::marker, p::marker { content: "▸ "; }
     await api.updateStyle(file, undefined, { answerBracket: "beforeNumber" });
     const set = (await readChalkLeeArchive(await readFile(file))).document;
     expect([set.appearance.answerBracket, set.content]).toEqual(["beforeNumber", before.content]);
-    await api.updateStyle(file, undefined, { answerBracket: "stem" });
-    expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("answerBracket");
+    await api.updateStyle(file, undefined, { answerBracket: "stem", answerBracketWidth: 3 });
+    expect(await api.readStyle(file)).toMatchObject({ answerBracket: "stem", answerBracketWidth: 3 });
+    await api.updateStyle(file, undefined, { answerBracketWidth: null });
+    const back = (await readChalkLeeArchive(await readFile(file))).document.appearance;
+    expect([back.answerBracket, back.answerBracketWidth]).toEqual([undefined, undefined]);
   });
   it("draws the tables in another look, keeping the rest when one part changes", async () => {
     const api = service();

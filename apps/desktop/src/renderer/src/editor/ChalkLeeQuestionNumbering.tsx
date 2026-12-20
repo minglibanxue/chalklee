@@ -6,7 +6,7 @@ import {
   type ChalkLeeCategoryNumberLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
 } from "@chalklee/format";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { CHALKLEE_ANSWER_BRACKET_PLACES, isChalkLeeAnswerBracketPlace } from "../../../shared/document/answerBracket";
+import { CHALKLEE_ANSWER_BRACKET_PLACES, CHALKLEE_ANSWER_BRACKET_WIDTH, CHALKLEE_ANSWER_BRACKET_WIDTHS, isChalkLeeAnswerBracketPlace } from "../../../shared/document/answerBracket";
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { AppSelect } from "../ui/AppSelect";
@@ -94,19 +94,32 @@ export function ChalkLeeSubNumberRow({ editor, numbering }: { editor: Editor; nu
   </div>;
 }
 
-/** 作答括号: where the bracket choice and 判断 questions are answered in is printed, the whole paper alike. */
-export function ChalkLeeAnswerBracketRow({ editor, place }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"] }) {
-  return <div className="chalklee-property-row">
-    <span>作答括号</span>
-    <AppSelect className="chalklee-property-select" label="作答括号" menuWidth="fit" menuAlign="end" value={place ?? "stem"}
-      options={CHALKLEE_ANSWER_BRACKET_PLACES.map(({ id, name }) => ({ value: id, label: name }))}
-      onChange={value => {
-        const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-        if (!layout) return;
-        const { answerBracket: _before, ...rest } = layout;
-        chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", isChalkLeeAnswerBracketPlace(value) ? { ...rest, answerBracket: value } : rest));
-      }} />
-  </div>;
+/** 作答括号 and 括号宽度: where the bracket choice and 判断 questions are answered in is printed and the room inside it, the whole paper alike. */
+export function ChalkLeeAnswerBracketRows({ editor, place, width }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"]; width: number | undefined }) {
+  const set = (change: Pick<ChalkLeeEditorLayout, "answerBracket" | "answerBracketWidth">) => {
+    const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+    if (!layout) return;
+    const next = { ...layout, ...change };
+    // What a paper has unless it says otherwise leaves nothing written.
+    for (const key of ["answerBracket", "answerBracketWidth"] as const) if (next[key] === undefined) delete next[key];
+    chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", next));
+  };
+  const widths = [...new Set<number>([...CHALKLEE_ANSWER_BRACKET_WIDTHS, ...(width ? [width] : [])])].sort((a, b) => a - b).map(value => ({ value: String(value), label: `${value} 字` }));
+  return <>
+    <div className="chalklee-property-row">
+      <span>作答括号</span>
+      <AppSelect className="chalklee-property-select" label="作答括号" menuWidth="fit" menuAlign="end" value={place ?? "stem"}
+        options={CHALKLEE_ANSWER_BRACKET_PLACES.map(({ id, name }) => ({ value: id, label: name }))}
+        onChange={value => set({ answerBracket: isChalkLeeAnswerBracketPlace(value) ? value : undefined })} />
+    </div>
+    <div className="chalklee-property-row">
+      <span>括号宽度</span>
+      {/* Before the number the bracket is not the one typed, so it has no spaces of its own to follow. */}
+      <AppSelect className="chalklee-property-select" label="括号宽度" menuWidth="fit" menuAlign="end" value={width ? String(width) : place === "beforeNumber" ? String(CHALKLEE_ANSWER_BRACKET_WIDTH) : "typed"}
+        options={place === "beforeNumber" ? widths : [{ value: "typed", label: "按空格" }, ...widths]}
+        onChange={value => set({ answerBracketWidth: value === "typed" ? undefined : Number(value) })} />
+    </div>
+  </>;
 }
 
 /** The start of a question drawn with the paper's own number styles: its number, the stem as grey lines, a subquestion. */

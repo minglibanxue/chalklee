@@ -7,7 +7,7 @@ import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
-import { chalkLeeAnswerBracketTaken, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
+import { chalkLeeAnswerBracketPrinted, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
 import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
@@ -930,14 +930,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   const solutionsAfter = options.solutionPlacement !== "end";
   const bracketPlace = isChalkLeeAnswerBracketPlace(document.appearance.answerBracket) ? document.appearance.answerBracket : null;
-  const types = bracketPlace ? toldQuestionTypes(document, "") : null;
-  /** The bracket a question is answered in, taken out of its stem to print where the paper has them all. */
+  const bracketWidth = document.appearance.answerBracketWidth;
+  const types = bracketPlace || bracketWidth ? toldQuestionTypes(document, "") : null;
+  /** A question's stem with the bracket it is answered in as wide as the paper's all are, or taken out to print where they are. */
   const bracketOf = (node: Question, group?: { type?: string; options: boolean }) => {
-    const stem = bracketPlace && node.content.find(part => part.type === "questionStem");
+    const stem = types && node.content.find(part => part.type === "questionStem");
     if (!stem || node.type !== "question") return null;
     const adds = chalkLeeAnsweredInBracket(node.content.some(part => part.type === "optionGroup" && part.content.length > 0), node.attrs.typeName || types?.get(node.attrs.id) || group?.type);
-    const taken = adds || group?.options ? chalkLeeAnswerBracketTaken(stem, bracketPlace) : null;
-    return taken && (adds || taken.block >= 0) ? { ...taken, content: taken.content as unknown as ChalkLeeBlockNode[] } : null;
+    const printed = adds || group?.options ? chalkLeeAnswerBracketPrinted(stem, bracketPlace ?? "stem", bracketWidth) : null;
+    return printed && (adds || printed.moved?.block !== -1) ? { moved: printed.moved, content: printed.content as unknown as ChalkLeeBlockNode[] } : null;
   };
   const question = async (node: Question, width: number, context: { group?: { type?: string; options: boolean }; inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
     const { inGroup = false, continued = false } = context;
@@ -963,11 +964,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const namedByBox = !inGroup && frames.has(node.attrs.id) && !lead?.number;
     let leftPt = node.type === "questionGroup" || ownsBlank || unnumberedEssay || namedByBox ? 0 : Math.max(slot, lead?.number ? lead.slot : 0);
     const bracket = bracketOf(node, context.group);
-    if (bracket && bracketPlace === "beforeNumber") {
+    if (bracket?.moved && bracketPlace === "beforeNumber") {
       // （　　）1. in the number's column, which the question's lines start after.
-      const room = docxTextWidthEm(bracket.text) * fontPt + (leftPt ? 0 : fontPt * .4);
+      const room = docxTextWidthEm(bracket.moved.text) * fontPt + (leftPt ? 0 : fontPt * .4);
       leftPt += room;
-      lead = { words: lead?.words, number: run(bracket.text) + (lead?.number ?? ""), slot: lead?.number ? lead.slot + room : leftPt };
+      lead = { words: lead?.words, number: run(bracket.moved.text) + (lead?.number ?? ""), slot: lead?.number ? lead.slot + room : leftPt };
     }
     const choiceGroups = node.content.filter(part => part.type === "optionGroup");
     let choicePicture: WrappedPicture | undefined;
@@ -981,7 +982,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const next = node.content[index + 1];
         const wrapChoices = !material && next?.type === "optionGroup" && next.content.every(option => oneLine(option.content));
         parts.push(await blocks(content, { leftPt: material ? 0 : leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type,
-          bracket: bracketPlace === "right" ? bracket ?? undefined : undefined },
+          bracket: bracketPlace === "right" ? bracket?.moved ?? undefined : undefined },
           wrapChoices ? picture => { choicePicture = picture; } : undefined));
         lead = undefined;
       } else if (part.type === "optionGroup") {

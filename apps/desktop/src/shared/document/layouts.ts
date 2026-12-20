@@ -69,6 +69,8 @@ export type ChalkLeeLayout = {
   citationStyle?: ChalkLeeCitationStyle;
   /** Where the template prints the bracket of choice and 判断 questions; absent leaves a document's own. */
   answerBracket?: ChalkLeeAnswerBracketPlace;
+  /** How wide those brackets are; absent leaves a document's own. */
+  answerBracketWidth?: number;
 };
 
 export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number; color?: string };
@@ -180,7 +182,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.tableStyle ? { tableStyle: appearance.tableStyle } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: appearance.difficultyStyle } : {}),
     ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {}),
-    ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {})
+    ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {}),
+    ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {})
   });
 }
 
@@ -435,6 +438,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   else if (restore) delete appearance.citationStyle;
   if (layout.answerBracket) appearance.answerBracket = layout.answerBracket;
   else if (restore || previous?.answerBracket && appearance.answerBracket === previous.answerBracket) delete appearance.answerBracket;
+  if (layout.answerBracketWidth) appearance.answerBracketWidth = layout.answerBracketWidth;
+  else if (restore || previous?.answerBracketWidth && appearance.answerBracketWidth === previous.answerBracketWidth) delete appearance.answerBracketWidth;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
   // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the

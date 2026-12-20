@@ -1236,6 +1236,7 @@
         "hideCitations": { "type": "boolean" },
         "showDifficulty": { "type": "boolean" },
         "answerBracket": { "enum": ["right", "beforeNumber"] },
+        "answerBracketWidth": { "type": "number", "minimum": 1, "maximum": 8 },
         "tableStyle": { "$ref": "#/$defs/tableStyle" },
         "citationStyle": {
           "type": "object",

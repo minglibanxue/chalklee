@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeAnswerBracketOf, chalkLeeAnswerBracketTaken, chalkLeeAnsweredInBracket } from "./answerBracket";
+import { chalkLeeAnswerBracketOf, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket } from "./answerBracket";
 
 const ask = (text: string, more: { blank?: boolean; fixed?: boolean } = {}) => ({ lines: text.split("¶"), blank: false, fixed: false, ...more });
 const spot = (text: string, place: "right" | "beforeNumber", more = {}) => {
   const found = chalkLeeAnswerBracketOf(ask(text, more), place);
-  return found && (found.spot ? text.split("¶")[found.spot.line].slice(found.spot.gap, found.spot.to) : "added");
+  return found?.moves ? (found.spot ? text.split("¶")[found.spot.line].slice(found.spot.gap, found.spot.to) : "added") : null;
 };
 
 describe("where a choice question's bracket is printed", () => {
@@ -58,10 +58,27 @@ describe("where a choice question's bracket is printed", () => {
       { type: "paragraph", content: [{ type: "text", text: "若" }, { type: "mathInline", attrs: { latex: "a>b" } }, { type: "text", text: "，则 （" }, { type: "text", text: "　　", marks: [{ type: "underline" }] }, { type: "text", text: "）。" }] }
     ] };
     const before = structuredClone(stem);
-    const taken = chalkLeeAnswerBracketTaken(stem, "right")!;
-    expect(taken).toMatchObject({ text: "（　　）", block: 0 });
+    const taken = chalkLeeAnswerBracketPrinted(stem, "right")!;
+    expect(taken.moved).toEqual({ text: "（　　）", block: 0 });
     expect(taken.content[0].content).toEqual([{ type: "text", text: "若" }, { type: "mathInline", attrs: { latex: "a>b" } }, { type: "text", text: "，则" }, { type: "text", text: "。" }]);
     expect(stem).toEqual(before);
-    expect(chalkLeeAnswerBracketTaken({ content: [{ type: "paragraph" }] }, "beforeNumber")).toMatchObject({ text: "（　　）", block: -1 });
+    expect(chalkLeeAnswerBracketPrinted({ content: [{ type: "paragraph" }] }, "beforeNumber")!.moved).toEqual({ text: "（　　）", block: -1 });
+  });
+
+  it("is as wide as the spaces written in it, or as the paper has them all", () => {
+    const stem = (text: string) => ({ content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+    const printed = (text: string, place: "stem" | "right" | "beforeNumber", width?: number) => {
+      const result = chalkLeeAnswerBracketPrinted(stem(text), place, width);
+      return result && [result.content[0].content?.[0]?.text, result.moved?.text];
+    };
+    expect(printed("正确的是（ ）。", "stem")).toBeNull();
+    expect(printed("正确的是（ ）。", "right")).toEqual(["正确的是。", "（ ）"]);
+    expect(printed("正确的是（ ）。", "right", 3)).toEqual(["正确的是。", "（　　　）"]);
+    expect(printed("正确的是（ ）。", "beforeNumber", 1.5)).toEqual(["正确的是。", "（　\u2002）"]);
+    // One that stays in its sentence is made as wide as the others.
+    for (const place of ["stem", "right", "beforeNumber"] as const) expect(printed("与()相等的是", place, 2)).toEqual(["与（　　）相等的是", undefined]);
+    expect(printed("甲是（），乙是（）", "stem", 2)).toBeNull();
+    expect(printed("正确的是", "stem", 2)).toBeNull();
+    expect(chalkLeeAnswerBracketText("B", 3)).toBe("（　B　）");
   });
 });

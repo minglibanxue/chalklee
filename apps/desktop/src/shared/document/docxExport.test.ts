@@ -299,6 +299,10 @@ describe("editable Word export", () => {
     expect(before.map(line => line.text)).toEqual(["（　　）1.\t下列正确的是。", "2.\t与（　　）相等的是", "（　　）3.\t下列正确的是", `（　　）4.\t${long}`]);
     const indent = (line: { xml: string }) => Number(/w:left="(\d+)"/.exec(line.xml)?.[1] ?? 0);
     expect(indent(before[0]) - indent(before[1])).toBe(4 * 10.5 * 20);
+    document.appearance.answerBracketWidth = 1;
+    expect((await lines("right")).slice(0, 2).map(line => line.text)).toEqual(["1.\t下列正确的是。\t（　）", "2.\t与（　）相等的是"]);
+    delete document.appearance.answerBracket;
+    expect((await lines()).slice(0, 2).map(line => line.text)).toEqual(["1.\t下列正确的是（　）。", "2.\t与（　）相等的是"]);
   });
 
   it("prints a question's difficulty as stars before its citation only when the document shows difficulty", async () => {

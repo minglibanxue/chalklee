@@ -8,8 +8,10 @@ export const CHALKLEE_ANSWER_BRACKET_PLACES: ReadonlyArray<{ id: ChalkLeeAnswerB
 ];
 export const isChalkLeeAnswerBracketPlace = (value: unknown): value is ChalkLeeAnswerBracketPlace => value === "right" || value === "beforeNumber";
 
-/** The bracket as it is drawn anew: room for a letter, the same on every question. */
-export const CHALKLEE_ANSWER_BRACKET = "（　　）";
+/** How wide a bracket can be made, in characters of room inside it. */
+export const CHALKLEE_ANSWER_BRACKET_WIDTHS = [1, 1.5, 2, 2.5, 3, 4, 5, 6] as const;
+/** The room in one printed before the number when the paper does not say: for a letter, the same on every question. */
+export const CHALKLEE_ANSWER_BRACKET_WIDTH = 2;
 /** What stands for one thing that is not text in a line's words: a picture, or anything read as part of the sentence. */
 export const ANSWER_BRACKET_PICTURE = "\uE000", ANSWER_BRACKET_INLINE = "\uFFFC";
 
@@ -39,8 +41,8 @@ const STATEMENTS = /^[①-⑳⑴-⒇]/;
 /** A formula or cell with a bracket to answer in, as `M∩N=(\quad)`. */
 export const answerBracketWritten = (text: string) => WRITTEN_IN_TEX.test(text) || /[（(][\s\u3000]*[)）]/.test(text);
 
-/** The bracket that ends what a question asks; "fixed" when it has one that must stay: inside a sentence, or one of several. */
-function spotOf({ lines, fixed }: AnswerBracketQuestion): (AnswerBracketSpot & { endsLine: boolean }) | "fixed" | null {
+/** The bracket a question is answered in, and whether it ends what is asked; "fixed" for several or one in a formula. */
+function spotOf({ lines, fixed }: AnswerBracketQuestion): { spot: AnswerBracketSpot; ends: boolean; endsLine: boolean } | "fixed" | null {
   const found = (pattern: RegExp) => lines.flatMap((text, line) => [...text.matchAll(pattern)].map(match => {
     const from = match.index!, to = from + match[0].length;
     const after = text.slice(to).replace(ENDS, "");
@@ -49,9 +51,10 @@ function spotOf({ lines, fixed }: AnswerBracketQuestion): (AnswerBracketSpot & {
   }));
   const empty = found(EMPTY);
   if (fixed || empty.length > 1 || lines.some(text => WRITTEN_IN_TEX.test(text))) return "fixed";
-  const { ends, ...spot } = empty[0] ?? found(FILLED).filter(match => match.ends).at(-1) ?? { ends: null };
-  if (ends === null) return null;
-  return ends ? spot as AnswerBracketSpot & { endsLine: boolean } : "fixed";
+  const one = empty[0] ?? found(FILLED).filter(match => match.ends).at(-1);
+  if (!one) return null;
+  const { ends, endsLine, ...spot } = one;
+  return { spot, ends, endsLine };
 }
 
 /** English sentences, where a line marks the gap in the words and the letter chosen goes in the bracket before the number. */
@@ -61,25 +64,33 @@ const mostlyEnglish = (lines: readonly string[]) => {
 };
 
 /**
- * The bracket a choice or 判断 question prints at `place` instead of where its words have it: `spot`, the one in its
- * words that moves there, or null for one only drawn, before the number of a question written without any. Null when
- * the question prints as written: its bracket is inside a sentence, a formula or a table, it has several, or a Chinese
- * question ends in a line for the answer.
+ * The bracket a choice or 判断 question is answered in, for a paper that prints them at `place`: `spot`, the one in its
+ * words, or null for one only drawn, before the number of a question written without any. `moves` is false for one that
+ * stays where its words have it: all of them at `stem`, and one inside a sentence. Null for a question with none to
+ * print: it has several or one in a formula or a table, or it is a Chinese question with a line for the answer.
  */
-export function chalkLeeAnswerBracketOf(question: AnswerBracketQuestion, place: ChalkLeeAnswerBracketPlace): { spot: AnswerBracketSpot | null } | null {
-  const spot = spotOf(question);
-  if (spot === "fixed") return null;
-  if (place === "right") return spot?.endsLine ? { spot } : null;
-  if (spot) return { spot };
-  return question.blank && !mostlyEnglish(question.lines) ? null : { spot: null };
+export function chalkLeeAnswerBracketOf(question: AnswerBracketQuestion, place: ChalkLeeAnswerBracketChoice): { spot: AnswerBracketSpot | null; moves: boolean } | null {
+  const found = spotOf(question);
+  if (found === "fixed") return null;
+  if (found) return { spot: found.spot, moves: place === "right" ? found.endsLine : place === "beforeNumber" && found.ends };
+  return place !== "beforeNumber" || question.blank && !mostlyEnglish(question.lines) ? null : { spot: null, moves: true };
 }
 
 /** Whether a question is answered in a bracket: one with choices of its own, or a 判断题. */
 export const chalkLeeAnsweredInBracket = (hasOptions: boolean, type: string | null | undefined) =>
   hasOptions || Boolean(type && courseQuestionTypeName(type, null) === "判断题");
 
-/** A bracket with the answer typed in it, about as wide as an empty one. */
-export const chalkLeeAnswerBracketText = (answer: string) => answer ? `（\u2002${answer}\u2002）` : CHALKLEE_ANSWER_BRACKET;
+/** The room some text takes inside a bracket, in characters. */
+export const chalkLeeAnswerBracketRoom = (text: string) =>
+  [...text].reduce((sum, letter) => sum + (letter === "\u3000" ? 1 : letter === "\u2002" ? .5 : /\s/.test(letter) ? .25 : .7), 0);
+
+/** A bracket with `width` characters of room inside, to the nearest half, and the answer typed in it in the middle. */
+export function chalkLeeAnswerBracketText(answer: string, width: number) {
+  const room = (characters: number) => { const halves = Math.max(0, Math.round(characters * 2)); return "\u3000".repeat(halves >> 1) + "\u2002".repeat(halves % 2); };
+  if (!answer) return `（${room(width)}）`;
+  const side = room(Math.max(.5, (width - chalkLeeAnswerBracketRoom(answer)) / 2));
+  return `（${side}${answer}${side}）`;
+}
 
 type Json = { type: string; attrs?: Record<string, any>; text?: string; content?: Json[] };
 const inside = (node: Json, test: (node: Json) => boolean): boolean => test(node) || (node.content ?? []).some(child => inside(child, test));
@@ -87,10 +98,11 @@ const words = (node: Json): string => node.type === "text" ? node.text ?? "" : n
   : node.type === "imageInline" ? ANSWER_BRACKET_PICTURE : ANSWER_BRACKET_INLINE;
 
 /**
- * A saved question's stem with the bracket taken out of its words, for a paper that prints it at `place`, and the
- * bracket to print there; `right` tells which of the stem's blocks ends in it. Null when it prints as written.
+ * A saved question's stem as a paper prints it that has its brackets at `place`, `width` characters wide: the bracket
+ * made as wide in its words, or taken out of them when it is printed elsewhere, as `moved`, whose `block` tells which of
+ * the stem's blocks ended in it, -1 for none. Null when it prints as written.
  */
-export function chalkLeeAnswerBracketTaken(stem: { content?: unknown[] }, place: ChalkLeeAnswerBracketPlace): { content: Json[]; text: string; block: number } | null {
+export function chalkLeeAnswerBracketPrinted(stem: { content?: unknown[] }, place: ChalkLeeAnswerBracketChoice, width?: number): { content: Json[]; moved: { text: string; block: number } | null } | null {
   const blocks = structuredClone(stem.content ?? []) as Json[];
   const lines = blocks.flatMap((block, index) => block.type === "paragraph" ? [{ index, text: (block.content ?? []).map(words).join("") }] : []);
   const found = chalkLeeAnswerBracketOf({
@@ -99,17 +111,20 @@ export function chalkLeeAnswerBracketTaken(stem: { content?: unknown[] }, place:
     fixed: blocks.some(block => inside(block, node => /^(mathInline|blockMath)$/.test(node.type) ? answerBracketWritten(String(node.attrs?.latex ?? ""))
       : node.type === "table" && inside(node, cell => cell.type === "text" && answerBracketWritten(cell.text ?? ""))))
   }, place);
-  if (!found) return null;
-  const { spot } = found;
-  if (!spot) return { content: blocks, text: CHALKLEE_ANSWER_BRACKET, block: -1 };
-  const block = blocks[lines[spot.line].index];
-  let at = 0;
+  if (!found || !found.moves && !width) return null;
+  const { spot, moves } = found;
+  const shown = place === "beforeNumber" && moves ? width ?? CHALKLEE_ANSWER_BRACKET_WIDTH : width;
+  if (!spot) return { content: blocks, moved: { text: chalkLeeAnswerBracketText("", shown!), block: -1 } };
+  const { index, text: line } = lines[spot.line], block = blocks[index], from = moves ? spot.gap : spot.from;
+  const text = shown ? chalkLeeAnswerBracketText(spot.answer, shown) : line.slice(spot.from, spot.to);
+  let at = 0, put = moves ? "" : text;
   block.content = (block.content ?? []).flatMap(node => {
     const start = at, size = node.type === "text" ? node.text!.length : 1;
     at += size;
-    if (at <= spot.gap || start >= spot.to) return [node];
-    const text = node.type === "text" ? node.text!.slice(0, Math.max(0, spot.gap - start)) + node.text!.slice(Math.min(size, Math.max(0, spot.to - start))) : "";
-    return text ? [{ ...node, text }] : [];
+    if (at <= from || start >= spot.to) return [node];
+    const left = node.type === "text" ? node.text!.slice(0, Math.max(0, from - start)) + put + node.text!.slice(Math.min(size, Math.max(0, spot.to - start))) : "";
+    put = "";
+    return left ? [{ ...node, text: left }] : [];
   });
-  return { content: blocks, text: chalkLeeAnswerBracketText(spot.answer), block: lines[spot.line].index };
+  return { content: blocks, moved: moves ? { text, block: index } : null };
 }

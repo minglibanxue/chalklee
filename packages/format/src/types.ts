@@ -609,6 +609,11 @@ export type ChalkLeeAppearance = {
   citationStyle?: ChalkLeeCitationStyle;
   /** Where the bracket choice and 判断 questions are answered in is printed; absent, where the stem has it. */
   answerBracket?: ChalkLeeAnswerBracketPlace;
+  /**
+   * The room inside those brackets in characters, the same on every question; absent, as wide as the spaces written in
+   * each, and 2 before the number.
+   */
+  answerBracketWidth?: number;
   tableStyle?: ChalkLeeTableStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.

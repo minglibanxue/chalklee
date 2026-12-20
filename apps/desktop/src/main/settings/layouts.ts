@@ -118,6 +118,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.difficultyStyle ? { difficultyStyle: layout.difficultyStyle } : {}),
       ...(layout.citationStyle ? { citationStyle: layout.citationStyle } : {}),
       ...(layout.answerBracket ? { answerBracket: layout.answerBracket } : {}),
+      ...(layout.answerBracketWidth ? { answerBracketWidth: layout.answerBracketWidth } : {}),
       ...(layout.styles ? { styles: layout.styles } : {})
     }
   };

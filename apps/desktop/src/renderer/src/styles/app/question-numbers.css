@@ -188,7 +188,8 @@
 .chalklee-number-thumb > i { flex: none; width: 62%; margin: 3.5px 0 3.5px var(--chalklee-number-slot); }
 
 /* 作答括号：选择题、判断题的（　　）印在哪里是整份文档的一项设置（appearance.answerBracket），题干里的括号不改，由 editor/answerBrackets.ts
-   在卷面上换位置。不设时就是题干里的样子。 */
+   在卷面上换位置；括号里留几个字宽（answerBracketWidth）也全文统一，由它按已有的空格算出字距。不设时就是题干里的样子。 */
+.chalklee-answer-bracket-wide { white-space: pre; }
 /* 题干以公式结尾时光标就站在藏起的括号前，留一像素给它；（的左边本来是空白，不会露出来。 */
 .chalklee-answer-bracket-away { display: inline-block; width: 0; overflow: clip; overflow-clip-margin: 1px; line-height: 1.2; white-space: pre; }
 [data-composing-at-bracket] .chalklee-question-object.is-editing .chalklee-answer-bracket-away { display: inline; }
@@ -213,7 +214,7 @@
 
 /* 题号前：整道题让出括号的宽度，括号与题号同一行。（的左半边是空白，落在版心外，括号的弧线正好与正文左边对齐。 */
 @property --chalklee-answer-bracket-slot { syntax: "<length>"; inherits: true; initial-value: 0px; }
-[data-answer-bracket] > .chalklee-question-object { --chalklee-answer-bracket-slot: 3.5em; }
+[data-answer-bracket] > .chalklee-question-object { --chalklee-answer-bracket-slot: calc((1.5 + var(--chalklee-answer-bracket-room, 2)) * 1em); }
 [data-answer-bracket] > .chalklee-question-object > .chalklee-question-object-content { margin-left: var(--chalklee-answer-bracket-slot); }
 [data-answer-bracket] > .chalklee-question-object > .chalklee-question-object-head > [data-number-mode] { left: var(--chalklee-answer-bracket-slot); }
 [data-answer-bracket] > .chalklee-question-object > .chalklee-question-note { margin-left: calc(var(--chalklee-answer-bracket-slot) + var(--chalklee-number-slot, 18pt)); }

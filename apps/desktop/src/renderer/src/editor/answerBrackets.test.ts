@@ -19,8 +19,8 @@ const question = (id: string, stem: string, ...choices: string[]) =>
   schema.nodes.question.create({ id }, [schema.nodes.questionStem.create(null, paragraph(stem)), ...(choices.length ? [options(...choices)] : [])]);
 
 const brackets = (ChalkLeeAnswerBracketExtension.config.addProseMirrorPlugins as () => Plugin[])()[0];
-const paper = (place: string | null, ...content: ProseMirrorNode[]) => EditorState.create({
-  doc: schema.nodes.doc.create({ runtimeLayout: { boxStyles: {}, ...(place ? { answerBracket: place } : {}) } }, content), plugins: [chalkLeeQuestionTypePlugin(), brackets]
+const paper = (look: string | { place?: string; width: number } | null, ...content: ProseMirrorNode[]) => EditorState.create({
+  doc: schema.nodes.doc.create({ runtimeLayout: { boxStyles: {}, ...(typeof look === "string" ? { answerBracket: look } : look ? { ...(look.place ? { answerBracket: look.place } : {}), answerBracketWidth: look.width } : {}) } }, content), plugins: [chalkLeeQuestionTypePlugin(), brackets]
 });
 /** What is drawn on each question: the words a mark covers, or a widget's own bracket. */
 const drawn = (state: EditorState) => (brackets.getState(state).decorations as DecorationSet).find().sort((a, b) => a.from - b.from || a.to - b.to)
@@ -46,6 +46,22 @@ describe("the bracket to answer in, on the paper", () => {
   it("hides the spaces typed to push the bracket to the right, but not a single one", () => {
     expect(drawn(paper("right", question("q1", "正确的是     （）", "甲", "乙")))).toEqual(["spaces:     ", "right:（）", "bracket-end:q1:（）"]);
     expect(drawn(paper("right", question("q1", "正确的是 （）", "甲", "乙")))).toEqual(["right:（）", "bracket-end:q1:（）"]);
+  });
+
+  it("is as wide as the spaces typed in it, until the paper makes them all alike", () => {
+    const spacing = (state: EditorState) => (brackets.getState(state).decorations as DecorationSet).find(undefined, undefined, spec => /right|wide/.test(spec.answerBracket ?? ""))
+      .map(mark => /letter-spacing:([^;]*)/.exec((mark as unknown as { type: { attrs: { style: string } } }).type.attrs.style)![1]);
+    let state = paper("right", question("q1", "正确的是（　　）", "甲", "乙"));
+    expect(spacing(state)).toEqual(["0em"]);
+    const space = at(state, "（") + 1;
+    state = state.apply(state.tr.delete(space, space + 1));
+    expect(drawn(state)).toEqual(["right:（　）", "bracket-end:q1:（　）"]);
+    expect(spacing(state)).toEqual(["0em"]);
+    // （　） and （） both take 3 characters' room, and one inside a sentence with them.
+    const all = () => [question("q1", "正确的是（　）", "甲", "乙"), question("q2", "与（）相等的是", "甲", "乙"), question("q3", "甲（），乙（）", "甲", "乙"), question("q4", "计算（）")];
+    expect(spacing(paper({ place: "right", width: 3 }, ...all()))).toEqual(["1em", "3em"]);
+    expect(drawn(paper({ width: 3 }, ...all()))).toEqual(["wide:（　）", "wide:（）"]);
+    expect(drawn(paper({ place: "beforeNumber", width: 3 }, ...all()))).toEqual(["bracket:q1:（　　　）", "away:（　）", "wide:（）"]);
   });
 
   it("follows 判断题 named by a heading, and stops when the heading no longer says so", () => {

@@ -2,9 +2,9 @@ import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { ChalkLeeAnswerBracketPlace } from "@chalklee/format";
 import {
-  ANSWER_BRACKET_INLINE, ANSWER_BRACKET_PICTURE, answerBracketWritten, chalkLeeAnswerBracketOf, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace
+  ANSWER_BRACKET_INLINE, ANSWER_BRACKET_PICTURE, answerBracketWritten, CHALKLEE_ANSWER_BRACKET_WIDTH, chalkLeeAnswerBracketOf, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket,
+  isChalkLeeAnswerBracketPlace, type ChalkLeeAnswerBracketChoice
 } from "../../../shared/document/answerBracket";
 import { blockDecorationSet } from "./blockDecorations";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -12,15 +12,20 @@ import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { onlyQuestionNumbersChanged } from "./questionNumberStep";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarks } from "./questionTypeMarks";
 
-/** Where the paper prints the bracket its choice and 判断 questions are answered in; null, where each stem has it. */
-export function chalkLeeAnswerBracketPlace(doc: ProseMirrorNode): ChalkLeeAnswerBracketPlace | null {
-  const place = (doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.answerBracket;
-  return isChalkLeeAnswerBracketPlace(place) ? place : null;
+/** Where the paper prints the bracket its choice and 判断 questions are answered in, and the room inside it when it is the same on every question. */
+interface Printing { place: ChalkLeeAnswerBracketChoice; width?: number }
+/** Null for a paper that prints each bracket where and as it is written. */
+function chalkLeeAnswerBracketPrinting(doc: ProseMirrorNode): Printing | null {
+  const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, place = layout?.answerBracket, width = layout?.answerBracketWidth;
+  return isChalkLeeAnswerBracketPlace(place) ? { place, width } : width ? { place: "stem", width } : null;
 }
 
 /** A question's bracket, placed from the question's start. */
 interface Drawn {
-  text: string;
+  /** The answer typed in it; "" for none. */
+  answer: string;
+  /** Printed elsewhere than its words have it. */
+  moves: boolean;
   /** The bracket in the stem's words with the spaces before it; null for one that is only drawn. */
   words: { gap: number; from: number; to: number; lineEnd: number; paragraph: [number, number]; split: boolean } | null;
   /** The stem opens with a line of text, which the bracket before the number is drawn from; else it stands by the number itself. */
@@ -30,7 +35,7 @@ interface Drawn {
 const inlineWords = (line: ProseMirrorNode) => line.textBetween(0, line.content.size, undefined, leaf =>
   leaf.type.name === "hardBreak" ? "\n" : leaf.type.name === "imageInline" ? ANSWER_BRACKET_PICTURE : ANSWER_BRACKET_INLINE);
 
-function read(question: ProseMirrorNode, place: ChalkLeeAnswerBracketPlace, adds: boolean): Drawn | null {
+function read(question: ProseMirrorNode, place: ChalkLeeAnswerBracketChoice, adds: boolean): Drawn | null {
   const stem = question.firstChild;
   if (stem?.type.name !== "questionStem") return null;
   const lines: Array<{ start: number; text: string; node: ProseMirrorNode }> = [];
@@ -43,20 +48,20 @@ function read(question: ProseMirrorNode, place: ChalkLeeAnswerBracketPlace, adds
   });
   const found = chalkLeeAnswerBracketOf({ lines: lines.map(line => line.text), blank, fixed }, place);
   if (!found || !found.spot && !adds) return null;
-  const { spot } = found;
+  const { spot, moves } = found;
   const first = stem.firstChild;
   const onLine = first?.type.name === "paragraph" && (stem.childCount > 1 || first.childCount > 0);
-  if (!spot) return { text: chalkLeeAnswerBracketText(""), words: null, onLine };
+  if (!spot) return { answer: "", moves, words: null, onLine };
   const { start, text, node } = lines[spot.line], lineBreak = text.indexOf("\n", spot.to);
   let parts = 0;
   node.nodesBetween(spot.from, spot.to, () => { parts++; });
-  return { text: chalkLeeAnswerBracketText(spot.answer), onLine,
+  return { answer: spot.answer, moves, onLine,
     words: { gap: start + spot.gap, from: start + spot.from, to: start + spot.to, lineEnd: start + (lineBreak < 0 ? text.length : lineBreak), paragraph: [start - 1, start - 1 + node.nodeSize], split: parts > 1 } };
 }
 
 // A question is read once for each way it can print: typing in one leaves the rest of a book as they were.
 const readings = new WeakMap<ProseMirrorNode, Map<string, Drawn | null>>();
-function readingOf(question: ProseMirrorNode, place: ChalkLeeAnswerBracketPlace, adds: boolean) {
+function readingOf(question: ProseMirrorNode, place: ChalkLeeAnswerBracketChoice, adds: boolean) {
   let known = readings.get(question);
   if (!known) readings.set(question, known = new Map());
   const key = `${place}${adds}`;
@@ -66,14 +71,14 @@ function readingOf(question: ProseMirrorNode, place: ChalkLeeAnswerBracketPlace,
 
 const em = (value: number) => `${Math.round(value * 1000) / 1000}em`;
 
-/** The letter spacing that leaves every bracket the same room inside, whatever spaces or letters were typed in it. */
-function evenSpacing(text: string) {
-  const inner = [...text.slice(1, -1)];
-  return Math.max(0, 2 - inner.reduce((sum, letter) => sum + (letter === "\u3000" ? 1 : letter === "\u2002" ? .5 : /\s/.test(letter) ? .25 : .7), 0)) / (inner.length + 1);
-}
+/** The letter spacing that leaves a bracket `width` characters of room inside, whatever spaces or letters were typed in it; none for one as it is written. */
+const evenSpacing = (text: string, width?: number) => width ? (width - chalkLeeAnswerBracketRoom(text.slice(1, -1))) / (text.length - 1) : 0;
 
-/** How a bracket at the right end is drawn: the blank half a full-width ） has after its curve goes past the end, as does the spacing after it. */
-const rightStyle = (text: string) => `letter-spacing:${em(evenSpacing(text))};margin-right:${em(-evenSpacing(text) - (text.endsWith("）") ? .5 : 0))}`;
+/** How a bracket is drawn `width` wide. At the right end the blank half a full-width ） has after its curve goes past the end. */
+const drawnStyle = (text: string, width: number | undefined, atRight: boolean) => {
+  const spacing = evenSpacing(text, width);
+  return `letter-spacing:${em(spacing)};margin-right:${em(-spacing - (atRight && text.endsWith("）") ? .5 : 0))}`;
+};
 
 const span = (className: string, text?: string, style?: string) => {
   const element = document.createElement("span");
@@ -92,7 +97,7 @@ const roomWidget = (text: string, style: string, drawn: boolean) => () => {
   return holder;
 };
 
-function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, place: ChalkLeeAnswerBracketPlace, from = 0, to = doc.content.size): Decoration[] {
+function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { place, width }: Printing, from = 0, to = doc.content.size): Decoration[] {
   const decorations: Decoration[] = [];
   const visit = (question: ProseMirrorNode, position: number, group: { type: string | null; options: boolean } | null) => {
     const own = question.childCount > 1 && question.content.content.some(part => part.type.name === "optionGroup" && part.childCount > 0);
@@ -108,24 +113,33 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, pla
     if (!adds && !group?.options) return;
     const drawn = readingOf(question, place, adds);
     if (!drawn) return;
-    const { words, text } = drawn, id = String(question.attrs.id);
+    const { words, moves } = drawn, id = String(question.attrs.id);
+    if (!moves) {
+      if (!words || !width) return;
+      const start = position + words.from, end = position + words.to, spacing = drawnStyle(doc.textBetween(start, end), width, false);
+      // Over several pieces of text, the spacing stops short of the closing one, which takes none after it.
+      decorations.push(words.split ? Decoration.inline(start, end - 1, { style: spacing.split(";")[0] }, { answerBracket: "wide" })
+        : Decoration.inline(start, end, { class: "chalklee-answer-bracket-wide", style: spacing }, { answerBracket: "wide" }));
+      return;
+    }
     if (words && (place === "beforeNumber" || words.split)) {
       decorations.push(Decoration.inline(position + words.gap, position + words.to, { class: "chalklee-answer-bracket-away" }, { answerBracket: "away" }));
     }
     if (place === "beforeNumber") {
-      decorations.push(Decoration.node(position, position + question.nodeSize, { "data-answer-bracket": drawn.onLine ? "line" : "number", style: `--chalklee-answer-bracket:"${text}"` }, { answerBracket: "question" }));
-      if (drawn.onLine) decorations.push(Decoration.widget(position + 3, () => span("chalklee-answer-bracket-front", text, `--chalklee-answer-bracket-spacing:${em(evenSpacing(text))}`), { side: -3, ignoreSelection: true, marks: [], key: `bracket:${id}:${text}` }));
+      const room = width ?? CHALKLEE_ANSWER_BRACKET_WIDTH, text = chalkLeeAnswerBracketText(drawn.answer, room);
+      decorations.push(Decoration.node(position, position + question.nodeSize, { "data-answer-bracket": drawn.onLine ? "line" : "number", style: `--chalklee-answer-bracket:"${text}";--chalklee-answer-bracket-room:${room}` }, { answerBracket: "question" }));
+      if (drawn.onLine) decorations.push(Decoration.widget(position + 3, () => span("chalklee-answer-bracket-front", text, `--chalklee-answer-bracket-spacing:${em(evenSpacing(text, room))}`), { side: -3, ignoreSelection: true, marks: [], key: `bracket:${id}:${text}:${room}` }));
       return;
     }
     if (!words) return;
-    const written = words.split ? text : doc.textBetween(position + words.from, position + words.to), style = rightStyle(written);
+    const written = doc.textBetween(position + words.from, position + words.to), style = drawnStyle(written, width, true);
     if (!words.split) {
       // Spaces typed to push the bracket to the right have nothing left to push; one between words and bracket stays.
       if (words.from > words.gap + 1) decorations.push(Decoration.inline(position + words.gap, position + words.from, { class: "chalklee-answer-bracket-away" }, { answerBracket: "spaces" }));
       decorations.push(Decoration.inline(position + words.from, position + words.to, { class: "chalklee-answer-bracket-right", style }, { answerBracket: "right" }));
     }
     decorations.push(Decoration.node(position + words.paragraph[0], position + words.paragraph[1], { class: "chalklee-answer-bracket-line" }, { answerBracket: "line" }));
-    decorations.push(Decoration.widget(position + words.lineEnd, roomWidget(written, style, words.split), { side: 1, ignoreSelection: true, marks: [], key: `bracket-end:${id}:${written}:${words.split}` }));
+    decorations.push(Decoration.widget(position + words.lineEnd, roomWidget(written, style, words.split), { side: 1, ignoreSelection: true, marks: [], key: `bracket-end:${id}:${written}:${width ?? ""}:${words.split}` }));
   };
   const top = (node: ProseMirrorNode, position: number) => {
     if (node.type.name === "box") node.forEach((child, offset) => top(child, position + 1 + offset));
@@ -136,16 +150,16 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, pla
 }
 
 export const chalkLeeAnswerBracketDecorations = (doc: ProseMirrorNode, state: EditorState | null = null) => {
-  const place = chalkLeeAnswerBracketPlace(doc);
-  return place ? blockDecorationSet(doc, bracketDecorations(doc, state, place)) : DecorationSet.empty;
+  const printing = chalkLeeAnswerBracketPrinting(doc);
+  return printing ? blockDecorationSet(doc, bracketDecorations(doc, state, printing)) : DecorationSet.empty;
 };
 
-interface BracketState { place: ChalkLeeAnswerBracketPlace | null; decorations: DecorationSet }
+interface BracketState { printing: Printing | null; decorations: DecorationSet }
 const bracketsKey = new PluginKey<BracketState>("chalkLeeAnswerBrackets");
 const DRAWN = (spec: { answerBracket?: string; key?: string }) => Boolean(spec.answerBracket) || Boolean(spec.key?.startsWith("bracket"));
 
 /** Reads again the one block typed in. */
-function retyped(transaction: Transaction, current: DecorationSet, state: EditorState, place: ChalkLeeAnswerBracketPlace): DecorationSet {
+function retyped(transaction: Transaction, current: DecorationSet, state: EditorState, printing: Printing): DecorationSet {
   const { doc } = transaction;
   let decorations = current.map(transaction.mapping, doc);
   const blocks = new Set<number>();
@@ -154,7 +168,7 @@ function retyped(transaction: Transaction, current: DecorationSet, state: Editor
   }));
   for (const from of blocks) {
     const to = from + doc.nodeAt(from)!.nodeSize;
-    const old = decorations.find(from, to, DRAWN).filter(mark => mark.from >= from && mark.to <= to), next = bracketDecorations(doc, state, place, from, to);
+    const old = decorations.find(from, to, DRAWN).filter(mark => mark.from >= from && mark.to <= to), next = bracketDecorations(doc, state, printing, from, to);
     const same = old.length === next.length && next.every(mark => old.some(before => before.from === mark.from && before.to === mark.to && sameMark(before, mark)));
     if (!same) decorations = decorations.remove(old).add(doc, next);
   }
@@ -180,16 +194,16 @@ export const ChalkLeeAnswerBracketExtension = Extension.create({
   addProseMirrorPlugins: () => [new Plugin<BracketState>({
     key: bracketsKey,
     state: {
-      init: (_config, state) => ({ place: chalkLeeAnswerBracketPlace(state.doc), decorations: chalkLeeAnswerBracketDecorations(state.doc, state) }),
+      init: (_config, state) => ({ printing: chalkLeeAnswerBracketPrinting(state.doc), decorations: chalkLeeAnswerBracketDecorations(state.doc, state) }),
       apply: (transaction, value, before, state) => {
-        const place = transaction.docChanged ? chalkLeeAnswerBracketPlace(transaction.doc) : value.place;
+        const printing = transaction.docChanged ? chalkLeeAnswerBracketPrinting(transaction.doc) : value.printing;
         const retypedAs = chalkLeeQuestionTypeMarks(before) !== chalkLeeQuestionTypeMarks(state);
-        if (!place) return value.place ? { place, decorations: DecorationSet.empty } : value;
-        if (place === value.place && !retypedAs) {
+        if (!printing) return value.printing ? { printing, decorations: DecorationSet.empty } : value;
+        if (printing.place === value.printing?.place && printing.width === value.printing.width && !retypedAs) {
           if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return value;
-          if (chalkLeeInlineProseEdit(transaction)) return { place, decorations: retyped(transaction, value.decorations, state, place) };
+          if (chalkLeeInlineProseEdit(transaction)) return { printing, decorations: retyped(transaction, value.decorations, state, printing) };
         }
-        return { place, decorations: chalkLeeAnswerBracketDecorations(transaction.doc, state) };
+        return { printing, decorations: chalkLeeAnswerBracketDecorations(transaction.doc, state) };
       }
     },
     appendTransaction: (_transactions, _before, state) => {

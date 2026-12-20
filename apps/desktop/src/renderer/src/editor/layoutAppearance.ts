@@ -28,6 +28,8 @@ export type ChalkLeeEditorLayout = {
   citationStyle?: ChalkLeeCitationStyle;
   /** Where the bracket choice and 判断 questions are answered in is printed; absent, where the stem has it. */
   answerBracket?: ChalkLeeAnswerBracketPlace;
+  /** The room inside it in characters; absent, as each is written. */
+  answerBracketWidth?: number;
   /** Each question's difficulty is printed after its number as ★. */
   showDifficulty?: boolean;
   /** How the difficulty is printed; absent, as ★. */
@@ -53,6 +55,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
     ...(appearance.citationStyle ? { citationStyle: { ...appearance.citationStyle } } : {}),
     ...(isChalkLeeAnswerBracketPlace(appearance.answerBracket) ? { answerBracket: appearance.answerBracket } : {}),
+    ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {}),
     ...(appearance.tableStyle ? { tableStyle: { ...appearance.tableStyle } } : {}),
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: { ...appearance.difficultyStyle } } : {}),
@@ -63,7 +66,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -81,6 +84,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.hideCitations ? { hideCitations: true } : {}),
       ...(layout.citationStyle && Object.keys(layout.citationStyle).length ? { citationStyle: layout.citationStyle } : {}),
       ...(layout.answerBracket ? { answerBracket: layout.answerBracket } : {}),
+      ...(layout.answerBracketWidth ? { answerBracketWidth: layout.answerBracketWidth } : {}),
       ...(layout.tableStyle && Object.keys(layout.tableStyle).length ? { tableStyle: layout.tableStyle } : {}),
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
       ...(layout.difficultyStyle && Object.keys(layout.difficultyStyle).length ? { difficultyStyle: layout.difficultyStyle } : {}),

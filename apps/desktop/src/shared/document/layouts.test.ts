@@ -266,11 +266,13 @@ describe("ChalkLee layouts", () => {
 
   it("carries where the bracket to answer in is printed, and takes it back when the template is left", () => {
     const document = createEmptyChalkLeeDocument("单元卷");
-    const front: ChalkLeeLayout = { name: "英语卷", answerBracket: "beforeNumber" };
+    const front: ChalkLeeLayout = { name: "英语卷", answerBracket: "beforeNumber", answerBracketWidth: 3 };
     expect(chalkLeeLayoutFromDocument({ ...document, appearance: { ...document.appearance, answerBracket: "right" } }, "靠右").answerBracket).toBe("right");
     const taken = applyChalkLeeLayout(document, front);
-    expect(taken.appearance.answerBracket).toBe("beforeNumber");
-    expect(applyChalkLeeLayout(taken, { name: "素色" }, front).appearance).not.toHaveProperty("answerBracket");
+    expect([taken.appearance.answerBracket, taken.appearance.answerBracketWidth]).toEqual(["beforeNumber", 3]);
+    expect(chalkLeeLayoutFromDocument(taken, "英语卷").answerBracketWidth).toBe(3);
+    const left = applyChalkLeeLayout(taken, { name: "素色" }, front).appearance;
+    expect([left.answerBracket, left.answerBracketWidth]).toEqual([undefined, undefined]);
     // One chosen on the paper itself stays through other templates.
     taken.appearance.answerBracket = "right";
     expect(applyChalkLeeLayout(taken, { name: "素色" }, front).appearance.answerBracket).toBe("right");

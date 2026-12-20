@@ -65,6 +65,8 @@ export type AgentDesignPatch = {
   citationStyle?: ChalkLeeCitationStyle | null;
   /** Where the bracket choice and 判断 questions are answered in is printed: `stem`, where each stem has it. */
   answerBracket?: ChalkLeeAnswerBracketChoice;
+  /** The room inside those brackets in characters; null for as wide as each is written. */
+  answerBracketWidth?: number | null;
   /** How the tables are drawn: their look, colour and header; null for the standard thin grid. */
   tableStyle?: ChalkLeeTableStyle | null;
   /** True prints each question's difficulty after its number as ★; false stops. */
@@ -549,6 +551,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   }
   if (patch.answerBracket === "stem") delete appearance.answerBracket;
   else if (patch.answerBracket !== undefined) appearance.answerBracket = patch.answerBracket;
+  if (patch.answerBracketWidth === null) delete appearance.answerBracketWidth;
+  else if (patch.answerBracketWidth !== undefined) appearance.answerBracketWidth = patch.answerBracketWidth;
   if (patch.showDifficulty === true) appearance.showDifficulty = true;
   else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.difficultyStyle !== undefined) {
