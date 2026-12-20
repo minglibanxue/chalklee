@@ -1,5 +1,5 @@
 import type { ChalkLeeDifficulty } from "./kinds";
-import type { ChalkLeeStyleTable } from "./styleTable";
+import type { ChalkLeeParagraphLook, ChalkLeeStyleTable } from "./styleTable";
 /** `chalklee/0.3` files store only the appearance items a document changed; `chalklee/0.2` files, still read, stored all. */
 export const CHALKLEE_SCHEMA_VERSION = "chalklee/0.3" as const;
 export const CHALKLEE_FORMAT_VERSION = "0.1" as const;
@@ -809,8 +809,8 @@ export type ChalkLeeBoxStyle = ChalkLeeQuestionStyle & {
   borderRadiusPt?: number;
   paddingPt?: ChalkLeeSpacing;
   frame?: ChalkLeeBoxFrame;
-  /** How the words in it are written; what it leaves out follows the body text. */
-  text?: ChalkLeeBlockText;
+  /** How the words in it are written and its paragraphs set; what it leaves out follows the body text. */
+  text?: ChalkLeeBoxText;
   /**
    * Which kinds take it when a template is applied or a kind is added, as ["方法", "技巧"]: a kind whose name holds one
    * of the words, one named as the style itself before any. Absent, the common words for its own title; empty, only a
@@ -834,6 +834,10 @@ export type ChalkLeeBlockText = {
   color?: string;
   lineHeight?: number;
 };
+
+/** How the words in a box are written, and how the paragraphs of running text in it are set. */
+export type ChalkLeeBoxText = ChalkLeeBlockText & Pick<ChalkLeeParagraphLook, "textAlign" | "spaceBeforePt" | "spaceAfterPt"
+  | "firstLineIndentPt" | "indentLeftPt" | "indentRightPt" | "firstLineIndentChars" | "indentLeftChars" | "indentRightChars">;
 
 /** A box's printed title on its border and how the border is drawn; the content stays editable. */
 export type ChalkLeeBoxFrame = {

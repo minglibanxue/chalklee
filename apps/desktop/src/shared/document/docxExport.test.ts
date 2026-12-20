@@ -592,6 +592,34 @@ describe("editable Word export", () => {
     expect(body.match(/<w:pageBreakBefore\/>/g)).toHaveLength(2);
   });
 
+  it("sets running text in by characters, and leaves cells, lists and centred lines where they stand", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const set = (id: string, attrs: Record<string, unknown>) => ({ ...paragraph(id, id), attrs: { id, ...attrs } }) as ReturnType<typeof paragraph>;
+    document.content.content = [
+      paragraph("running", "running"), set("centred", { textAlign: "center" }), set("listed", { listType: "bullet" }), set("own", { firstLineIndentPt: 12 }),
+      { type: "table", attrs: { id: "t" }, content: [{ type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [paragraph("cell", "cell")] }] }] },
+      { type: "box", attrs: { id: "b", styleRef: "box.method" }, content: [paragraph("knowledge", "knowledge")] }
+    ];
+    document.appearance.styles = { version: 1, paragraphs: { body: { id: "body", name: "正文", look: { firstLineIndentChars: 2, firstLineIndentPt: 21 } } } };
+    document.appearance.boxStyles = { "box.method": { frame: { label: "方法", design: "line" }, text: { firstLineIndentChars: 0, firstLineIndentPt: 0, indentLeftChars: 1, indentLeftPt: 10 } } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+    expect(XMLValidator.validate(body) === true && XMLValidator.validate(styles) === true).toBe(true);
+    const written = (words: string) => [...body.matchAll(/<w:p>.*?<\/w:p>|<w:p [^>]*>.*?<\/w:p>/gs)].map(([p]) => p).find(p => p.includes(`>${words}</w:t>`))!;
+    const indents = (words: string) => {
+      const style = /<w:pStyle w:val="([^"]+)"/.exec(written(words))?.[1];
+      const look = style ? new RegExp(`<w:style [^>]*w:styleId="${style}">[\\s\\S]*?</w:style>`).exec(styles)![0] : "";
+      return { own: /<w:ind [^>]*>/.exec(written(words))?.[0], style: /<w:ind [^>]*>/.exec(look)?.[0] };
+    };
+    expect(indents("running")).toEqual({ own: undefined, style: expect.stringContaining('w:firstLineChars="200"') });
+    expect(indents("centred").own).toContain('w:firstLineChars="0"');
+    expect(indents("listed").own).toContain('w:firstLineChars="0"');
+    expect(indents("own").own).toContain('w:firstLineChars="0" w:firstLine="240"');
+    expect(indents("cell")).toEqual({ own: undefined, style: undefined });
+    expect(indents("knowledge").style).toContain('w:leftChars="100"');
+    expect(indents("knowledge").style).not.toContain("firstLineChars=\"200\"");
+  });
+
   it("never prints words in the colour behind them, whatever the template", async () => {
     for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
       const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(chalkLeeLayoutSampleDocument(layout)), {}, reader));

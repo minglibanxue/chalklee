@@ -21,7 +21,9 @@ import { useChalkLeeInspector } from "./inspectorContext";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { ChalkLeeStyleParts } from "./ChalkLeeStyleParts";
+import { ChalkLeeAlignRow, ChalkLeeParagraphRoomRows } from "./ChalkLeeParagraphRows";
 import { ChalkLeeLineHeightRow, ChalkLeeWordRows, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
+import { chalkLeeStylePatchProblem, type ChalkLeeStylePatch } from "./paragraphStyleEdits";
 import { chalkLeeApplyStyle } from "./styleSteps";
 import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
@@ -340,7 +342,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
   const saveTile = <BoxStyleSaveTile key="save" styleKey={CURRENT_KEY} title={name} style={currentStyle ?? {}} onSave={() => void save(name, currentStyle!)} />;
   const currentLook = looks.find(thumb => thumb.current);
   const text = currentStyle?.text ?? {};
-  const words = (patch: ChalkLeeWordsPatch) => apply(chalkLeeBoxLookTransaction(editor.state, boxId, style => {
+  const words = (patch: ChalkLeeWordsPatch | ChalkLeeStylePatch) => apply(chalkLeeBoxLookTransaction(editor.state, boxId, style => {
     const { text: _text, ...rest } = style, next = chalkLeeBlockTextWith(style.text, patch);
     return next ? { ...rest, text: next } : rest;
   }, alone));
@@ -408,15 +410,26 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       </> : null}
     </div>
   </section> : null;
-  const wordPart = () => <section className="chalklee-inspector-section" aria-label="文字">
-    <div className="chalklee-property-card">
-      <ChalkLeeWordRows name={name} look={text} shown={shown} body={body} css={css} onPatch={words} />
-      <ChalkLeeLineHeightRow name={name} look={text} shown={shown} body={body} onPatch={words} />
-      {Object.keys(text).length ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => words(Object.fromEntries(Object.keys(text).map(key => [key, null])))}>
-        <span>恢复成正文的文字</span>
-      </button> : null}
-    </div>
-  </section>;
+  const wordPart = () => <>
+    <section className="chalklee-inspector-section" aria-label="文字">
+      <header>
+        <strong>文字</strong>
+        {Object.keys(text).length ? <button type="button" className="chalklee-property-action" title="去掉这里的文字和段落设置，跟正文一样"
+          onClick={() => words(Object.fromEntries(Object.keys(text).map(key => [key, null])))}>恢复成正文</button> : null}
+      </header>
+      <div className="chalklee-property-card">
+        <ChalkLeeWordRows name={name} look={text} shown={shown} body={body} css={css} onPatch={words} />
+      </div>
+    </section>
+    <section className="chalklee-inspector-section" aria-label="段落">
+      <header><strong>段落</strong></header>
+      <div className="chalklee-property-card">
+        <ChalkLeeAlignRow name={name} look={text} shown={shown?.align ?? null} onPatch={words} />
+        <ChalkLeeLineHeightRow name={name} look={text} shown={shown} body={body} onPatch={words} />
+        <ChalkLeeParagraphRoomRows name={name} look={text} sizePt={text.fontSizePt ?? shown?.sizePt ?? body.fontSizePt} onPatch={patch => { if (!chalkLeeStylePatchProblem(patch)) words(patch); }} />
+      </div>
+    </section>
+  </>;
 
   return (
     <div className="chalklee-question-settings chalklee-question-settings-panel chalklee-box-style-panel" role="group" aria-label={`${name}的样式`}
@@ -436,7 +449,7 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
         restore={currentLook && styleChanged && !alone ? { name: currentLook.title, onRestore: () => pick(currentLook.choice) } : null} parts={[
           { key: "frame", name: "外框", value: groups.flatMap(item => item.thumbs).find(thumb => thumb.current)?.shown ?? currentLook?.shown ?? "自定义",
             changed: changedParts.has("外框"), page: { title: `${partOf}的外框`, content: framePart } },
-          { key: "words", name: "文字", changed: changedParts.has("文字"), page: { title: `${partOf}的文字`, content: wordPart } }
+          { key: "words", name: "文字和段落", changed: changedParts.has("文字"), page: { title: `${partOf}的文字和段落`, content: wordPart } }
         ]} />
       {namePart}
       {menu ? <AppContextMenu x={menu.x} y={menu.y} label={`${menu.thumb.shown}的操作`} items={menuItems(menu.thumb)} onClose={() => setMenu(null)} /> : null}

@@ -80,7 +80,7 @@ export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }
         <ColorRow label="字色" value={shown.color.toLowerCase() === STANDARD_COLOR.toLowerCase() ? null : shown.color} shown={STANDARD_COLOR} auto="自动" onChange={color => onChange({ color: color ?? STANDARD_COLOR })} />
       </div>
     </section>
-    <ChalkLeeBodyParagraph editor={editor} css={css} lineHeight={<div className="chalklee-property-row">
+    <ChalkLeeBodyParagraph editor={editor} css={css} sizePt={shown.fontSizePt ?? body.fontSizePt} lineHeight={<div className="chalklee-property-row">
       <span>行距</span>
       <ChalkLeeLineHeightSelect label="正文行距" value={shown.lineHeight} unset="自定义" fontSizePt={shown.fontSizePt ?? body.fontSizePt} onChange={lineHeight => onChange({ lineHeight })} />
     </div>} spaceAfter={<div className="chalklee-property-row">

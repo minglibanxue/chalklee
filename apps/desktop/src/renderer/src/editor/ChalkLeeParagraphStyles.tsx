@@ -13,6 +13,7 @@ import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
 import { ChalkLeeParagraphLooks } from "./ChalkLeeParagraphLooks";
 import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeApplyStyle, useChalkLeeStyleRevision } from "./styleSteps";
+import { ChalkLeeAlignRow, ChalkLeeIndentRows, ChalkLeeParagraphRoomRows, NumberRow } from "./ChalkLeeParagraphRows";
 import { ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
 import { ChalkLeeKindByWriting } from "./ChalkLeeKindByWriting";
@@ -45,10 +46,6 @@ import {
 } from "./questionCategories";
 import { chalkLeeSolutionStyleName, ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { chalkLeeClassSolutionPreset } from "../../../shared/document/solutionPresets";
-
-const ALIGNMENTS: ReadonlyArray<{ value: NonNullable<ChalkLeeParagraphLook["textAlign"]>; label: string }> = [
-  { value: "left", label: "左对齐" }, { value: "center", label: "居中" }, { value: "right", label: "右对齐" }, { value: "justify", label: "两端对齐" }
-];
 
 const BORDER_STYLES: ReadonlyArray<{ value: "solid" | "dashed" | "dotted"; label: string }> = [
   { value: "solid", label: "实线" }, { value: "dashed", label: "虚线" }, { value: "dotted", label: "点线" }
@@ -210,7 +207,7 @@ function KindSample({ editor, styleKey }: { editor: Editor; styleKey: string }) 
  * the rest of 正文 (faces, size, line spacing, space after) staying where 正文 keeps it. Those two of them that are about
  * the paragraph come as rows to stand where every kind's page has them.
  */
-export function ChalkLeeBodyParagraph({ editor, css, lineHeight, spaceAfter }: { editor: Editor; css?: string; lineHeight: ReactNode; spaceAfter: ReactNode }) {
+export function ChalkLeeBodyParagraph({ editor, css, sizePt, lineHeight, spaceAfter }: { editor: Editor; css?: string; sizePt: number; lineHeight: ReactNode; spaceAfter: ReactNode }) {
   useChalkLeeStyleRevision(editor);
   const look = chalkLeeStyleLookIn(editor.state, "body");
   const shown = useChalkLeeShownLook(editor, chalkLeeStyleSelector("body"));
@@ -219,13 +216,11 @@ export function ChalkLeeBodyParagraph({ editor, css, lineHeight, spaceAfter }: {
     <section className="chalklee-inspector-section" aria-label="段落">
       <header><strong>段落</strong></header>
       <div className="chalklee-property-card">
-        <AlignRow name="正文" look={look} onPatch={patch} />
+        <ChalkLeeAlignRow name="正文" look={look} onPatch={patch} />
         {lineHeight}
-        <NumberRow label="段前" styleKey="body" field="spaceBeforePt" value={look.spaceBeforePt} onPatch={patch} />
+        <NumberRow label="段前" name="正文" field="spaceBeforePt" value={look.spaceBeforePt} onPatch={patch} />
         {spaceAfter}
-        <NumberRow label="首行缩进" styleKey="body" field="firstLineIndentPt" value={look.firstLineIndentPt} onPatch={patch} allowNegative />
-        <NumberRow label="左缩进" styleKey="body" field="indentLeftPt" value={look.indentLeftPt} onPatch={patch} />
-        <NumberRow label="右缩进" styleKey="body" field="indentRightPt" value={look.indentRightPt} onPatch={patch} />
+        <ChalkLeeIndentRows name="正文" look={look} sizePt={sizePt} onPatch={patch} />
       </div>
     </section>
     <FrameSection name="正文" styleKey="body" look={look} shown={shown} css={css} onPatch={patch} />
@@ -518,13 +513,13 @@ function FrameSection({ name, styleKey, look, shown, css, onPatch }: {
           <AppSelect className="chalklee-property-select" label={`${name}边框线型`} menuWidth="fit" menuAlign="end" value={border.style}
             options={BORDER_STYLES} onChange={value => onPatch({ border: { ...border, style: value as typeof border.style } })} />
         </div>
-        <NumberRow label="粗细" styleKey={styleKey} field="borderWidth" value={border.widthPt} onPatch={onPatch}
+        <NumberRow label="粗细" name={name} field="borderWidth" value={border.widthPt} onPatch={onPatch}
           onChange={value => onPatch({ border: { ...border, widthPt: value } })} />
         <ColorRow label="线色" value={border.color} onChange={color => { if (color) onPatch({ border: { ...border, color } }); }} />
       </> : null}
-      <NumberRow label="内边距" styleKey={styleKey} field="padding" value={paddingValue} onPatch={onPatch}
+      <NumberRow label="内边距" name={name} field="padding" value={paddingValue} onPatch={onPatch}
         onChange={value => onPatch({ paddingPt: { top: value, right: value, bottom: value, left: value } })} />
-      <NumberRow label="圆角" styleKey={styleKey} field="borderRadiusPt" value={look.borderRadiusPt} onPatch={onPatch} />
+      <NumberRow label="圆角" name={name} field="borderRadiusPt" value={look.borderRadiusPt} onPatch={onPatch} />
     </div>
   </section>;
 }
@@ -580,9 +575,9 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
     <section className="chalklee-inspector-section" aria-label="段落">
       <header><strong>段落</strong></header>
       <div className="chalklee-property-card">
-        <AlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />
+        <ChalkLeeAlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />
         <ChalkLeeLineHeightRow name={name} look={look} shown={shown} body={body} onPatch={onPatch} />
-        <ParagraphRoomRows styleKey={styleKey} look={look} onPatch={onPatch} />
+        <ChalkLeeParagraphRoomRows name={name} look={look} sizePt={look.fontSizePt ?? shown?.sizePt ?? body.fontSizePt} onPatch={onPatch} />
       </div>
     </section>
     <FrameSection name={name} styleKey={styleKey} look={look} shown={shown} css={css} onPatch={onPatch} />
@@ -625,33 +620,12 @@ function OneHeading({ editor, body, css, name, at, kind, styleKey }: {
     <section className="chalklee-inspector-section" aria-label="段落">
       <header><strong>段落</strong></header>
       <div className="chalklee-property-card">
-        <AlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />
+        <ChalkLeeAlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />
         <ChalkLeeLineHeightRow name={name} look={look} shown={shown} body={body} onPatch={onPatch} />
-        <ParagraphRoomRows styleKey={styleKey} look={look} onPatch={onPatch} />
+        <ChalkLeeParagraphRoomRows name={name} look={look} sizePt={look.fontSizePt ?? shown?.sizePt ?? body.fontSizePt} onPatch={onPatch} />
       </div>
     </section>
   </>;
-}
-
-/** 段前、段后 and the indents. */
-function ParagraphRoomRows({ styleKey, look, onPatch }: { styleKey: string; look: ChalkLeeParagraphLook; onPatch(patch: ChalkLeeStylePatch): void }) {
-  return <>
-    <NumberRow label="段前" styleKey={styleKey} field="spaceBeforePt" value={look.spaceBeforePt} onPatch={onPatch} />
-    <NumberRow label="段后" styleKey={styleKey} field="spaceAfterPt" value={look.spaceAfterPt} onPatch={onPatch} />
-    <NumberRow label="首行缩进" styleKey={styleKey} field="firstLineIndentPt" value={look.firstLineIndentPt} onPatch={onPatch} allowNegative />
-    <NumberRow label="左缩进" styleKey={styleKey} field="indentLeftPt" value={look.indentLeftPt} onPatch={onPatch} />
-    <NumberRow label="右缩进" styleKey={styleKey} field="indentRightPt" value={look.indentRightPt} onPatch={onPatch} />
-  </>;
-}
-
-function AlignRow({ name, look, shown = null, onPatch }: { name: string; look: ChalkLeeParagraphLook; shown?: string | null; onPatch(patch: ChalkLeeStylePatch): void }) {
-  return <div className="chalklee-property-row">
-    <span>对齐</span>
-    <AppSelect className="chalklee-property-select" label={`${name}对齐`} menuWidth="fit" menuAlign="end" value={look.textAlign ?? "default"}
-      valueLabel={look.textAlign ? undefined : ALIGNMENTS.find(item => item.value === shown)?.label}
-      options={[{ value: "default", label: "默认" }, ...ALIGNMENTS]}
-      onChange={value => onPatch({ textAlign: value === "default" ? null : value as NonNullable<ChalkLeeParagraphLook["textAlign"]> })} />
-  </div>;
 }
 
 /** ＋ 新种类: a kind of question by its name, which it prints before its numbers until that is changed on the paper. */
@@ -711,61 +685,9 @@ function TextRow({ label, styleKey, value, placeholder, onChange }: {
   </div>;
 }
 
-/**
- * A number in points, written by hand. What is typed is kept until it is a number the style sheet allows, so a value
- * half typed (“1” of “12”) never reaches the file; an empty field takes the setting off.
- */
 /** A class's 题间距: its own, or empty showing the one it follows. */
 type ClassSpacing = { value: number | null; shown: number; onValue(value: number | null): void };
 
-const spacingRow = (spacing: ClassSpacing, key: string) => <NumberRow label="题间距" styleKey={key} field="spaceBeforePt"
+const spacingRow = (spacing: ClassSpacing, key: string) => <NumberRow label="题间距" name={chalkLeeStyleKeyLabel(key)} field="spaceBeforePt"
   value={spacing.value} placeholder={String(spacing.shown)} onPatch={() => undefined} onValue={spacing.onValue} />;
 
-function NumberRow({ label, styleKey, field, value, onPatch, onChange, onValue, placeholder = "默认", allowNegative = false }: {
-  label: string;
-  styleKey: string;
-  field: string;
-  /** The value shown; `null` for a setting written some way the one field cannot show, as four paddings that differ. */
-  value: number | null | undefined;
-  onPatch(patch: ChalkLeeStylePatch): void;
-  onChange?(value: number): void;
-  /** A setting kept outside the style: a number, or null when the field is emptied. */
-  onValue?(value: number | null): void;
-  /** What an empty field stands for: the value followed. */
-  placeholder?: string;
-  allowNegative?: boolean;
-}) {
-  const shown = value == null ? "" : String(value);
-  const [draft, setDraft] = useState(shown);
-  const input = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => { if (document.activeElement !== input.current) setDraft(shown); }, [shown]);
-  const commit = (text: string) => {
-    setDraft(text);
-    const trimmed = text.trim();
-    if (onValue) {
-      const number = Number(trimmed);
-      if (!trimmed) onValue(null);
-      else if (Number.isFinite(number) && number >= 0) onValue(number);
-      return;
-    }
-    // A field written through `onChange` sets more than one setting (a frame's width, a padding all round), and an
-    // empty one has nothing to say.
-    if (onChange) {
-      const number = Number(trimmed);
-      if (trimmed && Number.isFinite(number) && (allowNegative || number >= 0)) onChange(number);
-      return;
-    }
-    if (!trimmed) { onPatch({ [field]: null } as ChalkLeeStylePatch); return; }
-    const number = Number(trimmed);
-    if (Number.isFinite(number)) onPatch({ [field]: number } as ChalkLeeStylePatch);
-  };
-  return <div className="chalklee-property-row">
-    <span>{label}</span>
-    <span className="chalklee-paper-number-input chalklee-property-input chalklee-style-number" data-unit="pt">
-      <input ref={input} type="number" inputMode="decimal" aria-label={`${chalkLeeStyleKeyLabel(styleKey)}${label}`}
-        min={allowNegative ? -144 : 0} max={144} step="0.5" value={draft} placeholder={placeholder}
-        onChange={event => commit(event.currentTarget.value)} />
-      <small>磅</small>
-    </span>
-  </div>;
-}

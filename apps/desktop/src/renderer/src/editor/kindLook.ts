@@ -1,7 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import {
-  chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, CHALKLEE_ORDINARY_CATEGORY,
+  chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeLookOver, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, CHALKLEE_ORDINARY_CATEGORY,
   isChineseFontFamily, isLatinFontFamily, type ChalkLeeParagraphLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { chalkLeeChosenSpanFontFamily, documentFontParts, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
@@ -266,7 +266,7 @@ export function chalkLeeOneHeadingLook(state: EditorState, at: number | null | u
   const { patch } = handLookOf(node, key, fonts);
   const table = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
   return {
-    look: { ...chalkLeeParagraphLook(table, key), ...patch } as ChalkLeeParagraphLook,
+    look: chalkLeeLookOver<ChalkLeeParagraphLook>(chalkLeeParagraphLook(table, key), patch as ChalkLeeParagraphLook),
     changed: Object.keys(changedFrom(patch, shown, fonts)).length > 0
   };
 }

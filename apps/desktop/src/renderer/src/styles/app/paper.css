@@ -275,6 +275,9 @@ img.ProseMirror-separator {
   widows: 2;
 }
 
+/* A first line set in moves the words of its paragraph, not a formula, a picture or a blank standing in them. */
+.chalklee-editor-content :where(p, h1, h2, h3, h4, h5, h6) > * { text-indent: 0; }
+
 /*
  * 特殊段落 that no template or 排版 gives a look show what they are all the same: a paragraph set to 说明 or 引文 is
  * seen to be one. What a template or the document's style sheet sets is drawn over these.

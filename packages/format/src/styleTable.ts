@@ -21,6 +21,13 @@ export type ChalkLeeParagraphLook = {
   /** 左缩进, and the room a bullet or number sits in. */
   indentLeftPt?: number;
   indentRightPt?: number;
+  /**
+   * The three indents in characters of the paragraph's own words, which they follow when the size changes: 首行缩进 2
+   * 字符. Drawn rather than the points beside them, which say about as much to an application that reads none of these.
+   */
+  firstLineIndentChars?: number;
+  indentLeftChars?: number;
+  indentRightChars?: number;
   /** A fill behind the paragraph, written as a CSS colour. */
   background?: string;
   border?: ChalkLeeBorder;
@@ -34,6 +41,18 @@ export type ChalkLeeParagraphLook = {
   /** Written last, for a decoration the fields above cannot say. */
   css?: string;
 };
+
+/** Each indent by its name in points and in characters. */
+export const CHALKLEE_INDENTS = [
+  { points: "firstLineIndentPt", characters: "firstLineIndentChars" }, { points: "indentLeftPt", characters: "indentLeftChars" }, { points: "indentRightPt", characters: "indentRightChars" }
+] as const;
+
+/** One look over another, field by field. An indent said only in points takes the place of one said in characters. */
+export function chalkLeeLookOver<T extends Partial<ChalkLeeParagraphLook>>(under: T, over: T): T {
+  const look = { ...under, ...over };
+  for (const { points, characters } of CHALKLEE_INDENTS) if (over[points] !== undefined && over[characters] === undefined) delete look[characters];
+  return look;
+}
 
 export type ChalkLeeBorderSide = "top" | "right" | "bottom" | "left";
 export const CHALKLEE_BORDER_SIDES: readonly ChalkLeeBorderSide[] = ["top", "right", "bottom", "left"];
@@ -483,7 +502,7 @@ export function chalkLeeParagraphLook(table: ChalkLeeStyleTable | undefined, key
     const baseName: string | undefined = current.basedOn?.trim() || undefined;
     current = baseName ? table?.paragraphs?.[baseName] : undefined;
   }
-  return chain.reduce<ChalkLeeParagraphLook>((look, style) => ({ ...look, ...stripUndefined(style.look) }), {});
+  return chain.reduce<ChalkLeeParagraphLook>((look, style) => chalkLeeLookOver(look, stripUndefined(style.look)), {});
 }
 
 function stripUndefined<T extends object>(value: T): Partial<T> {
@@ -495,7 +514,7 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
  * set to, and then what 练习 sets on top of it.
  */
 export function chalkLeeParagraphLooks(table: ChalkLeeStyleTable | undefined, keys: readonly string[]): ChalkLeeParagraphLook {
-  return keys.reduce<ChalkLeeParagraphLook>((look, key) => ({ ...look, ...chalkLeeParagraphLook(table, key) }), {});
+  return keys.reduce<ChalkLeeParagraphLook>((look, key) => chalkLeeLookOver(look, chalkLeeParagraphLook(table, key)), {});
 }
 
 const cssString = (value: string) => `"${value.replace(/["\\]/g, "")}"`;
@@ -515,11 +534,13 @@ export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): 
   if (look.lineHeight) out.push(`line-height: ${trimNumber(look.lineHeight)}`);
   if (look.spaceBeforePt != null) out.push(`margin-top: ${trimNumber(look.spaceBeforePt)}pt`);
   if (look.spaceAfterPt != null) out.push(`margin-bottom: ${trimNumber(look.spaceAfterPt)}pt`);
-  if (look.firstLineIndentPt != null) out.push(`text-indent: ${trimNumber(look.firstLineIndentPt)}pt`);
+  const indent = (characters: number | undefined, points: number | undefined) => characters != null ? `${trimNumber(characters)}em` : points != null ? `${trimNumber(points)}pt` : null;
+  const first = indent(look.firstLineIndentChars, look.firstLineIndentPt), left = indent(look.indentLeftChars, look.indentLeftPt), right = indent(look.indentRightChars, look.indentRightPt);
+  if (first) out.push(`text-indent: ${first}`);
   // An indent moves the paragraph itself, its fill and border with it, as in Word; the paper's own room before a
   // question's number stays inside it.
-  if (look.indentLeftPt != null) out.push(`margin-left: ${trimNumber(look.indentLeftPt)}pt`);
-  if (look.indentRightPt != null) out.push(`margin-right: ${trimNumber(look.indentRightPt)}pt`);
+  if (left) out.push(`margin-left: ${left}`);
+  if (right) out.push(`margin-right: ${right}`);
   if (look.background) out.push(`background: ${look.background}`);
   if (look.border && look.border.style !== "none" && look.border.widthPt > 0) {
     const line = `${trimNumber(look.border.widthPt)}pt ${look.border.style} ${look.border.color}`, sides = chalkLeeBorderSides(look);
@@ -682,6 +703,42 @@ export const chalkLeeDrawnNumberDeclarations = (category: ChalkLeeQuestionCatego
 const LETTERED_OPTION = '[data-chalklee-option]:where(:not([data-marker="circle"], [data-marker="square"], [data-marker="square-after"]))';
 const isLetterLook = (declaration: string) => /^(font-family|font-size|font-weight|font-style|color):/.test(declaration);
 
+/** A selector list's members, whatever commas stand inside their brackets. */
+function selectorList(selector: string): string[] {
+  const members = [""];
+  let depth = 0;
+  for (const character of selector) {
+    if (character === "(" || character === "[") depth += 1;
+    else if (character === ")" || character === "]") depth -= 1;
+    if (character === "," && depth === 0) members.push("");
+    else members[members.length - 1] += character;
+  }
+  return members.map(member => member.trim());
+}
+
+const IN_CELLS = "td *, th *", LISTED = "[data-chalklee-list]";
+/** A paragraph the teacher centred or set to the right, by what it writes on itself. */
+const SET_ASIDE = ["center", "right"].flatMap(side => [`[style*="text-align:${side}"]`, `[style*="text-align: ${side}"]`]).join(", ");
+const apartFrom = (selector: string, places: string[]) => selectorList(selector).map(member => `${member}:not(:where(${places.join(", ")}))`).join(", ");
+
+/**
+ * The rules drawing a kind's paragraphs as its look says. How running text is set in — its indents, its frame, its
+ * fill — is for running text: a table's cells keep to their own, a list to the room of its marks, and a centred line
+ * to the middle, where a first line set in would put it off.
+ */
+export function chalkLeeParagraphRules(selector: string, look: ChalkLeeParagraphLook, { cells = false }: { cells?: boolean } = {}): string[] {
+  const groups = new Map<string, string[]>(), { css, ...fields } = look;
+  for (const declaration of chalkLeeParagraphLookDeclarations(fields)) {
+    const property = declaration.slice(0, declaration.indexOf(":")), inCells = cells ? [] : [IN_CELLS];
+    const places = property === "text-indent" ? [...inCells, LISTED, SET_ASIDE] : property === "margin-left" ? [...inCells, LISTED]
+      : /^(margin-right|background|border.*|padding)$/.test(property) ? inCells : [];
+    const where = places.length ? apartFrom(selector, places) : selector;
+    groups.set(where, [...groups.get(where) ?? [], declaration]);
+  }
+  // Written by hand over the fields, and so drawn last.
+  return [...[...groups].map(([where, declarations]) => `${where} { ${declarations.join("; ")}; }`), ...css?.trim() ? [`${selector} { ${css.trim()}; }`] : []];
+}
+
 /**
  * The style sheet as document CSS, ready to compile beside a template's own. Rules are written after the rest of
  * the sheet by the caller, so a teacher's hand-written rule can still win.
@@ -697,10 +754,12 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     const declarations = chalkLeeParagraphLookDeclarations(look);
     const heading = /^h[1-6]$/.test(key);
     // A heading drawn as a tag is as wide as its words: aligning them moves the tag.
-    if (heading && look.textAlign && look.indentLeftPt == null && look.indentRightPt == null) {
+    if (heading && look.textAlign && CHALKLEE_INDENTS.slice(1).every(side => look[side.points] == null && look[side.characters] == null)) {
       declarations.push(`margin-left: ${look.textAlign === "center" || look.textAlign === "right" ? "auto" : "0"}`, `margin-right: ${look.textAlign === "center" ? "auto" : "0"}`);
     }
-    if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`);
+    if (heading) { if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`); }
+    // 说明 or 引文 in a table's cell was made one there.
+    else rules.push(...chalkLeeParagraphRules(selector, look, { cells: key.startsWith("role.") }));
     // An option's letter is part of the option to a teacher: it is set in the option's face, size, weight and colour.
     if (key === "q.option" || chalkLeeCategoryStyleKey(key)?.region === "option") {
       const letter = declarations.filter(isLetterLook);
@@ -878,6 +937,10 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
       if (look[property] != null && !inRange(look[property], 0, 144)) issues.push(`样式“${key}”的 ${property} 须在 0 至 144 磅之间`);
     }
     if (look.firstLineIndentPt != null && !inRange(look.firstLineIndentPt, -144, 144)) issues.push(`样式“${key}”的首行缩进须在 -144 至 144 磅之间`);
+    for (const { characters } of CHALKLEE_INDENTS) {
+      const low = characters === "firstLineIndentChars" ? -20 : 0;
+      if (look[characters] != null && !inRange(look[characters], low, 20)) issues.push(`样式“${key}”的 ${characters} 须在 ${low} 至 20 字符之间`);
+    }
     if (look.fontFamilies && (look.fontFamilies.length < 1 || look.fontFamilies.length > 8)) issues.push(`样式“${key}”的字体须为 1 至 8 个`);
     if (look.css && look.css.length > 4000) issues.push(`样式“${key}”的自定义 CSS 过长`);
   }

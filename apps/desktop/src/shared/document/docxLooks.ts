@@ -27,6 +27,10 @@ export interface DocxLook {
   firstLinePt?: number;
   leftPt?: number;
   rightPt?: number;
+  /** The indents in characters of the words, over the same in points. */
+  firstLineChars?: number;
+  leftChars?: number;
+  rightChars?: number;
   /** Behind the whole paragraph. */
   fill?: string;
   /** Behind the words only, as a tag. */
@@ -96,7 +100,8 @@ export function docxTableLook(look: ChalkLeeParagraphLook): DocxLook {
     ...(look.fontFamilies?.length ? { fontFamilies: look.fontFamilies } : {}),
     sizePt: look.fontSizePt, bold: look.fontWeight ? look.fontWeight === "bold" : undefined, italic: look.italic, underline: look.underline,
     color: docxColor(look.color) ?? undefined, align: look.textAlign, lineHeight: look.lineHeight, beforePt: look.spaceBeforePt, afterPt: look.spaceAfterPt,
-    firstLinePt: look.firstLineIndentPt, leftPt: look.indentLeftPt, rightPt: look.indentRightPt, fill: docxColor(look.background) ?? undefined,
+    firstLinePt: look.firstLineIndentPt, leftPt: look.indentLeftPt, rightPt: look.indentRightPt,
+    firstLineChars: look.firstLineIndentChars, leftChars: look.indentLeftChars, rightChars: look.indentRightChars, fill: docxColor(look.background) ?? undefined,
     borders: border ? Object.fromEntries(sides.map(name => [name, side(padding?.[name])])) : undefined,
     pageBreakBefore: look.pageBreakBefore, keepNext: look.keepWithNext
   });
@@ -154,6 +159,18 @@ export function docxParagraphLook(table: ChalkLeeStyleTable | undefined, key: st
   const set = docxTableLook(chalkLeeParagraphLooks(table, [key]));
   const role = /^role\.(.+)$/.exec(key)?.[1];
   return { ...(role ? roleDefaults(bodySizePt)[role] : {}), ...set };
+}
+
+/** The indents of a look with those in characters in points too, which Word reads where it does not count characters. */
+export function docxIndentsInPoints(look: DocxLook, bodySizePt: number): DocxLook {
+  const size = look.sizePt ?? bodySizePt, points = (characters: number | undefined) => characters === undefined ? undefined : characters * size;
+  return { ...look, ...defined<DocxLook>({ firstLinePt: points(look.firstLineChars), leftPt: points(look.leftChars), rightPt: points(look.rightChars) }) };
+}
+
+/** 正文 in a table's cell: its words as they are, with none of how running text is set in, framed or filled. */
+export function docxCellLook(look: DocxLook): DocxLook {
+  const { firstLinePt: _first, leftPt: _left, rightPt: _right, firstLineChars: _firstChars, leftChars: _leftChars, rightChars: _rightChars, fill: _fill, borders: _borders, ...words } = look;
+  return words;
 }
 
 /** A part of a question, in the class it is of. */

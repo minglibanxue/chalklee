@@ -178,4 +178,16 @@ describe("one place alone", () => {
     expect(updateAgentBlocks(next, [{ id: "h_1", look: null }, { id: "p_1", look: null }]).document.content).toEqual(before.content);
     expect(() => updateAgentBlocks(before, [{ id: "q_1", look: { color: "#c62828" } }])).toThrow("question_update");
   });
+
+  it("writes 首行缩进 2 字符 as characters in a kind's style, with points beside them, and as points in one paragraph", () => {
+    const before = handout();
+    before.appearance.body.fontSizePt = 12;
+    const next = patchAgentDesign(before, { paragraphStyles: { body: { firstLineIndentChars: 2 } }, boxStyles: { "box.own": { frame: { label: "方法" }, text: { fontSizePt: 10, firstLineIndentChars: 0, indentLeftChars: 1 } } } });
+    expect(next.appearance.styles?.paragraphs.body.look).toEqual({ firstLineIndentChars: 2, firstLineIndentPt: 24 });
+    expect(next.appearance.boxStyles?.["box.own"].text).toEqual({ fontSizePt: 10, firstLineIndentChars: 0, firstLineIndentPt: 0, indentLeftChars: 1, indentLeftPt: 10 });
+    const one = updateAgentBlocks(before, [{ id: "p_1", look: { firstLineIndentChars: 2, fontSizePt: 14 } }]).document;
+    expect(nodeOf(one, "p_1").attrs).toMatchObject({ firstLineIndentPt: 28 });
+    expect(nodeOf(one, "p_1").attrs).not.toHaveProperty("firstLineIndentChars");
+    for (const document of [next, one]) expect(() => assertImportDocument(document)).not.toThrow();
+  });
 });

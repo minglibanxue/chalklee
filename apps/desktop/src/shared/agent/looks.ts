@@ -1,5 +1,5 @@
 import {
-  CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeeCategoryName, chalkLeeQuestionCategoryOf, chalkLeeStyleTableWithoutCategory, isChalkLeeNumberedCategory,
+  CHALKLEE_INDENTS, CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeeCategoryName, chalkLeeQuestionCategoryOf, chalkLeeStyleTableWithoutCategory, isChalkLeeNumberedCategory,
   type ChalkLeeBlockText, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeHeadingNumbering, type ChalkLeeParagraphLook, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { quoteCssFontFamily } from "../document/bodyFonts";
@@ -19,6 +19,7 @@ import { chalkLeePagePictureOf, chalkLeeWithPageDecoration } from "../document/p
 import { chalkLeeColourVariables, chalkLeeLookPalette } from "../document/palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset } from "../document/solutionPresets";
 import { chalkLeeHeadingLevelName } from "../document/specialParagraphs";
+import { chalkLeeWithIndentPoints } from "../document/styleEdits";
 import type { AgentOptionLayout } from "./editing";
 
 /** What 排版 offers to pick by name, for ChalkLee AI to pick the same way: the document then looks as if it was picked there. */
@@ -272,9 +273,12 @@ export function setAgentQuestionLook(next: ChalkLeeDocument, question: JsonNode,
 
 const BLOCK_FIELDS = ["textAlign", "lineHeight", "spaceBeforePt", "spaceAfterPt", "firstLineIndentPt", "indentLeftPt", "indentRightPt"] as const;
 const WORD_FIELDS = ["color", "fontFamily", "fontSizePt", "fontWeight"] as const;
-export type AgentBlockLook = { [K in typeof BLOCK_FIELDS[number] | keyof ChalkLeeBlockText]?: ChalkLeeParagraphLook[K] | null };
-/** One heading or paragraph formatted by itself, all of its words at once, as the toolbar formats them; null has it look as its kind again. */
-export function setAgentBlockLook(node: JsonNode, look: AgentBlockLook | null) {
+export type AgentBlockLook = { [K in typeof BLOCK_FIELDS[number] | typeof CHALKLEE_INDENTS[number]["characters"] | keyof ChalkLeeBlockText]?: ChalkLeeParagraphLook[K] | null };
+/**
+ * One heading or paragraph formatted by itself, all of its words at once, as the toolbar formats them; null has it look
+ * as its kind again. Its own indents are kept in points, as the ruler writes them: `kindSizePt` is the size of its kind.
+ */
+export function setAgentBlockLook(node: JsonNode, asked: AgentBlockLook | null, kindSizePt: number) {
   const attrs = node.attrs ??= {}, words = (node.content ?? []).filter(child => child.type === "text" || child.type === "mathInline");
   const styleOf = (child: JsonNode) => child.marks?.find(mark => mark.type === "textStyle")?.attrs ?? {};
   const write = (child: JsonNode, style: Record<string, unknown>) => {
@@ -286,7 +290,7 @@ export function setAgentBlockLook(node: JsonNode, look: AgentBlockLook | null) {
     const rest = (child.marks ?? []).filter(item => item.type !== type), marks = on ? [...rest, { type }] : rest;
     if (marks.length) child.marks = marks; else delete child.marks;
   } };
-  if (look === null) {
+  if (asked === null) {
     for (const field of BLOCK_FIELDS) delete attrs[field];
     const texts = words.filter(child => child.type === "text" && child.text?.trim());
     // A word set apart inside it keeps its own.
@@ -294,6 +298,7 @@ export function setAgentBlockLook(node: JsonNode, look: AgentBlockLook | null) {
     for (const type of ["bold", "italic", "underline"] as const) if (texts.length && texts.every(child => child.marks?.some(item => item.type === type && !item.attrs?.style))) mark(type, false);
     return;
   }
+  const look = chalkLeeWithIndentPoints(asked, asked.fontSizePt ?? (words[0] && styleOf(words[0]).fontSizePt) ?? kindSizePt);
   for (const field of BLOCK_FIELDS) if (look[field] === null) delete attrs[field]; else if (look[field] !== undefined) attrs[field] = look[field];
   const style: Record<string, unknown> = {};
   if (look.color !== undefined) style.color = look.color;

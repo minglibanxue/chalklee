@@ -51,7 +51,8 @@ const inRange = (value: unknown, low: number, high: number) => typeof value === 
 export function chalkLeeStylePatchProblem(patch: ChalkLeeStylePatch): string | null {
   const limits: Partial<Record<keyof ChalkLeeParagraphLook, [number, number]>> = {
     fontSizePt: [5, 72], lineHeight: [.8, 4], spaceBeforePt: [0, 144], spaceAfterPt: [0, 144],
-    firstLineIndentPt: [-144, 144], indentLeftPt: [0, 144], indentRightPt: [0, 144], borderRadiusPt: [0, 144]
+    firstLineIndentPt: [-144, 144], indentLeftPt: [0, 144], indentRightPt: [0, 144], borderRadiusPt: [0, 144],
+    firstLineIndentChars: [-20, 20], indentLeftChars: [0, 20], indentRightChars: [0, 20]
   };
   for (const [field, [low, high]] of Object.entries(limits) as Array<[keyof ChalkLeeParagraphLook, [number, number]]>) {
     const value = patch[field];
@@ -68,7 +69,7 @@ export function chalkLeeStyleFieldLabel(field: keyof ChalkLeeParagraphLook): str
   return ({
     fontFamilies: "字体", fontSizePt: "字号", fontWeight: "字重", italic: "斜体", underline: "下划线", color: "字色",
     textAlign: "对齐", lineHeight: "行距", spaceBeforePt: "段前", spaceAfterPt: "段后", firstLineIndentPt: "首行缩进",
-    indentLeftPt: "左缩进", indentRightPt: "右缩进", background: "底色", border: "边框", borderSides: "边框位置", borderRadiusPt: "圆角",
+    indentLeftPt: "左缩进", indentRightPt: "右缩进", firstLineIndentChars: "首行缩进", indentLeftChars: "左缩进", indentRightChars: "右缩进", background: "底色", border: "边框", borderSides: "边框位置", borderRadiusPt: "圆角",
     paddingPt: "内边距", pageBreakBefore: "段前分页", keepWithNext: "与下段同页", css: "自定义 CSS"
   } as Record<keyof ChalkLeeParagraphLook, string>)[field];
 }

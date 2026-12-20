@@ -340,7 +340,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 
 - `name`：老师看到的样式名称，如“方格纸”，最多 40 个字符。
 - `css`：该样式框的装饰，最多 20,000 个字符。
-- `text`：框里文字的写法，没写的项跟着正文：`fontFamilies`、`fontSizePt`、`fontWeight`（`normal` 或 `bold`）、`italic`、`underline`、`color`、`lineHeight`。框里的题目不受影响。
+- `text`：框里文字的写法，没写的项跟着正文：`fontFamilies`、`fontSizePt`、`fontWeight`（`normal` 或 `bold`）、`italic`、`underline`、`color`、`lineHeight`；以及框里正文段落的 `textAlign`、`spaceBeforePt`、`spaceAfterPt` 和缩进（写法与[样式表](#段落样式与题目种类)的 `look` 相同）。第一段的段前和最后一段的段后不画，框自己留边。框里的题目不受影响。
 - `appliesTo`：这个样式给哪些种类用，是一组词，最多 40 个，每个最多 20 个字，见下文“种类与样式”。
 - `basedOn`：老师在文档里单独改过某一种框的样子时，写原来的样式名。这样的样式只属于那一种，不参与按名称选样式。
 
@@ -471,7 +471,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 }
 ```
 
-`paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
+`paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；缩进以字符计的写 `firstLineIndentChars`、`indentLeftChars`、`indentRightChars`（首行缩进 2 字符写 `2`，随字号变），同时写上相应的磅值 `firstLineIndentPt`、`indentLeftPt`、`indentRightPt`，供不认识字符写法的应用使用，两者都有时按字符画。正文的缩进、底色和边框不用在表格里，首行缩进也不用在列表、居中和右对齐的段落上；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
 
 题目的 `attrs.category` 是它的种类在文档里的位置（`1` 至 `20`）：省略或 `1` 是普通题，用全卷题号；`2` 默认是例题，`3` 默认是练习，`4` 起是另外加的种类，如变式、跟踪训练。`categories` 按位置（`"1"` 至 `"20"`）记每一种叫什么、怎么编号、画不画外框；列出的种类即使还没有题用到，也供老师选用。普通题以外的种类各自编号，不占全卷题号：例题印作例1、例2，普通题仍从 1 起连续编号。
 

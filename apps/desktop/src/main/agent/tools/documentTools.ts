@@ -88,6 +88,8 @@ const ParagraphLook = Type.Object(Object.fromEntries(Object.entries({
   spaceBeforePt: Type.Number({ minimum: 0, maximum: 144 }), spaceAfterPt: Type.Number({ minimum: 0, maximum: 144 }),
   firstLineIndentPt: Type.Number({ minimum: -144, maximum: 144 }),
   indentLeftPt: Type.Number({ minimum: 0, maximum: 144 }), indentRightPt: Type.Number({ minimum: 0, maximum: 144 }),
+  firstLineIndentChars: Type.Number({ minimum: -20, maximum: 20, description: "首行缩进几个字符，首行缩进 2 字符写 2，负数为悬挂缩进；随字号变，缩进都优先这样写" }),
+  indentLeftChars: Type.Number({ minimum: 0, maximum: 20, description: "左缩进几个字符" }), indentRightChars: Type.Number({ minimum: 0, maximum: 20, description: "右缩进几个字符" }),
   background: Color,
   border: Type.Object({ style: Type.Union(["solid", "dashed", "dotted", "none"].map(value => Type.Literal(value))), widthPt: Type.Number({ minimum: 0, maximum: 12 }), color: Color }, strict),
   borderSides: Type.Array(Type.Union(["top", "right", "bottom", "left"].map(value => Type.Literal(value))), { minItems: 1, maxItems: 4, description: "border 画在哪几边，如只画下边线写 [\"bottom\"]；不写为四边" }),
@@ -112,8 +114,11 @@ const BoxStyle = Type.Object({
   text: Type.Optional(Type.Object({
     fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 1, maxItems: 8 })), fontSizePt: Type.Optional(Type.Number({ minimum: 5, maximum: 72 })),
     fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")])), italic: Type.Optional(Type.Boolean()), underline: Type.Optional(Type.Boolean()), color: Type.Optional(Color),
-    lineHeight: Type.Optional(Type.Number({ minimum: .8, maximum: 4 }))
-  }, strict)),
+    lineHeight: Type.Optional(Type.Number({ minimum: .8, maximum: 4 })),
+    textAlign: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right"), Type.Literal("justify")])),
+    spaceBeforePt: Type.Optional(Type.Number({ minimum: 0, maximum: 144 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0, maximum: 144 })),
+    firstLineIndentChars: Type.Optional(Type.Number({ minimum: -20, maximum: 20 })), indentLeftChars: Type.Optional(Type.Number({ minimum: 0, maximum: 20 })), indentRightChars: Type.Optional(Type.Number({ minimum: 0, maximum: 20 }))
+  }, { ...strict, description: "框里文字和段落的样子，不写的跟正文一样；缩进以字符计，首行缩进 2 字符写 firstLineIndentChars: 2" })),
   appliesTo: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 20 }), { maxItems: 40, description: "适用于：套用模板或新加种类时，名称含其中一个词的种类用它，如 [\"方法\",\"技巧\"]；改模板时用" })),
   css: Type.Optional(Type.String({ maxLength: 20000, description: "只作用于这个样式的框的装饰 CSS：每个选择器以 [data-chalklee-box] 开头，可接 > [data-chalklee-frame-label]（标题）、> [data-chalklee-frame-decoration]（覆盖整个框的装饰层，可用 ::before、::after）或框里的内容；这种框里题目的答案解析要与全文不同时，在 [data-chalklee-box] 上设 --design-solution-* 变量；规则同文档 CSS，见 document_style_read 的 guide.boxStyle" }))
 }, strict);
@@ -577,6 +582,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           role: Type.Optional(Type.Union([Type.String({ pattern: "^[a-z][a-z0-9-]{0,31}$" }), Type.Null()], { description: "段落或标题的用途，如 subtitle、byline、lead、key；null 清除" })),
           look: Type.Optional(Type.Union([Type.Object({
             ...BlockText, textAlign: ParagraphLook.properties.textAlign, spaceBeforePt: ParagraphLook.properties.spaceBeforePt, spaceAfterPt: ParagraphLook.properties.spaceAfterPt,
+            firstLineIndentChars: ParagraphLook.properties.firstLineIndentChars, indentLeftChars: ParagraphLook.properties.indentLeftChars, indentRightChars: ParagraphLook.properties.indentRightChars,
             firstLineIndentPt: ParagraphLook.properties.firstLineIndentPt, indentLeftPt: ParagraphLook.properties.indentLeftPt, indentRightPt: ParagraphLook.properties.indentRightPt
           }, strict), Type.Null()], { description: "只改这一个标题或段落的文字和段落格式，同类的其他段不变；没写的不变，字段写 null 或整项写 null 跟随同类。同类一起改用 document_style_update 的 paragraphStyles" })),
           tableStyle: Type.Optional(Type.Union([Type.Object({

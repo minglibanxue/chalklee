@@ -1,4 +1,4 @@
-import { chalkLeeCategoryName, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeCategoryName, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle } from "../document/tableLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -494,7 +494,8 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
     const visit = (node: any) => { for (const child of node.content ?? []) { if (block) return; if (["heading", "paragraph"].includes(child.type) && child.attrs?.id === edit.id) block = child; else if (child.content) visit(child); } };
     visit(document.content);
     if (!block) throw new Error(`${edit.id} 不是标题或段落，不能设置 look；一道题用 question_update 的 look，一张表格用 tableStyle，一块知识用 style。`);
-    setAgentBlockLook(block, edit.look);
+    const { styles, body } = document.appearance, key = chalkLeeStyleKeyFor(block);
+    setAgentBlockLook(block, edit.look, (key && chalkLeeParagraphLook(styles, key).fontSizePt) || body.fontSizePt);
     if (edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) return;
   }
   if (edit.role !== undefined) {

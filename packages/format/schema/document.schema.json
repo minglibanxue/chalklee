@@ -888,6 +888,9 @@
         "firstLineIndentPt": { "type": "number", "minimum": -144, "maximum": 144 },
         "indentLeftPt": { "$ref": "#/$defs/nonNegative" },
         "indentRightPt": { "$ref": "#/$defs/nonNegative" },
+        "firstLineIndentChars": { "type": "number", "minimum": -20, "maximum": 20 },
+        "indentLeftChars": { "type": "number", "minimum": 0, "maximum": 20 },
+        "indentRightChars": { "type": "number", "minimum": 0, "maximum": 20 },
         "background": { "type": "string", "minLength": 1, "maxLength": 200 },
         "border": { "$ref": "#/$defs/border" },
         "borderSides": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "enum": ["top", "right", "bottom", "left"] } },
@@ -1015,6 +1018,29 @@
         "lineHeight": { "type": "number", "minimum": 0.8, "maximum": 4 }
       }
     },
+    "boxText": {
+      "description": "How the words in a box are written and the paragraphs of running text in it are set; what it leaves out follows the body text.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } },
+        "fontSizePt": { "type": "number", "minimum": 5, "maximum": 72 },
+        "fontWeight": { "enum": ["normal", "bold"] },
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "color": { "$ref": "#/$defs/color" },
+        "lineHeight": { "type": "number", "minimum": 0.8, "maximum": 4 },
+        "textAlign": { "$ref": "#/$defs/textAlign" },
+        "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
+        "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
+        "firstLineIndentPt": { "type": "number", "minimum": -144, "maximum": 144 },
+        "indentLeftPt": { "$ref": "#/$defs/nonNegative" },
+        "indentRightPt": { "$ref": "#/$defs/nonNegative" },
+        "firstLineIndentChars": { "type": "number", "minimum": -20, "maximum": 20 },
+        "indentLeftChars": { "type": "number", "minimum": 0, "maximum": 20 },
+        "indentRightChars": { "type": "number", "minimum": 0, "maximum": 20 }
+      }
+    },
     "boxStyle": {
       "type": "object",
       "additionalProperties": false,
@@ -1029,7 +1055,7 @@
         "frame": { "$ref": "#/$defs/boxFrame" },
         "breakInside": { "enum": ["auto", "avoid"] },
         "breakBefore": { "enum": ["auto", "page"] },
-        "text": { "$ref": "#/$defs/blockText" },
+        "text": { "$ref": "#/$defs/boxText" },
         "appliesTo": { "$ref": "#/$defs/appliesTo" },
         "basedOn": { "description": "The style it was changed from, when it is one kind's own look in this document.", "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 40 },

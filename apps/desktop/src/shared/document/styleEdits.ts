@@ -1,11 +1,26 @@
 import {
-  CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryStyleKey, chalkLeeClassStyleKey, chalkLeeParagraphLook, chalkLeeStyleTableIsEmpty,
+  CHALKLEE_INDENTS, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_QUESTION_REGIONS, chalkLeeCategoryName, chalkLeeCategoryStyleKey, chalkLeeClassStyleKey, chalkLeeParagraphLook, chalkLeeStyleTableIsEmpty,
   isChalkLeeOrdinaryApart, sameChalkLeeValue, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES, chalkLeeHeadingLevelName } from "./specialParagraphs";
 
 /** What a style's own entry sets; `null` takes the field off again, so the style follows what it is based on. */
 export type ChalkLeeStylePatch = { [K in keyof ChalkLeeParagraphLook]?: ChalkLeeParagraphLook[K] | null };
+
+/** A patch to an indent in points takes off the one in characters, which would be drawn in its place. */
+export function chalkLeeIndentPatch<T extends ChalkLeeStylePatch>(patch: T): T {
+  const over = CHALKLEE_INDENTS.filter(({ points, characters }) => patch[points] !== undefined && patch[characters] === undefined);
+  return over.length ? { ...patch, ...Object.fromEntries(over.map(({ characters }) => [characters, null])) } : patch;
+}
+
+/** Indents said in characters with about the same in points beside them, for an application that reads only points. */
+export function chalkLeeWithIndentPoints<T extends ChalkLeeStylePatch>(patch: T, fontSizePt: number): T {
+  const points = CHALKLEE_INDENTS.flatMap(({ points, characters }) => {
+    const value = patch[characters];
+    return value === undefined || value !== null && patch[points] != null ? [] : [[points, value === null ? null : Math.max(-144, Math.min(144, Math.round(value * fontSizePt * 100) / 100))]];
+  });
+  return points.length ? { ...patch, ...Object.fromEntries(points) } : patch;
+}
 
 /** The name the panel shows for a key, and the name a style saved under it carries. */
 export function chalkLeeStyleKeyLabel(key: string, styles?: ChalkLeeStyleTable): string {
@@ -38,7 +53,7 @@ export function chalkLeeStyleTableWith(table: ChalkLeeStyleTable | undefined, ke
   const current = table ?? { version: 1, paragraphs: {} };
   const own = current.paragraphs[key];
   const look: Record<string, unknown> = { ...(own?.look ?? {}) };
-  for (const [field, value] of Object.entries(patch)) {
+  for (const [field, value] of Object.entries(chalkLeeIndentPatch(patch))) {
     if (value === null) delete look[field];
     else if (value !== undefined) look[field] = value;
   }

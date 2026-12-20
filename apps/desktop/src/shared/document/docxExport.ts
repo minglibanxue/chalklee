@@ -12,14 +12,14 @@ import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty }
 import { chalkLeeTint } from "./colorTint";
 import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
-import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxColor, docxHeadingLook, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxColor, docxHeadingLook, docxIndentsInPoints, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { chalkLeeStyleTableInBlock } from "./blockText";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
 import {
-  CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
+  CHALKLEE_INDENTS, CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
@@ -59,6 +59,10 @@ type Paragraph = {
   tabs?: { val: "left" | "center" | "right"; pos: number }[];
   beforePt?: number; afterPt?: number; lineHeight?: number; lineExactPt?: number;
   leftPt?: number; rightPt?: number; hangingPt?: number; firstLinePt?: number; align?: string;
+  /** In a style: its indents in characters, beside the same in points; a first line hanging is less than none. */
+  leftChars?: number; rightChars?: number; firstLineChars?: number;
+  /** Its indents are its own, also where they are none, over a style that sets some. */
+  ownLeft?: boolean; ownFirst?: boolean;
   /** Says left too, where the paragraph's style would set it elsewhere. */
   alignLeft?: boolean;
   outlineLevel?: number;
@@ -79,8 +83,11 @@ function paragraphProperties(p: Paragraph): string {
   ].filter(Boolean).join(" ");
   if (spacing) out += `<w:spacing ${spacing}/>`;
   const left = Math.max(0, p.leftPt ?? 0), right = p.rightPt ?? 0, hanging = p.hangingPt ?? 0, first = p.firstLinePt ?? 0;
-  if (left || right || hanging || first) {
-    out += `<w:ind${left ? ` w:left="${twips(left)}"` : ""}${right ? ` w:right="${twips(right)}"` : ""}${hanging ? ` w:hanging="${twips(hanging)}"` : first ? ` w:firstLine="${twips(first)}"` : ""}/>`;
+  if (left || right || hanging || first || p.ownLeft || p.ownFirst) {
+    // Word takes the characters over the points, so a paragraph's own points need a style's characters taken off.
+    const characters = (name: string, value: number | undefined, own: boolean | undefined) => value ? ` w:${name}Chars="${Math.round(value * 100)}"` : own ? ` w:${name}Chars="0"` : "";
+    out += `<w:ind${characters("left", p.leftChars, p.ownLeft)}${left || p.ownLeft ? ` w:left="${twips(left)}"` : ""}${characters("right", p.rightChars, p.ownLeft && right > 0)}${right ? ` w:right="${twips(right)}"` : ""}`
+      + `${(p.firstLineChars ?? 0) < 0 ? characters("hanging", -p.firstLineChars!, false) : characters("firstLine", p.firstLineChars, p.ownFirst)}${hanging ? ` w:hanging="${twips(hanging)}"` : first || p.ownFirst ? ` w:firstLine="${twips(first)}"` : ""}/>`;
   }
   if (p.align && (p.align !== "left" || p.alignLeft)) out += `<w:jc w:val="${p.align === "justify" ? "both" : p.align}"/>`;
   if (p.outlineLevel !== undefined) out += `<w:outlineLvl w:val="${p.outlineLevel}"/>`;
@@ -94,7 +101,10 @@ function paragraphProperties(p: Paragraph): string {
 type Lead = { number?: string; slot: number; words?: string };
 /** Where a run of blocks stands: how far in from the left, the style its paragraphs take, and their opening. */
 type Place = {
-  leftPt: number; width: number; style?: string; optionStyle?: string; lead?: Lead; inQuestion?: boolean; keepLines?: boolean;
+  leftPt: number; width: number; style?: string; optionStyle?: string; inCell?: boolean;
+  /** A frame's blocks, which keep no space of their own above the first and under the last. */
+  inFrame?: boolean;
+  lead?: Lead; inQuestion?: boolean; keepLines?: boolean;
   /** The blocks, from and up to, that stay on the page with the block after them. */
   keep?: [number, number];
   /** The question region the blocks fill, where plain pictures share rows. */
@@ -259,10 +269,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // What the next paragraph opens with: the gap after a frame or before a question, instead of an empty paragraph,
   // and a question that starts a new page.
   let upcoming: { beforePt?: number; pageBreakBefore?: boolean } = {};
+  /** Whether a kind's style sets its paragraphs in: one that stands elsewhere then says where it does. */
+  const setIn = [...Object.values(document.appearance.styles?.paragraphs ?? {}).map(style => style.look), ...Object.values(document.appearance.boxStyles ?? {}).map(style => style.text)]
+    .some(look => look && CHALKLEE_INDENTS.some(({ points, characters }) => look[points] || look[characters]));
   const p = (contents: string, props: Paragraph = {}) => {
     const anchored = floats.splice(0).join("");
     const next = upcoming; upcoming = {};
     const properties = { ...props, beforePt: props.beforePt ?? next.beforePt, pageBreakBefore: props.pageBreakBefore || next.pageBreakBefore };
+    properties.ownLeft = setIn && (props.ownLeft || Boolean(props.leftPt));
+    properties.ownFirst = setIn && (props.ownFirst || Boolean(props.hangingPt || props.firstLinePt));
     return `<w:p>${paragraphProperties(properties)}${anchored}${contents}</w:p>`;
   };
   const flushFloats = () => floats.length ? p("") : "";
@@ -273,13 +288,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const listMarkerPt = fontPt * 1.75;
   const numbering = chalkLeeQuestionNumberLook(document.appearance.questionNumbering);
   const css = document.appearance.design?.css, styleTable = document.appearance.styles;
-  const headingLooks = Array.from({ length: 6 }, (_, i) => docxHeadingLook(css, styleTable, i + 1, fontPt));
+  const headingLooks = Array.from({ length: 6 }, (_, i) => docxIndentsInPoints(docxHeadingLook(css, styleTable, i + 1, fontPt), fontPt));
   const solutionLook = docxSolutionLook(css), bodyLineHeight = docxBodyLineHeight(css) ?? body.lineHeight;
   // Every kind of paragraph 排版 sets a look for is a Word style of its own, so it is changed in one place in Word too.
   const ownStyles = new Map<string, string>();
   const styleOf = (id: string, name: string, basedOn: string | undefined, look: DocxLook): string | undefined => {
     if (!Object.keys(look).length) return basedOn;
-    if (!ownStyles.has(id)) ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", look));
+    if (!ownStyles.has(id)) ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", docxIndentsInPoints(look, fontPt)));
     return id;
   };
   // Numbers, titles and labels keep their colours in character styles: an editor who wants them black changes one
@@ -296,8 +311,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     return [`<w:rStyle w:val="${labelStyles.get(key)}"/>`];
   };
-  const paragraphStyle = (role: unknown) => {
+  const paragraphStyle = (role: unknown, inCell = false) => {
     const key = typeof role === "string" && role.trim() ? role.trim() : "";
+    if (inCell && !key) {
+      const body = docxParagraphLook(styleTable, "body", fontPt), words = docxCellLook(body);
+      if (Object.keys(words).length < Object.keys(body).length) return styleOf("ChalkLeeCell", "表格文字", undefined, words);
+    }
     const look = docxParagraphLook(styleTable, key ? `role.${key}` : "body", fontPt);
     return key ? styleOf(`ChalkLeeRole-${key.replace(/[^\w-]/g, "")}`, styleTable?.paragraphs?.[`role.${key}`]?.name ?? CHALKLEE_ROLE_NAMES[key] ?? key, undefined, look) : styleOf("ChalkLeeBody", "正文文字", undefined, look);
   };
@@ -333,6 +352,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     } else if (attrs.firstLineIndentPt) {
       if (attrs.firstLineIndentPt < 0) props.hangingPt = -attrs.firstLineIndentPt; else props.firstLinePt = attrs.firstLineIndentPt;
     }
+    // A line centred by hand stays in the middle, and an indent taken back to none is none.
+    if (attrs.firstLineIndentPt === 0 || attrs.firstLineIndentPt == null && (attrs.textAlign === "center" || attrs.textAlign === "right")) props.ownFirst = true;
+    if (attrs.indentLeftPt === 0) props.ownLeft = true;
     return props;
   };
   const listMarker = (attrs: Partial<ChalkLeeParagraphAttrs>) => {
@@ -424,7 +446,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "paragraph": {
           const content = open.numbered ? trimmedStart(node.content) : node.content;
           const props = paragraphProps(node.attrs, at);
-          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content), leading({ ...props, style: at.style ?? paragraphStyle(node.attrs.role) })));
+          if (at.inFrame && index === 0) props.beforePt ??= 0;
+          if (at.inFrame && index === nodes.length - 1) props.afterPt ??= 0;
+          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content), leading({ ...props, style: at.style ?? paragraphStyle(node.attrs.role, at.inCell) })));
           break;
         }
         case "heading": {
@@ -608,7 +632,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const colspan = cell.attrs.colspan ?? 1, cellWidth = widths.slice(col, col + colspan).reduce((a, b) => a + b, 0);
         const rowspan = cell.attrs.rowspan ?? 1;
         if (rowspan > 1) spans.set(col, { remaining: rowspan - 1, colspan });
-        const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8 }));
+        const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8, inCell: true }));
         cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${plain ? "" : tableCell(tableLook, rowIndex, col)}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
         col += colspan;
       }
@@ -675,6 +699,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // Its words in their own font and size are a Word style too.
     const words = style.text ? styleOf(`ChalkLeeBlock-${(node.attrs.styleRef ?? document.appearance.defaults.boxStyleRef ?? "default").replace(/[^\w-]/g, "-")}`, `${style.name ?? (style.frame?.label.trim() || "知识")}文字`,
       undefined, docxParagraphLook(chalkLeeStyleTableInBlock(styleTable, style.text), "body", fontPt)) : undefined;
+    const inFrame = framed && Boolean(style.text?.spaceBeforePt || style.text?.spaceAfterPt);
     const render = async () => {
       // A framed question starts with its title, whether that is a separate paragraph or part of the stem.
       if (breakBefore) upcoming.pageBreakBefore = true;
@@ -682,9 +707,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       if (titleRuns && look.beside) {
         const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
         if (named) { titledQuestions.set(first.attrs.id, { text: look.bare ? unbracketed(label) : label, runs: titleRuns, tagged: Boolean(look.label.fill || look.number.fill) }); return blocks(node.content, { leftPt: 0, width: inner }); }
-        return blocks(node.content, { leftPt: 0, width: inner, style: words, lead: { words: titleRuns + run(" "), slot: 0 } });
+        return blocks(node.content, { leftPt: 0, width: inner, style: words, inFrame, lead: { words: titleRuns + run(" "), slot: 0 } });
       }
-      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner, style: words });
+      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner, style: words, inFrame });
     };
     if (!framed) return await render() + flushFloats();
     const line = style.border && style.border.style !== "none"
@@ -1146,6 +1171,7 @@ function styleXml(id: string, name: string, basedOn: string, look: DocxLook, lev
     + paragraphProperties({
       keepNext: heading || look.keepNext, keepLines: heading, pageBreakBefore: look.pageBreakBefore, borders: sides.join(""), shading: look.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${look.fill}"/>` : undefined,
       beforePt: look.beforePt, afterPt: look.afterPt, lineHeight: look.lineHeight, leftPt: look.leftPt, rightPt: look.rightPt,
+      leftChars: look.leftChars, rightChars: look.rightChars, firstLineChars: look.firstLineChars,
       ...((look.firstLinePt ?? 0) < 0 ? { hangingPt: -look.firstLinePt! } : { firstLinePt: look.firstLinePt }), align: look.align, alignLeft: true, outlineLevel: level
     })
     + runProperties([fonts, look.bold === undefined ? "" : look.bold ? "<w:b/>" : '<w:b w:val="0"/>', look.bold === false ? '<w:bCs w:val="0"/>' : "", look.italic === undefined ? "" : look.italic ? "<w:i/>" : '<w:i w:val="0"/>',

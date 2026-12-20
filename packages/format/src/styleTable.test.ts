@@ -36,6 +36,16 @@ describe("ChalkLee style table", () => {
     expect(chalkLeeParagraphLook(loop, "a")).toEqual({ color: "#111111", fontSizePt: 11 });
   });
 
+  it("draws an indent in characters by the size of the words, until a later one says points", () => {
+    const styles = table({
+      base: style("base", { firstLineIndentChars: 2, firstLineIndentPt: 21, indentLeftChars: 1, indentLeftPt: 10.5 }),
+      "role.note": { ...style("role.note", { firstLineIndentPt: 30 }), basedOn: "base" }
+    });
+    expect(chalkLeeParagraphLookDeclarations(chalkLeeParagraphLook(styles, "base"))).toEqual(["text-indent: 2em", "margin-left: 1em"]);
+    expect(chalkLeeParagraphLook(styles, "role.note")).toEqual({ firstLineIndentPt: 30, indentLeftChars: 1, indentLeftPt: 10.5 });
+    expect(chalkLeeStyleTableIssues(table({ body: style("body", { indentLeftChars: 40 }) }))).toHaveLength(1);
+  });
+
   it("writes a paragraph's look where the paragraph is drawn, headings included", () => {
     const styles = table({
       h2: style("h2", { fontSizePt: 14, spaceBeforePt: 12, textAlign: "center" }),
@@ -45,7 +55,9 @@ describe("ChalkLee style table", () => {
     });
     const css = chalkLeeStyleTableCss(styles);
     expect(css).toContain('[data-pstyle="h2"] { font-size: 14pt; text-align: center; margin-top: 12pt; margin-left: auto; margin-right: auto; }');
-    expect(css).toMatch(/\[data-pstyle="body"\]:not\(:where\(.+\)\) \{ line-height: 1\.75; text-indent: 21pt; \}/);
+    expect(css).toMatch(/\[data-pstyle="body"\]:not\(:where\(.+\)\) \{ line-height: 1\.75; \}/);
+    // A first line set in is for running text: a cell's words, a list's and a centred line's stay where they are.
+    expect(css).toMatch(/\[data-pstyle="body"\].+:not\(:where\(td \*, th \*, \[data-chalklee-list\], .+center.+\)\) \{ text-indent: 21pt; \}/);
     expect(css).toMatch(/\[data-chalklee-region="stem"\] p, .+ \{ font-weight: 700; \}/);
     expect(css).toContain('[data-pstyle="role.byline"] { color: #666666; }');
     // A template's tag round a heading's words takes the heading's own colours.
