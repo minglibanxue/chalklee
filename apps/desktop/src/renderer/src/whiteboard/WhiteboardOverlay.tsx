@@ -1207,7 +1207,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         questionElement: activePageIndex === 0 ? questionElRef.current : null,
         questionLayout: activePageIndex === 0 ? questionLayout : null
       });
-      const numPart = loaded?.questionNumber ? `-第${loaded.questionNumber}题` : "";
+      const numPart = loaded?.questionNumber ? `-${chalkLeeQuestionNumberName(loaded.questionNumber).replace(/\s/g, "")}` : "";
       const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.png`;
       const result = await window.chalkLee.exportWhiteboardPng({ sourcePath: session.documentPath, suggestedName, png });
       if (!result.canceled) flashNotice("已导出当前页板书图片");
@@ -1239,7 +1239,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         });
         renderedPages.push({ png, width: rect.width, height: rect.height });
       }
-      const numPart = loaded?.questionNumber ? `-第${loaded.questionNumber}题` : "";
+      const numPart = loaded?.questionNumber ? `-${chalkLeeQuestionNumberName(loaded.questionNumber).replace(/\s/g, "")}` : "";
       const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.pdf`;
       const result = await window.chalkLee.exportWhiteboardPdf({ sourcePath: session.documentPath, suggestedName, pages: renderedPages });
       if (!result.canceled) flashNotice("已导出本题板书 PDF");

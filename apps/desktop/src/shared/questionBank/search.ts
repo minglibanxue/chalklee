@@ -661,6 +661,19 @@ function questionNumber(attrs: Record<string, any> | undefined, ordinal: number)
   return String(ordinal);
 }
 
+const subQuestionsOf = (group: JsonNode) => (region(group, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup");
+
+/**
+ * The number a question or group is known by on its own, as its paper prints it: 3, 例1, the A1 written on it, or 33–36
+ * for a group whose subquestions take the paper's numbers. Empty for one printed without a number.
+ */
+export function printedQuestionNumber(question: unknown, { places, names }: Pick<ReturnType<typeof chalkLeeQuestionNumbers>, "places" | "names">): string {
+  const node = question as JsonNode, placeOf = (each: JsonNode) => places.get(String(each.attrs?.id ?? "")) ?? 0;
+  if (node.type !== "questionGroup" || !chalkLeeGroupContinuesNumbers(node)) return names.get(String(node.attrs?.id ?? "")) ?? questionNumber(node.attrs, placeOf(node));
+  const numbers = subQuestionsOf(node).map(sub => questionNumber(sub.attrs, placeOf(sub))).filter(Boolean);
+  return numbers.length > 1 ? `${numbers[0]}–${numbers[numbers.length - 1]}` : numbers[0] ?? "";
+}
+
 function optionsOf(node: JsonNode): QuestionBankOption[] {
   return (region(node, "optionGroup")?.content ?? []).map(option => ({ label: String(option.attrs?.label ?? ""), text: tidy(nodeText(option)) }));
 }
@@ -1219,8 +1232,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   const course = questionPaperTypeCourse(document, file.relativePath);
   let ordinal = 0;
   // Numbers as the paper prints them (shared/document/numbering.ts).
-  const { places, names } = chalkLeeQuestionNumbers(nodes, document.appearance);
-  const placeOf = (node: JsonNode) => places.get(String(node.attrs?.id ?? "")) ?? 0;
+  const numbers = chalkLeeQuestionNumbers(nodes, document.appearance);
+  const placeOf = (node: JsonNode) => numbers.places.get(String(node.attrs?.id ?? "")) ?? 0;
   const visit = (nodes: JsonNode[], text = true) => {
     for (const node of nodes) {
       if (node.type === "heading") {
@@ -1236,18 +1249,14 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       }
       ordinal++;
       const group = node.type === "questionGroup";
-      const subs = group ? (region(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup") : [];
+      const subs = group ? subQuestionsOf(node) : [];
       const stem = tidy(nodeText(region(node, group ? "questionMaterial" : "questionStem")));
       const subQuestions = subs.map(sub => {
         const options = optionsOf(sub).map(option => `${option.label}. ${option.text}`).join("　");
         const tags = subQuestionTags(sub);
         return { number: questionNumber(sub.attrs, placeOf(sub)), text: tidy([nodeText(region(sub, "questionStem")), options].filter(Boolean).join(" ")), ...(tags.length ? { tags } : {}) };
       });
-      // A group whose subquestions take the paper's numbers is known by them, as 33–36.
-      const subNumbers = subQuestions.map(sub => sub.number).filter(Boolean);
-      const number = group && chalkLeeGroupContinuesNumbers(node)
-        ? subNumbers.length ? `${subNumbers[0]}${subNumbers.length > 1 ? `–${subNumbers[subNumbers.length - 1]}` : ""}` : ""
-        : names.get(String(node.attrs?.id ?? "")) ?? questionNumber(node.attrs, placeOf(node));
+      const number = printedQuestionNumber(node, numbers);
       const solutions = (type: string) => tidy([nodeText(region(node, type)), ...subs.map((sub, index) => {
         const text = tidy(nodeText(region(sub, type)));
         const number = subQuestions[index].number || String(index + 1);

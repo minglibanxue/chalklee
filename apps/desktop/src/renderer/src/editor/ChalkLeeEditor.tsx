@@ -115,7 +115,7 @@ import type { PictureOriginal } from "../../../shared/recognize/pictureQuestions
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
 import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, usePaperQuestionReplace, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
-import type { WhiteboardQuestionDescriptor } from "../whiteboard/WhiteboardOverlay";
+import { whiteboardQuestionList } from "../whiteboard/questionList";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
@@ -2375,21 +2375,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const bytes = archiveRef.current.assets[descriptor.id];
       if (bytes) liveAssets.set(descriptor.id, { id: descriptor.id, mediaType: descriptor.mediaType, data: bytes, sha256: descriptor.sha256 });
     }
-    const questionList: WhiteboardQuestionDescriptor[] = [];
-    let autoCounter = 0;
-    const collect = (nodes: unknown[]) => {
-      for (const raw of nodes) {
-        const node = raw as { type?: string; attrs?: { id?: string; number?: { mode?: string; label?: string } }; content?: unknown[] };
-        if (node?.type === "box" && Array.isArray(node.content)) { collect(node.content); continue; }
-        if ((node?.type === "question" || node?.type === "questionGroup") && typeof node.attrs?.id === "string") {
-          autoCounter += 1;
-          const numMode = node.attrs.number?.mode;
-          const label = numMode === "fixed" && node.attrs.number?.label ? node.attrs.number.label : numMode === "none" ? undefined : String(autoCounter);
-          questionList.push({ questionId: node.attrs.id, number: label });
-        }
-      }
-    };
-    collect(Array.isArray(content.content) ? content.content : []);
+    const questionList = whiteboardQuestionList(liveDocument);
     const targetId = (questionId && questionList.some(q => q.questionId === questionId)) ? questionId : questionList[0]?.questionId;
     if (!targetId) {
       setEditorNotice("当前文档中还没有可讲解的题目");
