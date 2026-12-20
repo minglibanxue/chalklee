@@ -10,8 +10,9 @@ import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics }
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { placeImageAt } from "./imagePlacement";
+import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { locateChalkLeeImageDrop } from "./imageDrag";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
@@ -205,34 +206,31 @@ describe("image flow and ownership", () => {
     expect([state.doc.child(0).attrs.id, state.doc.child(1).attrs.id, state.doc.child(2).attrs.id]).toEqual(["p", "img", "next"]);
     expect(findChalkLeeImage(state.doc, "img")!.node.attrs.layout).toBe("wrap-left");
   });
-  it("aligns all pictures in one undoable step, skipping paired and text-embedded pictures", () => {
-    const wrap = schema.nodes.image.create({ id: "wrap", assetId: "asset-wrap", layout: "wrap-right", textAlign: "right" });
-    const plain = img("plain");
-    const textPic = schema.nodes.paragraph.create({ id: "text" }, [schema.text("甲"), schema.nodes.imageInline.create({ ...img("intext").attrs })]);
-    const figure = schema.nodes.paragraph.create({ id: "figure", textAlign: "center" }, [schema.nodes.imageInline.create({ ...img("fig").attrs })]);
-    const row = schema.nodes.paragraph.create({ id: "row", textAlign: "right" }, [
-      schema.nodes.imageInline.create({ ...img("r1").attrs }), schema.nodes.imageInline.create({ ...img("r2").attrs })
-    ]);
-    let state = stateFor(q("a"), q("b"), wrap, plain, textPic, figure, row);
-    state = apply(state, chalkLeePairImagesTransaction(state, "a-img", "b-img"));
-    const original = state.doc;
-    const embeddedBefore = state.doc.child(4).attrs.textAlign;
-    const inlineBefore = findChalkLeeImage(state.doc, "intext")!.node.attrs.textAlign;
-    const pairedBefore = findChalkLeeImage(state.doc, "b-img")!.node.attrs.textAlign;
-    const batch = chalkLeeAlignAllImagesTransaction(state, "left");
-    expect(batch).not.toBeNull();
-    state = apply(state, batch);
-    expect(findChalkLeeImage(state.doc, "wrap")!.node.attrs).toMatchObject({ layout: "wrap-left", insetPt: null });
-    expect(findChalkLeeImage(state.doc, "plain")!.node.attrs).toMatchObject({ textAlign: "left", insetPt: null });
-    expect(state.doc.child(4).attrs.textAlign).toBe(embeddedBefore);
-    expect([state.doc.child(5).attrs.textAlign, state.doc.child(6).attrs.textAlign]).toEqual(["left", "left"]);
-    expect(findChalkLeeImage(state.doc, "intext")!.node.attrs.textAlign).toBe(inlineBefore);
-    expect(findChalkLeeImage(state.doc, "a-img")!.node.attrs.imagePairId).not.toBeNull();
-    expect(findChalkLeeImage(state.doc, "b-img")!.node.attrs.textAlign).toBe(pairedBefore);
-    expect(chalkLeeAlignAllImagesTransaction(state, "left")).toBeNull();
-    let undone = state;
-    undo(undone, tr => { undone = undone.apply(tr); });
-    expect(undone.doc.eq(original)).toBe(true);
+  it("aligns the other pictures as one is in one undoable step, leaving those placed beside something", () => {
+    const line = (id: string, ...pictures: string[]) => schema.nodes.paragraph.create({ id, textAlign: "center" }, pictures.map(name => schema.nodes.imageInline.create({ ...img(name).attrs })));
+    const picture = (id: string, attrs: object) => schema.nodes.image.create({ ...img(id).attrs, ...attrs });
+    let state = stateFor(
+      picture("chosen", { textAlign: "left" }), p("", "gap"), picture("plain", {}), line("figure", "fig"), line("row", "r1", "r2"),
+      picture("wrap", { layout: "wrap-right" }), picture("dragged", { textAlign: "right", insetPt: 30, offsetYPt: 8 }),
+      schema.nodes.paragraph.create({ id: "text", textAlign: "center" }, [schema.text("甲"), schema.nodes.imageInline.create({ ...img("intext").attrs })]),
+      schema.nodes.question.create({ id: "q" }, [
+        schema.nodes.questionStem.create({ id: "stem" }, [p("题干", "words"), img("side-a"), img("side-b")]),
+        schema.nodes.optionGroup.create({ id: "options" }, ["A", "B"].map(label => schema.nodes.option.create({ id: label, label }, [line(`${label}-line`, `${label}-img`)])))
+      ])
+    );
+    const original = state.doc, rows = () => chalkLeeAutomaticImageRows(state.doc).map(row => row.images.map(image => image.node.attrs.id));
+    expect(rows()).toEqual([["side-a", "side-b"]]);
+    const aligned = chalkLeeAlignAllImagesTransaction(state, "chosen")!;
+    expect(aligned.changed).toBe(4);
+    state = apply(state, aligned.transaction);
+    const alignment = (id: string) => chalkLeeImageAlignment(state.doc, findChalkLeeImage(state.doc, id)!.pos);
+    expect(["plain", "fig", "r1", "r2"].map(alignment)).toEqual(["left", "left", "left", "left"]);
+    for (const id of ["wrap", "dragged", "intext", "side-a", "side-b", "A-img"]) expect(findChalkLeeImage(state.doc, id)!.node.eq(findChalkLeeImage(original, id)!.node)).toBe(true);
+    expect([alignment("A-img"), rows()]).toEqual(["center", [["side-a", "side-b"]]]);
+    expect(chalkLeeAlignAllImagesTransaction(state, "chosen")).toBeNull();
+    expect(chalkLeeAlignAllImagesTransaction(state, "wrap")).toBeNull();
+    undo(state, tr => { state = state.apply(tr); });
+    expect(state.doc.eq(original)).toBe(true);
   });
 });
 

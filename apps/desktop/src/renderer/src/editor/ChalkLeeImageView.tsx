@@ -1,12 +1,13 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIcon, LayoutTemplate, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ChevronDown, CopyCheck, Crop, Image as ImageIcon, LayoutTemplate, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { imageBoxStyle } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
+import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
@@ -37,7 +38,10 @@ const imageLayouts = [
     lines: "M1 3h30M1 13h9M22 13h9M1 19h30", x: 11, y: 5, size: 10 }
 ] as const;
 
+const ALIGN_ALL = "align-all";
+
 function imageLayoutPreview({ value }: { value: string }) {
+  if (value === ALIGN_ALL) return <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true"><CopyCheck x={8} y={3} size={16} absoluteStrokeWidth strokeWidth={1.5} /></svg>;
   const preview = imageLayouts.find(item => item.value === value);
   if (!preview) return null;
   return <svg width="32" height="22" viewBox="0 0 32 22" aria-hidden="true">
@@ -86,7 +90,17 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   // lets the teacher take a picture out of the row with "独占一行".
   const currentLayout = slot || node.attrs.imagePairId ? "" : role === "figure" || layout === "auto" ? "block"
     : layout.startsWith("wrap-") ? "wrap" : layout;
+  const alignAll = placement ? chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id)) : null;
   const applyLayout = (value: string) => {
+    if (value === ALIGN_ALL) {
+      const aligned = chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id));
+      if (aligned) {
+        editor.view.dispatch(aligned.transaction); editor.view.dispatch(closeHistory(editor.state.tr));
+        dispatchChalkLeeFreeAuthoringStatus(editor.view, "pictures-aligned", String(aligned.changed));
+      }
+      editor.view.focus();
+      return;
+    }
     const mode = imageLayouts.find(item => item.value === value)?.value;
     if (!mode) return;
     // Wrapped pictures usually sit on the right; one the teacher aligned left stays on the left.
@@ -97,11 +111,6 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   };
   const align = (value: ChalkLeeImageAlign) => {
     const transaction = chalkLeeAlignImageTransaction(editor.state, String(node.attrs.id), value);
-    if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
-    editor.view.focus();
-  };
-  const alignAll = (value: ChalkLeeImageAlign) => {
-    const transaction = chalkLeeAlignAllImagesTransaction(editor.state, value);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
   };
@@ -432,7 +441,9 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
       {editable && !crop ? <span ref={toolsRef} className="chalklee-image-tools" role="toolbar" aria-label="图片设置" contentEditable={false}>
         <AppSelect className="chalklee-image-layout" label="图片排版" title="图片排版" value={currentLayout}
           triggerIcon={<><LayoutTemplate size={15} strokeWidth={1.9} aria-hidden="true" /><span>排版</span><ChevronDown size={12} aria-hidden="true" /></>}
-          options={imageLayouts} renderOptionIcon={imageLayoutPreview} menuWidth={148} onChange={applyLayout} />
+          // Offered once this picture is aligned unlike others, as 所有标题都改成这样 is for a heading changed by hand.
+          options={alignAll ? [...imageLayouts, { value: ALIGN_ALL, label: "所有图片都这样对齐", title: "文字绕排、并排和拖动过位置的图片不变", group: " ", action: true }] : imageLayouts}
+          renderOptionIcon={imageLayoutPreview} menuWidth={alignAll ? "fit" : 148} onChange={applyLayout} />
         <AppSelect label="图片尺寸" value={width} onChange={value => {
           const widths = { auto: null, small: 180, medium: 300, large: 430 };
           const preset = value as keyof typeof widths | "custom";
@@ -465,7 +476,6 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             void redraws.redraw(imageId);
           }}><Sparkles size={15} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
-        {picturesEditable ? <button type="button" title="把整篇文档的图片都设为居左，可撤销" onClick={() => alignAll("left")}>全部居左</button> : null}
         {recognizable ? <button type="button" disabled={recognizing || working !== null || waiting} title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => {
           // As with redrawing, the paper keeps the focus while the button is disabled.
           editor.view.focus();

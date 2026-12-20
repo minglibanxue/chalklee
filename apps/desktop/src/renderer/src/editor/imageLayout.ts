@@ -251,33 +251,38 @@ export function chalkLeeAlignImageTransaction(state: EditorState, id: string, al
   return selectImage(tr, id);
 }
 
-/** Aligns every picture in the document at once, as one undoable change. */
-export function chalkLeeAlignAllImagesTransaction(state: EditorState, align: ChalkLeeImageAlign) {
-  const tr = closeHistory(state.tr);
-  const paragraphs = new Set<number>();
-  let changed = false;
-  state.doc.descendants((node, pos) => {
-    if (!isChalkLeeImage(node) || node.attrs.imagePairId) return;
-    const role = chalkLeeImageRole(state.doc, pos);
-    if (role === "text") return;
-    if (!node.attrs.insetPt && chalkLeeImageAlignment(state.doc, pos) === align) return;
-    if (role === "block") {
-      const wrapped = String(node.attrs.layout ?? "").startsWith("wrap-");
-      if (wrapped && align === "center") return;
-      tr.setNodeMarkup(pos, undefined, wrapped
-        ? { ...node.attrs, insetPt: null, layout: `wrap-${align}` }
-        : { ...node.attrs, insetPt: null, textAlign: align }, node.marks);
-      changed = true;
-      return;
-    }
-    const paragraphPos = state.doc.resolve(pos).before();
-    if (paragraphs.has(paragraphPos)) return;
-    paragraphs.add(paragraphPos);
-    const paragraph = state.doc.resolve(pos).parent;
-    tr.setNodeMarkup(paragraphPos, undefined, { ...paragraph.attrs, textAlign: align }, paragraph.marks);
-    changed = true;
+/**
+ * Whether the picture is one aligned along with the others: on a line of its own, or in a line of pictures. One with
+ * text around it, shown beside another or dragged to a place stays there, and so does one in an option or a table
+ * cell, which goes by its letter or its cell.
+ */
+function alignsWithOthers(doc: PMNode, pos: number, automatic: ReadonlySet<string>) {
+  const node = doc.nodeAt(pos)!;
+  if (node.attrs.imagePairId || node.attrs.insetPt || automatic.has(node.attrs.id) || String(node.attrs.layout ?? "").startsWith("wrap-") || chalkLeeImageRole(doc, pos) === "text") return false;
+  const $pos = doc.resolve(pos);
+  for (let depth = $pos.depth; depth > 0; depth -= 1) if (["option", "tableCell"].includes($pos.node(depth).type.name)) return false;
+  return true;
+}
+
+/** Aligns the other pictures as the picture `id` is, as one undoable change; null when there is none to align. */
+export function chalkLeeAlignAllImagesTransaction(state: EditorState, id: string): { transaction: Transaction; changed: number } | null {
+  const { doc } = state, found = findChalkLeeImage(doc, id);
+  // An automatic row is of centred pictures only: aligned otherwise, they would be put one under another.
+  const automatic = new Set(chalkLeeAutomaticImageRows(doc).flatMap(row => row.images.map(image => String(image.node.attrs.id))));
+  if (!found || !alignsWithOthers(doc, found.pos, automatic)) return null;
+  const align = chalkLeeImageAlignment(doc, found.pos)!, transaction = closeHistory(state.tr), paragraphs = new Set<number>();
+  let changed = 0;
+  doc.descendants((node, pos) => {
+    if (!(blockContentKinds(node) & PICTURE)) return false;
+    if (!isChalkLeeImage(node) || !alignsWithOthers(doc, pos, automatic) || chalkLeeImageAlignment(doc, pos) === align) return;
+    changed += 1;
+    if (!node.isInline) { transaction.setNodeMarkup(pos, undefined, { ...node.attrs, textAlign: align }, node.marks); return; }
+    const $pos = doc.resolve(pos);
+    if (paragraphs.has($pos.before())) return;
+    paragraphs.add($pos.before());
+    transaction.setNodeMarkup($pos.before(), undefined, { ...$pos.parent.attrs, textAlign: align }, $pos.parent.marks);
   });
-  return changed ? tr : null;
+  return changed ? { transaction, changed } : null;
 }
 
 function removeFromFlow(tr: Transaction, from: number, node: PMNode) {
