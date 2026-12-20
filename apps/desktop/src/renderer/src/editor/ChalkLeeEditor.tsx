@@ -29,6 +29,7 @@ import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
 import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { paginateViewport, suspendPaperPagination } from "./paperPagination";
+import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingBlankPages";
 import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
@@ -3499,7 +3500,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!pending && fitWithQuestion && pagination.pageCount >= 64 && pagination.pageCount !== appliedPageCountRef.current) {
         return { doc: editor.state.doc, content, width: content.clientWidth, scale, pagination };
       }
-      if (settlePaginationRef.current([editor.state.doc, layoutDocument, paper.className, content.clientWidth, scale], chalkLeePageGapSignature(pagination.gaps))) {
+      if (settlePaginationRef.current([editor.state.doc, layoutDocument, paper.className, content.clientWidth, scale, chalkLeeBlankPagesShown(editor)], chalkLeePageGapSignature(pagination.gaps))) {
         applyChalkLeeMeasuredGaps(editor, content, pagination.gaps);
         appliedPageCountRef.current = pagination.pageCount;
       }
@@ -3535,6 +3536,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     paper.dispatchEvent(new Event("chalklee:pagination-change"));
     return measured;
   }, [designSource, designStyles, editor, layoutDocument, solutionsAtEnd]);
+
+  const preparingOutput = outputAction !== null || printing || exportingPdf;
+  useLayoutEffect(() => {
+    if (editor) setChalkLeeBlankPageOutput(editor, preparingOutput);
+  }, [editor, preparingOutput]);
 
   useLayoutEffect(() => {
     if (editor) suspendPaperPagination(editor, !visible, () =>

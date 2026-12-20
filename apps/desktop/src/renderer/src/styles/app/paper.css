@@ -9,6 +9,9 @@
   margin: 0 auto;
 }
 
+/* Empty lines left at the end run on below the last sheet: there is nothing to scroll to there. */
+.chalklee-paper-viewport[data-blank-lines-run-over] { contain: layout; }
+
 /* Bold and italic in a Chinese face that has neither (宋体) are drawn slanted and thickened, as a printed paper and
    Word draw them; the application's own type turns this off. */
 .chalklee-paper,

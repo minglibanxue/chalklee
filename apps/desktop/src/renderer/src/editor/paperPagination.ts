@@ -10,11 +10,13 @@ import { chalkLeeGapPlacement, fitChalkLeeWideFormulas, syncQuestionPaginationLa
 import { mountPaperPortals } from "./nodeViewPortals";
 import { collectPaperFormulas, preparePaperFormulas } from "./paperFormulas";
 import { hasDenseContent, measurePaperTiles, paginatePaperRows, PaperTiles } from "./paperTiles";
+import { chalkLeeBlankPagesChanged, chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
 import { paperViewport, type PaperViewport } from "./paperViewport";
 import { yieldToEditorInput } from "./editing";
 import { chalkLeeElementScale } from "./viewport";
 
-type Geometry = { doc: Node; offsets: number[]; through: number; breaks: ChalkLeePaginationBreak[] };
+/** `measured` also has the breaks between empty lines at the end, which `breaks` leaves out (see trailingBlankPages.ts). */
+type Geometry = { doc: Node; offsets: number[]; through: number; breaks: ChalkLeePaginationBreak[]; measured: ChalkLeePaginationBreak[] };
 type Publish = (count: number, complete: boolean) => void;
 const sessions = new WeakMap<Editor, ReturnType<typeof scrollingPaper>>();
 // Keep a single background tab's measurements for quick back-and-forth
@@ -210,6 +212,15 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
   }
   viewport.reveal = reveal;
 
+  function writtenBreaks(doc: Node, measured: ChalkLeePaginationBreak[]) {
+    return chooseChalkLeeBlankPages(editor, measured, withoutChalkLeeBlankPages(doc, measured, chalkLeeTrailingBlankLines(doc),
+      layout.appearance.page.marginsPt.bottom * 4 / 3 - 8));
+  }
+  function sizeSurface(pages: number) {
+    const margins = layout.appearance.page.marginsPt;
+    surface.style.minHeight = (pages * stride() - DOCUMENT_PAGE_GAP_PX - (margins.top + margins.bottom) * 4 / 3) + "px";
+  }
+
   function update(next: ChalkLeeDocument, report: Publish) {
     if (!live() || suspended) return;
     layout = next;
@@ -222,7 +233,16 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       tiles = new PaperTiles();
       activeDoc = undefined;
     }
-    if (activeDoc === doc) return;
+    if (activeDoc === doc) {
+      // The caret came to or left the empty lines at the end: only their page appears or goes.
+      if (geometry?.doc === doc && geometry.through === doc.childCount && chalkLeeBlankPagesChanged(editor)) {
+        geometry = { ...geometry, breaks: writtenBreaks(doc, geometry.measured) };
+        sizeSurface(geometry.breaks.length + 1);
+        publish(geometry.breaks.length + 1, true);
+        draw(true);
+      }
+      return;
+    }
     activeDoc = doc;
     const token = ++revision;
     const current = () => live() && token === revision && editor.state.doc === doc && !suspended;
@@ -248,11 +268,11 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
         if (!complete && geometry && through < geometry.through) return;
         // The measurement overlap extends at most eight blocks into a neighbour.
         const changedAt = offsets[Math.max(0, unchanged - 8)];
-        const breaks = restored ?? paginatePaperRows(rows, modelHeight, scale, paper, previous?.breaks, changedAt);
+        const measured = restored ?? paginatePaperRows(rows, modelHeight, scale, paper, previous?.measured, changedAt);
+        const breaks = complete ? writtenBreaks(doc, measured) : measured;
         const refresh = !geometry || geometry.doc !== doc || last >= geometry.breaks.length - 1;
-        geometry = { doc, offsets, through, breaks };
-        const margins = layout.appearance.page.marginsPt;
-        surface.style.minHeight = ((breaks.length + 1) * stride() - DOCUMENT_PAGE_GAP_PX - (margins.top + margins.bottom) * 4 / 3) + "px";
+        geometry = { doc, offsets, through, breaks, measured };
+        sizeSurface(breaks.length + 1);
         if (complete) paper.removeAttribute("data-paginating");
         publish(breaks.length + 1, complete);
         if (complete || refresh || first < 0) draw(true);
@@ -262,7 +282,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
           if (requested.top === scroll.scrollTop) reveal(requested.pos);
           else requested = undefined;
         });
-        return breaks;
+        return measured;
       }, !geometry || geometry.through < geometry.doc.childCount);
     }
     void waitForInput().then(() => {

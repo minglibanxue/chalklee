@@ -6,6 +6,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
@@ -260,11 +261,20 @@ export function reflowChalkLeeColumns(
   const rect = content.getBoundingClientRect();
   const margins = document.appearance.page.marginsPt;
   const size = { width: rect.width / scale, height: rect.height / scale };
-  return {
-    size,
-    pageCount: chalkLeeColumnPageCount(size.height, pageSizePx(document).height,
-      (margins.top + margins.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX)
-  };
+  const pages = (height: number) => chalkLeeColumnPageCount(height, pageSizePx(document).height,
+    (margins.top + margins.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX);
+  const pageCount = pages(size.height);
+  return { size, pageCount: chooseChalkLeeBlankPages(editor, pageCount, Math.min(pageCount, pages(writtenColumnHeight(editor, content, rect.top, before) / scale))) };
+}
+
+/** How far down the sheets the columns are written, above the empty lines the paper ends in. Pages asked for there stay. */
+function writtenColumnHeight(editor: Editor, content: HTMLElement, top: number, before: ReadonlyMap<number, HTMLElement>) {
+  const doc = editor.state.doc, lines = chalkLeeTrailingBlankLines(doc);
+  if (!lines?.from || lines.to < doc.content.size || Array.from(before.keys()).some(pos => pos >= lines.from)) return Infinity;
+  const last = doc.resolve(lines.from).nodeBefore;
+  const host = editor.view.nodeDOM(lines.from - (last?.nodeSize ?? 0));
+  if (last?.type.name === "pageBreak" || !(host instanceof HTMLElement) || host.parentElement !== content) return Infinity;
+  return Math.max(...Array.from(host.getClientRects(), rect => rect.bottom)) - top;
 }
 
 // Native columns already reflow the rest of the paper. A replacement
@@ -486,9 +496,11 @@ export function measureChalkLeePagination(
   const firstPageStart = (firstBroken - 1) * contentHeight;
   // The whole-paper walk can translate cached lines too. Their rounded edges
   // need the same fit check as lines shifted after a single-block edit.
-  const breaks = measurement === "edit" && cache?.flow
+  const measured = measurement === "edit" && cache?.flow
     ? paginateChalkLeeMeasuredBlock(editor, content, safeScale, contentHeight, firstPageStart, items, cache, cache.flow, !!local)
     : paginateChalkLeeFlow(items, contentHeight, items.length, firstPageStart);
+  const breaks = chooseChalkLeeBlankPages(editor, measured,
+    withoutChalkLeeBlankPages(editor.state.doc, measured, chalkLeeTrailingBlankLines(editor.state.doc), marginBottomPx - 8));
   const singleColumn = (document.appearance.page.columnCount ?? 1) <= 1;
   const doc = editor.state.doc;
   let rootBoundaries: Set<number> | undefined;
