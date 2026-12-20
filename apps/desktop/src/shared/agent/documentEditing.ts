@@ -1,6 +1,7 @@
 import { chalkLeeCategoryName, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle } from "../document/tableLooks";
+import { chalkLeeColumnLayout } from "../document/columnLayout";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
@@ -283,10 +284,12 @@ export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[
 /**
  * Replace a heading, paragraph or table, or change words inside any block (a question too, or the whole document without an id).
  * Boxes: wrap blocks that follow one another into a box, change a box's title or style, or unwrap it and keep its content.
+ * Pictures: align them all, or those named, as their toolbar does.
  * Questions: merge material and the questions after it into one question, or split such a question again.
  */
 export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: string; find: string; replace: string }
   | { wrap: string[]; kind?: string; label?: string; style?: string }
+  | { pictures: "all" | string[]; align: ChalkLeePictureAlign }
   | { merge: string[] }
   | { id: string; split: true }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; look?: AgentBlockLook | null }
@@ -313,6 +316,10 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
     if ("wrap" in edit) {
       wrapAgentBox(next, edit);
       replaced++;
+      continue;
+    }
+    if ("pictures" in edit) {
+      replaced += alignAgentPictures(next, edit.pictures, edit.align);
       continue;
     }
     if ("merge" in edit) {
@@ -399,6 +406,63 @@ function pruneAnchors(document: ChalkLeeDocument): ChalkLeeDocument {
 }
 
 /** What a framed block is by its kind: the one named, else the one its title says, in the look the paper has for it. */
+export type ChalkLeePictureAlign = "left" | "center" | "right";
+const ALIGNED_REGIONS = ["questionStem", "questionMaterial", "questionAnswer", "questionAnalysis"];
+
+/**
+ * Aligns pictures as the buttons on their toolbar do, on the picture or the line it stands in. "all" is the pictures on
+ * lines of their own; those wrapped by text, shown side by side or dragged to a place keep it, and so do those in options
+ * and table cells. Returns how many stood elsewhere.
+ */
+function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readonly string[], align: ChalkLeePictureAlign) {
+  const named = pictures === "all" ? null : new Set(pictures), found = new Set<string>();
+  const width = chalkLeeColumnLayout(document.appearance.page).widthPt - 24;
+  let eligible = 0, changed = 0;
+  const set = (node: any, attrs: Record<string, unknown>) => {
+    eligible++;
+    if (!node.attrs.insetPt && Object.entries(attrs).every(([name, value]) => node.attrs[name] === value)) return;
+    node.attrs = { ...node.attrs, ...attrs };
+    // Back to the edge from where it was dragged to, as the buttons do.
+    delete node.attrs.insetPt;
+    changed++;
+  };
+  const ownLine = (node: any) => node.type === "paragraph" && onlyPictures(node) && !node.content.some((child: any) => child.type === "graphic");
+  // Pictures one after another, left to the paper, are shown side by side where they fit.
+  const beside = (nodes: any[], index: number) => {
+    const loose = (node: any) => node?.type === "image" && node.attrs.layout == null && !node.attrs.imagePairId && (node.attrs.textAlign ?? "center") === "center"
+      && node.attrs.spaceBeforePt == null && node.attrs.spaceAfterPt == null && node.attrs.widthPt > 0;
+    return loose(nodes[index]) && [nodes[index - 1], nodes[index + 1]].some(other => loose(other) && other.attrs.widthPt + nodes[index].attrs.widthPt + 12 <= width);
+  };
+  const visit = (parent: any) => (parent.content ?? []).forEach((node: any, index: number) => {
+    if (node.type === "image") {
+      const { id, layout, imagePairId, insetPt } = node.attrs, wrapped = layout === "wrap-left" || layout === "wrap-right";
+      if (named?.has(id)) {
+        found.add(id);
+        if (imagePairId) throw new Error(`图片 ${id} 与相邻题的图并排，没有单独的对齐。`);
+        if (wrapped && align === "center") throw new Error(`图片 ${id} 是文字绕排，只能在左侧或右侧。`);
+        set(node, wrapped ? { layout: `wrap-${align}` } : { textAlign: align });
+      } else if (!named && !imagePairId && !wrapped && !insetPt && !(ALIGNED_REGIONS.includes(parent.type) && beside(parent.content, index))) set(node, { textAlign: align });
+      return;
+    }
+    if (named) {
+      const inside = (node.content ?? []).filter((child: any) => child.type === "imageInline" && named.has(child.attrs.id)).map((child: any) => child.attrs.id);
+      if (inside.length || named.has(node.attrs?.id) && ownLine(node)) {
+        for (const id of [...inside, node.attrs?.id]) found.add(id);
+        if (!ownLine(node)) throw new Error(`图片 ${inside[0]} 夹在文字里，没有单独的对齐。`);
+        set(node, { textAlign: align });
+        return;
+      }
+    } else if (node.type === "option" || node.type === "tableCell") return;
+    else if (ownLine(node)) { set(node, { textAlign: align }); return; }
+    visit(node);
+  });
+  visit(document.content);
+  const missing = named && [...named].find(id => !found.has(id));
+  if (missing) throw new Error(`找不到图片 ${missing}，请重新读取文档；要对齐全部图片时 pictures 写 "all"。`);
+  if (!eligible) throw new Error("文档里没有单独成行的图片：文字绕排、并排、拖动过位置的和选项、表格里的图不在“全部”之内，要改时写图片 id。");
+  return changed;
+}
+
 function boxKindAttrs(document: ChalkLeeDocument, named: string | undefined, label: string | undefined) {
   const kind = named === undefined ? null : chalkLeeKindName(named);
   if (named !== undefined && !kind) throw new Error("kind 用 1–20 个字的名称，如 知识要点、方法、注意、学习目标。");

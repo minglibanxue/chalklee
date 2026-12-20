@@ -183,6 +183,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 知识、题目种类和图形
 
+- **图片对齐**：`content_update` 的 `{pictures: "all", align: "left" | "center" | "right"}` 把单独成行的图片统一居左、居中或居右；文字绕排、并排、拖动过位置的和选项、表格中的图片不变。`pictures` 写图片 id 的数组时只改这几张。对齐记在图片上，优先于文档 CSS，不需要用 CSS 对齐图片。
 - **段落用途**：`content_update` 的 `{id, role}` 标明段落或标题的用途，供 CSS 按 `[data-role]` 设计样式。
 - **知识和带框的正文**：知识要点、方法、注意、易错提醒等知识是一个带 `kind` 的框，能在题库的“知识”中搜到；学习目标、说明同样可以有框，但属于正文，不进题库。`content_insert` 插入 `{"type": "box", "kind": "方法", "label?": "…", "body": […]}`；`content_update` 用 `{wrap: [ids], kind?, label?, style?}` 把正文中相连的段落、公式、表格或图片原样设为一块，用 `{id, kind?, label?, style?}` 改种类、印出的名称或样子，用 `{id, unwrap: true}` 变回正文并保留内容。`label` 省略时印种类的名称，`""` 不印；样子省略时跟着文档里同种类的，文档还没有这一种时按模板配。标题和题目留在外面，框不能嵌套。框样式设 `frame.numbered: true` 时，同一标题的框编为“方法1”“方法2”。
 - **题目的种类**：用 `question_update` 的 `attrs.category` 写种类的名称，如“例题”“练习”“变式”“跟踪训练”，文档里没有的按这个名称新增，`null` 或“普通题”是普通题。普通题以外的种类各自编号，例题默认印“例1”、练习印“练习1”；每一种的题号前缀、样子和外框由文档的样式表定，不要把一道题单独放进框。`document_outline` 给出普通题以外的题的 `category`。

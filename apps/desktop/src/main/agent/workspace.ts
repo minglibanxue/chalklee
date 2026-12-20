@@ -59,6 +59,7 @@ export interface TagChange { questionId: string; before: string[]; after: string
 /** A block edit as the tools receive it: a replacement in the concise content format, or words to change. */
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
   | { wrap: string[]; kind?: string; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
+  | { pictures: "all" | string[]; align: "left" | "center" | "right" }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }

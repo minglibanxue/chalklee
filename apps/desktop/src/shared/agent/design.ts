@@ -171,7 +171,7 @@ export const AGENT_DESIGN_GUIDE = {
     "[data-chalklee-frame-label]": "框的标题，即知识等印出的名称（不填色的标题可用 CSS 调整文字）",
     "[data-chalklee-table]": "表格，可设置 td、tr 的边框、底色和内边距（单元格都是 td，没有 th）",
     "[data-chalklee-table] tr[data-repeat-header]": "表格的列标题行（插入时写了 \"header\":true），跨页时续页重复的那一行也会选中",
-    "[data-chalklee-image], [data-chalklee-image-caption]": "配图和图注",
+    "[data-chalklee-image], [data-chalklee-image-caption]": "配图和图注。图片居左、居中、居右用 content_update 的 pictures，不写 CSS；只有编辑模板时才用 CSS 定默认位置（要加 !important），单独对齐过的图不跟随它",
     "[data-chalklee-inline-math], [data-chalklee-block-math]": "公式外围样式；保留数学字体",
     "[data-chalklee-answer-lines], [data-chalklee-answer-line]": "作答横线及其中的一行",
     '[data-role="subtitle"]': "标了用途的段落或标题（subtitle 副标题、byline 作者与日期、lead 导语、key 重点句、note 说明、quote 引文）；按用途写的样式随模板带到其他文档",
