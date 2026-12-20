@@ -231,7 +231,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   // analyses; 普通题's are the paper's own, which the others start from. How parts are numbered, options laid out and what
   // is printed after a number is set for all of them together under these.
   const questionRows = <>
-    {styleRows("题目", categories, undefined, true)}
+    {styleRows("题目种类", categories, undefined, true)}
     <section className="chalklee-inspector-section" aria-label="题目通用">
       <header><strong>题目通用</strong></header>
       <div className="chalklee-property-card">
