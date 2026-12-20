@@ -42,6 +42,18 @@ describe("合成一道题", () => {
     expect(ids(part(part(group, "subQuestionList").content![1], "questionStem").content)).toEqual(["m2", "q12-p"]);
   });
 
+  it("makes questions numbered (1)(2) the parts of one question with a number of its own", () => {
+    const parts = () => [question("a", "(1)"), question("b", "（2）")];
+    expect(merged([paragraph("m", "如图"), ...parts()]).attrs?.number).toEqual({ mode: "auto" });
+    expect(part(merged([paragraph("m", "如图"), ...parts()]), "subQuestionList").content!.map(sub => sub.attrs?.number)).toEqual([{ mode: "fixed", label: "(1)" }, { mode: "fixed", label: "（2）" }]);
+    const written = merged([paragraph("m", "15. 如图"), ...parts()]);
+    expect(written.attrs?.number).toEqual({ mode: "fixed", label: "15" });
+    expect(part(written, "questionMaterial").content![0].content).toEqual([{ type: "text", text: "如图" }]);
+    expect(merged([paragraph("m", "3.14 是近似值"), ...parts()]).attrs?.number).toEqual({ mode: "auto" });
+    // Parts left over from a question, or the paper's own numbers, are not a whole one.
+    expect(merged([paragraph("m", "如图"), question("b", "(2)"), question("c", "(3)")]).attrs?.number).toEqual({ mode: "continue" });
+  });
+
   it("passes the notes of the questions to the group after their numbers", () => {
     const group = merged([question("q7", "7", { note: "3 班错得多" }), question("q8", "8")]);
     expect(group.attrs?.note).toBe("第 7 题：3 班错得多");

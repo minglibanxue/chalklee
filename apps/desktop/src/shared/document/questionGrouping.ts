@@ -80,7 +80,8 @@ export type ChalkLeeMergeResult = { group: ChalkLeeGroupingBlock } | { reason: s
  * 合成一道题: blocks that follow one another in the body or a box, ending with a question, become one group.
  * What comes before the first question is the group's material; whatever lies between two questions goes at the
  * start of the later one's stem, so nothing changes its order. The questions become subquestions with the numbers
- * they had; a note of theirs passes to the group after their name, as a subquestion has none.
+ * they had; a note of theirs passes to the group after their name, as a subquestion has none. Questions numbered
+ * (1)(2)(3) are the parts of one question, which takes a number of its own: the one its material opens with, or the next.
  *
  * A group that continues the paper's numbers gives up its own place: the first among the blocks is the one the
  * others join, keeping its id, answer and analysis; a later one's material goes before its first subquestion and
@@ -161,6 +162,24 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
   return { group };
 }
 
+/** Whether questions are numbered (1), (2), (3)… from the first, as the parts of one question are. */
+function areParts(questions: readonly ChalkLeeGroupingBlock[]) {
+  return questions.every((question, index) => {
+    const number = question.attrs?.number as { mode?: string; label?: string } | undefined;
+    return number?.mode === "fixed" && number.label?.trim().match(/^[（(]\s*(\d{1,2})\s*[)）]$/)?.[1] === String(index + 1);
+  });
+}
+
+/** The number written at the start of a question's material, as in "15. 如图", taken out of its words; automatic without one. */
+function takeNumber(material: readonly ChalkLeeGroupingBlock[]) {
+  const first = material[0]?.type === "paragraph" ? material[0].content?.[0] : undefined;
+  const written = first?.type === "text" ? String(first.text).match(/^\s*(\d{1,3})\s*[.．、](?!\d)\s*/) : null;
+  if (!written || String(first!.text).length === written[0].length && material[0].content!.length === 1) return { mode: "auto" };
+  if (String(first!.text).length === written[0].length) material[0].content!.shift();
+  else first!.text = String(first!.text).slice(written[0].length);
+  return { mode: "fixed", label: written[1] };
+}
+
 /** A new group of `questions` under `material`, their notes passed on to it. */
 function makeGroup(questions: ChalkLeeGroupingBlock[], material: ChalkLeeGroupingBlock[], createId: () => string, label: (block: ChalkLeeGroupingBlock) => string): ChalkLeeGroupingBlock {
   const notes: string[] = [];
@@ -172,7 +191,7 @@ function makeGroup(questions: ChalkLeeGroupingBlock[], material: ChalkLeeGroupin
   });
   return {
     type: "questionGroup",
-    attrs: withNote({ id: createId(), number: { mode: "continue" } }, notes),
+    attrs: withNote({ id: createId(), number: areParts(questions) ? takeNumber(material) : { mode: "continue" } }, notes),
     content: [
       { type: "questionMaterial", attrs: { id: createId() }, content: material.length ? material : [{ type: "paragraph", attrs: { id: createId() } }] },
       { type: "subQuestionList", attrs: { id: createId() }, content: subquestions }
