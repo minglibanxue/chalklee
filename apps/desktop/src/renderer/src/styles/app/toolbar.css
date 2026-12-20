@@ -441,7 +441,7 @@
   top: calc(100% + 6px);
   left: 0;
   min-width: 100%;
-  max-height: min(360px, calc(100vh - 100px));
+  max-height: min(360px, calc(100dvh - 100px));
   box-sizing: border-box;
   overflow-x: hidden;
   overflow-y: auto;

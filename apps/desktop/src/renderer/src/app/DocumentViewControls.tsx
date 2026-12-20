@@ -319,9 +319,22 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     pendingPageTimerRef.current = window.setTimeout(clearPendingPage, 2500);
   }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
 
+  const barRef = useRef<HTMLDivElement>(null);
+  const versions = state.paperView ? outputHasVersions({ ...state.solutionsPresent ?? { answers: false, analysis: false }, notes: Boolean(state.notesPresent) }) : null;
+  const striped = typeof state.showQuestionStripes === "boolean";
+  usePopoverLayoutEffect(() => {
+    const bar = barRef.current, room = bar?.parentElement;
+    if (!pages || !bar || !room || typeof ResizeObserver === "undefined") return;
+    const fit = () => fitViewControls(bar);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(room);
+    return () => observer.disconnect();
+  }, [pages, controller, activeFileId, state.pageCount, versions, striped]);
+
   if (file && isMarkdownKind(file.extension) && !original) return null;
   const controls = (
-    <div className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
+    <div ref={barRef} className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">
         <button type="button" title="上一页" aria-label="上一页" disabled={!controller || displayedPage <= 1} onClick={() => stepPage(-1)}><ChevronLeft size={12} /></button>
         <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={state.partialPages ? `正在分页，已排好 ${state.pageCount} 页` : `第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.partialPages ? "正在分页…" : state.pageCount || "—"}</span>
@@ -370,6 +383,16 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
   // The active tab creates a stacking context. Keep the floating controls in it alongside the outline rail.
   const host = pages && file?.extension === "chalklee" ? controller?.scrollElement?.()?.parentElement : null;
   return host ? createPortal(controls, host) : controls;
+}
+
+/** What steps aside, in turn, where the bar is wider than the paper's pane: the slider, whose buttons and percentage
+ * stay, then the stripes. Fitting the page's width and presenting, at its end, are always in reach. */
+function fitViewControls(bar: HTMLElement) {
+  delete bar.dataset.room;
+  for (const room of ["tight", "tightest"]) {
+    if (bar.scrollWidth <= bar.clientWidth) return;
+    bar.dataset.room = room;
+  }
 }
 
 /** The zoom percentage, typed in: Enter or leaving the field applies it (25–200), Esc keeps the current zoom. */

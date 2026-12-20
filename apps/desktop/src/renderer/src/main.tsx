@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { App } from "./app/App";
 import { WindowControls } from "./app/WindowControls";
 import { installBrowserApi } from "./app/browserApi";
+import { fitTouchScreen } from "./app/touchScreen";
 import { applyTheme, loadThemePreference, resolveAppearance } from "./theme/themes";
 import { installQuestionKindUpgrade } from "../../shared/questionBank/settleTypes";
 // The latest prototype remains the visual source of truth for the product shell.
@@ -17,6 +18,7 @@ const browserDocumentOnly = !window.chalkLee && /^https?:$/.test(location.protoc
   && new URLSearchParams(location.search).has("file")
   && new URLSearchParams(location.search).get("view") !== "workspace";
 const browserAccess = installBrowserApi();
+if (browserAccess === "local" || browserAccess === "remote") fitTouchScreen();
 installQuestionKindUpgrade();
 
 window.addEventListener("error", (event) => {

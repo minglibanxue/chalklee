@@ -224,7 +224,7 @@ html {
   top: calc(100% + 8px);
   right: -36px;
   width: 248px;
-  max-height: min(420px, calc(100vh - 78px));
+  max-height: min(420px, calc(100dvh - 78px));
   overflow-x: hidden;
   overflow-y: auto;
   display: grid;

@@ -105,7 +105,7 @@
 }
 .figure-redraw-panel[data-expanded] {
   z-index: 181; inset: 0; margin: auto;
-  width: min(1160px, calc(100vw - 48px)); height: min(820px, calc(100vh - 48px));
+  width: min(1160px, calc(100vw - 48px)); height: min(820px, calc(100dvh - 48px));
   max-width: none; padding: 14px 16px; visibility: visible;
   box-shadow: 0 24px 80px rgb(var(--cm-theme-shadow-rgb) / .24), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .1);
 }
@@ -148,7 +148,7 @@
   background: var(--cm-ui-surface-soft); border: 0.5px solid var(--cm-ui-border); border-radius: 8px;
 }
 .figure-redraw-panel[data-expanded] .figure-redraw-picture { flex: none; margin: auto; max-width: none; }
-.figure-redraw-panel[data-expanded] .figure-redraw-picture:not([data-sized]) > img:first-child { max-width: 100%; max-height: calc(100vh - 260px); }
+.figure-redraw-panel[data-expanded] .figure-redraw-picture:not([data-sized]) > img:first-child { max-width: 100%; max-height: calc(100dvh - 260px); }
 .figure-redraw-picture > span { position: absolute; box-sizing: border-box; border-radius: 3px; pointer-events: none; }
 .figure-redraw-mark { border: 1.5px solid var(--cm-ui-danger-solid); }
 .figure-redraw-changed { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -254,7 +254,7 @@
 .figure-redraw-ask > .figure-redraw-send.stop { color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); box-shadow: inset 0 0 0 0.5px var(--cm-ui-border-strong); }
 
 .figure-batch {
-  display: flex; flex-direction: column; gap: 14px; width: min(880px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 48px));
+  display: flex; flex-direction: column; gap: 14px; width: min(880px, calc(100vw - 48px)); max-height: min(720px, calc(100dvh - 48px));
   box-sizing: border-box; padding: 18px 20px 16px; outline: 0;
   color: var(--cm-ui-text); background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border); border-radius: 14px;
   box-shadow: 0 24px 80px rgb(0 0 0 / .22); font-size: var(--cm-font-size-body);
@@ -281,7 +281,7 @@
 @media print { .figure-redraw-panel, .figure-redraw-backdrop { display: none !important; } }
 
 /* The picture questions were recognized from, moved by its head beside the paper. */
-.picture-original-panel { width: 440px; min-width: 280px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); gap: 8px; overflow: hidden; resize: both; }
+.picture-original-panel { width: 440px; min-width: 280px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); gap: 8px; overflow: hidden; resize: both; }
 .picture-original-panel > header { flex: none; cursor: grab; touch-action: none; user-select: none; }
 .picture-original-panel > header:active { cursor: grabbing; }
 .picture-original-view { flex: 1 1 auto; min-height: 0; max-height: 56vh; overflow: auto; background: #fff; border-radius: 4px; box-shadow: 0 0 0 0.5px var(--cm-ui-border); outline: 0; }

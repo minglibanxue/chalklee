@@ -3,7 +3,7 @@
 .ai-import-spinner { animation: ai-import-spin 1s linear infinite; }
 @keyframes ai-import-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ai-import-spinner { animation: none; } }
-.ai-import-dialog { width: min(540px, calc(100vw - 40px)); max-height: calc(100vh - 72px); overflow-y: auto; padding: 22px; border: 1px solid rgb(var(--cm-theme-shadow-rgb) / .16); border-radius: 15px; background: var(--cm-ui-surface); color: var(--cm-ui-text); box-shadow: 0 24px 90px rgb(0 0 0 / .22); }
+.ai-import-dialog { width: min(540px, calc(100vw - 40px)); max-height: calc(100dvh - 72px); overflow-y: auto; padding: 22px; border: 1px solid rgb(var(--cm-theme-shadow-rgb) / .16); border-radius: 15px; background: var(--cm-ui-surface); color: var(--cm-ui-text); box-shadow: 0 24px 90px rgb(0 0 0 / .22); }
 .ai-import-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .ai-import-dialog > header strong { font-size: var(--cm-font-size-body); }
 .ai-import-dialog button { border: 1px solid rgb(var(--cm-theme-shadow-rgb) / .15); border-radius: 7px; background: var(--cm-ui-surface); color: var(--cm-theme-accent-ink); padding: 7px 10px; cursor: pointer; font: inherit; font-size: var(--cm-font-size-small); }

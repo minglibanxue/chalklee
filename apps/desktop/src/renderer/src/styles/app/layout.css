@@ -462,7 +462,7 @@
   right: auto;
   bottom: 58px;
   left: 8px;
-  max-height: min(420px, calc(100vh - 110px));
+  max-height: min(420px, calc(100dvh - 110px));
 }
 
 /* Page, solutions and zoom float over the bottom-right of the middle, like a status line that only covers its corner. */
@@ -505,6 +505,8 @@
 .app-shell:not(.document-only-shell) .workspace-view-controls { max-width: calc(100% - 26px); }
 .app-shell:not(.document-only-shell) .workspace-view-controls .app-global-zoom-controls { flex: 0 1 auto; min-width: 0; }
 .app-shell:not(.document-only-shell) .workspace-view-controls .app-global-zoom-controls input[type="range"] { flex: 0 1 72px; width: 72px; min-width: 40px; }
+.workspace-view-controls[data-room] .app-global-zoom-controls input[type="range"],
+.workspace-view-controls[data-room="tightest"] .chalklee-global-visibility-controls > :is(.chalklee-paper-version ~ .chalklee-visibility-divider, .chalklee-paper-version ~ label) { display: none; }
 .workspace-view-controls .app-global-status-page-label { min-width: 38px; text-align: center; }
 
 @media print {
