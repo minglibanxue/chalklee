@@ -109,7 +109,12 @@ export const QUESTION_GRADES: ReadonlyArray<{ value: number; label: string; stag
 export const questionGradeLabel = (grade: number) => QUESTION_GRADES.find(entry => entry.value === grade)?.label ?? `${grade} 年级`;
 
 export interface QuestionBankOption { label: string; text: string }
-export interface QuestionBankSubQuestion { number: string; text: string }
+export interface QuestionBankSubQuestion {
+  number: string;
+  text: string;
+  /** The tags set on this subquestion itself; absent when it has none. They find its group like the group's own. */
+  tags?: string[];
+}
 
 /** One top-level question or question group. Text keeps formulas as `$latex$`. */
 export interface QuestionBankEntry {
@@ -141,6 +146,7 @@ export interface QuestionBankEntry {
   imageCount: number;
   score: number | null;
   difficulty: QuestionDifficulty | null;
+  /** The question's own tags, which a library edit writes back; a group's subquestions keep theirs (`subQuestions`). */
   tags: string[];
   /**
    * Exam years: a year tag on the question, else the year its own citation names, else the paper's own setting, else
@@ -1176,6 +1182,13 @@ export function keptQuestionTags(tags: readonly string[], years: readonly number
     ...(context.some(each => each.grade != null) ? [] : grades.flatMap(grade => QUESTION_GRADES.find(each => each.value === grade)?.label ?? []))])];
 }
 
+const nodeTags = (attrs: Record<string, unknown> | undefined): string[] =>
+  Array.isArray(attrs?.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
+
+/** The tags of a subquestion, with those of the subquestions inside it. */
+const subQuestionTags = (sub: JsonNode): string[] => [...new Set([...nodeTags(sub.attrs),
+  ...(region(sub, "subQuestionList")?.content ?? []).flatMap(subQuestionTags)])];
+
 /** `assetHashes` gives each picture's sha256 by asset id, so the same picture in another paper is known as such; `assetAspects` its height over width where the document does not say. */
 export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string; assetHashes?: ReadonlyMap<string, string>; assetAspects?: ReadonlyMap<string, number> }): QuestionBankEntry[] {
   const entries: QuestionBankEntry[] = [];
@@ -1227,7 +1240,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const stem = tidy(nodeText(region(node, group ? "questionMaterial" : "questionStem")));
       const subQuestions = subs.map(sub => {
         const options = optionsOf(sub).map(option => `${option.label}. ${option.text}`).join("　");
-        return { number: questionNumber(sub.attrs, placeOf(sub)), text: tidy([nodeText(region(sub, "questionStem")), options].filter(Boolean).join(" ")) };
+        const tags = subQuestionTags(sub);
+        return { number: questionNumber(sub.attrs, placeOf(sub)), text: tidy([nodeText(region(sub, "questionStem")), options].filter(Boolean).join(" ")), ...(tags.length ? { tags } : {}) };
       });
       // A group whose subquestions take the paper's numbers is known by them, as 33–36.
       const subNumbers = subQuestions.map(sub => sub.number).filter(Boolean);
@@ -1244,7 +1258,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const told = toldQuestionType(typed, nearest, course);
       const role = questionRoleOf(typed, nearest, course);
       const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
-      const tags: string[] = Array.isArray(attrs.tags) ? attrs.tags.filter((tag: unknown): tag is string => typeof tag === "string" && tag.length > 0) : [];
+      const tags = nodeTags(attrs);
       const context = questionContextOf(tags, attrs.citation, paper);
       const ownNote = questionNote(attrs.note);
       const citation = questionCitation(attrs.citation) ?? paperCitation;
@@ -1301,7 +1315,7 @@ export interface IndexedQuestion extends QuestionBankEntry {
   readEntry?(): QuestionBankEntry;
   scoreTokens?(tokens: string[]): number;
   key: string;
-  /** Distinct tags other than year and grade tags, in their original order. */
+  /** Distinct tags other than year and grade tags, in their original order: the question's own, then its subquestions'. */
   topics: string[];
   search: { stem: string; options: string; subQuestions: string; solution: string; meta: string };
   /** What copies of one question share: `text` is the letters outside formulas, `values` the digits and formulas in order. */
@@ -1314,7 +1328,8 @@ export const questionBankKey = (path: string, questionId: string) => `${path}\u0
 
 export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestion {
   const key = questionBankKey(entry.path, entry.questionId);
-  const tags = entry.tags.length > 1 ? new Set(entry.tags) : entry.tags;
+  const subTags = entry.subQuestions.flatMap(sub => sub.tags ?? []);
+  const tags = entry.tags.length + subTags.length > 1 ? new Set([...entry.tags, ...subTags]) : [...entry.tags, ...subTags];
   const topics: string[] = [];
   for (const tag of tags) if (!isQuestionContextTag(tag)) topics.push(tag);
   return {
@@ -1329,7 +1344,7 @@ export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestio
       subQuestions: normalizeQuestionText(entry.subQuestions.map(sub => sub.text).join(" ")),
       solution: normalizeQuestionText(`${entry.answer} ${entry.analysis}`),
       meta: normalizeQuestionText([
-        entry.section, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.note ?? "", entry.citation ?? "", entry.tags.join(" "), entry.years.join(" "),
+        entry.section, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.note ?? "", entry.citation ?? "", [...tags].join(" "), entry.years.join(" "),
         ...entry.grades.flatMap(grade => { const info = QUESTION_GRADES.find(item => item.value === grade); return info ? [info.label, ...info.aliases] : []; })
       ].join(" "))
     }
@@ -1630,7 +1645,7 @@ function tagUnitSets(units: string[][]) {
 }
 
 function matchesTags(group: GroupedQuestion, filters: QuestionBankFilters) {
-  if (filters.tags?.length && !filters.tags.every(tag => group.tags.includes(tag))) return false;
+  if (filters.tags?.length && !filters.tags.every(tag => group.topics.includes(tag) || group.tags.includes(tag))) return false;
   if (filters.untagged && group.topics.length) return false;
   if (!filters.tagUnits?.length) return true;
   const met = (unit: Set<string>) => group.topics.some(tag => unit.has(tag));
@@ -1695,7 +1710,7 @@ export function storedQuestionBankEntry(question: IndexedQuestion): QuestionBank
 export function publicQuestionBankEntry(question: IndexedQuestion): QuestionBankEntry {
   const entry = storedQuestionBankEntry(question);
   return { ...entry, tags: [...entry.tags], figures: [...entry.figures], years: [...entry.years], grades: [...entry.grades],
-    options: entry.options.map(option => ({ ...option })), subQuestions: entry.subQuestions.map(sub => ({ ...sub })), paper: { ...entry.paper },
+    options: entry.options.map(option => ({ ...option })), subQuestions: entry.subQuestions.map(sub => ({ ...sub, ...(sub.tags ? { tags: [...sub.tags] } : {}) })), paper: { ...entry.paper },
     copiedFrom: entry.copiedFrom && { ...entry.copiedFrom },
     ...(entry.autoContext ? { autoContext: { years: [...entry.autoContext.years], grades: [...entry.autoContext.grades] } } : {}),
     ...(entry.solutionState ? { solutionState: { ...entry.solutionState } } : {}) };
@@ -1709,6 +1724,7 @@ interface QuestionGroup {
   copies: IndexedQuestion[];
   /** Every copy's tags, so a tag added in any paper finds the question. */
   tags: string[];
+  /** Their topics, those of subquestions among them. */
   topics: string[];
   /** Exams the question came from: originals only, unless every copy came from the bank. */
   years: number[];
@@ -1819,6 +1835,13 @@ function shownCopy(group: GroupedQuestion, copy: IndexedQuestion): QuestionBankE
     entry.grades = group.grades;
     entry.autoContext = group.autoContext;
     entry.difficulty ??= group.difficulty;
+    // A subquestion tagged in another paper says so here too.
+    if (group.topics.some(tag => !copy.topics.includes(tag) && !entry.tags.includes(tag))) for (const other of group.copies) {
+      if (other === copy || other.subQuestions.length !== entry.subQuestions.length) continue;
+      other.subQuestions.forEach(({ tags }, index) => {
+        if (tags) entry.subQuestions[index].tags = [...new Set([...entry.subQuestions[index].tags ?? [], ...tags])];
+      });
+    }
   }
   return entry;
 }
@@ -1896,7 +1919,7 @@ export function questionCategoryByName(document: ChalkLeeDocument, patch: Questi
 export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; category: ChalkLeeQuestionCategory | null }
 
 export function questionAttributeValues(attrs: Record<string, unknown> | undefined): QuestionAttributeValues {
-  const tags = Array.isArray(attrs?.tags) ? attrs.tags.filter((tag): tag is string => typeof tag === "string" && tag.length > 0) : [];
+  const tags = nodeTags(attrs);
   const difficulty = attrs?.difficulty, category = attrs?.category;
   return {
     tags: tags.length ? tags : null,
@@ -2270,7 +2293,9 @@ export function prepareQuestionBankSearch(
     }
     // Tags combine: each count is what adding that tag to the chosen ones would show.
     if (!misses) {
-      countEach(tagCounts, group.tags);
+      countEach(tagCounts, group.topics);
+      // A year or grade tag asked for is none of its topics.
+      for (const tag of request.tags ?? []) if (!group.topics.includes(tag)) count(tagCounts, tag);
       if (identity) continue;
       let latestModifiedAt = 0;
       if (sort === "recent") {

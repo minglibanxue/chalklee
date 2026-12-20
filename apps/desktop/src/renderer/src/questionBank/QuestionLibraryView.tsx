@@ -3,7 +3,6 @@ import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, Che
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS,
-  isQuestionContextTag,
   type QuestionBankCount,
   type QuestionBankLocation,
   type QuestionBankResult,
@@ -22,7 +21,7 @@ import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote"
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
 import { contentEditText, flushQuestionCardEdit } from "./questionCardEdits";
 import { QUESTION_CARD_FOLD_BEYOND, QUESTION_CARD_FOLD_HEIGHT, QUESTION_CARD_UNFOLD_ROOM, hitsOnlyInSolutions, knownQuestionPaperHeight, questionPaperHeightKey } from "./questionCardFold";
-import { insertAfterQuestionLabel, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
+import { insertAfterQuestionLabel, knowledgeBasketItems, questionBankHighlight, questionCardTags, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight } from "./questionPresentation";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
@@ -1099,7 +1098,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   const shown = paperHeight * (cardRoom && widthPx ? Math.min(1, cardRoom / widthPx) : 1);
   const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? held.current.height
     : BODY_INSET + (foldLong && shown > QUESTION_CARD_FOLD_BEYOND ? QUESTION_CARD_FOLD_HEIGHT + QUESTION_CARD_UNFOLD_ROOM : shown);
-  const topics = item.tags.filter(tag => !isQuestionContextTag(tag));
+  const cardTags = questionCardTags(item);
   const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
     || (!item.writing && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
   const canConfirmAi = !editing && reviewAi && Boolean(item.solutionState?.ai);
@@ -1264,9 +1263,9 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       ) : null}
       {/* Untagged questions show no tags here; the tag tree's "未打标签" row gathers them. The answer and analysis open
           from the foot, under the question they belong to; a question without them says so, quietly, in the same place. */}
-      {topics.length || !editing ? <footer className="question-card-foot">
-        {topics.map(tag => (
-          <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{tag}</button>
+      {cardTags.length || !editing ? <footer className="question-card-foot">
+        {cardTags.map(({ tag, numbers }) => (
+          <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{numbers ? <span className="question-card-tag-number">{numbers}</span> : null}{tag}</button>
         ))}
         {editing ? null : hasSolutions ? (
           <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>

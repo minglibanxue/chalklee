@@ -65,7 +65,7 @@ import {
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
 // Earlier indexes can omit whole questions previously embedded in a solution.
-const CACHE_VERSION = 25;
+const CACHE_VERSION = 26;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
 const KNOWLEDGE_RULE = 3;
 const BASKET_VERSION = 1;
@@ -649,16 +649,16 @@ export class QuestionBankIndex {
     return resolved;
   }
 
-  /** Documents with questions carrying any of these tags, as last indexed, and how many such questions each has. */
   /** Saved ChalkLee documents with a note, for finding a document by what the teacher wrote about it. */
   documentNotes(): Array<{ path: string; note: string }> {
     return [...this.documents].flatMap(([filePath, document]) => document.note ? [{ path: filePath, note: document.note }] : []);
   }
 
+  /** Documents with questions carrying any of these tags, on a subquestion too, as last indexed, and how many such questions each has. */
   documentsWithTags(tags: readonly string[]): Array<{ path: string; questions: number }> {
     const wanted = new Set(tags);
     return [...this.documents].flatMap(([filePath, document]) => {
-      const questions = document.questions.filter(question => question.tags.some(tag => wanted.has(tag))).length;
+      const questions = document.questions.filter(question => question.tags.some(tag => wanted.has(tag)) || question.topics.some(tag => wanted.has(tag))).length;
       return questions ? [{ path: filePath, questions }] : [];
     });
   }

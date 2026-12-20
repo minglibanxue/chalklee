@@ -546,6 +546,7 @@
 }
 .question-card-tag-icon { flex: none; color: var(--cm-ui-subtle); }
 .question-card-tag:hover > .question-card-tag-icon { color: inherit; }
+.question-card-tag-number { flex: none; color: var(--cm-ui-subtle); font-variant-numeric: tabular-nums; }
 .question-card-foot > .question-card-tag:first-child { margin-left: -6px; }
 .question-card-solutions {
   flex: none; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px;

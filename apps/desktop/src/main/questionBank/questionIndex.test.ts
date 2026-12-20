@@ -327,7 +327,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(25);
+    expect(cache.version).toBe(26);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -342,7 +342,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(25);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(26);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -818,6 +818,26 @@ describe("workspace question bank index", () => {
     expect(await reopened.readTagTree()).toEqual(saved);
     reopened.close();
     await expect(reopened.writeTagTree({ groups: [], tags: [] })).rejects.toThrow("尚未打开工作区");
+  });
+
+  it("finds a question by a tag set on one of its subquestions, also once reopened from the cache", async () => {
+    const paper = path.join(root, "高三", "力学卷.chalklee"), part = question("s2", "求小球的动能");
+    await writePaper(paper, [{ type: "questionGroup", attrs: { id: "g1", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "g1_m" }, content: [paragraph("g1_mp", text("小球从斜面顶端由静止滑下"))] },
+      { type: "subQuestionList", attrs: { id: "g1_list" }, content: [question("s1", "求小球的速度"), { ...part, attrs: { ...part.attrs, tags: ["动能定理"] } }] }
+    ] }]);
+    const check = (index: QuestionBankIndex) => {
+      const { items, facets } = index.search({ query: "", tagUnits: [["动能定理"]] });
+      expect(items.map(item => [item.questionId, item.tags, item.subQuestions.map(sub => sub.tags)])).toEqual([["g1", [], [undefined, ["动能定理"]]]]);
+      expect(facets.tagTree).toMatchObject({ untagged: 3, used: ["动能定理"] });
+      expect(index.search({ query: "动能定理" }).total).toBe(1);
+      // Renaming a tag looks for its papers here.
+      expect(index.documentsWithTags(["动能定理"])).toEqual([{ path: paper, questions: 1 }]);
+    };
+    const index = await openIndex();
+    check(index);
+    index.close();
+    check(await openIndex());
   });
 
   it("takes a question out of the library with every copy, leaving the documents as they are, and puts it back", async () => {

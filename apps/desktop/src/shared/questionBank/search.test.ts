@@ -655,6 +655,39 @@ describe("question bank search", () => {
       .toMatchObject({ tagUnits: [["a"], [], []], tagMatch: "any", untagged: false });
   });
 
+  it("finds a group by the tags of its subquestions, counted once and kept apart from its own", () => {
+    const part = (id: string, stem: string, tags?: string[]) => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...(tags ? { tags } : {}) }, content: [
+      { type: "questionStem", attrs: { id: `${id}_stem` }, content: [paragraph(`${id}_p`, text(stem))] }
+    ] });
+    const ramp = (id: string, own: string[] | undefined, ...parts: unknown[]) => ({ type: "questionGroup", attrs: { id, number: { mode: "auto" }, ...(own ? { tags: own } : {}) }, content: [
+      { type: "questionMaterial", attrs: { id: `${id}_m` }, content: [paragraph(`${id}_mp`, text("质量为 2 千克的小球从斜面顶端由静止滑下，斜面高 5 米"))] },
+      { type: "subQuestionList", attrs: { id: `${id}_list` }, content: parts }
+    ] });
+    const tagged = index(documentWith([
+      ramp("g1", ["力学"], part("a1", "求小球到达底端的速度", ["动能定理", "易错"]), part("a2", "求重力做的功", ["动能定理"])),
+      choice("q2", [text("下列说法正确的是")], ["1"])
+    ]), "卷1.chalklee");
+    const reprint = index(documentWith([
+      ramp("g3", undefined, part("c1", "求小球到达底端的速度"), part("c2", "求重力做的功", ["功"]))
+    ]), "卷2.chalklee");
+    const all = [...tagged, ...reprint];
+    assignDuplicateGroups(all);
+    const tagTree = { groups: [{ id: "k", name: "知识点", children: ["力学", "动能定理", "功"] }], tags: [] as string[] };
+    const run = (request: Parameters<typeof searchQuestionBank>[1]) => searchQuestionBank(all, request, { root: "/w", revision: 1, status, tagTree });
+    for (const request of [{ query: "动能定理" }, { query: "", tags: ["动能定理", "力学"] }, { query: "", tagUnits: [["易错"]] }, { query: "", tagUnits: [["功"]] }]) {
+      expect(run(request).items.map(item => item.questionId)).toEqual(["g1"]);
+    }
+    expect(run({ query: "", untagged: true }).items.map(item => item.questionId)).toEqual(["q2"]);
+    const { items, facets } = run({ query: "" });
+    expect(facets.tagTree).toMatchObject({ all: 2, untagged: 1, groups: [{ value: "k", count: 1 }] });
+    expect(Object.fromEntries(facets.tags.map(entry => [entry.value, entry.count]))).toEqual({ 力学: 1, 动能定理: 1, 易错: 1, 功: 1 });
+    // Its own tags are what a library edit writes back; the card names the subquestions the others are on, whichever paper tagged them.
+    expect(items[0].tags).toEqual(["力学"]);
+    expect(items[0].subQuestions.map(sub => [sub.number, sub.tags])).toEqual([["1", ["动能定理", "易错"]], ["2", ["动能定理", "功"]]]);
+    // The index itself is left as it was.
+    expect(tagged[0].subQuestions[1].tags).toEqual(["动能定理"]);
+  });
+
   it("lets a grade or year tag set that question's grade or year, ahead of the paper", () => {
     const review = documentWith([
       choice("r1", [text("复习一")], ["1"], { tags: ["初三", "2024年", "代数式"] }),

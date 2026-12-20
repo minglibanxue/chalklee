@@ -1,4 +1,4 @@
-import type { QuestionBankEntry, QuestionBankLocation, QuestionBasketItem } from "../../../shared/questionBank/search";
+import { isQuestionContextTag, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem } from "../../../shared/questionBank/search";
 
 /** What to highlight: raw query words in text, normalized tokens in formulas. */
 export interface QuestionBankHighlight { words: string[]; tokens: string[] }
@@ -16,6 +16,21 @@ export const questionLocationOf = (entry: QuestionBankEntry): QuestionBankLocati
 
 export const basketItemKey = (item: { relativePath: string; questionId: string; knowledgeId?: string }) =>
   item.knowledgeId ? `${item.relativePath}\u0000knowledge\u0000${item.knowledgeId}` : `${item.relativePath}\u0000${item.questionId}`;
+
+/**
+ * The tags a card shows, year and grade ones left out: the question's own, then those only its subquestions carry, with
+ * the numbers of the subquestions as papers print them: (1)(3), or 41、43 in a group numbered 41–45.
+ */
+export function questionCardTags(item: Pick<QuestionBankEntry, "number" | "tags" | "subQuestions">): Array<{ tag: string; numbers: string }> {
+  const own = [...new Set(item.tags)], parts = new Map<string, string[]>();
+  const continues = item.number.includes("–");
+  for (const { number, tags } of item.subQuestions) for (const tag of new Set(tags)) {
+    if (!own.includes(tag)) parts.set(tag, [...parts.get(tag) ?? [], ...(number ? [!continues && /^\d+$/.test(number) ? `(${number})` : number] : [])]);
+  }
+  const joined = (numbers: string[]) => numbers.join(numbers.every(number => /^[(（①-⑳⑴-⒇]/.test(number)) ? "" : "、");
+  return [...own.map(tag => ({ tag, numbers: "" })), ...[...parts].map(([tag, numbers]) => ({ tag, numbers: joined(numbers) }))]
+    .filter(({ tag }) => !isQuestionContextTag(tag));
+}
 
 /** The question the caret is in on the paper behind, which a question picked in the basket or the library can take the place of. */
 export interface QuestionReplaceTarget { id: string; label: string; path: string }
