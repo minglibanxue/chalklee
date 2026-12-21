@@ -1399,6 +1399,25 @@ function collectChalkLeeFlowItems(
       bottom: (bottom - contentTop - gapHeightAbove(bottom)) / scale });
   }
 
+  // A picture free to reach past its stem stays on its question's page: nothing breaks from the top of the question down
+  // to the bottom of the picture, beside whatever follows it there. Too tall for a page, it is left to the parts.
+  for (const figure of content.querySelectorAll<HTMLElement>("[data-chalklee-image][data-image-free]")) {
+    if (!figure.getClientRects().length) continue;
+    const question = figure.closest<HTMLElement>(".chalklee-question-object");
+    const from = question ? chalkLeeNodeStartPosition(editor, question, "question") : chalkLeeNodeStartPosition(editor, figure);
+    if (from == null) continue;
+    const top = flowRect(question ?? figure).top;
+    let bottom = flowRect(figure).bottom + (parseFloat(getComputedStyle(figure).marginBottom) || 0);
+    if (bottom - top > contentHeight) continue;
+    const forced = items.find(item => item.forced && item.pos > from)?.pos ?? Infinity;
+    const beside = items.filter(item => item.pos >= from && item.pos < forced && !item.forced && item.top < bottom);
+    if (!beside.length) continue;
+    for (const item of beside) bottom = Math.max(bottom, item.bottom);
+    if (bottom - top > contentHeight) continue;
+    items = items.filter(item => !beside.includes(item));
+    items.push({ pos: from, top, bottom });
+  }
+
   // Keep compact prompts together; longer passages and their subquestions use
   // the space already available instead of moving an almost full page as a unit.
   const groups: { from: number; to: number; top: number; bottom: number }[] = [];

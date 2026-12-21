@@ -6,9 +6,28 @@ export type ImagePlacement = {
   textAlign: ChalkLeeImageAlign;
   insetPt: number;
   offsetYPt: number;
+  /** Wrapped beside whatever is there, past its own region if need be: see `freeFloat`. */
+  free?: boolean;
 };
 
-type Dimensions = { widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number };
+type Dimensions = { widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number; freeFloat?: boolean | null; layout?: string | null };
+
+/** How far down a picture stands, kept within one page. */
+const imageDrop = (attrs: Dimensions) => `min(${attrs.offsetYPt}pt, max(0pt, var(--chalklee-page-content-height, 10000pt) - ${(attrs.heightPt || 0) + 12}pt))`;
+
+/** A picture free to reach past its region is a float of its own. */
+export const chalkLeeFreeFloat = (attrs: Dimensions) => Boolean(attrs.freeFloat && String(attrs.layout ?? "").startsWith("wrap-"));
+
+/**
+ * The holder of a picture free to reach past its region. Its distance down is an empty float before the picture, as
+ * wide as nothing: a margin on the picture would also narrow the options and frames above it, as their boxes keep clear
+ * of a float's whole margin. `data-image-free` names the side the holder floats on. Always every key, as the renderer
+ * only sets attributes.
+ */
+export function chalkLeeImageHolderAttributes(attrs: Dimensions): Record<string, string> {
+  const free = chalkLeeFreeFloat(attrs), side = attrs.layout === "wrap-left" ? "left" : "right";
+  return { "data-image-free": free ? side : "false", style: free && attrs.offsetYPt ? `--chalklee-image-drop: ${imageDrop(attrs)}` : "" };
+}
 
 /** The preview and the saved picture use the same box. Keep the image in the flow even
  * at a custom position, so the following question clears its whole height. */
@@ -20,7 +39,8 @@ export function imageBoxStyle(attrs: Dimensions, layout: ChalkLeeImageLayout, al
   const maxWidth = wrap ? "55%" : "100%";
   const available = attrs.widthPt ? `max(0pt, ${limit} - min(${maxWidth}, ${attrs.widthPt}pt))` : "50%";
   const gap = inset ? `min(${inset}pt, ${available})` : "0pt";
-  const top = layout !== "inline" && attrs.offsetYPt ? `min(${attrs.offsetYPt}pt, max(0pt, var(--chalklee-page-content-height, 10000pt) - ${(attrs.heightPt || 0) + 12}pt))` : "0pt";
+  const free = wrap && attrs.freeFloat;
+  const top = layout !== "inline" && attrs.offsetYPt && !free ? imageDrop(attrs) : "0pt";
   const left = alignment === "left", right = alignment === "right";
   return {
     width: "fit-content", textAlign: alignment,
@@ -31,7 +51,7 @@ export function imageBoxStyle(attrs: Dimensions, layout: ChalkLeeImageLayout, al
       : attrs.spaceBeforePt == null ? undefined : `${attrs.spaceBeforePt}pt`,
     marginBottom: wrap ? "6pt" : attrs.spaceAfterPt == null ? undefined : `${attrs.spaceAfterPt}pt`,
     // Only the part beside the picture excludes text. Full lines fit above it.
-    shapeOutside: wrap && attrs.offsetYPt ? `inset(${top} 0 0 0) margin-box` : undefined
+    shapeOutside: wrap && attrs.offsetYPt && !free ? `inset(${top} 0 0 0) margin-box` : undefined
   };
 }
 

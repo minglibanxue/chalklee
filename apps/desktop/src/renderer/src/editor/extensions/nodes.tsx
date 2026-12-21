@@ -15,6 +15,8 @@ import { afterPaperScroll, usePaperToolScale } from "../viewport";
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeStyleKeyFor, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
+import { chalkLeeImageHolderAttributes } from "../imagePlacement";
+import { chalkLeeNudgeSelectedImage } from "../imageDrag";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
 import { enterAdjacentChalkLeeInlineMath, requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
 import { chalkLeeMathNodeView } from "../mathNodeView";
@@ -190,6 +192,7 @@ export const ChalkLeeImageNode = Node.create({
     layout: { default: null, parseHTML: element => { const value = element.getAttribute("data-image-layout"); return value === "auto" ? null : value === "wrap-left" || value === "wrap-right" ? value : "block"; } },
     insetPt: { default: null, parseHTML: element => imageDistance(element, "data-image-inset") },
     offsetYPt: { default: null, parseHTML: element => imageDistance(element, "data-image-offset-y") },
+    freeFloat: { default: null, parseHTML: element => element.getAttribute("data-image-free") === "true" ? true : null },
     imagePairId: { default: null },
     redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
     widthPt: { default: null, parseHTML: element => element.hasAttribute("data-image-width") ? Number(element.getAttribute("data-image-width")) : null },
@@ -203,7 +206,16 @@ export const ChalkLeeImageNode = Node.create({
     ["img", { src: node.attrs.src, alt: node.attrs.alt ?? "", style: imageStyle(node.attrs) }],
     ...(node.attrs.caption ? [["figcaption", {}, node.attrs.caption]] : [])
   ],
+  addKeyboardShortcuts() {
+    const nudge = (dx: number, dy: number) => () => chalkLeeNudgeSelectedImage(this.editor, dx, dy);
+    return {
+      ArrowLeft: nudge(-1, 0), ArrowRight: nudge(1, 0), ArrowUp: nudge(0, -1), ArrowDown: nudge(0, 1),
+      "Shift-ArrowLeft": nudge(-10, 0), "Shift-ArrowRight": nudge(10, 0), "Shift-ArrowUp": nudge(0, -10), "Shift-ArrowDown": nudge(0, 10)
+    };
+  },
   addNodeView: () => ReactNodeViewRenderer(ChalkLeeImageView, {
+    // A picture placed beyond its region is held down by an empty float before it, which narrows nothing above it.
+    attrs: ({ node }) => chalkLeeImageHolderAttributes(node.attrs),
     // The renderer leaves out a change of decorations alone. A picture shown beside another one is drawn away from its
     // place in the text, so it has to be told that it is selected.
     update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
@@ -517,7 +529,7 @@ function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
   return { "data-chalklee-image": "", "data-node-id": attrs.id, "data-asset-id": attrs.assetId,
     "data-image-alt": attrs.alt, "data-image-caption": attrs.caption, "data-image-align": attrs.textAlign,
     "data-image-width": attrs.widthPt, "data-image-height": attrs.heightPt,
-    "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt,
+    "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt, "data-image-free": attrs.freeFloat ? "true" : null,
     "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
     "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
 }

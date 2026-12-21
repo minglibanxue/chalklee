@@ -194,6 +194,7 @@
             "layout": { "enum": ["block", "wrap-left", "wrap-right"] },
             "insetPt": { "$ref": "#/$defs/nonNegative" },
             "offsetYPt": { "$ref": "#/$defs/nonNegative" },
+            "freeFloat": { "type": "boolean" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }

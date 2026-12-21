@@ -21,12 +21,12 @@
 .node-image:has(> [data-image-layout="block"][data-image-offset]) { display: flow-root; clear: both; }
 /* In a numbered stem, pictures are placed within the stem text, as its paragraphs are, and leave the number its column. */
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > :is(.node-image, .chalklee-auto-image-row) { box-sizing: border-box; padding-left: var(--chalklee-number-slot, 18pt); }
-.chalklee-editor-content [data-chalklee-region]:has([data-image-layout^="wrap-"]),
+.chalklee-editor-content [data-chalklee-region]:has([data-image-layout^="wrap-"]:not([data-image-free])),
 .chalklee-editor-content [data-chalklee-option]:has([data-image-layout^="wrap-"]) { display: flow-root; }
 /* A stem picture and its choices share the available width. A new formatting
    context on the choices keeps the entire grid beside the float or, when
    there is too little room, sends it below. Answers always clear both. */
-.chalklee-question-object:not(.group) > .chalklee-question-object-content > [data-node-view-content-react]:has(> [data-chalklee-options]):has(> [data-chalklee-region="stem"] > .node-image > [data-image-layout^="wrap-"]) {
+.chalklee-question-object:not(.group) > .chalklee-question-object-content > [data-node-view-content-react]:has(> [data-chalklee-options]):has(> [data-chalklee-region="stem"] > .node-image > [data-image-layout^="wrap-"]:not([data-image-free])) {
   display: flow-root;
 
   & > [data-chalklee-region="stem"] {
@@ -49,6 +49,42 @@
   & > [data-chalklee-options] ~ *,
   & > .chalklee-page-gap {
     clear: both;
+    --chalklee-question-gap: 0px;
+  }
+}
+/* A picture placed by dragging may reach past its region (freeFloat): beside the options, the solutions and the
+   questions after it. An empty float before it, as wide as nothing, holds it down, so the boxes above it keep their
+   width; the picture itself clears it. On the left it keeps the next question's number off it. */
+.node-image:is([data-image-free="left"], [data-image-free="right"])::before { content: ""; display: block; width: 0; height: var(--chalklee-image-drop, 0pt); }
+.node-image[data-image-free="left"]::before { float: left; }
+.node-image[data-image-free="right"]::before { float: right; }
+[data-chalklee-image][data-image-free][data-image-layout="wrap-left"]:not(#_#_) { margin-right: max(12pt, var(--chalklee-number-slot, 18pt)) !important; }
+/* The question holding such a picture, and those it may stand beside (data-image-flow, up to the next heading), lay their
+   parts out in the paper's flow instead of a column of boxes, so the float reaches them and their lines go around it.
+   Options, answers and analyses keep their own boxes, which narrow beside it or go below it. */
+.chalklee-editor-content > .node-question[data-image-flow] { clear: none; }
+.node-question[data-image-flow] > .chalklee-question-object:not(.group) > .chalklee-question-object-content > [data-node-view-content-react] {
+  display: block;
+
+  & > [data-chalklee-region="stem"] {
+    display: block;
+    padding-bottom: var(--chalklee-question-gap, 0px);
+  }
+  & > [data-chalklee-options] {
+    display: flow-root;
+    padding-bottom: var(--chalklee-question-gap, 0px);
+    --chalklee-option-indent: var(--chalklee-number-slot, 18pt);
+    margin-inline-start: var(--chalklee-option-indent);
+    min-width: min(calc(100% - var(--chalklee-option-indent)), max(50%, 12em));
+    & > .chalklee-option-grid { padding-left: 0; }
+  }
+  & > [data-chalklee-options]:is([data-inline-number="true"] *) {
+    --chalklee-option-indent: 0px;
+  }
+  & > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) { display: flow-root; }
+  & > .chalklee-page-gap { display: block; }
+  & > [data-chalklee-options] ~ *,
+  & > .chalklee-page-gap {
     --chalklee-question-gap: 0px;
   }
 }
@@ -95,7 +131,7 @@ p:has(.is-drag-single-line) { display: none !important; }
   .chalklee-image-drop-hint, .chalklee-image-drag-ghost { display: none !important; }
   .chalklee-print-image-pair { break-inside: avoid; }
   .chalklee-print-image-wrap { display: flow-root; break-inside: avoid; }
-  :where(#chalklee-print-root) [data-chalklee-region]:has([data-image-layout^="wrap-"]) { display: flow-root; }
+  :where(#chalklee-print-root) [data-chalklee-region]:has([data-image-layout^="wrap-"]:not([data-image-free])) { display: flow-root; }
 }
 
 @media print {
@@ -104,7 +140,7 @@ p:has(.is-drag-single-line) { display: none !important; }
 @media print {
   /* Chromium may defer a float even when its block says break-inside: avoid.
      A measured short question is an atomic inline box in the print copy. */
-  #chalklee-print-root .chalklee-question-object[data-pagination-keep-together="true"]:has([data-image-layout^="wrap-"]) {
+  #chalklee-print-root .chalklee-question-object[data-pagination-keep-together="true"]:has([data-image-layout^="wrap-"]):not(:has([data-image-free])) {
     display: inline-block; width: 100%; vertical-align: top;
   }
 }

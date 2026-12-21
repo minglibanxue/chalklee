@@ -208,6 +208,10 @@ export type ChalkLeeImageAttrs = {
   insetPt?: number;
   /** Space above the picture at its flow position, in points. */
   offsetYPt?: number;
+  /** A wrapped picture placed by dragging or with the arrow keys: it may reach past its region, beside the options, the
+   * solutions and the following questions, which flow around it. It stays in its own region; `offsetYPt` is measured
+   * from its place there. */
+  freeFloat?: boolean;
   /** Presentation only: images remain children of their own questions. */
   imagePairId?: ChalkLeeId;
   /** Shown, printed and exported instead of the original, which `assetId` keeps. */

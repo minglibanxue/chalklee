@@ -8,7 +8,7 @@ import { dropPoint } from "@tiptap/pm/transform";
 import type { ImagePlacement } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 
-const resetPosition = { insetPt: null, offsetYPt: null };
+const resetPosition = { insetPt: null, offsetYPt: null, freeFloat: null };
 
 export type ChalkLeeImageLayout = "auto" | "block" | "inline" | "wrap-left" | "wrap-right";
 export const isChalkLeeImage = (node: PMNode | null | undefined): node is PMNode => Boolean(node && ["image", "imageInline"].includes(node.type.name));
@@ -322,11 +322,11 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   const removed = role === "figure" ? $pos.parent : node;
   let insert: PMNode;
   if (drop.kind === "place") {
-    const { layout, textAlign, insetPt, offsetYPt } = drop.placement;
+    const { layout, textAlign, insetPt, offsetYPt, free } = drop.placement;
     if (role === "text" || ![insetPt, offsetYPt].every(n => Number.isFinite(n) && n >= 0)) return null;
     const paragraph = role === "figure" ? removed.attrs : null;
     insert = schema.nodes.image.create({
-      ...attrs, layout, textAlign, insetPt: insetPt || null, offsetYPt: offsetYPt || null,
+      ...attrs, layout, textAlign, insetPt: insetPt || null, offsetYPt: offsetYPt || null, freeFloat: free && layout.startsWith("wrap-") ? true : null,
       spaceBeforePt: paragraph?.spaceBeforePt ?? node.attrs.spaceBeforePt,
       spaceAfterPt: paragraph?.spaceAfterPt ?? node.attrs.spaceAfterPt
     });

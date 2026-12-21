@@ -6,12 +6,15 @@ const blockKinds = new WeakMap<ProseMirrorNode, number>();
 export const PAIRED = 1, AUTOMATIC = 2, PICTURE = 4;
 export const BLANK = 8, LINKED_QUESTION = 16, SOLUTION = 32, AI_SOLUTION = 64;
 export const QUESTION_NOTE = 128, ANSWER_SPACE = 256, QUESTION = 512;
+/** A wrapped picture free to reach past its region: see `freeFloat`. */
+export const FREE = 1024;
 export function blockContentKinds(node: ProseMirrorNode): number {
   if (node.isLeaf) {
     if (node.type.name === "blank") return BLANK;
     if (node.type.name === "answerLines") return ANSWER_SPACE;
     if (node.type.name !== "image" && node.type.name !== "imageInline") return 0;
     if (node.attrs.imagePairId) return PICTURE | PAIRED;
+    if (node.type.name === "image" && node.attrs.freeFloat && String(node.attrs.layout ?? "").startsWith("wrap-")) return PICTURE | FREE;
     return node.type.name === "image" && node.attrs.layout == null ? PICTURE | AUTOMATIC : PICTURE;
   }
   const cached = blockKinds.get(node);

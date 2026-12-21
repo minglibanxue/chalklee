@@ -227,7 +227,8 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
       current = next;
     }
   }
-  for (const image of clone.querySelectorAll<HTMLElement>('[data-chalklee-image][data-image-layout^="wrap-"]')) {
+  // A picture free to reach past its region stands beside the questions after it, as on the paper.
+  for (const image of clone.querySelectorAll<HTMLElement>('[data-chalklee-image][data-image-layout^="wrap-"]:not([data-image-free])')) {
     if (image.closest(".chalklee-question-object, td")) continue;
     let anchor: HTMLElement = image;
     while (anchor.parentElement && !anchor.parentElement.classList.contains("chalklee-editor-content")) anchor = anchor.parentElement;

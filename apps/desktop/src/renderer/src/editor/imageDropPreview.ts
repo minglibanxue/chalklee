@@ -1,7 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { imageBoxStyle, ownImageBox } from "./imagePlacement";
+import { chalkLeeFreeFloat, chalkLeeImageHolderAttributes, imageBoxStyle, ownImageBox } from "./imagePlacement";
+import { chalkLeeImageFlowFrom } from "./imageFlow";
 import { chalkLeeElementScale } from "./viewport";
 import type { ChalkLeeImageDrop } from "./imageLayout";
 
@@ -34,7 +35,7 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
   const caption = source.querySelector(".chalklee-image-caption");
   if (caption) figure.append(caption.cloneNode(true));
   wrapper.append(figure);
-  let position: number | undefined;
+  let position: number | undefined, free = false;
   const decorate = (set: DecorationSet) => {
     if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(previewKey, set).setMeta("addToHistory", false));
   };
@@ -54,18 +55,27 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
     const { layout, textAlign, offsetYPt } = drop.placement;
     figure.dataset.imageLayout = layout;
     const apply = (placement: Place["placement"]) => {
+      const dimensions = { ...attrs, ...placement, layout, freeFloat: placement.free ?? null };
       figure.toggleAttribute("data-image-offset", placement.offsetYPt > 0);
+      figure.toggleAttribute("data-image-free", chalkLeeFreeFloat(dimensions));
       figure.style.cssText = "";
-      const box = imageBoxStyle({ ...attrs, ...placement }, layout, textAlign);
+      // Held down as the placed picture will be: see chalkLeeImageHolderAttributes.
+      const holder = chalkLeeImageHolderAttributes(dimensions);
+      wrapper.dataset.imageFree = holder["data-image-free"];
+      const drop = /--chalklee-image-drop: (.*)/.exec(holder.style)?.[1];
+      if (drop) wrapper.style.setProperty("--chalklee-image-drop", drop); else wrapper.style.removeProperty("--chalklee-image-drop");
+      const box = imageBoxStyle(dimensions, layout, textAlign);
       Object.assign(figure.style, box);
       figure.dataset.imageAlign = textAlign;
       for (const [name, value] of Object.entries(ownImageBox(box))) figure.style.setProperty(name, value);
     };
     apply(drop.placement);
-    if (position !== drop.pos || !wrapper.isConnected) {
+    if (position !== drop.pos || free !== Boolean(drop.placement.free) || !wrapper.isConnected) {
       position = drop.pos;
+      free = Boolean(drop.placement.free);
       const widget = Decoration.widget(position, wrapper, { side: -1, ignoreSelection: true, stopEvent: () => true });
-      decorate(DecorationSet.create(editor.state.doc, [widget]));
+      // A free picture reaches the questions after its own, as it will once placed.
+      decorate(DecorationSet.create(editor.state.doc, [widget, ...(free ? chalkLeeImageFlowFrom(editor.state.doc, position) : [])]));
     }
     if (!wrapper.isConnected) return null;
     wrapper.style.display = "";

@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, chalkLeeOwnPictureAlign, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
-import { imageBoxStyle, ownImageBox, shownImageAlign } from "./imagePlacement";
+import { chalkLeeFreeFloat, imageBoxStyle, ownImageBox, shownImageAlign } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
@@ -507,7 +507,8 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
       data-image-layout="block" data-image-align={own ?? undefined} contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
-    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-align={own ?? undefined} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined} contentEditable={false}
+    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-align={own ?? undefined} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined}
+    data-image-free={!inline && chalkLeeFreeFloat(node.attrs) ? "" : undefined} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }
 

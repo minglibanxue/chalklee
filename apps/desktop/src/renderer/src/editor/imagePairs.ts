@@ -7,6 +7,7 @@ import { chalkLeeImagePairs, chalkLeeRepairImagePairs } from "./imageLayout";
 import { imageDropPreviewPlugin } from "./imageDropPreview";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { pictureLinePlugin } from "./pictureLines";
+import { chalkLeeImageFlowPlugin } from "./imageFlow";
 
 export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
 /** Asks the paper to choose a new picture for the figure in `detail.nodeId`. */
@@ -69,7 +70,7 @@ function trackImageSlots(content: HTMLElement) {
 export const ChalkLeeImagePairsExtension = Extension.create({
   name: "chalkLeeImagePairs",
   addProseMirrorPlugins() {
-    return [chalkLeeImagePairPlugin(), pictureLinePlugin(), imageDropPreviewPlugin];
+    return [chalkLeeImagePairPlugin(), pictureLinePlugin(), imageDropPreviewPlugin, chalkLeeImageFlowPlugin()];
   }
 });
 

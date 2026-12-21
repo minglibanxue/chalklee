@@ -932,6 +932,19 @@ describe("editable Word export", () => {
     expect(body).toContain('<w:ind w:left="360"/></w:pPr><w:r><w:drawing><wp:inline');
   });
 
+  it("lets a picture placed free of its question reach the choices and the next question without clearing it", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const free = question("q1");
+    free.content[0] = { type: "questionStem", attrs: { id: "q1-stem" }, content: [paragraph("q1-p", "如图，正比例函数的图象经过点 A"),
+      { type: "image", attrs: { id: "float", assetId: "picture", widthPt: 100, layout: "wrap-right", offsetYPt: 20, freeFloat: true } }] };
+    document.content.content.push(free, question("q2"));
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    // Held by the first row of choices, 20pt down, at the column's right; nothing after it waits for its end.
+    expect(body).toMatch(/<w:pStyle w:val="ChalkLeeOption"\/>.*?<wp:anchor [^>]*>.*<wp:posOffset>254000<\/wp:posOffset>.*<wp:wrapSquare wrapText="left"\/>/s);
+    expect(body).not.toContain('w:clear="all"');
+  });
+
   it("keeps the stem with its number, adjusts the option tabs for a left picture and clears a wide picture first", async () => {
     const document = createEmptyChalkLeeDocument("配图选择题");
     for (const [id, widthPt] of [["small", 84], ["large", 250]] as const) {

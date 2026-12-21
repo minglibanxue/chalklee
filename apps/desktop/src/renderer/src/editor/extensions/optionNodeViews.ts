@@ -94,6 +94,14 @@ function queueChalkLeeOptionColumns(group: HTMLElement) {
   });
 }
 
+/**
+ * Option groups beside a picture that moved choose again. Their width alone does not tell: options set two to a row
+ * beside a picture keep that width when it moves down, though four to a row would now fit above it.
+ */
+export function chalkLeeRechooseOptionColumns(within: ParentNode) {
+  for (const group of within.querySelectorAll<HTMLElement>("[data-chalklee-options]")) if (liveOptionGroups.has(group)) queueChalkLeeOptionColumns(group);
+}
+
 // An automatic layout only needs to watch the width. Share one observer across papers.
 let optionResizeObserver: ResizeObserver | undefined;
 const optionWidths = new WeakMap<Element, number>();

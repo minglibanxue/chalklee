@@ -14,6 +14,7 @@ import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalk
 import { placeImageAt } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { locateChalkLeeImageDrop } from "./imageDrag";
+import { chalkLeeImageFlowDecorations } from "./imageFlow";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
@@ -454,6 +455,21 @@ describe("free image placement", () => {
     expect(state.doc.eq(moved)).toBe(true);
   });
 
+  it("lets a picture placed past its stem reach the questions after it, up to a heading, until it is set in a line", () => {
+    const heading = schema.nodes.heading.create({ level: 2 }, schema.text("二、填空题"));
+    const initial = stateFor(q("a"), q("b"), heading, q("c"));
+    const stem = initial.doc.firstChild!.firstChild!;
+    let state = apply(initial, chalkLeeDropImageTransaction(initial, "a-img", { kind: "place", pos: 2 + stem.content.size, placement: { ...placement, free: true } }));
+    expect(findChalkLeeImage(state.doc, "a-img")!.node.attrs).toMatchObject({ ...placement, freeFloat: true });
+    // The picture stays in its own stem.
+    expect(state.doc.firstChild!.firstChild!.lastChild!.attrs.id).toBe("a-img");
+    const flow = (doc: typeof state.doc) => chalkLeeImageFlowDecorations(doc).find().map(decoration => [doc.nodeAt(decoration.from)!.attrs.id, (decoration as unknown as { type: { attrs: Record<string, string> } }).type.attrs["data-image-flow"]]);
+    expect(flow(state.doc)).toEqual([["a", "own"], ["b", "beside"]]);
+    state = apply(state, chalkLeeImageLayoutTransaction(state, "a-img", "block"));
+    expect(findChalkLeeImage(state.doc, "a-img")!.node.attrs).toMatchObject({ freeFloat: null, offsetYPt: null });
+    expect(flow(state.doc)).toEqual([]);
+  });
+
   it("keeps the figure's spacing and clears offsets when embedded or paired", () => {
     const figure = schema.nodes.paragraph.create({ id: "fig", spaceAfterPt: 16 }, schema.nodes.imageInline.create(img().attrs));
     const initial = stateFor(schema.nodes.question.create({ id: "a" }, schema.nodes.questionStem.create({ id: "s" }, [p("字"), figure])), q("b"));
@@ -468,12 +484,12 @@ describe("free image placement", () => {
 
   it("round-trips positioned pictures through the clipboard and an archive", async () => {
     const initial = stateFor(img(), p("图旁文字"));
-    const state = apply(initial, chalkLeeDropImageTransaction(initial, "img", { kind: "place", pos: 0, placement }));
+    const state = apply(initial, chalkLeeDropImageTransaction(initial, "img", { kind: "place", pos: 0, placement: { ...placement, free: true } }));
     const { document } = parseHTML("<html><body></body></html>");
     const fragment = DOMSerializer.fromSchema(schema).serializeFragment(state.doc.content, { document: document as never });
     document.body.appendChild(fragment as never);
     const pasted = DOMParser.fromSchema(schema).parse(document.body as never);
-    expect(pasted.firstChild!.attrs).toMatchObject(placement);
+    expect(pasted.firstChild!.attrs).toMatchObject({ ...placement, freeFloat: true });
     const file = createEmptyChalkLeeDocument("题图");
     file.content = sanitizeChalkLeeEditorJson(state.doc.toJSON()) as typeof file.content;
     const reopened = await readChalkLeeArchive(await createChalkLeeArchive(file, [{ id: "asset", path: "assets/asset.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }]));

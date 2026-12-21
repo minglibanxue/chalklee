@@ -421,7 +421,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return p(pictures.map(inlineDrawing).join(gap), { style: at.style, leftPt: at.leftPt, align: "center" });
   };
 
-  type WrappedPicture = { side: "left" | "right"; width: number; remaining: number };
+  type WrappedPicture = { side: "left" | "right"; width: number; remaining: number; free?: boolean };
   const clearPicture = '<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>';
   const startsPage = (node: Question) => {
     const style = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
@@ -477,8 +477,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         }
         case "image": {
           if (pairedImages.has(node.attrs.id)) { if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt }))); break; }
-          // A picture with words after it in its region floats beside them; with none, it stands at its side.
-          const flowing = nodes[index + 1]?.type === "paragraph";
+          // A picture with words after it in its region floats beside them; with none, it stands at its side. One placed
+          // free of its region floats beside whatever comes next: the next paragraph written holds it.
+          const flowing = nodes[index + 1]?.type === "paragraph" || Boolean(node.attrs.freeFloat);
           if ((node.attrs.layout === "wrap-left" || node.attrs.layout === "wrap-right") && flowing) {
             const side = node.attrs.layout === "wrap-left" ? "left" : "right", image = await placeImage(node.attrs);
             const room = Math.max(0, at.width - at.leftPt);
@@ -490,7 +491,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             const top = Math.min(node.attrs.offsetYPt ?? 0, Math.max(0, pageTextHeight - image.height - 12));
             const left = side === "left" ? at.leftPt + inset : inset ? at.width - image.width - inset : undefined;
             floats.push(floatingDrawing(image, side, left, top));
-            beside = { side, width: image.width + inset + 12, remaining: image.height + top + 6 };
+            beside = { side, width: image.width + inset + 12, remaining: image.height + top + 6, free: Boolean(node.attrs.freeFloat) };
             // The number belongs to the first line of the stem, alongside the anchored picture.
             if (index === 0) lead = at.lead;
             break;
@@ -570,7 +571,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // Only the stem's own choices can continue alongside its picture, with room for a readable row.
     if (beside && beside.remaining > fontPt / 2) {
       if (wrapChoices && at.width - at.leftPt - beside.width >= Math.max(at.width / 2, 12 * fontPt)) wrapChoices(beside);
-      else return parts.join("").replace(/<\/w:p>(?![\s\S]*<\/w:p>)/, clearPicture + "</w:p>");
+      // A free picture is not cleared: what follows goes around it, as on the paper.
+      else if (!beside.free) return parts.join("").replace(/<\/w:p>(?![\s\S]*<\/w:p>)/, clearPicture + "</w:p>");
     }
     return parts.join("");
   };
@@ -905,7 +907,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const last = start + columns >= part.content.length;
         if (picture) {
           picture.remaining -= fontPt * 1.2 * bodyLineHeight + (body.paragraphSpaceAfterPt ?? 0);
-          if (last && picture.remaining > fontPt / 2) runs += clearPicture;
+          // A free picture goes on beside what follows, as on the paper.
+          if (last && picture.remaining > fontPt / 2 && !picture.free) runs += clearPicture;
         }
         rows.push(p(runs, { style: at.optionStyle ?? DOCX_STYLES.option, leftPt: rowLeft, rightPt, tabs, ...(start === 0 ? opened.props : {}), keepNext: !last || keepAll || undefined, keepLines: at.keepLines }));
       }
