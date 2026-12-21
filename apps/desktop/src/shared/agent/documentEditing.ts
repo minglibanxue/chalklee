@@ -1,6 +1,7 @@
 import { chalkLeeCategoryName, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle } from "../document/tableLooks";
+import { chalkLeeDocumentBoxStyle } from "../document/layouts";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
 import { chalkLeeColumnsValue, chalkLeeIsColumnsRun, chalkLeeSetColumnsRuns } from "../document/columnRuns";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
@@ -747,6 +748,11 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
     const was = chalkLeeBoxKindWord({ kind: box.attrs.kind, label: box.attrs.label }), own = box.attrs.label;
     const { kind: _kind, label: _label, styleRef: _style, ownStyle: _own, ...rest } = box.attrs;
     box.attrs = { ...rest, ...boxKindAttrs(document, edit.kind, typeof own === "string" && chalkLeeBoxTitleWord(own) !== was ? own : undefined) };
+  }
+  if (edit.label !== undefined && edit.kind === undefined && !box.attrs.kind && !box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) {
+    // In an older document only the title says the kind: whatever the block prints now, it stays the kind it was.
+    const word = chalkLeeBoxKindWord(box.attrs, chalkLeeDocumentBoxStyle(document.appearance, box.attrs.styleRef).frame?.label ?? "");
+    if (word) box.attrs.kind = word;
   }
   if (edit.label === null) delete box.attrs.label;
   else if (edit.label !== undefined) box.attrs.label = edit.label.slice(0, 120);
