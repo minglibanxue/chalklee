@@ -397,6 +397,8 @@
   position: fixed;
   inset: auto;
   margin: 0;
+  /* The menu sits in the top layer, so the paper's transform stops at it, but the paper's CSS zoom still applies. */
+  zoom: var(--chalklee-paper-ui-zoom, 1);
   width: max-content;
   min-width: 118px;
   box-sizing: border-box;

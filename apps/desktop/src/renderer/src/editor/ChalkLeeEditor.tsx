@@ -5722,7 +5722,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...(shownLayout.difficultyStyle?.color ? { "--chalklee-difficulty-color": shownLayout.difficultyStyle.color } : {}),
                 ...(shownLayout.citationStyle?.color ? { "--chalklee-citation-color": shownLayout.citationStyle.color } : {}),
                 ...(shownLayout.tableStyle?.color ? { "--chalklee-table-color": shownLayout.tableStyle.color } : {}),
-                ...displayStyle
+                ...displayStyle,
+                // A top-layer popover inside the paper still inherits its CSS zoom; this undoes it for menus.
+                "--chalklee-paper-ui-zoom": String(1 / displayStyle.zoom)
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}
               data-zoom={zoom / 100}
