@@ -6,8 +6,16 @@ import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutput
 
 type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
 
-/** Rows a worked answer is given at least and at most: a question of the paper, and one of a group's subquestions. */
-const QUESTION_ROWS = { least: 3, most: 20 }, SUBQUESTION_ROWS = { least: 2, most: 12 };
+/**
+ * Rows a worked answer is given at least and at most: a question of the paper, and one of a group's subquestions. A
+ * paper of worked questions also has to fit the pages its students are given, four for a 高中数学 paper.
+ */
+const QUESTION_ROWS = { least: 3, most: 12 }, SUBQUESTION_ROWS = { least: 2, most: 8 };
+
+/** How much room the teacher wants the paper to give, `appearance.answerSpaceAmount`: less or more than it reckons. */
+export type AnswerSpaceAmount = "less" | "more";
+const AMOUNT_FACTORS: Record<AnswerSpaceAmount, number> = { less: .7, more: 1.4 };
+export const answerSpaceAmountOf = (value: unknown): AnswerSpaceAmount | null => value === "less" || value === "more" ? value : null;
 
 /**
  * Types answered by choosing, filling in, matching or copying out, in the names every subject's papers use. Their
@@ -103,19 +111,23 @@ function askedParts(stem: Node): number {
 }
 
 /**
- * Rows of room for a question: as much as its written answer takes to write out, or its analysis when the answer
- * gives only the result; with only the result or none, by the parts its stem asks for. `short`: a subquestion
- * answered in a few lines, as a passage's are.
+ * Rows of room for a question: as many as its written answer takes to write out by hand, or its analysis when the
+ * answer gives only the result; with only the result or none, by the parts its stem asks for. A question worth few
+ * marks takes about a row a mark. `short`: a subquestion answered in a few lines, as a passage's are. `amount`: the
+ * teacher's less or more, after the rows are kept within the least and most.
  */
-function answerRows(question: Node, stem: Node, subquestion: boolean, short: boolean): number {
+function answerRows(question: Node, stem: Node, subquestion: boolean, short: boolean, amount: AnswerSpaceAmount | null = null): number {
   const { least, most } = subquestion ? SUBQUESTION_ROWS : QUESTION_ROWS;
   const [answer, analysis] = ["questionAnswer", "questionAnalysis"].map(type => regionOf(question, type));
   const answered = writtenRows(answer?.content), analysed = Math.round(writtenRows(analysis?.content) * .6);
   const written = answered >= 2 ? answered : Math.max(answered, analysed);
   const parts = askedParts(stem);
-  const asked = parts >= 2 ? 4 * parts + (subquestion ? 0 : 2) : subquestion ? (short ? 3 : 5) : 6;
-  const rows = written >= 2 ? Math.round(written * 1.2) : asked;
-  return Math.max(least, Math.min(most, rows));
+  const asked = parts >= 2 ? 3 * parts + (subquestion ? 0 : 1) : subquestion ? (short ? 3 : 4) : 5;
+  let rows = written >= 2 ? written : asked;
+  const score = Number(question.attrs?.score);
+  if (Number.isFinite(score) && score > 0) rows = Math.min(rows, Math.max(2, Math.ceil(score)));
+  rows = Math.max(least, Math.min(most, rows));
+  return amount ? Math.max(2, Math.round(rows * AMOUNT_FACTORS[amount])) : rows;
 }
 
 /** Explicit working lead-ins in an answer ("解：", "证明：", "答：") that mark a worked question even without a type label. */
@@ -178,7 +190,7 @@ const addRoom = (stem: Node, rows: number, style: AnswerSpaceStyle = "blank") =>
  * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
  * and has no room yet: as many as its written answer takes, else by the parts it asks for. `added` hears of each.
  */
-function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank"): number {
+function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank", amount: AnswerSpaceAmount | null = null): number {
   if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
@@ -195,7 +207,7 @@ function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, r
   for (const { question, stem, group } of asked) {
     // The teacher took away the room the paper gave it.
     if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
-    const rows = answerRows(question, stem, !!group, group?.short ?? false);
+    const rows = answerRows(question, stem, !!group, group?.short ?? false, amount);
     if (apply) addRoom(stem, rows, style);
     added?.(stem, rows);
     reserved++;
@@ -207,7 +219,7 @@ function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, r
  * Gives room to an untyped question (or its subquestions) when it is not answered in place and carries a worked
  * multi-line solution, as in lecture handouts headed 例题精讲 or 变式训练.
  */
-function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank"): number {
+function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank", amount: AnswerSpaceAmount | null = null): number {
   const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
   if (question.type === "question") {
     const stem = regionOf(question, "questionStem");
@@ -222,7 +234,7 @@ function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: nu
   let reserved = 0;
   for (const { question, stem, group } of asked) {
     if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
-    const rows = answerRows(question, stem, !!group, false);
+    const rows = answerRows(question, stem, !!group, false, amount);
     if (apply) addRoom(stem, rows, style);
     added?.(stem, rows);
     reserved++;
@@ -268,15 +280,15 @@ function studentAnswerSpaceApplies(document: ChalkLeeDocument, options: Document
 function reserveStudentAnswerSpace(document: ChalkLeeDocument, apply: boolean): { stemId: string; rows: number }[] {
   const told = toldQuestionTypes(document, "");
   // Only rooms written into the copy take a style: on screen the editor draws them (see transientAnswerSpace.ts).
-  const style = apply ? documentAnswerSpaceStyle(document) : "blank";
+  const style = apply ? documentAnswerSpaceStyle(document) : "blank", amount = answerSpaceAmountOf(document.appearance.answerSpaceAmount);
   const rooms: { stemId: string; rows: number }[] = [];
   const push = (stem: Node, rows: number) => { if (typeof stem.attrs?.id === "string") rooms.push({ stemId: stem.attrs.id, rows }); };
   const visit = (nodes: readonly Node[]) => {
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
         const type = typeof node.attrs?.id === "string" ? told.get(node.attrs.id) : undefined;
-        if (type) reserveAnswerSpace(node, type, push, apply, style);
-        else reserveUntypedWorkedSpace(node, push, apply, style);
+        if (type) reserveAnswerSpace(node, type, push, apply, style, amount);
+        else reserveUntypedWorkedSpace(node, push, apply, style, amount);
       } else if (node.content) visit(node.content);
     }
   };

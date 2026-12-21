@@ -711,8 +711,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [onOutline]);
   useEffect(() => () => window.clearTimeout(textUiTimerRef.current), []);
 
-  const transientRooms = useCallback<ChalkLeeTransientRooms>(doc => studentAnswerRooms(
-    { ...archiveRef.current.document, content: chalkLeeContentForLayout(doc) as ChalkLeeRootNode }, { answers: false, analysis: false }), []);
+  // How much room as the paper on screen says now, not as last saved.
+  const transientRooms = useCallback<ChalkLeeTransientRooms>(doc => {
+    const document = archiveRef.current.document, { answerSpaceAmount: _saved, ...appearance } = document.appearance;
+    const amount = (doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.answerSpaceAmount;
+    return studentAnswerRooms({ ...document, appearance: { ...appearance, ...(amount ? { answerSpaceAmount: amount } : {}) }, content: chalkLeeContentForLayout(doc) as ChalkLeeRootNode },
+      { answers: false, analysis: false });
+  }, []);
   const editor = useEditor({
     injectCSS: false,
     // Start after React commits the tab. A suspended render can outlive Tiptap's initial destroy timer.

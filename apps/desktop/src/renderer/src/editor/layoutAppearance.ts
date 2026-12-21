@@ -36,6 +36,8 @@ export type ChalkLeeEditorLayout = {
   difficultyStyle?: ChalkLeeDifficultyStyle;
   /** Chosen on the room the paper gives worked questions; absent, it follows the paper (see `autoAnswerSpaceStyle`). */
   answerSpaceStyle?: "blank" | "lines";
+  /** Less or more of that room than the paper reckons; absent, as reckoned. */
+  answerSpaceAmount?: "less" | "more";
   /** Template editing only: custom box-title matching keywords per sample box id; never written to `.chalklee` files. */
   templateBoxKeywords?: Record<string, string[]>;
 };
@@ -59,14 +61,15 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.tableStyle ? { tableStyle: { ...appearance.tableStyle } } : {}),
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: { ...appearance.difficultyStyle } } : {}),
-    ...(appearance.answerSpaceStyle === "lines" || appearance.answerSpaceStyle === "blank" ? { answerSpaceStyle: appearance.answerSpaceStyle } : {})
+    ...(appearance.answerSpaceStyle === "lines" || appearance.answerSpaceStyle === "blank" ? { answerSpaceStyle: appearance.answerSpaceStyle } : {}),
+    ...(appearance.answerSpaceAmount === "less" || appearance.answerSpaceAmount === "more" ? { answerSpaceAmount: appearance.answerSpaceAmount } : {})
   };
 }
 
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, answerSpaceAmount: _answerSpaceAmount, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -88,7 +91,8 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.tableStyle && Object.keys(layout.tableStyle).length ? { tableStyle: layout.tableStyle } : {}),
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
       ...(layout.difficultyStyle && Object.keys(layout.difficultyStyle).length ? { difficultyStyle: layout.difficultyStyle } : {}),
-      ...(layout.answerSpaceStyle === "lines" || layout.answerSpaceStyle === "blank" ? { answerSpaceStyle: layout.answerSpaceStyle } : {})
+      ...(layout.answerSpaceStyle === "lines" || layout.answerSpaceStyle === "blank" ? { answerSpaceStyle: layout.answerSpaceStyle } : {}),
+      ...(layout.answerSpaceAmount === "less" || layout.answerSpaceAmount === "more" ? { answerSpaceAmount: layout.answerSpaceAmount } : {})
     }
   };
 }

@@ -67,6 +67,10 @@ export type AgentDesignPatch = {
   answerBracket?: ChalkLeeAnswerBracketChoice;
   /** The room inside those brackets in characters; null for as wide as each is written. */
   answerBracketWidth?: number | null;
+  /** Ruled lines or blank room under worked questions on a student's paper; null to follow the paper. */
+  answerSpaceStyle?: "lines" | "blank" | null;
+  /** Less or more of that room than the paper reckons; `normal` for as reckoned. */
+  answerSpaceAmount?: "less" | "normal" | "more";
   /** How the tables are drawn: their look, colour and header; null for the standard thin grid. */
   tableStyle?: ChalkLeeTableStyle | null;
   /** True prints each question's difficulty after its number as ★; false stops. */
@@ -553,6 +557,10 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.answerBracket !== undefined) appearance.answerBracket = patch.answerBracket;
   if (patch.answerBracketWidth === null) delete appearance.answerBracketWidth;
   else if (patch.answerBracketWidth !== undefined) appearance.answerBracketWidth = patch.answerBracketWidth;
+  if (patch.answerSpaceStyle === null) delete appearance.answerSpaceStyle;
+  else if (patch.answerSpaceStyle !== undefined) appearance.answerSpaceStyle = patch.answerSpaceStyle;
+  if (patch.answerSpaceAmount === "normal") delete appearance.answerSpaceAmount;
+  else if (patch.answerSpaceAmount !== undefined) appearance.answerSpaceAmount = patch.answerSpaceAmount;
   if (patch.showDifficulty === true) appearance.showDifficulty = true;
   else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.difficultyStyle !== undefined) {

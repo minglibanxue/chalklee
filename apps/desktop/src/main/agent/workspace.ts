@@ -1102,7 +1102,7 @@ export class AgentWorkspaceService {
         palette: chalkLeePaletteOf(appearance.design?.css)?.name ?? null, palettes: CHALKLEE_PALETTES.map(palette => palette.name),
         ...(({ seal, watermark }) => ({ sealLine: seal, watermark }))(chalkLeePaperMarks(appearance.pageDecorations)),
         metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, subject: current.document.metadata.subject ?? null, note: documentNote(current.document.metadata.note), citation: current.document.metadata.citation ?? null },
-        hideCitations: appearance.hideCitations === true, citationStyle: appearance.citationStyle ?? null, answerBracket: appearance.answerBracket ?? "stem", answerBracketWidth: appearance.answerBracketWidth ?? null, tableStyle: appearance.tableStyle ?? null, showDifficulty: appearance.showDifficulty === true, difficultyStyle: appearance.difficultyStyle ?? null,
+        hideCitations: appearance.hideCitations === true, citationStyle: appearance.citationStyle ?? null, answerBracket: appearance.answerBracket ?? "stem", answerBracketWidth: appearance.answerBracketWidth ?? null, answerSpaceStyle: appearance.answerSpaceStyle ?? null, answerSpaceAmount: appearance.answerSpaceAmount ?? "normal", tableStyle: appearance.tableStyle ?? null, showDifficulty: appearance.showDifficulty === true, difficultyStyle: appearance.difficultyStyle ?? null,
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
     });
   }

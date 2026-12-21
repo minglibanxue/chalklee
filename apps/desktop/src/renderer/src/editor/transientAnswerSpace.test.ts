@@ -73,7 +73,7 @@ describe("room the student's paper gives worked questions", () => {
   it("is on the paper, paginated with it, but never saved or undone", () => {
     const original = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content }) });
     const state = studentPaper();
-    expect(roomsIn(state).map(room => [room.rows, room.transient])).toEqual([[6, true], [6, true]]);
+    expect(roomsIn(state).map(room => [room.rows, room.transient])).toEqual([[5, true], [5, true]]);
     expect(saved(state)).toBe(saved(original));
     expect(undo(state)).toBe(false);
     // Asked again with nothing changed: nothing to do.
@@ -112,7 +112,7 @@ describe("room the student's paper gives worked questions", () => {
     state = apply(state, state.tr.delete(room.pos, room.pos + node.nodeSize));
     expect(saved(state)).toContain('"answerSpace":"none"');
     expect(chalkLeeTransientRoomsTransaction(state)).toBeNull();
-    expect(roomsIn(state).map(found => found.rows)).toEqual([6]);
+    expect(roomsIn(state).map(found => found.rows)).toEqual([5]);
     undo(state, transaction => { state = apply(state, transaction); });
     expect(saved(state)).not.toContain("answerSpace");
     expect(roomsIn(state).map(found => found.transient)).toEqual([true, true]);
@@ -136,7 +136,7 @@ describe("room the student's paper gives worked questions", () => {
     const resized = chalkLeeTransientRoomsTransaction(state);
     expect(resized).not.toBeNull();
     state = apply(state, resized!);
-    expect(roomsIn(state)[0].rows).toBe(10);
+    expect(roomsIn(state)[0].rows).toBe(7);
     expect(saved(state)).not.toContain("answerLines");
   });
 

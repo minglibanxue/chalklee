@@ -625,6 +625,8 @@ export type ChalkLeeAppearance = {
    * Absent: the style most of the document's own answer spaces take, else ruled lines for subjects answered in sentences.
    */
   answerSpaceStyle?: "blank" | "lines";
+  /** How much of that space: less or more than ChalkLee reckons each question takes. Absent: as reckoned. */
+  answerSpaceAmount?: "less" | "more";
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   /** Automatic heading numbers, generated at display and not stored in the heading text. */

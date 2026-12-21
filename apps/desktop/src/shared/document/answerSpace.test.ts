@@ -29,13 +29,13 @@ const reserved = (question: Json, typeGiven = true) => {
 
 describe("room to write in for a question put into another paper", () => {
   it("is left under worked questions whose type the paper tells, not under those only their shape reads as worked", () => {
-    expect(reserved(question(["已知函数 f(x)=x²，求 f(2) 的值。"], [], { typeName: "计算题" }))).toBe(6);
-    expect(reserved(question(["证明：三角形内角和为 180°。"], [], { typeName: "证明题" }))).toBe(6);
+    expect(reserved(question(["已知函数 f(x)=x²，求 f(2) 的值。"], [], { typeName: "计算题" }))).toBe(5);
+    expect(reserved(question(["证明：三角形内角和为 180°。"], [], { typeName: "证明题" }))).toBe(5);
     // Other spellings every subject reads as a worked type.
-    expect(reserved(question(["小明有 5 个苹果，又买了 3 个，一共有几个？"], [], { typeName: "应用题" }))).toBe(6);
-    expect(reserved(question(["光合作用需要哪些条件？"], [], { typeName: "问答题" }))).toBe(6);
+    expect(reserved(question(["小明有 5 个苹果，又买了 3 个，一共有几个？"], [], { typeName: "应用题" }))).toBe(5);
+    expect(reserved(question(["光合作用需要哪些条件？"], [], { typeName: "问答题" }))).toBe(5);
     // Under 三、解答题 in its paper: no type is written on a copy whose shape reads the same.
-    expect(reserved(question(["已知函数 f(x)=x²，求 f(2) 的值。"]))).toBe(6);
+    expect(reserved(question(["已知函数 f(x)=x²，求 f(2) 的值。"]))).toBe(5);
     // A workbook question to answer on its page reads as a 解答题 too when its paper tells no type.
     expect(reserved(question(["照样子，划去多余的三角形。"]), false)).toBe(0);
     expect(reserved(question(["设计实验验证猜想。"], [], { typeName: "实验探究题" }))).toBe(0);
@@ -44,12 +44,15 @@ describe("room to write in for a question put into another paper", () => {
 
   it("takes as many rows as the answer takes to write out, or the parts the stem asks for", () => {
     const working = "解：由题意得 2x+3=7，移项得 2x=4，所以 x=2，经检验 x=2 是原方程的解，答：x 的值为 2。";
-    expect(reserved(worked(["解方程 2x+3=7。"], [answer(working, working, working)]))).toBe(7);
+    expect(reserved(worked(["解方程 2x+3=7。"], [answer(working, working, working)]))).toBe(6);
     // Only the result in the answer: the analysis says how long the working is.
-    expect(reserved(worked(["求 x。"], [answer("x=2"), analysis(...Array(10).fill(working))]))).toBe(14);
-    expect(reserved(worked(["已知抛物线 y=x²+bx+c。", "(1) 求 b、c 的值；", "(2) 求顶点坐标；", "(3) 求面积。"], [answer("b=2，c=1")]))).toBe(14);
-    expect(reserved(worked(["已知抛物线 y=x²+bx+c。", "(1) 求 b、c 的值；", "(2) 求顶点坐标。"]))).toBe(10);
-    expect(reserved(worked(["化简。"]))).toBe(6);
+    expect(reserved(worked(["求 x。"], [answer("x=2"), analysis(...Array(10).fill(working))]))).toBe(12);
+    expect(reserved(worked(["已知抛物线 y=x²+bx+c。", "(1) 求 b、c 的值；", "(2) 求顶点坐标；", "(3) 求面积。"], [answer("b=2，c=1")]))).toBe(10);
+    expect(reserved(worked(["已知抛物线 y=x²+bx+c。", "(1) 求 b、c 的值；", "(2) 求顶点坐标。"]))).toBe(7);
+    // About a row a mark, and no more than a page's worth however long the analysis.
+    expect(reserved(question(["求 x。"], [answer("x=2"), analysis(...Array(10).fill(working))], { typeName: "解答题", score: 4 }))).toBe(4);
+    expect(reserved(worked(["求 x。"], [answer("x=2"), analysis(...Array(40).fill(working))]))).toBe(12);
+    expect(reserved(worked(["化简。"]))).toBe(5);
   });
 
   it("leaves questions answered in place alone: choices, blanks, brackets, boxes, sums and marks on the figure", () => {
@@ -66,10 +69,10 @@ describe("room to write in for a question put into another paper", () => {
       worked(["写出理由。", lines])
     ];
     expect(inPlace.map(question => reserved(question))).toEqual(inPlace.map(() => 0));
-    expect(reserved(worked(["如图，求阴影部分的面积。", figure]))).toBe(6);
-    expect(reserved(worked(["已知 a=1，b=2，c=3，求 a+b+c 的值。"]))).toBe(6);
+    expect(reserved(worked(["如图，求阴影部分的面积。", figure]))).toBe(5);
+    expect(reserved(worked(["已知 a=1，b=2，c=3，求 a+b+c 的值。"]))).toBe(5);
     // The passage's underlined sentence is what the question is about; translating it is written out.
-    expect(reserved(question(["把材料中画横线的句子翻译成现代汉语。"], [], { typeName: "简答题" }))).toBe(6);
+    expect(reserved(question(["把材料中画横线的句子翻译成现代汉语。"], [], { typeName: "简答题" }))).toBe(5);
   });
 
   it("gives a worked group's written subquestions room of their own, a few lines for a passage's", () => {
@@ -88,7 +91,7 @@ describe("room to write in for a question put into another paper", () => {
       sub(["画出 △ABC 关于直线 l 的对称图形；"]), sub(["求 △ABC 的面积。"])
     ]);
     expect(reserveInsertedAnswerSpace(grid, true)).toBe(1);
-    expect(grid.content![1].content!.map(rows)).toEqual([0, 5]);
+    expect(grid.content![1].content!.map(rows)).toEqual([0, 4]);
     const reading = group("阅读理解", [paragraph("He was ...")], [sub(["Why did he leave?"])]);
     expect(reserveInsertedAnswerSpace(reading, true)).toBe(0);
   });
@@ -110,15 +113,22 @@ describe("room to write in on a student's paper", () => {
     ]);
     const before = JSON.stringify(original);
     const student = studentAnswerSpace(original, { answers: false, analysis: false, answerSpace: true });
-    expect(questionsOf(student.document).map(rows)).toEqual([0, 6, 3]);
-    expect(student.rooms.map(room => room.rows)).toEqual([6, 3]);
+    expect(questionsOf(student.document).map(rows)).toEqual([0, 5, 3]);
+    expect(student.rooms.map(room => room.rows)).toEqual([5, 3]);
     expect(student.rooms[0].stemId).toBe(questionsOf(original)[1].content![0].attrs!.id);
     expect(JSON.stringify(original)).toBe(before);
     // Answers collected at the end leave the questions their room too.
     expect(studentAnswerSpace(original, { solutionPlacement: "end", answerSpace: true }).rooms).toHaveLength(2);
     // A paper without answers is the student's as it is.
     const unanswered = paper([heading("三、解答题"), question(["解方程：2x+1=5。"])]);
-    expect(questionsOf(studentAnswerSpace(unanswered, { answerSpace: true }).document).map(rows)).toEqual([6]);
+    expect(questionsOf(studentAnswerSpace(unanswered, { answerSpace: true }).document).map(rows)).toEqual([5]);
+    // Less or more as the teacher asks, never under two rows.
+    unanswered.appearance.answerSpaceAmount = "less";
+    expect(studentAnswerRooms(unanswered, {}).map(room => room.rows)).toEqual([4]);
+    unanswered.appearance.answerSpaceAmount = "more";
+    expect(studentAnswerRooms(unanswered, {}).map(room => room.rows)).toEqual([7]);
+    original.appearance.answerSpaceAmount = "less";
+    expect(studentAnswerRooms(original, { answers: false, analysis: false }).map(room => room.rows)).toEqual([4, 2]);
   });
 
   it("tells the paper on screen where the room goes without copying it, and gives none where the teacher took it away", () => {
@@ -129,8 +139,8 @@ describe("room to write in on a student's paper", () => {
     expect(JSON.stringify(original)).toBe(before);
     expect(studentAnswerRooms(original, { answers: true, analysis: true })).toEqual([]);
     taken.attrs!.answerSpace = "none";
-    expect(studentAnswerRooms(original, { answers: false, analysis: false }).map(room => room.rows)).toEqual([6]);
-    expect(questionsOf(studentAnswerSpace(original, { answers: false, analysis: false }).document).map(rows)).toEqual([6, 0]);
+    expect(studentAnswerRooms(original, { answers: false, analysis: false }).map(room => room.rows)).toEqual([5]);
+    expect(questionsOf(studentAnswerSpace(original, { answers: false, analysis: false }).document).map(rows)).toEqual([5, 0]);
   });
 
   it("leaves the teacher's version, room turned off, room already there and types the paper does not tell as they are", () => {
@@ -158,7 +168,7 @@ describe("room to write in on a student's paper", () => {
       question(["证明：DE // BC。"], [answer("证明：由中位线定理得 DE // BC。")])
     ]);
     const blankOut = studentAnswerSpace(handout, { answers: false, analysis: false, answerSpace: true });
-    expect(questionsOf(blankOut.document).map(rows)).toEqual([3, 0, 6]);
+    expect(questionsOf(blankOut.document).map(rows)).toEqual([3, 0, 5]);
     expect(questionsOf(blankOut.document)[0].content![0].content!.at(-1)!.attrs?.style).toBe("blank");
     handout.appearance.answerSpaceStyle = "lines";
     const ruledOut = studentAnswerSpace(handout, { answers: false, analysis: false, answerSpace: true });

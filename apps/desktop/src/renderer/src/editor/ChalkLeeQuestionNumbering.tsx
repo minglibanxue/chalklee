@@ -15,6 +15,7 @@ import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
 import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
 import { chalkLeeApplyStyle } from "./styleSteps";
+import { chalkLeeAutoAnswerSpaceStyle, chalkLeeAutoAnswerSpaceStyleTransaction } from "./transientAnswerSpace";
 
 const PAPER_NUMBERS = { numberLook: null, color: null, labelColor: null };
 /** Every question numbered as `numbering` says, 普通题's numbers being drawn so again where they had a look of their own. */
@@ -118,6 +119,34 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width }: { editor: Ed
       <AppSelect className="chalklee-property-select" label="括号宽度" menuWidth="fit" menuAlign="end" value={width ? String(width) : place === "beforeNumber" ? String(CHALKLEE_ANSWER_BRACKET_WIDTH) : "typed"}
         options={place === "beforeNumber" ? widths : [{ value: "typed", label: "按空格" }, ...widths]}
         onChange={value => set({ answerBracketWidth: value === "typed" ? undefined : Number(value) })} />
+    </div>
+  </>;
+}
+
+const ANSWER_SPACE_STYLES = [{ value: "lines", label: "横线" }, { value: "blank", label: "空白" }] as const;
+const ANSWER_SPACE_AMOUNTS = [{ value: "less", label: "少" }, { value: "normal", label: "适中" }, { value: "more", label: "多" }] as const;
+
+/**
+ * The room a student's paper gives worked questions, for the whole document: ruled lines or blank room, as chosen on
+ * any of it on the paper, and how much, less or more than the paper reckons for each question. Named 自动 for what it
+ * sets: room a question was given or printed with keeps its own.
+ */
+export function ChalkLeeAnswerSpaceRows({ editor, amount }: { editor: Editor; amount: ChalkLeeEditorLayout["answerSpaceAmount"] }) {
+  const setAmount = (value: string) => {
+    const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+    if (!layout) return;
+    const { answerSpaceAmount: _was, ...rest } = layout;
+    chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", value === "less" || value === "more" ? { ...rest, answerSpaceAmount: value } : rest));
+  };
+  return <>
+    <div className="chalklee-property-row">
+      <span>自动作答区</span>
+      <AppSelect className="chalklee-property-select" label="自动作答区" menuWidth="fit" menuAlign="end" value={chalkLeeAutoAnswerSpaceStyle(editor.state)}
+        options={ANSWER_SPACE_STYLES} onChange={value => chalkLeeApplyStyle(editor, chalkLeeAutoAnswerSpaceStyleTransaction(editor.state, value === "lines" ? "lines" : "blank"))} />
+    </div>
+    <div className="chalklee-property-row">
+      <span>自动作答区行数</span>
+      <AppSelect className="chalklee-property-select" label="自动作答区行数" menuWidth="fit" menuAlign="end" value={amount ?? "normal"} options={ANSWER_SPACE_AMOUNTS} onChange={setAmount} />
     </div>
   </>;
 }
