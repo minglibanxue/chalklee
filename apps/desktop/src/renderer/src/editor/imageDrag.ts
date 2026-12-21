@@ -430,9 +430,12 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
 
 /**
  * Arrow keys on a selected picture move it a point at a time, ten with Shift, as dragging would place it: one on a line of
- * its own, or with text around it. It stays in its region, its top within its question. Pictures in text, picture lines,
- * rows and pairs leave the keys to the caret. Quick presses make one undo step, as the history joins them.
+ * its own, or with text around it. It stays in its region, its top within its question. A picture free to reach past its
+ * region goes up past the lines of its stem and on beside the question before, and back down the same way. Pictures in
+ * text, picture lines, rows and pairs leave the keys to the caret. Quick presses make one undo step, as the history joins them.
  */
+let nudgeRun: { id: string; doc: PMNode; time: number; group: number } | null = null, nudgeRuns = 0;
+
 export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: number) {
   const { state, view } = editor;
   const selection = state.selection;
@@ -463,28 +466,87 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
     attrs.textAlign = align;
     attrs.insetPt = align === "center" ? null : Math.round((align === "left" ? left : available - width - left) * 100) / 100 || null;
   }
+  const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
+  const columns = Math.max(1, Number(paper?.dataset.columnCount) || 1);
+  const stem = wrap && columns === 1 ? freeStem(state.doc, pos, "block") : null;
+  const now = Number(node.attrs.offsetYPt) || 0, round = (pt: number) => Math.round(Math.max(0, pt) * 100) / 100 || null;
+  // Where the picture goes in its region: it is drawn from the block it comes before.
+  let target = pos;
   const own = lifted ? home?.closest<HTMLElement>(".chalklee-question-object")?.getBoundingClientRect() : null;
   if (dy && own) {
     // From the top of the question before down to its own question's top, some of it beside its own question.
-    const now = Number(node.attrs.offsetYPt) || 0, lowest = now + points(own.top - picture.top);
+    const lowest = now + points(own.top - picture.top);
     const highest = now + points(own.top - picture.height + Math.min(picture.height, 16 * scale) - picture.top);
-    attrs.offsetYPt = Math.round(Math.max(0, highest, Math.min(lowest, now + dy)) * 100) / 100 || null;
+    const first = stem && firstBeside(view, state.doc, stem.stemPos, pos);
+    if (dy > 0 && now + dy > lowest + .01 && stem && first) {
+      // Past its own question's top it goes back into its own question, beside the first lines.
+      attrs.besideQuestionId = null;
+      attrs.offsetYPt = round(points(picture.top - first.top) + dy);
+      target = first.pos;
+    } else attrs.offsetYPt = round(Math.max(highest, Math.min(lowest, now + dy)));
+  } else if (dy < 0 && now + dy < 0 && stem) {
+    // Above the block it is placed before: on past the lines before, then beside the question before.
+    const want = picture.top + dy * scale / .75, x = picture.left + picture.width / 2;
+    let at = pos, top: number | null = null;
+    for (let previous = paragraphBeside(view, state.doc, at, true, x); previous?.node.textContent.trim(); previous = paragraphBeside(view, state.doc, at, true, x)) {
+      at = previous.start; top = previous.rect.top;
+      if (want >= top) break;
+    }
+    const whole = figure.closest<HTMLElement>(".chalklee-question-object")?.getBoundingClientRect();
+    const before = at === state.doc.resolve(pos).start() && (top === null || want < top) ? chalkLeeQuestionBefore(state.doc, stem.stemPos) : null;
+    const above = before ? (view.nodeDOM(before.pos) as HTMLElement | null)?.querySelector?.<HTMLElement>(".chalklee-question-object")?.getBoundingClientRect().top : undefined;
+    if (before && whole && paper && above !== undefined && width <= available * .55 && pageBottomAt(paper, above) === pageBottomAt(paper, whole.top)) {
+      // As high as the question before starts, some of it still beside its own question.
+      const highest = whole.top - picture.height + Math.min(picture.height, 16 * scale);
+      attrs.offsetYPt = round(points(Math.min(whole.top, Math.max(want, above, highest)) - above));
+      attrs.besideQuestionId = String(before.node.attrs.id);
+      attrs.freeFloat = true;
+      target = stem.end;
+    } else if (top !== null) {
+      attrs.offsetYPt = round(points(want - top));
+      target = at;
+    } else attrs.offsetYPt = null;
   } else if (dy) {
-    let offset = Math.max(0, (Number(node.attrs.offsetYPt) || 0) + dy);
+    let offset = Math.max(0, now + dy);
     const question = figure.closest<HTMLElement>(".chalklee-question-object");
     if (dy > 0 && question) {
       // The top of the picture stays within its question.
-      const lowest = (Number(node.attrs.offsetYPt) || 0) + points(question.getBoundingClientRect().bottom - 12 * scale - picture.top);
-      offset = Math.min(offset, Math.max(Number(node.attrs.offsetYPt) || 0, lowest));
+      const lowest = now + points(question.getBoundingClientRect().bottom - 12 * scale - picture.top);
+      offset = Math.min(offset, Math.max(now, lowest));
     }
-    attrs.offsetYPt = Math.round(offset * 100) / 100 || null;
+    attrs.offsetYPt = round(offset);
   }
-  const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
-  const columns = Math.max(1, Number(paper?.dataset.columnCount) || 1);
-  if (wrap && columns === 1 && (attrs.insetPt || attrs.offsetYPt) && (freeStem(state.doc, pos, "block") || state.doc.resolve(pos).depth === 0)) attrs.freeFloat = true;
-  if (Object.keys(attrs).every(key => attrs[key] === node.attrs[key])) return true;
-  view.dispatch(state.tr.setNodeMarkup(pos, undefined, attrs, node.marks).scrollIntoView());
+  if (wrap && columns === 1 && (attrs.insetPt || attrs.offsetYPt) && (stem || state.doc.resolve(pos).depth === 0)) attrs.freeFloat = true;
+  if (target === pos + node.nodeSize) target = pos;
+  if (target === pos && Object.keys(attrs).every(key => attrs[key] === node.attrs[key])) return true;
+  const tr = state.tr;
+  if (target === pos) tr.setNodeMarkup(pos, undefined, attrs, node.marks);
+  else {
+    // Put in its new place first, so a region it leaves never stands empty.
+    tr.insert(target, node.type.create(attrs, null, node.marks));
+    const from = tr.mapping.map(pos);
+    tr.delete(from, from + node.nodeSize);
+    tr.setSelection(NodeSelection.create(tr.doc, target < pos ? target : target - node.nodeSize));
+  }
+  // Quick presses on one picture with nothing else between make one undo step, also when the picture changes place,
+  // which the history would otherwise begin a new step for. The history tells such runs apart by this meta.
+  const time = Date.now(), id = String(node.attrs.id);
+  const group = nudgeRun && nudgeRun.id === id && nudgeRun.doc === state.doc && time - nudgeRun.time < 500 ? nudgeRun.group : -++nudgeRuns;
+  view.dispatch(tr.setMeta("composition", group).scrollIntoView());
+  nudgeRun = { id, doc: view.state.doc, time, group };
   return true;
+}
+
+/** The first block of a free region other than the picture at `pos`, where a picture coming down from beside the question
+ * before goes back in. */
+function firstBeside(view: EditorView, doc: PMNode, regionPos: number, pos: number) {
+  let found: { pos: number; top: number } | null = null;
+  doc.nodeAt(regionPos)?.forEach((_child, offset) => {
+    const at = regionPos + 1 + offset;
+    const rect = found || at === pos ? null : shownRect(view, at);
+    if (rect) found = { pos: at, top: rect.top };
+  });
+  return found as { pos: number; top: number } | null;
 }
 
 /** Pointer dragging keeps the editor selection and asset identity intact. */
