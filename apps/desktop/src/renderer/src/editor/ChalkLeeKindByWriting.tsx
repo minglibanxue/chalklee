@@ -11,8 +11,8 @@ import { chalkLeeTidyTransaction, chalkLeeTidyWritingCategory, chalkLeeWritingKi
 import { chalkLeeRememberWritings } from "./tidyMarkers";
 
 /**
- * Under a document's kinds of question: the questions opening with what the teacher types here (真题再现) set to a kind,
- * for a writing 整理 does not find by itself. It stays here rather than in 整理, which is not there with nothing found.
+ * On 整理's page, under 题目: the questions opening with what the teacher types here (真题再现) set to a kind, for a
+ * writing 待整理 does not find by itself.
  */
 export function ChalkLeeKindByWriting({ editor, onNotice }: { editor: Editor; onNotice?(text: string): void }) {
   const [open, setOpen] = useState(false);

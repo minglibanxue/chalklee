@@ -100,8 +100,9 @@ describe("排版里的整理", () => {
     const rules = saveConversionRules.mock.calls[0][0].rules;
     expect(rules.find(rule => rule.kind === "answer")).toBeTruthy();
     expect(rules.find(rule => rule.kind === "question")).toMatchObject({ prefix: "例", category: "例题" });
-    // Nothing left to tidy, the card takes no room.
-    expect(document.querySelector(".chalklee-tidy-card")).toBeNull();
+    // Nothing left to tidy: the page says so.
+    expect(document.querySelector(".chalklee-tidy-card")?.textContent).toContain("暂无");
+    expect(document.querySelector(".chalklee-tidy-body")).toBeNull();
   });
 
   it("leaves out a kind the teacher switched off", async () => {
@@ -114,8 +115,9 @@ describe("排版里的整理", () => {
     expect(chips()).toEqual(["空格1"]);
   });
 
-  it("takes no room on a tidy paper", async () => {
+  it("says there is nothing to tidy on a tidy paper", async () => {
     await show(fakeEditor([schema.nodes.heading.create({ id: "h", level: 1 }, schema.text("第三章 函数")), text("p", "函数的概念。")]));
-    expect(document.querySelector(".chalklee-tidy-card")).toBeNull();
+    expect(document.querySelector(".chalklee-tidy-card")?.textContent).toContain("暂无");
+    expect(buttons()).toEqual([]);
   });
 });

@@ -127,6 +127,8 @@
 .app-shell .inspector-pages > button { min-width: 44px; height: 22px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); font-weight: 600; line-height: 22px; white-space: nowrap; cursor: pointer; }
 .app-shell .inspector-pages > button[aria-selected="true"] { color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); box-shadow: 0 1px 1px rgb(var(--cm-theme-shadow-rgb) / .08), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .1); }
 .app-shell .inspector-pages > button:disabled { color: var(--cm-ui-subtle); cursor: default; }
+/* How many places 整理 found, after its name: something to do, in the theme colour. */
+.app-shell .inspector-pages > button > .inspector-page-count { margin-left: 4px; color: var(--cm-theme-accent-ink); font-weight: 500; font-variant-numeric: tabular-nums; }
 .app-shell .inspector-pages > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 0; }
 /* Both pages stay mounted, each with its own scroll position; only the open one shows. */
 .inspector-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
@@ -617,7 +619,7 @@
 .chalklee-style-color-popover > .chalklee-toolbar-color-popover { position: static; }
 /* The toolbar's palette outside the toolbar: its buttons start from the toolbar's plain button. */
 .chalklee-style-color-popover button { display: inline-flex; align-items: center; border: 0; border-radius: 6px; background: transparent; font: inherit; cursor: pointer; }
-/* 整理, first in 排版: counts that switch a kind in or out, one place at a time, and the one action for all. */
+/* 待整理, on 整理's page of 排版: counts that switch a kind in or out, one place at a time, and the one action for all. */
 .chalklee-tidy-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
 .chalklee-tidy-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 .chalklee-tidy-groups > button {

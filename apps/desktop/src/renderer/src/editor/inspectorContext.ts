@@ -24,11 +24,15 @@ export type ChalkLeeInspectorTab = "document" | "question" | "box" | "knowledge"
 /** Where a page shows: the document's own pane, or the selection's, which the question, box and knowledge pages share. */
 export type ChalkLeeInspectorPage = "document" | "selection";
 /**
- * The two pages of 排版, and of a template's sample paper: 样式, the template and the look of each kind of content; and
- * 版面, the sheet with what goes on it whatever is written. Each is one click from the other, however long the first is.
+ * The pages of 排版: 样式, the template and the look of each kind of content; 版面, the sheet with what goes on it
+ * whatever is written; and 整理. A template's sample paper has the first two. Each is one click from the others, however
+ * long the first is.
  */
-export type ChalkLeeLayPage = "styles" | "page";
-export const CHALKLEE_LAY_PAGES: ReadonlyArray<{ id: ChalkLeeLayPage; name: string }> = [{ id: "styles", name: "样式" }, { id: "page", name: "版面" }];
+export type ChalkLeeLayPage = "styles" | "page" | "tidy";
+/** 排版's pages: the looks, set most, then the sheet, then 整理, what the document holds put in order now and then. */
+export const CHALKLEE_LAY_PAGES: ReadonlyArray<{ id: ChalkLeeLayPage; name: string }> = [{ id: "styles", name: "样式" }, { id: "page", name: "版面" }, { id: "tidy", name: "整理" }];
+/** A template's sample paper has nothing of its own to tidy. */
+export const CHALKLEE_TEMPLATE_LAY_PAGES = CHALKLEE_LAY_PAGES.filter(page => page.id !== "tidy");
 /** The page a part of the paper is set on: what is printed after a question's number is with the questions. */
 export const chalkLeeLayPageOf = (element: ChalkLeePaperElement): ChalkLeeLayPage => element === "citations" || element === "difficulty" ? "styles" : "page";
 
@@ -89,10 +93,12 @@ export interface ChalkLeeInspectorTarget {
   questionStats?: ChalkLeeQuestionStats;
   revealQuestionWithout?(region: "answer" | "analysis"): void;
   /**
-   * 排版: the document laid out rather than written. While on, the pane is the layout's own — tidying, the template,
-   * the look of each kind of paragraph, the page — and the properties of what is selected wait until it is off.
+   * 排版: the document laid out rather than written. While on, the pane is the layout's own — the template, the look of
+   * each kind of paragraph, the page, tidying — and the properties of what is selected wait until it is off.
    */
   typeset?: ChalkLeeTypeset;
+  /** The places 整理 found to tidy, counted on its tab. */
+  tidyCount?: number;
 }
 
 export interface ChalkLeeTypeset {
@@ -122,7 +128,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout
-    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set ? current : next;
+    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set && current.tidyCount === next.tidyCount ? current : next;
 }
 
 export function sameChalkLeeInspectorSubject(a: ChalkLeeInspectorSubject | null | undefined, b: ChalkLeeInspectorSubject | null | undefined) {

@@ -28,16 +28,18 @@ const showSpaces = (text: string) => text.replace(/\t/g, "⇥").replace(/　/g, 
 type Snapshot = { items: readonly ChalkLeeTidyItem[]; current: number };
 
 /**
- * 整理, first in 排版: what a paper typed by hand or pasted in leaves behind — extra spaces and blank lines, paragraphs
- * that read as headings but are still body text, and questions printed with 例1． that do not yet say their kind. Each
- * kind is counted and can be left out; 全部整理 does the rest in one undoable step, and 逐处看 marks them on the paper to
- * go through one at a time, any one kept as it is. With nothing to tidy it takes no room at all.
+ * 待整理, first on 整理's page of 排版: what a paper typed by hand or pasted in leaves behind — extra spaces and blank
+ * lines, paragraphs that read as headings but are still body text, and questions printed with 例1． that do not yet say
+ * their kind. Each kind is counted and can be left out; 全部整理 does the rest in one undoable step, and 逐处看 marks
+ * them on the paper to go through one at a time, any one kept as it is. How many places there are shows on the page's
+ * tab.
  */
-export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
+export function ChalkLeeTidyCard({ editor, paused = false, onNotice, onCount }: {
   editor: Editor;
   /** While a kind is picked for restyling, the paper shows that kind alone. */
   paused?: boolean;
   onNotice(text: string): void;
+  onCount?(count: number): void;
 }) {
   const [found, setFound] = useState<readonly ChalkLeeTidyItem[] | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>({ items: [], current: -1 });
@@ -204,13 +206,20 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     } finally { setAsking(false); }
   };
 
-  if (!found?.length) return null;
+  const count = found?.length ?? 0;
+  useEffect(() => { onCount?.(count); }, [count, onCount]);
+  useEffect(() => () => onCount?.(0), [onCount]);
+  if (!found) return null;
+  if (!found.length) return <section className="chalklee-inspector-section chalklee-tidy-card" aria-label="待整理">
+    <header><strong>待整理</strong></header>
+    <div className="chalklee-property-card"><div className="chalklee-property-row chalklee-property-none">暂无</div></div>
+  </section>;
   const item = stepping ? snapshot.items[snapshot.current] : undefined;
   const sameWriting = item?.group === "kind" ? snapshot.items.filter(other => other.group === "kind" && other.writing === item.writing).length : 0;
 
-  return <section className="chalklee-inspector-section chalklee-tidy-card" aria-label="整理">
+  return <section className="chalklee-inspector-section chalklee-tidy-card" aria-label="待整理">
     <header>
-      <strong>整理</strong>
+      <strong>待整理</strong>
       <button type="button" className="chalklee-property-action" aria-pressed={stepping}
         onClick={() => { shownAt.current = -1; setStepping(now => !now); }}>{stepping ? "收起" : "逐处看"}</button>
     </header>

@@ -9,7 +9,7 @@ import { ChalkLeePaperElementRow } from "./ChalkLeePaperElementRow";
 import { ChalkLeePaperProperties } from "./ChalkLeePaperProperties";
 import { ChalkLeeCitationField } from "./ChalkLeeCitationField";
 import type { ChalkLeePagePatch } from "./pageSettings";
-import { CHALKLEE_LAY_PAGES, type ChalkLeeLayPage, type ChalkLeePaperCourse, type ChalkLeeTypeset } from "./inspectorContext";
+import { CHALKLEE_LAY_PAGES, CHALKLEE_TEMPLATE_LAY_PAGES, type ChalkLeeLayPage, type ChalkLeePaperCourse, type ChalkLeeTypeset } from "./inspectorContext";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements } from "./paperElements";
 
@@ -35,7 +35,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   openPaperElement?(element: ChalkLeePaperElement): void;
   /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
-  /** Where 排版 puts its 整理, first on its pane: what in the document can be tidied in one go. */
+  /** Where 排版 puts its 整理, a page of its own: what in the document can be put in order in one go. */
   tidyHost?(host: HTMLDivElement | null): void;
   /** Where the app puts its own rows of the overview: the original and conversion record, and the version history. */
   rowHosts?: { conversion(host: HTMLDivElement | null): void; versions(host: HTMLDivElement | null): void };
@@ -55,15 +55,13 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   /** Which page of 排版 shows. */
   layPage?: ChalkLeeLayPage;
 }) {
-  // 样式: the template first, with what tidying found, when it found anything; then what the template made of each kind
-  // in the paper. 版面: the sheet, and what goes on it. Both stay mounted, the editor putting its own in the first.
+  // 样式: the template, then what it made of each kind in the paper. 版面: the sheet, and what goes on it. 整理: what
+  // the document holds put in order, a document's own. All stay mounted, the editor putting its own in the first and last.
   if (template || typeset?.on) return <div className="chalklee-document-settings" aria-label={template ? "模板" : "排版"}>
-    {CHALKLEE_LAY_PAGES.map(({ id }) => <div key={id} className="chalklee-lay-page" hidden={layPage !== id}>
+    {(template ? CHALKLEE_TEMPLATE_LAY_PAGES : CHALKLEE_LAY_PAGES).map(({ id }) => <div key={id} className="chalklee-lay-page" hidden={layPage !== id}>
       {id === "page" ? <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} template={template} paperLabels={paperLabels} openPaperElement={openPaperElement} />
-        : <>
-          {tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null}
-          {stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
-        </>}
+        : id === "tidy" ? tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null
+        : stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
     </div>)}
   </div>;
   return <div className="chalklee-document-settings" aria-label="文档属性">

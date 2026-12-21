@@ -133,6 +133,7 @@ import { chalkLeeInsertBoxTransaction, chalkLeeSelectBoxTransaction, findChalkLe
 import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, chalkLeeBoxStyleTitle } from "./ChalkLeeBoxProperties";
 import { ChalkLeeTypesetLooks } from "./ChalkLeeTypesetLooks";
 import { ChalkLeeTidyCard, ChalkLeeTypesetHint } from "./ChalkLeeTidyCard";
+import { ChalkLeeTidyQuestions } from "./ChalkLeeTidyQuestions";
 import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode";
 import { ChalkLeeCategoryDetail, ChalkLeeStyleDetail } from "./ChalkLeeParagraphStyles";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
@@ -1991,6 +1992,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const typeset = useMemo(() => isSample ? undefined : { on: typesetting, set: changeTypesetting },
     [isSample, typesetting, changeTypesetting]);
+  // How many places 整理 found, on its tab.
+  const [tidyCount, setTidyCount] = useState(0);
   useLayoutEffect(() => {
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, caretKnowledge, subject,
@@ -1999,8 +2002,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ...(isSample || typesetting ? { paperLabels, openPaperElement: isSample ? openTemplateRunningElement : openPaperElementPage, layPage, closeLayPages } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, knowledge: inspectorKnowledge, knowledgePieces: inspectorKnowledgePieces, questionStats, revealQuestionWithout,
-      ...(typeset ? { typeset } : {}) });
-  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, paperLabels, openTemplateRunningElement, openPaperElementPage, layPage, closeLayPages, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
+      ...(typeset ? { typeset } : {}), ...(typesetting && tidyCount ? { tidyCount } : {}) });
+  }, [tidyCount, active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, paperLabels, openTemplateRunningElement, openPaperElementPage, layPage, closeLayPages, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -5114,15 +5117,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ) : null}
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(
         <>
-          {/* As every page of 排版 opens, its first line asks ChalkLee AI: here, about the whole paper. */}
-          {inspector.askAssistant ? <div className="chalklee-style-detail-ask">
-            <ChalkLeeStyleAsk placeholders={TYPESET_ASK_PLACEHOLDERS} onAsk={wish => inspector.askAssistant?.(`调整这份文档的排版样式：${wish}`)} />
-          </div> : null}
-          {looks ? <ChalkLeeTypesetLooks looks={looks} onOpenGallery={() => setOpenDocumentStyles("layout")} /> : null}
-          <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} />
+          <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} onCount={setTidyCount} />
+          <ChalkLeeTidyQuestions editor={editor} course={typeCourse} lecture={knowledgeSpans.length > 0} onNotice={setEditorNotice} />
         </>, inspector.tidyHost
       ) : null}
-      {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(
+      {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(<>
+        {/* As every page of 排版 opens, its first line asks ChalkLee AI: here, about the whole paper; then the template. */}
+        {typesetting && !isSample && inspector.askAssistant ? <div className="chalklee-style-detail-ask">
+          <ChalkLeeStyleAsk placeholders={TYPESET_ASK_PLACEHOLDERS} onAsk={wish => inspector.askAssistant?.(`调整这份文档的排版样式：${wish}`)} />
+        </div> : null}
+        {typesetting && !isSample && looks ? <ChalkLeeTypesetLooks looks={looks} onOpenGallery={() => setOpenDocumentStyles("layout")} /> : null}
         <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={documentBody} documentBody={bodyAppearance} defaultFonts={defaultBodyFonts} onBodyChange={changeBody} template={documentTemplate} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
           templateListed={typesetting && !isSample}
           printed={typesetting && !isSample ? { elements: paperElements, labels: paperLabels, open: openPaperElementPage } : undefined}
@@ -5144,7 +5148,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onRenameTemplateBox={isSample ? renameTemplateBox : undefined}
           onDeleteTemplateBox={isSample ? deleteTemplateBox : undefined}
           onChangeTemplateBoxKeywords={isSample ? changeTemplateBoxKeywords : undefined} />
-      ) : null}
+      </>) : null}
       {showToolbar && !isSample ? <div
         ref={toolbarRef}
         className="chalklee-editor-toolbar"
