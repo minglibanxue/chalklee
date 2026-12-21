@@ -216,6 +216,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [deletePreview, setDeletePreview] = useState(false);
   const controlsRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const barSyncRef = useRef<(() => void) | null>(null);
   usePaperToolScale(editor, controlsRef, barShown);
   useEffect(() => {
     const wrapper = controlsRef.current?.parentElement?.parentElement;
@@ -285,9 +286,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       const room = Math.max(0, naturalLeft - scrollerRect.left - 4);
       setShift(Math.min(room, Math.max(0, naturalRight - limit)) / zoom);
     };
-    const sync = () => {
+    const place = (zoom: number) => {
       const question = head.parentElement;
-      const zoom = chalkLeeElementScale(paper);
       syncShift(zoom);
       syncLift(question, zoom);
       if (!question || question.getClientRects().length > 1) { setSticky(0); return; }
@@ -306,20 +306,29 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         pageGaps
       }));
     };
+    const hole = chalkLeeRunningHole(paper, bar);
+    const sync = () => {
+      const zoom = chalkLeeElementScale(paper);
+      place(zoom);
+      hole.sync(zoom);
+    };
     const onScroll = (event: Event) => {
       if (event.target === scroller || event.target === document) sync();
     };
     sync();
+    barSyncRef.current = sync;
     // Capture on window before any later-opened ChalkLeeObjectActions popover reads the bar's rect on scroll.
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", sync);
     paper.addEventListener("chalklee:viewport-change", sync);
     editor.on("transaction", sync);
     return () => {
+      if (barSyncRef.current === sync) barSyncRef.current = null;
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", sync);
       paper.removeEventListener("chalklee:viewport-change", sync);
       editor.off("transaction", sync);
+      hole.clear();
       bar.style.removeProperty("--chalklee-question-bar-sticky");
       bar.style.removeProperty("--chalklee-question-bar-shift");
       bar.style.removeProperty("--chalklee-question-bar-lift");
@@ -345,6 +354,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       window.removeEventListener("pointerdown", onPointer);
     };
   }, [editor, editing]);
+  // The header gives the bar its place only while the bar shows.
+  const barStepsAside = typing && !actionsOpen && !addOpen;
+  useLayoutEffect(() => { barSyncRef.current?.(); }, [barStepsAside]);
   useEffect(() => {
     if (!actionsOpen && !addOpen) return;
     const dismiss = (event: PointerEvent) => {
@@ -445,7 +457,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       as="section"
       className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen || addOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-node-id={node.attrs.id}
-      data-typing={typing && !actionsOpen && !addOpen ? "true" : undefined}
+      data-typing={barStepsAside ? "true" : undefined}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
       data-chalklee-category={isChalkLeeNumberedCategory(node.attrs.category) ? node.attrs.category : undefined}
@@ -1200,4 +1212,49 @@ function chalkLeeNearbyPageGaps(paper: HTMLElement, y: number): Array<{ top: num
     if (nextTop > prevBottom) gaps.push({ top: prevBottom, bottom: nextTop });
   }
   return gaps;
+}
+
+/** The bar each header and footer layer is making way for. */
+const runningHoleOwners = new WeakMap<HTMLElement, HTMLElement>();
+
+/**
+ * The header and footer lie over the paper, so the bar of a question at the top of a page would be under the header:
+ * crossed by its words, and every click on it taken for a click on the header. While the bar shows over them, they
+ * leave out its place, which is then the bar's to draw and click; the rest of the header is clicked as before.
+ */
+function chalkLeeRunningHole(paper: HTMLElement, bar: HTMLElement) {
+  let layer: HTMLElement | null = null, applied = "";
+  const clear = () => {
+    if (layer && runningHoleOwners.get(layer) === bar) {
+      layer.style.removeProperty("clip-path");
+      runningHoleOwners.delete(layer);
+    }
+    layer = null;
+    applied = "";
+  };
+  const sync = (zoom: number) => {
+    const running = [...paper.children].find((child): child is HTMLElement =>
+      child instanceof HTMLElement && child.classList.contains("chalklee-paper-running"));
+    const barRect = bar.getBoundingClientRect();
+    // Stepped aside while the teacher types, it shows nothing to make way for.
+    const shown = barRect.height > 0 && getComputedStyle(bar).pointerEvents !== "none";
+    const under = running && shown ? [...running.children].some(child => {
+      const rect = child.getBoundingClientRect();
+      return rect.bottom > barRect.top && rect.top < barRect.bottom && rect.right > barRect.left && rect.left < barRect.right;
+    }) : false;
+    if (!running || !under) { clear(); return; }
+    if (running !== layer) clear();
+    const box = running.getBoundingClientRect();
+    const at = (value: number, origin: number) => `${Math.round(((value - origin) / zoom) * 2) / 2}px`;
+    const edge = 2;
+    const left = at(barRect.left - edge, box.left), right = at(barRect.right + edge, box.left);
+    const top = at(barRect.top - edge, box.top), bottom = at(barRect.bottom + edge, box.top);
+    const value = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`;
+    if (value === applied && runningHoleOwners.get(running) === bar) return;
+    running.style.clipPath = value;
+    runningHoleOwners.set(running, bar);
+    layer = running;
+    applied = value;
+  };
+  return { sync, clear };
 }
