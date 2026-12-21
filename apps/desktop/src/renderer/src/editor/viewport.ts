@@ -35,7 +35,9 @@ function watchDensity(changed: () => void) {
 
 export function usePaperDisplayStyle(scale: number) {
   const density = useSyncExternalStore(watchDensity, screenDensity, () => PAPER_LAYOUT_DENSITY);
-  return paperDisplayStyle(scale, density);
+  const style = paperDisplayStyle(scale, density);
+  // Popovers inside the paper undo the zoom with it (paper.css).
+  return { ...style, "--chalklee-paper-css-zoom": style.zoom };
 }
 
 /** Screen coordinates use the paper's transform; document dimensions stay at 100%. */

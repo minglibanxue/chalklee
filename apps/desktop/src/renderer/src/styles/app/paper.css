@@ -28,6 +28,11 @@
   transform-origin: top left;
 }
 
+/* A menu opened from the paper is shown in the top layer, clear of the paper's transform but not of the zoom that lays
+   the paper out at one density on every screen: it would be drawn larger, and away from where it was placed. */
+.chalklee-paper [popover] { zoom: calc(1 / var(--chalklee-paper-css-zoom, 1)); }
+.chalklee-paper [popover] [popover] { zoom: normal; }
+
 .chalklee-paper-viewport > .chalklee-paper {
   position: absolute;
   top: 0;
