@@ -1,11 +1,11 @@
-import { Check, ChevronDown, Redo2, Star, Undo2, X } from "lucide-react";
+import { Braces, Check, ChevronDown, Omega, Radical, Redo2, Star, Undo2, X } from "lucide-react";
 import { convertLatexToMarkup } from "mathlive";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { keepMathFavorite, readMathFavorites, writeMathFavorites } from "./mathFavorites";
 import { chalkLeeMathTypingHint } from "./mathSuggestions";
 import {
-  CHALKLEE_MATH_ROW_STRUCTURES, CHALKLEE_MATH_ROW_SYMBOLS, CHALKLEE_MATH_TOOL_CATEGORIES, readMathRecent, withMathRecent, writeMathRecent,
-  type MathToolCategory, type MathToolEntry
+  CHALKLEE_MATH_STRUCTURE_GROUPS, CHALKLEE_MATH_SYMBOL_GROUPS, frequentMathSymbols, readMathRecent, withMathRecent, writeMathRecent,
+  type MathToolEntry, type MathToolGroup
 } from "./mathToolEntries";
 
 const markups = new Map<string, string>();
@@ -38,21 +38,9 @@ function fitGlyphs(root: HTMLElement | null) {
 
 /** How to type what a button writes without it: on the keyboard, by the letters that turn into it, or by its name. */
 const hintOf = (entry: MathToolEntry) => entry.typed ?? chalkLeeMathTypingHint(entry.latex, entry.label);
-/** A button's name, and how to type what it writes without it. */
-function titleOf(entry: MathToolEntry) {
-  const hint = hintOf(entry);
-  return hint ? `${entry.label}　打 ${hint}` : entry.label;
-}
 
-const RECENT = "recent";
-const TAB_KEY = "chalklee.math.tab";
-let lastTab: string | null = null;
-function firstTab() {
-  if (lastTab) return lastTab;
-  try { lastTab = localStorage.getItem(TAB_KEY); } catch { /* The first tab then. */ }
-  if (lastTab && (lastTab === RECENT || CHALKLEE_MATH_TOOL_CATEGORIES.some(category => category.id === lastTab))) return lastTab;
-  return readMathRecent().length || readMathFavorites().length ? RECENT : "structure";
-}
+/** Which list is open under the tools. */
+export type MathToolsList = "structure" | "symbol";
 
 export interface MathToolsProps {
   /** In the editor's toolbar, or floating over the formula where there is none. */
@@ -63,65 +51,44 @@ export interface MathToolsProps {
   history?: { canUndo: boolean; canRedo: boolean; undo(): void; redo(): void };
   /** The LaTeX source, opened under its button. */
   source: { open: boolean; toggle(): void; editor: ReactNode };
-  moreOpen: boolean;
-  onMoreOpen(open: boolean): void;
+  list: MathToolsList | null;
+  onList(list: MathToolsList | null): void;
   onWrite(entry: MathToolEntry): void;
   onDone(): void;
 }
 
-const CELL = 32;
-const MORE_WIDTH = 64;
-
 /**
- * The formula tools. The structures written most and as many symbols as fit stand in the row; “更多” opens all of
- * them by kind, with the ones used lately and the teacher's own formulas. Each button names what it writes and how
- * to type it; nothing here takes the focus from the formula.
+ * The formula tools: a few quiet buttons, as the rest of the toolbar. Structures and symbols open in lists under
+ * them, drawn as they will read and named, with how to type each; typing is the quick way, and the lists teach it.
+ * Nothing here takes the focus from the formula.
  */
-export function MathTools({ placement, formula, history, source, moreOpen, onMoreOpen, onWrite, onDone }: MathToolsProps) {
-  const symbolsRef = useRef<HTMLDivElement>(null);
-  const moreRef = useRef<HTMLButtonElement>(null);
+export function MathTools({ placement, formula, history, source, list, onList, onWrite, onDone }: MathToolsProps) {
+  const structureRef = useRef<HTMLButtonElement>(null);
+  const symbolRef = useRef<HTMLButtonElement>(null);
   const sourceRef = useRef<HTMLButtonElement>(null);
-  const [fit, setFit] = useState(placement === "toolbar" ? 0 : 8);
-
-  useLayoutEffect(() => {
-    const row = symbolsRef.current;
-    if (!row) return;
-    const measure = () => setFit(Math.max(0, Math.floor((row.clientWidth - MORE_WIDTH) / CELL)));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, []);
-
-  const rootRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => fitGlyphs(rootRef.current));
-  const write = (entry: MathToolEntry) => { onWrite(entry); onMoreOpen(false); };
-  const entryButton = (entry: MathToolEntry, className = "chalklee-formula-tool") => <button key={entry.latex} type="button" className={className}
-    aria-label={entry.label} title={titleOf(entry)} onClick={() => write(entry)}>
-    <span className="chalklee-formula-tool-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mathToolMarkup(entry.preview ?? entry.latex) }} />
+  const open = (next: MathToolsList) => { onList(list === next ? null : next); if (source.open) source.toggle(); };
+  const write = (entry: MathToolEntry) => { onWrite(entry); onList(null); };
+  const menu = (kind: MathToolsList, ref: RefObject<HTMLButtonElement>, icon: ReactNode, label: string) => <button ref={ref} type="button"
+    className={`chalklee-formula-tools-menu${list === kind ? " active" : ""}`} aria-haspopup="dialog" aria-expanded={list === kind} onClick={() => open(kind)}>
+    {icon}<span>{label}</span><ChevronDown size={13} aria-hidden="true" />
   </button>;
 
-  return <div ref={rootRef} className={`chalklee-formula-tools is-${placement}`} role="toolbar" aria-label="公式工具"
+  return <div className={`chalklee-formula-tools is-${placement}`} role="toolbar" aria-label="公式工具"
     onMouseDown={event => { if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault(); }}>
     {history ? <>
       <button type="button" className="chalklee-formula-tool-icon" aria-label="撤销" title="撤销（⌘/Ctrl + Z）" disabled={!history.canUndo} onClick={history.undo}><Undo2 size={15} /></button>
       <button type="button" className="chalklee-formula-tool-icon" aria-label="重做" title="重做（⌘/Ctrl + Shift + Z）" disabled={!history.canRedo} onClick={history.redo}><Redo2 size={15} /></button>
       <i className="chalklee-toolbar-separator" aria-hidden="true" />
     </> : null}
-    <div className="chalklee-formula-tools-structures" role="group" aria-label="结构">
-      {CHALKLEE_MATH_ROW_STRUCTURES.map(entry => entryButton(entry, "chalklee-formula-tool is-structure"))}
-    </div>
-    <i className="chalklee-toolbar-separator" aria-hidden="true" />
-    <div ref={symbolsRef} className="chalklee-formula-tools-symbols" role="group" aria-label="符号">
-      {CHALKLEE_MATH_ROW_SYMBOLS.slice(0, fit).map(entry => entryButton(entry))}
-      <button ref={moreRef} type="button" className={`chalklee-formula-tools-more${moreOpen ? " active" : ""}`} aria-haspopup="dialog" aria-expanded={moreOpen}
-        title="全部结构和符号" onClick={() => { onMoreOpen(!moreOpen); if (source.open) source.toggle(); }}>更多<ChevronDown size={13} aria-hidden="true" /></button>
-    </div>
-    <button ref={sourceRef} type="button" className={`chalklee-formula-tools-source${source.open ? " active" : ""}`} aria-pressed={source.open} title="LaTeX 源码"
-      onClick={() => { onMoreOpen(false); source.toggle(); }}>LaTeX</button>
-    <button type="button" className="chalklee-formula-tools-done" title="完成（Enter）" onClick={onDone}><Check size={15} aria-hidden="true" />完成</button>
-    {moreOpen ? <MathToolsPanel anchor={moreRef} placement={placement} formula={formula} onWrite={write} onClose={() => onMoreOpen(false)} /> : null}
-    {source.open ? <MathToolsPopover anchor={sourceRef} placement={placement} align="end" className="chalklee-formula-tools-source-panel">{source.editor}</MathToolsPopover> : null}
+    {menu("structure", structureRef, <Radical size={15} aria-hidden="true" />, "结构")}
+    {menu("symbol", symbolRef, <Omega size={15} aria-hidden="true" />, "符号")}
+    <button ref={sourceRef} type="button" className={`chalklee-formula-tools-source${source.open ? " active" : ""}`} aria-pressed={source.open}
+      onClick={() => { onList(null); source.toggle(); }}><Braces size={15} aria-hidden="true" /><span>LaTeX</span></button>
+    <span className="chalklee-formula-tools-gap" aria-hidden="true" />
+    <button type="button" className="chalklee-formula-tools-done" title="完成（Enter）" onClick={onDone}><Check size={15} aria-hidden="true" /><span>完成</span></button>
+    {list === "structure" ? <StructureList anchor={structureRef} placement={placement} formula={formula} onWrite={write} /> : null}
+    {list === "symbol" ? <SymbolList anchor={symbolRef} placement={placement} onWrite={write} /> : null}
+    {source.open ? <MathToolsPopover anchor={sourceRef} placement={placement} className="chalklee-formula-tools-source-panel">{source.editor}</MathToolsPopover> : null}
   </div>;
 }
 
@@ -130,7 +97,7 @@ export function MathTools({ placement, formula, history, source, moreOpen, onMor
  * tools where there is more room there, and it is never taller than the room it has.
  */
 function MathToolsPopover({ anchor, placement, align = "start", className, label, children }: {
-  anchor: React.RefObject<HTMLElement | null>; placement: MathToolsProps["placement"]; align?: "start" | "end"; className: string; label?: string; children: ReactNode;
+  anchor: RefObject<HTMLElement | null>; placement: MathToolsProps["placement"]; align?: "start" | "end"; className: string; label?: string; children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -162,14 +129,73 @@ function MathToolsPopover({ anchor, placement, align = "start", className, label
   return <div ref={ref} className={`chalklee-formula-tools-popover ${className}`} role={label ? "dialog" : undefined} aria-label={label}>{children}</div>;
 }
 
-function MathToolsPanel({ anchor, placement, formula, onWrite, onClose }: {
-  anchor: React.RefObject<HTMLElement | null>; placement: MathToolsProps["placement"]; formula: string; onWrite(entry: MathToolEntry): void; onClose(): void;
+/** One thing to write: drawn as it reads, named under it when it is a structure, and named with how to type it below. */
+function useEntryCells(onWrite: (entry: MathToolEntry) => void) {
+  const [pointed, setPointed] = useState<MathToolEntry | null>(null);
+  const cell = (entry: MathToolEntry, look: MathToolGroup["look"]) => {
+    const hint = hintOf(entry);
+    return <button key={entry.latex + entry.label} type="button" className={`chalklee-formula-panel-cell is-${look}`}
+      aria-label={entry.label} aria-description={hint ? `打 ${hint}` : undefined} onClick={() => onWrite(entry)}
+      onPointerEnter={() => setPointed(entry)} onPointerLeave={() => setPointed(null)} onFocus={() => setPointed(entry)} onBlur={() => setPointed(null)}>
+      <span className="chalklee-formula-tool-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mathToolMarkup(entry.preview ?? entry.latex) }} />
+      {look === "structure" ? <span className="chalklee-formula-panel-name">{entry.label}</span> : null}
+    </button>;
+  };
+  const hint = pointed ? hintOf(pointed) : null;
+  const status = (end?: ReactNode) => <div className="chalklee-formula-panel-status">
+    <p aria-hidden="true">{pointed ? <><span>{pointed.label}</span>{hint ? <span>打 <kbd>{hint}</kbd></span> : null}</> : null}</p>
+    {end}
+  </div>;
+  return { cell, status };
+}
+
+/** The structures by group, the teacher's own formulas first when there are any. */
+function StructureList({ anchor, placement, formula, onWrite }: {
+  anchor: RefObject<HTMLElement | null>; placement: MathToolsProps["placement"]; formula: string; onWrite(entry: MathToolEntry): void;
 }) {
+  const [kept, setKept] = useState(() => readMathFavorites());
+  const keep = (next: string[]) => { setKept(next); writeMathFavorites(next); };
+  const { cell, status } = useEntryCells(onWrite);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => fitGlyphs(bodyRef.current));
+  const value = formula.trim(), already = kept.includes(value);
+  return <MathToolsPopover anchor={anchor} placement={placement} className="chalklee-formula-panel is-structure" label="结构">
+    <div className="chalklee-formula-panel-main">
+      <div ref={bodyRef} className="chalklee-formula-panel-body">
+        {kept.length ? <section>
+          <h3 className="chalklee-formula-panel-heading">我的公式</h3>
+          <div className="chalklee-formula-panel-kept">
+            {kept.map(latex => <span key={latex} className="chalklee-formula-panel-formula">
+              <button type="button" aria-label={`写入 ${latex}`} title={latex} onClick={() => onWrite({ label: latex, latex })}>
+                <span className="chalklee-formula-tool-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mathToolMarkup(latex) }} />
+              </button>
+              <button type="button" className="chalklee-formula-panel-forget" aria-label="从我的公式中去掉" title="去掉" onClick={() => keep(kept.filter(item => item !== latex))}><X size={11} strokeWidth={2.2} /></button>
+            </span>)}
+          </div>
+        </section> : null}
+        {CHALKLEE_MATH_STRUCTURE_GROUPS.map(group => <section key={group.id}>
+          <h3 className="chalklee-formula-panel-heading">{group.label}</h3>
+          <div className="chalklee-formula-panel-grid is-structure">{group.entries.map(entry => cell(entry, group.look))}</div>
+        </section>)}
+      </div>
+      {status(<button type="button" className="chalklee-formula-panel-keep" disabled={!value || already} title={already ? "已在我的公式中" : undefined}
+        onClick={() => keep(keepMathFavorite(kept, value))}><Star size={14} aria-hidden="true" />存为我的公式</button>)}
+    </div>
+  </MathToolsPopover>;
+}
+
+const FREQUENT = "frequent";
+const TAB_KEY = "chalklee.math.tab";
+let lastTab: string | null = null;
+function firstTab() {
+  if (lastTab === null) try { lastTab = localStorage.getItem(TAB_KEY); } catch { /* “常用” then. */ }
+  return lastTab && CHALKLEE_MATH_SYMBOL_GROUPS.some(group => group.id === lastTab) ? lastTab : FREQUENT;
+}
+
+/** The symbols by kind: “常用” holds those used lately, then those written most in papers. */
+function SymbolList({ anchor, placement, onWrite }: { anchor: RefObject<HTMLElement | null>; placement: MathToolsProps["placement"]; onWrite(entry: MathToolEntry): void }) {
   const [tab, setTab] = useState(firstTab);
   const [recent, setRecent] = useState(() => readMathRecent());
-  const [kept, setKept] = useState(() => readMathFavorites());
-  // The one under the pointer or the keyboard's focus, named at the bottom with how to type it.
-  const [pointed, setPointed] = useState<MathToolEntry | null>(null);
   const choose = (next: string) => {
     lastTab = next;
     setTab(next);
@@ -181,46 +207,23 @@ function MathToolsPanel({ anchor, placement, formula, onWrite, onClose }: {
     writeMathRecent(next);
     onWrite(entry);
   };
-  const keep = (list: string[]) => { setKept(list); writeMathFavorites(list); };
-  const value = formula.trim();
-  const category = CHALKLEE_MATH_TOOL_CATEGORIES.find(item => item.id === tab);
+  const { cell, status } = useEntryCells(write);
   const bodyRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => fitGlyphs(bodyRef.current));
-
-  const cell = (entry: MathToolEntry, look: MathToolCategory["look"]) => <button key={entry.latex + entry.label} type="button" className={`chalklee-formula-panel-cell is-${look}`}
-    aria-label={entry.label} aria-description={hintOf(entry) ? `打 ${hintOf(entry)}` : undefined} onClick={() => write(entry)}
-    onPointerEnter={() => setPointed(entry)} onPointerLeave={() => setPointed(null)} onFocus={() => setPointed(entry)} onBlur={() => setPointed(null)}>
-    <span className="chalklee-formula-tool-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mathToolMarkup(entry.preview ?? entry.latex) }} />
-    {look === "structure" ? <span className="chalklee-formula-panel-name">{entry.label}</span> : null}
-  </button>;
-
-  return <MathToolsPopover anchor={anchor} placement={placement} className="chalklee-formula-panel" label="全部结构和符号">
+  const group = CHALKLEE_MATH_SYMBOL_GROUPS.find(item => item.id === tab);
+  const entries = group?.entries ?? frequentMathSymbols(recent);
+  const look = group?.look ?? "symbol";
+  return <MathToolsPopover anchor={anchor} placement={placement} className="chalklee-formula-panel is-symbol" label="符号">
     <nav className="chalklee-formula-panel-kinds" aria-label="分类">
-      {[{ id: RECENT, label: "常用" }, ...CHALKLEE_MATH_TOOL_CATEGORIES].map(item => <button key={item.id} type="button"
-        className={item.id === tab ? "active" : undefined} aria-current={item.id === tab ? "true" : undefined} onClick={() => choose(item.id)}>{item.label}</button>)}
+      {[{ id: FREQUENT, label: "常用" }, ...CHALKLEE_MATH_SYMBOL_GROUPS].map(item => <button key={item.id} type="button"
+        className={item.id === tab || (!group && item.id === FREQUENT) ? "active" : undefined} aria-current={item.id === tab ? "true" : undefined}
+        onClick={() => choose(item.id)}>{item.label}</button>)}
     </nav>
     <div className="chalklee-formula-panel-main">
-    <div ref={bodyRef} className="chalklee-formula-panel-body">
-      {category ? <div className={`chalklee-formula-panel-grid is-${category.look}`}>{category.entries.map(entry => cell(entry, category.look))}</div> : <>
-        <h3 className="chalklee-formula-panel-heading">最近用过</h3>
-        {recent.length ? <div className="chalklee-formula-panel-grid is-symbol">{recent.map(entry => cell(entry, "symbol"))}</div>
-          : <p className="chalklee-formula-panel-empty">点过的结构和符号会列在这里</p>}
-        <h3 className="chalklee-formula-panel-heading">我的公式</h3>
-        <div className="chalklee-formula-panel-kept">
-          {kept.map(latex => <span key={latex} className="chalklee-formula-panel-formula">
-            <button type="button" aria-label={`写入 ${latex}`} title={latex} onClick={() => { onWrite({ label: latex, latex }); onClose(); }}>
-              <span className="chalklee-formula-tool-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mathToolMarkup(latex) }} />
-            </button>
-            <button type="button" className="chalklee-formula-panel-forget" aria-label="从我的公式中去掉" title="去掉" onClick={() => keep(kept.filter(item => item !== latex))}><X size={11} strokeWidth={2.2} /></button>
-          </span>)}
-          <button type="button" className="chalklee-formula-panel-keep" disabled={!value || kept.includes(value)} title={kept.includes(value) ? "已在我的公式中" : undefined}
-            onClick={() => keep(keepMathFavorite(kept, value))}><Star size={14} aria-hidden="true" />存下正在写的公式</button>
-        </div>
-      </>}
-    </div>
-    <p className="chalklee-formula-panel-status" aria-hidden="true">
-      {pointed ? <><span>{pointed.label}</span>{hintOf(pointed) ? <span>打 <kbd>{hintOf(pointed)}</kbd></span> : null}</> : null}
-    </p>
+      <div ref={bodyRef} className="chalklee-formula-panel-body">
+        <div className={`chalklee-formula-panel-grid is-${look}`}>{entries.map(entry => cell(entry, look))}</div>
+      </div>
+      {status()}
     </div>
   </MathToolsPopover>;
 }

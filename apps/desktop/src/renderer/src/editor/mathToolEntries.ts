@@ -14,7 +14,7 @@ export interface MathToolEntry {
   typed?: string;
 }
 
-export interface MathToolCategory {
+export interface MathToolGroup {
   id: string;
   label: string;
   /** Structures show their names under them; functions are words. */
@@ -25,37 +25,50 @@ export interface MathToolCategory {
 const symbol = (label: string, latex: string, preview?: string): MathToolEntry => ({ label, latex, ...(preview ? { preview } : {}) });
 const key = (label: string, latex: string, typed: string, preview?: string): MathToolEntry => ({ ...symbol(label, latex, preview), typed });
 
-const STRUCTURES: readonly MathToolEntry[] = [
-  { label: "分数", latex: "\\frac{#0}{#?}", preview: "\\frac{a}{b}" },
-  { label: "根号", latex: "\\sqrt{#0}", preview: "\\sqrt{x}" },
-  { label: "上标", latex: "#0^{#?}", preview: "x^{2}" },
-  { label: "下标", latex: "#0_{#?}", preview: "x_{1}" },
-  { label: "绝对值", latex: "\\left|#0\\right|", preview: "\\left|x\\right|" },
-  { label: "向量", latex: "\\overrightarrow{#0}", preview: "\\overrightarrow{AB}", over: "vector" },
-  { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}" },
-  { label: "立方根", latex: "\\sqrt[3]{#0}", preview: "\\sqrt[3]{x}" },
-  { label: "n 次方根", latex: "\\sqrt[#?]{#0}", preview: "\\sqrt[n]{x}" },
-  { label: "方程组", latex: "\\begin{cases}#0\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\end{cases}" },
-  { label: "三行方程组", latex: "\\begin{cases}#0\\\\#?\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\\\z\\end{cases}" },
-  { label: "分段函数", latex: "\\begin{cases}#?, & #?\\\\#?, & #?\\end{cases}", preview: "\\begin{cases}1, & x>0\\\\0, & x\\le 0\\end{cases}" },
-  { label: "弧", latex: "\\overset{\\frown}{#0}", preview: "\\overset{\\frown}{AB}", over: "arc" },
-  { label: "上划线", latex: "\\overline{#0}", preview: "\\overline{x}", over: "bar" },
-  { label: "小括号", latex: "\\left(#0\\right)", preview: "\\left(x\\right)", typed: "(" },
-  { label: "中括号", latex: "\\left[#0\\right]", preview: "\\left[x\\right]", typed: "[" },
-  { label: "大括号", latex: "\\left\\{#0\\right\\}", preview: "\\left\\{x\\right\\}", typed: "{" },
-  { label: "求和", latex: "\\sum_{#?}^{#?}", preview: "\\sum_{i=1}^{n}" },
-  { label: "积分", latex: "\\int_{#?}^{#?}", preview: "\\int_{a}^{b}" },
-  { label: "极限", latex: "\\lim_{#?}", preview: "\\lim_{x\\to 0}" },
-  { label: "对数", latex: "\\log_{#?}#?", preview: "\\log_{a}x" },
-  { label: "组合数", latex: "\\mathrm{C}_{#?}^{#?}", preview: "\\mathrm{C}_{n}^{m}" },
-  { label: "排列数", latex: "\\mathrm{A}_{#?}^{#?}", preview: "\\mathrm{A}_{n}^{m}" },
-  { label: "矩阵", latex: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", preview: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" },
-  { label: "行列式", latex: "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", preview: "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}" },
-  { label: "文字", latex: "\\text{#?}", preview: "\\text{文字}" }
+/** The structures, in groups listed one after another: the ones written most first. */
+export const CHALKLEE_MATH_STRUCTURE_GROUPS: readonly MathToolGroup[] = [
+  { id: "basic", label: "常用", look: "structure", entries: [
+    { label: "分数", latex: "\\frac{#0}{#?}", preview: "\\frac{a}{b}" },
+    { label: "根号", latex: "\\sqrt{#0}", preview: "\\sqrt{x}" },
+    { label: "上标", latex: "#0^{#?}", preview: "x^{2}" },
+    { label: "下标", latex: "#0_{#?}", preview: "x_{1}" },
+    { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}" },
+    { label: "绝对值", latex: "\\left|#0\\right|", preview: "\\left|x\\right|" },
+    { label: "向量", latex: "\\overrightarrow{#0}", preview: "\\overrightarrow{AB}", over: "vector" },
+    { label: "弧", latex: "\\overset{\\frown}{#0}", preview: "\\overset{\\frown}{AB}", over: "arc" },
+    { label: "上划线", latex: "\\overline{#0}", preview: "\\overline{x}", over: "bar" },
+    { label: "立方根", latex: "\\sqrt[3]{#0}", preview: "\\sqrt[3]{x}" },
+    { label: "n 次方根", latex: "\\sqrt[#?]{#0}", preview: "\\sqrt[n]{x}" },
+    { label: "小括号", latex: "\\left(#0\\right)", preview: "\\left(x\\right)", typed: "(" },
+    { label: "中括号", latex: "\\left[#0\\right]", preview: "\\left[x\\right]", typed: "[" },
+    { label: "大括号", latex: "\\left\\{#0\\right\\}", preview: "\\left\\{x\\right\\}", typed: "{" },
+    { label: "文字", latex: "\\text{#?}", preview: "\\text{文字}" }
+  ] },
+  { id: "system", label: "方程与矩阵", look: "structure", entries: [
+    { label: "方程组", latex: "\\begin{cases}#0\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\end{cases}" },
+    { label: "三行方程组", latex: "\\begin{cases}#0\\\\#?\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\\\z\\end{cases}" },
+    { label: "分段函数", latex: "\\begin{cases}#?, & #?\\\\#?, & #?\\end{cases}", preview: "\\begin{cases}1, & x>0\\\\0, & x\\le 0\\end{cases}" },
+    { label: "矩阵", latex: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", preview: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" },
+    { label: "行列式", latex: "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", preview: "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}" }
+  ] },
+  { id: "counting", label: "求和、积分与计数", look: "structure", entries: [
+    { label: "求和", latex: "\\sum_{#?}^{#?}", preview: "\\sum_{i=1}^{n}" },
+    { label: "积分", latex: "\\int_{#?}^{#?}", preview: "\\int_{a}^{b}" },
+    { label: "极限", latex: "\\lim_{#?}", preview: "\\lim_{x\\to 0}" },
+    { label: "对数", latex: "\\log_{#?}#?", preview: "\\log_{a}x" },
+    { label: "组合数", latex: "\\mathrm{C}_{#?}^{#?}", preview: "\\mathrm{C}_{n}^{m}" },
+    { label: "排列数", latex: "\\mathrm{A}_{#?}^{#?}", preview: "\\mathrm{A}_{n}^{m}" }
+  ] },
+  { id: "science", label: "理化", look: "structure", entries: [
+    { label: "条件箭头", latex: "\\xrightarrow{#?}", preview: "\\xrightarrow{\\text{点燃}}" },
+    { label: "上下条件", latex: "\\xrightarrow[#?]{#?}", preview: "\\xrightarrow[\\triangle]{\\text{催化剂}}" },
+    { label: "等号上条件", latex: "\\overset{#?}{=}", preview: "\\overset{\\text{高温}}{=}" },
+    { label: "正体文字", latex: "\\mathrm{#?}", preview: "\\mathrm{kg}" }
+  ] }
 ];
 
-export const CHALKLEE_MATH_TOOL_CATEGORIES: readonly MathToolCategory[] = [
-  { id: "structure", label: "结构", look: "structure", entries: STRUCTURES },
+/** The symbols by kind; “常用” before them is worked out from what was used. */
+export const CHALKLEE_MATH_SYMBOL_GROUPS: readonly MathToolGroup[] = [
   { id: "relation", label: "关系", look: "symbol", entries: [
     key("等于", "=", "="), symbol("不等于", "\\ne"), symbol("约等于", "\\approx"), symbol("恒等于", "\\equiv"),
     key("小于", "<", "<"), key("大于", ">", ">"), symbol("小于等于", "\\le"), symbol("大于等于", "\\ge"),
@@ -91,34 +104,30 @@ export const CHALKLEE_MATH_TOOL_CATEGORIES: readonly MathToolCategory[] = [
     symbol("推出", "\\Rightarrow"), symbol("被推出", "\\Leftarrow"), symbol("等价于", "\\Leftrightarrow"),
     symbol("向上", "\\uparrow"), symbol("向下", "\\downarrow"), symbol("右上", "\\nearrow"), symbol("右下", "\\searrow"), symbol("可逆", "\\rightleftharpoons")
   ] },
-  { id: "science", label: "理化", look: "structure", entries: [
-    { label: "条件箭头", latex: "\\xrightarrow{#?}", preview: "\\xrightarrow{\\text{点燃}}" },
-    { label: "上下条件", latex: "\\xrightarrow[#?]{#?}", preview: "\\xrightarrow[\\triangle]{\\text{催化剂}}" },
-    { label: "等号上条件", latex: "\\overset{#?}{=}", preview: "\\overset{\\text{高温}}{=}" },
-    { label: "可逆", latex: "\\rightleftharpoons", preview: "\\rightleftharpoons" },
-    { label: "气体", latex: "\\uparrow", preview: "\\uparrow" },
-    { label: "沉淀", latex: "\\downarrow", preview: "\\downarrow" },
-    { label: "摄氏度", latex: "^{\\circ}\\mathrm{C}", preview: "30^{\\circ}\\mathrm{C}" },
-    { label: "欧姆", latex: "\\Omega", preview: "\\Omega" },
-    { label: "微", latex: "\\mu", preview: "\\mu" },
-    { label: "变化量", latex: "\\Delta", preview: "\\Delta" },
-    { label: "正比于", latex: "\\propto", preview: "\\propto" },
-    { label: "正体文字", latex: "\\mathrm{#?}", preview: "\\mathrm{kg}" }
+  { id: "science", label: "理化", look: "symbol", entries: [
+    symbol("可逆", "\\rightleftharpoons"), symbol("气体", "\\uparrow"), symbol("沉淀", "\\downarrow"), symbol("摄氏度", "^{\\circ}\\mathrm{C}", "30^{\\circ}\\mathrm{C}"),
+    symbol("欧姆", "\\Omega"), symbol("微", "\\mu"), symbol("变化量", "\\Delta"), symbol("正比于", "\\propto")
   ] },
   { id: "function", label: "函数", look: "word", entries: ["sin", "cos", "tan", "cot", "arcsin", "arccos", "arctan", "log", "ln", "lg", "lim", "max", "min", "exp"]
     .map(name => symbol(name, `\\${name}`, `\\${name}`)) }
 ];
 
-const find = (latex: string) => CHALKLEE_MATH_TOOL_CATEGORIES.flatMap(category => category.entries).find(entry => entry.latex === latex)!;
+const symbols = CHALKLEE_MATH_SYMBOL_GROUPS.flatMap(group => group.entries);
+const find = (latex: string) => symbols.find(entry => entry.latex === latex)!;
 
-/** In the toolbar itself: the structures written most, then the symbols, the most used first, as many as fit. */
-export const CHALKLEE_MATH_ROW_STRUCTURES: readonly MathToolEntry[] = STRUCTURES.slice(0, 6);
-export const CHALKLEE_MATH_ROW_SYMBOLS: readonly MathToolEntry[] = [
+/** The symbols written most in papers, the most first. */
+export const CHALKLEE_MATH_FREQUENT_SYMBOLS: readonly MathToolEntry[] = [
   "\\angle", "\\times", "^{\\circ}", "\\pi", "\\triangle", "\\le", "\\perp", "\\ge", "\\cdot", "\\therefore", "\\in", "\\div",
   "\\alpha", "\\parallel", "\\ne", "\\infty", "\\Delta", "\\because", "\\approx", "\\pm", "\\cap", "\\cong", "\\backsim", "\\odot"
 ].map(find);
 
-/** Something written from the tools, as recently used: kept by what it writes. */
+/** “常用”: the symbols used lately, then those written most in papers, each once. */
+export function frequentMathSymbols(recent: readonly MathToolEntry[]): MathToolEntry[] {
+  const seen = new Set<string>();
+  return [...recent, ...CHALKLEE_MATH_FREQUENT_SYMBOLS].filter(entry => !seen.has(entry.latex) && Boolean(seen.add(entry.latex))).slice(0, 32);
+}
+
+/** A symbol written from the tools, as recently used: kept by what it writes. */
 export const CHALKLEE_MATH_RECENT_KEY = "chalklee.math.recent";
 export const CHALKLEE_MATH_RECENT_LIMIT = 16;
 
@@ -130,8 +139,7 @@ export function readMathRecent(from: Reading | null = storage()): MathToolEntry[
   try {
     const value: unknown = JSON.parse(from?.getItem(CHALKLEE_MATH_RECENT_KEY) ?? "[]");
     if (!Array.isArray(value)) return [];
-    const all = CHALKLEE_MATH_TOOL_CATEGORIES.flatMap(category => category.entries);
-    return value.flatMap(latex => all.find(entry => entry.latex === latex) ?? []).slice(0, CHALKLEE_MATH_RECENT_LIMIT);
+    return value.flatMap(latex => symbols.find(entry => entry.latex === latex) ?? []).slice(0, CHALKLEE_MATH_RECENT_LIMIT);
   } catch { return []; }
 }
 

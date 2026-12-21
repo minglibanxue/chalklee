@@ -8,7 +8,7 @@ import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLee
 import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin } from "./mathHoldSpace";
 import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, typeMathInLetters, writeNamed, writeOverLetters } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
-import { MathTools } from "./MathTools";
+import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
 import {
   CHALKLEE_FLUSH_PENDING_EDITOR_DRAFTS_EVENT, CHALKLEE_MATH_EDIT_REQUEST_EVENT, CHALKLEE_MATH_HOST_ATTRIBUTE, CHALKLEE_PENDING_EDITOR_DRAFT_EVENT,
@@ -211,13 +211,13 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   const synced = useRef({ source: initialLatex, canonical: "" });
   const [draft, setDraft] = useState(initialLatex);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [list, setList] = useState<MathToolsList | null>(null);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   // The editor's toolbar, when it shows, holds the tools; they float above the formula only where there is none.
   const [slot] = useState(() => toolbar?.isConnected && toolbar.parentElement?.getClientRects().length ? toolbar : null);
   const names = useMathNameList(() => change(readDraft()));
-  const moreShown = useRef(moreOpen);
-  moreShown.current = moreOpen;
+  const listOpen = useRef(list);
+  listOpen.current = list;
   const current = useRef({ draft, onCommit, onCancel, onSave, onChange, readDraft });
   current.current = { draft, onCommit, onCancel, onSave, onChange, readDraft };
 
@@ -301,8 +301,8 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       });
       if (!action) return;
       event.preventDefault();
-      // Escape closes the list of all the tools first; the formula is cancelled only by the next.
-      if (action === "cancel" && moreShown.current) setMoreOpen(false);
+      // Escape closes the open list of structures or symbols first; the formula is cancelled only by the next.
+      if (action === "cancel" && listOpen.current) setList(null);
       else if (action === "cancel") current.current.onCancel();
       else if (action === "remove") current.current.onCommit("", true, "before");
       else if (action === "remove-forward") current.current.onCommit("", true, "after");
@@ -419,7 +419,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   const tools = <MathTools placement={slot ? "toolbar" : "floating"} formula={draft}
     history={slot ? { ...history, undo: () => step("undo"), redo: () => step("redo") } : undefined}
     source={{ open: sourceOpen, toggle: toggleSource, editor: source }}
-    moreOpen={moreOpen} onMoreOpen={setMoreOpen} onWrite={write}
+    list={list} onList={setList} onWrite={write}
     onDone={() => onCommit(readDraft(), true, "after")} />;
   const barProps = {
     ref: barRef,
