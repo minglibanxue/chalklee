@@ -1997,8 +1997,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const typeset = useMemo(() => isSample ? undefined : { on: typesetting, set: changeTypesetting },
     [isSample, typesetting, changeTypesetting]);
-  // How many places 整理 found, on its tab.
-  const [tidyCount, setTidyCount] = useState(0);
   useLayoutEffect(() => {
     if (!editor || !active) return;
     inspector.updateTarget({ owner: editor.view.dom, filePath, questionId, questionLabel: questionId ? questionContext?.label ?? null : null, caretQuestion, caretKnowledge, subject,
@@ -2007,8 +2005,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ...(isSample || typesetting ? { paperLabels, openPaperElement: isSample ? openTemplateRunningElement : openPaperElementPage, layPage, closeLayPages } : {}),
       paper: paperSettings, paperLead, documentTags: archive.document.metadata.tags, paperCourse, changePaper,
       question: inspectorQuestion, box: inspectorBox, boxes: inspectorBoxes, knowledge: inspectorKnowledge, knowledgePieces: inspectorKnowledgePieces, questionStats, revealQuestionWithout,
-      ...(typeset ? { typeset } : {}), ...(typesetting && tidyCount ? { tidyCount } : {}) });
-  }, [tidyCount, active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, paperLabels, openTemplateRunningElement, openPaperElementPage, layPage, closeLayPages, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
+      ...(typeset ? { typeset } : {}) });
+  }, [active, editor, filePath, questionId, questionContext?.label, caretQuestion, caretKnowledge, subject, pointedAt, pageAppearance, changePage, paperElements, changePaperElements, isSample, typesetting, paperLabels, openTemplateRunningElement, openPaperElementPage, layPage, closeLayPages, paperSettings, paperLead, archive.document.metadata.tags, paperCourse, changePaper, inspectorQuestion, inspectorBox, inspectorBoxes, inspectorKnowledge, inspectorKnowledgePieces, questionStats, revealQuestionWithout, typeset, inspector.updateTarget]);
 
   useEffect(() => {
     if (!editor || !active) return;
@@ -5122,7 +5120,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ) : null}
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(
         <>
-          <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} onCount={setTidyCount} />
+          <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} />
           <ChalkLeeTidyQuestions editor={editor} course={typeCourse} lecture={knowledgeSpans.length > 0} onNotice={setEditorNotice} />
         </>, inspector.tidyHost
       ) : null}

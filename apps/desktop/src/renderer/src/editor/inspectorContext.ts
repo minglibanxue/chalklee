@@ -97,8 +97,6 @@ export interface ChalkLeeInspectorTarget {
    * each kind of paragraph, the page, tidying — and the properties of what is selected wait until it is off.
    */
   typeset?: ChalkLeeTypeset;
-  /** The places 整理 found to tidy, counted on its tab. */
-  tidyCount?: number;
 }
 
 export interface ChalkLeeTypeset {
@@ -128,7 +126,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout
-    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set && current.tidyCount === next.tidyCount ? current : next;
+    && current.typeset?.on === next.typeset?.on && current.typeset?.set === next.typeset?.set ? current : next;
 }
 
 export function sameChalkLeeInspectorSubject(a: ChalkLeeInspectorSubject | null | undefined, b: ChalkLeeInspectorSubject | null | undefined) {

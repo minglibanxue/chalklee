@@ -31,15 +31,13 @@ type Snapshot = { items: readonly ChalkLeeTidyItem[]; current: number };
  * 待整理, first on 整理's page of 排版: what a paper typed by hand or pasted in leaves behind — extra spaces and blank
  * lines, paragraphs that read as headings but are still body text, and questions printed with 例1． that do not yet say
  * their kind. Each kind is counted and can be left out; 全部整理 does the rest in one undoable step, and 逐处看 marks
- * them on the paper to go through one at a time, any one kept as it is. How many places there are shows on the page's
- * tab.
+ * them on the paper to go through one at a time, any one kept as it is.
  */
-export function ChalkLeeTidyCard({ editor, paused = false, onNotice, onCount }: {
+export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
   editor: Editor;
   /** While a kind is picked for restyling, the paper shows that kind alone. */
   paused?: boolean;
   onNotice(text: string): void;
-  onCount?(count: number): void;
 }) {
   const [found, setFound] = useState<readonly ChalkLeeTidyItem[] | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>({ items: [], current: -1 });
@@ -206,9 +204,6 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice, onCount }: 
     } finally { setAsking(false); }
   };
 
-  const count = found?.length ?? 0;
-  useEffect(() => { onCount?.(count); }, [count, onCount]);
-  useEffect(() => () => onCount?.(0), [onCount]);
   if (!found) return null;
   if (!found.length) return <section className="chalklee-inspector-section chalklee-tidy-card" aria-label="待整理">
     <header><strong>待整理</strong></header>

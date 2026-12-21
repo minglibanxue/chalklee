@@ -32,14 +32,14 @@ describe("contextual properties presentation", () => {
   const file = { path: "/lesson.chalklee", extension: "chalklee", status: "editable", size: 2048, modifiedAt: 0 } as WorkspaceFileNode;
   const page: ChalkLeePageAppearance = { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 42, bottom: 48, left: 54 }, background: { type: "solid", color: "#ffffff" }, printBackground: false };
   function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null, note: null as string | null }, relativePath = "lesson.chalklee",
-    options: { page?: ChalkLeeInspectorTab; laying?: boolean; layPage?: ChalkLeeLayPage; subject?: ChalkLeeInspectorSubject | null; questions?: number; box?: ChalkLeeInspectorBox | null; boxes?: ChalkLeeInspectorBox[]; tidyCount?: number } = {}) {
+    options: { page?: ChalkLeeInspectorTab; laying?: boolean; layPage?: ChalkLeeLayPage; subject?: ChalkLeeInspectorSubject | null; questions?: number; box?: ChalkLeeInspectorBox | null; boxes?: ChalkLeeInspectorBox[] } = {}) {
     const subject = options.subject !== undefined ? options.subject : questionId ? { kind: "question" as const, id: questionId, label: "第 2 题" } : null;
     const total = options.questions ?? 0;
     return renderToStaticMarkup(createElement(Inspector, {
       inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId, questionLabel: questionId ? "第 2 题" : null, subject, page: currentPage, changePage: () => undefined,
         question: questionId ? { id: questionId, label: "第 2 题" } : null, box: options.box ?? null, boxes: options.boxes ?? [],
         questionStats: total ? { total, withAnswer: total, withAnalysis: total, withoutAnswer: 0, withoutAnalysis: 0, ids: [], withoutAnswerIds: [], withoutAnalysisIds: [] } : undefined,
-        ...(options.laying ? { paperElements: chalkLeePaperElements(null), paperLabels: {}, openPaperElement: () => undefined, layPage: options.layPage ?? null, typeset: { on: true, set: () => undefined }, ...(options.tidyCount ? { tidyCount: options.tidyCount } : {}) } : {}),
+        ...(options.laying ? { paperElements: chalkLeePaperElements(null), paperLabels: {}, openPaperElement: () => undefined, layPage: options.layPage ?? null, typeset: { on: true, set: () => undefined } } : {}),
         paper, paperLead: "期中考试", changePaper: () => undefined },
       file: currentFile, relativePath, onOutline: () => undefined, page: options.page,
       outline: [{ id: "q1", label: "第 1 题 · 函数", level: 1, kind: "question", target: "q1" }, { id: "q2", label: "第 2 题", level: 1, kind: "question", target: "q2" }]
@@ -108,8 +108,6 @@ describe("contextual properties presentation", () => {
     expect(shown(laid())).toEqual([]);
     const sheet = laid("page");
     expect(tabs(sheet)).toEqual([["样式", "false", false], ["版面", "true", false], ["整理", "false", false]]);
-    // What is left to tidy is counted on its tab.
-    expect(tabs(render(null, file, page, undefined, undefined, { questions: 3, laying: true, tidyCount: 4 })).at(-1)).toEqual(["整理4", "false", false]);
     expect(shown(sheet)).toEqual(["纸张", "版面"]);
     expect(sheet).toContain("210 × 297 mm");
     expect(Array.from(parseHTML(sheet).document.querySelectorAll(".chalklee-paper-element-row > span")).map(row => row.textContent))

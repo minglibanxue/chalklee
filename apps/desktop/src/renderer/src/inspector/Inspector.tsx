@@ -166,8 +166,7 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
               : <SlidersHorizontal className="inspector-section-icon" size={15} aria-hidden="true" />}
             {laid || tabs.length > 1 ? <>
               <span className="inspector-section-title inspector-pages-title" aria-hidden="true">{paneName}</span>
-              {laid ? <PageTabs label={paneName} pages={template ? CHALKLEE_TEMPLATE_LAY_PAGES : CHALKLEE_LAY_PAGES} shown={layPage} tabId={page => `${id}-${page}-tab`} controls={() => `${id}-document`} onOpen={openLayPage}
-                counts={target?.tidyCount ? { tidy: target.tidyCount } : undefined} />
+              {laid ? <PageTabs label={paneName} pages={template ? CHALKLEE_TEMPLATE_LAY_PAGES : CHALKLEE_LAY_PAGES} shown={layPage} tabId={page => `${id}-${page}-tab`} controls={() => `${id}-document`} onOpen={openLayPage} />
                 : <PageTabs label={paneName} pages={tabs.map(tab => ({ id: tab, name: TAB_NAMES[tab] }))} shown={shownTab} tabId={tab => `${id}-${tab}-tab`} controls={tab => `${id}-${chalkLeeInspectorPane(tab)}`} onOpen={openPage} />}
             </> : <span className="inspector-section-title">文档属性</span>}
             {laying ? <span className="sidebar-pane-actions inspector-typeset-close">
@@ -214,12 +213,10 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
 const NO_BOXES: readonly { id: string; label: string }[] = [];
 
 /** The pages of the pane, switched in its title. */
-function PageTabs<Page extends string>({ label, pages, shown, tabId, controls, onOpen, counts }: {
+function PageTabs<Page extends string>({ label, pages, shown, tabId, controls, onOpen }: {
   label: string;
   pages: ReadonlyArray<{ id: Page; name: string }>;
   shown: Page;
-  /** A number after a page's name, as the places 整理 found. */
-  counts?: Partial<Record<Page, number>>;
   tabId(page: Page): string;
   controls(page: Page): string;
   onOpen(page: Page): void;
@@ -233,10 +230,7 @@ function PageTabs<Page extends string>({ label, pages, shown, tabId, controls, o
   };
   return <span className="inspector-pages" role="tablist" aria-label={label}>
     {pages.map(({ id, name }) => <button key={id} type="button" role="tab" data-page={id} id={tabId(id)} aria-controls={controls(id)} aria-selected={shown === id}
-      tabIndex={shown === id ? 0 : -1} onClick={() => onOpen(id)} onKeyDown={onKeyDown}
-      aria-label={counts?.[id] ? `${name}，${counts[id]} 处` : undefined}>
-      {name}{counts?.[id] ? <span className="inspector-page-count" aria-hidden="true">{counts[id]}</span> : null}
-    </button>)}
+      tabIndex={shown === id ? 0 : -1} onClick={() => onOpen(id)} onKeyDown={onKeyDown}>{name}</button>)}
   </span>;
 }
 
