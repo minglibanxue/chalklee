@@ -86,6 +86,8 @@
     --chalklee-option-indent: 0px;
   }
   & > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) { display: flow-root; }
+  /* A group's answers and analyses stand together in one strip, which narrows the same way. */
+  & > .chalklee-group-solution { display: flow-root; clear: none; }
   & > .chalklee-page-gap { display: block; }
   & > [data-chalklee-options] ~ *,
   & > .chalklee-page-gap {
