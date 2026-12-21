@@ -66,16 +66,33 @@ function sectionType(node: ProseMirrorNode, course: string | null): string | nul
   return text.length <= 80 && SECTION_LINE.test(text) ? questionTypeFromHeading(text, course) : null;
 }
 
-/** Whether a question is of a kind such as 例题, which only a lecture has. */
-function hasKinds(doc: ProseMirrorNode) {
+/** Whether a block is, or holds, a question of a kind such as 例题. */
+function kinded(node: ProseMirrorNode) {
   let found = false;
-  doc.descendants(node => {
+  const look = (child: ProseMirrorNode) => {
     if (found) return false;
-    if (!QUESTIONS.has(node.type.name)) return true;
-    const category = node.attrs.category;
+    if (!QUESTIONS.has(child.type.name)) return true;
+    const category = child.attrs.category;
     if (typeof category === "number" && category !== CHALKLEE_ORDINARY_CATEGORY) found = true;
     return false;
-  });
+  };
+  if (look(node)) node.descendants(look);
+  return found;
+}
+
+/**
+ * Whether the document is a lecture: a question of a kind such as 例题 stands in its lesson, outside the sections of a
+ * type. A paper may set a few of its questions apart with a kind of their own and stays a paper.
+ */
+function isLecture(doc: ProseMirrorNode, parts: Part[]) {
+  const sectioned = new Set<ProseMirrorNode>();
+  for (const part of parts) for (const section of part.sections) {
+    if (!section.type) continue;
+    for (const block of section.header) sectioned.add(block);
+    for (const item of section.stream) for (const block of item.kind === "unit" ? item.blocks : [item.block]) sectioned.add(block);
+  }
+  let found = false;
+  doc.forEach(node => { if (!found && !sectioned.has(node) && kinded(node)) found = true; });
   return found;
 }
 
@@ -245,9 +262,8 @@ function movedCount(indexes: readonly number[]) {
 type Planned = { order: ChalkLeeTypeOrder; build(createId: () => string): ProseMirrorNode[] };
 
 function plan(doc: ProseMirrorNode, course: string | null, marks: ReadonlyMap<string, ChalkLeeQuestionTypeMark> | null): Planned | null {
-  if (hasKinds(doc)) return null;
   const parts = readParts(doc, course, marks);
-  if (!parts.some(part => part.loose.length || part.sections.some(section => unitsOf(section).length))) return null;
+  if (!parts.some(part => part.loose.length || part.sections.some(section => unitsOf(section).length)) || isLecture(doc, parts)) return null;
   const arranged = parts.map(part => {
     const boundary = part.head.find(block => block.type.name === "heading");
     return arrange(part, boundary ? Math.min(6, levelOf(boundary) + 1) : 2, course);

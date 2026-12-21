@@ -155,6 +155,14 @@ describe("按题型排", () => {
     expect(chalkLeeTypeOrder(state.doc, null)).toBeNull();
   });
 
+  it("still sorts a paper that sets a few of its questions apart with a kind of their own", () => {
+    const state = stateOf(
+      heading("一、选择题"), question("q1", "选择", { category: 2 }), question("q2", "选择"),
+      heading("二、解答题"), question("q3", "解答"), question("q4", "选择")
+    );
+    expect(chalkLeeTypeOrder(state.doc, null)).toMatchObject({ moved: 1, added: 0 });
+  });
+
   it("is one step that a single undo takes back, with the caret still in its question", () => {
     let state = stateOf(question("q1", "解答"), question("q2", "选择"));
     let caret = 0;
