@@ -60,7 +60,7 @@ describe("placing pictures for ChalkLee AI", () => {
     const beside = updateAgentBlocks(questions(), [{ pictures: ["i4"], place: "previous" }]).document;
     expect(attrs(beside, "i4")).toMatchObject({ layout: "wrap-right", freeFloat: true, besideQuestionId: "q3" });
     expect(attrs(beside, "i4").imagePairId).toBeUndefined();
-    expect(() => updateAgentBlocks(questions(), [{ pictures: ["i5"], place: "previous" }])).toThrow("前面不是一道题");
+    expect(() => updateAgentBlocks(questions(), [{ pictures: ["i5"], place: "previous" }])).toThrow("上面不是一道题");
     expect(() => updateAgentBlocks(questions(), [{ pictures: ["i1"], place: "options", align: "center" }])).toThrow("左侧或右侧");
   });
 

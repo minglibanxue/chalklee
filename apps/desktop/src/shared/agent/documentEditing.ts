@@ -528,7 +528,7 @@ function placeAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
     const found = question(item);
     if (!found) throw new Error(`图片 ${item.id} 不在一道题的题干或材料里，只能留在原处的段落间。`);
     const previous = top[found.index - 1];
-    if (place === "previous" && !(previous?.type === "question" || previous?.type === "questionGroup")) throw new Error(`图片 ${item.id} 所在的题前面不是一道题，不能伸到前一题旁边。`);
+    if (place === "previous" && !(previous?.type === "question" || previous?.type === "questionGroup")) throw new Error(`图片 ${item.id} 所在的题上面不是一道题，不能放到上一题旁边。`);
     // From the end of its stem, beside the options and the questions after it; beside the one before, from its top.
     set(node, { layout: `wrap-${side}`, textAlign: side, freeFloat: true, besideQuestionId: place === "previous" ? previous.attrs.id : undefined });
     found.region.content.splice(found.region.content.indexOf(node), 1);
