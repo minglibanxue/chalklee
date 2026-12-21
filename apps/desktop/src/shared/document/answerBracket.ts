@@ -92,7 +92,7 @@ export function chalkLeeAnswerBracketText(answer: string, width: number) {
   return `（${side}${answer}${side}）`;
 }
 
-type Json = { type: string; attrs?: Record<string, any>; text?: string; content?: Json[] };
+type Json = { type: string; attrs?: Record<string, any>; text?: string; marks?: unknown[]; content?: Json[] };
 const inside = (node: Json, test: (node: Json) => boolean): boolean => test(node) || (node.content ?? []).some(child => inside(child, test));
 const words = (node: Json): string => node.type === "text" ? node.text ?? "" : node.type === "hardBreak" ? "\n"
   : node.type === "imageInline" ? ANSWER_BRACKET_PICTURE : ANSWER_BRACKET_INLINE;
@@ -127,4 +127,36 @@ export function chalkLeeAnswerBracketPrinted(stem: { content?: unknown[] }, plac
     return left ? [{ ...node, text: left }] : [];
   });
   return { content: blocks, moved: moves ? { text, block: index } : null };
+}
+
+/**
+ * A stem's blocks with `letters` written in the bracket its words have, between its spaces, carrying `marks` of their
+ * own; null for a stem without one bracket of nothing but spaces in its words.
+ */
+export function chalkLeeAnswerBracketFilled(stemBlocks: readonly unknown[], letters: string, marks: readonly Json[]): Json[] | null {
+  const blocks = structuredClone(stemBlocks) as Json[];
+  const lines = blocks.flatMap((block, index) => block.type === "paragraph" ? [{ index, text: (block.content ?? []).map(words).join("") }] : []);
+  const found = chalkLeeAnswerBracketOf({
+    lines: lines.map(line => line.text), blank: false,
+    fixed: blocks.some(block => inside(block, node => /^(mathInline|blockMath)$/.test(node.type) && answerBracketWritten(String(node.attrs?.latex ?? ""))))
+  }, "stem");
+  if (!found?.spot || found.spot.answer) return null;
+  const { spot } = found, { index, text } = lines[spot.line], block = blocks[index];
+  const written = text.slice(spot.from, spot.to), inner = written.slice(1, -1);
+  // As wide as it was, and wide enough for the letters with half a character on each side.
+  const room = Math.max(chalkLeeAnswerBracketRoom(inner), chalkLeeAnswerBracketRoom(letters) + 1);
+  const filled = chalkLeeAnswerBracketText(letters, room), at = filled.indexOf(letters);
+  const before = written[0] + filled.slice(1, at), after = filled.slice(at + letters.length, -1) + written.at(-1);
+  let offset = 0, put = true;
+  block.content = (block.content ?? []).flatMap(node => {
+    const start = offset, size = node.type === "text" ? node.text!.length : 1;
+    offset += size;
+    if (offset <= spot.from || start >= spot.to) return [node];
+    const head = node.text!.slice(0, Math.max(0, spot.from - start)), tail = node.text!.slice(Math.min(size, Math.max(0, spot.to - start)));
+    const own = (value: string) => value ? [{ ...node, text: value }] : [];
+    const parts = [...own(head), ...(put ? [...own(before), { ...node, text: letters, marks: [...node.marks as Json[] ?? [], ...marks] }, ...own(after)] : []), ...own(tail)];
+    put = false;
+    return parts;
+  });
+  return blocks;
 }

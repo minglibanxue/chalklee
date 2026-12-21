@@ -3,6 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "@tiptap/pm/view";
+import { renderChalkLeeMathMarkup } from "./mathMarkup";
 import { chalkLeeElementScale } from "./viewport";
 
 /**
@@ -297,6 +298,24 @@ function caretAt(node: ProseMirrorNode, x: number, geometry: ReturnType<typeof b
 const labelled = (name: string, label: unknown) => label ? `${name}：${String(label)}` : name;
 
 /** Draws a blank as its saved HTML does, and places the caret when it stands inside. */
+type BlankAnswer = Array<{ type: string; text?: string; attrs?: { latex?: string } }>;
+
+/** An answer drawn on a line: its words, and its formulas as the paper draws them. */
+function blankAnswer(answer: BlankAnswer, key: string) {
+  const element = document.createElement("span");
+  element.className = "chalklee-blank-answer";
+  element.dataset.answer = key;
+  element.contentEditable = "false";
+  for (const part of answer) {
+    if (part.type === "text") { element.append(part.text ?? ""); continue; }
+    const formula = document.createElement("span");
+    formula.className = "chalklee-blank-answer-math";
+    formula.innerHTML = renderChalkLeeMathMarkup(String(part.attrs?.latex ?? ""), "math");
+    element.append(formula);
+  }
+  return element;
+}
+
 export function chalkLeeBlankNodeView(initial: ProseMirrorNode, decorations: readonly Decoration[]): NodeView {
   const dom = document.createElement("span");
   let node = initial;
@@ -310,7 +329,17 @@ export function chalkLeeBlankNodeView(initial: ProseMirrorNode, decorations: rea
     // A box or a circle keeps its own size and grows only with what is written in it.
     if (next.attrs.shape) dom.style.removeProperty("width"); else dom.style.width = `${next.attrs.widthPt ?? DEFAULT_WIDTH}pt`;
     const label = next.attrs.label == null ? "" : String(next.attrs.label);
-    if (dom.textContent !== label) dom.textContent = label;
+    // The teacher's answer on the line, when the paper prints answers in the question: after the words of the line itself.
+    const answer = decos.find(decoration => (decoration.spec as { chalkLeeBlankAnswer?: unknown }).chalkLeeBlankAnswer)?.spec.chalkLeeBlankAnswer as BlankAnswer | undefined;
+    const answerKey = answer ? JSON.stringify(answer) : "";
+    const words = dom.firstChild?.nodeType === 3 ? dom.firstChild as Text : null;
+    if (!words) dom.prepend(document.createTextNode(label));
+    else if (words.data !== label) words.data = label;
+    if ((dom.lastElementChild as HTMLElement | null)?.dataset.answer !== answerKey) {
+      dom.querySelector(":scope > .chalklee-blank-answer")?.remove();
+      if (answer) dom.append(blankAnswer(answer, answerKey));
+    }
+    dom.style.setProperty("--chalklee-blank-width", `${next.attrs.widthPt ?? DEFAULT_WIDTH}pt`);
     const offset = decos.find(decoration => typeof (decoration.spec as { chalkLeeBlankCaret?: unknown }).chalkLeeBlankCaret === "number")?.spec.chalkLeeBlankCaret as number | undefined;
     if (offset === undefined) return dom.style.removeProperty("--cm-blank-caret");
     const place = () => dom.style.setProperty("--cm-blank-caret", `${caretX(next, offset, blankGeometry(dom))}px`);

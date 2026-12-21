@@ -68,6 +68,8 @@ export type AgentDesignPatch = {
   answerBracket?: ChalkLeeAnswerBracketChoice;
   /** The room inside those brackets in characters; null for as wide as each is written. */
   answerBracketWidth?: number | null;
+  /** The teacher's answers printed in the brackets and on the lines, in their colour; null for under the questions. */
+  answersInStem?: { color?: string } | null;
   /** Ruled lines or blank room under worked questions on a student's paper; null to follow the paper. */
   answerSpaceStyle?: "lines" | "blank" | null;
   /** Less or more of that room than the paper reckons; `normal` for as reckoned. */
@@ -567,6 +569,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.answerBracket !== undefined) appearance.answerBracket = patch.answerBracket;
   if (patch.answerBracketWidth === null) delete appearance.answerBracketWidth;
   else if (patch.answerBracketWidth !== undefined) appearance.answerBracketWidth = patch.answerBracketWidth;
+  if (patch.answersInStem === null) delete appearance.answersInStem;
+  else if (patch.answersInStem !== undefined) appearance.answersInStem = { ...appearance.answersInStem, ...patch.answersInStem };
   if (patch.answerSpaceStyle === null) delete appearance.answerSpaceStyle;
   else if (patch.answerSpaceStyle !== undefined) appearance.answerSpaceStyle = patch.answerSpaceStyle;
   if (patch.answerSpaceAmount === "normal") delete appearance.answerSpaceAmount;

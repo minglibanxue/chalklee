@@ -1,0 +1,81 @@
+/**
+ * Answers printed in the question itself on a teacher's paper: a choice or 判断 question's letters in its bracket, a
+ * fill-in question's answer on its lines. Only answers that fit there are: the rest stay under the question.
+ */
+
+type Json = { type: string; attrs?: Record<string, any>; text?: string; content?: Json[] };
+
+/** The red teacher's answers are printed in when the paper does not say. */
+export const CHALKLEE_ANSWER_IN_STEM_COLOR = "#E5484D";
+
+const TRUE = /^(?:√|✓|✔|对|正确|T|True)$/i, FALSE = /^(?:×|✗|✘|x|错|错误|F|False)$/i;
+
+/** The letters, or the √ or ×, a question's answer puts in its bracket: one short line of them; null for any other answer. */
+export function chalkLeeBracketAnswer(answer: Json | null | undefined): string | null {
+  const blocks = answer?.content ?? [];
+  if (blocks.length !== 1 || blocks[0].type !== "paragraph") return null;
+  const inline = blocks[0].content ?? [];
+  if (!inline.length || !inline.every(node => node.type === "text")) return null;
+  const text = inline.map(node => node.text ?? "").join("").replace(/[\s\u3000]+/g, "").replace(/[.。．]$/, "");
+  if (/^[A-H](?:[、，,]?[A-H]){0,3}$/.test(text)) return text.replace(/[、，,]/g, "");
+  return TRUE.test(text) ? "√" : FALSE.test(text) ? "×" : null;
+}
+
+/** How long an answer is as it is read: each formula about a third of what is typed for it. */
+const lengthOf = (inline: readonly Json[]) => inline.reduce((sum, node) =>
+  sum + (node.type === "text" ? [...node.text ?? ""].length : node.type === "mathInline" ? Math.ceil(String(node.attrs?.latex ?? "").length / 3) : 99), 0);
+/** Longer than this, an answer does not stand on a line in the words: it stays under the question. */
+const LONGEST = 24;
+
+/** Between the parts of an answer for several lines: (1) ① and the like before each, or a ； or wide space between them. */
+const BETWEEN = /[\s\u3000]*(?:[（(]\s*\d{1,2}\s*[)）]|[①-⑳])[\s\u3000]*|[\s\u3000]*[；;][\s\u3000]*|[\s\u3000]{2,}/g;
+
+const trimmed = (inline: Json[]) => {
+  const parts = inline.map(node => ({ ...node }));
+  const first = parts[0], last = parts.at(-1);
+  if (first?.type === "text") first.text = first.text!.replace(/^[\s\u3000]+/, "");
+  if (last?.type === "text") last.text = last.text!.replace(/[\s\u3000]+$/, "").replace(/[；;。.，,]$/, "");
+  return parts.filter(node => node.type !== "text" || node.text);
+};
+
+/**
+ * A fill-in question's answer as the parts its `lines` take, one for each in order, each a line's worth of text and
+ * formulas; null when it does not part that way, or a part is too long to stand on a line.
+ */
+export function chalkLeeBlankAnswers(answer: Json | null | undefined, lines: number): Json[][] | null {
+  const blocks = answer?.content ?? [];
+  if (!lines || !blocks.length || !blocks.every(block => block.type === "paragraph" && (block.content ?? []).every(node => node.type === "text" || node.type === "mathInline"))) return null;
+  let parts: Json[][];
+  if (blocks.length === lines && lines > 1) parts = blocks.map(block => trimmed(splitInline(block.content ?? []).flat()));
+  else {
+    const inline = blocks.flatMap((block, index) => index ? [{ type: "text", text: "  " }, ...block.content ?? []] : block.content ?? []);
+    parts = lines === 1 ? [trimmed(inline)] : splitInline(inline).map(trimmed).filter(part => part.length);
+  }
+  if (parts.length !== lines || parts.some(part => !part.length || lengthOf(part) > LONGEST)) return null;
+  return parts;
+}
+
+/** The inline nodes parted where the text between them says so; formulas are never parted. */
+function splitInline(inline: readonly Json[]): Json[][] {
+  const parts: Json[][] = [[]];
+  for (const node of inline) {
+    if (node.type !== "text") { parts.at(-1)!.push(node); continue; }
+    const text = node.text ?? "";
+    let at = 0;
+    for (const match of text.matchAll(BETWEEN)) {
+      if (match.index! > at) parts.at(-1)!.push({ ...node, text: text.slice(at, match.index) });
+      if (parts.at(-1)!.length) parts.push([]);
+      at = match.index! + match[0].length;
+    }
+    if (at < text.length) parts.at(-1)!.push({ ...node, text: text.slice(at) });
+  }
+  return parts.filter(part => part.length);
+}
+
+/** The lines to fill in a question's stem asks for, in order: those outside its choices. */
+export function chalkLeeStemBlanks(stem: Json | null | undefined): Json[] {
+  const found: Json[] = [];
+  const visit = (node: Json) => { if (node.type === "blank") found.push(node); else node.content?.forEach(visit); };
+  if (stem) visit(stem);
+  return found;
+}

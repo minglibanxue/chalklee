@@ -5750,6 +5750,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...(shownLayout.difficultyStyle?.color ? { "--chalklee-difficulty-color": shownLayout.difficultyStyle.color } : {}),
                 ...(shownLayout.citationStyle?.color ? { "--chalklee-citation-color": shownLayout.citationStyle.color } : {}),
                 ...(shownLayout.tableStyle?.color ? { "--chalklee-table-color": shownLayout.tableStyle.color } : {}),
+                ...(shownLayout.answersInStem?.color ? { "--chalklee-answer-in-stem-color": shownLayout.answersInStem.color } : {}),
                 ...displayStyle
               } as React.CSSProperties}
               {...questionNumberPaper.attributes}

@@ -546,6 +546,33 @@ describe("editable Word export", () => {
     expect(oddFooter.indexOf('w:instr="PAGE"')).toBeGreaterThan(oddFooter.lastIndexOf("<w:tab/>"));
   });
 
+  it("prints the teacher's answers in the brackets and on the lines, in red, and leaves them out under the questions", async () => {
+    const document = createEmptyChalkLeeDocument("教师版");
+    document.appearance.answersInStem = {};
+    const choice = question("choice");
+    (choice.content[0] as any).content = [paragraph("choice-p", "下列各数中为无理数的是（　　）")];
+    (choice.content[2] as any).content = [paragraph("choice-a", "B")];
+    const fill: ChalkLeeQuestionNode = { type: "question", attrs: { id: "fill", number: { mode: "auto" } }, content: [
+      { type: "questionStem", attrs: { id: "fill-stem" }, content: [{ type: "paragraph", attrs: { id: "fill-p" }, content: [{ type: "text", text: "因式分解：a²+3a=" }, { type: "blank", attrs: { id: "line", widthPt: 72 } }, { type: "text", text: "．" }] }] },
+      { type: "questionAnswer", attrs: { id: "fill-answer" }, content: [paragraph("fill-a", "a(a+3)")] }
+    ] };
+    document.content.content = [choice, fill];
+    const body = async (options: DocxExportOptions) => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), options, reader))).file("word/document.xml")!.async("string");
+    const teacher = await body({});
+    expect(XMLValidator.validate(teacher)).toBe(true);
+    expect(teacher).toMatch(/（[\u2002\u3000]*<\/w:t><\/w:r><w:r><w:rPr>(?:(?!<\/w:rPr>).)*<w:b\/>(?:(?!<\/w:rPr>).)*<w:color w:val="E5484D"\/>(?:(?!<\/w:rPr>).)*<\/w:rPr><w:t[^>]*>B<\/w:t>/);
+    expect(teacher).toMatch(/<w:u w:val="single"\/>[^]*?<w:color w:val="E5484D"\/>[^]*?a\(a\+3\)/);
+    // The analysis stays under its question; the answers do not show twice.
+    expect(teacher).toContain("推理过程乙");
+    expect(teacher).not.toContain("正确答案甲");
+    expect(teacher).not.toContain("【答案】");
+    // The student's paper has none of them, and the answers at the end are listed there.
+    const student = await body({ answers: false, analysis: false });
+    expect(student).not.toContain("E5484D");
+    expect(student).toContain("（　　）");
+    expect(await body({ solutionPlacement: "end" })).not.toContain("E5484D");
+  });
+
   it("sets a run of the body in columns as a section of its own, going on from the same page", async () => {
     const document = createEmptyChalkLeeDocument("练习");
     document.appearance.boxStyles = { ...document.appearance.boxStyles, "box.mine-columns": { name: "分栏", appliesTo: ["分栏"] } };

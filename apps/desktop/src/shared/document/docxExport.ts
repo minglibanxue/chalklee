@@ -7,7 +7,8 @@ import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
-import { chalkLeeAnswerBracketPrinted, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
+import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
+import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
 import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
@@ -113,7 +114,7 @@ type Place = {
   /** The question region the blocks fill, where plain pictures share rows. */
   region?: string;
   /** The bracket to answer in, at the right end of the last line of one of the blocks. */
-  bracket?: { text: string; block: number };
+  bracket?: { text: string; block: number; letters?: string };
 };
 
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
@@ -239,6 +240,22 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const left = Math.max(2, Math.floor(count / 2)), right = Math.max(2, Math.ceil(count / 2));
     return run(label ? "_".repeat(left) + label + "_".repeat(right) : "_".repeat(Math.max(4, Math.round(count))));
   };
+  // The teacher's answers printed in the questions themselves, on a teacher's paper with answers under each question:
+  // in their colour, the answer under such a question then left out.
+  const inStem = document.appearance.answersInStem && options.answers !== false && options.solutionPlacement !== "end" ? document.appearance.answersInStem : null;
+  const ink: ChalkLeeMark[] = [{ type: "textStyle", attrs: { color: inStem?.color ?? CHALKLEE_ANSWER_IN_STEM_COLOR } }];
+  const blankAnswers = new Map<ChalkLeeInlineNode, ChalkLeeInlineNode[]>(), answersTaken = new Set<unknown>();
+  /** A line with its answer on it, as wide as the line or the answer with room on each side. */
+  const blankAnswerRuns = async (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"], answer: ChalkLeeInlineNode[]) => {
+    const line: ChalkLeeMark = { type: "underline" };
+    const side = "\u3000".repeat(Math.max(1, Math.round(((attrs.widthPt ?? 60) - await inlineWidthPt(answer)) / 2 / fontPt)));
+    return run(side, [line]) + await inline(answer.map(part => part.type === "text" ? { ...part, marks: [...part.marks ?? [], line, ...ink] } : part)) + run(side, [line]);
+  };
+  /** A bracket printed away from the words, with the teacher's letters in it. */
+  const bracketRuns = (bracket: { text: string; letters?: string }) => {
+    const at = bracket.letters ? bracket.text.indexOf(bracket.letters) : -1;
+    return at < 0 ? run(bracket.text) : run(bracket.text.slice(0, at)) + run(bracket.letters!, [{ type: "bold" }, ...ink]) + run(bracket.text.slice(at + bracket.letters!.length));
+  };
   const inline = async (nodes: ChalkLeeInlineNode[] = []): Promise<string> => {
     const parts: string[] = [];
     for (const node of nodes) {
@@ -247,7 +264,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "hardBreak": parts.push("<w:r><w:br/></w:r>"); break;
         case "mathInline": if (node.attrs.latex.trim()) parts.push(docxMath(node.attrs.latex)); break;
         case "imageInline": parts.push(inlineDrawing(await placeImage(node.attrs))); break;
-        case "blank": parts.push(blankRuns(node.attrs)); break;
+        case "blank": { const answer = blankAnswers.get(node); parts.push(answer ? await blankAnswerRuns(node.attrs, answer) : blankRuns(node.attrs)); break; }
       }
     }
     return parts.join("");
@@ -482,7 +499,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             const right = at.width - (node.attrs.indentRightPt ?? 0) - (beside?.side === "right" ? beside.width : 0), left = Math.max(at.leftPt, open.props.leftPt ?? 0);
             // On a line the words fill, the tab has nowhere to go and the bracket would start the next line at its left.
             const filled = await inlineWidthPt(content) % Math.max(1, right - left), room = (docxTextWidthEm(at.bracket.text) + 1) * fontPt;
-            ending = (filled + room > right - left ? "<w:r><w:br/></w:r>" : "") + TAB + run(at.bracket.text);
+            ending = (filled + room > right - left ? "<w:r><w:br/></w:r>" : "") + TAB + bracketRuns(at.bracket);
             // The number's own tab, which Word finds in the hanging indent, is said too for readers that do not.
             props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), { val: "right", pos: right }];
           }
@@ -866,7 +883,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       if (type === "questionAnswer" ? options.answers === false : options.analysis === false) continue;
       const shown = [node, ...children].flatMap((owner, index) => {
         const region = owner.content.find(part => part.type === type);
-        return region?.type === type && outputSolutionHasContent(region) ? [{ owner, index, region }] : [];
+        return region?.type === type && outputSolutionHasContent(region) && !answersTaken.has(region) ? [{ owner, index, region }] : [];
       });
       if (!shown.length) continue;
       // As on the paper: ChalkLee AI's unchecked answers say so, under one label when it wrote them all, unless the
@@ -978,14 +995,36 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const solutionsAfter = options.solutionPlacement !== "end";
   const bracketPlace = isChalkLeeAnswerBracketPlace(document.appearance.answerBracket) ? document.appearance.answerBracket : null;
   const bracketWidth = document.appearance.answerBracketWidth;
-  const types = bracketPlace || bracketWidth ? toldQuestionTypes(document, "") : null;
-  /** A question's stem with the bracket it is answered in as wide as the paper's all are, or taken out to print where they are. */
+  const types = bracketPlace || bracketWidth || inStem ? toldQuestionTypes(document, "") : null;
+  /**
+   * A question's stem with the bracket it is answered in as wide as the paper's all are, or taken out to print where
+   * they are, with the teacher's letters in it where the paper prints answers in the questions; a fill-in question's
+   * answer goes on its lines.
+   */
   const bracketOf = (node: Question, group?: { type?: string; options: boolean }) => {
     const stem = types && node.content.find(part => part.type === "questionStem");
     if (!stem || node.type !== "question") return null;
     const adds = chalkLeeAnsweredInBracket(node.content.some(part => part.type === "optionGroup" && part.content.length > 0), node.attrs.typeName || types?.get(node.attrs.id) || group?.type);
-    const printed = adds || group?.options ? chalkLeeAnswerBracketPrinted(stem, bracketPlace ?? "stem", bracketWidth) : null;
-    return printed && (adds || printed.moved?.block !== -1) ? { moved: printed.moved, content: printed.content as unknown as ChalkLeeBlockNode[] } : null;
+    const answer = inStem ? node.content.find(part => part.type === "questionAnswer") : undefined;
+    if (!adds && !group?.options) {
+      const lines = answer ? chalkLeeStemBlanks(stem as never) as unknown as ChalkLeeInlineNode[] : [];
+      const parts = lines.length ? chalkLeeBlankAnswers(answer as never, lines.length) as unknown as ChalkLeeInlineNode[][] | null : null;
+      if (parts) { lines.forEach((line, index) => blankAnswers.set(line, parts[index])); answersTaken.add(answer); }
+      return null;
+    }
+    const printed = bracketPlace || bracketWidth ? chalkLeeAnswerBracketPrinted(stem, bracketPlace ?? "stem", bracketWidth) : null;
+    const shown = printed && (adds || printed.moved?.block !== -1) ? { moved: printed.moved as { text: string; block: number; letters?: string } | null, content: printed.content as unknown as ChalkLeeBlockNode[] } : null;
+    const letters = answer ? chalkLeeBracketAnswer(answer as never) : null;
+    if (!letters) return shown;
+    if (shown?.moved) {
+      const inner = shown.moved.text.slice(1, -1);
+      answersTaken.add(answer);
+      return { ...shown, moved: { ...shown.moved, letters, text: chalkLeeAnswerBracketText(letters, Math.max(chalkLeeAnswerBracketRoom(inner), chalkLeeAnswerBracketRoom(letters) + 1)) } };
+    }
+    const filled = chalkLeeAnswerBracketFilled(shown?.content ?? stem.content, letters, [{ type: "bold" }, ...ink]);
+    if (!filled) return shown;
+    answersTaken.add(answer);
+    return { moved: null, content: filled as unknown as ChalkLeeBlockNode[] };
   };
   const question = async (node: Question, width: number, context: { group?: { type?: string; options: boolean }; inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
     const { inGroup = false, continued = false } = context;
@@ -1015,7 +1054,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       // （　　）1. in the number's column, which the question's lines start after.
       const room = docxTextWidthEm(bracket.moved.text) * fontPt + (leftPt ? 0 : fontPt * .4);
       leftPt += room;
-      lead = { words: lead?.words, number: run(bracket.moved.text) + (lead?.number ?? ""), slot: lead?.number ? lead.slot + room : leftPt };
+      lead = { words: lead?.words, number: bracketRuns(bracket.moved) + (lead?.number ?? ""), slot: lead?.number ? lead.slot + room : leftPt };
     }
     const choiceGroups = node.content.filter(part => part.type === "optionGroup");
     let choicePicture: WrappedPicture | undefined;

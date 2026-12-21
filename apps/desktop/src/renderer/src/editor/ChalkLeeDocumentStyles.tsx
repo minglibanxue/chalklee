@@ -239,7 +239,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <header><strong>题目通用</strong></header>
       <div className="chalklee-property-card">
         <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
-        <ChalkLeeAnswerBracketRows editor={editor} place={layout.answerBracket} width={layout.answerBracketWidth} />
+        <ChalkLeeAnswerBracketRows editor={editor} place={layout.answerBracket} width={layout.answerBracketWidth} inStem={layout.answersInStem} />
         {template ? null : <ChalkLeeAnswerSpaceRows editor={editor} amount={layout.answerSpaceAmount} />}
         {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
         {printed ? (["citations", "difficulty"] as const).map(element =>

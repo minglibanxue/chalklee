@@ -96,13 +96,13 @@ export function ChalkLeeSubNumberRow({ editor, numbering }: { editor: Editor; nu
 }
 
 /** 作答括号 and 括号宽度: where the bracket choice and 判断 questions are answered in is printed and the room inside it, the whole paper alike. */
-export function ChalkLeeAnswerBracketRows({ editor, place, width }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"]; width: number | undefined }) {
-  const set = (change: Pick<ChalkLeeEditorLayout, "answerBracket" | "answerBracketWidth">) => {
+export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"]; width: number | undefined; inStem: ChalkLeeEditorLayout["answersInStem"] }) {
+  const set = (change: Pick<ChalkLeeEditorLayout, "answerBracket" | "answerBracketWidth" | "answersInStem">) => {
     const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
     if (!layout) return;
     const next = { ...layout, ...change };
     // What a paper has unless it says otherwise leaves nothing written.
-    for (const key of ["answerBracket", "answerBracketWidth"] as const) if (next[key] === undefined) delete next[key];
+    for (const key of ["answerBracket", "answerBracketWidth", "answersInStem"] as const) if (next[key] === undefined) delete next[key];
     chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", next));
   };
   const widths = [...new Set<number>([...CHALKLEE_ANSWER_BRACKET_WIDTHS, ...(width ? [width] : [])])].sort((a, b) => a - b).map(value => ({ value: String(value), label: `${value} 字` }));
@@ -119,6 +119,13 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width }: { editor: Ed
       <AppSelect className="chalklee-property-select" label="括号宽度" menuWidth="fit" menuAlign="end" value={width ? String(width) : place === "beforeNumber" ? String(CHALKLEE_ANSWER_BRACKET_WIDTH) : "typed"}
         options={place === "beforeNumber" ? widths : [{ value: "typed", label: "按空格" }, ...widths]}
         onChange={value => set({ answerBracketWidth: value === "typed" ? undefined : Number(value) })} />
+    </div>
+    <div className="chalklee-property-row">
+      <span>选择填空答案</span>
+      {/* The teacher's paper alone shows them: the student's has no answers to print. */}
+      <AppSelect className="chalklee-property-select" label="选择填空答案" menuWidth="fit" menuAlign="end" value={inStem ? "stem" : "under"}
+        options={[{ value: "under", label: "题目下方" }, { value: "stem", label: "填进括号和横线" }]}
+        onChange={value => set({ answersInStem: value === "stem" ? inStem ?? {} : undefined })} />
     </div>
   </>;
 }

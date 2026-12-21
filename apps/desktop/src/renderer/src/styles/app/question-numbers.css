@@ -241,3 +241,50 @@
   font-weight: 400;
   text-indent: 0;
 }
+
+/* 答案填在题中（appearance.answersInStem）：有答案的卷面把选择题、判断题的字母印进作答括号，把填空题的答案印在横线上，用答案的颜色，
+   题下的答案就不再印出，点进这道题编辑时才显示出来好改。学生版和答案印在文档末尾时照常。题干文字不改，由 editor/answerBrackets.ts 画出。 */
+.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-answer-in-bracket]:not(.chalklee-answer-bracket-right) { position: relative; }
+.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-answer-in-bracket]::after {
+  content: attr(data-answer-in-bracket);
+  position: absolute;
+  inset: 0 0 auto;
+  color: var(--chalklee-answer-in-stem-color, #E5484D);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: center;
+  text-indent: 0;
+  white-space: pre;
+  pointer-events: none;
+}
+.chalklee-answer-in-bracket-front { display: none; }
+.chalklee-paper:not(.hide-answers, .solutions-at-end) .chalklee-answer-in-bracket-front {
+  display: block;
+  position: absolute;
+  right: 100%;
+  top: 0;
+  font-weight: 400;
+  letter-spacing: var(--chalklee-answer-bracket-spacing, 0);
+  margin-right: calc(-1 * var(--chalklee-answer-bracket-spacing, 0em));
+  text-indent: 0;
+  white-space: pre;
+  pointer-events: none;
+}
+.chalklee-answer-in-bracket-front > i { font-style: normal; color: transparent; }
+.chalklee-answer-in-bracket-front > b { color: var(--chalklee-answer-in-stem-color, #E5484D); font-weight: 600; }
+
+.chalklee-blank-answer { display: none; }
+.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank]:has(> .chalklee-blank-answer) {
+  width: auto !important;
+  min-width: var(--chalklee-blank-width, 72pt);
+  height: auto;
+  padding: 0 .5em;
+  box-sizing: border-box;
+  line-height: normal;
+  font-size: 1em;
+}
+.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank] > .chalklee-blank-answer {
+  display: inline;
+  color: var(--chalklee-answer-in-stem-color, #E5484D);
+  white-space: nowrap;
+}

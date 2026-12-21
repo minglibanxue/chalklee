@@ -1285,6 +1285,11 @@
         "showDifficulty": { "type": "boolean" },
         "answerBracket": { "enum": ["right", "beforeNumber"] },
         "answerBracketWidth": { "type": "number", "minimum": 1, "maximum": 8 },
+        "answersInStem": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "color": { "$ref": "#/$defs/color" } }
+        },
         "tableStyle": { "$ref": "#/$defs/tableStyle" },
         "citationStyle": {
           "type": "object",

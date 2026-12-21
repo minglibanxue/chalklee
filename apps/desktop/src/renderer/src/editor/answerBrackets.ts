@@ -6,18 +6,23 @@ import {
   ANSWER_BRACKET_INLINE, ANSWER_BRACKET_PICTURE, answerBracketWritten, CHALKLEE_ANSWER_BRACKET_WIDTH, chalkLeeAnswerBracketOf, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket,
   isChalkLeeAnswerBracketPlace, type ChalkLeeAnswerBracketChoice
 } from "../../../shared/document/answerBracket";
+import { chalkLeeBlankAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "../../../shared/document/answersInStem";
 import { blockDecorationSet } from "./blockDecorations";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { onlyQuestionNumbersChanged } from "./questionNumberStep";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarks } from "./questionTypeMarks";
 
-/** Where the paper prints the bracket its choice and 判断 questions are answered in, and the room inside it when it is the same on every question. */
-interface Printing { place: ChalkLeeAnswerBracketChoice; width?: number }
-/** Null for a paper that prints each bracket where and as it is written. */
+/**
+ * Where the paper prints the bracket its choice and 判断 questions are answered in, and the room inside it when it is
+ * the same on every question; `inStem`, the teacher's answers printed in the brackets and on the lines to fill in.
+ */
+interface Printing { place: ChalkLeeAnswerBracketChoice; width?: number; inStem?: boolean }
+/** Null for a paper that prints each bracket where and as it is written, and the answers under the questions. */
 function chalkLeeAnswerBracketPrinting(doc: ProseMirrorNode): Printing | null {
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, place = layout?.answerBracket, width = layout?.answerBracketWidth;
-  return isChalkLeeAnswerBracketPlace(place) ? { place, width } : width ? { place: "stem", width } : null;
+  const inStem = layout?.answersInStem ? { inStem: true } : {};
+  return isChalkLeeAnswerBracketPlace(place) ? { place, width, ...inStem } : width ? { place: "stem", width, ...inStem } : inStem.inStem ? { place: "stem", inStem: true } : null;
 }
 
 /** A question's bracket, placed from the question's start. */
@@ -90,14 +95,56 @@ const span = (className: string, text?: string, style?: string) => {
   return element;
 };
 
-/** Keeps a bracket's room at the end of its line and marks the line's right end; `drawn` shows it there too. */
-const roomWidget = (text: string, style: string, drawn: boolean) => () => {
+/** Keeps a bracket's room at the end of its line and marks the line's right end; `drawn` shows it there too, with `letters` in it. */
+const roomWidget = (text: string, style: string, drawn: boolean, letters: string | null) => () => {
   const holder = span("chalklee-answer-bracket-end");
-  holder.append(span("chalklee-answer-bracket-edge"), ...["room", ...(drawn ? ["right"] : [])].map(name => span(`chalklee-answer-bracket-${name}`, text, style)));
+  holder.append(span("chalklee-answer-bracket-edge"), ...["room", ...(drawn ? ["right"] : [])].map(name => {
+    const element = span(`chalklee-answer-bracket-${name}`, text, style);
+    if (name === "right" && letters) element.dataset.answerInBracket = letters;
+    return element;
+  }));
   return holder;
 };
 
-function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { place, width }: Printing, from = 0, to = doc.content.size): Decoration[] {
+/**
+ * The bracket before the number with the teacher's `letters` in it, over the one drawn there: the same brackets and
+ * room, only the letters showing.
+ */
+const frontLetters = (letters: string, room: number) => {
+  const text = chalkLeeAnswerBracketText(letters, room), at = text.indexOf(letters);
+  const holder = span("chalklee-answer-in-bracket-front");
+  holder.style.setProperty("--chalklee-answer-bracket-spacing", em(evenSpacing(text, room)));
+  const part = (value: string, shown: boolean) => { const element = document.createElement(shown ? "b" : "i"); element.textContent = value; return element; };
+  holder.append(part(text.slice(0, at), false), part(letters, true), part(text.slice(at + letters.length), false));
+  return holder;
+};
+
+/** A question's own answer and where it is. */
+function answerOf(question: ProseMirrorNode, position: number) {
+  let found: { node: ProseMirrorNode; position: number } | null = null;
+  question.forEach((part, offset) => { if (!found && part.type.name === "questionAnswer") found = { node: part, position: position + 1 + offset }; });
+  return found as { node: ProseMirrorNode; position: number } | null;
+}
+
+/** The answer under a question is printed in it instead: it shows again while the question is edited. */
+const answerAway = (answer: { node: ProseMirrorNode; position: number }) =>
+  Decoration.node(answer.position, answer.position + answer.node.nodeSize, { "data-answer-in-stem": "" }, { answerBracket: "inStem" });
+
+/** A fill-in question's answer on its lines, a part on each, where it parts as the stem has lines. */
+function blankAnswers(question: ProseMirrorNode, position: number, answer: { node: ProseMirrorNode; position: number }): Decoration[] {
+  const stem = question.firstChild;
+  if (stem?.type.name !== "questionStem") return [];
+  const lines: number[] = [];
+  stem.descendants((node, at) => { if (node.type.name === "blank") lines.push(position + 2 + at); });
+  const parts = lines.length ? chalkLeeBlankAnswers(answer.node.toJSON(), lines.length) : null;
+  if (!parts) return [];
+  return [...lines.map((at, index) => Decoration.node(at, at + 1, {
+    // What the line shows, as it is told apart from what it showed before.
+    "data-answer-in-blank": parts[index].map(node => node.type === "text" ? node.text : `$${node.attrs?.latex ?? ""}$`).join("")
+  }, { answerBracket: "inStem", chalkLeeBlankAnswer: parts[index] })), answerAway(answer)];
+}
+
+function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { place, width, inStem }: Printing, from = 0, to = doc.content.size): Decoration[] {
   const decorations: Decoration[] = [];
   const visit = (question: ProseMirrorNode, position: number, group: { type: string | null; options: boolean } | null) => {
     const own = question.childCount > 1 && question.content.content.some(part => part.type.name === "optionGroup" && part.childCount > 0);
@@ -109,17 +156,29 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { p
       return;
     }
     const adds = chalkLeeAnsweredInBracket(own, type);
+    const answer = inStem ? answerOf(question, position) : null;
     // A question answered by a letter of the choices its group shares has its bracket moved, and none added.
-    if (!adds && !group?.options) return;
+    if (!adds && !group?.options) {
+      if (answer) decorations.push(...blankAnswers(question, position, answer));
+      return;
+    }
     const drawn = readingOf(question, place, adds);
     if (!drawn) return;
     const { words, moves } = drawn, id = String(question.attrs.id);
+    // The teacher's letters in a bracket that has none typed in it.
+    const letters = answer && !drawn.answer ? chalkLeeBracketAnswer(answer.node.toJSON()) : null;
+    const inBracket = (shown: boolean) => letters && shown ? { "data-answer-in-bracket": letters } : {};
+    // Where the letters show, the answer under the question goes: in the bracket in the words, one moved to the right, or one before the number.
+    const shown = Boolean(letters) && (!moves ? Boolean(words && !words.split) : place === "beforeNumber" ? drawn.onLine : Boolean(words));
+    if (shown) decorations.push(answerAway(answer!));
     if (!moves) {
-      if (!words || !width) return;
-      const start = position + words.from, end = position + words.to, spacing = drawnStyle(doc.textBetween(start, end), width, false);
+      if (!words || !width && !letters) return;
+      const start = position + words.from, end = position + words.to;
+      if (!width) { if (!words.split) decorations.push(Decoration.inline(start, end, { class: "chalklee-answer-in-bracket", ...inBracket(true) }, { answerBracket: "inStem" })); return; }
+      const spacing = drawnStyle(doc.textBetween(start, end), width, false);
       // Over several pieces of text, the spacing stops short of the closing one, which takes none after it.
       decorations.push(words.split ? Decoration.inline(start, end - 1, { style: spacing.split(";")[0] }, { answerBracket: "wide" })
-        : Decoration.inline(start, end, { class: "chalklee-answer-bracket-wide", style: spacing }, { answerBracket: "wide" }));
+        : Decoration.inline(start, end, { class: "chalklee-answer-bracket-wide chalklee-answer-in-bracket", style: spacing, ...inBracket(true) }, { answerBracket: "wide" }));
       return;
     }
     if (words && (place === "beforeNumber" || words.split)) {
@@ -128,7 +187,11 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { p
     if (place === "beforeNumber") {
       const room = width ?? CHALKLEE_ANSWER_BRACKET_WIDTH, text = chalkLeeAnswerBracketText(drawn.answer, room);
       decorations.push(Decoration.node(position, position + question.nodeSize, { "data-answer-bracket": drawn.onLine ? "line" : "number", style: `--chalklee-answer-bracket:"${text}";--chalklee-answer-bracket-room:${room}` }, { answerBracket: "question" }));
-      if (drawn.onLine) decorations.push(Decoration.widget(position + 3, () => span("chalklee-answer-bracket-front", text, `--chalklee-answer-bracket-spacing:${em(evenSpacing(text, room))}`), { side: -3, ignoreSelection: true, marks: [], key: `bracket:${id}:${text}:${room}` }));
+      if (drawn.onLine) decorations.push(Decoration.widget(position + 3, () => {
+        const front = span("chalklee-answer-bracket-front", text, `--chalklee-answer-bracket-spacing:${em(evenSpacing(text, room))}`);
+        if (letters) front.append(frontLetters(letters, room));
+        return front;
+      }, { side: -3, ignoreSelection: true, marks: [], key: `bracket:${id}:${text}:${room}:${letters ?? ""}` }));
       return;
     }
     if (!words) return;
@@ -136,10 +199,10 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { p
     if (!words.split) {
       // Spaces typed to push the bracket to the right have nothing left to push; one between words and bracket stays.
       if (words.from > words.gap + 1) decorations.push(Decoration.inline(position + words.gap, position + words.from, { class: "chalklee-answer-bracket-away" }, { answerBracket: "spaces" }));
-      decorations.push(Decoration.inline(position + words.from, position + words.to, { class: "chalklee-answer-bracket-right", style }, { answerBracket: "right" }));
+      decorations.push(Decoration.inline(position + words.from, position + words.to, { class: "chalklee-answer-bracket-right", style, ...inBracket(true) }, { answerBracket: "right" }));
     }
     decorations.push(Decoration.node(position + words.paragraph[0], position + words.paragraph[1], { class: "chalklee-answer-bracket-line" }, { answerBracket: "line" }));
-    decorations.push(Decoration.widget(position + words.lineEnd, roomWidget(written, style, words.split), { side: 1, ignoreSelection: true, marks: [], key: `bracket-end:${id}:${written}:${width ?? ""}:${words.split}` }));
+    decorations.push(Decoration.widget(position + words.lineEnd, roomWidget(written, style, words.split, letters), { side: 1, ignoreSelection: true, marks: [], key: `bracket-end:${id}:${written}:${width ?? ""}:${words.split}:${letters ?? ""}` }));
   };
   const top = (node: ProseMirrorNode, position: number) => {
     if (node.type.name === "box") node.forEach((child, offset) => top(child, position + 1 + offset));
@@ -199,7 +262,7 @@ export const ChalkLeeAnswerBracketExtension = Extension.create({
         const printing = transaction.docChanged ? chalkLeeAnswerBracketPrinting(transaction.doc) : value.printing;
         const retypedAs = chalkLeeQuestionTypeMarks(before) !== chalkLeeQuestionTypeMarks(state);
         if (!printing) return value.printing ? { printing, decorations: DecorationSet.empty } : value;
-        if (printing.place === value.printing?.place && printing.width === value.printing.width && !retypedAs) {
+        if (printing.place === value.printing?.place && printing.width === value.printing.width && printing.inStem === value.printing.inStem && !retypedAs) {
           if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return value;
           if (chalkLeeInlineProseEdit(transaction)) return { printing, decorations: retyped(transaction, value.decorations, state, printing) };
         }

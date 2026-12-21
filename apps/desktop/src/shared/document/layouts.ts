@@ -71,6 +71,8 @@ export type ChalkLeeLayout = {
   answerBracket?: ChalkLeeAnswerBracketPlace;
   /** How wide those brackets are; absent leaves a document's own. */
   answerBracketWidth?: number;
+  /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
+  answersInStem?: { color?: string };
 };
 
 export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number; color?: string };
@@ -183,7 +185,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.difficultyStyle ? { difficultyStyle: appearance.difficultyStyle } : {}),
     ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {}),
     ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {}),
-    ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {})
+    ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {}),
+    ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {})
   });
 }
 
@@ -440,6 +443,8 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   else if (restore || previous?.answerBracket && appearance.answerBracket === previous.answerBracket) delete appearance.answerBracket;
   if (layout.answerBracketWidth) appearance.answerBracketWidth = layout.answerBracketWidth;
   else if (restore || previous?.answerBracketWidth && appearance.answerBracketWidth === previous.answerBracketWidth) delete appearance.answerBracketWidth;
+  if (layout.answersInStem) appearance.answersInStem = { ...layout.answersInStem };
+  else if (restore || previous?.answersInStem && JSON.stringify(appearance.answersInStem) === JSON.stringify(previous.answersInStem)) delete appearance.answersInStem;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
   // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the

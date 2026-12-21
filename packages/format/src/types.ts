@@ -634,6 +634,12 @@ export type ChalkLeeAppearance = {
    * each, and 2 before the number.
    */
   answerBracketWidth?: number;
+  /**
+   * On a paper with answers, each choice or 判断 question's answer printed in its bracket and a fill-in question's on
+   * its lines, in `color` (red when absent), the answer under the question then left out; present means shown.
+   * Only answers that fit there are: letters for a bracket, as many parts as the stem has lines.
+   */
+  answersInStem?: { color?: string };
   tableStyle?: ChalkLeeTableStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.
