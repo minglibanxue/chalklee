@@ -80,20 +80,31 @@ function kinded(node: ProseMirrorNode) {
   return found;
 }
 
+/** A piece of knowledge on the paper, by the ids of its first and last top-level block. */
+export type ChalkLeeTypeOrderKnowledge = { id: string; lastId: string };
+
 /**
- * Whether the document is a lecture: a question of a kind such as 例题 stands in its lesson, outside the sections of a
- * type. A paper may set a few of its questions apart with a kind of their own and stays a paper.
+ * Whether the document is a lecture: its knowledge, or a question of a kind such as 例题, stands in its lesson, outside
+ * the sections of a type. A paper may set a few of its questions apart with a kind of their own, or put a 注意 among
+ * them, and stays a paper.
  */
-function isLecture(doc: ProseMirrorNode, parts: Part[]) {
+function isLecture(doc: ProseMirrorNode, parts: Part[], knowledge: readonly ChalkLeeTypeOrderKnowledge[]) {
   const sectioned = new Set<ProseMirrorNode>();
   for (const part of parts) for (const section of part.sections) {
     if (!section.type) continue;
     for (const block of section.header) sectioned.add(block);
     for (const item of section.stream) for (const block of item.kind === "unit" ? item.blocks : [item.block]) sectioned.add(block);
   }
-  let found = false;
-  doc.forEach(node => { if (!found && !sectioned.has(node) && kinded(node)) found = true; });
-  return found;
+  const blocks: ProseMirrorNode[] = [], index = new Map<string, number>();
+  doc.forEach(node => {
+    if (typeof node.attrs.id === "string") index.set(node.attrs.id, blocks.length);
+    blocks.push(node);
+  });
+  const outside = (node: ProseMirrorNode) => !sectioned.has(node);
+  return blocks.some(node => outside(node) && kinded(node)) || knowledge.some(piece => {
+    const from = index.get(piece.id), to = index.get(piece.lastId);
+    return from !== undefined && to !== undefined && blocks.slice(from, to + 1).some(outside);
+  });
 }
 
 /** Reads a paper into its parts, each question with its type. */
@@ -261,9 +272,10 @@ function movedCount(indexes: readonly number[]) {
 
 type Planned = { order: ChalkLeeTypeOrder; build(createId: () => string): ProseMirrorNode[] };
 
-function plan(doc: ProseMirrorNode, course: string | null, marks: ReadonlyMap<string, ChalkLeeQuestionTypeMark> | null): Planned | null {
+function plan(doc: ProseMirrorNode, course: string | null, marks: ReadonlyMap<string, ChalkLeeQuestionTypeMark> | null,
+  knowledge: readonly ChalkLeeTypeOrderKnowledge[]): Planned | null {
   const parts = readParts(doc, course, marks);
-  if (!parts.some(part => part.loose.length || part.sections.some(section => unitsOf(section).length)) || isLecture(doc, parts)) return null;
+  if (!parts.some(part => part.loose.length || part.sections.some(section => unitsOf(section).length)) || isLecture(doc, parts, knowledge)) return null;
   const arranged = parts.map(part => {
     const boundary = part.head.find(block => block.type.name === "heading");
     return arrange(part, boundary ? Math.min(6, levelOf(boundary) + 1) : 2, course);
@@ -344,18 +356,19 @@ function renumbered(doc: ProseMirrorNode, node: ProseMirrorNode, number: string)
 const orders = new WeakMap<ProseMirrorNode, Map<string, ChalkLeeTypeOrder | null>>();
 
 /** What 按题型排 would do to the paper; null for a lecture or a paper without questions. */
-export function chalkLeeTypeOrder(doc: ProseMirrorNode, course: string | null, marks: ReadonlyMap<string, ChalkLeeQuestionTypeMark> | null = null): ChalkLeeTypeOrder | null {
+export function chalkLeeTypeOrder(doc: ProseMirrorNode, course: string | null, marks: ReadonlyMap<string, ChalkLeeQuestionTypeMark> | null = null,
+  knowledge: readonly ChalkLeeTypeOrderKnowledge[] = []): ChalkLeeTypeOrder | null {
   let byCourse = orders.get(doc);
   if (!byCourse) orders.set(doc, byCourse = new Map());
-  const key = course ?? "";
-  if (!byCourse.has(key)) byCourse.set(key, plan(doc, course, marks)?.order ?? null);
+  const key = `${course ?? ""}\n${knowledge.map(piece => `${piece.id} ${piece.lastId}`).join("\n")}`;
+  if (!byCourse.has(key)) byCourse.set(key, plan(doc, course, marks, knowledge)?.order ?? null);
   return byCourse.get(key)!;
 }
 
 /** The paper with its questions brought together by type, in one step that a single undo takes back; null when nothing moves. */
 export function chalkLeeTypeOrderTransaction(state: EditorState, course: string | null, marks: ReadonlyMap<string, ChalkLeeQuestionTypeMark> | null = null,
-  createId: () => string = () => `node_${crypto.randomUUID()}`): Transaction | null {
-  const planned = plan(state.doc, course, marks);
+  knowledge: readonly ChalkLeeTypeOrderKnowledge[] = [], createId: () => string = () => `node_${crypto.randomUUID()}`): Transaction | null {
+  const planned = plan(state.doc, course, marks, knowledge);
   if (!planned?.order.moved) return null;
   const before: ProseMirrorNode[] = [];
   state.doc.forEach(node => { before.push(node); });

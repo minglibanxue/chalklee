@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChalkLeeKindByWriting } from "./ChalkLeeKindByWriting";
 import { chalkLeeQuestionTypeMarks } from "./questionTypeMarks";
 import { chalkLeeApplyStyle } from "./styleSteps";
-import { chalkLeeTypeOrder, chalkLeeTypeOrderTransaction, type ChalkLeeTypeOrder } from "./typeOrder";
+import { chalkLeeTypeOrder, chalkLeeTypeOrderTransaction, type ChalkLeeTypeOrder, type ChalkLeeTypeOrderKnowledge } from "./typeOrder";
 
 const hasQuestion = (editor: Editor) => {
   let found = false;
@@ -22,20 +22,20 @@ const hasQuestion = (editor: Editor) => {
  * there whenever the document has questions, as they are what the teacher comes to do, found or not; a lecture keeps
  * the order of its lesson and is not offered the first.
  */
-export function ChalkLeeTidyQuestions({ editor, course, lecture, onNotice }: {
+export function ChalkLeeTidyQuestions({ editor, course, knowledge, onNotice }: {
   editor: Editor;
   /** The paper's stage and subject, whose types and their order it follows. */
   course: string | null;
-  /** The document marks knowledge, as a lecture does. */
-  lecture: boolean;
+  /** The knowledge on the paper: standing in its lessons, it makes the document a lecture. */
+  knowledge: readonly ChalkLeeTypeOrderKnowledge[];
   onNotice(text: string): void;
 }) {
   const [state, setState] = useState<{ questions: boolean; order: ChalkLeeTypeOrder | null }>({ questions: false, order: null });
   const read = useCallback(() => {
     if (editor.isDestroyed) return;
     const questions = hasQuestion(editor);
-    setState({ questions, order: questions && !lecture ? chalkLeeTypeOrder(editor.state.doc, course, chalkLeeQuestionTypeMarks(editor.state)) : null });
-  }, [editor, course, lecture]);
+    setState({ questions, order: questions ? chalkLeeTypeOrder(editor.state.doc, course, chalkLeeQuestionTypeMarks(editor.state), knowledge) : null });
+  }, [editor, course, knowledge]);
   useEffect(() => {
     read();
     // The paper is read again a moment after it changes, never on every step of a change.
@@ -47,7 +47,7 @@ export function ChalkLeeTidyQuestions({ editor, course, lecture, onNotice }: {
   if (!state.questions) return null;
   const { order } = state;
   const sort = () => {
-    const transaction = chalkLeeTypeOrderTransaction(editor.state, course, chalkLeeQuestionTypeMarks(editor.state));
+    const transaction = chalkLeeTypeOrderTransaction(editor.state, course, chalkLeeQuestionTypeMarks(editor.state), knowledge);
     if (!transaction || !order) return;
     chalkLeeApplyStyle(editor, transaction);
     onNotice(`已挪动 ${order.moved} 道题${order.added ? `，补上 ${order.added} 个大题标题` : ""}，可撤销`);

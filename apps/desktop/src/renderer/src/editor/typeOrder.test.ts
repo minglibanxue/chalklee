@@ -30,7 +30,7 @@ const read = (doc: ProseMirrorNode) => {
 };
 const sorted = (state: EditorState, course: string | null = null) => {
   let id = 0;
-  const transaction = chalkLeeTypeOrderTransaction(state, course, null, () => `new${id++}`);
+  const transaction = chalkLeeTypeOrderTransaction(state, course, null, [], () => `new${id++}`);
   return transaction ? state.apply(transaction) : null;
 };
 
@@ -161,6 +161,16 @@ describe("按题型排", () => {
       heading("二、解答题"), question("q3", "解答"), question("q4", "选择")
     );
     expect(chalkLeeTypeOrder(state.doc, null)).toMatchObject({ moved: 1, added: 0 });
+  });
+
+  it("keeps a lecture with its knowledge in its lessons, and sorts a paper with a note among its questions", () => {
+    const lesson = stateOf(paragraph("知识要点", "k1"), question("q1", "解答"), question("q2", "选择"));
+    expect(chalkLeeTypeOrder(lesson.doc, null, null, [{ id: "k1", lastId: "k1" }])).toBeNull();
+    const paper = stateOf(
+      heading("一、选择题"), question("q1", "选择"), paragraph("注意", "k2"), question("q2", "选择"),
+      heading("二、解答题"), question("q3", "解答"), question("q4", "选择")
+    );
+    expect(chalkLeeTypeOrder(paper.doc, null, null, [{ id: "k2", lastId: "k2" }])).toMatchObject({ moved: 1 });
   });
 
   it("is one step that a single undo takes back, with the caret still in its question", () => {
