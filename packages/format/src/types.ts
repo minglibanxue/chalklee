@@ -727,20 +727,28 @@ export type ChalkLeeTableOfContentsStyle = {
  * An SVG drawn into one area of every chosen page. `left` and `right` are the side margins; `content` is the
  * body area, drawn faintly under the text (watermarks, a frame round the text); `page` is the whole sheet, under
  * the text, header and footer alike. The drawing is sized to its area in points: give the root a viewBox of that
- * size, or lay it out in percentages. `{title}` is replaced.
+ * size, or lay it out in percentages. `{title}`, `{page}`, `{pages}`, `{chapter}` and `{section}` are replaced on each
+ * page, as in a header (see `ChalkLeeRunningLine`).
  */
 export type ChalkLeePageDecoration = {
   place: "left" | "right" | "content" | "page";
-  /** Default `all`. `rest` is every page but the first; a `content` or `page` decoration can be on all pages or the first. */
+  /** Default `all`. `rest` is every page but the first; `odd` the right-hand pages of a book, page 1 among them. */
   pages?: "all" | "first" | "rest" | "odd" | "even";
   svg: string;
 };
 
-/** Text at the left, centre and right of a header or footer. `{page}`, `{pages}` and `{title}` are replaced. */
-export type ChalkLeeRunningLine = {
+/**
+ * Text at the left, centre and right of a header or footer. `{page}`, `{pages}` and `{title}` are replaced; so are
+ * `{chapter}`, the 大标题 (h1) the page is in, and `{section}`, its 标题 1 (h2): the first to start on the page, else
+ * the last before it.
+ */
+export type ChalkLeeRunningText = {
   left?: string;
   center?: string;
   right?: string;
+};
+
+export type ChalkLeeRunningLine = ChalkLeeRunningText & {
   /** A thin line between this header or footer and the body. */
   rule?: boolean;
   /** This line's own look; what it leaves out comes from the header and footer settings. */
@@ -756,6 +764,14 @@ export type ChalkLeeRunningLineStyle = {
   letterSpacingEm?: number;
   /** Replaces the line's `rule`; absent, `rule: true` draws a thin solid line. */
   rule?: ChalkLeeRunningRule;
+  /** `{page}` drawn as a badge: a filled circle, a circle's outline or a filled square. */
+  pageNumber?: ChalkLeePageNumberStyle;
+};
+
+export type ChalkLeePageNumberStyle = {
+  look: "circle" | "ring" | "square";
+  /** The badge's colour; default the line's. A filled badge writes the number in white. */
+  color?: string;
 };
 
 export type ChalkLeeRunningRule = {
@@ -774,6 +790,13 @@ export type ChalkLeeHeaderFooter = {
   footer?: ChalkLeeRunningLine;
   /** The first page (e.g. a cover) shows neither. */
   differentFirstPage?: boolean;
+  /**
+   * The even pages, a book's left-hand ones, have text of their own, in the odd pages' look. Without `evenHeader` or
+   * `evenFooter` they show the odd pages' mirrored, its left and right exchanged, so the page number stays outside.
+   */
+  differentOddEven?: boolean;
+  evenHeader?: ChalkLeeRunningText;
+  evenFooter?: ChalkLeeRunningText;
   fontFamilies?: string[];
   fontSizePt?: number;
   color?: string;

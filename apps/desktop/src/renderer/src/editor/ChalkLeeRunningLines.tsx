@@ -2,8 +2,8 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningRuleWidthPt, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
-  type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeTextAppearance
+  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationVaries, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
+  type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeRunningText, type ChalkLeeRunningValues, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { chalkLeePaperDecorationShows, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
@@ -80,12 +80,52 @@ function runningRuleStyle(look: ChalkLeeRunningLook, place: Place): React.CSSPro
   return { [`border${near}`]: border, [`padding${near}`]: padding, ...(look.rule.bothSides ? { [`border${far}`]: border, [`padding${far}`]: padding } : {}) };
 }
 
-/** One undoable step that changes a single slot; an emptied line disappears. */
-export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place, slot: ChalkLeeRunningSlot, text: string) {
+/** The chapter and section each page of the body is in, for headers and drawings that name them. */
+export type ChalkLeeRunningHeadings = readonly { chapter: string; section: string }[];
+
+/** Whether a header, footer or page drawing names the chapter or section, so the pages' headings are followed. */
+export function chalkLeeLayoutNamesHeadings(layout: Pick<ChalkLeeEditorLayout, "headerFooter" | "pageDecorations"> | null | undefined): boolean {
+  const names = (text: string | undefined) => Boolean(text && /\{(chapter|section)\}/.test(text));
+  const headerFooter = layout?.headerFooter;
+  return Boolean(headerFooter && [headerFooter.header, headerFooter.footer, headerFooter.evenHeader, headerFooter.evenFooter]
+    .some(line => CHALKLEE_RUNNING_SLOTS.some(slot => names(line?.[slot]))))
+    || Boolean(layout?.pageDecorations?.some(decoration => names(decoration.svg)));
+}
+
+/** What a sheet's fields read: the body counts its pages from 1, after the cover and contents. */
+export function chalkLeeSheetRunningValues(sheet: number, front: number, pageCount: number, title: string, headings?: ChalkLeeRunningHeadings): ChalkLeeRunningValues {
+  const page = sheet + 1 - front;
+  return { page, pages: Math.max(1, pageCount - front), title, ...headings?.[page - 1] };
+}
+
+/** A slot's text with its fields filled in; the page number in its badge when the line has one. */
+function runningSlotContent(text: string, values: ChalkLeeRunningValues, badge: ChalkLeePageNumberStyle | undefined, colour: string) {
+  return chalkLeeRunningParts(text).map((part, index) => typeof part === "string" ? part
+    : part.field === "page" && badge
+    ? <span key={index} className="chalklee-page-number" data-look={badge.look} style={{ "--chalklee-page-number-color": badge.color ?? colour } as React.CSSProperties}>{values.page}</span>
+    : String(values[part.field] ?? ""));
+}
+
+/** A line's three texts without its look. */
+const runningTextOf = (line: ChalkLeeRunningText | undefined): ChalkLeeRunningText =>
+  Object.fromEntries(CHALKLEE_RUNNING_SLOTS.flatMap(slot => line?.[slot] ? [[slot, line[slot]]] : []));
+
+/**
+ * One undoable step that changes a single slot; an emptied line disappears. On an even page of a book whose even
+ * pages are set apart, the even pages' text changes, starting from what they show.
+ */
+export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place, slot: ChalkLeeRunningSlot, text: string, even = false) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!layout) return null;
   const current = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const value = chalkLeeRunningTextFromEditing(text.replace(/[\r\n\t\u2028\u2029]+/g, " ")).trim().slice(0, 200);
+  if (even && current.differentOddEven) {
+    const shown = runningTextOf(chalkLeeRunningLineFor(current, place, 2));
+    if ((shown[slot] ?? "") === value) return null;
+    const next: ChalkLeeRunningText = { ...shown, [slot]: value };
+    if (!value) delete next[slot];
+    return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: { ...current, [place === "header" ? "evenHeader" : "evenFooter"]: next } });
+  }
   if ((current[place]?.[slot] ?? "") === value) return null;
   const line: ChalkLeeRunningLine = { ...current[place], [slot]: value };
   if (!value) delete line[slot];
@@ -95,12 +135,14 @@ export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place,
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: next });
 }
 
-export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect, guides, picture, onPicture, onMoving }: {
+export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor, editable, layout, body, title, headings, pageCount, front, pageWidthPx, pageHeightPx, page: paper, selected, onSelect, guides, picture, onPicture, onMoving }: {
   editor: Editor | null;
   editable: boolean;
   layout: ChalkLeeEditorLayout;
   body: ChalkLeeTextAppearance;
   title: string;
+  /** The chapter and section of each page of the body, when a header or drawing names them. */
+  headings?: ChalkLeeRunningHeadings;
   pageCount: number;
   /** Sheets before the body: the cover and contents. */
   front: number;
@@ -127,7 +169,9 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   const pageTop = (page: number) => page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX);
   const sheet = (place: Place, page: number) => {
     if (page < front) return null;
-    const line = headerFooter[place];
+    const values = chalkLeeSheetRunningValues(page, front, pageCount, title, headings);
+    const line = chalkLeeRunningLineFor(headerFooter, place, values.page);
+    const even = Boolean(headerFooter.differentOddEven) && values.page % 2 === 0;
     const visible = chalkLeeRunningLineVisible(line);
     const marginPt = place === "header" ? margins.top : margins.bottom;
     const top = pageTop(page) + (place === "header" ? 0 : pageHeightPx - marginPt * 4 / 3);
@@ -156,15 +200,15 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
             return active && editor
               ? <RunningSlotEditor key={slot} slot={slot} text={text} onDone={value => {
                   setEditing(null);
-                  const transaction = chalkLeeRunningSlotTransaction(editor.state, place, slot, value);
+                  const transaction = chalkLeeRunningSlotTransaction(editor.state, place, slot, value, even);
                   if (transaction) editor.view.dispatch(closeHistory(transaction));
                   editor.view.dispatch(closeHistory(editor.state.tr));
                 }} />
               : <span key={slot} className="chalklee-running-slot" data-slot={slot} data-editable={editable ? "true" : undefined}
-                  title={editable ? `点击修改${name}` : undefined}
+                  title={editable ? `点击修改${even ? "偶数页" : headerFooter.differentOddEven ? "奇数页" : ""}${name}` : undefined}
                   onMouseDown={event => { if (editable) event.preventDefault(); }}
                   onClick={() => { if (!editable) return; onSelect?.(place); setEditing({ place, slot, page }); }}>
-                  {chalkLeeRunningText(text, { page: page + 1 - front, pages: Math.max(1, pageCount - front), title })}
+                  {runningSlotContent(text, values, line?.style?.pageNumber, look.color)}
                 </span>;
           })}
         </div>
@@ -312,23 +356,27 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
 type DecorationPlace = "page" | "content" | "left" | "right";
 
 /** Page drawings for the given areas, positioned on every sheet that shows them. */
-export function ChalkLeePageDecorationLayer({ layout, page, title, pageCount, front, pageHeightPx, places, range }: {
+export function ChalkLeePageDecorationLayer({ layout, page, title, headings, pageCount, front, pageHeightPx, places, range }: {
   range: ReturnType<typeof usePaperPageRange>;
   layout: ChalkLeeEditorLayout;
   page: ChalkLeePageAppearance;
   title: string;
+  headings?: ChalkLeeRunningHeadings;
   pageCount: number;
   front: number;
   pageHeightPx: number;
   places: readonly DecorationPlace[];
 }) {
-  const items = useChalkLeePageDecorations(layout, page, title, pageCount, front, places, range);
+  const items = useChalkLeePageDecorations(layout, page, title, headings, pageCount, front, places, range);
   return <>{items.map(item => <div key={item.key} className="chalklee-page-decoration" data-place={item.place} aria-hidden="true"
     style={{ top: item.page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX) + item.y * 4 / 3, left: item.x * 4 / 3, width: item.width * 4 / 3, height: item.height * 4 / 3, backgroundImage: `url("${item.picture}")` }} />)}</>;
 }
 
-/** Each page's drawings, one picture per area; pages that show the same drawings share it. */
-function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLeePageAppearance, title: string, pageCount: number, front: number, places: readonly DecorationPlace[], range: ReturnType<typeof usePaperPageRange>) {
+/**
+ * Each page's drawings, one picture per area; pages that show the same drawings share it, unless one writes the page
+ * number or chapter.
+ */
+function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLeePageAppearance, title: string, headings: ChalkLeeRunningHeadings | undefined, pageCount: number, front: number, places: readonly DecorationPlace[], range: ReturnType<typeof usePaperPageRange>) {
   const placeKey = places.join(",");
   return useMemo(() => {
     const decorations = layout.pageDecorations ?? [];
@@ -341,14 +389,15 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
         const shown = decorations.filter(decoration => decoration.place === place && chalkLeePaperDecorationShows(decoration, index + 1, front));
         if (!shown.length) continue;
         const area = chalkLeePageDecorationArea(page, place);
-        const key = `${place}:${shown.map(decoration => decorations.indexOf(decoration)).join(",")}`;
-        if (!pictures.has(key)) pictures.set(key, chalkLeePageDecorationPicture(shown, area, title));
+        const own = shown.some(chalkLeePageDecorationVaries);
+        const key = `${place}:${shown.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : ""}`;
+        if (!pictures.has(key)) pictures.set(key, chalkLeePageDecorationPicture(shown, area, chalkLeeSheetRunningValues(index, front, pageCount, title, headings)));
         const picture = pictures.get(key);
         if (picture) items.push({ key: `${index}:${place}`, page: index, place, picture, ...area });
       }
     }
     return items;
-  }, [layout.pageDecorations, page, title, pageCount, front, placeKey, range]);
+  }, [layout.pageDecorations, page, title, headings, pageCount, front, placeKey, range]);
 }
 
 function RunningSlotEditor({ slot, text, onDone }: { slot: ChalkLeeRunningSlot; text: string; onDone(value: string): void }) {
@@ -373,7 +422,7 @@ function RunningSlotEditor({ slot, text, onDone }: { slot: ChalkLeeRunningSlot; 
   };
   return <span ref={ref} className="chalklee-running-slot" data-slot={slot} data-editing="true"
     contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label="页眉页脚文字"
-    aria-placeholder="输入文字，{页码}、{总页数} 自动替换" spellCheck={false}
+    aria-placeholder="输入文字，{页码}、{总页数}、{大标题} 自动替换" spellCheck={false}
     onCompositionStart={() => { composing.current = true; }}
     onCompositionEnd={() => { composing.current = false; }}
     onKeyDown={event => {

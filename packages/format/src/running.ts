@@ -1,4 +1,4 @@
-import type { ChalkLeeAppearance, ChalkLeeHeaderFooter, ChalkLeeRunningLine, ChalkLeeRunningRule } from "./types";
+import type { ChalkLeeAppearance, ChalkLeeHeaderFooter, ChalkLeeRunningLine, ChalkLeeRunningRule, ChalkLeeRunningText } from "./types";
 
 /** What a document without its own header and footer prints: the page count, centred in the footer. */
 export const CHALKLEE_DEFAULT_HEADER_FOOTER: ChalkLeeHeaderFooter = {
@@ -8,11 +8,62 @@ export const CHALKLEE_DEFAULT_HEADER_FOOTER: ChalkLeeHeaderFooter = {
 export const CHALKLEE_RUNNING_SLOTS = ["left", "center", "right"] as const;
 export type ChalkLeeRunningSlot = typeof CHALKLEE_RUNNING_SLOTS[number];
 
-const fields = { page: "页码", pages: "总页数", title: "标题" } as const;
+const fields = { page: "页码", pages: "总页数", title: "标题", chapter: "大标题", section: "标题 1" } as const;
 export type ChalkLeeRunningField = keyof typeof fields;
 
 export function chalkLeeHeaderFooter(appearance: Pick<ChalkLeeAppearance, "headerFooter">): ChalkLeeHeaderFooter {
   return appearance.headerFooter ?? CHALKLEE_DEFAULT_HEADER_FOOTER;
+}
+
+/** What a page shows for the fields; a page outside any 大标题 or 标题 1 has them empty. */
+export type ChalkLeeRunningValues = { page: number; pages: number; title: string; chapter?: string; section?: string };
+
+/** Header or footer, the line a page shows: on an even page of a book set apart, the even text in the odd line's look. */
+export function chalkLeeRunningLineFor(headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", page: number): ChalkLeeRunningLine | undefined {
+  const line = headerFooter[place];
+  if (!headerFooter.differentOddEven || page % 2 === 1) return line;
+  const even = place === "header" ? headerFooter.evenHeader : headerFooter.evenFooter;
+  const text: ChalkLeeRunningText = even ?? (line ? chalkLeeMirroredRunningText(line) : {});
+  const shown: ChalkLeeRunningLine = { ...line };
+  for (const slot of CHALKLEE_RUNNING_SLOTS) {
+    if (text[slot]) shown[slot] = text[slot];
+    else delete shown[slot];
+  }
+  return shown;
+}
+
+/** A line's text with left and right exchanged: an even page's, so what is at a book's outer edge stays there. */
+export function chalkLeeMirroredRunningText(line: ChalkLeeRunningText): ChalkLeeRunningText {
+  const text: ChalkLeeRunningText = {};
+  if (line.right) text.left = line.right;
+  if (line.center) text.center = line.center;
+  if (line.left) text.right = line.left;
+  return text;
+}
+
+/**
+ * For each page of the body, the 大标题 and 标题 1 it is in: the first to start on the page, else the last before it.
+ * A 标题 1 belongs to the 大标题 above it, so a page that starts a chapter shows only that chapter's.
+ */
+export function chalkLeeRunningHeadings(headings: readonly { level: number; text: string; page: number }[], pages: number): Array<{ chapter: string; section: string }> {
+  const result: Array<{ chapter: string; section: string }> = [];
+  let chapter = "", section = "", next = 0;
+  for (let page = 1; page <= pages; page++) {
+    let shownChapter: string | null = null, shownSection: string | null = null;
+    for (; next < headings.length && headings[next].page <= page; next++) {
+      const { level, text, page: on } = headings[next];
+      if (level === 1) {
+        if (on === page && shownChapter === null) { shownChapter = text; shownSection = null; }
+        chapter = text;
+        section = "";
+      } else if (level === 2) {
+        if (on === page && shownSection === null) shownSection = text;
+        section = text;
+      }
+    }
+    result.push({ chapter: shownChapter ?? chapter, section: shownSection ?? (shownChapter === null ? section : "") });
+  }
+  return result;
 }
 
 /** A line shows when one of its slots has text. */
@@ -61,7 +112,7 @@ export function chalkLeeRunningRuleWidthPt(rule: Required<ChalkLeeRunningRule>):
 export function chalkLeeRunningParts(text: string): Array<string | { field: ChalkLeeRunningField }> {
   const parts: Array<string | { field: ChalkLeeRunningField }> = [];
   let rest = text;
-  const pattern = /\{(page|pages|title)\}/;
+  const pattern = /\{(page|pages|title|chapter|section)\}/;
   for (let match = rest.match(pattern); match; match = rest.match(pattern)) {
     if (match.index) parts.push(rest.slice(0, match.index));
     parts.push({ field: match[1] as ChalkLeeRunningField });
@@ -71,16 +122,21 @@ export function chalkLeeRunningParts(text: string): Array<string | { field: Chal
   return parts;
 }
 
-export function chalkLeeRunningText(text: string, values: { page: number; pages: number; title: string }): string {
-  return chalkLeeRunningParts(text).map(part => typeof part === "string" ? part : String(values[part.field])).join("");
+export function chalkLeeRunningText(text: string, values: ChalkLeeRunningValues): string {
+  return chalkLeeRunningParts(text).map(part => typeof part === "string" ? part : String(values[part.field] ?? "")).join("");
+}
+
+/** Whether text uses a field that differs from page to page or chapter to chapter. */
+export function chalkLeeRunningTextVaries(text: string): boolean {
+  return /\{(page|pages|chapter|section)\}/.test(text);
 }
 
 /** Teachers edit fields by their Chinese names; the file keeps the English ones. */
 export function chalkLeeRunningTextForEditing(text: string): string {
-  return text.replace(/\{(page|pages|title)\}/g, (_, field: ChalkLeeRunningField) => `{${fields[field]}}`);
+  return text.replace(/\{(page|pages|title|chapter|section)\}/g, (_, field: ChalkLeeRunningField) => `{${fields[field]}}`);
 }
 
 export function chalkLeeRunningTextFromEditing(text: string): string {
-  const names = Object.fromEntries(Object.entries(fields).map(([field, name]) => [name, field]));
-  return text.replace(/[{｛]\s*(页码|总页数|标题|page|pages|title)\s*[}｝]/g, (_, name: string) => `{${names[name] ?? name}}`);
+  const names: Record<string, string> = { ...Object.fromEntries(Object.entries(fields).map(([field, name]) => [name, field])), 标题1: "section" };
+  return text.replace(/[{｛]\s*(页码|总页数|大标题|标题\s*1|标题|page|pages|title|chapter|section)\s*[}｝]/g, (_, name: string) => `{${names[name.replace(/\s+/g, "")] ?? names[name] ?? name}}`);
 }

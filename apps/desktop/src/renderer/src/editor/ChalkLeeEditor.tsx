@@ -18,7 +18,7 @@ import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDec
 import { DatabaseSearch, EmphasisDot, FirstLineIndent } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningHeadings, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
@@ -158,7 +158,7 @@ import { chalkLeeCaretIn, chalkLeeCaretKindLookTransaction, chalkLeeKindLookWord
 import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutAppliedBody, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument } from "../../../shared/document/layoutSample";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxKindPreview, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
-import { ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, usePaperPageRange } from "./ChalkLeeRunningLines";
+import { ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, chalkLeeLayoutNamesHeadings, usePaperPageRange, type ChalkLeeRunningHeadings } from "./ChalkLeeRunningLines";
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
@@ -1301,6 +1301,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }
     return fallback;
   }, [editorDoc, archive.document.metadata.title]);
+  // The chapter and section each page is in, for a header or drawing that names them; kept while they read the same.
+  const runningHeadingsRef = useRef<ChalkLeeRunningHeadings | undefined>(undefined);
+  const runningHeadings = useMemo(() => {
+    if (!editorDoc || !chalkLeeLayoutNamesHeadings(layout)) return undefined;
+    const headings: { level: number; text: string; page: number }[] = [];
+    editorDoc.forEach(node => {
+      const level = Number(node.attrs.level ?? 1);
+      const sheet = node.type.name === "heading" && level <= 2 ? headingPages[String(node.attrs.id)] : undefined;
+      if (sheet !== undefined) headings.push({ level, text: node.textContent.replace(/\s+/g, " ").trim(), page: sheet - frontPages + 1 });
+    });
+    const next = chalkLeeRunningHeadings(headings, Math.max(1, pageMetrics.pageCount - frontPages));
+    const previous = runningHeadingsRef.current;
+    return runningHeadingsRef.current = previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+  }, [editorDoc, layout, headingPages, frontPages, pageMetrics.pageCount]);
   // The stage and subject decide the question types offered, a subject set in document properties outweighing what
   // the paper names. The editor knows the file but not the workspace, so only the file name and its two folders
   // count, as the library reads the path inside the workspace.
@@ -3523,7 +3537,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       measured = true;
     }
     if (paginationReadyRevisionRef.current === revisionRef.current) paginatedDocRef.current = editor.state.doc;
-    if ((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.tableOfContents) {
+    const measuredLayout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+    if (measuredLayout?.tableOfContents || chalkLeeLayoutNamesHeadings(measuredLayout)) {
       const paperTop = paper.getBoundingClientRect().top;
       const stride = (pageSizePx(layoutDocument).height + DOCUMENT_PAGE_GAP_PX) * scale;
       const pages: Record<string, number> = {};
@@ -5832,7 +5847,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               {boxStylesCss ? <style data-chalklee-box-styles="">{boxStylesCss}</style> : null}
               <div ref={paperSheetsRef} className="chalklee-paper-sheets" aria-hidden="true">
                 <ChalkLeePaperSheets editor={editor} pageCount={pageMetrics.pageCount} background={pageBackground} height={pageHeight} />
-                <ChalkLeePageDecorationLayer range={sheetRange} layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle}
+                <ChalkLeePageDecorationLayer range={sheetRange} layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle} headings={runningHeadings}
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>
               <ChalkLeeInspectorContext.Provider value={sampleInspector}>
@@ -5877,12 +5892,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
               {/* A watermark over the body or the whole page is printed into the paper: multiplied over the text, the page
                   breaks' blank and the margins, it reads as under them all, and stays under the header and footer. */}
-              <ChalkLeePageDecorationLayer range={sheetRange} layout={inkLayout} page={layoutDocument.appearance.page} title={paperTitle}
+              <ChalkLeePageDecorationLayer range={sheetRange} layout={inkLayout} page={layoutDocument.appearance.page} title={paperTitle} headings={runningHeadings}
                 pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["page", "content"]} />
               <ChalkLeeRunningLines editor={editor} editable={Boolean(editor?.isEditable)} layout={shownLayout} body={runningBody}
                 selected={selectedPaperElement} onSelect={isSample ? openTemplateRunningElement : setPaperElement} guides={Boolean(typesetting || isSample)}
                 picture={paperPicture} onPicture={setPaperPicture} onMoving={setMovingDecoration}
-                title={paperTitle} pageCount={pageMetrics.pageCount} front={frontPages}
+                title={paperTitle} headings={runningHeadings} pageCount={pageMetrics.pageCount} front={frontPages}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 page={layoutDocument.appearance.page} />
               <ChalkLeeCoverLayer editor={editor} cover={shownLayout.cover} page={layoutDocument.appearance.page}

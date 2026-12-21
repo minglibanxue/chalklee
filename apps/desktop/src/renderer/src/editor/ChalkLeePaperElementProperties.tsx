@@ -2,10 +2,10 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, EyeOff, Files, Grid3x3, ImageIcon, ImagePlus, ListTree, Square, Type } from "lucide-react";
+import { BookOpen, Check, EyeOff, Files, Grid3x3, Hash, ImageIcon, ImagePlus, ListTree, Square, Type } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
-  type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
+  type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLineStyle, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
   CHALKLEE_COVER_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset
@@ -30,13 +30,14 @@ import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePi
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeCoverStyleTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
+  chalkLeeCoverStyleTransaction, chalkLeePageNumberTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningOddEvenTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
   chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeeCitationStyleTransaction, chalkLeeDifficultyStyleTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
 
 const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", citations: "题目出处", difficulty: "题目难度" };
 const DECORATION_ASKS = ["四角加淡雅的花边", "页面顶部加一条波浪装饰带", "左右页边画细竖条纹"] as const;
+const PAGE_NUMBER_LOOKS: readonly (readonly [ChalkLeePageNumberStyle["look"] | "plain", string])[] = [["plain", "普通"], ["circle", "实心圆"], ["ring", "圆圈"], ["square", "方块"]];
 
 const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
 
@@ -207,12 +208,33 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
           </section> : null}
           {element === "seal" && seal ? <SealSettings seal={seal} current={() => chalkLeeSealOf((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations) ?? seal}
             onChange={change => apply(chalkLeeSealTransaction(editor.state, change))} /> : null}
-          {(element === "header" || element === "footer") && !layout.cover && !layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
+          {element === "header" || element === "footer" ? <section className="chalklee-inspector-section" aria-label="显示">
             <div className="chalklee-property-card">
-              <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
+              {/* Its page number, where it writes one: plain or in a badge of the line's colour. */}
+              {/\{page\}/.test(Object.values(headerFooter[element] ?? {}).join(" ")) ? (() => {
+                const current = headerFooter[element]?.style?.pageNumber;
+                const colour = current?.color ?? chalkLeeRunningLook(headerFooter, headerFooter[element]).color;
+                return <div className="chalklee-property-row">
+                  <Hash size={16} strokeWidth={1.75} aria-hidden="true" /><span>页码</span>
+                  <div className="chalklee-segmented chalklee-page-number-looks" role="radiogroup" aria-label="页码样式">
+                    {PAGE_NUMBER_LOOKS.map(([look, name]) => (
+                      <button key={look} type="button" role="radio" aria-checked={(current?.look ?? "plain") === look} title={name} aria-label={name}
+                        onClick={() => apply(chalkLeePageNumberTransaction(editor.state, element, look === "plain" ? null : { ...current, look }))}>
+                        {look === "plain" ? "1" : <span className="chalklee-page-number" data-look={look} style={{ "--chalklee-page-number-color": colour } as React.CSSProperties}>1</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>;
+              })() : null}
+              {!layout.cover && !layout.tableOfContents ? <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
                 <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /><span>首页不显示</span>
                 <SettingsSwitch label="首页不显示页眉页脚" checked={Boolean(headerFooter.differentFirstPage)}
                   onChange={hidden => apply(chalkLeeRunningFirstPageTransaction(editor.state, hidden))} />
+              </div> : null}
+              <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentOddEven ? "true" : undefined}>
+                <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" /><span>奇偶页不同</span>
+                <SettingsSwitch label="奇偶页页眉页脚不同" checked={Boolean(headerFooter.differentOddEven)}
+                  onChange={apart => apply(chalkLeeRunningOddEvenTransaction(editor.state, apart))} />
               </div>
             </div>
           </section> : null}

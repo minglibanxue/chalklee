@@ -756,6 +756,9 @@
   color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); font-weight: 600;
   box-shadow: 0 1px 1px rgb(var(--cm-theme-shadow-rgb) / .08), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .1);
 }
+/* 页码样式：每种样式画一个小小的“1”。 */
+.chalklee-page-number-looks > button { justify-content: center; min-width: 30px; padding: 0 5px; }
+.chalklee-page-number-looks .chalklee-page-number { font-size: 9px; }
 /* On the watermark's page as on the 版面 row: a short field at the row's end, its name beside it. */
 .chalklee-question-settings .chalklee-property-row > .chalklee-watermark-field { flex: none; width: 132px; min-width: 0; height: 24px; border-width: .5px; }
 .chalklee-watermark-image { flex: none; width: 40px; height: 24px; object-fit: contain; border: .5px solid var(--cm-ui-border); border-radius: 4px; background: var(--cm-ui-surface); }

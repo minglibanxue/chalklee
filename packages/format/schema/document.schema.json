@@ -1157,9 +1157,27 @@
                 "color": { "$ref": "#/$defs/color" },
                 "bothSides": { "type": "boolean" }
               }
+            },
+            "pageNumber": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["look"],
+              "properties": {
+                "look": { "enum": ["circle", "ring", "square"] },
+                "color": { "$ref": "#/$defs/color" }
+              }
             }
           }
         }
+      }
+    },
+    "runningText": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "left": { "type": "string", "maxLength": 200 },
+        "center": { "type": "string", "maxLength": 200 },
+        "right": { "type": "string", "maxLength": 200 }
       }
     },
     "headerFooter": {
@@ -1169,6 +1187,9 @@
         "header": { "$ref": "#/$defs/runningLine" },
         "footer": { "$ref": "#/$defs/runningLine" },
         "differentFirstPage": { "type": "boolean" },
+        "differentOddEven": { "type": "boolean" },
+        "evenHeader": { "$ref": "#/$defs/runningText" },
+        "evenFooter": { "$ref": "#/$defs/runningText" },
         "fontFamilies": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
         "fontSizePt": { "type": "number", "minimum": 6, "maximum": 24 },
         "color": { "$ref": "#/$defs/color" },

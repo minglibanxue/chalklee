@@ -8,7 +8,7 @@ import { chalkLeeElementScale } from "./viewport";
 import { chalkLeePageSizePt, isChalkLeeCompactGroup, measureChalkLeeGapHeightAbove } from "./pagination";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
 import { chalkLeeGroupBody } from "./paginationMeasure";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt } from "@chalklee/format";
 import { CHALKLEE_RUNNING_RULE_PADDING_PT, chalkLeeRunningFontFamilies, chalkLeeRunningGapPt } from "./ChalkLeeRunningLines";
 import { chalkLeeChineseFont, chalkLeeContentHasMath, chalkLeeLatinFont, chalkLeeShownFontFamilies } from "./latinFont";
 
@@ -28,6 +28,7 @@ export function createChalkLeePrintRoot(paper: HTMLElement, page: ChalkLeePageAp
   const bodyPages = front ? Math.max(1, paper.querySelectorAll(".chalklee-paper-sheet").length - front) : undefined;
   // A heading stays with what follows it, as the editor's own pagination keeps it.
   printStyle.textContent = `@page { size: ${size.width}pt ${size.height}pt; margin: ${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt;${content ? chalkLeeRunningPageCss(content, bodyPages) : ""} }
+${content && chalkLeeHeaderFooter(content.appearance).differentOddEven ? `@page :left {${chalkLeeRunningPageCss(content, bodyPages, 2)} }` : ""}
 ${content ? chalkLeeRunningFirstPageCss(content) : ""}
 ${front ? chalkLeeFrontPageCss() : ""}
 ${content ? chalkLeePageDecorationCss(content, front) : ""}
@@ -335,8 +336,12 @@ function elementsByNodeId(root: HTMLElement, selector: string) {
 
 const cssString = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ")}"`;
 
-/** The header and footer as page-margin boxes, so the printer's own page count fills in {page} and {pages}. */
-export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: number): string {
+/**
+ * The header and footer as page-margin boxes, so the printer's own page count fills in {page} and {pages}. For an even
+ * page of a book set apart, every box is given, the empty ones cleared. The printer cannot tell a page's chapter, nor
+ * draw a badge round its number: those read empty and plain here, the paper's own sheets printing them as shown.
+ */
+export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: number, page = 1): string {
   const headerFooter = chalkLeeHeaderFooter(document.appearance);
   // As on the paper: faces chosen for the header and footer apply to their own script, the other keeping the body's
   // face as shown, the defaults of this computer's included.
@@ -345,9 +350,14 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
     chalkLeeChineseFont(), chalkLeeContentHasMath(document.content)), document.appearance.design?.css)] });
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
+  const overriding = page % 2 === 0 && Boolean(headerFooter.differentOddEven);
+  const cleared = (edge: string, slot: string) => ` @${edge}-${slot} { content: none; border: 0; }`;
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {
-    const line = headerFooter[place];
-    if (!chalkLeeRunningLineVisible(line)) continue;
+    const line = chalkLeeRunningLineFor(headerFooter, place, page);
+    if (!chalkLeeRunningLineVisible(line)) {
+      if (overriding) rules.push(...CHALKLEE_RUNNING_SLOTS.map(slot => cleared(edge, slot)));
+      continue;
+    }
     const look = chalkLeeRunningLook(headerFooter, line);
     const marginPt = place === "header" ? margins.top : margins.bottom;
     const gap = chalkLeeRunningGapPt(marginPt);
@@ -359,9 +369,13 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
     const farMargin = look.rule?.bothSides ? Math.max(0, marginPt - gap - lineHeight - 2 * (CHALKLEE_RUNNING_RULE_PADDING_PT + ruleWidth)) : null;
     for (const slot of CHALKLEE_RUNNING_SLOTS) {
       const text = line[slot]?.trim() ?? "";
-      if (!text && !look.rule) continue;
+      if (!text && !look.rule) {
+        if (overriding) rules.push(cleared(edge, slot));
+        continue;
+      }
       const value = chalkLeeRunningParts(text).map(part => typeof part === "string" ? cssString(part)
-        : part.field === "title" ? cssString(document.metadata.title) : part.field === "pages" && pages ? cssString(String(pages)) : `counter(${part.field})`).join(" ") || '""';
+        : part.field === "title" ? cssString(document.metadata.title) : part.field === "chapter" || part.field === "section" ? '""'
+        : part.field === "pages" && pages ? cssString(String(pages)) : `counter(${part.field})`).join(" ") || '""';
       const declarations = [
         `content: ${value}`,
         // Generic families such as serif stay keywords; a quoted "serif" names no face.

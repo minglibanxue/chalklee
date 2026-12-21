@@ -24,7 +24,7 @@ import {
   CHALKLEE_INDENTS, CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
 import { chalkLeeIsWavy } from "./textMarks";
 import { chalkLeeSolutionWritesNumber } from "./solutionNumbers";
 
@@ -1139,8 +1139,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const runningLine = (line: ChalkLeeRunningLine, edge: "top" | "bottom") => {
     const look = chalkLeeRunningLook(headerFooter, line);
     const runStyle = runProperties([ownFonts(headerFooter.fontFamilies), look.fontWeight === "bold" ? "<w:b/>" : "", look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : "", `<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/>`, `<w:color w:val="${color(look.color, "1F2937")}"/>`]);
+    // The chapter and section are Word's own: it writes on each page the last 大标题 or 标题 1 before or on it.
+    const field = (instruction: string, shown: string) => `<w:fldSimple w:instr="${xml(instruction)}"><w:r><w:t xml:space="preserve">${xml(shown)}</w:t></w:r></w:fldSimple>`;
     const text = (value = "") => chalkLeeRunningParts(value.trim()).map(part => typeof part !== "string"
-      ? part.field === "title" ? run(document.metadata.title) : `<w:fldSimple w:instr="${part.field === "page" ? "PAGE" : front ? "SECTIONPAGES" : "NUMPAGES"}"><w:r><w:t>1</w:t></w:r></w:fldSimple>`
+      ? part.field === "title" ? run(document.metadata.title)
+      : part.field === "chapter" || part.field === "section" ? field(`STYLEREF "heading ${part.field === "chapter" ? 1 : 2}"`, "")
+      : field(part.field === "page" ? "PAGE" : front ? "SECTIONPAGES" : "NUMPAGES", "1")
       : run(part)).join("");
     // Word measures borders in eighths of a point; its double border is two lines of that width.
     const border = (side: "top" | "bottom") => look.rule
@@ -1153,14 +1157,18 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       .replace(/<w:r>(?:<w:rPr>)?/g, match => match === "<w:r>" ? `<w:r>${runStyle}` : match);
   };
   const references: string[] = [];
+  // A book's even pages set apart get headers and footers of their own, which Word shows on its even pages.
+  const sides = headerFooter.differentOddEven ? [["default", 1], ["even", 2]] as const : [["default", 1]] as const;
   for (const [place, tag, edge] of [["header", "hdr", "top"], ["footer", "ftr", "bottom"]] as const) {
-    const line = headerFooter[place];
-    if (!chalkLeeRunningLineVisible(line)) continue;
-    const part = `${place}1.xml`;
-    const id = relate(place, part);
-    zip.file(`word/${part}`, header + `<w:${tag} xmlns:w="${W}" xmlns:r="${R}">${runningLine(line, edge)}</w:${tag}>`);
-    contentTypes.set(`/word/${part}`, `application/vnd.openxmlformats-officedocument.wordprocessingml.${place}+xml`);
-    references.push(`<w:${place}Reference w:type="default" r:id="${id}"/>`);
+    for (const [type, sample] of sides) {
+      const line = chalkLeeRunningLineFor(headerFooter, place, sample);
+      if (!chalkLeeRunningLineVisible(line)) continue;
+      const part = `${place}${sample}.xml`;
+      const id = relate(place, part);
+      zip.file(`word/${part}`, header + `<w:${tag} xmlns:w="${W}" xmlns:r="${R}">${runningLine(line, edge)}</w:${tag}>`);
+      contentTypes.set(`/word/${part}`, `application/vnd.openxmlformats-officedocument.wordprocessingml.${place}+xml`);
+      references.push(`<w:${place}Reference w:type="${type}" r:id="${id}"/>`);
+    }
   }
   relate("styles", "styles.xml");
   relate("settings", "settings.xml");
@@ -1174,7 +1182,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {})).join("") + [...ownStyles.values()].join("");
   zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
   // A current Word document, not one opened in compatibility mode; tabs every two characters, as Chinese Word sets them.
-  zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:defaultTabStop w:val="${twips(fontPt * 2)}"/><w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
+  zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:defaultTabStop w:val="${twips(fontPt * 2)}"/>${headerFooter.differentOddEven ? "<w:evenAndOddHeaders/>" : ""}<w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
   contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
   zip.file("word/_rels/document.xml.rels", header + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships.join("")}</Relationships>`);
   // The document's title, as Word shows it in the file's properties.

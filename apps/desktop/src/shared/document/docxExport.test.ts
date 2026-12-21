@@ -527,6 +527,25 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(await zip.generateAsync({ type: "uint8array" })))).toContain("a 不等于 0 是必要条件");
   });
 
+  it("gives a book's even pages their own header and names each page's chapter", async () => {
+    const document = createEmptyChalkLeeDocument("一轮复习");
+    document.appearance.headerFooter = { header: { left: "{title}", right: "{chapter}" }, footer: { right: "{page}" }, differentOddEven: true, evenHeader: { left: "{section}" } };
+    document.content.content.push({ type: "heading", attrs: { id: "h1", level: 1 }, content: [{ type: "text", text: "第一章 集合" }] });
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string");
+    const [odd, even, oddFooter, evenFooter, settings] = await Promise.all(["header1", "header2", "footer1", "footer2", "settings"]
+      .map(name => zip.file(`word/${name}.xml`)!.async("string")));
+    for (const part of [body, odd, even, oddFooter, evenFooter, settings]) expect(XMLValidator.validate(part)).toBe(true);
+    expect(body).toMatch(/<w:headerReference w:type="default"[^>]*\/><w:headerReference w:type="even"/);
+    expect(settings).toContain("<w:evenAndOddHeaders/>");
+    expect(odd).toContain('w:instr="STYLEREF &quot;heading 1&quot;"');
+    expect(even).toContain('w:instr="STYLEREF &quot;heading 2&quot;"');
+    expect(even).not.toContain("一轮复习");
+    // Without text of its own, the even footer is the odd one mirrored: the page number on the outside.
+    expect(evenFooter.indexOf('w:instr="PAGE"')).toBeLessThan(evenFooter.indexOf("<w:tab/>"));
+    expect(oddFooter.indexOf('w:instr="PAGE"')).toBeGreaterThan(oddFooter.lastIndexOf("<w:tab/>"));
+  });
+
   it("draws the lines a style has above and below its words", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = { "box.method": { paddingPt: { top: 24, right: 2, bottom: 10, left: 2 }, frame: { label: "方法", accentColor: "#218358" }, css: "[data-chalklee-box] { border-top: 1.5pt solid #218358; border-bottom: .75pt solid #218358; }" } };

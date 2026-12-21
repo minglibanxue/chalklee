@@ -390,7 +390,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 }
 ```
 
-每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
+每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）或 `square`（实心方块），`color` 默认用这一行的颜色。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。`differentOddEven` 让双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
 
 没有 `headerFooter` 的文档在页脚居中显示 `第 {page} 页／共 {pages} 页`，`{}` 表示页眉页脚都不显示。编辑器、打印、PDF 和 Word 使用同一设置，打印时的页眉页脚由页边距区域生成。
 
@@ -439,9 +439,9 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 { "place": "left", "pages": "first", "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\">…</svg>" }
 ```
 
-`place` 为 `left` 或 `right`（两侧页边距），`content`（正文区域，画在文字之下），或 `page`（整张纸，画在正文、页眉和页脚之下）。`pages` 为 `all`（默认）、`first`、`rest`（除第一页外的每一页）、`odd` 或 `even`；`content` 和 `page` 图形只能用于所有页面或第一页。早于 `page` 的版本不显示整页图形，保存时原样保留。
+`place` 为 `left` 或 `right`（两侧页边距），`content`（正文区域，画在文字之下），或 `page`（整张纸，画在正文、页眉和页脚之下）。`pages` 为 `all`（默认）、`first`、`rest`（除第一页外的每一页）、`odd` 或 `even`，页数从正文第一页算起。图形中的 `{title}`、`{page}`、`{pages}`、`{chapter}` 和 `{section}` 在每一页替换，含义与页眉页脚相同，可以画页码章或写着章名的页眉色带。早于这些写法的版本中，`content` 和 `page` 图形只用于所有页面或第一页，页码和章名留空。早于 `page` 的版本不显示整页图形，保存时原样保留。
 
-SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把根元素的 viewBox 设为这个尺寸，或用百分比布局。`{title}` 替换为文档标题。图形只作为图片显示：脚本、事件属性、嵌入页面以及对图形之外任何内容的引用（`data:image/…` 图片除外）都会被拒绝。两侧的图形印在所选页面的页边距中，正文区域和整页的图形在每页重复或只在第一页显示。导出 Word 时不包含页面装饰。
+SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把根元素的 viewBox 设为这个尺寸，或用百分比布局。图形只作为图片显示：脚本、事件属性、嵌入页面以及对图形之外任何内容的引用（`data:image/…` 图片除外）都会被拒绝。两侧的图形印在所选页面的页边距中，正文区域和整页的图形画在所选的每一页上。导出 Word 时不包含页面装饰。
 
 ## 标题编号
 

@@ -1,4 +1,5 @@
 import { chalkLeeSvgIssues } from "./graphic";
+import type { ChalkLeeRunningValues } from "./running";
 import type { ChalkLeePageAppearance, ChalkLeePageDecoration } from "./types";
 
 export const CHALKLEE_PAGE_DECORATION_LIMIT = 12;
@@ -42,19 +43,25 @@ export function chalkLeePageDecorationIssues(decorations: readonly ChalkLeePageD
   if (decorations.length > CHALKLEE_PAGE_DECORATION_LIMIT) issues.push(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个。`);
   decorations.forEach((decoration, index) => {
     const name = `第 ${index + 1} 个页面装饰`;
-    if ((decoration.place === "content" || decoration.place === "page") && ["odd", "even", "rest"].includes(decoration.pages ?? "all")) {
-      issues.push(`${name}放在${decoration.place === "page" ? "整页" : "正文区域"}时只能用于每页（all）或首页（first）。`);
-    }
     issues.push(...chalkLeeSvgIssues(decoration.svg).map(issue => `${name}${issue}`));
   });
   return issues;
 }
 
-/** One picture for an area: the chosen decorations stacked in order, sized to the area. */
-export function chalkLeePageDecorationPicture(decorations: readonly ChalkLeePageDecoration[], area: { width: number; height: number }, title: string): string | null {
+/** Whether a drawing writes the page number or the chapter, and so differs from page to page. */
+export function chalkLeePageDecorationVaries(decoration: ChalkLeePageDecoration): boolean {
+  return /\{(page|pages|chapter|section)\}/.test(decoration.svg);
+}
+
+/**
+ * One picture for an area: the chosen decorations stacked in order, sized to the area. Given only the title, the
+ * page's own fields are left empty.
+ */
+export function chalkLeePageDecorationPicture(decorations: readonly ChalkLeePageDecoration[], area: { width: number; height: number }, values: string | ChalkLeeRunningValues): string | null {
   if (!decorations.length || area.width <= 0 || area.height <= 0) return null;
+  const fields: Partial<ChalkLeeRunningValues> = typeof values === "string" ? { title: values } : values;
   const layers = decorations.map(decoration => decoration.svg.trim()
-    .replace(/\{title\}/g, escapeXml(title))
+    .replace(/\{(title|page|pages|chapter|section)\}/g, (_, field: keyof ChalkLeeRunningValues) => escapeXml(String(fields[field] ?? "")))
     // Each drawing fills the area; its own viewBox or percentages place what it draws.
     .replace(/^<svg\b([^>]*)>/i, (_, attributes: string) => `<svg${attributes.replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, "")} width="100%" height="100%">`));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${area.width}pt" height="${area.height}pt" viewBox="0 0 ${area.width} ${area.height}">${layers.map(layer => layer.includes("xmlns=") ? layer : layer.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"')).join("")}</svg>`;

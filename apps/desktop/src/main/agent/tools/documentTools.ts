@@ -131,7 +131,14 @@ const RunningLineStyle = Type.Object({
     style: Type.Optional(Type.Union(["solid", "dashed", "dotted", "double"].map(value => Type.Literal(value)), { description: "默认 solid；double 为两条细线" })),
     widthPt: Type.Optional(Type.Number({ minimum: .25, maximum: 3, description: "默认 0.5；double 时为每条线的粗细" })), color: Type.Optional(Color),
     bothSides: Type.Optional(Type.Boolean({ description: "文字上下各一条线" }))
-  }, strict))
+  }, strict)),
+  pageNumber: Type.Optional(Type.Object({
+    look: Type.Union(["circle", "ring", "square"].map(value => Type.Literal(value)), { description: "circle 实心圆、ring 圆圈、square 实心方块，数字居中，实心的数字为白色" }),
+    color: Type.Optional(Color)
+  }, { ...strict, description: "{page} 印成页码章；不写为普通数字" }))
+}, strict);
+const RunningText = Type.Object({
+  left: Type.Optional(Type.String({ maxLength: 200 })), center: Type.Optional(Type.String({ maxLength: 200 })), right: Type.Optional(Type.String({ maxLength: 200 }))
 }, strict);
 const RunningLine = Type.Object({
   left: Type.Optional(Type.String({ maxLength: 200 })), center: Type.Optional(Type.String({ maxLength: 200 })), right: Type.Optional(Type.String({ maxLength: 200 })),
@@ -227,9 +234,11 @@ const StyleUpdate = Type.Object({
   headerFooter: Type.Optional(Type.Union([Type.Object({
     header: Type.Optional(RunningLine), footer: Type.Optional(RunningLine),
     differentFirstPage: Type.Optional(Type.Boolean({ description: "首页（如封面）不显示页眉页脚" })),
+    differentOddEven: Type.Optional(Type.Boolean({ description: "奇偶页不同：双数页（书的左手页）用 evenHeader、evenFooter 的文字，样子同单数页；没写时是单数页的左右对调，页码始终在外侧" })),
+    evenHeader: Type.Optional(RunningText), evenFooter: Type.Optional(RunningText),
     fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
     fontSizePt: Type.Optional(Type.Number({ minimum: 6, maximum: 24 })), color: Type.Optional(Color), ruleColor: Type.Optional(Color)
-  }, strict), Type.Null()], { description: "完整替换页眉页脚；文字中 {page}、{pages}、{title} 自动替换为页码、总页数、文档标题；null 恢复页脚居中“第 N 页／共 M 页”，{} 不显示" })),
+  }, strict), Type.Null()], { description: "完整替换页眉页脚；文字中 {page}、{pages}、{title} 自动替换为页码、总页数、文档标题，{chapter}、{section} 为这一页所在的大标题（h1）和标题 1（h2）；null 恢复页脚居中“第 N 页／共 M 页”，{} 不显示" })),
   headingNumbering: Type.Optional(Type.Union([Type.Object({
     style: Type.Union([Type.Literal("decimal"), Type.Literal("chinese")], { description: "decimal：1、1.1、1.1.1；chinese：一、（一）、1." }),
     fromLevel: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "从哪一级开始编号，写 h 的级数：默认 2，即从标题 1（h2）开始，大标题（h1）是文档名不编号" }))
@@ -270,8 +279,8 @@ const StyleUpdate = Type.Object({
   }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
   pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
     place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
-    pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；content 和 page 只能 all 或 first" })),
-    svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；{title} 替换为文档标题" })
+    pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；odd 单数页（书的右手页）、even 双数页（左手页），书的装饰左右对称时各画一个" })),
+    svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；每页替换 {title} 文档标题、{page} 页码、{pages} 总页数、{chapter} 这一页所在的大标题、{section} 所在的标题 1，可画页码圆章、写着章名的页眉色带" })
   }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、侧栏、花边、底纹等），完整替换你画的装饰，null 删除它们；密封线、水印和“装饰”里的图案、图片不在其中，原样保留" })),
   sealLine: Type.Optional(Type.Union([Type.Boolean(), Type.Object({
     look: Type.Optional(Type.Union(["standard", "notice", "dashed", "solid", "binding"].map(value => Type.Literal(value)), { description: "standard 点线上写“密封线”，notice 写“密封线内不要答题”，dashed 虚线，solid 实线，binding 写“装订线”" })),

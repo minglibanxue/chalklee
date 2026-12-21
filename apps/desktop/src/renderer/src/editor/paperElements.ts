@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
-  type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
+  type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
@@ -276,6 +276,40 @@ export function chalkLeeRunningFirstPageTransaction(state: EditorState, hidden: 
   return state.tr.setDocAttribute("runtimeLayout", next);
 }
 
+/**
+ * One undoable step that sets a book's even pages apart. They start as the odd pages mirrored, and keep the text given
+ * to them until they are no longer apart.
+ */
+export function chalkLeeRunningOddEvenTransaction(state: EditorState, apart: boolean) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return null;
+  const headerFooter: ChalkLeeHeaderFooter = { ...chalkLeeHeaderFooter({ headerFooter: layout.headerFooter }) };
+  if (Boolean(headerFooter.differentOddEven) === apart) return null;
+  if (apart) headerFooter.differentOddEven = true;
+  else {
+    delete headerFooter.differentOddEven;
+    delete headerFooter.evenHeader;
+    delete headerFooter.evenFooter;
+  }
+  return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter });
+}
+
+/** One undoable step that draws a header's or footer's page number plainly or in a badge, keeping its look otherwise. */
+export function chalkLeePageNumberTransaction(state: EditorState, place: "header" | "footer", pageNumber: ChalkLeePageNumberStyle | null) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return null;
+  const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
+  const line = headerFooter[place];
+  if (!chalkLeeRunningLineVisible(line)) return null;
+  const style: ChalkLeeRunningLineStyle = { ...line.style };
+  if (pageNumber) style.pageNumber = pageNumber;
+  else delete style.pageNumber;
+  const next: ChalkLeeRunningLine = { ...line, style };
+  if (!Object.keys(style).length) delete next.style;
+  if (JSON.stringify(next) === JSON.stringify(line)) return null;
+  return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: { ...headerFooter, [place]: next } });
+}
+
 /** One undoable step that gives the cover a new look; its words stay. */
 export function chalkLeeCoverStyleTransaction(state: EditorState, style: ChalkLeeCoverStyle) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
@@ -328,9 +362,11 @@ export function chalkLeeTocTransaction(state: EditorState, change: { levels?: 1 
 }
 
 /** The style replaces the line's own rule switch, so the two never disagree. */
+/** A new look for the line; a page number badge it had stays unless the look sets its own. */
 function withRunningStyle(line: ChalkLeeRunningLine, style: ChalkLeeRunningLineStyle): ChalkLeeRunningLine {
   const { rule: _rule, style: _style, ...rest } = line;
-  return { ...rest, style: structuredClone(style) };
+  const pageNumber = "pageNumber" in style ? style.pageNumber : line.style?.pageNumber;
+  return { ...rest, style: structuredClone({ ...style, ...(pageNumber ? { pageNumber } : {}) }) };
 }
 
 function withCoverStyle(cover: ChalkLeeCover, style: ChalkLeeCoverStyle): ChalkLeeCover {

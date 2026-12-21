@@ -362,13 +362,13 @@ describe("page decorations", () => {
     expect(picture).toContain("A&#38;B &#60;卷&#62;");
   });
 
-  it("refuses drawings that could run or fetch anything, and body drawings on odd or even pages", () => {
+  it("refuses drawings that could run or fetch anything, and draws on odd or even pages anywhere", () => {
     const issues = (svg: string, pages: "all" | "odd" = "all", place: "left" | "content" = "left") => chalkLeePageDecorationIssues([{ place, pages, svg }]);
     expect(issues('<svg><script>alert(1)</script></svg>')).toHaveLength(1);
     expect(issues('<svg onload="x()"></svg>')).toHaveLength(1);
     expect(issues('<svg><image href="https://example.org/a.png"/></svg>')).toHaveLength(1);
     expect(issues('<svg><rect fill="url(#g)"/><image href="data:image/png;base64,AAAA"/></svg>')).toEqual([]);
-    expect(issues("<svg></svg>", "odd", "content")).toHaveLength(1);
+    expect(issues("<svg></svg>", "odd", "content")).toEqual([]);
     expect(issues("<div></div>")).toHaveLength(1);
   });
 });

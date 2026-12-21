@@ -63,6 +63,27 @@
 }
 .chalklee-running-slot[data-editing="true"]:empty::before { content: attr(aria-placeholder); color: var(--chalklee-placeholder-color); }
 
+/* 页码印成徽章：实心圆、圆圈或实心方块，数字居中；页码位数多时横向拉长。实心的数字用白色。 */
+.chalklee-page-number[data-look] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 2em;
+  height: 2em;
+  padding: 0 .45em;
+  border-radius: 1em;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  vertical-align: middle;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.chalklee-page-number[data-look="circle"] { background: var(--chalklee-page-number-color); color: #fff; }
+.chalklee-page-number[data-look="ring"] { border: 1.25pt solid var(--chalklee-page-number-color); color: var(--chalklee-page-number-color); }
+.chalklee-page-number[data-look="square"] { border-radius: 2pt; background: var(--chalklee-page-number-color); color: #fff; }
+
 /* 页面装饰：页边的卷头、密封线，正文区域或整页的水印和边框。只是图画，不挡住编辑。页边的画在纸上；正文区域和整页的
    在文字和分页留白之上、页眉页脚之下，与下面的一切相乘，看起来像印在纸上、在文字下面。 */
 .chalklee-page-decoration {
