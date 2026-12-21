@@ -586,6 +586,18 @@ describe("editable Word export", () => {
     expect(body).toMatch(/<w:p>(?:(?!<\/w:p>).)*<wp:anchor (?:(?!<\/w:p>).)*<wp:wrapSquare wrapText="left"\/>(?:(?!<\/w:p>).)*最小值的定义/);
   });
 
+  it("floats a drawing beside the steps in a box as well", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'><path d='M0 20L40 0' stroke='black'/></svg>";
+    document.content.content = [{ type: "box", attrs: { id: "method", kind: "方法", label: "方法" }, content: [
+      { type: "graphic", attrs: { id: "graph", svg, widthPercent: 40, layout: "wrap-right" } },
+      { type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "确定函数的定义域" }] }
+    ] }];
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toMatch(/<w:p>(?:(?!<\/w:p>).)*<wp:anchor (?:(?!<\/w:p>).)*<wp:wrapSquare wrapText="left"\/>(?:(?!<\/w:p>).)*确定函数的定义域/);
+  });
+
   it("prints a line's own answer in the explanation on the teacher's paper, and leaves the line empty on the students'", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.content.content = [{ type: "paragraph", attrs: { id: "p" }, content: [

@@ -749,10 +749,13 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
   const nodes = document.content.content as any[];
   const index = nodes.findIndex(node => node.attrs?.id === edit.id);
   const box = nodes[index];
-  if (box?.type === "graphic" && edit.beside !== undefined && edit.kind === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) {
-    // A drawing beside the lines explaining it, as a graph beside its definition; its width stays its share of the text.
-    if (edit.beside === null) delete box.attrs.layout;
-    else box.attrs.layout = `wrap-${edit.beside}`;
+  // A drawing beside the lines explaining it, as a graph beside its definition or the steps of a method in a box not
+  // set in columns; its width stays its share of the text.
+  const drawing = box?.type === "graphic" ? box
+    : nodes.flatMap(node => node.type === "box" && !node.attrs?.columns ? node.content ?? [] : []).find((node: any) => node.type === "graphic" && node.attrs?.id === edit.id);
+  if (drawing && edit.beside !== undefined && edit.kind === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) {
+    if (edit.beside === null) delete drawing.attrs.layout;
+    else drawing.attrs.layout = `wrap-${edit.beside}`;
     return;
   }
   if (box?.type !== "box") throw new Error(`${edit.id} 不是框；修改文字用 find/replace，整块替换用 block。`);

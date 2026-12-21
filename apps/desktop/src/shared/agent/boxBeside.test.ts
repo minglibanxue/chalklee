@@ -38,6 +38,14 @@ describe("a drawing ChalkLee AI sets beside the text", () => {
     const alone = updateAgentBlocks(left, [{ id: "graph", beside: null }]).document as any;
     expect(alone.content.content[1].attrs.layout).toBeUndefined();
   });
+
+  it("is set beside the steps in a box as well", () => {
+    const document = paper();
+    boxOf(document).content.unshift({ type: "graphic", attrs: { id: "graph", svg } });
+    const right = updateAgentBlocks(document, [{ id: "graph", beside: "right" }]).document as any;
+    expect(boxOf(right).content[0].attrs.layout).toBe("wrap-right");
+    expect(boxOf(right).attrs.layout).toBeUndefined();
+  });
 });
 
 describe("a table without lines ChalkLee AI makes", () => {

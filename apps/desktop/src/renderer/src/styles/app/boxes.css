@@ -484,9 +484,12 @@
 .chalklee-paper .chalklee-editor-content > .node-box[data-box-layout^="wrap-"]:has(> [data-untitled="true"]) { padding-top: 0; }
 .chalklee-editor-content > .node-box[data-box-layout^="wrap-"] > .chalklee-box[data-untitled="true"] { margin-top: 0; }
 .chalklee-editor-content > :is(.node-box[data-box-layout^="wrap-"], .node-graphic[data-graphic-layout^="wrap-"]) ~ :not(p, .node-box[data-box-layout^="wrap-"], .node-graphic[data-graphic-layout^="wrap-"], .node-table:has([data-chalklee-table][data-borderless="true"]), .chalklee-page-gap, .ProseMirror-gapcursor, .ProseMirror-widget, [data-image-flow]) { clear: both; }
+.chalklee-box-content > [data-node-view-content-react] > .node-graphic[data-graphic-layout^="wrap-"] ~ :not(p, .node-graphic[data-graphic-layout^="wrap-"], .node-table:has([data-chalklee-table][data-borderless="true"]), .chalklee-page-gap, .ProseMirror-gapcursor, .ProseMirror-widget) { clear: both; }
+/* A box holds a drawing set beside its text within its frame. */
+.chalklee-box-content > [data-node-view-content-react]:has(> .node-graphic[data-graphic-layout^="wrap-"]) { display: flow-root; }
 /* A table without lines sets a few items out in columns, as a list does: beside such a block it takes the room left,
    its columns sharing it by what they hold. A drawn table starts below, at the widths it was given. */
-.chalklee-editor-content > :is(.node-box[data-box-layout^="wrap-"], .node-graphic[data-graphic-layout^="wrap-"]) ~ .node-table:has([data-chalklee-table][data-borderless="true"]) {
+:is(.chalklee-editor-content > :is(.node-box[data-box-layout^="wrap-"], .node-graphic[data-graphic-layout^="wrap-"]), .chalklee-box-content > [data-node-view-content-react] > .node-graphic[data-graphic-layout^="wrap-"]) ~ .node-table:has([data-chalklee-table][data-borderless="true"]) {
   display: flow-root;
   & [data-chalklee-table] { clear: none; }
   & :is(.chalklee-table-grid, table) { width: 100% !important; }
@@ -494,7 +497,7 @@
 }
 
 /* A drawing set beside the text after it, as a graph beside its definition: its share of the column, on its side. */
-.chalklee-editor-content > .node-graphic[data-graphic-layout^="wrap-"] { clear: both; width: var(--chalklee-graphic-width, 40%); }
-.chalklee-editor-content > .node-graphic[data-graphic-layout="wrap-right"] { float: right; margin-left: 12pt; }
-.chalklee-editor-content > .node-graphic[data-graphic-layout="wrap-left"] { float: left; margin-right: 12pt; }
-.chalklee-editor-content > .node-graphic[data-graphic-layout^="wrap-"] > .chalklee-graphic-node { margin-block: 2pt 6pt; }
+:is(.chalklee-editor-content, .chalklee-box-content > [data-node-view-content-react]) > .node-graphic[data-graphic-layout^="wrap-"] { clear: both; width: var(--chalklee-graphic-width, 40%); }
+:is(.chalklee-editor-content, .chalklee-box-content > [data-node-view-content-react]) > .node-graphic[data-graphic-layout="wrap-right"] { float: right; margin-left: 12pt; }
+:is(.chalklee-editor-content, .chalklee-box-content > [data-node-view-content-react]) > .node-graphic[data-graphic-layout="wrap-left"] { float: left; margin-right: 12pt; }
+:is(.chalklee-editor-content, .chalklee-box-content > [data-node-view-content-react]) > .node-graphic[data-graphic-layout^="wrap-"] > .chalklee-graphic-node { margin-block: 2pt 6pt; }

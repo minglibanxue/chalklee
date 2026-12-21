@@ -23,10 +23,12 @@ export function ChalkLeeGraphicView({ editor, node, selected, getPos, updateAttr
   const svg = String(node.attrs.svg ?? ""), printSvg = typeof node.attrs.printSvg === "string" ? node.attrs.printSvg : undefined;
   const picture = useMemo(() => chalkLeeGraphicPicture(svg), [svg]);
   const still = useMemo(() => chalkLeeGraphicPicture(chalkLeeStaticGraphicSvg({ svg, printSvg })), [svg, printSvg]);
-  // 文字绕排: beside the text after it, a drawing in the body only. Its side is where it is aligned.
+  // 文字绕排: beside the text after it, a drawing in the body or straight in a box not set in columns, as a graph beside
+  // the steps of a method. Its side is where it is aligned.
   const wrapped = node.attrs.layout === "wrap-left" || node.attrs.layout === "wrap-right" ? node.attrs.layout as "wrap-left" | "wrap-right" : null;
   const position = typeof getPos === "function" ? getPos() : undefined;
-  const inBody = typeof position === "number" && editor.state.doc.resolve(position).depth === 0;
+  const at = typeof position === "number" ? editor.state.doc.resolve(position) : null;
+  const canWrap = !!at && (at.depth === 0 || at.depth === 1 && at.parent.type.name === "box" && !at.parent.attrs.columns);
   const align: Align = wrapped ? wrapped === "wrap-left" ? "left" : "right"
     : node.attrs.textAlign === "left" || node.attrs.textAlign === "right" ? node.attrs.textAlign : "center";
   const percent = Number(node.attrs.widthPercent ?? 100);
@@ -79,7 +81,7 @@ export function ChalkLeeGraphicView({ editor, node, selected, getPos, updateAttr
     {editable && preview === null ? <span className="chalklee-image-tools" role="toolbar" aria-label="图形设置" contentEditable={false}>
       {alignments.map(([value, label, Icon]) => <button key={value} type="button" className={align === value ? "icon active" : "icon"} aria-pressed={align === value}
         title={`图形${label}`} aria-label={`图形${label}`} onClick={() => place(value)}><Icon size={15} strokeWidth={1.9} /></button>)}
-      {inBody || wrapped ? <>
+      {canWrap || wrapped ? <>
         <i className="chalklee-image-tools-divider" aria-hidden="true" />
         <button type="button" className={wrapped ? "icon active" : "icon"} aria-pressed={Boolean(wrapped)} aria-label="文字绕排"
           title={wrapped ? "取消文字绕排，独占一行" : "文字绕排：放在后面文字的旁边"} onClick={toggleWrap}><WrapText size={15} strokeWidth={1.9} /></button>
