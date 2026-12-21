@@ -773,6 +773,19 @@ function measureChalkLeeFlowRects(
     }
     useLine({ pos, top: rect.top, bottom: rect.bottom, blank: true });
   };
+  // A paragraph drawn with something above or before its words, a line or a mark, starts a page whole: breaking
+  // inside it would leave that on the foot of the page before.
+  const drawnBefore = (textNode: Text, pos: number): { pos: number; top: number } | null => {
+    const block = textNode.parentElement?.closest<HTMLElement>("p, h1, h2, h3, h4, h5, h6");
+    const view = block?.ownerDocument.defaultView;
+    if (!block || !view?.getComputedStyle || !content.contains(block) || block === content) return null;
+    const style = view.getComputedStyle(block);
+    if (!(cssPx(style.borderTopWidth) > .5 || cssPx(style.paddingTop) > .5 || style.display === "list-item"
+      || !["", "none", "normal"].includes(view.getComputedStyle(block, "::before").content ?? ""))) return null;
+    let start: number;
+    try { start = editor.view.posAtDOM(block, 0); } catch { return null; }
+    return start === pos && start > 0 ? { pos: start - 1, top: block.getBoundingClientRect().top } : null;
+  };
   const measureText = (textNode: Text, useLine: (line: ChalkLeeTextLine) => void) => {
     range.selectNodeContents(textNode);
     const rects = Array.from(range.getClientRects()).filter((rect) => rect.height > .5 && rect.width > .01);
@@ -794,7 +807,8 @@ function measureChalkLeeFlowRects(
       } catch {
         continue;
       }
-      useLine({ pos, top: rect.top, bottom: rect.bottom });
+      const whole = rect === lineRects[0] && offset === 0 ? drawnBefore(textNode, pos) : null;
+      useLine(whole ? { pos: whole.pos, top: Math.min(whole.top, rect.top), bottom: rect.bottom } : { pos, top: rect.top, bottom: rect.bottom });
     }
   };
   const measureTextIn = (root: Node, useLine: (line: ChalkLeeTextLine) => void) => {
