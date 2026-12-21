@@ -116,7 +116,7 @@ function withAddedSolutions(drafted: Node, revised: Node, teacher: Node, bytes: 
     });
   };
   if (!compare(drafted, revised) || !additions.size) return null;
-  const next = structuredClone(teacher), order = ["questionStem", "questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"];
+  const next = structuredClone(teacher), order = ["questionStem", "questionMaterial", "optionGroup", "answerLines", "subQuestionList", "questionAnswer", "questionAnalysis"];
   let applied = false;
   walk(next, node => {
     if (!isQuestion(node)) return;

@@ -40,35 +40,39 @@ export function chalkLeeNewAnswerSpace(state: EditorState, position: number): JS
 }
 
 /**
- * Whether a question takes a new answer area from its margin: one written out, without options to choose from, whose
- * stem has no lines or room yet. A group's room is its subquestions'.
+ * Where a question's new answer area goes, as a position in the question (`offset` counted from its start): after its
+ * options, where students work a choice out, or else at the end of its stem. Null when it takes none: a group's room is
+ * its subquestions', and a question with lines or room already has its own.
  */
-export function chalkLeeQuestionOffersAnswerSpace(question: ProseMirrorNode): boolean {
-  if (question.type.name !== "question") return false;
-  let stem: ProseMirrorNode | null = null;
-  let options = false;
-  question.forEach(child => {
-    if (child.type.name === "questionStem") stem = child;
-    if (child.type.name === "optionGroup" && child.childCount) options = true;
+function chalkLeeAnswerSpacePlace(question: ProseMirrorNode): { offset: number } | null {
+  if (question.type.name !== "question") return null;
+  let stemEnd = -1, optionsEnd = -1, room = false;
+  question.forEach((child, offset) => {
+    if (child.type.name === "questionStem") {
+      stemEnd = offset + child.nodeSize - 1;
+      child.descendants(node => {
+        if (node.type.name === "answerLines") room = true;
+        return !room;
+      });
+    }
+    if (child.type.name === "optionGroup" && child.childCount) optionsEnd = offset + child.nodeSize;
+    if (child.type.name === "answerLines") room = true;
   });
-  if (!stem || options) return false;
-  let room = false;
-  (stem as ProseMirrorNode).descendants(node => {
-    if (node.type.name === "answerLines") room = true;
-    return !room;
-  });
-  return !room;
+  if (stemEnd < 0 || room) return null;
+  return { offset: optionsEnd >= 0 ? optionsEnd : stemEnd };
 }
 
-/** A new answer area at the end of the question's stem, with the caret on its first row; null when it takes none. */
+/** Whether a question takes a new answer area from its margin. */
+export function chalkLeeQuestionOffersAnswerSpace(question: ProseMirrorNode): boolean {
+  return chalkLeeAnswerSpacePlace(question) !== null;
+}
+
+/** A new answer area for a question (see `chalkLeeAnswerSpacePlace`), with the caret on its first row; null when it takes none. */
 export function chalkLeeAddAnswerSpaceTransaction(state: EditorState, id: string): Transaction | null {
   const context = findChalkLeeQuestionContext(state.doc, id);
-  if (!context || !chalkLeeQuestionOffersAnswerSpace(context.node)) return null;
-  let position = -1;
-  context.node.forEach((child, offset) => {
-    if (child.type.name === "questionStem") position = context.position + 1 + offset + child.nodeSize - 1;
-  });
-  if (position < 0) return null;
+  const place = context && chalkLeeAnswerSpacePlace(context.node);
+  if (!context || !place) return null;
+  const position = context.position + 1 + place.offset;
   const transaction = state.tr.insert(position, state.schema.nodeFromJSON(chalkLeeNewAnswerSpace(state, position)));
   if (context.node.attrs.answerSpace === "none") transaction.setNodeAttribute(context.position, "answerSpace", null);
   return transaction.setSelection(TextSelection.create(transaction.doc, position + 2)).scrollIntoView();

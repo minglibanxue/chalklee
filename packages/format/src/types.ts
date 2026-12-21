@@ -393,7 +393,12 @@ export type ChalkLeeMark =
 export type ChalkLeeQuestionNode = {
   type: "question";
   attrs: ChalkLeeQuestionAttrs;
-  content: [ChalkLeeQuestionStemNode, ...Array<ChalkLeeOptionGroupNode | ChalkLeeQuestionAnswerNode | ChalkLeeQuestionAnalysisNode>];
+  /**
+   * Stem, options, room to write in, answer and analysis, in that order. The room (`answerLines`) is a part of its own
+   * after the options, where a question with options has its students work it out; a question without options has it at
+   * the end of its stem. A file with it requires `answer-space-after-options`.
+   */
+  content: [ChalkLeeQuestionStemNode, ...Array<ChalkLeeOptionGroupNode | ChalkLeeAnswerLinesNode | ChalkLeeQuestionAnswerNode | ChalkLeeQuestionAnalysisNode>];
 };
 
 export type ChalkLeeQuestionGroupNode = {

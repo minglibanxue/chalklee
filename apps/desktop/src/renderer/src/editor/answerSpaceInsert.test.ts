@@ -2,13 +2,13 @@ import { getSchema, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { ChalkLeeAnswerLineNode, ChalkLeeAnswerLinesNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeAddAnswerSpaceTransaction } from "./answerSpaceInsert";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
-  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeAnswerLinesNode, ChalkLeeAnswerLineNode,
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode,
   ...chalkLeeStructuralExtensions
 ]);
 const paragraph = (id: string, text?: string): JSONContent => ({ type: "paragraph", attrs: { id }, ...(text ? { content: [{ type: "text", text }] } : {}) });
@@ -35,16 +35,28 @@ describe("room to write in added beside a question", () => {
     expect(next.selection.$from.node(-1)).toBe(added.child(0).lastChild);
   });
 
-  it("is not offered to a choice question, one that already has room or lines, or a group", () => {
+  it("goes after a choice question's options, before its answer, where its students work it out", () => {
+    const state = stateFor(question("choice", stem("choice", paragraph("choice-text", "下列计算正确的是")), options, answer));
+    const next = state.apply(chalkLeeAddAnswerSpaceTransaction(state, "choice")!);
+    const added = next.doc.child(0);
+    expect(Array.from({ length: added.childCount }, (_, index) => added.child(index).type.name))
+      .toEqual(["questionStem", "optionGroup", "answerLines", "questionAnswer"]);
+    expect(added.child(2).childCount).toBe(4);
+    expect(next.selection.$from.node(-1)).toBe(added.child(2));
+    // It has its room now.
+    expect(chalkLeeAddAnswerSpaceTransaction(next, "choice")).toBeNull();
+  });
+
+  it("is not offered to a question that already has room or lines, or to a group", () => {
     const state = stateFor(
-      question("choice", stem("choice", paragraph("choice-text", "下列说法正确的是")), options),
       question("ruled", stem("ruled", paragraph("ruled-text", "写一封信。"), { type: "answerLines", attrs: { id: "lines" }, content: [{ type: "answerLine" }] })),
+      question("worked", stem("worked", paragraph("worked-text", "下列说法正确的是"), { type: "answerLines", attrs: { id: "room", style: "blank" }, content: [{ type: "answerLine" }] }), options),
       { type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
         { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("material-text", "阅读材料。")] },
         { type: "subQuestionList", attrs: { id: "list" }, content: [question("sub", stem("sub", paragraph("sub-text", "概括主要内容。")))] }
       ] }
     );
-    expect(["choice", "ruled", "group"].map(id => chalkLeeAddAnswerSpaceTransaction(state, id))).toEqual([null, null, null]);
+    expect(["ruled", "worked", "group"].map(id => chalkLeeAddAnswerSpaceTransaction(state, id))).toEqual([null, null, null]);
     // A group's subquestions are written out one by one, each with room of its own.
     expect(chalkLeeAddAnswerSpaceTransaction(state, "sub")).not.toBeNull();
   });

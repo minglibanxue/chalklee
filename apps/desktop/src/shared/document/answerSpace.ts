@@ -59,7 +59,7 @@ function answeredInPlace(question: Node, stem: Node, material: Node | undefined)
   if (question.attrs?.sourceBlankId) return true;
   if (regionOf(question, "optionGroup")?.content?.length) return true;
   if (CHOSEN.test(textOf(regionOf(question, "questionAnswer") ?? { type: "none" }).trim())) return true;
-  if (holds(stem, ["blank", "answerLines"])) return true;
+  if (holds(stem, ["blank", "answerLines"]) || regionOf(question, "answerLines")) return true;
   const words = textOf(stem);
   // Only a picture: what it asks is drawn in it.
   if (!words.trim()) return true;

@@ -171,7 +171,7 @@ export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_T
         return number ? [`${number}. ${first}`.trimEnd(), ...rest] : first ? [first, ...rest] : [];
       }
       if (region.type === "optionGroup") return region.content.map((option: any) => `${option.attrs.label}. ${flat(option.content)}`);
-      if (region.type === "subQuestionList") return lines(region.content);
+      if (region.type === "subQuestionList" || region.type === "answerLines") return lines(region.type === "answerLines" ? [region] : region.content);
       const text = flat(region.content);
       return text && region.type === "questionAnswer" ? [`答案：${text}`] : text && region.type === "questionAnalysis" ? [`解析：${text}`] : [];
     });

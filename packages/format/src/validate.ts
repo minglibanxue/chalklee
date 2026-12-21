@@ -65,7 +65,7 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
       blankLinks.push({ blankId: question.attrs.sourceBlankId, path: `${path}.attrs.sourceBlankId` });
     }
 
-    const expectedOrder = ["questionStem", "optionGroup", "questionAnswer", "questionAnalysis"];
+    const expectedOrder = ["questionStem", "optionGroup", "answerLines", "questionAnswer", "questionAnalysis"];
     validateRegionSequence(question.content, expectedOrder, `${path}.content`, "question-region-order");
     const stem = question.content.find((region) => region.type === "questionStem");
     if (!stem) {
@@ -78,6 +78,8 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
 
     question.content.forEach((region, regionIndex) => {
       if (region === stem) return;
+      // Room to write in after the options is a block like any other.
+      if (region.type === "answerLines") { visitBlock(region, `${path}.content[${regionIndex}]`); return; }
       recordId(region.attrs.id, `${path}.content[${regionIndex}].attrs.id`);
       if (region.type === "optionGroup") {
         visitOptionGroup(region, `${path}.content[${regionIndex}]`);

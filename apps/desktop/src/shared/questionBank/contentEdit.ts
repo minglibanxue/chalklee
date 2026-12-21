@@ -66,7 +66,7 @@ export interface QuestionContentSaveResult { papers: number; undoId: string | nu
 const CONTENT_ATTRS = ["latex", "label", "answer", "colspan", "rowspan", "svg", "origin"];
 const FACE_REGIONS = ["questionMaterial", "questionStem", "optionGroup"];
 const SOLUTION_REGIONS = ["questionAnswer", "questionAnalysis"];
-const REGION_ORDER = ["questionMaterial", "questionStem", "optionGroup", "subQuestionList", ...SOLUTION_REGIONS];
+const REGION_ORDER = ["questionMaterial", "questionStem", "optionGroup", "answerLines", "subQuestionList", ...SOLUTION_REGIONS];
 const VISIBLE_ATOMS = new Set(["mathInline", "blockMath", "image", "imageInline", "graphic", "blank", "table"]);
 /** Attributes that belong to a question's place in its document rather than to what it says. */
 const PLACE_ATTRS = ["number", "score", "difficulty", "typeName", "tags", "note", "citation"];
@@ -233,6 +233,8 @@ export function questionCopyWithEdit(
         }) }];
       }
       if (regionKey(was, sourceHashes, true) === regionKey(now, sourceHashes, true)) return keep;
+      // Room to write in is each paper's own layout: a copy keeps its own.
+      if (type === "answerLines") return keep;
       if (SOLUTION_REGIONS.includes(type) && regionKey(was, sourceHashes) !== regionKey(own, copyHashes)) { partial = true; return keep; }
       return now ? [carry(now, pairIds(was, own))] : [];
     })

@@ -246,11 +246,11 @@ export function appendImportBlocks(target: ChalkLeeBlockNode[], next: ChalkLeeBl
             });
             appendImportBlocks(children, pending, true);
           } else {
-            (existing.content as unknown[]).push(...region.content);
+            (existing.content as unknown[]).push(...region.content ?? []);
           }
         } else (previous.content as unknown[]).push(region);
       }
-      const order = ["questionStem", "questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"];
+      const order = ["questionStem", "questionMaterial", "optionGroup", "answerLines", "subQuestionList", "questionAnswer", "questionAnalysis"];
       previous.content.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
       target.push(...next.slice(1));
       return true;

@@ -388,7 +388,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => { if (hasNote) setNoteOpen(false); }, [hasNote]);
   const noteOffered = offering && !hasNote && !noteOpen && wholeQuestion;
-  // Room to write in belongs to the question written out: it goes at the end of its stem.
+  // Room to write in goes under the options, or at the end of the stem.
   const spaceOffered = offering && chalkLeeQuestionOffersAnswerSpace(node);
   const nextOption = String.fromCharCode(65 + optionCount);
   // The label says what is added ("选项 A–D", "选项 E"), so the buttons need no tooltip.
@@ -399,6 +399,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // A question in a class drawn with a frame can have a title on it (整体代入求值).
   const captionOffered = offering && wholeQuestion && Boolean(frame) && !(typeof node.attrs.title === "string" && node.attrs.title.trim());
   const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered);
+  // The add button names what this question can take, as its menu lists it.
+  const addTitle = (() => {
+    const names = [...missingParts.map(([, label]) => label), ...spaceOffered ? ["作答区"] : [], ...noteOffered ? ["备注"] : [], ...captionOffered ? ["小标题"] : []];
+    return `添加${names.length > 1 ? `${names.slice(0, -1).join("、")}或${names.at(-1)}` : names[0] ?? ""}`;
+  })();
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
   useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
@@ -626,7 +631,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             {hasAddMenuItems ? <button
               type="button"
               className="text chalklee-question-bar-add"
-              title={captionOffered ? "添加选项、答案、解析、作答区、备注或小标题" : "添加选项、答案、解析、作答区或备注"}
+              title={addTitle}
               aria-label="添加题目内容"
               aria-expanded={addOpen}
               onMouseDown={(event) => event.preventDefault()}
@@ -1133,7 +1138,7 @@ function questionNumberMode(number: unknown, isGroup: boolean): "auto" | "fixed"
 
 /**
  * Where a part added from the margin will appear, in the question's own (unzoomed) pixels: options
- * after the stem or the last option, room to write in at the end of the stem, an answer before the
+ * after the stem or the last option, room to write in under the options or at the end of the stem, an answer before the
  * analysis, otherwise the end of the question. Answers kept elsewhere (at the end of the paper, or in
  * a group's summary) have no preview.
  */
@@ -1147,8 +1152,10 @@ function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup"
   const summary = visible.find(child => child.classList.contains("chalklee-group-solution"));
   const own = visible.filter(child => !child.classList.contains("chalklee-group-solution"));
   const below = (element: HTMLElement | undefined) => element ? offset(element.getBoundingClientRect().bottom) + 4 : null;
-  if (part === "optionGroup") return below(own.find(child => child.querySelector("[data-chalklee-options]")) ?? own[0]);
-  if (part === "answerSpace") return below(own.find(child => child.dataset.chalkleeRegion === "stem") ?? own[0]);
+  const options = own.find(child => child.matches("[data-chalklee-options]"));
+  if (part === "optionGroup") return below(options ?? own[0]);
+  // Room goes under the options a question has, or else at the end of its stem.
+  if (part === "answerSpace") return below(options ?? own.find(child => child.dataset.chalkleeRegion === "stem") ?? own[0]);
   // A note goes under everything the question shows, its answers included.
   if (part === "note") return below(visible.at(-1));
   const analysis = part === "questionAnswer" ? own.find(child => child.dataset.chalkleeRegion === "analysis") : undefined;

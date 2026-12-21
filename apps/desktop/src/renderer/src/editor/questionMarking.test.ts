@@ -177,6 +177,17 @@ describe("并入第 N 题", () => {
     expect(chalkLeeQuestionMarkOffer(select(strayed(), "下列", "4．下一题"))).toBeNull();
   });
 
+  it("keeps the options and room a question has when only its answer is added", () => {
+    const room: JSONContent = { type: "answerLines", attrs: { id: "room", style: "blank" }, content: [{ type: "answerLine" }, { type: "answerLine" }] };
+    const current = select(state([
+      question("q", { mode: "fixed", label: "2" }, stem("qs", p("qp", "下列计算正确的是")), options("qo", ["A", "a"], ["B", "b"]), room),
+      p("ans", "【答案】A")
+    ]), "下列", "【答案】A");
+    const joined = mark(current).state.doc.firstChild!;
+    expect(joined.content.content.map(part => part.type.name)).toEqual(["questionStem", "optionGroup", "answerLines", "questionAnswer"]);
+    expect(parts(joined)).toEqual({ stem: "下列计算正确的是", A: "a", B: "b", answerlines: "", answer: "A" });
+  });
+
   it("adds a stray line to the analysis the question ends with", () => {
     const current = select(state([
       question("q", { mode: "fixed", label: "9" }, stem("qs", p("qp", "求证")), region("questionAnalysis", "qa", p("qap", "证明：连接 AC"))),

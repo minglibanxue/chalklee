@@ -992,6 +992,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         parts.push(await choices(part, { leftPt, width, optionStyle: partStyle(category, "option", ownLook), keepLines: keepTogether }, lead, part !== choiceGroups.at(-1) || Boolean(keepTogether), choicePicture));
         choicePicture = undefined;
         lead = undefined;
+      } else if (part.type === "answerLines") {
+        // Room to write in under the options, lined up with them.
+        parts.push(await blocks([part], { leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true }));
       } else if (part.type === "subQuestionList") {
         const group = { type: (node.attrs as { typeName?: string }).typeName || types?.get(node.attrs.id), options: choiceGroups.length > 0 };
         for (const child of part.content) parts.push(await question(child, width, { group, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook }));

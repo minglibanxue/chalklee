@@ -349,7 +349,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
       if (existing) (existing.content as unknown[]).push(...region.content);
       else (target.content as unknown[]).push(region);
     }
-    const order = ["questionStem", "questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"];
+    const order = ["questionStem", "questionMaterial", "optionGroup", "answerLines", "subQuestionList", "questionAnswer", "questionAnalysis"];
     target.content.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
     // The question itself also points to its answer source, not only its moved children.
     for (const anchor of document.provenance?.anchors?.filter(anchor => anchor.nodeId === node.attrs.id) ?? []) document.provenance!.anchors!.push({ ...anchor, nodeId: target.attrs.id });

@@ -720,15 +720,17 @@
             "oneOf": [
               { "$ref": "#/$defs/questionStem" },
               { "$ref": "#/$defs/optionGroup" },
+              { "$ref": "#/$defs/answerLines" },
               { "$ref": "#/$defs/questionAnswer" },
               { "$ref": "#/$defs/questionAnalysis" }
             ]
           },
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 5,
           "allOf": [
             { "contains": { "$ref": "#/$defs/questionStem" }, "minContains": 1, "maxContains": 1 },
             { "contains": { "$ref": "#/$defs/optionGroup" }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "$ref": "#/$defs/answerLines" }, "minContains": 0, "maxContains": 1 },
             { "contains": { "$ref": "#/$defs/questionAnswer" }, "minContains": 0, "maxContains": 1 },
             { "contains": { "$ref": "#/$defs/questionAnalysis" }, "minContains": 0, "maxContains": 1 }
           ]

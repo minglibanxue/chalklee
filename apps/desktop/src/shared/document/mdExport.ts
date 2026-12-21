@@ -121,6 +121,7 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
     output.push(...rest);
     for (const part of node.content) {
       if (part.type === "optionGroup") for (const option of part.content) output.push(`${escapeText(option.attrs.label)}. ${blocks(option.content as ChalkLeeBlockNode[], depth).join(" ")}`.trim());
+      else if (part.type === "answerLines") output.push(...blocks([part], depth));
       else if (part.type === "subQuestionList") for (const child of part.content) output.push(...question(child as Question, depth + 1));
     }
     if (!atEnd) output.push(...solutions(node, depth));

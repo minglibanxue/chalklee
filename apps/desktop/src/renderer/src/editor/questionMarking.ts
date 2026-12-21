@@ -445,6 +445,9 @@ function joinQuestion(schema: Schema, question: ProseMirrorNode, reading: Readin
     });
     parts.push(existing ? existing.copy(Fragment.fromArray(nodes)) : schema.nodes.optionGroup.create({ id: newId(), layout: "auto" }, nodes));
   }
+  // Room to write in under the options stays where it is.
+  const room = byType.get("answerLines");
+  if (room) parts.push(room);
   for (const [type, pieces] of [["questionAnswer", reading.answer], ["questionAnalysis", reading.analysis]] as const) {
     const own = byType.get(type);
     if (own) parts.push(append(own, build(pieces ?? [])));

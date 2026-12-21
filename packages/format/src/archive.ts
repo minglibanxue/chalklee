@@ -17,8 +17,27 @@ import {
 /** What a reader says when a file needs a later version: a capability it does not know, or content it cannot edit. */
 const NEEDS_LATER_VERSION = "这份文档用到了新版 ChalkLee 的功能，请更新 ChalkLee 后再打开。";
 
-/** Capabilities this version understands, as a file's manifest may require them. None is defined yet. */
-const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set();
+/**
+ * Room to write in under a question's options: `answerLines` as a part of the question, after its options. Readers that
+ * allow it only in the stem would show such a question but fail as it is edited.
+ */
+export const CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS = "answer-space-after-options";
+
+/** Capabilities this version understands, as a file's manifest may require them. */
+const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS]);
+
+/** The capabilities a document uses, which its manifest requires of a reader. */
+export function chalkLeeRequiredCapabilities(document: ChalkLeeDocument): string[] {
+  let afterOptions = false;
+  const visit = (node: { type?: unknown; content?: unknown } | null | undefined) => {
+    if (afterOptions || !Array.isArray(node?.content)) return;
+    const parts = node.content as Array<{ type?: unknown; content?: unknown } | null>;
+    if (node.type === "question" && parts.some(part => part?.type === "answerLines")) afterOptions = true;
+    else for (const child of parts) visit(child);
+  };
+  visit(document.content);
+  return afterOptions ? [CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS] : [];
+}
 
 /** Box styles' decoration CSS follows the same rules as document CSS. */
 function validateBoxStyles(document: ChalkLeeDocument) {
@@ -198,6 +217,8 @@ async function packChalkLeeArchive(
     updatedAt: document.metadata.updatedAt,
     assets: descriptors
   };
+  const requires = chalkLeeRequiredCapabilities(document);
+  if (requires.length) manifest.requires = requires;
 
   const archiveDate = validArchiveDate(document.metadata.updatedAt);
   const packed = previous && manifest.assets.some(asset => previous.assetHashes.get(asset.path) === asset.sha256)

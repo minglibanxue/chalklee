@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing, readChalkLeeArchive } from "./archive";
 import { chalkLeeSchemaErrors } from "./schema";
+import { validateChalkLeeSemantics } from "./validate";
 import type { ChalkLeeDocument } from "./types";
 import { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
 
@@ -96,6 +97,21 @@ describe("files from later versions", () => {
     const requiring = await rewritten(plain, { manifest: manifest => { manifest.requires = ["roman-numbering"]; } });
     await expect(readChalkLeeArchive(requiring)).rejects.toThrow("请更新 ChalkLee");
     await expect(openChalkLeeArchiveForEditing(requiring)).rejects.toThrow("请更新 ChalkLee");
+  });
+
+  it("says a file needs room to write in after options only when one of its questions has it", async () => {
+    const options = { type: "optionGroup", attrs: { id: "o" }, content: ["A", "B"].map(label => ({ type: "option", attrs: { id: `o${label}`, label }, content: [paragraph(`o${label}p`)] })) };
+    const room = { type: "answerLines", attrs: { id: "room", style: "blank" }, content: [{ type: "answerLine" }, { type: "answerLine" }] };
+    const question = (...regions: unknown[]) => ({ type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [{ type: "questionStem", attrs: { id: "s" }, content: [paragraph("sp")] }, ...regions] });
+    const worked = paper([{ type: "box", attrs: { id: "b" }, content: [question(options, room, { type: "questionAnswer", attrs: { id: "a" }, content: [paragraph("ap")] })] }]);
+    expect(chalkLeeSchemaErrors(worked)).toEqual([]);
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(worked));
+    expect(archive.manifest.requires).toEqual(["answer-space-after-options"]);
+    expect(archive.document.content.content[0]).toEqual(worked.content.content[0]);
+    // Room after the answer is out of order, and a question has one room at most.
+    expect(validateChalkLeeSemantics(paper([question(options, { type: "questionAnswer", attrs: { id: "a" }, content: [paragraph("ap")] }, room)])).length).toBeGreaterThan(0);
+    expect(chalkLeeSchemaErrors(paper([question(options, room, { ...room, attrs: { id: "room2" } })]))).not.toEqual([]);
+    expect((await readChalkLeeArchive(await createChalkLeeArchive(paper([question(options)])))).manifest).not.toHaveProperty("requires");
   });
 });
 

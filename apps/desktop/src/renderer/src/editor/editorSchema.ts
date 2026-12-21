@@ -9,7 +9,7 @@ import { CHALKLEE_DOTS_STYLE, CHALKLEE_WAVY_STYLE } from "../../../shared/docume
 import { chalkLeeToggleBold } from "./boldToggle";
 import Superscript from "@tiptap/extension-superscript";
 import Subscript from "@tiptap/extension-subscript";
-import { ChalkLeeBlankNode, ChalkLeeBlockMathNode, ChalkLeeDividerNode, ChalkLeeDocumentNode, ChalkLeeGraphicNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeInlineMathNode, ChalkLeePageBreakNode, ChalkLeeAnswerLinesNode, ChalkLeeAnswerLineNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeBlankNode, ChalkLeeBlockMathNode, ChalkLeeDividerNode, ChalkLeeDocumentNode, ChalkLeeGraphicNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeInlineMathNode, ChalkLeePageBreakNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeePaginationGapsExtension } from "./extensions/pageGaps";
 import { ChalkLeeFrontSpacerExtension } from "./extensions/frontSpacer";
 import { ChalkLeeOptionAuthoringExtension } from "./extensions/optionAuthoring";
@@ -151,8 +151,6 @@ export const chalkLeeExtensions = [
   ChalkLeeBlankTypingExtension,
   ChalkLeePageBreakNode,
   ChalkLeeDividerNode,
-  ChalkLeeAnswerLinesNode,
-  ChalkLeeAnswerLineNode,
   ChalkLeeAnswerLineKeysExtension,
   ChalkLeeTableNode,
   ChalkLeeTableRowNode,

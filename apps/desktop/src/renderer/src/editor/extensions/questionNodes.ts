@@ -11,7 +11,7 @@ import { chalkLeeExistingPictureEdit, chalkLeeQuestionBodyEdit } from "../paragr
 import { paperViewport } from "../paperViewport";
 import { ChalkLeeQuestionSolutionNode } from "../groupSolutions";
 import { editableBlockView } from "./editableBlockView";
-import { commonIdAttribute } from "./nodes";
+import { ChalkLeeAnswerLineNode, ChalkLeeAnswerLinesNode, commonIdAttribute } from "./nodes";
 import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
@@ -87,7 +87,7 @@ const renderQuestion: NodeViewRenderer = props => {
 const Question = Node.create({
   name: "question",
   group: "block boxQuestion",
-  content: "questionStem optionGroup? questionAnswer? questionAnalysis?",
+  content: "questionStem optionGroup? answerLines? questionAnswer? questionAnalysis?",
   draggable: true,
   isolating: true,
   defining: true,
@@ -327,6 +327,9 @@ const SubQuestionList = Node.create({
 });
 
 export const chalkLeeStructuralExtensions = [
+  // Room to write in, in a stem or after a question's options.
+  ChalkLeeAnswerLinesNode,
+  ChalkLeeAnswerLineNode,
   Question,
   QuestionGroup,
   QuestionStem,

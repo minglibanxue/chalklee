@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
-import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE, chalkLeeRequiredCapabilities, type ChalkLeeDocument } from "@chalklee/format";
 import { figureTextScale } from "../../shared/conversion/printedText";
 
 /**
@@ -175,6 +175,9 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
     documentId: document.id, createdAt: document.metadata.createdAt, updatedAt: document.metadata.updatedAt,
     assets: assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: digest(asset.data) }))
   };
+  // The document is checked when the file is read; what it needs of a reader is named here as on any save.
+  const requires = chalkLeeRequiredCapabilities(document as ChalkLeeDocument);
+  if (requires.length) Object.assign(manifest, { requires });
   const zip = new JSZip();
   zip.file("mimetype", CHALKLEE_MEDIA_TYPE, { compression: "STORE" });
   zip.file("manifest.json", JSON.stringify(manifest));

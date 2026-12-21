@@ -278,7 +278,7 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
       if (!group?.content?.length) throw new Error(`题目 ${questionId} 没有选项，不能设置选项排列。`);
       group.attrs = { ...group.attrs, layout: patch.optionLayout };
     }
-    const order = question.type === "questionGroup" ? ["questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"] : ["questionStem", "optionGroup", "questionAnswer", "questionAnalysis"];
+    const order = question.type === "questionGroup" ? ["questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"] : ["questionStem", "optionGroup", "answerLines", "questionAnswer", "questionAnalysis"];
     regions.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
   }
   // Keep conversion anchors for nodes that still exist, including unchanged figures.
