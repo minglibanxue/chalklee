@@ -487,6 +487,12 @@
 .chalklee-box-content > [data-node-view-content-react] > .node-graphic[data-graphic-layout^="wrap-"] ~ :not(p, .node-graphic[data-graphic-layout^="wrap-"], .node-table:has([data-chalklee-table][data-borderless="true"]), .chalklee-page-gap, .ProseMirror-gapcursor, .ProseMirror-widget) { clear: both; }
 /* A box holds a drawing set beside its text within its frame. */
 .chalklee-box-content > [data-node-view-content-react]:has(> .node-graphic[data-graphic-layout^="wrap-"]) { display: flow-root; }
+/* Two boxes side by side: one set on the left and the next on the right make a pair, as two cards in a row. Each takes
+   half the column unless given a width, and what follows starts below both. */
+.chalklee-editor-content > .node-box[data-box-layout="wrap-left"]:has(+ .node-box[data-box-layout="wrap-right"]):not([data-box-width="true"]),
+.chalklee-editor-content > .node-box[data-box-layout="wrap-left"] + .node-box[data-box-layout="wrap-right"]:not([data-box-width="true"]) { width: calc(50% - 6pt); max-width: none; }
+.chalklee-editor-content > .node-box[data-box-layout="wrap-left"] + .node-box[data-box-layout="wrap-right"] { clear: none; margin-left: 0; }
+.chalklee-editor-content > .node-box[data-box-layout="wrap-left"] + .node-box[data-box-layout="wrap-right"] ~ :not(.chalklee-page-gap, .ProseMirror-gapcursor, .ProseMirror-widget) { clear: both; }
 /* A table without lines sets a few items out in columns, as a list does: beside such a block it takes the room left,
    its columns sharing it by what they hold. A drawn table starts below, at the widths it was given. */
 :is(.chalklee-editor-content > :is(.node-box[data-box-layout^="wrap-"], .node-graphic[data-graphic-layout^="wrap-"]), .chalklee-box-content > [data-node-view-content-react] > .node-graphic[data-graphic-layout^="wrap-"]) ~ .node-table:has([data-chalklee-table][data-borderless="true"]) {
