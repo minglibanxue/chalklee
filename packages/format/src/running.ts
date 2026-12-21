@@ -1,4 +1,5 @@
-import type { ChalkLeeAppearance, ChalkLeeHeaderFooter, ChalkLeeRunningLine, ChalkLeeRunningRule, ChalkLeeRunningText } from "./types";
+import { chalkLeePageSize } from "./decorations";
+import type { ChalkLeeAppearance, ChalkLeeHeaderFooter, ChalkLeePageAppearance, ChalkLeeRunningLine, ChalkLeeRunningRule, ChalkLeeRunningText } from "./types";
 
 /** What a document without its own header and footer prints: the page count, centred in the footer. */
 export const CHALKLEE_DEFAULT_HEADER_FOOTER: ChalkLeeHeaderFooter = {
@@ -101,6 +102,28 @@ export function chalkLeeRunningLook(headerFooter: ChalkLeeHeaderFooter, line: Ch
       bothSides: rule.bothSides ?? false
     }
   };
+}
+
+/** Between the header and the body, and the body and the footer: a little over a quarter of the margin, 4 to 12pt. */
+export function chalkLeeRunningGapPt(marginPt: number) {
+  return Math.max(4, Math.min(12, marginPt * .28));
+}
+
+/** The room between a header or footer rule and its words. */
+export const CHALKLEE_RUNNING_RULE_PADDING_PT = 3;
+
+/**
+ * Where the header or the footer of a right-hand page stands on the sheet, in points from its top left: the box its words
+ * and rules take, which a band drawn under it as a page decoration has to cover. Its words take 1.4 lines of their size.
+ */
+export function chalkLeeRunningLineBox(page: Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "marginsPt">, headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer") {
+  const sheet = chalkLeePageSize(page), margins = page.marginsPt;
+  const look = chalkLeeRunningLook(headerFooter, chalkLeeRunningLineFor(headerFooter, place, 1));
+  const rule = look.rule ? CHALKLEE_RUNNING_RULE_PADDING_PT + chalkLeeRunningRuleWidthPt(look.rule) : 0;
+  const height = look.fontSizePt * 1.4 + rule * (look.rule?.bothSides ? 2 : 1);
+  const top = place === "header" ? margins.top - chalkLeeRunningGapPt(margins.top) - height : sheet.height - margins.bottom + chalkLeeRunningGapPt(margins.bottom);
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return { leftPt: round(margins.left), rightPt: round(sheet.width - margins.right), topPt: round(top), bottomPt: round(top + height) };
 }
 
 /** The CSS border width of a rule: a double rule's two lines and the gap between them share it. */

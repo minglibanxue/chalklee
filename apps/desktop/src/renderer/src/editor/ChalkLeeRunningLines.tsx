@@ -56,9 +56,8 @@ type Place = "header" | "footer";
 type Editing = { place: Place; slot: ChalkLeeRunningSlot; page: number };
 
 /** Space between a header or footer and the body text, as print uses it. */
-export function chalkLeeRunningGapPt(marginPt: number) {
-  return Math.max(4, Math.min(12, marginPt * .28));
-}
+export { chalkLeeRunningGapPt } from "@chalklee/format";
+import { chalkLeeRunningGapPt } from "@chalklee/format";
 
 /** Header and footer use their own fonts when set, else the body's. */
 export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, body: ChalkLeeTextAppearance) {
@@ -69,7 +68,8 @@ export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, 
 }
 
 /** Space between the text and each rule. */
-export const CHALKLEE_RUNNING_RULE_PADDING_PT = 3;
+export { CHALKLEE_RUNNING_RULE_PADDING_PT } from "@chalklee/format";
+import { CHALKLEE_RUNNING_RULE_PADDING_PT } from "@chalklee/format";
 
 /** The rule on the side facing the body, and with `bothSides` on the far side too. */
 function runningRuleStyle(look: ChalkLeeRunningLook, place: Place): React.CSSProperties {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeePageDecorationPicture } from "./decorations";
-import { chalkLeeRunningHeadings, chalkLeeRunningLineFor, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing } from "./running";
+import { chalkLeeRunningHeadings, chalkLeeRunningLineBox, chalkLeeRunningLineFor, chalkLeeRunningText, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing } from "./running";
 
 describe("running headers and footers", () => {
   const headerFooter = {
@@ -49,5 +49,16 @@ describe("running headers and footers", () => {
     const picture = chalkLeePageDecorationPicture([{ place: "page", svg: "<svg><text>{page}·{chapter}·{title}</text></svg>" }],
       { width: 100, height: 100 }, { page: 12, pages: 20, title: "A&B", chapter: "第二章" });
     expect(decodeURIComponent(picture!)).toContain("<text>12·第二章·A&#38;B</text>");
+  });
+});
+
+describe("where a header and a footer stand on the sheet", () => {
+  const page = { size: "A4" as const, orientation: "portrait" as const, marginsPt: { top: 84, right: 56, bottom: 56, left: 56 } };
+  it("puts the header's words just above the body and the footer's just below it, with their rules", () => {
+    expect(chalkLeeRunningLineBox(page, { header: { right: "{chapter}", style: { fontSizePt: 12 } } }, "header")).toEqual({ leftPt: 56, rightPt: 539.3, topPt: 55.2, bottomPt: 72 });
+    // A rule under the words takes its padding and width as well.
+    expect(chalkLeeRunningLineBox(page, { header: { left: "讲义", style: { fontSizePt: 10, rule: { widthPt: 1 } } } }, "header")).toEqual({ leftPt: 56, rightPt: 539.3, topPt: 54, bottomPt: 72 });
+    // The standard footer: 9pt words 12pt below the body, the most a gap takes.
+    expect(chalkLeeRunningLineBox(page, { footer: { center: "第 {page} 页" } }, "footer")).toEqual({ leftPt: 56, rightPt: 539.3, topPt: 797.9, bottomPt: 810.5 });
   });
 });
