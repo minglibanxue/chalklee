@@ -1,5 +1,6 @@
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { CHALKLEE_MATH_EDIT_REQUEST_EVENT, type ChalkLeeMathEditRequest } from "./mathEditing";
 
 /**
  * A formula being written in the line itself: the math field sits where the formula will be, the text around it
@@ -18,7 +19,12 @@ export type ChalkLeeInlineMathEditing = {
 
 export const chalkLeeInlineMathEditingKey = new PluginKey<ChalkLeeInlineMathEditing | null>("chalkLeeInlineMathEditing");
 
-export function chalkLeeInlineMathEditingPlugin() {
+/**
+ * `canEdit` says whether formulas can be written now. A formula in the line is then written where it is clicked: one
+ * click puts the caret at that place in it, as in the text around it. Shift extends the selection instead, and a
+ * formula is still selected whole by dragging across it.
+ */
+export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => true) {
   return new Plugin<ChalkLeeInlineMathEditing | null>({
     key: chalkLeeInlineMathEditingKey,
     state: {
@@ -35,6 +41,13 @@ export function chalkLeeInlineMathEditingPlugin() {
       }
     },
     props: {
+      handleClickOn(view, _position, node, nodePosition, event, direct) {
+        if (!direct || node.type.name !== "mathInline" || !view.editable || !canEdit()) return false;
+        if (event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+        const detail: ChalkLeeMathEditRequest = { kind: "edit", position: nodePosition, caret: { x: event.clientX, y: event.clientY } };
+        view.dom.dispatchEvent(new CustomEvent(CHALKLEE_MATH_EDIT_REQUEST_EVENT, { detail }));
+        return true;
+      },
       decorations(state) {
         const editing = chalkLeeInlineMathEditingKey.getState(state);
         if (!editing) return null;

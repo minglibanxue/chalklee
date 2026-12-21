@@ -10,14 +10,18 @@ export const CHALKLEE_PENDING_EDITOR_DRAFT_EVENT = "chalklee-pending-editor-draf
 export const CHALKLEE_FLUSH_PENDING_EDITOR_DRAFTS_EVENT = "chalklee-flush-pending-editor-drafts";
 
 export interface ChalkLeePendingEditorDraftDetail { key: string; pending: boolean }
-export type ChalkLeeMathEditRequest = { kind: "edit"; position: number; caret?: "start" | "end" }
+/** Where the caret starts in a formula opened for editing: at one end, or where it was clicked. */
+export type ChalkLeeMathCaret = "start" | "end" | { x: number; y: number };
+/** A key that reached a formula from the text beside it, done once the formula is open: Backspace or Delete. */
+export type ChalkLeeMathOpeningKey = "Backspace" | "Delete";
+export type ChalkLeeMathEditRequest = { kind: "edit"; position: number; caret?: ChalkLeeMathCaret; key?: ChalkLeeMathOpeningKey }
   | { kind: "insert-inline" }
   | { kind: "insert-block"; position: number };
 
 export type ChalkLeeMathTarget = {
   bookmark: SelectionBookmark;
   marks: readonly Mark[];
-} & ({ kind: "edit"; position: number; nodeType: "mathInline" | "blockMath"; originalLatex: string; caret?: "start" | "end" }
+} & ({ kind: "edit"; position: number; nodeType: "mathInline" | "blockMath"; originalLatex: string; caret?: ChalkLeeMathCaret; key?: ChalkLeeMathOpeningKey }
   | { kind: "insert-inline" }
   | { kind: "insert-block"; position: number });
 
@@ -38,15 +42,16 @@ export const CHALKLEE_MATH_HOST_ATTRIBUTE = "data-chalklee-math-host";
 
 /**
  * An arrow key at a formula's edge goes into it, its field opening at the side the caret came from, as moving
- * through any other text would.
+ * through any other text would. Backspace or Delete beside a formula goes into it the same way and deletes the one
+ * character it reached, so a formula is deleted as the text around it is, a character at a time.
  */
-export function enterAdjacentChalkLeeInlineMath(editor: Editor, direction: "forward" | "backward"): boolean {
+export function enterAdjacentChalkLeeInlineMath(editor: Editor, direction: "forward" | "backward", key?: ChalkLeeMathOpeningKey): boolean {
   const { selection } = editor.state;
   if (!editor.isEditable || !editor.view.dom.hasAttribute(CHALKLEE_MATH_HOST_ATTRIBUTE) || !(selection instanceof TextSelection) || !selection.empty) return false;
   const node = direction === "forward" ? selection.$from.nodeAfter : selection.$from.nodeBefore;
   if (node?.type.name !== "mathInline") return false;
   const position = direction === "forward" ? selection.from : selection.from - node.nodeSize;
-  requestChalkLeeMathEdit(editor, { kind: "edit", position, caret: direction === "forward" ? "start" : "end" });
+  requestChalkLeeMathEdit(editor, { kind: "edit", position, caret: direction === "forward" ? "start" : "end", ...(key ? { key } : {}) });
   return true;
 }
 
@@ -138,11 +143,17 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
 type MathKey = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey">
   & Partial<Pick<KeyboardEvent, "isComposing" | "keyCode" | "shiftKey" | "altKey">>;
 
-/** Keys of the field written in the line: done, cancel, or leaving an empty formula with Backspace. */
-export function chalkLeeInlineMathKeyAction(event: MathKey, empty: boolean): "commit" | "cancel" | "remove" | null {
+/**
+ * Keys of the field written in the line: done, cancel, removing an empty formula with Backspace or Delete, and going
+ * on deleting into the text with Backspace at the formula's start or Delete at its end.
+ */
+export function chalkLeeInlineMathKeyAction(event: MathKey, field: { empty: boolean; atStart?: boolean; atEnd?: boolean }):
+  "commit" | "cancel" | "remove" | "remove-forward" | "delete-before" | "delete-after" | null {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.key === "Escape") return "cancel";
-  if (event.key === "Backspace" && empty && !event.metaKey && !event.ctrlKey && !event.altKey) return "remove";
+  const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+  if (event.key === "Backspace" && plain) return field.empty ? "remove" : field.atStart ? "delete-before" : null;
+  if (event.key === "Delete" && plain) return field.empty ? "remove-forward" : field.atEnd ? "delete-after" : null;
   if (event.key === "Enter" && !event.shiftKey && !event.altKey) return "commit";
   return null;
 }
@@ -164,12 +175,17 @@ export function chalkLeeMathDraftIsPending(draft: string, persistedLatex: string
 
 type MathFieldBridge = HTMLElement & {
   value?: string;
-  getValue?: () => string;
+  getValue?: (format?: "latex-without-placeholders") => string;
   setValue?: (value: string, options?: InsertOptions) => void;
 };
 
+/**
+ * The formula a field holds, as the document keeps it: a box not written in stays empty rather than holding the
+ * field's placeholder, and a system of equations ends at its last row, not at a row break with nothing after it.
+ */
 export function readChalkLeeMathFieldValue(element: MathFieldBridge) {
-  return element.getValue?.() ?? element.value ?? element.getAttribute("value") ?? "";
+  const value = element.getValue?.("latex-without-placeholders") ?? element.value ?? element.getAttribute("value") ?? "";
+  return value.replace(/(?:\\\\\s*)+(?=\\end\{)/g, "");
 }
 
 export function setChalkLeeMathFieldValue(element: MathFieldBridge, value: string) {

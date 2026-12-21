@@ -76,7 +76,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
 
   if (!edit) return { dom, ignoreMutation: () => true };
   formula.setAttribute("aria-keyshortcuts", "Enter F2");
-  formula.title = "双击编辑公式；选中后按 Enter 或 F2";
+  formula.title = inline ? "点击编辑公式" : "双击编辑公式；选中后按 Enter 或 F2";
   formula.addEventListener("dblclick", event => {
     event.preventDefault();
     event.stopPropagation();

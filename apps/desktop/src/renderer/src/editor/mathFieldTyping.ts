@@ -1,0 +1,230 @@
+import type { MathfieldElement } from "mathlive";
+import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxToLeave, mathSpaceStep, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
+
+/** What the rules read of the field's model: the atoms around the caret and the offsets between them. */
+interface MathTypingModel {
+  position: number;
+  anchor: number;
+  readonly selectionIsCollapsed: boolean;
+  readonly parentEnvironment?: MathTypingRows;
+  at(offset: number): MathTypingAtom;
+  offsetOf(atom: MathTypingAtom): number;
+}
+
+/** The field's model, which the public API does not show; null if a later version keeps it elsewhere. */
+function typingModel(field: MathfieldElement): MathTypingModel | null {
+  const model = (field as unknown as { _mathfield?: { model?: MathTypingModel } })._mathfield?.model;
+  return model && typeof model.at === "function" && typeof model.offsetOf === "function" ? model : null;
+}
+
+const plain = (event: KeyboardEvent) => !event.metaKey && !event.ctrlKey && !event.altKey;
+const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "CapsLock", "Fn"]);
+
+/** Sets how letters and numbers are typed in a field: no letters turn into symbols unasked, and x^10 stays one exponent. */
+export function configureChalkLeeMathTyping(field: MathfieldElement) {
+  field.inlineShortcuts = CHALKLEE_MATH_INLINE_SHORTCUTS;
+  field.smartSuperscript = false;
+  field.mathModeSpace = "";
+}
+
+/**
+ * Typing in a field, read on `host` ahead of the field so later listeners there see what was done: Space ends the box the caret is in and, in none, leaves the formula (`leave`); a number written
+ * up, down, under a bar or under a root is done once something else is typed, and Backspace right then takes that
+ * back into the box; Enter in a system of equations adds a row. Returns the cleanup.
+ */
+export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElement, leave: () => void): () => void {
+  /** The box last left by typing, until the next key: Backspace then takes the character typed back into it. */
+  let left: { owner: MathTypingAtom; branch: string; char: string; start: number; end: number; value: string | null } | null = null;
+  /** A box taken back into keeps what is typed until Space ends it. */
+  let held: { owner: MathTypingAtom; branch: string } | null = null;
+  /** The key typed before this one, for two slashes in a row. */
+  let previousKey: string | null = null;
+
+  /** Puts the caret at the end of a box; an empty box shows a placeholder, chosen so that what is typed takes its place. */
+  const selectBoxEnd = (atoms: readonly MathTypingAtom[]) => {
+    const model = typingModel(field), end = atoms[atoms.length - 1];
+    if (!model || !end) return;
+    if (atoms.length === 2 && end.type === "placeholder") field.selection = { ranges: [[model.offsetOf(atoms[0]), model.offsetOf(end)]], direction: "forward" };
+    else field.position = model.offsetOf(end);
+  };
+  const keydown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || field.mode !== "math" || !event.composedPath().includes(field)) return;
+    const model = typingModel(field);
+    if (!model) return;
+    const last = left, previous = previousKey;
+    if (!MODIFIER_KEYS.has(event.key)) { left = null; previousKey = event.key; }
+
+    if (event.key === "/" && plain(event)) {
+      const fraction = mathFractionToTakeBack(model.at(Math.max(model.position, model.anchor)), previous);
+      const before = fraction?.leftSibling, above = fraction?.branch("above") ?? [];
+      if (fraction && before) {
+        event.preventDefault();
+        const numerator = above.length > 1 ? field.getValue(model.offsetOf(above[0]), model.offsetOf(above[above.length - 1]), "latex") : "";
+        field.selection = { ranges: [[model.offsetOf(before), model.offsetOf(fraction)]], direction: "forward" };
+        field.insert(`${numerator}\\parallel `, { format: "latex", insertionMode: "replaceSelection", selectionMode: "after", feedback: false });
+        previousKey = null;
+        return;
+      }
+    }
+
+    if (event.key === "Backspace" && plain(event) && last?.value != null && model.selectionIsCollapsed
+      && field.position === last.end && field.getValue() === last.value) {
+      event.preventDefault();
+      field.selection = { ranges: [[last.start, last.end]], direction: "forward" };
+      field.executeCommand("deleteBackward");
+      const atoms = last.owner.branch(last.branch);
+      if (!atoms?.length) return;
+      field.position = model.offsetOf(atoms[atoms.length - 1]);
+      held = { owner: last.owner, branch: last.branch };
+      field.executeCommand(["typedText", last.char, { simulateKeystroke: true }]);
+      return;
+    }
+
+    if (event.key === " " && plain(event) && !event.shiftKey) {
+      event.preventDefault();
+      // Space held down ends one box, not every box in turn: it started the formula, or ends the box it was pressed in.
+      if (event.repeat) return;
+      held = null;
+      if (!model.selectionIsCollapsed) { field.position = Math.max(model.position, model.anchor); return; }
+      const step = mathSpaceStep(model.at(model.position));
+      if (step.kind === "leave") { leave(); return; }
+      if (step.kind === "after") { field.position = model.offsetOf(step.owner); return; }
+      selectBoxEnd(step.owner.branch(step.branch) ?? []);
+      return;
+    }
+
+    const rows = model.parentEnvironment;
+    const enter = event.key === "Enter" && plain(event) && !event.shiftKey && rows ? mathEnterStep(model.at(Math.max(model.position, model.anchor)), rows) : null;
+    if (enter) {
+      event.preventDefault();
+      if (enter.kind === "add-row") field.executeCommand("addRowAfter");
+      else if (enter.kind === "next-row") selectBoxEnd(enter.cell);
+      else if (rows) { field.executeCommand("removeRow"); field.position = model.offsetOf(rows); }
+      return;
+    }
+
+    if (event.key.length === 1 && plain(event) && model.selectionIsCollapsed) {
+      const box = mathNumberBoxToLeave(model.at(model.position), event.key, held);
+      if (!box) return;
+      field.position = model.offsetOf(box.owner);
+      left = { ...box, char: event.key, start: model.position, end: -1, value: null };
+    }
+  };
+  // The character typed after leaving a box is in once the field says so; Backspace right after takes it back.
+  const input = () => {
+    if (!left || left.value !== null) return;
+    left.end = field.position;
+    left.value = field.getValue();
+  };
+  host.addEventListener("keydown", keydown, true);
+  field.addEventListener("input", input);
+  return () => {
+    host.removeEventListener("keydown", keydown, true);
+    field.removeEventListener("input", input);
+  };
+}
+
+/** The element MathLive takes keys through: an editable span, written into each field's shadow root. */
+const KEYBOARD_SINK = /<span contenteditable=true role=textbox ([^>]*\bpart=keyboard-sink\b[^>]*)><\/span>/;
+
+/**
+ * Formulas are typed in letters. Fields take their keys through a password input instead, for which the system
+ * turns Chinese and other input methods off while it has the focus and back on once it leaves, so pinyin never
+ * composes into a formula and nothing needs switching by hand. Call before any field is created.
+ */
+export function typeMathInLetters(element: typeof MathfieldElement) {
+  const create = element.createHTML;
+  element.createHTML = (html: string) => create(html.replace(KEYBOARD_SINK, "<input type=password $1>"));
+}
+
+/**
+ * Keeps a field's password input in step: words written in a formula are typed with the input method again, what
+ * the field has read is cleared, and copying, which a password input refuses, is let through for the field to give
+ * the formula. `host` hears keys ahead of the field. Returns the cleanup.
+ */
+export function attachLetterKeyboard(field: MathfieldElement, host: HTMLElement): () => void {
+  const sink = field.shadowRoot?.querySelector<HTMLInputElement>("input.ML__keyboard-sink");
+  if (!sink) return () => {};
+  const follow = () => { sink.type = field.mode === "text" ? "text" : "password"; };
+  const clear = (event: Event) => { if (!(event as InputEvent).isComposing) sink.value = ""; };
+  const composed = () => window.setTimeout(() => { sink.value = ""; });
+  const copy = (event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || !["c", "x"].includes(event.key.toLowerCase())) return;
+    if (sink.type !== "password" || !event.composedPath().includes(field)) return;
+    sink.type = "text";
+    sink.value = " ";
+    sink.select();
+    window.setTimeout(() => { sink.value = ""; follow(); });
+  };
+  follow();
+  sink.addEventListener("input", clear);
+  sink.addEventListener("compositionend", composed);
+  field.addEventListener("mode-change", follow);
+  host.addEventListener("keydown", copy, true);
+  return () => {
+    sink.removeEventListener("input", clear);
+    sink.removeEventListener("compositionend", composed);
+    field.removeEventListener("mode-change", follow);
+    host.removeEventListener("keydown", copy, true);
+  };
+}
+
+/** A mark written over letters: a vector, an arc or a bar. */
+export type MathOverMark = "vector" | "arc" | "bar";
+const OVER_MARKS: Record<MathOverMark, (letters: number) => string> = {
+  vector: letters => letters === 1 ? "\\vec{#@}" : "\\overrightarrow{#@}",
+  arc: () => "\\overset{\\frown}{#@}",
+  bar: () => "\\overline{#@}"
+};
+
+/**
+ * Writes a mark over what is selected, or else over the letters just typed: AB becomes the vector AB and a the
+ * vector a, as a vector is written by hand after its name. With no letters before the caret, the mark waits for them.
+ */
+export function writeOverLetters(field: MathfieldElement, mark: MathOverMark) {
+  const model = typingModel(field);
+  let letters = 0;
+  if (model?.selectionIsCollapsed) {
+    const caret = model.at(model.position);
+    for (let offset = model.position; offset > 0; offset--) {
+      const atom = model.at(offset);
+      if (atom.parent !== caret.parent || atom.parentBranch !== caret.parentBranch || atom.type !== "mord" || !/^[A-Za-z]$/.test(atom.value ?? "")
+        || atom.branch("superscript") || atom.branch("subscript")) break;
+      letters++;
+    }
+    if (letters) field.selection = { ranges: [[model.position - letters, model.position]], direction: "forward" };
+  }
+  const latex = OVER_MARKS[mark](model?.selectionIsCollapsed === false && !letters ? 2 : letters || 1);
+  field.insert(letters || model?.selectionIsCollapsed === false ? latex : latex.replace("#@", "#?"), { format: "latex", selectionMode: letters ? "after" : "placeholder", focus: true, feedback: false });
+}
+
+/** After a mark written up, such as a degree sign, the caret goes on beside it rather than up in it. */
+export function leaveRaisedMark(field: MathfieldElement) {
+  const model = typingModel(field);
+  if (model?.selectionIsCollapsed && model.at(model.position).parentBranch === "superscript") field.executeCommand("moveAfterParent");
+}
+
+/** The lowercase letters typed just before the caret in the same box: a name of something to write, perhaps. */
+export function lettersBeforeCaret(field: MathfieldElement): { letters: string; start: number; end: number } | null {
+  const model = typingModel(field);
+  if (!model?.selectionIsCollapsed || field.mode !== "math") return null;
+  const caret = model.at(model.position);
+  let letters = "", offset = model.position;
+  for (; offset > 0; offset--) {
+    const atom = model.at(offset);
+    if (atom.parent !== caret.parent || atom.parentBranch !== caret.parentBranch || atom.type !== "mord" || !/^[a-z]$/.test(atom.value ?? "")
+      || atom.branch("superscript") || atom.branch("subscript")) break;
+    letters = atom.value + letters;
+  }
+  return letters ? { letters, start: offset, end: model.position } : null;
+}
+
+/** Writes what the letters at `run` name in their place: a symbol or structure, or a mark over the letters before. */
+export function writeNamed(field: MathfieldElement, run: { start: number; end: number }, named: { latex: string; over?: MathOverMark }) {
+  field.selection = { ranges: [[run.start, run.end]], direction: "forward" };
+  if (named.over) { field.executeCommand("deleteBackward"); writeOverLetters(field, named.over); return; }
+  field.insert(named.latex, { format: "latex", selectionMode: "placeholder", focus: true, feedback: false });
+  if (named.latex.startsWith("^") && !named.latex.includes("#")) leaveRaisedMark(field);
+  // Words written in a formula are done once in: what is typed next is mathematics again.
+  if (field.mode !== "math" && !named.latex.includes("#")) field.mode = "math";
+}

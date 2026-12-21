@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
-import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathPopoverPosition, chalkLeeMathTarget, mapChalkLeeMathTarget, setChalkLeeMathFieldValue } from "./mathEditing";
+import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathPopoverPosition, chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue } from "./mathEditing";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -215,12 +215,25 @@ describe("formulas written in the line", () => {
     expect(chalkLeeInlineMathSelectedSource(state.apply(state.tr.setSelection(TextSelection.create(doc, 3, 12))))).toBeNull();
   });
 
-  it("finishes with Enter, cancels with Escape, removes an empty formula with Backspace, and waits during IME composition", () => {
-    expect(chalkLeeInlineMathKeyAction(key("Enter"), false)).toBe("commit");
-    expect(chalkLeeInlineMathKeyAction(key("Escape"), false)).toBe("cancel");
-    expect(chalkLeeInlineMathKeyAction(key("Backspace"), true)).toBe("remove");
-    expect(chalkLeeInlineMathKeyAction(key("Backspace"), false)).toBeNull();
-    expect(chalkLeeInlineMathKeyAction(key("Enter", { isComposing: true }), false)).toBeNull();
+  it("finishes with Enter, cancels with Escape, removes an empty formula and deletes on into the text at its ends", () => {
+    const field = (empty: boolean, atStart = false, atEnd = false) => ({ empty, atStart, atEnd });
+    expect(chalkLeeInlineMathKeyAction(key("Enter"), field(false))).toBe("commit");
+    expect(chalkLeeInlineMathKeyAction(key("Escape"), field(false))).toBe("cancel");
+    expect(chalkLeeInlineMathKeyAction(key("Backspace"), field(true, true, true))).toBe("remove");
+    expect(chalkLeeInlineMathKeyAction(key("Delete"), field(true, true, true))).toBe("remove-forward");
+    expect(chalkLeeInlineMathKeyAction(key("Backspace"), field(false))).toBeNull();
+    expect(chalkLeeInlineMathKeyAction(key("Backspace"), field(false, true))).toBe("delete-before");
+    expect(chalkLeeInlineMathKeyAction(key("Delete"), field(false, false, true))).toBe("delete-after");
+    expect(chalkLeeInlineMathKeyAction(key("Backspace", { altKey: true }), field(false, true))).toBeNull();
+    expect(chalkLeeInlineMathKeyAction(key("Enter", { isComposing: true }), field(false))).toBeNull();
+  });
+});
+
+describe("reading a formula from its field", () => {
+  it("keeps boxes not written in empty and ends a system of equations at its last row", () => {
+    const field = (latex: string) => ({ getValue: (format?: string) => format === "latex-without-placeholders" ? latex : `${latex}\\placeholder{}` }) as unknown as HTMLElement;
+    expect(readChalkLeeMathFieldValue(field("\\frac{a}{}"))).toBe("\\frac{a}{}");
+    expect(readChalkLeeMathFieldValue(field("\\begin{cases}x+y=1\\\\ x-y=2\\\\ \\end{cases}"))).toBe("\\begin{cases}x+y=1\\\\ x-y=2\\end{cases}");
   });
 });
 

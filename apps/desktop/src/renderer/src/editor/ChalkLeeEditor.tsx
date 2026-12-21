@@ -636,6 +636,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [lastAlignmentAction, setLastAlignmentAction] = useState<"left" | "center" | "right" | "justify">("center");
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const [overflowHost, setOverflowHost] = useState<HTMLDivElement | null>(null);
+  /** Where a formula being written shows its tools, over the text tools it has no use for. */
+  const [mathToolbarSlot, setMathToolbarSlot] = useState<HTMLDivElement | null>(null);
   const { hidden: toolbarOverflowHidden, level: toolbarCollapseLevel } = useChalkLeeToolbarOverflow(toolbarRef, toolbarRowRef, setOverflowMenuOpen, `${Boolean(split)}:${Boolean(libraryBeside)}`);
   useChalkLeeToolbarPopovers(toolbarRef);
   const overflowFocusRef = useRef<"first" | "last" | null>(null);
@@ -5635,6 +5637,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         >
           <div ref={setOverflowHost} className="chalklee-toolbar-overflow-items" />
         </div>
+        <div ref={setMathToolbarSlot} className="chalklee-toolbar-math-slot" />
       </div> : null}
       {sampleTarget ? <LayoutSampleBanner sample={sampleTarget} saving={saving} dirty={sampleChanged}
         canUndo={Boolean(editor?.can().undo())} canRedo={Boolean(editor?.can().redo())}
@@ -5698,7 +5701,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           <button type="button" onClick={() => setRecognitionSuggestion(null)}>保留原文</button>
         </div>
       ) : null}
-      {editor ? <ChalkLeeMathEditingHost editor={editor} active={active} onSave={() => void save("manual")} onNotice={setEditorNotice} /> : null}
+      {editor ? <ChalkLeeMathEditingHost editor={editor} active={active && !typesetting} toolbar={mathToolbarSlot} onSave={() => void save("manual")} onNotice={setEditorNotice} /> : null}
       <div className="chalklee-editor-scroll-shell">
         {!layoutVisible ? <div className="chalklee-editor-loading chalklee-editor-layout-pending" aria-hidden="true"><span className="loading-spinner" /></div> : null}
         {editor && findRequest ? <ChalkLeeFindBar editor={editor} request={findRequest} onNotice={setEditorNotice} onClose={() => setFindRequest(null)} /> : null}

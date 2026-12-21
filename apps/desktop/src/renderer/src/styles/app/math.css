@@ -152,18 +152,18 @@
 .chalklee-inline-math-bar:popover-open { display: flex; flex-direction: column; gap: 4px; }
 .chalklee-inline-math-bar::backdrop { background: transparent; pointer-events: none; }
 .chalklee-inline-math-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
-.chalklee-inline-math-bar button {
+:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) button {
   display: inline-grid; place-items: center; min-width: 26px; height: 26px; box-sizing: border-box; padding: 0 3px;
   color: var(--cm-ui-fg); border: 0; border-radius: 5px; background: transparent;
   font: 16px/1 "Times New Roman", serif; cursor: pointer;
 }
-.chalklee-inline-math-bar button:focus-visible { outline: 2px solid var(--cm-theme-accent-ink); outline-offset: 1px; }
-.chalklee-inline-math-bar .chalklee-inline-math-structure { min-width: 30px; overflow: hidden; font-size: 13px; }
+:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) button:focus-visible { outline: 2px solid var(--cm-theme-accent-ink); outline-offset: 1px; }
+:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) .chalklee-inline-math-structure { min-width: 30px; overflow: hidden; font-size: 13px; }
 /* The equation system's two rows fit the bar's height. */
-.chalklee-inline-math-bar .chalklee-inline-math-structure:nth-child(6) { font-size: 8px; }
-.chalklee-inline-math-bar .chalklee-inline-math-more, .chalklee-inline-math-bar .chalklee-inline-math-source-toggle { color: var(--cm-ui-muted); }
+:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) .chalklee-inline-math-structure[aria-label="插入方程组"] { font-size: 8px; }
+:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) :is(.chalklee-inline-math-more, .chalklee-inline-math-source-toggle) { color: var(--cm-ui-muted); }
 .chalklee-inline-math-more[aria-expanded="true"] svg { transform: rotate(180deg); }
-.chalklee-inline-math-bar .chalklee-inline-math-source-toggle[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) :is(.chalklee-inline-math-source-toggle[aria-pressed="true"], .chalklee-inline-math-more[aria-expanded="true"]) { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .chalklee-inline-math-bar-divider { flex: none; width: .5px; height: 16px; margin: 0 3px; background: var(--cm-ui-divider); }
 .chalklee-inline-math-source {
   display: block; width: 100%; min-width: 300px; box-sizing: border-box; resize: vertical; padding: 6px 8px;
@@ -171,8 +171,62 @@
   font: var(--cm-font-size-small)/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; outline: none;
 }
 .chalklee-inline-math-source:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .65); }
+/* What the letters typed in a formula may name, listed under the caret. */
+.chalklee-math-suggestions {
+  display: none; position: fixed; inset: auto; z-index: 101; margin: 0;
+  min-width: 150px; box-sizing: border-box; padding: 3px;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface-raised);
+  border: .5px solid var(--cm-ui-border); border-radius: 8px; box-shadow: var(--cm-ui-float-shadow);
+  font: 400 var(--cm-font-size-body)/1.4 var(--cm-ui-font);
+}
+.chalklee-math-suggestions:popover-open { display: flex; flex-direction: column; gap: 1px; }
+.chalklee-math-suggestions::backdrop { background: transparent; pointer-events: none; }
+.chalklee-math-suggestion { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border-radius: 5px; cursor: pointer; }
+.chalklee-math-suggestion:hover { background: var(--cm-theme-hover-bg); }
+.chalklee-math-suggestion[aria-selected="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-math-suggestion-glyph { display: inline-grid; place-items: center; min-width: 30px; max-height: 28px; overflow: hidden; font: 15px/1 "Times New Roman", serif; }
+.chalklee-math-suggestion kbd { margin-left: auto; padding-left: 12px; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); }
+@media print { .chalklee-math-suggestions { display: none !important; } }
+/* Formulas kept at hand. */
+.chalklee-math-favorites { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 30px; }
+.chalklee-math-favorites-title { padding: 0 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-math-favorite { position: relative; display: inline-flex; }
+.chalklee-math-favorites button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 28px; padding: 0 6px;
+  border: 0; border-radius: 5px; color: var(--cm-ui-fg); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-math-favorite > button:first-child { max-width: 180px; overflow: hidden; font: 14px/1 "Times New Roman", serif; }
+.chalklee-math-favorites .chalklee-math-favorite-remove {
+  position: absolute; top: -4px; right: -4px; width: 16px; height: 16px; min-width: 0; padding: 0;
+  border-radius: 50%; color: var(--cm-ui-muted); background: var(--cm-ui-surface-raised); box-shadow: 0 0 0 .5px var(--cm-ui-border);
+  visibility: hidden;
+}
+.chalklee-math-favorite:hover .chalklee-math-favorite-remove, .chalklee-math-favorite:focus-within .chalklee-math-favorite-remove { visibility: visible; }
+.chalklee-math-favorites .chalklee-math-favorite-keep { color: var(--cm-ui-muted); }
+.chalklee-math-favorites .chalklee-math-favorite-keep:disabled { opacity: .45; cursor: default; }
+.chalklee-math-editor .chalklee-math-favorites { padding: 0 12px 6px; }
+/* A formula written in the line shows its tools in the editor's toolbar, over the text tools it has no use for. */
+.chalklee-toolbar-math-slot { display: contents; }
+.chalklee-math-toolbar {
+  position: absolute; top: 0; z-index: 2;
+  height: calc(var(--cm-document-toolbar-height) - 1px); box-sizing: border-box; padding: 0 2px;
+  display: flex; align-items: center; gap: 1px; min-width: 0;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface-bright);
+  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+}
+.chalklee-math-toolbar > .chalklee-toolbar-separator { flex: none; }
+/* What does not fit the toolbar wraps out of sight; the list below has it all. */
+.chalklee-math-toolbar-items { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 1px; flex: 0 1 auto; min-width: 30px; height: 26px; overflow: hidden; }
+.chalklee-math-toolbar-items > .chalklee-toolbar-separator { flex: none; align-self: center; }
+/* Under the buttons that open it, at the toolbar's right. */
+.chalklee-math-toolbar-panel {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 1;
+  width: min(600px, var(--chalklee-math-panel-room, 600px)); box-sizing: border-box; padding: 3px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--cm-ui-surface-raised); border: .5px solid var(--cm-ui-border); border-radius: 8px; box-shadow: var(--cm-ui-float-shadow);
+}
 @media print {
-  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-tools, .chalklee-inline-math-bar { display: none !important; }
+  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-tools, .chalklee-inline-math-bar, .chalklee-math-toolbar { display: none !important; }
 }
 
 [data-chalklee-inline-math] {

@@ -307,7 +307,7 @@ export const ChalkLeeInlineMathNode = Node.create({
     "data-chalklee-inline-math": "",
     role: "math",
     "aria-label": `公式：${String(node.attrs.latex ?? "") || "空公式"}`,
-    title: "双击编辑公式"
+    title: "点击编辑公式"
   }, node.attrs.latex],
   renderText: ({ node }) => formulaPlainText(String(node.attrs.latex ?? "")),
   addNodeView: () => chalkLeeMathNodeView,
@@ -317,7 +317,9 @@ export const ChalkLeeInlineMathNode = Node.create({
       Enter: () => requestSelectedChalkLeeMathEdit(this.editor),
       F2: () => requestSelectedChalkLeeMathEdit(this.editor),
       ArrowRight: () => enterAdjacentChalkLeeInlineMath(this.editor, "forward"),
-      ArrowLeft: () => enterAdjacentChalkLeeInlineMath(this.editor, "backward")
+      ArrowLeft: () => enterAdjacentChalkLeeInlineMath(this.editor, "backward"),
+      Backspace: () => enterAdjacentChalkLeeInlineMath(this.editor, "backward", "Backspace"),
+      Delete: () => enterAdjacentChalkLeeInlineMath(this.editor, "forward", "Delete")
     };
   }
 });
